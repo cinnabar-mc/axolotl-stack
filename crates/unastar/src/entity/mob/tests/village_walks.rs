@@ -480,3 +480,36 @@ fn everybody_gets_a_path_search_in_turn() {
     let left = a.feet(mob).distance(bed.as_dvec3());
     assert!(left < 12.0, "the villager is {left} from its bed");
 }
+
+/// A villager whose bed is walled in finds a way neither to it nor to its four
+/// sides. That uses up the searches of the tick, and still it rests before it tries
+/// again.
+#[test]
+fn a_villager_rests_when_its_bed_cannot_be_reached() {
+    let mut a = plain(143, NIGHT);
+    let bed = IVec3::new(8, 64, 8);
+    let (mob, _) = founder(&mut a, bed);
+    a.world().get_mut::<Position>(mob).unwrap().0 = DVec3::new(-1.5, SURFACE, 8.5);
+    for x in -3..=3 {
+        for z in -4..=3 {
+            if x == -3 || x == 3 || z == -4 || z == 3 {
+                for y in 0..3 {
+                    put(&mut a, bed + IVec3::new(x, y, z), "minecraft:stone");
+                }
+            }
+        }
+    }
+    wait(&mut a, 300, "bedtime", |a| {
+        a.world().get::<SleepGoal>(mob).is_some()
+    });
+    // Two failing searches fit in a tick.
+    a.world().insert_resource(ai::WalkBudget::of(1_600));
+    let searches = |a: &mut Arena| {
+        let brain = a.world().get::<ai::MobBrain>(mob).unwrap();
+        brain.searches()
+    };
+    let before = searches(&mut a);
+    a.ticks(100);
+    let made = searches(&mut a) - before;
+    assert!(made <= 40, "{made} searches in 100 ticks");
+}

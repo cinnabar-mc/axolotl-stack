@@ -4,14 +4,18 @@
 use super::*;
 use crate::entity::components::ItemEntityStack;
 use crate::entity::mob::interaction::interact::use_spawn_egg_on_spawner;
+use crate::entity::mob::persistence::{encode_for_tests, unique_id, unload_mob};
 use crate::item::test_support::stack;
 use crate::registry::block::StateValue;
 use crate::server::game::block_actors;
-use crate::server::game::block_update::trial_spawner::hold;
+use crate::server::game::block_update::trial_spawner::{held, hold};
 use crate::server::game::blocks::{block_at, set_block};
+use crate::server::game::chunk_work::tick_chunks;
+use crate::storage::StoredActor;
+use crate::world::ecs::PendingActorRestore;
 use crate::world::rules::GameRules;
 use crate::world::scoreboard::PlayerUniqueId;
-use zuri_nbt::NBTTag;
+use zuri_nbt::{NBTTag, tag};
 
 /// Nothing comes riding on one.
 const BLAZE: &str = "minecraft:blaze";
@@ -23,7 +27,8 @@ const CAGE: IVec3 = IVec3::new(16, GROUND_Y as i32 + 1, 8);
 fn trial(players: i64, seed: u64) -> TestServer {
     let terrain = Terrain {
         ground: *blocks::STONE,
-        ..Terrain::plains(3)
+        // All a mob of it may be in: no fight waits for a chunk.
+        ..Terrain::plains(5)
     };
     let (mut server, rx) = build_server(&terrain, seed);
     let world = server.ecs.world_mut();
@@ -187,7 +192,134 @@ fn a_spawn_egg_changes_a_spawners_mob() {
         assert_eq!(eggs(world), if changes { 1 } else { 2 }, "{block}");
         let actor = block_actors::read(world, CAGE);
         let mob = actor.as_ref().and_then(|a| a.0.get("EntityIdentifier"));
-        let holds = matches!(mob, Some(NBTTag::String(mob)) if mob.0 == "minecraft:cow");
+        let holds = matches!(mob, Some(NBTTag::String(mob)) if mob.0 == "minecraft:cow")
+            || held(world, CAGE).is_some_and(|mob| mob.name() == "minecraft:cow");
         assert_eq!(holds, changes, "{block}");
+    }
+}
+
+/// A trial is not won, and nobody comes instead of them, while its mobs may be in a
+/// chunk that is still loading or whose actors wait to be restored: after a restart or
+/// a return. Once they are back it goes on with them.
+#[test]
+fn a_trial_waits_for_mobs_that_are_not_loaded_yet() {
+    // In the middle of the wave, and once all have come.
+    for beaten in [0, 4] {
+        for missing in [false, true] {
+            let (mut server, mut rx) = trial(1, 94);
+            let mut left = beaten;
+            let mut waves = 0;
+            while waves < beaten + 2 {
+                tick(&mut server, &mut rx, 1);
+                let here = mobs(&mut server);
+                for (mob, ..) in here {
+                    let world = server.ecs.world_mut();
+                    let brain = world
+                        .entity_mut(mob)
+                        .take::<crate::entity::mob::ai::MobBrain>();
+                    if brain.is_none() {
+                        continue;
+                    }
+                    waves += 1;
+                    if left > 0 {
+                        left -= 1;
+                        world.despawn(mob);
+                    }
+                }
+            }
+            tick(&mut server, &mut rx, 10);
+            assert_eq!(state(&mut server), 2);
+            let fighting = mobs(&mut server);
+            assert_eq!(fighting.len(), 2);
+
+            // Both went into the next chunk and left the world with it.
+            let world = server.ecs.world_mut();
+            let mut stored = Vec::new();
+            for (mob, ..) in fighting {
+                let there = DVec3::new(34.5, f64::from(GROUND_Y + 1), 8.5);
+                world.get_mut::<Position>(mob).unwrap().0 = there;
+                let unique_id = unique_id(world, mob);
+                let nbt = encode_for_tests(world, mob);
+                stored.push(StoredActor { unique_id, nbt });
+                unload_mob(world, mob);
+            }
+            let column = (2, 0);
+            let chunk = world.resource::<ChunkManager>().get_by_coords(2, 0);
+            let chunk = chunk.unwrap();
+            if missing {
+                world
+                    .resource_mut::<ChunkManager>()
+                    .remove_by_coords(column.0, column.1);
+            } else {
+                let waiting = PendingActorRestore(std::mem::take(&mut stored));
+                world.entity_mut(chunk).insert(waiting);
+            }
+            // The chunks' work alone: nothing loads or is restored meanwhile.
+            for _ in 0..200 {
+                world.resource_mut::<TickCounter>().current += 1;
+                tick_chunks(world);
+            }
+            assert_eq!(state(&mut server), 2, "{beaten} {missing}");
+            assert!(mobs(&mut server).is_empty(), "nobody comes instead");
+            if missing {
+                continue;
+            }
+
+            tick(&mut server, &mut rx, 10);
+            let back = mobs(&mut server);
+            assert_eq!((back.len(), state(&mut server)), (2, 2));
+            if beaten == 4 {
+                for (mob, ..) in back {
+                    server.ecs.world_mut().despawn(mob);
+                }
+                until(&mut (server, rx), 3);
+            }
+        }
+    }
+}
+
+/// A trial spawner that holds no mob of ours, as one of a world BDS saved, keeps its
+/// state and every tag of its record, whatever they are; an egg makes it ours and
+/// leaves them there.
+#[test]
+fn a_trial_spawner_of_another_server_is_left_alone() {
+    let block = BlockRegistry::vanilla()
+        .get_by_name("minecraft:trial_spawner")
+        .unwrap();
+    for at in 0..=5 {
+        let (mut server, mut rx) = trial(1, 95);
+        let world = server.ecs.world_mut();
+        set_block(world, CAGE, *blocks::AIR, false);
+        let theirs = block
+            .with_state_value(
+                block.default_state_id,
+                "trial_spawner_state",
+                StateValue::Int(at),
+            )
+            .unwrap();
+        set_block(world, CAGE, theirs, false);
+        let mut actor = tag::Compound(block_actors::header("TrialSpawner", CAGE));
+        let players = NBTTag::List(tag::List(vec![NBTTag::Long(tag::Long(77))]));
+        for (key, value) in [
+            ("registered_players", players.clone()),
+            ("current_mobs", players),
+            ("EntityIdentifier", block_actors::string(BLAZE)),
+        ] {
+            actor.0.insert(key.into(), value);
+        }
+        block_actors::write(world, CAGE, actor).unwrap();
+        let before = block_actors::read(world, CAGE);
+        tick(&mut server, &mut rx, 100);
+        assert_eq!(state(&mut server), at);
+        assert!(mobs(&mut server).is_empty());
+        let world = server.ecs.world_mut();
+        assert_eq!(block_actors::read(world, CAGE), before, "state {at}");
+
+        hold(world, CAGE, BLAZE);
+        let ours = block_actors::read(world, CAGE).unwrap();
+        for (key, value) in before.unwrap().0 {
+            assert_eq!(ours.0.get(&key), Some(&value), "{key}");
+        }
+        assert!(held(world, CAGE).is_some());
     }
 }

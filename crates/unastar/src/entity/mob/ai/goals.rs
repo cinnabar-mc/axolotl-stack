@@ -16,7 +16,7 @@ use super::control::{Body, LookControl, MoveControl, PathFollower, wrap_degrees,
 use super::deliver::Recipient;
 use super::nearby::{MobView, Nearby, PlayerView};
 use super::path::{
-    PathBlockTable, WalkBudget, WalkPolicy, find_path, ground_below, random_targets,
+    PathBlockTable, SearchTurn, WalkBudget, WalkPolicy, find_path, ground_below, random_targets,
 };
 use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
@@ -1291,8 +1291,7 @@ pub struct GoalStates {
     pub(super) follow: super::follow_mob::FollowState,
     pub(super) block_seat: super::block_seat::BlockSeatState,
     pub(super) walks: super::village_walks::VillageWalks,
-    /// The tick the walkers' budget last had no search for it.
-    refused: Option<u64>,
+    search_turn: SearchTurn,
     /// Walk searches that were made, not refused (tests).
     #[cfg(test)]
     pub(super) served: u32,
@@ -1404,8 +1403,8 @@ impl<'a> GoalContext<'a> {
         let start = lava_feet(self.world, self.physics, feet.floor().as_ivec3())
             .map_or(feet, |level| feet.with_y(level));
         let budget = self.world.get_resource::<WalkBudget>();
-        if budget.is_some_and(|budget| !budget.allows(self.tick, self.entity)) {
-            self.states.refused = Some(self.tick);
+        let turn = &mut self.states.search_turn;
+        if budget.is_some_and(|budget| !budget.allows(self.tick, self.entity, turn)) {
             return false;
         }
         let found = find_path(
@@ -1430,10 +1429,11 @@ impl<'a> GoalContext<'a> {
         found || (self.amphibious() && self.path_across_shore(goal))
     }
 
-    /// Whether a path was not even looked for in this tick, because the others had
-    /// used up its search nodes: that there is no way is not known then.
+    /// Whether the mob got no path search at all in this tick, because the others had
+    /// used up its nodes: that there is no way is not known then. One that got some
+    /// of those it asked for goes by them.
     pub(super) fn search_refused(&self) -> bool {
-        self.states.refused == Some(self.tick)
+        self.states.search_turn.refused_in(self.tick)
     }
 
     /// Search a path onto the ground under `point` into the staging buffer.

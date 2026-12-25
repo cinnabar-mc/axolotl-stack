@@ -666,7 +666,7 @@ impl LitTarget for Foreign {
     }
 }
 
-/// Random ticks do nothing in a world whose registry is not the vanilla one
+/// Random ticks do nothing in a world whose registry has not the vanilla blocks
 /// (the same runtime id may be another block there).
 #[test]
 fn random_ticks_skip_a_registry_that_is_not_vanilla() {
@@ -697,6 +697,41 @@ fn random_ticks_skip_a_registry_that_is_not_vanilla() {
         tick_subchunk(&mut foreign, IVec3::ZERO, 64, &mut rng);
     }
     assert!(untouched(&foreign.0));
+}
+
+/// A pack's block comes after the vanilla ones and turns nothing off: wheat grows
+/// beside it.
+#[test]
+fn wheat_grows_on_a_server_with_a_block_of_a_pack() {
+    use crate::registry::addons::tests::with_marble;
+    use crate::server::game::capture_replay::Replay;
+    use crate::world::rules::GameRules;
+    let mut h = Replay::with_addons(with_marble(false));
+    let blocks = &h
+        .world()
+        .resource::<super::super::types::BlockRegistryResource>()
+        .0;
+    assert!(blocks.has_added() && blocks.has_vanilla());
+    assert!(!BlockRegistry::new().has_vanilla());
+    let wheat = id("minecraft:wheat");
+    let crop = IVec3::new(3, -59, 1);
+    let set = crate::server::game::blocks::set_block;
+    set(h.world(), crop - IVec3::Y, id("minecraft:farmland"), false);
+    set(h.world(), crop, wheat, false);
+    // A light of its own, whatever the hour.
+    set(h.world(), crop + IVec3::X, id("minecraft:glowstone"), false);
+    let speed = unastar_data::game_rules::GameRuleValue::Int(4096);
+    let mut rules = h.world().resource_mut::<GameRules>();
+    rules.set_value("randomtickspeed", speed).unwrap();
+    // One tick in about 25 grows it.
+    let grew = (0..1_000).any(|_| {
+        h.tick();
+        h.world().block_at(crop) != Some(wheat)
+    });
+    assert!(grew);
+    let now = h.world().block_at(crop).unwrap();
+    let block = BlockRegistry::vanilla().get_by_runtime_id(now).unwrap();
+    assert_eq!(block.string_id, "minecraft:wheat", "it grew, and stands");
 }
 
 /// How many cells of the ticked sub-chunk hold `state`.

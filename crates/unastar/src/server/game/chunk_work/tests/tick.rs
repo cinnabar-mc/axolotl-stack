@@ -229,8 +229,15 @@ fn circuits_are_carried_out_in_the_turn_of_their_chunk_as_on_bds() {
     let bds = recorded("order_redstone");
     let on = StateValue::Byte(1);
     let up = ("facing_direction", StateValue::Int(1));
-    // Each part, its states, and what it becomes.
-    let parts: [(&str, &str, &[(&str, StateValue)], &str, Option<&str>); 11] = [
+    /// The part, its block and states, and what it becomes.
+    type Part<'a> = (
+        &'a str,
+        &'a str,
+        &'a [(&'a str, StateValue)],
+        &'a str,
+        Option<&'a str>,
+    );
+    let parts: [Part; 11] = [
         ("dust", "redstone_wire", &[], "redstone_wire", None),
         ("dust2", "redstone_wire", &[], "redstone_wire", None),
         (
@@ -444,4 +451,210 @@ fn campfires_take_part_in_the_random_order_as_on_bds() {
     );
     let first = (0..64).filter(|seed| cooked(0, *seed)).count();
     assert!((16..=48).contains(&first), "{first} of 64");
+}
+
+/// `block` at [`POWERED`] gets power. `meanwhile` runs after the update that found it so
+/// and before the tick that acts on it.
+fn powered_then(block: u32, meanwhile: impl Fn(&mut World)) -> Scene {
+    let mut scene = on_a_floor(1);
+    put(scene.world(), POWERED, block);
+    give_stones(scene.world());
+    scene.settle();
+    put(scene.world(), [4, 0, 5], state("redstone_block", &[]));
+    // The second of these ticks ends with the update.
+    scene.tick();
+    scene.tick();
+    let before = scene.world().block_at(at(POWERED));
+    assert_eq!(
+        before,
+        Some(block),
+        "nothing is done in the tick of the update"
+    );
+    meanwhile(scene.world());
+    scene
+}
+
+const POWERED: Offset = [5, 0, 5];
+
+/// Five stones into the block at [`POWERED`], if it holds any.
+fn give_stones(world: &mut World) {
+    if containers::command_container_slots(world, at(POWERED)).is_some() {
+        give(world, POWERED, 0, "stone", 5);
+    }
+}
+
+fn lit_tnt(world: &mut World) -> usize {
+    use crate::entity::mob::MobKind;
+    use crate::server::game::explosion::PRIMED_TNT;
+    let mut mobs = world.query::<&MobKind>();
+    mobs.iter(world)
+        .filter(|kind| kind.0.actor_type == PRIMED_TNT)
+        .count()
+}
+
+/// Who breaks TNT between the update that lights it and the tick it is lit in has the
+/// item, and there is no lit one: on BDS whoever comes first gets the block, in 249 tries
+/// of that tick never both and never neither (`technical/tnt_race.json`). The same if
+/// something else stands there by then.
+#[test]
+fn tnt_that_went_after_the_update_is_not_lit() {
+    let tnt = state("tnt", &[]);
+    let mut lit = powered_then(tnt, |_| {});
+    lit.do_blocks();
+    assert!(stands(lit.world(), POWERED, "air", None));
+    assert_eq!(lit_tnt(lit.world()), 1);
+
+    for now in ["air", "stone"] {
+        let mut scene = powered_then(tnt, |world| put(world, POWERED, state(now, &[])));
+        for _ in 0..10 {
+            scene.tick();
+            assert!(stands(scene.world(), POWERED, now, None));
+            assert_eq!(lit_tnt(scene.world()), 0, "{now}");
+        }
+    }
+}
+
+/// A dropper that was turned after the update found it powered fires once, not for the
+/// one that stood there and again for itself.
+#[test]
+fn a_dropper_turned_after_the_update_fires_once() {
+    let facing = |face| state("dropper", &[("facing_direction", StateValue::Int(face))]);
+    for turned in [false, true] {
+        let mut scene = powered_then(facing(1), |world| {
+            if turned {
+                put(world, POWERED, facing(3));
+                give_stones(world);
+            }
+        });
+        for _ in 0..20 {
+            scene.tick();
+        }
+        let slots = containers::command_container_slots(scene.world(), at(POWERED)).unwrap();
+        let left: u32 = slots.iter().map(|stack| u32::from(stack.count)).sum();
+        assert_eq!(left, 4, "turned: {turned}");
+    }
+}
+
+/// A chest that took the place of a head is not made to move its mouth.
+#[test]
+fn what_took_the_place_of_a_head_is_left_alone() {
+    use crate::server::game::block_actors;
+    let moves = |world: &World| {
+        let actor = block_actors::read(world, at(POWERED));
+        actor.is_some_and(|actor| actor.0.contains_key("DoingAnimation"))
+    };
+    let head = state("dragon_head", &[]);
+    let mut scene = powered_then(head, |_| {});
+    scene.do_blocks();
+    assert!(moves(scene.world()));
+
+    let mut scene = powered_then(head, |world| {
+        put(world, POWERED, state("chest", &[]));
+        give_stones(world);
+    });
+    scene.do_blocks();
+    assert!(!moves(scene.world()));
+}
+
+/// A piston with power in a chunk that is loaded and does not tick waits for its move
+/// once, however many updates find it so, and makes it when the chunk ticks. When the
+/// chunk unloads it waits for nothing.
+#[test]
+fn a_piston_in_a_chunk_that_does_not_tick_waits_once() {
+    use crate::server::game::redstone::Redstone;
+    let up = [("facing_direction", StateValue::Int(1))];
+    for unloads in [false, true] {
+        let mut scene = on_a_floor(1);
+        put(scene.world(), POWERED, state("piston", &up));
+        scene.settle();
+        let world = scene.world();
+        let chunk = world
+            .resource::<ChunkManager>()
+            .get_by_coords(0, 0)
+            .unwrap();
+        world.entity_mut(chunk).insert(ChunkStateFlags::default());
+        assert!(ticking_chunks(world).is_empty());
+        put(world, [4, 0, 5], state("redstone_block", &[]));
+        for _ in 0..40 {
+            scene.tick();
+        }
+        let world = scene.world();
+        assert_eq!(world.resource::<Redstone>().queued_moves(), [1, 0]);
+        assert!(stands(world, [5, 1, 5], "air", None));
+        if unloads {
+            world.resource_mut::<ChunkManager>().remove_by_coords(0, 0);
+            world.despawn(chunk);
+            scene.tick();
+            let redstone = scene.world().resource::<Redstone>();
+            assert_eq!(redstone.queued_moves(), [0, 0]);
+            continue;
+        }
+        let mut flags = world.get_mut::<ChunkStateFlags>(chunk).unwrap();
+        flags.set_ticking(true);
+        for _ in 0..4 {
+            scene.tick();
+        }
+        assert!(stands(
+            scene.world(),
+            [5, 1, 5],
+            "piston_arm_collision",
+            None
+        ));
+        let redstone = scene.world().resource::<Redstone>();
+        assert_eq!(redstone.queued_moves(), [0, 0]);
+    }
+}
+
+/// TNT that nobody breaks is seen lit as many ticks after the power as on BDS
+/// (`technical/tnt_race.json`), be it from a redstone block or a lever: by a script that
+/// looks when a tick begins, a tick after the one the block goes in, and then gives the
+/// power. Power that comes a tick later is a tick nearer to the update.
+#[test]
+fn powered_tnt_is_lit_as_soon_as_on_bds() {
+    let recorded: Value = serde_json::from_str(include_str!(
+        "../../../../../../unastar-data/data/measured/technical/tnt_race.json"
+    ))
+    .unwrap();
+    let recorded = &recorded["who and power"];
+    let lever = |on| {
+        let up = ("lever_direction", StateValue::Str("up_north_south"));
+        state("lever", &[up, ("open_bit", StateValue::Byte(on))])
+    };
+    let block = (state("air", &[]), state("redstone_block", &[]));
+    for (case, (off, on)) in [
+        ("creator, redstone_block", block),
+        ("survivor, redstone_block", block),
+        ("creator, lever", (lever(0), lever(1))),
+        ("survivor, lever", (lever(0), lever(1))),
+    ] {
+        let alone: Vec<(&str, &Value)> = (recorded[case].as_object().unwrap().iter())
+            .filter_map(|(when, seen)| {
+                Some((when.strip_prefix("nobody breaks it, gone after ")?, seen))
+            })
+            .collect();
+        let [(ticks, seen)] = alone[..] else {
+            panic!("{case}: it always takes as long, {alone:?}");
+        };
+        let bds: u64 = ticks.parse().unwrap();
+        assert!(seen["lit TNT"].as_u64() > Some(0), "{case}");
+
+        for late in [0, 1] {
+            let mut scene = on_a_floor(1);
+            put(scene.world(), POWERED, state("tnt", &[]));
+            put(scene.world(), [4, 0, 5], off);
+            scene.settle();
+            for _ in 0..late {
+                scene.tick();
+            }
+            put(scene.world(), [4, 0, 5], on);
+            let mut ticks = 0;
+            while lit_tnt(scene.world()) == 0 {
+                assert!(ticks < 10, "{case}, {late} late");
+                scene.tick();
+                ticks += 1;
+            }
+            assert!(stands(scene.world(), POWERED, "air", None));
+            assert_eq!(ticks, bds - late, "{case}, {late} late");
+        }
+    }
 }

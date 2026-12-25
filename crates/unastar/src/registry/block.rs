@@ -62,8 +62,10 @@ pub struct BlockEntry {
 
 /// The entries of the added blocks, each at its first state's place among them:
 /// read without a lock.
-static ADDED_ENTRIES: LazyLock<Box<[OnceLock<Box<BlockEntry>>]>> =
-    LazyLock::new(|| (0..added::MAX_STATES).map(|_| OnceLock::new()).collect());
+static ADDED_ENTRIES: LazyLock<Box<[OnceLock<Box<BlockEntry>>]>> = LazyLock::new(|| {
+    let states = added::MAX_STATES + added::MAX_STAND_INS;
+    (0..states).map(|_| OnceLock::new()).collect()
+});
 
 /// The block of a state that was added beside the vanilla ones, by whatever
 /// server.
@@ -190,6 +192,15 @@ pub enum UnknownBlockState {
     /// The block exists but has no state with exactly these properties.
     #[error("block `{name}` has no state {states}")]
     State { name: String, states: String },
+    /// The block belongs to a pack that is gone, and cannot be kept.
+    #[error("block `{name}` cannot be kept: {reason}")]
+    NotKept { name: String, reason: String },
+}
+
+/// Whether a block of this name is of a pack, not of the game.
+fn is_of_a_pack(name: &str) -> bool {
+    name.split_once(':')
+        .is_some_and(|(namespace, _)| namespace != "minecraft")
 }
 
 /// A block or block state a system needs when it loads is not in the block
@@ -452,6 +463,42 @@ impl BlockRegistry {
             let known = block.with_state_value(state, property.name, value);
             known.unwrap_or(state)
         }))
+    }
+
+    /// [`Self::state_by_properties`] for a block of a saved world, which can be of
+    /// a pack: this server's own then, whatever states it had when it was saved
+    /// ([`Self::defined`]), or a state that keeps name and values.
+    pub fn saved_state(
+        &self,
+        name: &str,
+        states: &[(&str, SavedStateValue<'_>)],
+    ) -> Result<u32, UnknownBlockState> {
+        if !is_of_a_pack(name) {
+            return self.state_by_properties(name, states);
+        }
+        let not_kept = |reason: String| UnknownBlockState::NotKept {
+            name: name.to_owned(),
+            reason,
+        };
+        let mut owned: Vec<_> = states
+            .iter()
+            .map(|(property, value)| ((*property).to_owned(), value.owned()))
+            .collect();
+        owned.sort_by(|(a, _), (b, _)| a.cmp(b));
+        if owned.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+            return Err(not_kept("it has a state twice".into()));
+        }
+        let saved = added::placeholder(name, owned).map_err(|e| not_kept(e.to_string()))?;
+        Ok(self.defined(saved).unwrap_or(saved))
+    }
+
+    /// Whether the vanilla blocks are all here, first and under their own
+    /// numbers. Blocks of packs come after them and move none.
+    pub fn has_vanilla(&self) -> bool {
+        use unastar_data::blocks::ALL_BLOCKS;
+        let last = ALL_BLOCKS.len() - 1;
+        let entry = self.entries.get(last);
+        entry.is_some_and(|entry| entry.id == ALL_BLOCKS[last].id)
     }
 
     /// The entry of the block `name`, for as long as the process runs.

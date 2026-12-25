@@ -444,8 +444,8 @@ fn restore_items(
     let mut ui = PlayerUi::default();
     ui.set_cursor(cursor);
     // No window is open now: what a crafting grid or station held goes back to
-    // the inventory. A stack that does not fit waits in its UI slot, and every
-    // close tries again.
+    // the inventory. A stack that does not fit waits in its UI slot: a grid's or a
+    // trade's until its screen opens, a station's until any screen closes.
     for (slot, item) in std::mem::take(&mut saved.ui).into_iter().enumerate() {
         let item = item.restore(items)?;
         if slot == crate::entity::components::CURSOR_SLOT || item.is_empty() {
@@ -500,9 +500,8 @@ impl GameServer {
         let new_entities = Addons::list_actors(&mut entities, &definitions);
         let new_items: Vec<String> = items
             .iter()
-            .map(|item| item.identifier())
-            .filter(|name| unastar_data::items::get(name).is_none())
-            .map(str::to_owned)
+            .filter(|item| item.is_new())
+            .map(|item| item.identifier().to_owned())
             .collect();
         let command_names =
             crate::command::CommandRegistry::with_names(&new_items, &new_entities, &new_blocks);

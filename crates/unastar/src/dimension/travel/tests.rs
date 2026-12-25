@@ -641,6 +641,9 @@ fn a_crossing_neither_loses_nor_doubles_what_a_window_held() {
             ui.set_cursor(stack("minecraft:diamond", 5));
             // The first slot of the crafting grid.
             ui.0.set_item(28, stack("minecraft:diamond", 3)).unwrap();
+            // Left in a table and in a trade that were closed before.
+            ui.0.set_item(36, stack("minecraft:diamond", 2)).unwrap();
+            ui.0.set_item(4, stack("minecraft:diamond", 1)).unwrap();
             let mut windows = world.get_mut::<ContainerWindows>(player).unwrap();
             windows.open(ScreenKind::Workbench);
         });
@@ -648,7 +651,7 @@ fn a_crossing_neither_loses_nor_doubles_what_a_window_held() {
         room.go(1, Nether);
         room.settle();
 
-        assert_eq!(room.count("minecraft:diamond"), 8, "full: {full}");
+        assert_eq!(room.count("minecraft:diamond"), 11, "full: {full}");
         let main: MainInventory = room.get(1).unwrap();
         let kept: u32 = main
             .0
@@ -657,7 +660,7 @@ fn a_crossing_neither_loses_nor_doubles_what_a_window_held() {
             .filter(|stack| !stack.is_empty() && stack.item_id() == "minecraft:diamond")
             .map(|stack| u32::from(stack.count))
             .sum();
-        assert_eq!(kept, if full { 0 } else { 8 }, "the rest lies at home");
+        assert_eq!(kept, if full { 0 } else { 11 }, "the rest lies at home");
         let ui: PlayerUi = room.get(1).unwrap();
         assert!(ui.0.slots().iter().all(ItemStack::is_empty));
         let windows: ContainerWindows = room.get(1).unwrap();

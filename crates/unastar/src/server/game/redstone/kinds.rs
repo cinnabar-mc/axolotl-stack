@@ -727,7 +727,7 @@ impl Table {
             };
             let conductor = listed(&measured.conductors);
             let cuts = listed(&measured.cuts);
-            let movement = movement(id, &variants);
+            let measured_movement = movement(id, &variants);
             let glue = glue(id);
             let head = id.ends_with("piston_arm_collision");
             for state in entry.min_state_id..=entry.max_state_id {
@@ -744,6 +744,8 @@ impl Table {
                         })
                     })
                     .unwrap_or_else(|| unmeasured_climb(entry, state));
+                let movement = unastar_data::added::of(state)
+                    .map_or(measured_movement, |added| added.facts(state).movement);
                 facts[index] = Facts {
                     kind: classify(entry, state),
                     conductor,

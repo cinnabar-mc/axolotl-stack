@@ -578,9 +578,10 @@ mod tests {
                     (i32::from(slot.id), slot.stacksize, lore)
                 });
                 let want = want.map(|pick| {
-                    let item = unastar_data::items::get(&pick.item).unwrap();
+                    let items = &crate::item::test_support::VANILLA;
+                    let item = items.get_by_name(&pick.item).unwrap();
                     let lore = with_data && pick.with_data.is_some();
-                    (item.network_id, 1, lore)
+                    (item.network_id(), 1, lore)
                 });
                 if got != want {
                     wrong.push(format!("{block} (data {with_data}): {got:?}, BDS {want:?}"));
