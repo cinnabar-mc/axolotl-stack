@@ -3,7 +3,10 @@ capture:
 
     python tools/bds-sweep/dimension_fixture.py CAPTURE \\
         crates/unastar/src/dimension/travel/testdata/bds-travel.jsonl \\
-        [--trips ow-nether-1,nether-end-1,end-ow-1] [--ms 8000]
+        [--trips ow-nether-1,nether-end-1,end-ow-1] [--ms 8000] [--no-terrain]
+
+or one of `dimensions.py answers`, whose marks are the parts of Q3, into
+`bds-travel-answers.jsonl`.
 
 One record a line: `trip`, `who` (`player` travels, `start` stands 5 blocks
 from it in the Overworld, `target` waits in the Nether), `ms` since the chat
@@ -73,7 +76,7 @@ def input_tick(data: bytes) -> int:
     return varuint(data, off + 8)[0]
 
 
-def cut(capture: Path, who: str, trips: list[str], length: int) -> list[dict]:
+def cut(capture: Path, who: str, trips: list[str], length: int, terrain: bool) -> list[dict]:
     out, trip, start, tick = [], None, 0, 0
     seen: collections.Counter[str] = collections.Counter()
     for line in capture.open(encoding='utf-8'):
@@ -91,7 +94,7 @@ def cut(capture: Path, who: str, trips: list[str], length: int) -> list[dict]:
             continue
         seen[name] += 1
         row = {'trip': trip, 'who': who, 'ms': ms, 'input': tick, 'dir': record['dir'], 'name': name}
-        if seen[name] > FIRST.get(name, 1 << 30):
+        if seen[name] > FIRST.get(name, 1 << 30) or not terrain and name in ('LevelChunk', 'SubChunk', 'SubChunkRequest'):
             if name == 'MovePlayer':
                 continue
             row |= {'chunk': chunk_of(name, data), 'bytes': len(data)}
@@ -107,12 +110,13 @@ def main() -> int:
     parser.add_argument('out', type=Path)
     parser.add_argument('--trips', default='ow-nether-1,nether-end-1,end-ow-1')
     parser.add_argument('--ms', type=int, default=8000)
+    parser.add_argument('--no-terrain', action='store_true', help='no chunk packet with its bytes')
     args = parser.parse_args()
     rows = []
     for name, who in WHO.items():
         capture = args.capture / name / 'packets.jsonl'
         if capture.exists():
-            rows += cut(capture, who, args.trips.split(','), args.ms)
+            rows += cut(capture, who, args.trips.split(','), args.ms, not args.no_terrain)
     order = {trip: i for i, trip in enumerate(args.trips.split(','))}
     rows.sort(key=lambda row: (order[row['trip']], list(WHO.values()).index(row['who'])))
     args.out.parent.mkdir(parents=True, exist_ok=True)

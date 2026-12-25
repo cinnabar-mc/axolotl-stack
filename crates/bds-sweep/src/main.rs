@@ -824,6 +824,10 @@ fn parse_order(text: &str) -> Option<Order> {
         "release-item" => return Some(Order::ReleaseItem),
         "resync" => return Some(Order::Resync),
         "stop-sleeping" => return Some(Order::StopSleeping),
+        "dimension-done" => return Some(Order::DimensionDone),
+        "screen-start" => return Some(Order::Screen(true)),
+        "screen-done" => return Some(Order::Screen(false)),
+        "credits-done" => return Some(Order::CreditsDone),
         "claim" => {
             let values = decimals(words, 3)?;
             return Some(Order::Claim([values[0], values[1], values[2]]));
@@ -1074,11 +1078,7 @@ fn parse_order(text: &str) -> Option<Order> {
         }
         "dimension-ack" => dimension::Answer::parse(words.next()?).map(Order::DimensionAck),
         "loading-screen" => switch(words.next()).map(Order::LoadingScreen),
-        "dimension-done" => Some(Order::DimensionDone),
-        "screen-start" => Some(Order::Screen(true)),
-        "screen-done" => Some(Order::Screen(false)),
         "dimension-stay" => switch(words.next()).map(Order::DimensionStay),
-        "credits-done" => Some(Order::CreditsDone),
         "equip-head" | "equip-feet" => Some(Order::Equip {
             slot: u8::try_from(numbers(words, 1)?[0]).ok()?,
             armour: if first == "equip-head" { 0 } else { 3 },
@@ -3721,6 +3721,41 @@ there"
         );
         assert!(parse_script("x mine").is_err());
         assert!(parse_script("5 dance").is_err());
+    }
+
+    #[test]
+    fn dimension_orders_parse_from_tellraw_text() {
+        let order = |text: &str| {
+            let message = format!(r#"{{"rawtext":[{{"text":"bds-sweep:{text}"}}]}}"#) + "\n";
+            parse_order(&format!("{message:?}"))
+        };
+        for (text, expected) in [
+            (
+                "dimension-ack never",
+                Order::DimensionAck(dimension::Answer::Never),
+            ),
+            (
+                "dimension-ack 200",
+                Order::DimensionAck(dimension::Answer::After(200)),
+            ),
+            ("dimension-done", Order::DimensionDone),
+            ("dimension-stay on", Order::DimensionStay(true)),
+            ("loading-screen off", Order::LoadingScreen(false)),
+            ("screen-start", Order::Screen(true)),
+            ("screen-done", Order::Screen(false)),
+            ("credits-done", Order::CreditsDone),
+            (
+                "subchunks-in 2 1 -1 3 4 5",
+                Order::SubChunks {
+                    dimension: Some(2),
+                    center: [1, -1, 3],
+                    copies: 4,
+                    entries: 5,
+                },
+            ),
+        ] {
+            assert_eq!(order(text), Some(expected), "{text}");
+        }
     }
 
     #[test]

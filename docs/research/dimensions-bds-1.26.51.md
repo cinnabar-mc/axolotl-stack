@@ -8,7 +8,9 @@ the questions of [bds-questions.md](../../openspec/changes/dimensions/bds-questi
 ## Q1: the exchange of a dimension change (`travel`)
 
 `/execute in ... run tp` from the console with the setup of Q1, twice around (Overworld, Nether, End, Overworld), alike
-each time. The client answered at once and, in this run, without `ServerboundLoadingScreen`. Fixture (three clients, first
+each time. The client answered at once with `ServerboundLoadingScreen` start, `PlayerAction` `ChangeDimensionAck` and
+`ServerboundLoadingScreen` end, both naming the id of the `ChangeDimension`; a run without the two screen packets got the very same
+answers. (No vanilla client was recorded; that order is the public description's.) Fixture (three clients, first
 round): `crates/unastar/src/dimension/travel/testdata/bds-travel.jsonl`, cut by `tools/bds-sweep/dimension_fixture.py`.
 
 What the travelling player gets, in this order:
@@ -19,7 +21,7 @@ What the travelling player gets, in this order:
 | T | `ChangeDimension` | the new dimension; the target's **feet** (0.5, 100, 0.5); `respawn` false; loading screen id 1, 2, 3 ... |
 | T | `LevelEventGeneric` 9801 | the sleeping event, with `overworldPlayerCount` as it is now (to everybody on the server) |
 | T | `Text` | the command's `commands.tp.successVictim` |
-| | *client* | `PlayerAction` `ChangeDimensionAck` |
+| | *client* | its loading screen and `ChangeDimensionAck` |
 | T+1 | `NetworkChunkPublisherUpdate` | still the **old** block position; radius 96 (6 chunks) |
 | T+1 | `AddPlayer` ... | the actors at the target |
 | T+1 | `PlayerAction` `ChangeDimensionAck` | from the server, face 0 |
@@ -31,7 +33,7 @@ What the travelling player gets, in this order:
   publisher update, before `AddPlayer`.
 - **Nothing is sent again**: no attributes, effects, abilities, inventory, own actor data, game rules, spawn position,
   time, rain or `PlayStatus`, although the player had a helmet, Speed II, 13 health and a spawn point and it rained. No
-  `MovePlayer` follows a `/tp` either.
+  `MovePlayer` follows a `/tp` either: a client that takes the position for its eyes gets one `CorrectPlayerMovePrediction`.
 - The runtime and the unique id of the player stay the same.
 - The loading screen ids are one counter for the whole server: the onlooker's own trip before took 0.
 - **Who watched at the start** gets `RemoveActor`, `PlayerLocation` (hidden) and `LocatorBar` in tick T+1.
@@ -54,7 +56,11 @@ From the same captures (sub-chunk request mode, `subchunks_count` 0):
 | an empty column | | | 0 |
 | a floor at y 99 | | | 7 |
 
-The payload is those biome sections and one byte 0. A section like the one below it is the single byte `ff` when it holds one
+`SubChunk` answers count from the same y: a Nether column gives eight entries, y index 0 to 7, all `Success`, both height maps
+"all too high" (its roof is the top of the dimension). In the End, entries of air are `SuccessAllAir`; where part of the chunk is
+void every entry has height map data, and the second map is "all copied", as in the Overworld.
+
+The `LevelChunk` payload is those biome sections and one byte 0. A section like the one below it is the single byte `ff` when it holds one
 biome; Nether sections with several biomes are sent in full, all eight.
 
 ## Q5: Nether portal frames (`frames`)
@@ -89,6 +95,33 @@ What a change does to a lit 2×3 portal:
 | one portal block replaced by air or water | every other portal block goes |
 | water or stone set beside the portal, water flowing against it | it stays |
 | one portal block set again with axis `z` or `unknown` | it stays, mixed |
+
+## Q3: clients that answer badly (`answers`)
+
+Setup and onlookers of Q1; the client's log was checked for every order. Fixture:
+`crates/unastar/src/dimension/travel/testdata/bds-travel-answers.jsonl` (the marks are the letters here).
+
+BDS does not wait for the client: chunks, actors and its own `ChangeDimensionAck` come on the same ticks whatever it sends. What
+hangs on the answer is the player itself, and the two packets do different things:
+
+| The client | Inputs count, gets corrections, others get its `MovePlayer` | `/damage` hurts it | `NetworkChunkPublisherUpdate` |
+|---|---|---|---|
+| (a) sends the loading screen start only | no | no | again every tick |
+| (d) sends the screen's start and end, no acknowledgement | no | **yes** | again every tick |
+| (c) sends the acknowledgement, no screen | yes | yes | twice, then no more |
+| sends all three | yes | yes | twice, then no more |
+
+- **(a) Never.** Nothing gives up: 64 s, no disconnect. The others see the player stand at the target (`AddPlayer`, then no moves).
+  The acknowledgement after that minute sets it free: one `CorrectPlayerMovePrediction` in the next two ticks, it is hurt and
+  walks again. (That (c) is hurt was seen in a run of `travel` where such a player suffocated.)
+- **A second change before the first is answered** goes out at once, and one acknowledgement at the end is enough for both.
+- **(b) After 200 inputs**: as (a) until then, as an ordinary answer after.
+- **(e) The old position in every input**: BDS puts the player at the target all the same and corrects the client once.
+- **(f) An acknowledgement without a travel**: nothing, no answer; the player goes on as before.
+- **(g) A loading screen start without a travel: disconnected** within two ticks, `Disconnect` with the reason `UnexpectedPacket` and no
+  message.
+- **`SubChunkRequest`** naming the old dimension, another one or an unknown one (7): `WrongDimension` for the entry, no more. A column
+  the player was not sent: `LevelChunkDoesntExist`.
 
 ## Q4: the `portals` record (`frames`)
 
@@ -288,3 +321,78 @@ Overworld. The same from the console, `as` the player and `in` any dimension:
   coordinates goes to the dimension the command runs in: from the console `tp A 8 -60 8` brings a player home from the Nether.
 - **`/execute in` scales relative coordinates.** At (80.5, -60, 160.5), `execute at @s in nether run tp @s ~ ~130 ~` leads to
   (10.06, 70, 20.06), and back again to (80.5, -60, 160.5). The height is not scaled.
+
+## Q18: spawning in the Nether (`spawning`, part)
+
+Normal difficulty, five creative players at once, each in a glass cell in another biome, view distance 6, tick distance 4. Fixture:
+`crates/unastar/src/entity/spawning/testdata/bds-nether-spawns.json`. New actors in the first four minutes with nothing removed /
+in 307 s of 17 s pieces with every mob removed between them:
+
+| Biome | Left alone, 240 s | Removed, 307 s |
+|---|---|---|
+| nether wastes (`hell`) | 34 zombified piglins, 3 piglins, 3 striders, 1 enderman, 1 ghast | 120, 98, 7, 4, 3 |
+| crimson forest | 10 piglins, 5 hoglins, 2 zombified piglins, 1 strider | 30, 51, 4, 54 |
+| warped forest | 57 endermen, 4 striders | 120, 75 |
+| soul sand valley | 73 skeletons, 6 striders, 5 ghasts, 1 enderman | 183, 83, 14, 11 |
+| basalt deltas | 41 magma cubes, 13 striders | not counted, 58, 1 ghast |
+
+- **Groups** (one kind within 70 ms and 14 blocks): hoglins 4 at a time (12 of 19, never 3); piglins up to 4 (24 of 48); striders 1 to 5,
+  mostly 2; zombified piglins, endermen and skeletons mostly alone, 2 now and then, never more than 3; ghasts always alone.
+- **Distance** from the player, level: 11 to 44 blocks for those that do not teleport; none was seen farther out.
+- The rates between removals are higher than those left alone: the population limits work in the Nether as well.
+
+Open: caps with a full Overworld, fortresses, zombified piglins from portals.
+
+## Q19: dimensions without players (`idle`)
+
+A ticking area in each dimension with a cow and two hoppers over a chest, 64 dirt in the upper one, the only player in the
+Overworld. All three run alike: the cows walked in each, and 61 to 63 dirt had arrived when the server stopped after about 25 s.
+Started again with **nobody online**, the areas loaded within the first seconds in every dimension: the cows went on
+walking and all 64 dirt were in the chests. Not tried: a repeater clock.
+
+## Q20: into the End (`end`)
+
+- **The last eye.** A survival player clicks a ring's last frame with an ender eye: in the same tick `UpdateBlock` of the frame, the
+  portal's nine blocks, `LevelSoundEvent` `block.end_portal.spawn` in the middle of the ring one block up ((20.5, -59, 0.5) for a
+  ring at y -60), then `block.end_portal_frame.fill` over the frame, both with data -1; one eye less. (The ring's 11 other frames
+  were set by command, facing inwards.)
+- **The change** comes about 5 ticks after a player appears a block over the portal, falling into it: no wait, in survival.
+  `ChangeDimension` with (100, 50, 0), then `MovePlayer` `Respawn` to the same place, **not centred**: x 100.0, z 0.0. The
+  yaw stays, the pitch becomes 0. A cow arrives at the same spot.
+- **The platform**: 5 x 5 obsidian at y 49, x 98 to 102, z -2 to 2, air above it. **Every arrival makes it new**: a stone and a
+  chest put into the obsidian were obsidian again, a stone 2 and one 3 blocks over it were gone; a block of dirt below it stayed.
+- **The exit portal, the first time**: `ShowCredits` (state 0) in the tick after the player stands in it, and nothing else. It stays in
+  the portal until the client answers `ShowCredits` with state 1 (12 s waited, three times). **Every later time there are no
+  credits**: the way home starts in that same tick.
+- **The way home**, the same in both cases:
+
+| Tick | Packet | Content |
+|---|---|---|
+| T (3 to 4 ticks after the answer) | `Respawn` | searching, the player's last respawn place in the Overworld |
+| T | `ChangeDimension` | dimension 0, `respawn` **true**, a loading screen id, position (0, 32767, 0), or the spawn point's feet place |
+| T | `AddPlayer` ..., `PlayerAction` `ChangeDimensionAck` | already in this tick |
+| T+1 | `Respawn` twice | searching with that same position, then ready with the real one (eyes) |
+| T+1 | `SetHealth`, `MovePlayer` (mode `Respawn`) | health is **kept** (16 stayed 16), the look too |
+
+- Without a spawn point the player lands near the world spawn like a new one ((1.5, 4.5), then (1.5, 5.5)); with
+  `/spawnpoint 8 -60 8` at (8.0, -60, 8.0), **not centred**, unlike a respawn after death (10.5 for 10, Q10).
+
+## Q21, Q22: the fight's fixed parts (`end`, `pillars`)
+
+Fixture: `crates/unastar/tests/fixtures/bds_1_26_51_end_fight.json`.
+
+- **Pillars.** Ten places, i = 0 to 9, at angle i x 36 degrees on a circle of 42, each coordinate cut towards zero: (42, 0), (33, 24),
+  (12, 39), (-12, 39), (-33, 24), (-42, 0) ... Top obsidian at y 75 + 3k, radius 2 + k / 3 (integer division), k = 0 to 9; iron bars
+  on k = 1 and 2. **Which k stands where** is a shuffle by the 32-bit Mersenne Twister (MT19937) seeded with the low 32 bits of the
+  world seed: a list 0 to 9, and for i = 1 to 9 it swaps entries i and `next() % (i + 1)`. Right for all four seeds tried
+  (12345, 1, -7, 8589934597). Java's own shuffle gives another order.
+- **Gateways.** The same shuffle of 0 to 19 with a generator seeded afresh; the last entry is used first. At seed 12345 the first
+  gateway is number 19: (91, 75, -29), on a circle of 96 at 18 degrees a step, cut towards zero again. The world database keeps the
+  other 19 in this order.
+- **The dragon** is there from the first arrival, whoever comes: `AddActor` at (0, 128, 0) in the tick before the server's
+  `ChangeDimensionAck`. `BossEvent` `Add` (purple, `entity.ender_dragon.name`, health 1.0) comes 23 ticks after the change and
+  again about every 21 ticks.
+- **After its death** (by `/kill`, seen 25 s later): the exit portal round (0, 66, 0), lit, with the dragon egg on its pillar at
+  y 70; the first gateway open; the record `TheEnd` with `DragonKilled` and `PreviouslyKilled` 1.
+- **A gateway pair.** The first gateway had an exit at (992, 62, -315) and a partner stood there, at (992, 71, -315), with its own
+  exit back at (96, 57, -26).
