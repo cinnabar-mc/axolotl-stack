@@ -15,9 +15,8 @@
 //!   most.
 //! - Emerging and digging it hears nothing and nothing hurts it.
 //!
-//! Saved as `Nuisances`, a list of `ActorId` (Long) and `Anger` (Int), the
-//! names the public description of Bedrock's level format gives; no warden
-//! record of BDS is committed to compare with. Only players are saved: a mob's
+//! Saved as `Nuisances`, a list of `ActorId` (Long), `Anger` (Int) and `Priority`
+//! (Byte), as BDS 1.26.51 does (`mobs/records.json`). Only players are saved: a mob's
 //! id changes hands with its chunk. A player who is not there is remembered
 //! until its anger runs out.
 
@@ -69,6 +68,7 @@ const MOST_SUSPECTS: usize = 64;
 const NUISANCES: &str = "Nuisances";
 const ACTOR: &str = "ActorId";
 const ANGER: &str = "Anger";
+const PRIORITY: &str = "Priority";
 
 /// Somebody the mob is angry at.
 #[derive(Debug, Clone, Copy)]
@@ -532,7 +532,9 @@ pub fn save(world: &World, mob: Entity) -> Option<(&'static str, NBTTag)> {
         .map(|(id, anger)| {
             let nuisance = tag::Compound::builder()
                 .with_long(ACTOR, id)
-                .with_int(ANGER, anger);
+                .with_int(ANGER, anger)
+                // 1 in all six that wardens BDS saved held; not read.
+                .with_byte(PRIORITY, 1);
             NBTTag::Compound(nuisance.build())
         })
         .collect();

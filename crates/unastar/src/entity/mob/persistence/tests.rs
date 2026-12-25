@@ -684,3 +684,264 @@ fn a_piglins_inventory_round_trips_through_leveldb_across_a_restart() {
     let inventory = world.get::<MobInventory>(piglin).unwrap();
     assert_eq!(inventory.slots(), carried);
 }
+
+/// Five chunks of a village as BDS 1.26.51 saved them, after this server had made
+/// it (`testdata/bds-1.26.51-stored-actors.json`): actors with keys that are text and
+/// with keys that are none, and what this server had left of them under its former
+/// keys.
+#[derive(serde::Deserialize)]
+struct StoredByBds {
+    chunks: Vec<ListOfBds>,
+    records: HashMap<String, String>,
+    left_behind: HashMap<String, String>,
+}
+
+#[derive(serde::Deserialize)]
+struct ListOfBds {
+    at: (i32, i32),
+    list: Vec<String>,
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+        .collect()
+}
+
+impl StoredByBds {
+    /// Makes a world in `dir` that has these chunks with their actors.
+    fn put_into(&self, dir: &Path) {
+        use crate::storage::{entity_data_key, entity_ids_key};
+        use crate::world::ChunkPos;
+        let mut server = stored_server(dir);
+        for chunk in &self.chunks {
+            let world = server.ecs.world_mut();
+            world.get_or_create_chunk(chunk.at.0, chunk.at.1).unwrap();
+        }
+        save_all_chunks(&mut server);
+        drop(server);
+        let provider = LevelDBWorldProvider::open(dir).unwrap();
+        let mut batch = bleveldb::WriteBatch::new();
+        for (key, record) in self.records.iter().chain(&self.left_behind) {
+            let key = unhex(key).try_into().unwrap();
+            batch.put(&entity_data_key(key), &unhex(record));
+        }
+        for chunk in &self.chunks {
+            let at = ChunkPos::new(chunk.at.0, chunk.at.1);
+            let list = unhex(&chunk.list.concat());
+            batch.put(&entity_ids_key(at, 0), &list);
+        }
+        provider.database().write(&batch).unwrap();
+    }
+}
+
+type Records = HashMap<Vec<u8>, Vec<u8>>;
+
+/// Every actor record and actor list of the world in `dir`.
+fn actors_on_disk(dir: &Path) -> (Records, Records) {
+    use crate::storage::{KEY_ENTITY_DATA, KEY_ENTITY_IDS};
+    let provider = LevelDBWorldProvider::open(dir).unwrap();
+    let read = |prefix: &[u8]| {
+        let mut found = HashMap::new();
+        provider
+            .database()
+            .read(|db| {
+                let options = bleveldb::ReadOptions::new();
+                let mut iter = db.iter(&options);
+                iter.seek(prefix);
+                while let Some(key) = iter.key().filter(|key| key.starts_with(prefix)) {
+                    let rest = key[prefix.len()..].to_vec();
+                    found.insert(rest, iter.value().unwrap_or_default().to_vec());
+                    iter.next_native();
+                }
+                Ok(())
+            })
+            .unwrap();
+        found
+    };
+    (read(KEY_ENTITY_DATA), read(KEY_ENTITY_IDS))
+}
+
+/// A village of BDS comes into the game whole, and goes back to disk with each actor
+/// once, under the key BDS has for it.
+#[test]
+fn a_village_bds_saved_comes_and_goes_whole() {
+    use crate::item::nbt::unique_id_of;
+    use crate::storage::actor_key;
+    let bds: StoredByBds =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-stored-actors.json")).unwrap();
+    let no_text = |key: &&String| std::str::from_utf8(&unhex(key)).is_err();
+    let raw = bds.records.keys().filter(no_text).count();
+    assert!(raw >= 5 && raw < bds.records.len(), "both kinds: {raw}");
+    assert!(!bds.left_behind.is_empty());
+    // One BDS made itself: it counts its actors from 1 in each start of the world.
+    let made_by_bds = |key: &String| {
+        let key = unhex(key);
+        key[..3] == [0, 0, 0] && key[4..7] == [0, 0, 0] && key[7] > 127
+    };
+    assert!(bds.records.keys().any(made_by_bds));
+
+    let dir = TempDir::new();
+    bds.put_into(&dir.0);
+
+    let mut ids: Vec<i64> = bds
+        .records
+        .values()
+        .map(|record| unique_id_of(&unhex(record)).expect("a record of BDS has one"))
+        .collect();
+    ids.sort_unstable();
+    // Twice: what the first save wrote is read again.
+    for round in 0..2 {
+        let mut server = stored_server(&dir.0);
+        let world = server.ecs.world_mut();
+        for chunk in &bds.chunks {
+            let chunk = world.get_or_create_chunk(chunk.at.0, chunk.at.1).unwrap();
+            let store = world.get::<ChunkActorStore>(chunk).unwrap();
+            assert!(store.foreign.is_empty(), "round {round}: all can be read");
+        }
+        let mut here: Vec<i64> = world
+            .query::<&MobUniqueId>()
+            .iter(world)
+            .map(|id| id.0)
+            .collect();
+        here.sort_unstable();
+        assert_eq!(here, ids, "round {round}");
+        save_all_chunks(&mut server);
+        drop(server);
+
+        let (records, lists) = actors_on_disk(&dir.0);
+        let mut stored: Vec<i64> = records
+            .iter()
+            .map(|(key, record)| {
+                let id = unique_id_of(record).unwrap();
+                assert_eq!(*key, actor_key(id), "round {round}: {id}");
+                id
+            })
+            .collect();
+        stored.sort_unstable();
+        assert_eq!(stored, ids, "round {round}: each once");
+        let mut listed: Vec<&[u8]> = lists.values().flat_map(|list| list.chunks(8)).collect();
+        let mut keys: Vec<&[u8]> = records.keys().map(Vec::as_slice).collect();
+        listed.sort_unstable();
+        keys.sort_unstable();
+        assert_eq!(listed, keys, "round {round}: the lists name all, once");
+    }
+}
+
+/// Actors BDS saved that are tied to one another find each other again: both sides
+/// are known by their unique IDs, whatever keys they are stored under.
+#[test]
+fn leads_and_riders_bds_saved_hold_again() {
+    use crate::entity::mob::leash::Leashed;
+    use crate::entity::riding::mount_of;
+    let bds: StoredByBds =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-tied-actors.json")).unwrap();
+    let dir = TempDir::new();
+    bds.put_into(&dir.0);
+    // Twice: from the records of BDS, then from ours.
+    for round in 0..2 {
+        let mut server = stored_server(&dir.0);
+        let world = server.ecs.world_mut();
+        for chunk in &bds.chunks {
+            let chunk = world.get_or_create_chunk(chunk.at.0, chunk.at.1).unwrap();
+            let store = world.get::<ChunkActorStore>(chunk).unwrap();
+            assert!(store.foreign.is_empty(), "round {round}");
+        }
+        // A knot needs its fence.
+        let fence = crate::registry::BlockRegistry::vanilla()
+            .default_state_id_by_name("minecraft:oak_fence")
+            .unwrap();
+        let knots: Vec<DVec3> = world
+            .query_filtered::<&Position, With<LeashKnot>>()
+            .iter(world)
+            .map(|position| position.0)
+            .collect();
+        for knot in knots {
+            let at = knot.floor().as_ivec3();
+            crate::server::game::blocks::write_block(world, at, fence, false);
+        }
+        server.tick();
+        let world = server.ecs.world_mut();
+        let holders: Vec<Entity> = world
+            .query::<&Leashed>()
+            .iter(world)
+            .map(|lead| lead.holder.expect("its holder is here"))
+            .collect();
+        assert_eq!(holders.len(), 2, "round {round}: two cows on leads");
+        for holder in holders {
+            assert!(world.get::<LeashKnot>(holder).is_some());
+        }
+        let kinds: Vec<(Entity, String)> = world
+            .query::<(Entity, &MobKind)>()
+            .iter(world)
+            .map(|(mob, kind)| (mob, kind.0.identifier.to_string()))
+            .collect();
+        let the = |name: &str| {
+            let mut found = kinds.iter().filter(|(_, kind)| kind == name);
+            let (mob, _) = found.next().unwrap_or_else(|| panic!("no {name}"));
+            *mob
+        };
+        let (pig, boat) = (the("minecraft:pig"), the("minecraft:boat"));
+        assert_eq!(mount_of(world, pig), Some(boat), "round {round}");
+        save_all_chunks(&mut server);
+    }
+}
+
+/// Actors of the menagerie BDS 1.26.51 saved come in as they were and go back with
+/// the same tags: a painting that looks north, slimes of three sizes, a zombie with
+/// Speed, a shorn sheep, the timer of a copper golem, names that show from afar.
+#[test]
+fn a_menagerie_of_bds_is_written_back_as_it_came() {
+    use crate::item::nbt::{DiskNbt, without_storage_keys};
+    #[derive(serde::Deserialize)]
+    struct Menagerie {
+        records: HashMap<String, String>,
+    }
+    let bds: Menagerie =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-menagerie.json")).unwrap();
+    let read = |record: &[u8]| {
+        let record = without_storage_keys(record);
+        match NBTTag::read(&mut &record[..], DiskNbt).unwrap() {
+            NBTTag::Compound(fields) => fields.0,
+            other => panic!("no compound: {other:?}"),
+        }
+    };
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    });
+    let world = server.ecs.world_mut();
+    let mut wrong = Vec::new();
+    for (name, record) in &bds.records {
+        let record = unhex(record);
+        let actor = restore_mob(world, &record).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let (came, went) = (read(&record), read(&encode_for_tests(world, actor)));
+        for tag in [
+            "ActiveEffects",
+            "CustomName",
+            "CustomNameVisible",
+            "Direction",
+            "HasExecuted",
+            "Motif",
+            "Sheared",
+            "Size",
+            "TimeStamp",
+            "Variant",
+        ] {
+            // A name that is not there does not show on BDS either.
+            if came.contains_key(tag) && came.get(tag) != went.get(tag) {
+                wrong.push(format!("{name}: {:?}, BDS {:?}", went.get(tag), came[tag]));
+            }
+        }
+        if name.starts_with("zombie") {
+            let speed = world
+                .get::<crate::entity::components::Effects>(actor)
+                .unwrap();
+            let speed = speed.get(crate::entity::components::EffectType::SPEED);
+            assert_eq!(speed.expect("it runs").level, 1);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert_eq!(bds.records.len(), 7);
+}

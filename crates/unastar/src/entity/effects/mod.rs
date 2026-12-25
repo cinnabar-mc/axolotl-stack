@@ -507,7 +507,7 @@ fn send_mob_effect(
 
 /// Recompute everything the active effects change: modifiers, maximum
 /// health, absorption, flags and (mobs) the visible effects.
-fn refresh(world: &mut World, entity: Entity) {
+pub(crate) fn refresh(world: &mut World, entity: Entity) {
     let Some(effects) = world.get::<Effects>(entity) else {
         return;
     };

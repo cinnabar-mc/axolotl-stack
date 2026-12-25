@@ -8,7 +8,7 @@
 //! | Tag | Type | Meaning |
 //! |---|---|---|
 //! | `identifier` | String | actor identifier |
-//! | `UniqueID` | Long | unique ID, stable across saves ([`MobUniqueId`]) |
+//! | `UniqueID` | Long | unique ID, stable across saves ([`MobUniqueId`]); the record's key comes of it (`storage::keys::actor_key`). BDS writes the bytes of the key into the record too, as a string that is no text: they are left out as it is read (`item::nbt::without_storage_keys`) |
 //! | `Pos` | List of 3 Float | feet position |
 //! | `Rotation` | List of 2 Float | body yaw, pitch (degrees) |
 //! | `Motion` | List of 3 Float | velocity, blocks per tick |
@@ -23,21 +23,24 @@
 //! | `GrowthPaused` | Byte | baby growth paused |
 //! | `entries` | List of Compound | `minecraft:spawn_entity` timers by rule: `SpawnTimer` (Int, ticks until the rule fires, 0 = roll a new wait) and `StopSpawning` (Byte, a fired single-use rule) |
 //! | `HasExecuted` | Byte | `minecraft:timer`: it fired already (listed for timers on minecraft.wiki) |
-//! | `TimerRemaining`, `TimerSpan` | Int, Int | `minecraft:timer`: ticks until it fires, the span it was drawn. Our names: BDS keeps a Long `TimeStamp` beside `HasExecuted`, whose meaning is unknown, so it is neither read nor written |
+//! | `TimeStamp` | Long | `minecraft:timer`: the tick of the world it runs out in. It goes on while the mob is stored. `TimerRemaining` and `TimerSpan` (Int), ours from before, are still read |
 //! | `UnastarTransformation` | Int | ticks until it turns into something else (a cure, a zombie under water), once that began |
 //! | `Mainhand`, `Offhand` | List of 1 item Compound | held items ([`crate::entity::mob::gear::persist`]: `Name`, `Count`, `Damage`, `WasPickedUp`, optional `tag`) |
 //! | `Armor` | List of 4 item Compounds | head, chest, legs, feet |
 //! | `SlotDropChances` | List of Compound | authored drop chances: `Slot` (String: `mainhand`, `offhand`, `head`, `chest`, `legs`, `feet`) and `DropChance` (Float) |
 //! | `ChestItems`, `InventoryVersion` | List of item Compounds, String | what the mob carries (`minecraft:inventory`): each slot's item with its `Slot` (Byte) |
-//! | `Nuisances` | List of Compound | the players a warden is angry at, `ActorId` (Long) and `Anger` (Int) ([`crate::entity::mob::life::suspicion`]) |
+//! | `Nuisances` | List of Compound | the players a warden is angry at, `ActorId` (Long), `Anger` (Int) and `Priority` (Byte, 1 in each one BDS saved) ([`crate::entity::mob::life::suspicion`]) |
 //! | `AllayDuplicationCooldown` | Long | ticks until the allay can be duplicated again, when it waits ([`crate::entity::mob::life::allay`]) |
 //! | `PendingEquip` | List of 1 item Compound | an item it took and has not put on yet. Our name, as the next one: neither is in the public description of BDS's records |
 //! | `OwesTrade` | Byte | it kept a player's currency and has not paid for it yet |
 //! | `canPickupItems`, `hasSetCanPickupItems` | Byte | the `pickup_based_on_chance` roll, once made |
 //! | `Pose` | Compound | an armor stand's ([`super::armor_stand`]): `PoseIndex` (Int, 0 to 12) and `LastSignal` (Int, the redstone signal it last saw) |
-//! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `LinkID` (Int, its place) |
+//! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `linkID` (Int, its place) |
 //! | `CustomName` | String | the name a name tag or a command gave the mob, when named |
 //! | `CustomNameVisible` | Byte | the name shows from afar (`minecraft:nameable` `always_show`), with `CustomName` |
+//! | `ActiveEffects` | List of Compound | the effects on it (`effects`) |
+//! | `Sheared` | Byte | it is shorn |
+//! | `Size` | Byte | how big a slime, magma cube or sulfur cube is, its `Variant` again: BDS goes by this one |
 //! | `LeasherID` | Long | the `UniqueID` of the holder of the lead it is on ([`super::leash`]), when leashed |
 //! | `HomePos`, `HomeDimensionId` | List of 3 Float, Int | where the mob belongs (`minecraft:home`, [`super::life::home`]), when it has a home |
 //! | `Invul`, `AirAttack` | Int, Byte | a wither's ticks left to grow, and whether it is not armoured yet ([`super::boss::wither`]) |
@@ -74,6 +77,7 @@
 mod bds_zombie;
 mod bucketed;
 mod copied;
+mod effects;
 mod load;
 pub mod loose;
 mod save;
@@ -122,6 +126,8 @@ pub(super) const SPAWN_BONUS_MODIFIER: &str = "RandomSpawnBonus";
 /// The dimension of a stored actor, and the ticks until a portal takes it.
 pub(super) const DIMENSION: &str = "DimensionId";
 pub(super) const PORTAL_COOLDOWN: &str = "PortalCooldown";
+pub(super) const TIMER_AT: &str = "TimeStamp";
+/// What this server wrote in place of [`TIMER_AT`] before.
 pub(super) const TIMER_REMAINING: &str = "TimerRemaining";
 const TRANSFORMATION: &str = "UnastarTransformation";
 pub(super) const TIMER_SPAN: &str = "TimerSpan";
