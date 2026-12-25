@@ -24,7 +24,7 @@ pub enum CoreComponentError {
     Randomised(&'static str),
     #[error("the range of `{0}` is empty")]
     EmptyRange(&'static str),
-    #[error("authored movement `max` bound is not implemented")]
+    #[error("a movement `max` bound other than 0 over a speed of 0 is not implemented")]
     MovementMax,
     #[error("movement requires `value`")]
     MovementValue,
@@ -219,11 +219,16 @@ fn apply_health(spec: &HealthSpec, entity: &mut EntityWorldMut<'_>) {
 }
 
 fn compile_movement(b: body::Movement) -> Result<Drawn<f32>, ComponentCompileError> {
-    if b.max.is_some() {
+    let value = b.value.as_ref().ok_or(CoreComponentError::MovementValue)?;
+    let speed = Drawn::compile(value, "value")?;
+    // The shulker's 0 over 0, the only bound the packs author, holds nothing
+    // back. Its attribute's own maximum is 0 as well, in its native summon.
+    if b.max
+        .is_some_and(|max| max != 0.0 || speed != Drawn::Fixed(0.0))
+    {
         return Err(CoreComponentError::MovementMax.into());
     }
-    let value = b.value.as_ref().ok_or(CoreComponentError::MovementValue)?;
-    Ok(Drawn::compile(value, "value")?)
+    Ok(speed)
 }
 
 fn apply_movement(speed: &Drawn<f32>, entity: &mut EntityWorldMut<'_>) {
@@ -384,6 +389,7 @@ mod tests {
         for component in ["minecraft:movement", "minecraft:scale"] {
             let _ = compile_error(json!({(component): {"value": 1, "max": 2}}));
         }
+        let _ = compile_error(json!({"minecraft:movement": {"value": 1, "max": 0}}));
         let _ = compile_error(json!({"minecraft:scale": {"value": [0.5, 1.0]}}));
         // A range is empty the wrong way round.
         for component in ["minecraft:movement", "minecraft:health"] {
