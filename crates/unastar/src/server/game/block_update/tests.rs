@@ -908,10 +908,6 @@ fn more_plants_stay_on_the_soils_bds_keeps_them_on() {
     assert!(checked > 9_000, "{checked}");
 }
 
-fn property(state: u32, name: &str) -> String {
-    value_str(state, name)
-}
-
 /// A chorus tree comes down whole once its end stone goes: a stem, a branch, a
 /// flower on top and one at the end of the branch.
 #[test]
@@ -1015,14 +1011,14 @@ fn a_pale_moss_carpet_takes_its_sides_from_its_neighbours() {
     let mut cell = Cell::new();
     cell.set(IVec3::ZERO, carpet, true);
     cell.set(IVec3::X, lamp, true);
-    assert_eq!(property(cell.get(IVec3::ZERO), EAST), "short");
+    assert_eq!(value_str(cell.get(IVec3::ZERO), EAST), "short");
     cell.set(IVec3::new(1, 1, 0), lamp, true);
     cell.set(IVec3::Y, top, true);
-    assert_eq!(property(cell.get(IVec3::ZERO), EAST), "tall");
+    assert_eq!(value_str(cell.get(IVec3::ZERO), EAST), "tall");
     assert_eq!(cell.get(IVec3::Y), top);
     cell.set(IVec3::new(1, 1, 0), air(), true);
     assert_eq!(cell.get(IVec3::Y), air());
-    assert_eq!(property(cell.get(IVec3::ZERO), EAST), "short");
+    assert_eq!(value_str(cell.get(IVec3::ZERO), EAST), "short");
 }
 
 /// The lowest block of hanging moss is its tip.
@@ -1033,10 +1029,10 @@ fn hanging_moss_ends_in_one_tip() {
     cell.set(IVec3::Y * 2, default_state("minecraft:stone"), true);
     cell.set(IVec3::Y, moss, true);
     cell.set(IVec3::ZERO, moss, true);
-    let tips = |cell: &Cell| [IVec3::Y, IVec3::ZERO].map(|at| property(cell.get(at), "tip"));
+    let tips = |cell: &Cell| [IVec3::Y, IVec3::ZERO].map(|at| value_str(cell.get(at), "tip"));
     assert_eq!(tips(&cell), ["false", "true"]);
     cell.set(IVec3::ZERO, air(), true);
-    assert_eq!(property(cell.get(IVec3::Y), "tip"), "true");
+    assert_eq!(value_str(cell.get(IVec3::Y), "tip"), "true");
 }
 
 /// Spikes thin out toward their tip, and two tips that meet merge until one of
@@ -1048,7 +1044,7 @@ fn spikes_take_their_thickness_from_their_column() {
     let entry = BlockRegistry::vanilla()
         .get_by_name("minecraft:sulfur_spike")
         .unwrap();
-    let thickness = |cell: &Cell, y: i32| property(cell.get(IVec3::Y * y), "dripstone_thickness");
+    let thickness = |cell: &Cell, y: i32| value_str(cell.get(IVec3::Y * y), "dripstone_thickness");
     let place = |cell: &mut Cell, y: i32, pitch: f32| {
         let at = IVec3::Y * y;
         let placed = spikes::placed(cell, at, entry, entry.default_state_id, pitch);
