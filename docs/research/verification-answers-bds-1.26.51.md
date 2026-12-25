@@ -92,6 +92,9 @@ the two worlds answered otherwise were clicked three times more. Fixture: `block
 - **BDS does not build a world twice alike.** Two runs of a seed agree on the terrain, but glow lichen differs almost everywhere, and in places sculk, moss, cave vines, dripstone, coral
   colours, coal, cinnabar and sulfur. `two_runs_differ` in each fixture counts them by place. A test can ask of those kinds only how many there are.
 - `/locate biome` does not know `deep_warm_ocean`.
+- **Camps and trail ruins:** `/locate structure` from beside the predicted starts, the same in both worlds of a seed. All 32 places it names hold the structure, whose blocks and
+  block entities are in `bds_1_26_51_seed_{12345,1}_camps.json` (5 x 5 chunks, 9 x 9 for the ruins, some 40 blocks high), with the answers under `locate`. Only two of the 32 are
+  within 40 blocks of the first predicted start, so the grid of `overworld_sites.py` is not BDS's for them.
 
 ## B3: tried, not played whole
 
