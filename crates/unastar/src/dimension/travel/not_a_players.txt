@@ -295,6 +295,7 @@ MoveToWaterGoal
 MoveTowardsTargetGoal
 MovementConfig
 MovementSounds
+MovingIn
 NameableConfig
 NapGoal
 NearestAttackableTargetGoal
@@ -425,6 +426,7 @@ StayWhileSittingGoal
 StaysInDimension
 SteeringItems
 StompTurtleEggGoal
+StoredWaits
 StrollTowardsVillageGoal
 Struck
 Stuck
