@@ -2193,6 +2193,7 @@ fn dropped_projectiles_and_tnt_meet_the_floor() {
 /// moving actor gets one position update in every `44 / 80` of the actor's
 /// maximum dropped ticks (10 by default, 7 for the trident, 5 for the thrown
 /// bottles and TNT), rounded down, and each update names that number. The
+/// nautiluses have no such component (0): they are sent every tick. The
 /// rule is replayed against BDS cows, eggs, snowballs, arrows and orbs in
 /// `net::bds_replication`.
 #[test]
@@ -2236,8 +2237,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         ("minecraft:turtle", 5),
         ("minecraft:guardian", 5),
         ("minecraft:elder_guardian", 5),
-        ("minecraft:nautilus", 5),
-        ("minecraft:zombie_nautilus", 5),
+        ("minecraft:nautilus", 0),
+        ("minecraft:zombie_nautilus", 0),
         (HORSE, 5),
         (DONKEY, 5),
         (MULE, 5),
@@ -2293,8 +2294,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         assert!(
             updates
                 .windows(2)
-                .all(|pair| pair[1].0 - pair[0].0 == dropped),
-            "{identifier}: updates at {updates:?}, expected every {dropped} ticks"
+                .all(|pair| pair[1].0 - pair[0].0 == dropped.max(1)),
+            "{identifier}: updates at {updates:?}, expected {dropped} dropped"
         );
         assert!(
             updates

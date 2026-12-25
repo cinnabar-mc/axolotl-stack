@@ -51,10 +51,12 @@ use crate::entity::mob::components::angry::AngryConfig;
 use crate::entity::mob::components::{HurtByTargetGoal, OnFriendlyAnger};
 use crate::entity::mob::constants::{MOB_EYE_HEIGHT_RATIO, TICKS_PER_SECOND};
 use crate::entity::mob::events::{MobFacts, fire_event, is_family};
+use crate::entity::mob::leash::Leashed;
 use crate::entity::mob::state::{AttackTarget, Dead, LastAttack, LastHurt};
 use crate::registry::collision::Aabb;
 use crate::world::rules::Difficulty;
 use jolyne::valentine::actor_flags;
+use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
 
 /// An angry mob's running state.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -378,17 +380,38 @@ fn broadcast(world: &mut World, mob: Entity, config: &AngryConfig, receivers: &m
             continue;
         }
         if let Some(filter) = &config.broadcast_filter
-            && !filter.evaluate(&MobFacts {
+            && !filter.evaluate(&SpreadFacts(MobFacts {
                 world,
                 entity: receiver,
                 other: Some(mob),
-            })
+            }))
         {
             continue;
         }
         if crate::entity::mob::ai::provoke(world, receiver, target) {
             friendly_anger(world, receiver, mob);
         }
+    }
+}
+
+/// The facts of `broadcast_filters`: the receiver's, with the angry mob as
+/// `other`, as the panda's and the bee's need them. `is_leashed_to` asks for a
+/// lead held by the actor that calls the filter, here the angry mob: whether
+/// the receiver is on its lead (the wandering trader's llamas, provisional).
+struct SpreadFacts<'w>(MobFacts<'w>);
+
+impl FilterContext for SpreadFacts<'_> {
+    fn fact(&self, subject: Subject, test: &FilterTest) -> Option<Fact> {
+        if test.builtin() == Some(BuiltinTest::IsLeashedTo) {
+            let MobFacts {
+                world,
+                entity,
+                other,
+            } = self.0;
+            let holder = world.get::<Leashed>(entity).and_then(|lead| lead.holder);
+            return Some(Fact::Bool(holder.is_some() && holder == other));
+        }
+        self.0.fact(subject, test)
     }
 }
 
