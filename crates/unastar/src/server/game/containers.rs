@@ -659,13 +659,13 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
         }
     };
     // An open lid is in its place already.
-    if kind == ContainerKind::ShulkerBox
-        && !world
-            .resource::<BlockContainers>()
-            .viewers
-            .contains_key(&clicked)
-        && shulker::lid_blocked(world, clicked)
-    {
+    let viewed = |world: &World| {
+        let viewers = &world.resource::<BlockContainers>().viewers;
+        viewers
+            .get(&clicked)
+            .is_some_and(|viewers| !viewers.is_empty())
+    };
+    if kind == ContainerKind::ShulkerBox && !viewed(world) && shulker::lid_blocked(world, clicked) {
         return true;
     }
     let screen = BlockScreen {

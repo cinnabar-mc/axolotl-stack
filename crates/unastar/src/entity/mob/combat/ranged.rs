@@ -84,7 +84,7 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
         feet,
         height,
         aim,
-        target,
+        target: Some(target),
         power: config.power,
         from: None,
     };
@@ -127,7 +127,8 @@ struct Muzzle {
     height: f64,
     /// The centre of the target's box.
     aim: DVec3,
-    target: Entity,
+    /// Whom a homing projectile follows.
+    target: Option<Entity>,
     /// The shooter's launch speed, if it names one.
     power: Option<f64>,
     /// Where the shot starts, instead of where the projectile's anchor says.
@@ -163,6 +164,7 @@ pub fn shoot_from(
         feet,
         height,
         aim: at,
+        target: None,
         power: None,
         from: Some(from),
     };
@@ -289,7 +291,9 @@ fn launch_shot(
             show_fire(world, projectile, true);
         }
     }
-    if rules.homing {
+    if rules.homing
+        && let Some(target) = target
+    {
         homing::begin(world, projectile, shooter, target);
     }
     // Its first viewers see it as shot, not as it was created.
