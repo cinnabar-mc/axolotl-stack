@@ -9,12 +9,12 @@ use crate::dimension::portal::is_portal;
 use crate::dimension::portal::passers::{COOLDOWN, CameThrough};
 use crate::dimension::portal::records::PortalRecords;
 use crate::entity::components::{DroppedItem, EffectType, Effects, Tags, Velocity};
-use crate::entity::mob::MobKind;
 use crate::entity::mob::components::explode::Fuse;
 use crate::entity::mob::interaction::naming::{CustomName, set_custom_name};
 use crate::entity::mob::persistence::{
     self, MobUniqueId, encode_for_tests, restore_actors_of_chunk, unload_mob,
 };
+use crate::entity::mob::{MobKind, MobRegistry};
 use crate::entity::projectile::launch;
 use crate::entity::projectile::pearl::Pearl;
 use crate::entity::spawn_item_drop;
@@ -151,8 +151,11 @@ fn what_touches_a_portal_goes_when_the_other_side_has_one() {
     room.portal(Nether);
     room.place(cow, INSIDE);
     room.here(Overworld, |world| {
-        item(world, "minecraft:diamond", 5, INSIDE);
-        spawn_orb(world, INSIDE, 3);
+        let drop = item(world, "minecraft:diamond", 5, INSIDE).entity();
+        let orb = spawn_orb(world, INSIDE, 3);
+        for tagged in [drop, orb] {
+            world.entity_mut(tagged).insert(Tags(vec!["mine".into()]));
+        }
         prime_tnt(world, CORNER[0], None).unwrap();
     });
     room.spawn(Overworld, "minecraft:snowball", INSIDE + DVec3::Y * 1.5);
@@ -184,7 +187,12 @@ fn what_touches_a_portal_goes_when_the_other_side_has_one() {
     assert!(came.iter().eq(expected), "{came:?}");
     assert_eq!(room.count("minecraft:diamond"), 5);
     for left in [room.all::<DroppedItem>(), room.all::<XpOrb>()] {
-        assert!(matches!(left[..], [one] if one.dimension() == Nether));
+        let [one] = left[..] else {
+            panic!("{left:?}");
+        };
+        assert_eq!(one.dimension(), Nether);
+        let one = one.get(room.server.ecs.world()).unwrap();
+        assert_eq!(one.get::<Tags>().unwrap().0, ["mine"]);
     }
 
     let world = room.server.ecs.world();
@@ -251,6 +259,45 @@ fn riders_mounts_and_arrows_stay() {
         assert!(stays.get(room.server.ecs.world()).is_some());
     }
     assert!(room.all::<CameThrough>().is_empty());
+}
+
+/// Portals take none of the actors the packs bind to their dimension; those of
+/// them that can be spawned here.
+#[test]
+fn portals_leave_everything_that_is_bound_to_its_dimension() {
+    let mut room = Room::of(server());
+    let stay = room.here(Overworld, |world| {
+        let bound = unastar_data::actor_definitions::vanilla()
+            .iter()
+            .filter(|definition| {
+                let component = "minecraft:dimension_bound";
+                definition.components.contains_key(component)
+            })
+            .map(|definition| definition.description.identifier.to_string());
+        let mut stay = Vec::new();
+        for name in bound.collect::<Vec<_>>() {
+            if world.resource::<MobRegistry>().get(&name).is_none() {
+                continue;
+            }
+            let actor = spawn_mob(world, &name, INSIDE, 0.0, SpawnCause::Spawned).unwrap();
+            assert!(!may_go(world, actor), "{name}");
+            stay.push(name);
+        }
+        stay.sort();
+        stay
+    });
+    let expected = [
+        "arrow",
+        "fireball",
+        "fishing_hook",
+        "small_fireball",
+        "thrown_trident",
+        "wither_skull",
+        "wither_skull_dangerous",
+    ];
+    for name in expected {
+        assert!(stay.contains(&format!("minecraft:{name}")), "{name}");
+    }
 }
 
 /// What stays in the portal it came out of is not sent back; it goes back once
@@ -607,9 +654,16 @@ fn a_stored_pearl_pulls_nobody() {
     let thrower = pearl.get(room.server.ecs.world()).unwrap();
     let thrower = thrower.get::<Pearl>().unwrap().thrower;
     pearl.within(room.server.ecs.world_mut(), |world, pearl| {
-        let nbt = encode_for_tests(world, pearl);
+        let id = persistence::unique_id(world, pearl);
+        let chunks = world.resource::<ChunkManager>();
+        let chunk = chunks.get_by_coords(POOL.x >> 4, POOL.z >> 4).unwrap();
+        // As a save of its chunk and a load of it do.
+        let saved = persistence::snapshot_chunks(world, &[chunk], false).remove(0);
+        let actors = saved.column.expect("something to save").actors;
+        let stored = actors.iter().find(|actor| actor.unique_id == id);
+        let stored = stored.expect("the pearl is saved");
         unload_mob(world, pearl);
-        let pearl = persistence::restore_mob(world, &nbt).expect("a stored pearl");
+        let pearl = persistence::restore_mob(world, &stored.nbt).expect("a stored pearl");
         assert_eq!(world.get::<Pearl>(pearl), Some(&Pearl::restored(thrower)));
     });
     room.bobs(60);

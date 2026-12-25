@@ -137,6 +137,7 @@ impl UpdateTarget for Live<'_> {
             });
         }
         crate::server::game::block_update::coral::changed(self.0, pos, false);
+        crate::server::game::bubbles::changed(self.0, pos);
     }
 
     fn pop(&mut self, pos: IVec3, state: u32) {
@@ -318,7 +319,12 @@ pub(crate) fn take_source(world: &mut World, pos: IVec3) -> Option<LiquidKind> {
         layer: Some(air),
     };
     send_layer(world, &stored, pos);
-    crate::server::game::block_update::world_changed(world, pos, false);
+    if registry.is(state, BlockId::BUBBLE_COLUMN) {
+        // Nothing is left of it without its water.
+        blocks::set_block(world, pos, air, false);
+    } else {
+        crate::server::game::block_update::world_changed(world, pos, false);
+    }
     Some(liquid.kind)
 }
 
@@ -414,6 +420,37 @@ fn flush(world: &mut World) {
                     let _ = session.send(packet.clone());
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::game::capture_replay::Replay;
+    use crate::world::chunk::blocks::{STONE, WATER};
+
+    /// What the engine puts into a bubble column (lava that hardened) ends the
+    /// bubbles above it, as any other block does.
+    #[test]
+    fn a_block_the_liquids_make_ends_a_bubble_column() {
+        let mut h = Replay::new();
+        let floor = IVec3::new(3, -61, 0);
+        for up in 1..=4 {
+            h.set(floor + IVec3::Y * up, "minecraft:water");
+        }
+        h.set(floor, "minecraft:soul_sand");
+        let bubbles = |h: &mut Replay, up| {
+            let world = h.world();
+            let state = world.block_at(floor + IVec3::Y * up).unwrap();
+            world.registry().is(state, BlockId::BUBBLE_COLUMN)
+        };
+        assert!((1..=4).all(|up| bubbles(&mut h, up)));
+        Live(h.world()).write(floor + IVec3::Y * 2, *STONE);
+        assert!(bubbles(&mut h, 1));
+        for up in 3..=4 {
+            let above = h.world().block_at(floor + IVec3::Y * up);
+            assert_eq!(above, Some(*WATER));
         }
     }
 }

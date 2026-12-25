@@ -151,6 +151,9 @@ fn throw_held(world: &mut World, player: Entity) {
         );
         return;
     }
+    if actor == ActorType::EnderPearl && super::pearl::has_enough(world, player) {
+        return;
+    }
     let cooldown = stack
         .item()
         .and_then(crate::item::cooldown::cooldown)

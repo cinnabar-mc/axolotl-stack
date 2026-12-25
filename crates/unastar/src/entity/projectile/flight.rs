@@ -1,6 +1,7 @@
 //! Projectile flight: one tick of movement, collision and hit resolution.
 
-use std::ops::Range;
+use std::collections::HashMap;
+use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -26,6 +27,7 @@ use crate::entity::mob::constants::{
     REAPPEARED_SOUND,
 };
 use crate::entity::mob::net::sound::queue_synced_sound;
+use crate::entity::mob::persistence::chunk_at;
 use crate::entity::mob::state::Dead;
 use crate::entity::systems::OUT_OF_WORLD_DEPTH;
 use crate::entity::systems::physics::{collect_block_boxes, living_liquid};
@@ -71,10 +73,61 @@ pub(super) enum Target {
     Actor(Entity),
 }
 
+/// The mobs by the chunk they stand in, so that a projectile looks at those
+/// near it only. Made once in a tick with projectiles; one that moves or is
+/// gone since is looked up again, one that came is hit from the next tick on.
+#[derive(Default)]
+struct MobColumns {
+    columns: HashMap<(i32, i32), Vec<(usize, Entity)>>,
+    /// The widest mob, in blocks.
+    widest: f64,
+}
+
+impl MobColumns {
+    fn fill<'a>(&mut self, mobs: impl Iterator<Item = (Entity, &'a Position, &'a PhysicsBody)>) {
+        self.columns.clear();
+        self.widest = 0.0;
+        for (index, (mob, position, body)) in mobs.enumerate() {
+            let column = self.columns.entry(chunk_at(position)).or_default();
+            column.push((index, mob));
+            self.widest = self.widest.max(body.width);
+        }
+    }
+
+    /// The mobs whose boxes, grown by `grow`, may reach into `swept`, in the
+    /// order they were given.
+    fn near(&self, swept: &Aabb, grow: f64, out: &mut Vec<(usize, Entity)>) {
+        out.clear();
+        let reach = self.widest / 2.0 + grow;
+        let column = |at: f64| (at.floor() as i32) >> 4;
+        let xs = column(swept.min.x - reach)..=column(swept.max.x + reach);
+        let zs = column(swept.min.z - reach)..=column(swept.max.z + reach);
+        // One as fast as nothing in the game crosses more columns than there
+        // are with mobs in them.
+        let across = |range: &RangeInclusive<i32>| i64::from(range.end() - range.start()) + 1;
+        if across(&xs) * across(&zs) > self.columns.len() as i64 {
+            for ((x, z), mobs) in &self.columns {
+                if xs.contains(x) && zs.contains(z) {
+                    out.extend(mobs);
+                }
+            }
+        } else {
+            for x in xs {
+                for z in zs.clone() {
+                    out.extend(self.columns.get(&(x, z)).into_iter().flatten());
+                }
+            }
+        }
+        out.sort_unstable();
+    }
+}
+
 /// Reused per-tick buffers.
 #[derive(Default)]
 pub struct ProjectileScratch {
     due: Vec<(Entity, Arc<ProjectileRules>)>,
+    mobs: MobColumns,
+    near: Vec<(usize, Entity)>,
     boxes: Vec<Aabb>,
     hits: Vec<(f64, Target)>,
 }
@@ -92,15 +145,23 @@ pub fn tick_projectiles(
     players: &mut QueryState<(Entity, &Position, Option<&GameMode>, Option<&Health>), With<Player>>,
     mut scratch: Local<ProjectileScratch>,
 ) {
-    let ProjectileScratch { due, boxes, hits } = &mut *scratch;
+    let scratch = &mut *scratch;
+    let mut due = std::mem::take(&mut scratch.due);
     due.extend(
         projectiles
             .iter(world)
             .map(|(entity, config)| (entity, Arc::clone(&config.0))),
     );
-    for (projectile, rules) in due.drain(..) {
-        step(world, projectile, &rules, mobs, players, boxes, hits);
+    if !due.is_empty() {
+        let mobs = mobs.iter(world);
+        scratch
+            .mobs
+            .fill(mobs.map(|(mob, position, body, _)| (mob, position, body)));
     }
+    for (projectile, rules) in due.drain(..) {
+        step(world, projectile, &rules, mobs, players, scratch);
+    }
+    scratch.due = due;
 }
 
 #[allow(clippy::type_complexity)]
@@ -113,8 +174,7 @@ fn step(
         (Without<Dead>, Without<Projectile>),
     >,
     players: &mut QueryState<(Entity, &Position, Option<&GameMode>, Option<&Health>), With<Player>>,
-    boxes: &mut Vec<Aabb>,
-    hits: &mut Vec<(f64, Target)>,
+    scratch: &mut ProjectileScratch,
 ) {
     use crate::entity::systems::physics::BlockSource;
     let (Some(from), Some(velocity), Some(flight)) = (
@@ -138,6 +198,13 @@ fn step(
     let now = world.resource::<TickCounter>().current;
     let ticks = now.saturating_sub(flight.launched_tick) + 1;
 
+    let ProjectileScratch {
+        mobs: columns,
+        near,
+        boxes,
+        hits,
+        ..
+    } = scratch;
     hits.clear();
     let to = from + velocity;
     let swept = Aabb::new(from.min(to), from.max(to)).inflate(DVec3::splat(1e-7));
@@ -158,7 +225,11 @@ fn step(
             && !rules.ignored.contains(&actor)
             && !pierced.contains(&entity)
     };
-    for (entity, position, body, kind) in mobs.iter(world) {
+    columns.near(&swept, grow, near);
+    for &(_, mob) in near.iter() {
+        let Ok((entity, position, body, kind)) = mobs.get(world, mob) else {
+            continue;
+        };
         if !candidate(entity, kind.0.actor_type) {
             continue;
         }

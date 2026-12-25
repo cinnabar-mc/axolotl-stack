@@ -31,7 +31,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use unastar_data::actor_components::body::ActorDamageCause;
 
-use crate::dimension::OnlinePlayers;
+use crate::dimension::{OnlinePlayers, worlds};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{Health, PlayerSession, Position};
 use crate::entity::mob::combat::Hit;
@@ -81,9 +81,12 @@ const BUBBLES_RISE: f64 = 0.7;
 const WHIRLPOOL_PULL: f64 = 0.3;
 /// Ticks a pearl waits for its chunk before it is gone.
 const WAITS: u32 = 400;
-/// The chunks pearls keep in memory at most, in each dimension. Those beyond
-/// wait in vain.
+/// The chunks pearls keep in memory at most, in each dimension. Those a pearl
+/// is in already stay; one that comes to another then waits in vain.
 const MAX_CHUNKS: usize = 1024;
+/// The pearls of one player there may be at once, wherever they are: no hall of
+/// stasis chambers comes near. Its next throw does nothing.
+pub(crate) const MAX_PER_THROWER: usize = 256;
 
 /// A thrown pearl.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,10 +120,30 @@ impl Pearl {
     }
 }
 
+/// Whether `player` has as many pearls out as it may.
+pub(super) fn has_enough(world: &World, player: Entity) -> bool {
+    let Some(PlayerUniqueId(player)) = world.get::<PlayerUniqueId>(player).copied() else {
+        return false;
+    };
+    let pearls = worlds(world).map(|world| {
+        world.try_query::<&Pearl>().map_or(0, |mut pearls| {
+            let pearls = pearls.iter(world);
+            pearls.filter(|pearl| pearl.thrower == player).count()
+        })
+    });
+    pearls.sum::<usize>() >= MAX_PER_THROWER
+}
+
 /// System, before the chunks are loaded and unloaded: the chunks with pearls
 /// in them stay in memory, without ticking.
 pub fn keep_chunks(pearls: Query<&Position, With<Pearl>>, mut manager: ResMut<ChunkManager>) {
-    let chunks: BTreeSet<(i32, i32)> = pearls.iter().map(chunk_at).take(MAX_CHUNKS).collect();
+    let wanted: BTreeSet<(i32, i32)> = pearls.iter().map(chunk_at).collect();
+    let mut chunks: BTreeSet<_> = wanted
+        .intersection(manager.pearl_chunks())
+        .copied()
+        .collect();
+    let room = MAX_CHUNKS.saturating_sub(chunks.len());
+    chunks.extend(wanted.difference(manager.pearl_chunks()).take(room));
     if *manager.pearl_chunks() != chunks {
         manager.set_pearl_chunks(chunks);
     }
@@ -237,4 +260,40 @@ fn standing_room(world: &World, at: DVec3) -> Option<DVec3> {
         }
     }
     nearest.map(|(_, feet)| feet)
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy_ecs::system::RunSystemOnce;
+
+    use super::*;
+    use crate::world::WorldConfig;
+
+    /// A thousand pearls in one pool keep one chunk, and somebody else's pearl
+    /// keeps its own, also when more chunks are asked for than there may be.
+    #[test]
+    fn one_players_pearls_do_not_use_up_the_chunks_of_another() {
+        let mut world = World::new();
+        world.insert_resource(ChunkManager::new(WorldConfig::void_spawn_platform(1)));
+        let pearl = |thrower, x: usize, z: usize| {
+            let middle = |chunk: usize| (chunk * 16) as f64 + 8.0;
+            let position = Position(DVec3::new(middle(x), 70.0, middle(z)));
+            (Pearl::thrown_by(PlayerUniqueId(thrower)), position)
+        };
+        for _ in 0..MAX_CHUNKS + 100 {
+            world.spawn(pearl(1, 0, 0));
+        }
+        world.spawn(pearl(2, 50, 50));
+        world.run_system_once(keep_chunks).unwrap();
+        let kept = world.resource::<ChunkManager>().pearl_chunks();
+        assert_eq!(*kept, BTreeSet::from([(0, 0), (50, 50)]));
+
+        for x in 1..=MAX_CHUNKS {
+            world.spawn(pearl(1, x, 0));
+        }
+        world.run_system_once(keep_chunks).unwrap();
+        let kept = world.resource::<ChunkManager>().pearl_chunks();
+        assert_eq!(kept.len(), MAX_CHUNKS);
+        assert!(kept.contains(&(0, 0)) && kept.contains(&(50, 50)));
+    }
 }

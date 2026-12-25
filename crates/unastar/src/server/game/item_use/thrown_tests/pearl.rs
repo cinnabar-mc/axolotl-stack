@@ -5,11 +5,13 @@ use jolyne::valentine::McpePacketData;
 use jolyne::valentine::types::EnumsActorEvent;
 
 use super::*;
-use crate::entity::components::Health;
+use crate::entity::components::{Health, MainInventory};
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::player_life::{Dead, kill_player};
+use crate::entity::projectile::pearl::{MAX_PER_THROWER, Pearl};
 use crate::item::test_support::stack;
 use crate::server::game::capture_replay::{BDS_PLAYER, FEET, SESSION};
+use crate::world::scoreboard::PlayerUniqueId;
 
 const RECORDED: &str = include_str!("../testdata/bds-ender-pearl.jsonl");
 const PEARL: &str = "minecraft:ender_pearl";
@@ -162,6 +164,32 @@ fn a_cooling_pearl_is_not_thrown() {
         .unwrap()
         .count;
     assert_eq!(left, 1);
+}
+
+/// A player with as many pearls out as one may have throws no more and keeps
+/// the item; those of others do not count.
+#[test]
+fn a_player_has_a_bounded_number_of_pearls_out() {
+    let mut h = server();
+    let player = h.player;
+    let own = *h.world().get::<PlayerUniqueId>(player).unwrap();
+    let other = PlayerUniqueId(own.0.wrapping_add(1));
+    // Pearls that count and do nothing else.
+    let mut out: Vec<Entity> = Vec::new();
+    for thrower in [own, other] {
+        for _ in 0..MAX_PER_THROWER {
+            out.push(h.world().spawn(Pearl::thrown_by(thrower)).id());
+        }
+    }
+    let count = |h: &mut Replay| {
+        let main = h.world().get::<MainInventory>(player).unwrap();
+        main.0.item(0).unwrap().count
+    };
+    assert_eq!(added(&use_item(&mut h, stack(PEARL, 3)), PEARL).len(), 0);
+    assert_eq!(count(&mut h), 3);
+    h.world().despawn(out[0]);
+    assert_eq!(added(&use_held(&mut h), PEARL).len(), 1);
+    assert_eq!(count(&mut h), 2);
 }
 
 /// Whether the player's box is free of blocks.
