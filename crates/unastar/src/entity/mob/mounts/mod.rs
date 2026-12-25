@@ -36,29 +36,33 @@ use crate::entity::mob::net::sound;
 /// public BDS 1.26.51 capture only shows the flag cleared "a few ticks later".
 const REAR_TICKS: u64 = 20;
 
-/// The horse rears until this tick.
+/// The mount rears, or is angry, until this tick.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct Rearing {
     pub until_tick: u64,
 }
 
-/// A horse stands on its hind legs (`STANDING`); any other mob does not.
+/// A horse stands on its hind legs (`STANDING`); any other mob does not show
+/// it.
 pub fn rear(world: &mut World, mount: Entity) {
-    if !world
-        .get::<MobKind>(mount)
-        .is_some_and(|kind| kind.0.native.rears)
-    {
+    let Some(rears) = world.get::<MobKind>(mount).map(|kind| kind.0.native.rears) else {
         return;
-    }
+    };
     let until_tick = world.resource::<TickCounter>().current + REAR_TICKS;
     let mut mount = world.entity_mut(mount);
     mount.insert(Rearing { until_tick });
-    set_flag(&mut mount, actor_flags::STANDING, true);
+    if rears {
+        set_flag(&mut mount, actor_flags::STANDING, true);
+    }
 }
 
-/// `mount` is angry with a player: it rears and says so (`mad`).
+/// `mount` is angry with a player: it rears and says so (`mad`), once until it
+/// comes down again, however often it is offended.
 pub fn anger(world: &mut World, mount: Entity) {
+    if world.get::<Rearing>(mount).is_some() {
+        return;
+    }
     rear(world, mount);
     if let Some(centre) = sound::body_centre(world, mount) {
         sound::play_level_sound(world, Some(mount), centre, "mad", -1);
