@@ -196,6 +196,20 @@ to do something to its thrower first. One run per case, each control in the same
   landed; whom it pulls then is not measured.
 - `/summon ender_pearl` is a syntax error.
 
+## Q8: water in the Nether, without a player (`rules`)
+
+On a stone floor in open air, the same in each dimension:
+
+| | Overworld, End | Nether |
+|---|---|---|
+| `/setblock water`, then woken | stays and flows | **stays and flows** |
+| a dispenser with a water bucket | water | none, `fizz` |
+| ice beside glowstone, random ticks on | water | air |
+| ice under `/setblock air destroy` | water | air |
+| a wet sponge set by `/setblock` | stays wet | a dry sponge at once, `LevelEvent` 3501 |
+
+Open: buckets, cauldrons and ice used or broken by a player.
+
 ## Q10: a death in the Nether (part)
 
 Seen in `travel`: a player with a spawn point in the Overworld suffocates in the Nether. `DeathInfo`; `Respawn` (searching,
@@ -208,3 +222,36 @@ the place of death); the client's `Respawn` (ready) and `PlayerAction` `Respawn`
 The same as that of a default world with the seed. 200 chunks that both the superflat worlds of `builds` and the default world
 of `terrain` had saved: every biome alike, and no block different but for the portals built there and 13 blocks of lava
 they pushed out.
+
+## Q11: undead by day (`rules`, part)
+
+Summoned in the open at noon in clear weather, normal difficulty: after 40 s and more the zombie, the skeleton and the phantom
+were gone in the Overworld and all three alive in the End. In the Nether skeleton and phantom lived; the zombie was
+missing, with fires of the test a few blocks from it: not counted. The filters and the spawning light are open.
+
+## Q14: lava and fire in the End (`rules`)
+
+| | Overworld | Nether | End |
+|---|---|---|---|
+| lava, ticks a step | 30 | 10 | 30 |
+| lava, blocks far on a floor | 3 | 7 | 3 |
+| fire after 40 s and more on netherrack, magma | burns | burns | burns |
+| on stone, bedrock, end stone | out | out | **still burns** |
+| on soul sand | soul fire | soul fire | soul fire |
+
+Each fire was set by `/setblock` with random ticks at 0. In the End every one of the six was still there.
+
+## Q16: selectors, `/tp` and `/execute in` (`rules`)
+
+One cow in each dimension at (8, -60, 8), (8, 71, 8) and (1008, 71, 1008), loaded by ticking areas; the player in the
+Overworld. The same from the console, `as` the player and `in` any dimension:
+
+- **`@e[type=cow]` finds all three**, in every dimension. `@a` and `@p` find the player from everywhere.
+- `c=1` takes the nearest by coordinates alone, whatever the dimension: from (0, 0, 0) in the Nether it is the Overworld's
+  cow, from (8, 71, 8) the Nether's.
+- **`r=`, and `x=`, `y=`, `z=` with `r=`, look only in the dimension the command runs in**: `r=100` finds the Overworld's cow from
+  the console, the Nether's after `execute in nether run`.
+- `/tp` to an actor goes to its dimension; an actor from elsewhere comes to the player with `/tp @e[...] <player>`. `/tp` to
+  coordinates goes to the dimension the command runs in: from the console `tp A 8 -60 8` brings a player home from the Nether.
+- **`/execute in` scales relative coordinates.** At (80.5, -60, 160.5), `execute at @s in nether run tp @s ~ ~130 ~` leads to
+  (10.06, 70, 20.06), and back again to (80.5, -60, 160.5). The height is not scaled.

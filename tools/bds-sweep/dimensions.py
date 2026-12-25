@@ -1037,6 +1037,38 @@ def rules(args: argparse.Namespace) -> None:
         print('cow_nether is now at', where(s, '@e[name=cow_nether]'), flush=True)
 
 
+def water(args: argparse.Namespace) -> None:
+    """Ways to bring water into the Nether and the End without a player (Q8),
+    each in a sealed cell of its own, read with the block states."""
+    with Session('water', args.out, snapshot=True) as s:
+        s.cmd('gamerule domobspawning false', 'gamerule randomtickspeed 0')
+        plates(s)
+        s.join(PLAYER)
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        for dimension, (x, y, z) in PLATE.items():
+            run = IN[dimension]
+            s.cmd(f'execute as {PLAYER} in {dimension} run tp @s {x - 6} {y + 6} {z - 6} -45 30')
+            time.sleep(2)
+            # Five cells, 1 x 2 inside, along x; what goes in comes from the south.
+            s.cmd(f'{run}fill {x - 6} {y + 1} {z - 1} {x + 6} {y + 3} {z + 2} glass')
+            for i in range(5):
+                s.cmd(f'{run}fill {x - 5 + 2 * i} {y + 1} {z} {x - 5 + 2 * i} {y + 2} {z} air')
+            cells = [x - 5 + 2 * i for i in range(5)]
+            s.mark(f'setblock-{dimension}')
+            s.cmd(f'{run}setblock {cells[0]} {y + 1} {z} water', f'{run}setblock {cells[1]} {y + 1} {z} flowing_water')
+            for cell, item in ((cells[2], 'water_bucket'), (cells[3], 'cod_bucket'), (cells[4], 'ice')):
+                s.mark(f'dispense-{item}-{dimension}')
+                s.cmd(f'{run}setblock {cell} {y + 1} {z + 1} dispenser ["facing_direction"=2]',
+                      f'{run}replaceitem block {cell} {y + 1} {z + 1} slot.container 0 {item}')
+                time.sleep(0.5)
+                s.cmd(f'{run}setblock {cell} {y + 1} {z + 2} redstone_block')
+                time.sleep(1.5)
+            print(dimension, dict(zip(['/setblock water', '/setblock flowing_water', 'dispensed water bucket', 'dispensed cod bucket',
+                                       'dispensed ice'], (block_at(s, dimension, cell, y + 1, z) for cell in cells))), flush=True)
+            s.cmd(f'{run}setblock {cells[0]} {y + 2} {z} stone')
+            time.sleep(1)
+
+
 def idle(args: argparse.Namespace) -> None:
     """A ticking area in the Nether and the End with nobody there, and after a
     restart with nobody online (Q19): how far a cow walks, and how many of 64
@@ -1141,7 +1173,7 @@ def main() -> int:
                       'travellers': travellers, 'pillars': pillars,
                       'links': links, 'builds': builds, 'places': places,
                       'waits': waits, 'bubbles': bubbles, 'pearl': pearl,
-                      'rules': rules, 'idle': idle}.items():
+                      'rules': rules, 'water': water, 'idle': idle}.items():
         command = commands.add_parser(name, help=run.__doc__)
         command.add_argument('--out', type=Path)
         if run is builds:
