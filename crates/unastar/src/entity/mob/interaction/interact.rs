@@ -681,7 +681,6 @@ fn finish_row(world: &mut World, target: Entity, row: &Interaction, player: Opti
         }
     }
     if let Some(event) = row.vibration {
-        // A dispenser leaves it to the mob.
         by_actor(world, player.unwrap_or(target), event);
     }
     if row.cooldown_ticks > 0 {
