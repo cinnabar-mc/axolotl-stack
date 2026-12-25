@@ -17,7 +17,7 @@ use super::raiders::{GROUND, data, health, hit, still, tough_player, without};
 use super::spawnable_facets::oak_door_halves;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
-    ActiveEffect, EffectType, GameMode, Health, PhysicsBody, Position,
+    ActiveEffect, ContainerWindows, EffectType, GameMode, Health, PhysicsBody, Position,
 };
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::effects;
@@ -426,11 +426,16 @@ fn a_click_wakes_a_sleeping_trader_and_opens_nothing_as_on_bds() {
             .count()
     };
     a.move_player(head.as_dvec3() + DVec3::new(2.0, 0.0, 0.5));
+    let player = a.player;
+    let windows = ContainerWindows::default();
+    a.world().entity_mut(player).insert(windows);
     screens(&mut a);
     a.interact(mob);
     assert!(!asleep(&mut a), "the click wakes it");
-    a.ticks(1);
+    // It gets up half a block above the floor, and trades with its feet on it.
+    a.ticks(10);
     assert_eq!(screens(&mut a), 0);
+    assert!(!asleep(&mut a), "it does not lie down at once");
     a.interact(mob);
     a.ticks(1);
     assert_eq!(screens(&mut a), 1, "awake it trades at night too");
