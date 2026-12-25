@@ -12,15 +12,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::actor_flags;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::facets::{Arena, SURFACE, arena, floor};
+use crate::ecs::TickCounter;
 use crate::entity::components::{GameMode, Health};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::components::{MovementConfig, ScaleConfig};
 use crate::entity::definition::families::ActorFamilies;
+use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::archetype::MobRegistry;
 use crate::entity::mob::state::Dead;
@@ -254,6 +257,59 @@ fn the_young_are_as_small_as_bds_says() {
     settle(found, "born with");
 }
 
+/// `ageable`: a young one is grown on the tick its `duration` is over and not
+/// before.
+#[test]
+fn the_young_grow_up_when_bds_says() {
+    let mut a = floor(303, Difficulty::Normal, GameMode::Creative);
+    let mut found = Vec::new();
+    let mut compared = 0;
+    for (kind, how) in &census().mobs {
+        let ageable = how.get("born").and_then(|born| born.get("ageable"));
+        let Some(seconds) = number(ageable.and_then(|ageable| ageable.get("duration"))) else {
+            continue;
+        };
+        let kind = if kind == "villager" {
+            "villager_v2"
+        } else {
+            kind
+        };
+        let world = a.world();
+        let feet = DVec3::new(0.5, SURFACE, 0.5);
+        let identifier = format!("minecraft:{kind}");
+        let mob = spawn_mob(world, &identifier, feet, 0.0, SpawnCause::Born)
+            .unwrap_or_else(|error| panic!("{kind}: {error}"));
+        apply_pending_definitions(world);
+        world.entity_mut(mob).remove::<MobBrain>();
+        let baby = |a: &mut Arena| {
+            let flags = a.world().get::<ActorFlags>(mob).expect("it stands there");
+            flags.get(actor_flags::BABY).expect("a known flag")
+        };
+        assert!(baby(&mut a), "{kind} is born young");
+        // Nothing but its age changes in the time between.
+        let last = (seconds * 20.0) as u64;
+        a.world().resource_mut::<TickCounter>().current += last - 3;
+        let mut grown = None;
+        for tick in last - 2..=last + 3 {
+            a.ticks(1);
+            let mut health = a.world().get_mut::<Health>(mob).expect("it lives");
+            health.current = health.max;
+            if grown.is_none() && !baby(&mut a) {
+                grown = Some(tick);
+            }
+        }
+        if grown.is_none_or(|grown| grown.abs_diff(last) > 1) {
+            found.push(format!(
+                "{kind}: grows up after {grown:?} ticks, BDS {last}"
+            ));
+        }
+        compared += 1;
+        despawn_mobs(&mut a);
+    }
+    assert!(compared >= 29, "{compared} kinds");
+    settle(found, "grows up");
+}
+
 /// Gravity and drag: a mob without its AI, let go 20 blocks up, is where BDS's
 /// is on every tick until it lands (`physics`).
 #[test]
@@ -365,7 +421,8 @@ fn falls_cost_what_they_cost_on_bds() {
     settle(found, "a fall of");
 }
 
-/// `loot` and `experience_reward`: twenty of each kind killed by the player.
+/// `loot` and `experience_reward` of what `super::measured_spoils` has no better
+/// recording of, the young of sixteen kinds: twenty of each killed by the player.
 /// What one side gives in more than a third of its kills and the other never
 /// is a difference, and so is experience outside of what BDS paid in more than a
 /// third of the kills: two dozen kills do not show the rarest pay.
@@ -376,22 +433,36 @@ fn falls_cost_what_they_cost_on_bds() {
 fn killed_mobs_leave_what_they_leave_on_bds() {
     const KILLS: u32 = 20;
     let mut found = Vec::new();
+    let compared = super::measured_spoils::kinds();
+    let mut kinds = 0;
     for (kind, ways) in census().spoils {
         let Some(bds) = ways.get("player") else {
             continue;
         };
-        if bds.leaves.get(&kind) == Some(&bds.kills) {
+        if bds.leaves.get(&kind) == Some(&bds.kills) || compared.contains(&kind) {
             continue;
         }
-        let identifier = format!("minecraft:{kind}");
+        // `/summon` turns the old names into these.
+        let (name, cause) = match kind.strip_suffix(" young") {
+            Some(name) => (name, SpawnCause::Born),
+            None => (&*kind, SpawnCause::Spawned),
+        };
+        let name = match name {
+            "villager" => "villager_v2",
+            "zombie_villager" => "zombie_villager_v2",
+            name => name,
+        };
+        let identifier = format!("minecraft:{name}");
         let mut a = floor(304, Difficulty::Normal, GameMode::Survival);
         let mut ours: BTreeMap<String, (u32, u32, u32)> = BTreeMap::new();
         let mut paid = Vec::new();
         let mut killed = 0;
         for _ in 0..KILLS {
-            let Some(mob) = summoned(&mut a, &identifier, DVec3::new(0.5, SURFACE, 0.5)) else {
-                break;
-            };
+            let world = a.world();
+            let feet = DVec3::new(0.5, SURFACE, 0.5);
+            let mob = spawn_mob(world, &identifier, feet, 0.0, cause)
+                .unwrap_or_else(|error| panic!("{kind}: {error}"));
+            apply_pending_definitions(world);
             if kind == "wandering_trader" {
                 // Its llamas come a tick after it.
                 a.ticks(3);
@@ -420,6 +491,7 @@ fn killed_mobs_leave_what_they_leave_on_bds() {
             paid.push(a.take_orbs().into_iter().sum::<u32>());
             despawn_mobs(&mut a);
         }
+        kinds += 1;
         if killed == 0 {
             continue;
         }
@@ -457,5 +529,6 @@ fn killed_mobs_leave_what_they_leave_on_bds() {
             ));
         }
     }
+    assert_eq!(kinds, 16, "the young of sixteen kinds");
     settle(found, "killed,");
 }

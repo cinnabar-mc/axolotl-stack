@@ -38,8 +38,7 @@ use crate::entity::components::OnGround;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::{
-    BreathableConfig, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopMovementConfig,
-    HopRandomDirectionGoal,
+    HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopMovementConfig, HopRandomDirectionGoal,
 };
 use crate::entity::mob::constants::{SLIME_CLIENT_EVENT_LANDED, SLIME_CLIENT_EVENT_LEFT_GROUND};
 use crate::entity::mob::state::{AttackTarget, Dead};
@@ -213,16 +212,16 @@ impl GoalContext<'_> {
         }
     }
 
-    /// In water, and in lava a mob that cannot breathe it: BDS 1.26.51's
-    /// slimes come up in a lava pool, its magma cubes sink to the floor.
-    /// That it is the breathing which tells them apart is provisional.
+    /// In water, and in lava all but the magma cube: BDS 1.26.51's slimes come
+    /// up in a lava pool, also one that fire does not hurt, and its magma cubes
+    /// sink to the floor. Both author the goal alike and breathe lava.
     pub(super) fn hop_float_can_start(&self) -> bool {
         self.config::<HopFloatGoal>().is_some()
             && match self.body.liquid {
                 Some(LiquidKind::Water) => true,
                 Some(LiquidKind::Lava) => !self
-                    .config::<BreathableConfig>()
-                    .is_some_and(|breathable| breathable.breathes_lava),
+                    .config::<MobKind>()
+                    .is_some_and(|kind| &*kind.0.identifier == "minecraft:magma_cube"),
                 None => false,
             }
     }

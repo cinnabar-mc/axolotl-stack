@@ -1,6 +1,6 @@
 """Tables of the census of the mobs (docs/research/verification-backlog.md, M2) that need more than the script pack's own rows.
 
-    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns | biomes | crossbows | barter | witches | clutches | shuns | captains | gilded
+    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns | biomes | rates | spoils | crossbows | barter | witches | clutches | shuns | captains | gilded
 
 `cadence` reads the packets of the last two `cadence` runs, `records` and `drawn` the saved actors of the last two `records` runs (labels
 `records` and `records_many`; `technical/scenarios/records.py`). Each writes one file of `crates/unastar-data/data/measured/mobs/`.
@@ -317,7 +317,8 @@ def hands() -> None:
             was = before[0].split(' | ')
             become = sorted({one for state in after for one in state if not one.startswith(('zombie |  |  | ',)) and one != before[0]})
             if become:
-                changes[name] = {'from': was, 'into': [one.split(' | ') for one in become]}
+                came = [tick for tick, what, value in case['rows'] if what == 'here' and value]
+                changes.setdefault(name, {'from': was, 'into': [one.split(' | ') for one in become], 'after': []})['after'].append(came[1] - came[0] if len(came) > 1 else None)
     sources.extend(runs('conversions'))
     tables.append(lines('conversions', changes))
     left = {}
@@ -615,5 +616,46 @@ def gilded() -> None:
         print(scene.ljust(40), row)
 
 
+def rates() -> None:
+    """When chance took each of some ninety of every kind (M5)."""
+    sources, gone = runs('gone_rates', 5), defaultdict(list)
+    for source in sources:
+        for _, kind, value in json.loads(source.read_text(encoding='utf-8'))['gone']['rows']:
+            if kind != 'places not loaded' and len(value) == 3:
+                gone[kind].append(value[2])
+    text = '{\n' + lines('gone', {kind: sorted(ticks, key=lambda tick: (tick is None, tick)) for kind, ticks in gone.items()}) + '\n}\n'
+    commit('mob_despawn_rates', 'mobs/despawn_rates.json', text, len(gone), sources,
+           'every kind with `minecraft:despawn`, 18 a session in glass pens 56 to 100 blocks from a still creative player at simulation distance 12: the tick each was gone, null for one still there after 2,600')
+    print(len(gone), 'kinds', {kind: (len(ticks), sum(tick is not None for tick in ticks)) for kind, ticks in gone.items()})
+
+
+def spoils() -> None:
+    """What a player's kill leaves and pays (M2)."""
+    drops: dict[str, dict] = {}
+    for source in runs('drops_kinds'):
+        for case in json.loads(source.read_text(encoding='utf-8')).values():
+            for _, kind, said in case['rows']:
+                # What did not die on every try (the vex and the creaking have their ways) is no kill.
+                if said['lived']:
+                    print(kind, 'lived', said['lived'])
+                row = drops.setdefault(kind, {'killed': 0, 'items': defaultdict(Counter)})
+                row['killed'] += said['killed']
+                for item, counts in said['items'].items():
+                    row['items'][item].update({int(many): times for many, times in counts.items()})
+    paid = defaultdict(list)
+    for source in runs('spoils_orbs'):
+        for case in json.loads(source.read_text(encoding='utf-8')).values():
+            for _, kind, (total, _, left) in case['rows']:
+                if left:
+                    print(kind, 'orbs left', left)
+                elif ' young' not in kind and kind in drops:
+                    paid[kind].append(total)
+    out = {kind: {'killed': row['killed'], 'items': {item: dict(sorted(counts.items())) for item, counts in sorted(row['items'].items())}} for kind, row in drops.items() if row['killed']}
+    text = '{\n' + lines('drops', out) + ',\n' + lines('experience', {kind: sorted(each) for kind, each in paid.items()}) + '\n}\n'
+    commit('mob_spoils', 'mobs/spoils.json', text, len(out), [*runs('drops_kinds'), *runs('spoils_orbs')],
+           'every mob with health that /summon makes, killed by a player\'s blow: how many of each item lay there after how many of the kills, and what each of 24 more kills paid once every orb was taken')
+    print(len(out), 'kinds,', len(paid), 'paid')
+
+
 if __name__ == '__main__':
-    {'shuns': shuns, 'captains': captains, 'gilded': gilded, 'clutches': clutches, 'crossbows': crossbows, 'barter': barter, 'witches': witches, 'touches': touches, 'hands': hands, 'despawns': despawns, 'biomes': biomes, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()
+    {'rates': rates, 'spoils': spoils, 'shuns': shuns, 'captains': captains, 'gilded': gilded, 'clutches': clutches, 'crossbows': crossbows, 'barter': barter, 'witches': witches, 'touches': touches, 'hands': hands, 'despawns': despawns, 'biomes': biomes, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()
