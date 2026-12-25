@@ -321,26 +321,30 @@ Played again with repaired scenes: slime and honey pushed sideways and carried (
 
 ## Blocks that close on a player
 
-Measured on 2026-12-25 with `tools/movement-diff/corpus-closing.json` (47 scenarios of the movement lane), traces in `bds-1.26.51-movement-closing.json`. Blocks are set by command after input 10; the client reports 3 blocks off.
+Measured on 2026-12-25 with `tools/movement-diff/corpus-closing.json` (47 scenarios of the movement lane and 12 of ours that have a key held), two sessions each; traces in `bds-1.26.51-movement-closing.json`. Blocks are set by command after
+input 10; the client reports 3 blocks off.
 
-**A block set into a standing player pushes it out at 0.1 an input, from the first input on, until the boxes only touch.** Then the 0.1 runs out as any speed on the ground does (0.0546, 0.0298 and so on; in water times 0.8). Each input anew:
+**A block set into a player pushes it out at 0.1 an input until the boxes only touch.** Then the 0.1 runs out as any speed does (on the ground 0.0546, 0.0298 and so on; in water times 0.8). Each input anew, after friction and before the keys:
 
 1. Take the blocks at the player's feet whose own shape its box is in. The direction is from the mean of their middles (of the cells, not of the shapes) to the player's, on x and z, made 1 long. On that middle itself it is +x +z, 0.0707 each.
 2. A side with a block beside one of them, that the player is not in, is closed: that part of the direction turns round. With both sides closed it is 0, so in a well nothing moves.
-3. The speed on x and on z becomes 0.1 along it, unless it is higher the same way already. It is not added.
+3. 0.1 along it is **added to the speed, on x and on z, but only up to that 0.1**: a speed that is higher the same way already stays as it is.
+4. Then the keys add their step as always, and the block the player is in does not stand in its way.
 
-Played by this rule outside BDS, all 32 scenarios of a standing player on dry land that are pushed or left alone at a depth of 0.01 and more come out within 0.00005 at every input. A depth of 0.001 is no push: the player is set to touching at once.
+So **keys work against it**: with a key held away from the block the player leaves faster (0.198), walking against it, it is still pushed out, 0.002 an input for as long as the key is held (0.1 less 0.098), sneaking against it 0.071, and **a sprinting player gets through the stone**: 0.027, 0.042 and up to 0.06 an input as far as the middle, and 0.28 behind it. Jumping, it is pushed the same.
+
+Played by this rule outside BDS every scenario of both sessions comes out within 0.0003 at every input, all but one within 0.00005. The exception is a depth of 0.001: no push, the player is set to touching at once. Not played by it: water, jumping, and what does not push.
 
 | What closes | Answer |
 |---|---|
 | stone, glass, leaves, ice, honey, soul sand, chest, wall, fence | pushes, until the player is out of the block's own shape |
 | a bottom slab or a carpet at the feet, one stone at the feet | pushes the same |
 | a stone or a top slab at the head only | nothing |
-| a door, an open or shut trapdoor, a shut fence gate | nothing, at the middle or the edge |
+| a door, an open or shut trapdoor, a shut fence gate | nothing, at the middle or the edge, standing or walking |
 | a stone in a crawling player's gap | pushes the same |
-| gone again after one input | one push of 0.1, which runs out; none when both commands fall into one tick |
+| gone again after one input | a push of 0.1 for each input it was there, none when both commands fall into one tick, and it runs out |
 
-**A walking player** is not answered yet: in `pushed_away`, `pushed_across`, `pushed_sprint_away` and `door_walk_through` it had left the cell before the block came, and in `pushed_against` it went on out of the block at its own speed, faster than the push and the same way. The scenarios `walking_*` and `keys_with_*` have it inside. Sneaking without a direction is standing: it is pushed.
+A player that walks up to where a stone or a door has just come is stopped by it as by any other. One a door shuts in walks out through it either way.
 
 ## Not measured
 
