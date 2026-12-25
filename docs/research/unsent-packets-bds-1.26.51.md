@@ -37,7 +37,8 @@ Not one is in the recordings; plain BDS with the vanilla packs has nothing that 
 | `AddVolumeEntity`, `RemoveVolumeEntity` | a pack with volumes | built for plugins |
 | `FeatureRegistry` | probably a pack with features and generation on the client | no |
 | `ServerboundPackSettingChange` | the player changes a pack's own setting | ignored |
-| `CameraAimAssistActorPriority`, `ClientCameraAimAssist` | a camera preset with aim assist | ignored |
+| `ClientCameraAimAssist` | the client uses a camera with aim assist | the server learns from it whether `/aimassist` works and switches on what the preset says |
+| `CameraAimAssistActorPriority` | probably a camera preset with aim assist | no: when BDS sends it, and what its indices count, is not known |
 | `ServerPresenceInfo`, `SendPartyDestinationCookie` | a server with presence or party settings; which ones is not documented | plugins can send them |
 | `AutomationClientConnect` | `/wsserver` or `/connect` with cheats and websockets on | ignored from a client |
 

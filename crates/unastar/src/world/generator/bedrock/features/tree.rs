@@ -51,6 +51,7 @@ use super::super::generated::{bb, props};
 use super::super::rng::BedrockRandom;
 use super::super::world::{BlockPos, BlockWorld, Ctx, Direction};
 use super::{Chance, IntRange};
+use crate::world::poplar::Crown;
 use std::f32::consts::TAU;
 
 // ---------------------------------------------------------------------------
@@ -850,9 +851,9 @@ where
         return None;
     }
 
-    match &p.roots {
-        Some(_) => place_base(ctx, p, pos, 1),
-        None => place_base(ctx, p, origin, p.trunk.width()),
+    // Neither what stands on roots nor the large oak changes its ground.
+    if p.roots.is_none() && !matches!(p.trunk, Trunk::Fancy(_)) {
+        place_base(ctx, p, origin, p.trunk.width());
     }
     if let Some(r) = &p.roots {
         for &at in roots.as_slice() {
@@ -869,14 +870,21 @@ where
             ctx.set(at, block);
         }
     }
-    // The trunk grows through ground, but does not take its place.
+    // The trunk grows through ground, but only the large oak's takes its place.
+    let through = matches!(p.trunk, Trunk::Fancy(_));
     for l in plan.logs.as_slice() {
         let here = ctx.get(l.pos);
-        if bb::air(here) || (p.may_replace)(here) {
+        if through || bb::air(here) || (p.may_replace)(here) {
             ctx.set(l.pos, l.block);
         }
     }
 
+    // The vines of a roofed tree are there before its leaves, which then go around
+    // them (107 leaves with vines on BDS, 118 without).
+    let vines_first = matches!(p.trunk, Trunk::Acacia(_));
+    if vines_first {
+        decorate_trunk(ctx, p, &plan);
+    }
     let branch_canopy = p.trunk.branch_canopy();
     let mut main_leaves = LeafSink::new(p, p.canopy.as_ref().is_some_and(Canopy::decorated));
     let mut branch_leaves = LeafSink::new(p, branch_canopy.is_some_and(Canopy::decorated));
@@ -897,21 +905,8 @@ where
         decorate_canopy(ctx, c, b);
     }
 
-    if let Some(d) = p.trunk.decoration() {
-        for l in plan.logs.as_slice() {
-            if l.flags & DECO_VINES == 0 {
-                continue;
-            }
-            for dir in Direction::ALL {
-                if !d.chance.roll(ctx.rng) {
-                    continue;
-                }
-                let side = l.pos.side(dir);
-                if bb::air(ctx.get(side)) {
-                    ctx.set(side, d.block[dir.opposite() as usize]);
-                }
-            }
-        }
+    if !vines_first {
+        decorate_trunk(ctx, p, &plan);
     }
     if let Some(MangroveRoots {
         above_root: Some((block, chance)),
@@ -965,10 +960,30 @@ fn place_base<W: BlockWorld>(ctx: &mut Ctx<'_, W>, p: &Params, at: BlockPos, wid
     }
 }
 
-/// `base_cluster` patches. Vanilla mega spruces convert four corner discs and
-/// a few random edge discs within three blocks of the trunk; the pack only
-/// gives the count, so the `num_clusters` centres are uniform over that same
-/// area (unmeasured: to confirm by BDS fixture).
+/// `trunk_decoration`: vines on the free sides of the logs that get them.
+fn decorate_trunk<W: BlockWorld>(ctx: &mut Ctx<'_, W>, p: &Params, plan: &Plan) {
+    let Some(d) = p.trunk.decoration() else {
+        return;
+    };
+    for l in plan.logs.as_slice() {
+        if l.flags & DECO_VINES == 0 {
+            continue;
+        }
+        for dir in Direction::ALL {
+            if !d.chance.roll(ctx.rng) {
+                continue;
+            }
+            let side = l.pos.side(dir);
+            if bb::air(ctx.get(side)) {
+                ctx.set(side, d.block[dir.opposite() as usize]);
+            }
+        }
+    }
+}
+
+/// `base_cluster` patches, Java's pattern of the giant spruces: a disc at each corner
+/// of the trunk, and for every one of `num_clusters` one of 64 places around it, of
+/// which only the 28 at the edge get a disc: 79 blocks a tree, as on BDS.
 fn base_clusters<W: BlockWorld>(
     ctx: &mut Ctx<'_, W>,
     p: &Params,
@@ -980,9 +995,19 @@ fn base_clusters<W: BlockWorld>(
         return;
     };
     let r = c.radius;
-    for _ in 0..c.num_clusters {
-        let cx = ctx.rng.next_int_inclusive(-r - 1, width + r);
-        let cz = ctx.rng.next_int_inclusive(-r - 1, width + r);
+    let corners = [(-1, -1), (width, -1), (-1, width), (width, width)];
+    for i in 0..corners.len() as i32 + c.num_clusters {
+        let (cx, cz) = match corners.get(i as usize) {
+            Some(&corner) => corner,
+            None => {
+                let place = ctx.rng.next_int(64);
+                let (x, z) = (place % 8, place / 8);
+                if (1..7).contains(&x) && (1..7).contains(&z) {
+                    continue;
+                }
+                (x - 3, z - 3)
+            }
+        };
         for dx in -r..=r {
             for dz in -r..=r {
                 if dx.abs() == r && dz.abs() == r {
@@ -1325,7 +1350,9 @@ fn limb(plan: &mut Plan, a: BlockPos, b: BlockPos, log: Log) -> Option<()> {
 /// canopy sits at the branch end at the branch height.
 fn mega(rng: &mut BedrockRandom, t: &MegaTrunk, origin: BlockPos, plan: &mut Plan) -> Option<()> {
     let h = t.height.sample(rng).max(1);
-    column(plan, origin, h, t.width, t.log.y, DECO_VINES)?;
+    // Vines grow on the trunk alone, from its second layer.
+    footprint(plan, origin, t.width, t.log.y, 0)?;
+    column(plan, origin.above(), h - 1, t.width, t.log.y, DECO_VINES)?;
     plan.attach(origin.offset(0, h, 0), false)?;
     let Some(b) = &t.branches else {
         return Some(());
@@ -1343,7 +1370,7 @@ fn mega(rng: &mut BedrockRandom, t: &MegaTrunk, origin: BlockPos, plan: &mut Pla
             plan.log(
                 origin.offset(bx, y - 3 + (l as f32 * b.slope) as i32, bz),
                 t.log.y,
-                DECO_VINES,
+                0,
             )?;
         }
         plan.attach(origin.offset(bx, y, bz), true)?;
@@ -1373,7 +1400,9 @@ fn acacia(
     origin: BlockPos,
     plan: &mut Plan,
 ) -> Option<()> {
-    let h = t.height.sample(rng).max(1);
+    // A trunk that goes on level above its top (the azalea's) is one block lower.
+    let level = t.lean.is_some_and(|lean| lean.length.is_some());
+    let h = (t.height.sample(rng) - i32::from(level)).max(1);
     let w = t.width;
     let block = t.log.y;
     let dir = random_dir(rng);
@@ -2176,65 +2205,32 @@ fn cherry_row<W: BlockWorld>(
     }
 }
 
-/// Whether a cell is in a poplar's layer of reach `r`: a diamond, one cell
-/// wider towards north-west and south-east.
-#[inline]
-fn poplar_layer(dx: i32, dz: i32, r: i32) -> bool {
-    let sum = dx.abs() + dz.abs();
-    dx.abs().max(dz.abs()) <= r && (sum <= r || (dx * dz > 0 && sum == r + 1))
-}
-
-/// Reach of the layer `depth` below the top of a poplar crown with `height + 1`
-/// layers: it widens to `widest` in the fourth layer, keeps that but for the last
-/// two, and ends in a layer of 2 around the stubs of the trunk.
-#[inline]
-fn poplar_reach(depth: i32, height: i32, widest: i32) -> i32 {
-    match height - depth {
-        0 => 2,
-        1 => widest - 1,
-        _ => widest - (3 - depth).max(0),
-    }
-}
-
-/// Poplar crown: `height + 1` layers, the lowest five blocks below the
-/// attachment. Leaves on the outside of a layer are dropped with
-/// `side_hole_chance`. A wide crown is held by four arms of logs in its fourth
-/// layer.
-///
-/// Fitted to the 47 poplars of 18 chunks BDS saved. The order of the draws is
-/// not known.
+/// Poplar crown ([`Crown`]), the lowest layer five blocks below the attachment. Leaves
+/// on the outside of a layer are dropped with `side_hole_chance`. A wide crown is held by
+/// four arms of logs in its fourth layer. The order of the draws is not known.
 fn poplar_canopy<W: BlockWorld>(
     ctx: &mut Ctx<'_, W>,
     sink: &mut LeafSink,
     c: &PoplarCanopy,
     at: BlockPos,
 ) {
-    const BELOW: i32 = 5;
-    const ARMS_DEPTH: i32 = 3;
-    let widest = pick(c.radius, ctx.rng).unwrap_or(0) - 1;
-    let height = c.height.sample(ctx.rng).max(1);
-    let top = at.offset(0, height - BELOW, 0);
+    let crown = Crown {
+        widest: pick(c.radius, ctx.rng).unwrap_or(0) - 1,
+        height: c.height.sample(ctx.rng).max(1),
+        lean: if ctx.rng.probability(0.5) { 1 } else { -1 },
+    };
+    let top = at.offset(0, crown.height - Crown::BELOW, 0);
     for dir in Direction::ALL {
         let (dx, dz) = dir.delta();
-        for i in 1..=widest - 4 {
-            let arm = top.offset(dx * i, -ARMS_DEPTH, dz * i);
+        for i in 1..=crown.arms() {
+            let arm = top.offset(dx * i, -Crown::ARMS_DEPTH, dz * i);
             sink.put(ctx, arm, c.branch.along(horizontal_axis(dir)));
         }
     }
-    for depth in 0..=height {
-        let r = poplar_reach(depth, height, widest);
-        for dx in -r..=r {
-            for dz in -r..=r {
-                if !poplar_layer(dx, dz, r) {
-                    continue;
-                }
-                let outside = Direction::ALL.into_iter().any(|dir| {
-                    let (x, z) = dir.delta();
-                    !poplar_layer(dx + x, dz + z, r)
-                });
-                if !(outside && ctx.rng.probability(c.side_hole)) {
-                    sink.put(ctx, top.offset(dx, -depth, dz), c.leaf);
-                }
+    for depth in 0..=crown.height {
+        for (dx, dz) in crown.layer(depth) {
+            if !(crown.is_outside(dx, depth, dz) && ctx.rng.probability(c.side_hole)) {
+                sink.put(ctx, top.offset(dx, -depth, dz), c.leaf);
             }
         }
     }
@@ -2486,35 +2482,6 @@ mod tests {
         assert!(!cherry_skip(&mut rng, &c, -1, 3, 0, 3));
         // Small rows keep their corners unless the hole chance hits.
         assert!(!cherry_skip(&mut rng, &c, 2, 1, 1, 1));
-    }
-
-    /// The poplar at (-492, -253) of BDS's seed-1 world, from its top down:
-    /// cells per layer and the rows of the widest.
-    #[test]
-    fn poplar_layers_are_those_of_bds() {
-        let reaches = |height, widest| -> Vec<i32> {
-            (0..=height)
-                .map(|depth| poplar_reach(depth, height, widest))
-                .collect()
-        };
-        assert_eq!(reaches(5, 4), [1, 2, 3, 4, 3, 2]);
-        assert_eq!(reaches(6, 7), [4, 5, 6, 7, 7, 6, 2]);
-        let row = |dz, r| (-6..=6).filter(move |&dx| poplar_layer(dx, dz, r));
-        let rows: Vec<_> = (-4..=4)
-            .map(|dz| (row(dz, 4).min().unwrap(), row(dz, 4).max().unwrap()))
-            .collect();
-        let bds = [
-            (-1, 0),
-            (-2, 1),
-            (-3, 2),
-            (-4, 3),
-            (-4, 4),
-            (-3, 4),
-            (-2, 3),
-            (-1, 2),
-            (0, 1),
-        ];
-        assert_eq!(rows, bds);
     }
 
     #[test]

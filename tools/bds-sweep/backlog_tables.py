@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | feature-plan | features | living | surroundings | meeting | mobs | pushed | handled | swimmers | natural
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | feature-plan | features | living | surroundings | meeting | mobs | pushed | handled | swimmers | natural
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -519,6 +519,69 @@ def features() -> None:
     print(f'{len(table)} features, {len(refused)} names refused, {len(text) // 1024} KB')
 
 
+def picked_names(path: Path) -> dict[int, set[str]]:
+    """The `GuiDataPickItem` name of every item a client picked, by the item's network id."""
+    def number(data: bytes, at: int) -> tuple[int, int]:
+        value = shift = 0
+        while True:
+            value |= (data[at] & 127) << shift
+            at, shift = at + 1, shift + 7
+            if data[at - 1] < 128:
+                return value, at
+
+    def stacks(data: bytes, at: int) -> list[int]:
+        count, at = number(data, at)
+        found = []
+        for _ in range(count):
+            found.append(int.from_bytes(data[at:at + 2], 'little', signed=True))
+            _, at = number(data, at + 4)
+            at += 1
+            if data[at - 1]:
+                _, at = number(data, at)
+            _, at = number(data, at)
+            size, at = number(data, at)
+            at += size
+        return found
+
+    names: dict[int, set[str]] = {}
+    name, inventory = None, []
+    with path.open(encoding='utf-8') as packets:
+        for line in packets:
+            kind = re.search(r'"name":"(GuiDataPickItem|InventoryContent|PlayerHotbar)Packet"', line[-120:])
+            if not kind or '"s2c"' not in line[:20]:
+                continue
+            data = bytes.fromhex(re.search(r'"hex":"([0-9a-f]*)"', line)[1])
+            _, at = number(data, 0)
+            # The name comes first, then the inventory, then the slot.
+            if kind[1] == 'GuiDataPickItem':
+                size, at = number(data, at)
+                name, inventory = data[at:at + size].decode(), []
+            elif name and kind[1] == 'InventoryContent':
+                window, at = number(data, at)
+                inventory = stacks(data, at) if window == 0 else inventory
+            elif name:
+                slot, at = number(data, at)
+                names.setdefault(inventory[slot], set()).add(name)
+                name = None
+    return names
+
+
+def pick_names() -> None:
+    sources = runs('picks')
+    items = {row['network_id']: row['identifier'] for row in json.loads((REPO / 'crates/unastar-data/src/items.json').read_text(encoding='utf-8'))}
+    names: dict[str, set[str]] = {}
+    for source in sources:
+        for path in sorted(source.with_suffix('').glob('*/packets.jsonl')):
+            for item, found in picked_names(path).items():
+                names.setdefault(items[item], set()).update(found)
+    if several := {item: found for item, found in names.items() if len(found) != 1}:
+        raise SystemExit(f'more than one name: {several}')
+    table = {item: found.pop() for item, found in names.items()}
+    commit('pick_names', 'pick_names.json', '{\n' + lines('names', table) + '\n}\n', len(table), sources,
+           'the GuiDataPickItem a creative player gets for a pick of the block_picks session, by the item that is in its hand after it: every item had one name')
+    print(f'{len(table)} items')
+
+
 def walks(rows: list) -> dict | str:
     """What a minute alone says of a mob: how fast it goes, how often, how long and how far it walks, where it looks."""
     place, steps, segments, turns = None, [], [], 0
@@ -930,4 +993,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'feature-plan': feature_plan, 'features': features, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'feature-plan': feature_plan, 'features': features, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural}[sys.argv[1]]()

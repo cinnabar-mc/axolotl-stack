@@ -694,9 +694,9 @@ fn parse_trunk(
                 w.i32("two_branches_and_trunk")?,
             ];
             w.finish()?;
-            let horizontal = range_tokens(origin, b.req("branch_horizontal_length")?)?;
-            let start = range_tokens(origin, b.req("branch_start_offset_from_top")?)?;
-            let end = range_tokens(origin, b.req("branch_end_offset_from_top")?)?;
+            let horizontal = closed_range_tokens(origin, b.req("branch_horizontal_length")?)?;
+            let start = closed_range_tokens(origin, b.req("branch_start_offset_from_top")?)?;
+            let end = closed_range_tokens(origin, b.req("branch_end_offset_from_top")?)?;
             let canopy = branch_canopy(em, origin, b.req("branch_canopy")?, items)?;
             b.finish()?;
             quote!(features::tree::Trunk::Cherry(features::tree::CherryTrunk {

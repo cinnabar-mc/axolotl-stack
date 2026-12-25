@@ -17,8 +17,6 @@
 //! - **Biomes**: the nearest climate point of a quart (4 x 4 blocks), then the
 //!   Voronoi zoom of old Java worlds from quarts to blocks. That is what makes
 //!   the borders ragged.
-//!
-//! **unmeasured**: how seeds beyond 32 bits fold into the random's seed.
 
 use std::simd::f64x4;
 
@@ -146,6 +144,12 @@ impl NetherNoise {
             .min_by(|a, b| distance(a).total_cmp(&distance(b)))
             .expect("the packs have Nether biomes")
             .biome
+    }
+
+    /// Biome id of one block column.
+    pub(super) fn block_biome(&self, x: i32, z: i32) -> u16 {
+        let (quart_x, quart_z) = self.zoom.quart(x, z);
+        self.quart_biome(quart_x, quart_z)
     }
 
     /// Biome id of every block column of a chunk, by `z * 16 + x`. They are the

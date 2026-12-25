@@ -238,10 +238,10 @@ fn a_new_viewer_is_told_the_held_item_as_on_bds() {
             "3e0101000000001cffff010a000003060044616d61676500000000000000000000000000",
         ),
     ]) {
-        // With its block, as every stack of the running server.
-        let item = format!("minecraft:{item}");
-        let held = crate::server::game::world_stack(h.world(), &item, count).unwrap();
-        h.hold(0, held);
+        // By `/give`, as BDS's players got theirs: a sword then has its `Damage` 0.
+        h.hold(0, ItemStack::empty());
+        let line = format!("give Steve {item} {count}");
+        super::rules::console(&mut h, &line);
         h.tick();
         let name = format!("Viewer{viewer}");
         let mut joined = join(&mut h.server, viewer, &name, HOME + DVec3::X, None);
@@ -1059,19 +1059,35 @@ fn bites(packets: &[McpePacketData]) -> Vec<(u64, i32)> {
         .collect()
 }
 
-/// Bites reach the viewers only while the server has the player eating, and
-/// name the item it eats; a client that repeats them runs out of relays.
+/// Bites reach the viewers and the player itself, as from BDS, whether it eats or not.
+/// They name what the server has in its hand, whatever the client says. A client that
+/// repeats them runs out of relays.
 #[test]
-fn bites_are_relayed_only_while_eating_and_bounded() {
+fn bites_name_what_is_in_the_hand_and_are_bounded() {
     let mut h = harness(Difficulty::Normal);
+    let mut watcher = h.viewer();
+    h.drain();
+    h.route(bite(SESSION, 123));
+    for event_id in [EnumsActorEvent::Death, EnumsActorEvent::LoveHearts] {
+        h.route(ActorEventPacket {
+            event_id,
+            ..bite(SESSION, 0)
+        });
+    }
+    for packets in [h.drain(), drain(&mut watcher)] {
+        assert_eq!(bites(&packets), [(SESSION, 0)]);
+        assert_eq!(actor_events(&packets, SESSION), [EnumsActorEvent::Feed]);
+    }
     h.hold(0, stack("minecraft:bread", 3));
     let player = h.player;
     h.world().get_mut::<Hunger>(player).unwrap().food_level = 5;
-    let mut viewer = h.viewer();
+    let mut viewer = watcher;
 
+    let bread = i32::from(network_id("minecraft:bread")) << 16;
     h.route(bite(SESSION, 123));
     h.tick();
-    assert!(bites(&drain(&mut viewer)).is_empty(), "not eating");
+    assert_eq!(bites(&drain(&mut viewer)), [(SESSION, bread)], "not eating");
+    h.drain();
 
     h.route(InventoryTransactionPacket {
         transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(Box::new(
@@ -1090,11 +1106,10 @@ fn bites_are_relayed_only_while_eating_and_bounded() {
     });
     h.route(bite(SESSION, 123));
     h.tick();
-    let bread = i32::from(network_id("minecraft:bread")) << 16;
     let packets = drain(&mut viewer);
     assert_eq!(bites(&packets), [(SESSION, bread)]);
     assert_eq!(actor_events(&packets, SESSION), [EnumsActorEvent::Feed]);
-    assert!(bites(&h.drain()).is_empty());
+    assert_eq!(bites(&h.drain()), [(SESSION, bread)]);
 
     for _ in 0..10 * RELAY_BURST {
         h.route(bite(SESSION, 123));

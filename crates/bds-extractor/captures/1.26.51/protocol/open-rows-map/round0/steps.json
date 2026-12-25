@@ -1,0 +1,62 @@
+[
+  {
+    "index": 0,
+    "kind": "action",
+    "line": "!wait 3000",
+    "seq": 1269,
+    "t_ms": 7179.0
+  },
+  {
+    "index": 1,
+    "kind": "action",
+    "line": "!packet 1b{me}390000",
+    "seq": 1355,
+    "t_ms": 10194.0,
+    "packet": "ActorEventPacket"
+  },
+  {
+    "index": 2,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 1402,
+    "t_ms": 11708.0
+  },
+  {
+    "index": 3,
+    "kind": "action",
+    "line": "!packet 1b{me}150000",
+    "seq": 1463,
+    "t_ms": 13223.0,
+    "packet": "ActorEventPacket"
+  },
+  {
+    "index": 4,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 1509,
+    "t_ms": 14736.0
+  },
+  {
+    "index": 5,
+    "kind": "action",
+    "line": "!packet 1b{me}030000",
+    "seq": 1570,
+    "t_ms": 16252.0,
+    "packet": "ActorEventPacket"
+  },
+  {
+    "index": 6,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 1639,
+    "t_ms": 17765.0
+  },
+  {
+    "index": 7,
+    "kind": "action",
+    "line": "!packet 8301a342a542",
+    "seq": 1708,
+    "t_ms": 19279.0,
+    "packet": "MapCreateLockedCopyPacket"
+  }
+]

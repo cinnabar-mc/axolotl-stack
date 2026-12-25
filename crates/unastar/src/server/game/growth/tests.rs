@@ -125,6 +125,82 @@ fn a_sapling_grows_into_the_tree_of_its_wood() {
     }
 }
 
+/// A poplar has 7 to 10 logs in its trunk, one to four stubs, leaves of one colour in a
+/// crown of 6 or 7 layers, and shelf mushrooms that face away from the trunk.
+#[test]
+fn a_poplar_sapling_grows_into_a_poplar() {
+    let mut colours = std::collections::BTreeSet::new();
+    let mut mushrooms = 0;
+    for seed in 0..60 {
+        let mut field = Field::new();
+        put(&mut field, SPOT, "poplar_sapling");
+        let mut rng = Mix(seed);
+        for _ in 0..3000 {
+            if name(&field, SPOT) == "poplar_log" {
+                break;
+            }
+            let state = field.block_at(SPOT).unwrap();
+            random_tick(&mut field, SPOT, state, &mut rng);
+        }
+        let logs = find(&field, "poplar_log");
+        let upright = |at: &&IVec3| (at.x, at.z) == (SPOT.x, SPOT.z);
+        let trunk = logs.iter().filter(upright).count() as i32;
+        assert!((7..=10).contains(&trunk), "{seed}: {trunk}");
+        assert_eq!(name(&field, SPOT - IVec3::Y), "dirt");
+        let stubs = |at: &&IVec3| at.y == SPOT.y + trunk - 5 && !upright(at);
+        assert!(
+            (1..=4).contains(&logs.iter().filter(stubs).count()),
+            "{seed}"
+        );
+        let leaves: Vec<_> = ["orange", "red", "yellow"]
+            .into_iter()
+            .map(|colour| (colour, find(&field, &format!("{colour}_poplar_leaves"))))
+            .filter(|(_, leaves)| !leaves.is_empty())
+            .collect();
+        let [(colour, leaves)] = &leaves[..] else {
+            panic!("{seed}: leaves of one colour");
+        };
+        colours.insert(*colour);
+        let heights = leaves.iter().map(|at| at.y);
+        let (low, high) = (heights.clone().min().unwrap(), heights.max().unwrap());
+        assert_eq!(low, SPOT.y + trunk - 5, "{seed}");
+        assert!((5..=6).contains(&(high - low)), "{seed}: {low} to {high}");
+        for at in find(&field, "shelf_mushroom") {
+            let away = match value(&field, at, "minecraft:cardinal_direction") {
+                StateValue::Str("north") => IVec3::NEG_Z,
+                StateValue::Str("south") => IVec3::Z,
+                StateValue::Str("west") => IVec3::NEG_X,
+                _ => IVec3::X,
+            };
+            assert_eq!(name(&field, at - away), "poplar_log", "{seed}: {at}");
+            mushrooms += 1;
+        }
+    }
+    assert_eq!(colours.len(), 3);
+    assert!(mushrooms > 10, "{mushrooms}");
+}
+
+/// A poplar grows neither through a stone over it nor beside a chunk that is not loaded.
+#[test]
+fn a_poplar_needs_room() {
+    let mut field = Field::new();
+    put(&mut field, SPOT, "poplar_sapling");
+    put(&mut field, SPOT + IVec3::Y * 5, "stone");
+    let grown = |world: &Field| name(world, SPOT) == "poplar_log";
+    assert!(!tick_until(&mut field, SPOT, grown));
+    assert!(find(&field, "poplar_log").is_empty());
+    put(&mut field, SPOT + IVec3::Y * 5, "air");
+    assert!(feed_until(&mut field, SPOT, grown).is_some(), "bone meal");
+
+    let mut field = Field::new();
+    put(&mut field, SPOT, "poplar_sapling");
+    let edge = SPOT.x + 2;
+    let mut world = Edge { field, edge };
+    let grown = |world: &Edge| name(world, SPOT) == "poplar_log";
+    assert!(!tick_until(&mut world, SPOT, grown));
+    assert!(find(&world.field, "poplar_log").is_empty());
+}
+
 #[test]
 fn a_sapling_gets_ready_before_it_grows() {
     let mut field = Field::new();

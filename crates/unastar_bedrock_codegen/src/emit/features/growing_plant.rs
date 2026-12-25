@@ -2,9 +2,10 @@
 //! a static `features::growing_plant::Params` literal.
 //!
 //! `height_distribution`, `body_blocks` and `head_blocks` are `[value,
-//! weight]` pairs. Height ranges are inclusive (`pale_hanging_moss_feature`
-//! lists single heights as `{1, 1}`, `{2, 2}`, ...). The head `age` range is
-//! half-open: `cave_vine_feature` gives `17..26` while `growing_plant_age`
+//! weight]` pairs. Heights leave out their maximum, unless it is the minimum too
+//! (`pale_hanging_moss_feature`: `{1, 1}`, `{2, 2}`, ...): BDS's big dripleaves have
+//! 2.4 blocks and its vines in moss 2.33. So does the head's `age` range:
+//! `cave_vine_feature` gives `17..26` while `growing_plant_age`
 //! stops at 25, the same one-above upper bound as other pack ranges with an
 //! exclusive maximum. Each head candidate with a `growing_plant_age` state is
 //! expanded to one state per age in the range (the runtime picks one
@@ -13,7 +14,6 @@
 
 use crate::blocks::{BlockPalette, StateValue};
 use crate::emit::Emitter;
-use crate::emit::features::range_tokens;
 use crate::error::{Error, Result};
 use crate::ir::{Obj, block, int, int_range};
 use proc_macro2::TokenStream;
@@ -30,8 +30,9 @@ pub fn emit(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
     let heights = weighted(origin, o.array("height_distribution")?)?
         .into_iter()
         .map(|(v, w)| {
-            let range = range_tokens(origin, v)?;
-            Ok(quote!((#range, #w)))
+            let range = int_range(origin, v)?;
+            let (min, max) = (range.min, (range.max - 1).max(range.min));
+            Ok(quote!((features::IntRange { min: #min, max: #max }, #w)))
         })
         .collect::<Result<Vec<TokenStream>>>()?;
     let step: i32 = match o.str("growth_direction")? {

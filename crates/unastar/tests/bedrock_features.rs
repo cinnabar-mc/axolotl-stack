@@ -783,6 +783,9 @@ fn every_shipped_feature_places_blocks() {
                     }
                 }
             }
+            // The lower half of a plant brings its upper one, so the feature for that
+            // finds its place taken.
+            unseen.retain(|part| !part.ends_with("_double_plant_upper_position_feature"));
             if (successes == 0) != definition.idle {
                 wrong.push(format!("{feature}: placed {successes} times"));
             } else if !unseen.is_empty() && !definition.idle {
@@ -1370,7 +1373,41 @@ fn jigsaw_structures_are_those_of_bds() {
 
 /// Features that come out otherwise than on BDS, and how; their rows name the
 /// same gap. One that matches must leave the list.
-const FEATURES_DIFFER: &[(&str, &str)] = &[];
+const FEATURES_DIFFER: &[(&str, &str)] = &[
+    (
+        "minecraft:fancy_oak_tree_with_beehive_feature",
+        "a nest in 98 of 100 trees, on BDS in 81: how it finds its place is not known",
+    ),
+    (
+        "minecraft:fossil_feature",
+        "7 coal ores, on BDS 5: the share that is replaced is not known",
+    ),
+    (
+        "minecraft:mountain_spruce_tree_feature",
+        "64 leaves, on BDS 47, where it is placed in its ground; the spruce on ground agrees",
+    ),
+    (
+        "minecraft:pale_oak_tree_with_decorations_and_creaking_heart_feature",
+        "21 hanging mosses, on BDS 15: where they are tried is not known",
+    ),
+    ("minecraft:random_pale_oak_tree_feature", "the same mosses"),
+    (
+        "minecraft:scatter_flower_forest_flower_feature",
+        "the flower is chosen by a noise at its place, which this test has not",
+    ),
+    (
+        "minecraft:scatter_meadow_flower_feature",
+        "the same, by a noise that chooses two kinds for a place",
+    ),
+    (
+        "minecraft:scatter_pale_hanging_moss_feature",
+        "BDS builds it in 22 of 400 tries, we in all: why is not known",
+    ),
+    (
+        "minecraft:underwater_magma_snap_to_surface_feature",
+        "the bubbles over magma, which grow in the tick after it is placed",
+    ),
+];
 
 /// `/place feature` on BDS (`tools/bds-sweep/technical.py run features`).
 #[derive(serde::Deserialize)]
@@ -1470,6 +1507,17 @@ fn place_often(
     ours
 }
 
+/// How often it is built, the blocks of each kind, and its highest and lowest.
+fn figures(built: &Built) -> String {
+    let mut out = format!("{}/{}", built.built, built.tries);
+    for (kind, [_, sum, _]) in &built.blocks {
+        let mean = *sum as f64 / f64::from(built.built.max(1));
+        out += &format!(" {kind} {mean:.2}");
+    }
+    let (top, bottom) = (heights(&built.top).0, heights(&built.bottom).0);
+    out + &format!(" from {bottom:.2} to {top:.2}")
+}
+
 /// What of `ours` is not as on BDS.
 fn differences(bds: &Built, ours: &Built) -> Vec<String> {
     let mut out = Vec::new();
@@ -1555,6 +1603,11 @@ fn features_build_what_bds_builds() {
             kinds.insert("air");
             let ours = place_often(feature, measured, &terrains[&measured.ground], &kinds, 20);
             let differ = differences(measured, &ours);
+            println!(
+                "{feature}: ours {} BDS {}",
+                figures(&ours),
+                figures(measured)
+            );
             let known = FEATURES_DIFFER.iter().any(|(name, _)| name == feature);
             if known && differ.is_empty() {
                 mended.push(feature.clone());

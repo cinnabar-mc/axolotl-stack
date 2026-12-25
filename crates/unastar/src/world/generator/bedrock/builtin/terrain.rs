@@ -214,6 +214,13 @@ const DRIPSTONE_KIND: SpikeKind = SpikeKind {
     cluster_height: (2, 6),
 };
 
+/// A small dripstone also stands on dirt, as on the floor of BDS's sea.
+const SMALL_DRIPSTONE_KIND: SpikeKind = SpikeKind {
+    replaceable: |id| id == bb::DIRT || bb::base_stone_overworld(id),
+    attach: |id| id == bb::DIRT || is_dripstone_base(id),
+    ..DRIPSTONE_KIND
+};
+
 /// Sulfur spikes only grow from the sulfur cave's own bands, and turn cinnabar
 /// into sulfur (Java 26.3's `sulfur_spike` and `sulfur_spike_cluster`).
 const SULFUR_KIND: SpikeKind = SpikeKind {
@@ -1196,7 +1203,7 @@ pub fn pointed_dripstone_feature<W: BlockWorld>(
     ctx: &mut Ctx<'_, W>,
     pos: BlockPos,
 ) -> Option<BlockPos> {
-    place_small_spike(ctx, pos, &DRIPSTONE_KIND, 1)
+    place_small_spike(ctx, pos, &SMALL_DRIPSTONE_KIND, 1)
 }
 
 /// `minecraft:sulfur_spike_cluster_feature` (sulfur caves, 48-96 attempts per

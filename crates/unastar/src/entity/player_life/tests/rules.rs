@@ -10,7 +10,7 @@ use crate::command::{CommandSource, execute};
 use crate::entity::components::Hunger;
 
 /// Run `line` as the server console does.
-fn console(h: &mut Harness, line: &str) {
+pub(super) fn console(h: &mut Harness, line: &str) {
     let output = execute(h.world(), CommandSource::server(), line);
     assert!(output.success_count > 0, "{line}: {output:?}");
 }
@@ -214,7 +214,9 @@ fn fire_damage_off_burns_without_damage() {
     let feet = HOME.floor().as_ivec3();
     let fire = crate::world::chunk::blocks::get_block_id("minecraft:fire");
     h.set_block(feet, fire);
-    h.ticks(40);
+    for _ in 0..40 {
+        h.idle();
+    }
     h.set_block(feet, *blocks::AIR);
     h.ticks(5);
     let off = seen(&h.drain(), SESSION);

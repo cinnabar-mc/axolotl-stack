@@ -533,11 +533,12 @@ fn place_flower<W: BlockWorld>(
 
 /// Plains flower for grass-colour noise `noise`: tulips in the low-noise
 /// patches (< -0.8, the same threshold the plains rules use), otherwise
-/// poppy/azure bluet/oxeye daisy/cornflower 2/3 and dandelion 1/3.
+/// poppy/azure bluet/oxeye daisy/cornflower 3/4 and dandelion 1/4 (1,910 of
+/// 7,740 on BDS).
 fn plains_flower(noise: f32, rng: &mut BedrockRandom) -> u32 {
     if noise < -0.8 {
         TULIPS[rng.next_int(4) as usize]
-    } else if rng.next_int(3) > 0 {
+    } else if rng.next_int(4) > 0 {
         PLAINS_COMMON[rng.next_int(4) as usize]
     } else {
         bb::DANDELION
@@ -551,12 +552,12 @@ fn flower_forest_flower(noise: f32) -> u32 {
     FLOWER_FOREST_FLOWERS[(t * FLOWER_FOREST_FLOWERS.len() as f32) as usize]
 }
 
-/// Generic overworld flower: dandelion 2/3, poppy 1/3.
+/// Generic overworld flower: poppy 2/3, dandelion 1/3 (4,092 and 2,048 on BDS).
 fn overworld_flower(rng: &mut BedrockRandom) -> u32 {
     if rng.next_int(3) > 0 {
-        bb::DANDELION
-    } else {
         bb::POPPY
+    } else {
+        bb::DANDELION
     }
 }
 
@@ -1072,7 +1073,7 @@ mod tests {
         let dandelions = (0..DRAWS)
             .filter(|_| plains_flower(0.0, &mut rng) == bb::DANDELION)
             .count();
-        close(dandelions as f64 / DRAWS as f64, 1.0 / 3.0);
+        close(dandelions as f64 / DRAWS as f64, 0.25);
         assert!((0..1000).all(|_| {
             let f = plains_flower(0.5, &mut rng);
             f == bb::DANDELION || PLAINS_COMMON.contains(&f)
@@ -1105,7 +1106,7 @@ mod tests {
         let dandelions = (0..DRAWS)
             .filter(|_| overworld_flower(&mut rng) == bb::DANDELION)
             .count();
-        close(dandelions as f64 / DRAWS as f64, 2.0 / 3.0);
+        close(dandelions as f64 / DRAWS as f64, 1.0 / 3.0);
     }
 
     #[test]

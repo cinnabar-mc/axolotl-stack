@@ -361,7 +361,7 @@ fn snap_to_surface(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
         let embed_offset = if embed { support } else { 0 };
         quote! {{
             let mut found = None;
-            for k in 0..=#range {
+            for k in 0..#range {
                 let y = pos.y + #step * k;
                 let at = ctx.get(BlockPos::new(pos.x, y, pos.z));
                 if !(#is_open) {
@@ -441,6 +441,12 @@ fn single_block(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
         .transpose()?;
 
     let mut checks = Vec::new();
+    // Without a list a block that keeps to its placement rules wants a free place.
+    if may_replace.is_none() && o.bool_or("enforce_placement_rules", false)? {
+        checks.push(quote!(if !bb::air(ctx.get(pos)) {
+            return None;
+        }));
+    }
     if let Some(set) = &may_replace {
         let test = em.matches(quote!(ctx.get(pos)), set);
         checks.push(quote!(if !#test { return None; }));

@@ -187,6 +187,8 @@ fn frosted_ice_melts_in_the_light_only() {
     for (time, melts) in [(NOON, true), (MIDNIGHT, false)] {
         let mut h = beside_a_pond();
         h.rules().do_daylight_cycle = false;
+        // Only the light is asked about, not what a night's monsters do to the ice.
+        h.rules().do_mob_spawning = false;
         set_time(h.world(), time);
         wear(&mut h, Enchantment::FrostWalker, 1);
         h.idle();
@@ -195,7 +197,8 @@ fn frosted_ice_melts_in_the_light_only() {
             h.tick();
             frozen(&mut h).is_empty()
         });
-        assert_eq!(gone, melts, "at {time}");
+        let left = frozen(&mut h);
+        assert_eq!(gone, melts, "at {time}, with {left:?} left");
         if melts {
             assert_eq!(
                 h.world().block_at(pond_cell(5)),

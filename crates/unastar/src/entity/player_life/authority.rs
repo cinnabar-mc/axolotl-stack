@@ -51,12 +51,18 @@ use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{self, Flags, Input, Motion};
-use unastar_rules::movement::{Aabb, Block, Body, Controls, Enchantments, NETWORK_OFFSET, Terrain};
+use unastar_rules::movement::{
+    Aabb, Block, Body, Controls, Enchantments, NETWORK_OFFSET, Pose, Terrain,
+};
 
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{ArmourInventory, EffectType, Effects};
+use crate::entity::components::{ArmourInventory, EffectType, Effects, GameMode, Position};
 use crate::entity::mob::environment::exposure::Freezing;
+use crate::entity::mob::state::Dead;
+use crate::entity::player_life::sleep::Sleeping;
 use crate::entity::projectile::riptide::Riptide;
+use crate::entity::riding::Riding;
+use crate::entity::solid::{self, way_out};
 use crate::entity::systems::physics::collect_block_boxes;
 use crate::entity::systems::{BlockSource, LayeredBlocks, chunk_layer};
 use crate::item::ItemStack;
@@ -147,15 +153,15 @@ pub struct WorldTerrain<'a, B: LayeredBlocks> {
 }
 
 impl<B: LayeredBlocks> WorldTerrain<'_, B> {
-    /// Whether a player at `feet` crawls ([`server::crawl_space`]). `None`
+    /// The highest pose there is room for at `feet` ([`server::room_at`]). `None`
     /// while the blocks there are not loaded.
-    pub fn crawl_space(&self, feet: [f32; 3]) -> Option<bool> {
-        server::crawl_space(self, feet)
+    pub fn room_at(&self, feet: [f32; 3]) -> Option<Pose> {
+        server::room_at(self, feet)
     }
 }
 
 /// The server's collision box of the simulation's `area`.
-fn collision_box(area: &Aabb) -> collision::Aabb {
+pub(crate) fn collision_box(area: &Aabb) -> collision::Aabb {
     collision::Aabb::new(
         DVec3::new(
             f64::from(area.min[0]),
@@ -412,6 +418,53 @@ fn read(input: &PlayerAuthInputPacket) -> Input {
     }
 }
 
+/// The players something else than their own inputs can move, with the box of each: not
+/// one that rides, sleeps, is dead or passes through blocks.
+pub(crate) fn movable_players(world: &mut World) -> Vec<(Entity, collision::Aabb)> {
+    let mut players = world.query_filtered::<
+        (Entity, &PlayerMotion, Option<&GameMode>),
+        (Without<Riding>, Without<Sleeping>, Without<Dead>),
+    >();
+    players
+        .iter(world)
+        .filter(|(.., mode)| *mode != Some(&GameMode::Spectator))
+        .map(|(player, motion, _)| (player, collision_box(&motion.body.aabb())))
+        .collect()
+}
+
+/// Something moves `player` by `by` in the server's own tick, as far as there is room for
+/// it, and has it fly on at `thrown`: a piston, or the lid of a shulker or of its box.
+/// BDS 1.26.51 moves its own copy of the player as any other actor, whatever the client
+/// says ([`Motion::moved`]).
+pub(crate) fn move_player(world: &mut World, player: Entity, by: DVec3, thrown: Option<DVec3>) {
+    let Some(body) = world.get::<PlayerMotion>(player).map(|motion| motion.body) else {
+        return;
+    };
+    let others = solid::in_the_way(world, &body, by);
+    let room = solid::room(world, collision_box(&body.aabb()), by, &others);
+    let Some(mut motion) = world.get_mut::<PlayerMotion>(player) else {
+        return;
+    };
+    let thrown = thrown.map(|speed| speed.as_vec3().to_array());
+    motion.moved(room.as_vec3().to_array(), thrown);
+    let eye = eyes(motion.body.feet);
+    if let Some(mut position) = world.get_mut::<Position>(player) {
+        position.0 = eye;
+    }
+}
+
+/// Pushes the players in `filled`, which a lid just filled along `step`, out of it that
+/// way.
+pub(crate) fn push_players_out(world: &mut World, filled: &Aabb, step: DVec3) {
+    let filled = collision_box(filled);
+    for (player, body) in movable_players(world) {
+        if filled.intersects(&body) {
+            let way = way_out(&body, &filled, step);
+            move_player(world, player, way, None);
+        }
+    }
+}
+
 impl PlayerMotion {
     /// A player that joined at `eye`, at rest.
     pub fn spawned(eye: DVec3) -> Self {
@@ -481,7 +534,7 @@ impl PlayerMotion {
     pub fn input(
         &mut self,
         input: &PlayerAuthInputPacket,
-        terrain: &WorldTerrain<'_, impl LayeredBlocks>,
+        terrain: &impl Terrain,
         situation: &Situation,
     ) -> Option<Outcome> {
         let tick = input.client_tick.inputtick;
