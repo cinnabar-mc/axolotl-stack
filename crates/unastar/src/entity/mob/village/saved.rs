@@ -20,7 +20,9 @@
 //!
 //! A record is written as long as somebody it names may come back: who unloads stays in
 //! it, who dies or moves away is struck out, and with the last one the record goes. So
-//! there are never more than there are villagers.
+//! there are never more than there are villagers. A crash can leave the name of one whose
+//! death was saved with its chunk: it is struck out once the chunks around its last place
+//! are loaded without it ([`drop_missing`]).
 //!
 //! Provisional: golems are in the second list and cats in the fourth, as the roles
 //! of `minecraft:dweller` are listed; a bell is written as if there were none, for BDS
@@ -39,10 +41,14 @@ use super::settlement::{Bounds, Role, VillageId, Villages};
 use super::standing::{Standing, Who};
 use crate::dimension::Dimension;
 use crate::ecs::resources::TickCounter;
+use crate::entity::components::Position;
 use crate::entity::mob::persistence::{is_loaded, unique_id};
 use crate::storage::level::RawRecord;
 use crate::storage::level::nbt::{Compound, Tag, read_record, write_record};
 use crate::storage::level::records::VILLAGE_PREFIX;
+use crate::world::ecs::{
+    ChunkActorStore, ChunkData, ChunkManager, PendingActorRestore, world_to_chunk_coords,
+};
 use crate::world::level_data::LevelStorage;
 
 const PARTS: [&str; 4] = ["INFO", "DWELLERS", "PLAYERS", "POI"];
@@ -51,6 +57,9 @@ const MOST_PLAYERS: usize = 1024;
 /// Ticks after which BDS looks at bad and at good standings, or so the names have it.
 const BAD_TIME: i64 = 12_000;
 const GOOD_TIME: i64 = 120_000;
+/// How far a dweller may have walked since its place was noted, sideways: the look
+/// before was some 100 ticks ago.
+const STRAYED: i32 = 16;
 /// A job site as BDS saves the fletcher's.
 const SITE_RADIUS: f32 = 2.0;
 const SITE_WEIGHT: i64 = 5;
@@ -301,6 +310,43 @@ impl Saved {
             .flatten()
             .filter_map(|one| whole(one.as_compound()?.get("ID")))
             .collect()
+    }
+
+    /// Everybody in it, with the place each last stood at.
+    fn last_places(&self) -> impl Iterator<Item = (i64, IVec3)> {
+        let lists = items(&self.parts[1], "Dwellers").into_iter().flatten();
+        lists
+            .filter_map(|list| items(list.as_compound()?, "actors"))
+            .flatten()
+            .filter_map(|one| {
+                let one = one.as_compound()?;
+                let [x, y, z] = items(one, "last_saved_pos")? else {
+                    return None;
+                };
+                let at = |axis| small(Some(axis));
+                let place = IVec3::new(at(x)?, at(y)?, at(z)?);
+                Some((whole(one.get("ID"))?, place))
+            })
+    }
+
+    /// `id` stands at `feet` now.
+    fn stands(&mut self, id: i64, feet: IVec3) {
+        self.bytes = None;
+        edit(&mut self.parts[1], "Dwellers", |lists| {
+            for list in lists {
+                let Tag::Compound(list) = list else { continue };
+                edit(list, "actors", |actors| {
+                    for one in actors {
+                        if let Tag::Compound(one) = one
+                            && whole(one.get("ID")) == Some(id)
+                        {
+                            let feet = feet.to_array().map(Tag::Int).to_vec();
+                            one.insert("last_saved_pos".into(), Tag::list(feet));
+                        }
+                    }
+                });
+            }
+        });
     }
 
     fn standings(&self) -> impl Iterator<Item = (i64, i32)> {
@@ -585,9 +631,12 @@ pub fn save(world: &mut World) -> Option<Vec<RawRecord>> {
     })
 }
 
-/// Who lives in `village` unloads: its records say what it thinks by now.
-pub(super) fn keep(world: &mut DeferredWorld<'_>, village: VillageId) {
+/// `mob`, whose record names it `id`, unloads and lives in `village`, whose records say
+/// where it stood and what the village thinks by now.
+pub(super) fn keep(world: &mut DeferredWorld<'_>, mob: Entity, id: i64, village: VillageId) {
     let now = now(world);
+    let feet = world.get::<Position>(mob);
+    let feet = feet.map(|feet| feet.0.floor().as_ivec3());
     let kept = world.get_resource::<Villages>().and_then(|villages| {
         let village = villages.get(village)?;
         let standings: Vec<Standing> = village.standings.iter().copied().collect();
@@ -597,7 +646,76 @@ pub(super) fn keep(world: &mut DeferredWorld<'_>, village: VillageId) {
         && let Some(mut saved) = world.get_resource_mut::<SavedVillages>()
     {
         saved.update(&record, bounds, standings.iter(), now);
+        if let Some((saved, feet)) = saved.villages.get_mut(&record).zip(feet) {
+            saved.stands(id, feet);
+        }
     }
+}
+
+/// Strike out of the records of `village` whoever is not here although the chunks around
+/// its last place are, with everyone in them.
+pub(in crate::entity::mob) fn drop_missing(world: &mut World, village: VillageId) {
+    let missing: Vec<i64> = {
+        let world = &*world;
+        let Some(record) = world
+            .get_resource::<Villages>()
+            .and_then(|villages| villages.get(village)?.record.as_ref())
+        else {
+            return;
+        };
+        let Some(saved) = world
+            .get_resource::<SavedVillages>()
+            .and_then(|all| all.villages.get(record))
+        else {
+            return;
+        };
+        let away = saved.last_places().filter(|(id, _)| !is_loaded(world, *id));
+        away.filter(|(id, last)| should_be_here(world, *id, *last))
+            .map(|(id, _)| id)
+            .collect()
+    };
+    if missing.is_empty() {
+        return;
+    }
+    let mut places = Vec::new();
+    world.resource_scope(|world, mut all: Mut<SavedVillages>| {
+        for id in &missing {
+            all.forget(*id);
+        }
+        let villages = world.resource::<Villages>();
+        let record = villages
+            .get(village)
+            .and_then(|village| village.record.as_ref());
+        if let Some(saved) = record.and_then(|record| all.villages.get(record)) {
+            places.extend(saved.places());
+        }
+    });
+    world
+        .resource_mut::<Villages>()
+        .lose(village, &missing, &places);
+}
+
+/// Whether the dweller `id` that last stood at `last` would be in the world by now: every
+/// chunk it can have walked to is loaded, with all its actors, and none keeps it as one
+/// this server cannot run.
+fn should_be_here(world: &World, id: i64, last: IVec3) -> bool {
+    let Some(chunks) = world.get_resource::<ChunkManager>() else {
+        return false;
+    };
+    let corner =
+        |by: i32| world_to_chunk_coords(last.x.saturating_add(by), last.z.saturating_add(by));
+    let ((x0, z0), (x1, z1)) = (corner(-STRAYED), corner(STRAYED));
+    (x0..=x1).all(|x| {
+        (z0..=z1).all(|z| {
+            chunks.get_by_coords(x, z).is_some_and(|chunk| {
+                world.get::<ChunkData>(chunk).is_some()
+                    && world.get::<PendingActorRestore>(chunk).is_none()
+                    && world
+                        .get::<ChunkActorStore>(chunk)
+                        .is_none_or(|store| store.foreign.iter().all(|actor| actor.unique_id != id))
+            })
+        })
+    })
 }
 
 /// `mob` looked around and lives in `village`, or in none.
