@@ -34,7 +34,7 @@ use crate::entity::mob::persistence::{MobUniqueId, encode_for_tests, restore_mob
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::village::NextLook;
 use crate::entity::mob::village::census::{LastWorked, tick_villages};
-use crate::entity::mob::village::poi::Claims;
+use crate::entity::mob::village::poi::{Claims, set_claims};
 use crate::entity::mob::village::saved;
 use crate::entity::mob::village::settlement::{Member, Role, VillageId, Villages};
 use crate::entity::mob::village::standing::{HOSTILE, Who};
@@ -46,7 +46,7 @@ use crate::server::game::blocks::set_block;
 use crate::server::game::farming::{self, FarmWork};
 use crate::server::game::world_stack;
 use crate::storage::level::RawRecord;
-use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
+use crate::world::ecs::{ChunkData, ChunkManager, PendingActorRestore, world_to_chunk_coords};
 use crate::world::rules::{Difficulty, GameRules};
 use crate::world::scoreboard::PlayerUniqueId;
 
@@ -294,6 +294,82 @@ fn a_village_bds_saved_goes_on() {
     let keys = |records: Vec<RawRecord>| records.into_iter().map(|(key, _)| key);
     let again = saved::save(a.world()).unwrap();
     assert!(keys(again).eq(keys(records)));
+}
+
+/// A golem that dies before it ever looked for its village is forgotten too, and so is
+/// one, and a villager with its bed, whose death was saved with their chunk and not in the
+/// village's records: once the chunk is there without them. Until its actors are, they
+/// count.
+#[test]
+fn the_dead_do_not_count_for_ever() {
+    let mut a = village(62, WORK);
+    put_bed(&mut a, BED);
+    let mob = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, mob);
+    let id = village_of(&mut a, mob).unwrap();
+    let bounds = |a: &mut Arena, id| {
+        let villages = a.world().resource::<Villages>();
+        villages.get(id).unwrap().bounds()
+    };
+    let small = bounds(&mut a, id);
+    // Another one whose bed is where no chunk is loaded.
+    let far = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 3.0);
+    let bed = Some(BED + IVec3::X * 60);
+    let away = Claims {
+        bed,
+        ..Claims::default()
+    };
+    set_claims(a.world(), far, away);
+    look(&mut a, far);
+    let wide = bounds(&mut a, id);
+    assert_eq!(wide.max.x, BED.x + 60);
+    let golem = summon(&mut a, GOLEM, FROM_VILLAGE, GROUND + DVec3::X * 6.0, 0.0);
+    a.world().entity_mut(golem).insert(NextLook(0));
+    a.ticks(2);
+    let records = saved::save(a.world()).unwrap();
+    let person = encode_for_tests(a.world(), mob);
+    let guard = encode_for_tests(a.world(), golem);
+    for mob in [mob, far, golem] {
+        a.world().despawn(mob);
+    }
+    a.ticks(2);
+    let golems = |a: &mut Arena, id| a.world().resource::<Villages>().golems(id);
+    for dies_here in [true, false] {
+        let known = saved::read(&records).remove(&Dimension::Overworld).unwrap();
+        a.world().insert_resource(known);
+        if dies_here {
+            let golem = restore_mob(a.world(), &guard).unwrap();
+            assert_eq!(village_of(&mut a, golem), None, "it has not looked yet");
+            a.world().despawn(golem);
+        }
+        // Its chunk still has actors to bring.
+        let (x, z) = world_to_chunk_coords(GROUND.x as i32, GROUND.z as i32);
+        let chunks = a.world().resource::<ChunkManager>();
+        let chunk = chunks.get_by_coords(x, z).unwrap();
+        let mob = restore_mob(a.world(), &person).unwrap();
+        let id = village_of(&mut a, mob).unwrap();
+        assert_eq!(golems(&mut a, id), usize::from(!dies_here));
+        assert_eq!(bounds(&mut a, id), wide);
+        if !dies_here {
+            let world = a.world();
+            world
+                .entity_mut(chunk)
+                .insert(PendingActorRestore(Vec::new()));
+            saved::drop_missing(world, id);
+            assert_eq!(golems(&mut a, id), 1, "it may be among them");
+            a.world().entity_mut(chunk).remove::<PendingActorRestore>();
+        }
+        wait(&mut a, 400, "the village is counted", |a| {
+            let villages = a.world().resource::<Villages>();
+            villages.get(id).unwrap().bounds() == small
+        });
+        assert_eq!(golems(&mut a, id), 0);
+        let left = saved::save(a.world()).unwrap();
+        assert_eq!(left.len(), 4, "the one that lives is still there");
+        a.world().despawn(mob);
+        a.ticks(2);
+        assert!(saved::save(a.world()).unwrap().is_empty());
+    }
 }
 
 /// A cow that a village's records name is no villager for it.

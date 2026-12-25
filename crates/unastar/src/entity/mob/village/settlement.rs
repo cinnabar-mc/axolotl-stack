@@ -189,7 +189,7 @@ fn left(mut world: DeferredWorld<'_>, context: HookContext) {
     let id = world.get::<MobUniqueId>(context.entity).map(|id| id.0);
     if let Some(id) = id {
         if unloaded.is_some() {
-            super::saved::keep(&mut world, member.village);
+            super::saved::keep(&mut world, context.entity, id, member.village);
         } else if let Some(mut saved) = world.get_resource_mut::<SavedVillages>() {
             saved.forget(id);
         }
@@ -546,6 +546,22 @@ impl Villages {
         for (mob, role) in away {
             if self.away.len() < MAX_AWAY {
                 self.away.insert(mob, Member { village: id, role });
+            }
+        }
+    }
+
+    /// `dwellers` of the village `id` are not coming back, and `places` are all that is
+    /// claimed there, by the ones that are not loaded too.
+    pub(super) fn lose(&mut self, id: VillageId, dwellers: &[i64], places: &[IVec3]) {
+        for dweller in dwellers {
+            self.away.remove(dweller);
+        }
+        if let Some(village) = self.villages.get_mut(&id) {
+            village.fit();
+            let held = places.iter().copied();
+            let whole = held.fold(village.bounds, Bounds::including);
+            if whole.plausible() {
+                village.bounds = whole;
             }
         }
     }

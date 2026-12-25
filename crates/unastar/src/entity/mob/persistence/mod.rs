@@ -280,6 +280,10 @@ fn unique_id_replaced(mut world: DeferredWorld<'_>, context: HookContext) {
         && ids.live.remove(&id)
     {
         ids.gone.insert(id);
+        // Also one that died before it was a member of any village.
+        if let Some(mut villages) = world.get_resource_mut::<SavedVillages>() {
+            villages.forget(id);
+        }
     }
 }
 

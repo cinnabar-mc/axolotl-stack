@@ -673,6 +673,25 @@ fn a_vex_turns_its_head() {
     assert!(turned, "its head follows its body");
 }
 
+/// `behavior.look_at_entity`: with no player near, a vex turns its head to the mob beside
+/// it.
+#[test]
+fn a_vex_looks_at_the_mob_beside_it() {
+    let mut a = floor(12, Difficulty::Normal, GameMode::Creative);
+    a.move_player(DVec3::new(-14.5, 64.0, -14.5));
+    let vex = vex_at(&mut a, DVec3::new(8.5, 65.0, 8.5));
+    let cow = super::raiders::still(&mut a, "minecraft:cow", DVec3::new(5.5, 64.0, 8.5));
+    let looks = (0..2_000).any(|_| {
+        a.ticks(1);
+        let way = a.feet(cow) - a.feet(vex);
+        let toward = (-way.x).atan2(way.z).to_degrees() as f32;
+        let rotation = a.world().get::<Rotation>(vex).unwrap();
+        let apart = |a: f32, b: f32| ((a - b + 540.0).rem_euclid(360.0) - 180.0).abs();
+        apart(rotation.head_yaw, toward) < 5.0 && apart(rotation.yaw, toward) > 10.0
+    });
+    assert!(looks, "it never looked at the cow");
+}
+
 /// `behavior.float`, `can_climb`, `jump.static`, `navigation.walk`: a vex has them all,
 /// and still flies the same course through a pool, up a ladder's cell and through a wall
 /// as through air: its move control alone moves it.
