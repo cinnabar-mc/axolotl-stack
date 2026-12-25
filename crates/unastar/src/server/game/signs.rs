@@ -529,6 +529,7 @@ mod tests {
                 crate::server::game::blocks::set_block(h.world(), at, state(name), false);
             }
             placed(h.world(), player, pos);
+            edit_placed(h.world(), player, pos);
             let locked = |h: &mut Harness| {
                 let sign = block_actors::read(h.world(), pos).unwrap();
                 sign.0.get("LockedForEditingBy") != Some(&long(UNLOCKED))

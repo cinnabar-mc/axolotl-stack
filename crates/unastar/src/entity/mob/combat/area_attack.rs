@@ -32,7 +32,7 @@ pub struct AreaAttackCooldown(pub u64);
 
 /// System (exclusive): every area attacker hurts what touches it.
 #[allow(clippy::type_complexity)]
-pub fn area_attacks(
+pub(crate) fn area_attacks(
     world: &mut World,
     attackers: &mut QueryState<
         (Entity, &AreaAttackConfig, Option<&AreaAttackCooldown>),
