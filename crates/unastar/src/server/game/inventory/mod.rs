@@ -121,7 +121,7 @@ use crate::entity::components::{
     ArmourInventory, ContainerWindows, Experience, GameMode, HeldSlot, Inventory, MainInventory,
     OffhandSlot, PlayerSession, PlayerUi, Position, ScreenKind,
 };
-use crate::item::ItemStack;
+use crate::item::{ItemStack, user_data};
 use crate::registry::ItemRegistry;
 use jolyne::valentine::{
     ActorUniqueId, BlockPos, ContainerClosePacket, ContainerOpenPacket, EnumsContainerEnumName,
@@ -854,7 +854,10 @@ pub(crate) fn validated_item(
         .then(ItemStack::empty);
     }
     let item = items.item_type_by_network_id(i32::from(wire.id))?;
-    if wire.stacksize == 0 || wire.stacksize > u16::from(item.max_stack_size()) {
+    if wire.stacksize == 0
+        || wire.stacksize > u16::from(item.max_stack_size())
+        || !user_data::fits(&wire.user_data_buffer, usize::MAX)
+    {
         return None;
     }
     let stack = ItemStack::new(item, u8::try_from(wire.stacksize).ok()?)
@@ -1042,6 +1045,25 @@ mod tests {
             GameMode::Creative,
             BlockNetworkIds::Hashed
         ));
+    }
+
+    #[test]
+    fn an_item_with_endlessly_nested_data_is_refused() {
+        let items = registry();
+        let block_ids = BlockNetworkIds::Hashed;
+        let mut nested = vec![0xff, 0xff, 1, 10, 0, 0, 9, 0, 0];
+        for _ in 0..1_000_000 {
+            nested.extend([9, 1, 0, 0, 0]);
+        }
+        nested.extend([0; 14]);
+        let mut hostile = action(0, 0, 1);
+        hostile.to_item.user_data_buffer = nested.into();
+        let mut inv = Inventory::new(36);
+        for mode in [GameMode::Creative, GameMode::Survival] {
+            let done = apply_normal_actions(&mut inv, &[hostile.clone()], &items, mode, block_ids);
+            assert!(!done);
+        }
+        assert!(inv.item(0).unwrap().is_empty());
     }
 
     #[test]
