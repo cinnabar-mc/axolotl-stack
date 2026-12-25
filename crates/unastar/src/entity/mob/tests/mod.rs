@@ -21,16 +21,18 @@
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
 //! ([`armadillo`]), the fox ([`fox`]), panda ([`panda`]) and sniffer
-//! ([`sniffer`]), the wolf and the rules of every pet ([`pets`]), the cat
-//! and the ocelot ([`cats`]),
+//! ([`sniffer`]), the strider ([`strider`]), the wolf and the rules of every
+//! pet ([`pets`]), the cat and the ocelot ([`cats`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), the dolphin, axolotl,
 //! turtle and frog ([`shore`]) with their eggs ([`eggs`]), what mobs take and
-//! hold while it changes hands ([`items_kept`]), and
+//! hold while it changes hands ([`items_kept`]), the horse family
+//! ([`horses`]), what the camels and llamas do ([`pack_animals`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
-//! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`]).
+//! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
+//! [`pack_facets`]).
 
 mod anger;
 mod aquatic;
@@ -55,12 +57,15 @@ mod flyers;
 mod fox;
 mod goat;
 mod golems;
+mod horses;
 mod hostile;
 mod illagers;
 mod interaction;
 mod items_kept;
 mod leads;
 mod nether;
+mod pack_animals;
+mod pack_facets;
 mod panda;
 mod passive;
 mod pets;
@@ -81,6 +86,8 @@ mod spawn;
 mod spawnable_facets;
 mod spider;
 mod storm;
+mod strider;
+mod vehicles;
 mod vex;
 mod wild_facets;
 mod witch;

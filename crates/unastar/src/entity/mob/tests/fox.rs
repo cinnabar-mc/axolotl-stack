@@ -18,7 +18,7 @@ use crate::entity::components::{
     DroppedItem, GameMode, Health, ItemEntityStack, PlayerState, PlayerUuid, Position,
 };
 use crate::entity::definition::DefinitionState;
-use crate::entity::mob::components::fox::LookAndSitGoal;
+use crate::entity::mob::components::LookAroundAndSitGoal;
 use crate::entity::mob::components::raid_garden::GROWTH_STATE;
 use crate::entity::mob::components::{
     AvoidMobTypeGoal, KnockbackPower, MeleeAttackGoal, RandomStrollGoal,
@@ -57,7 +57,7 @@ fn fox(a: &mut Arena, feet: DVec3) -> Entity {
     let world = a.world();
     world
         .entity_mut(fox)
-        .remove::<(RandomStrollGoal, LookAndSitGoal, MobEquipment)>();
+        .remove::<(RandomStrollGoal, LookAroundAndSitGoal, MobEquipment)>();
     fox
 }
 
@@ -595,13 +595,13 @@ fn a_foxs_voice_follows_its_schedule() {
 fn an_idle_fox_sits_and_looks_around() {
     let mut a = quiet(15, |_| None);
     let fox = a.adult(FOX, GROUND);
-    let mut goal = a.world().get_mut::<LookAndSitGoal>(fox).unwrap();
+    let mut goal = a.world().get_mut::<LookAroundAndSitGoal>(fox).unwrap();
     goal.probability = 1.0;
     wait(&mut a, 100, "a sitting fox", |a| {
         flag(a, fox, actor_flags::SITTING)
     });
     a.world()
-        .get_mut::<LookAndSitGoal>(fox)
+        .get_mut::<LookAroundAndSitGoal>(fox)
         .unwrap()
         .probability = 0.0;
     let mut sat = 0;

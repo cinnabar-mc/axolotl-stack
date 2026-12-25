@@ -103,6 +103,10 @@ pub const LIVING_GRAVITY: f64 = 0.08;
 pub const LIVING_VERTICAL_DRAG: f64 = 0.98;
 /// Horizontal multiplier per tick: block friction × this (air: this alone).
 pub const LIVING_FRICTION_FACTOR: f64 = 0.91;
+/// How high a step a driven horse walks up (Minecraft Wiki "Horse": one
+/// block). Mojang's note on `minecraft:input_ground_controlled` says half a
+/// block for ridden mobs in general: provisional.
+pub const HORSE_DRIVEN_STEP: f64 = 1.0;
 /// Block friction used when the sampled support block is air.
 pub const DEFAULT_BLOCK_FRICTION: f64 = 0.6;
 /// Ground acceleration is `speed × (NORMAL_GROUND_FRICTION / friction)³`.
@@ -517,7 +521,7 @@ pub const LEGACY_BUCKET_ITEMS: [(i16, &str); 11] = [
 /// modern item; matched without regard to case, as item names are.
 /// Provisional: pmmp's BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
 /// its own `muttonRaw` furnace recipe input.
-pub const LEGACY_ITEM_NAMES: [(&str, &str); 4] = [
+pub const LEGACY_ITEM_NAMES: [(&str, &str); 5] = [
     // The pig's `item_controllable` and `boostable`.
     ("minecraft:carrotOnAStick", "minecraft:carrot_on_a_stick"),
     ("minecraft:muttonRaw", "minecraft:mutton"),
@@ -526,7 +530,15 @@ pub const LEGACY_ITEM_NAMES: [(&str, &str); 4] = [
     ("minecraft:netherStar", "minecraft:nether_star"),
     // The wolf's `healable` items.
     ("minecraft:clownfish", "minecraft:tropical_fish"),
+    // The horse's `equippable` slot (the item's own description id names it).
+    (
+        "minecraft:horsearmordiamond",
+        "minecraft:diamond_horse_armor",
+    ),
 ];
+/// Items that were one item in sixteen colours and that the packs still name
+/// so (the llama's carpet).
+pub const DYED_FAMILIES: [&str; 1] = ["minecraft:carpet"];
 /// The legacy loot item name that picks its wool item by data value
 /// (the palette colour): `minecraft:wool` with data 14 is red wool.
 pub const LEGACY_WOOL: &str = "minecraft:wool";

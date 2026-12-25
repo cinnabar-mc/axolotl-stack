@@ -14,6 +14,7 @@ use super::generated::body::{
     ActorDamageCause, ActorDefinitionTrigger, BlockDescriptor, Color255RGBA, EquipmentSlot,
     FloatRange, GoalsControlFlags, ItemDescriptor, LevelSoundEvent, MolangValue, Vec3,
 };
+use super::mounts::{Buoyant, Equippable, HorseJumpStrength};
 use super::provisional as p;
 use super::taming::{Healable, Sittable, Tameable, Trusting};
 use super::{ActorComponent, ComponentBody, FilterJson, decode};
@@ -32,6 +33,60 @@ pub struct UnderwaterMovement {
 pub struct WaterMovement {
     #[serde(default = "drag_factor")]
     pub drag_factor: f32,
+}
+
+/// `minecraft:lava_movement`: the movement speed in lava (the
+/// `minecraft:lava_movement` attribute).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LavaMovement {
+    pub value: f32,
+}
+
+/// Which way a dash goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DashDirection {
+    /// Along the mount's yaw.
+    Entity,
+    /// Along the view of the passenger that controls it.
+    Passenger,
+}
+
+/// `minecraft:dash_action`: a rideable actor's dash.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DashAction {
+    #[serde(default = "dash_can_dash_underwater")]
+    pub can_dash_underwater: bool,
+    /// Seconds between two dashes.
+    #[serde(default = "dash_cooldown_time")]
+    pub cooldown_time: f32,
+    #[serde(default = "dash_direction")]
+    pub direction: DashDirection,
+    #[serde(default = "dash_momentum")]
+    pub horizontal_momentum: f32,
+    #[serde(default = "dash_momentum")]
+    pub vertical_momentum: f32,
+}
+
+/// `minecraft:strength`: how much an actor carries.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Strength {
+    #[serde(default = "strength_max")]
+    pub max: i32,
+    #[serde(default = "strength_value")]
+    pub value: i32,
+}
+
+/// `minecraft:movement_sound_distance_offset`: how far apart a mob's step
+/// sounds are; the higher, the fewer.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementSoundDistanceOffset {
+    #[serde(default = "movement_sound_distance_offset")]
+    pub value: f32,
 }
 
 /// An event reference: a bare event name or a trigger object.
@@ -208,6 +263,13 @@ defaults! {
     speed_when_turning -> f32 = p::MOVEMENT_GLIDE_SPEED_WHEN_TURNING;
     flying_speed -> f32 = p::FLYING_SPEED;
     drag_factor -> f32 = p::WATER_MOVEMENT_DRAG_FACTOR;
+    dash_can_dash_underwater -> bool = p::DASH_CAN_DASH_UNDERWATER;
+    dash_cooldown_time -> f32 = p::DASH_COOLDOWN_TIME;
+    dash_direction -> DashDirection = DashDirection::Entity;
+    dash_momentum -> f32 = p::DASH_MOMENTUM;
+    strength_max -> i32 = p::STRENGTH_MAX;
+    strength_value -> i32 = p::STRENGTH_VALUE;
+    movement_sound_distance_offset -> f32 = p::MOVEMENT_SOUND_DISTANCE_OFFSET;
     allow_name_tag_renaming -> bool = p::NAMEABLE_ALLOW_NAME_TAG_RENAMING;
     always_show -> bool = p::NAMEABLE_ALWAYS_SHOW;
     avoid_damage_blocks -> bool = p::NAVIGATION_AVOID_DAMAGE_BLOCKS;
@@ -589,8 +651,9 @@ pub struct EnvironmentRequirement {
 pub struct MutationFactor {
     #[serde(default = "mutation_factor")]
     pub color: f32,
-    #[serde(default = "mutation_factor")]
-    pub extra_variant: f32,
+    /// `None` when not authored: the mark variant is then no part of what a
+    /// baby inherits.
+    pub extra_variant: Option<f32>,
     #[serde(default = "mutation_factor")]
     pub variant: f32,
 }
@@ -2317,6 +2380,73 @@ defaults! {
     mob_effect_time -> MobEffectTime = MobEffectTime::Seconds(p::MOB_EFFECT_TIME);
 }
 
+/// `minecraft:inside_block_notifier`: events as the actor enters and leaves
+/// blocks.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InsideBlockNotifier {
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub block_list: Vec<WatchedBlock>,
+}
+
+/// One `block_list` entry.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchedBlock {
+    pub block: WatchedBlockStates,
+    pub entered_block_event: Option<ActorDefinitionTrigger>,
+    pub exited_block_event: Option<ActorDefinitionTrigger>,
+}
+
+/// A block, and the values some of its states must have.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchedBlockStates {
+    pub name: String,
+    #[serde(default)]
+    pub states: BTreeMap<String, serde_json::Value>,
+}
+
+/// `minecraft:is_collidable`: other actors collide with this one.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IsCollidable {}
+
+/// `minecraft:rail_movement`: the actor runs on rails.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RailMovement {
+    /// Blocks a tick.
+    #[serde(default = "rail_movement_max_speed")]
+    pub max_speed: f32,
+}
+
+/// `minecraft:rail_sensor`: what happens as the actor passes an activator
+/// rail.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RailSensor {
+    #[serde(default)]
+    pub check_block_types: bool,
+    #[serde(default = "rail_sensor_eject_on_activate")]
+    pub eject_on_activate: bool,
+    #[serde(default)]
+    pub eject_on_deactivate: bool,
+    pub on_activate: Option<ActorDefinitionTrigger>,
+    pub on_deactivate: Option<ActorDefinitionTrigger>,
+    #[serde(default = "rail_sensor_tick_command_block_on_activate")]
+    pub tick_command_block_on_activate: bool,
+    #[serde(default)]
+    pub tick_command_block_on_deactivate: bool,
+}
+
+defaults! {
+    rail_movement_max_speed -> f32 = p::RAIL_MOVEMENT_MAX_SPEED;
+    rail_sensor_eject_on_activate -> bool = p::RAIL_SENSOR_EJECT_ON_ACTIVATE;
+    rail_sensor_tick_command_block_on_activate -> bool =
+        p::RAIL_SENSOR_TICK_COMMAND_BLOCK_ON_ACTIVATE;
+}
+
 /// `minecraft:group_size`: how many actors around this one pass a filter.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2437,6 +2567,7 @@ dynamic_bodies!(
     Breathable,
     Breedable,
     Bribeable,
+    Buoyant,
     CelebrateHunt,
     Color,
     Color2,
@@ -2444,6 +2575,7 @@ dynamic_bodies!(
     ConditionalBandwidthOptimization,
     CustomHitTest,
     DamageSensor,
+    DashAction,
     Despawn,
     DryingOutTimer,
     Dweller,
@@ -2451,6 +2583,7 @@ dynamic_bodies!(
     EnvironmentSensor,
     EquipItem,
     Equipment,
+    Equippable,
     Explode,
     FlyingSpeed,
     FollowRange,
@@ -2459,11 +2592,15 @@ dynamic_bodies!(
     GroupSize,
     Healable,
     Health,
+    HorseJumpStrength,
     HurtOnCondition,
+    InsideBlockNotifier,
     Inventory,
+    IsCollidable,
     IsDyeable,
     ItemControllable,
     KnockbackResistance,
+    LavaMovement,
     Leashable,
     LeashableTo,
     Loot,
@@ -2480,6 +2617,7 @@ dynamic_bodies!(
     MovementHover,
     MovementJump,
     MovementSkip,
+    MovementSoundDistanceOffset,
     MovementSway,
     Nameable,
     NavigationClimb,
@@ -2491,6 +2629,8 @@ dynamic_bodies!(
     Offspring,
     PushableByBlock,
     ReflectProjectiles,
+    RailMovement,
+    RailSensor,
     Rideable,
     Scale,
     Scheduler,
@@ -2501,6 +2641,7 @@ dynamic_bodies!(
     SpawnEggInteraction,
     SpawnEntity,
     SpellEffects,
+    Strength,
     Tameable,
     TargetNearbySensor,
     Teleport,

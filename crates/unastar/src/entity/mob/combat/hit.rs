@@ -41,6 +41,7 @@ use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
+use crate::entity::vehicle::{self, Vehicle};
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
@@ -235,8 +236,13 @@ pub fn hurt_mob(world: &mut World, target: Entity, hit: Hit) -> f32 {
     hurt_mob_with(world, target, hit, WeaponHit::default(), Manner::Shown)
 }
 
-/// Kill `mob` as `/kill` does ([`Hit::kill`]); returns whether it died.
+/// Kill `mob` as `/kill` does ([`Hit::kill`]); returns whether it died. A
+/// boat or minecart has no health: it breaks and leaves its item.
 pub(crate) fn kill_mob(world: &mut World, mob: Entity) -> bool {
+    if world.get::<Vehicle>(mob).is_some() {
+        vehicle::damage::shatter(world, mob, true);
+        return true;
+    }
     let Some(health) = world.get::<Health>(mob).map(|health| health.current) else {
         return false;
     };
@@ -264,6 +270,11 @@ fn hurt_mob_with(
     manner: Manner,
 ) -> f32 {
     if hit.damage < 0.0 || world.get::<Dead>(target).is_some() {
+        return 0.0;
+    }
+    if world.get::<Vehicle>(target).is_some() {
+        // It has no health to remove, and nothing to hurt.
+        vehicle::damage::hurt(world, target, &hit);
         return 0.0;
     }
     if world.get::<Health>(target).is_none_or(Health::is_dead) {
@@ -495,7 +506,8 @@ pub fn hurt_on_condition(
     );
     for (entity, conditions) in due.drain(..) {
         for condition in conditions.iter() {
-            if world.get::<Dead>(entity).is_some() {
+            // A vehicle breaks at once.
+            if world.get_entity(entity).is_err() || world.get::<Dead>(entity).is_some() {
                 break;
             }
             let passes = condition.filter.evaluate(&MobFacts {

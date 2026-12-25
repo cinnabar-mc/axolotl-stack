@@ -81,6 +81,9 @@ pub struct NativeTraits {
     pub hover: Option<HoverClass>,
     /// The sounds the class makes as it attacks.
     pub sounds: AttackSounds,
+    /// The horse classes rear (`mob::mounts::rear`) and walk up a whole block
+    /// while somebody drives them.
+    pub rears: bool,
     /// The class flops about on land (`mob::ai::swim`): BDS 1.26.51 plays
     /// `flop` for each of these once its water is gone (buckets-eggs
     /// capture).
@@ -285,6 +288,14 @@ impl NativeTraits {
                 | ActorType::Tadpole
                 | ActorType::Tropicalfish
         );
+        let rears = matches!(
+            actor_type,
+            ActorType::Horse
+                | ActorType::Donkey
+                | ActorType::Mule
+                | ActorType::SkeletonHorse
+                | ActorType::ZombieHorse
+        );
         let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
         let puffs = matches!(actor_type, ActorType::Pufferfish);
         let wither = matches!(actor_type, ActorType::Wither);
@@ -321,6 +332,7 @@ impl NativeTraits {
                 armour,
                 hover,
                 sounds,
+                rears,
                 flops,
                 squid,
                 puffs,
@@ -367,6 +379,7 @@ impl NativeTraits {
                 armour,
                 hover,
                 sounds,
+                rears,
                 flops,
                 squid,
                 puffs,
@@ -388,7 +401,9 @@ impl AttackSounds {
             ActorType::Blaze
                 | ActorType::Breeze
                 | ActorType::Ghast
+                | ActorType::Llama
                 | ActorType::SnowGolem
+                | ActorType::TraderLlama
                 | ActorType::Wither
         );
         Self {
@@ -483,12 +498,18 @@ impl SpawnClass {
             | A::Hoglin
             | A::Npc
             | A::SnowGolem
+            // The strider's check is not measured: taken to be the plain
+            // mob's, its rule asks for lava (provisional). So is the camel
+            // husk's, whose rule asks for the dark.
+            | A::CamelHusk
+            | A::Strider
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's and the turtle's checks are not measured: taken
-            // to be the animals' (provisional).
+            // The armadillo's, the turtle's and the camel's checks are not
+            // measured: taken to be the animals' (provisional).
             | A::Armadillo
             | A::Turtle
+            | A::Camel
             | A::Cat
             | A::Chicken
             | A::Cow

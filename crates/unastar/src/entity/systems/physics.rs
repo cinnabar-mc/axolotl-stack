@@ -25,6 +25,7 @@ use self::contact::BlockContact;
 use crate::entity::components::*;
 use crate::entity::effects::{EffectPhysics, LEVITATION_ACCELERATION, SLOW_FALLING_GRAVITY};
 use crate::entity::riding::Riding;
+use crate::entity::vehicle::Vehicle;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, LiquidState};
 use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
@@ -231,6 +232,18 @@ pub fn move_aabb(
     was_on_ground: bool,
 ) -> MoveResult {
     move_aabb_with(blocks, aabb, delta, step_height, was_on_ground, |_, _| {})
+}
+
+/// [`move_aabb`] without a step up, also stopping at the boxes `others`.
+pub(crate) fn move_aabb_among(
+    blocks: &impl BlockSource,
+    aabb: Aabb,
+    delta: DVec3,
+    others: &[Aabb],
+) -> MoveResult {
+    move_aabb_with(blocks, aabb, delta, 0.0, false, |_, boxes| {
+        boxes.extend_from_slice(others);
+    })
 }
 
 /// [`move_aabb`], also stopping at the boxes `carry` adds for the swept
@@ -891,7 +904,8 @@ fn step_living(
 /// System: move every physics body one tick against block collision.
 ///
 /// Bodies whose own chunk is not loaded are frozen until it loads, and a
-/// rider goes where its mount goes (`entity::riding::seats`). Bodies
+/// rider goes where its mount goes (`entity::riding::seats`), and boats and
+/// minecarts move by their own rules (`entity::vehicle`). Bodies
 /// with a [`FallDistance`] accumulate the distance they fall: while airborne
 /// every downward move adds to it and any other move resets it, travelling
 /// in water or in a block that breaks falls resets it, and touching the
@@ -913,7 +927,7 @@ pub fn tick_physics(
             Has<Swimming>,
             Option<&mut BlockContact>,
         ),
-        Without<Riding>,
+        (Without<Riding>, Without<Vehicle>),
     >,
 ) {
     for (
@@ -963,9 +977,10 @@ pub fn tick_physics(
             let mut next = fall.after_move(feet.y - position.0.y, grounded, liquid);
             // A slow-falling body counts no fall (BDS 1.26.51: a cow slow
             // falling 20 blocks lands unhurt), nor does one in a block that
-            // breaks falls.
+            // breaks falls or on lava that carries it.
             if effects.is_some_and(|effects| effects.slow_falling)
                 || contact.breaks_fall(&body.blocks)
+                || contact::lands_on_lava(&blocks, body, feet)
             {
                 next = FallDistance::default();
             }

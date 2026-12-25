@@ -362,8 +362,6 @@ const ANGRY_GROUP: &str = "minecraft:pig_zombie_angry";
 /// Install the vanilla zombie pigman with `angry` as its angry group's
 /// `minecraft:angry` and `extra` added to its base components.
 fn install_pigman(a: &mut Arena, angry: serde_json::Value, extra: &[(&str, serde_json::Value)]) {
-    use crate::entity::definition::properties::ActorPropertyRegistry;
-    use crate::registry::entity::ActorDefinitionRegistryBuilder;
     let mut definition =
         (**unastar_data::actor_definitions::get("minecraft:zombie_pigman").unwrap()).clone();
     definition
@@ -374,6 +372,15 @@ fn install_pigman(a: &mut Arena, angry: serde_json::Value, extra: &[(&str, serde
     for (name, body) in extra {
         definition.components.insert((*name).into(), body.clone());
     }
+    install(a, definition);
+}
+
+/// Every vanilla actor, with `definition` in place of the one it is a copy
+/// of.
+pub(super) fn install(a: &mut Arena, definition: unastar_data::actor_definitions::ActorDefinition) {
+    use crate::entity::definition::properties::ActorPropertyRegistry;
+    use crate::registry::entity::ActorDefinitionRegistryBuilder;
+    let identifier = definition.identifier().to_owned();
     let mut builder = ActorDefinitionRegistryBuilder::default();
     builder.load_vanilla();
     builder.register(std::sync::Arc::new(definition));
@@ -387,9 +394,9 @@ fn install_pigman(a: &mut Arena, angry: serde_json::Value, extra: &[(&str, serde
     );
     let mobs = MobRegistry::compile(&definitions, &properties, &items).unwrap();
     assert!(
-        mobs.get("minecraft:zombie_pigman").is_some(),
+        mobs.get(&identifier).is_some(),
         "{:?}",
-        mobs.unsupported_reason("minecraft:zombie_pigman")
+        mobs.unsupported_reason(&identifier)
     );
     world.insert_resource(definitions);
     world.insert_resource(properties);

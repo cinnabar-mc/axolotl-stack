@@ -263,9 +263,9 @@ fn shot(def: &str, aux_val: i32) -> Result<(Arc<str>, Option<u8>), RangedError> 
 const DEFAULT_MAX_FLEE: f32 = 10.0;
 
 fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeGoal, RangedError> {
-    // `probability_per_strength` is accepted without behaviour: it scales with
-    // the strength of the avoided actor, which only llamas have, and no llama
-    // can spawn yet.
+    // `probability_per_strength` is accepted without behaviour: the wolf runs
+    // from every llama. The published text lets a strong one scare it less,
+    // Java Edition's more.
     let list: &[MobDescriptor] = match &b.entity_types {
         EntityTypes::List(list) => list,
         EntityTypes::MobDescriptor(one) => std::slice::from_ref(one),
