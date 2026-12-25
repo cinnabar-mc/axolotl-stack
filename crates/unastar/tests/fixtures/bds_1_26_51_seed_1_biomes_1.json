@@ -1,6 +1,7 @@
 {
 "source": "BDS 1.26.51, tools/bds-sweep/overworld.py",
 "seed": 1,
+"ground_too": ["minecraft:andesite", "minecraft:blue_ice", "minecraft:cinnabar", "minecraft:clay", "minecraft:coal_ore", "minecraft:diamond_ore", "minecraft:diorite", "minecraft:dirt_with_roots", "minecraft:dripstone_block", "minecraft:emerald_ore", "minecraft:gold_ore", "minecraft:hardened_clay", "minecraft:lapis_ore", "minecraft:moss_block", "minecraft:muddy_mangrove_roots", "minecraft:pale_moss_block", "minecraft:redstone_ore", "minecraft:sulfur"],
 "palette": ["minecraft:red_poplar_leaves", "minecraft:grass_block", "minecraft:red_shrub", "minecraft:poplar_log", "minecraft:short_grass", "minecraft:leaf_litter", "minecraft:spruce_leaves", "minecraft:orange_poplar_leaves", "minecraft:yellow_poplar_leaves", "minecraft:coarse_dirt", "minecraft:water", "minecraft:sand", "minecraft:gravel", "minecraft:oak_leaves", "minecraft:tall_grass", "minecraft:bush"],
 "two_runs_differ": {"minecraft:dappled_forest": {"glow_lichen | glow_lichen": 6, "air | glow_lichen": 3, "glow_lichen | water": 3, "water | glow_lichen": 2, "glow_lichen | air": 2}, "minecraft:sulfur_caves": {"glow_lichen | glow_lichen": 1}},
 "chunks": [

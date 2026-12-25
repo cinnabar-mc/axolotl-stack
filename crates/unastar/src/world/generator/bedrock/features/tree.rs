@@ -695,6 +695,8 @@ const MAX_ROOTS: usize = 256;
 const DECO_VINES: u8 = 1;
 /// Log gets `log_decoration_feature`.
 const DECO_FEATURE: u8 = 2;
+/// Log of a stub under a roof, which is there after the trunk's vines.
+const STUB: u8 = 4;
 
 /// Vanilla mangrove roots turn sideways/diagonal with this probability (not
 /// part of the pack data).
@@ -847,6 +849,16 @@ where
         .as_slice()
         .iter()
         .all(|l| ctx.in_height(l.pos.y) && can_log(p, ctx.get(l.pos)));
+    // Two blocks over a poplar's trunk are free as well: under a roof 8 high BDS builds
+    // three of its four heights. Of the other trees this is not known.
+    let above = match &p.trunk {
+        Trunk::Poplar(_) => plan.attach.as_slice(),
+        _ => &[],
+    };
+    let free = free
+        && above
+            .iter()
+            .all(|a| (0..=1).all(|dy| can_log(p, ctx.get(a.pos.offset(0, dy, 0)))));
     if !free {
         return None;
     }
@@ -870,20 +882,33 @@ where
             ctx.set(at, block);
         }
     }
+    // A roofed tree has its vines on the trunk alone, down to its lowest block, and
+    // before its stubs, which take their place, and its leaves, which go around them:
+    // 44.3 vines and 11 leaves fewer on BDS.
+    let vines_first = matches!(&p.trunk, Trunk::Acacia(t) if t.width > 1);
     // The trunk grows through ground, but only the large oak's takes its place.
     let through = matches!(p.trunk, Trunk::Fancy(_));
-    for l in plan.logs.as_slice() {
+    let logs = plan.logs.as_slice();
+    let trunk = if vines_first {
+        logs.iter().take_while(|l| l.flags & STUB == 0).count()
+    } else {
+        logs.len()
+    };
+    for (i, l) in logs.iter().enumerate() {
+        if i == trunk {
+            decorate_trunk(ctx, p, &logs[..trunk], true);
+        }
         let here = ctx.get(l.pos);
-        if through || bb::air(here) || (p.may_replace)(here) {
+        let vine = i >= trunk
+            && p.trunk
+                .decoration()
+                .is_some_and(|d| d.block.contains(&here));
+        if through || vine || bb::air(here) || (p.may_replace)(here) {
             ctx.set(l.pos, l.block);
         }
     }
-
-    // The vines of a roofed tree are there before its leaves, which then go around
-    // them (107 leaves with vines on BDS, 118 without).
-    let vines_first = matches!(p.trunk, Trunk::Acacia(_));
-    if vines_first {
-        decorate_trunk(ctx, p, &plan);
+    if vines_first && trunk == logs.len() {
+        decorate_trunk(ctx, p, logs, true);
     }
     let branch_canopy = p.trunk.branch_canopy();
     let mut main_leaves = LeafSink::new(p, p.canopy.as_ref().is_some_and(Canopy::decorated));
@@ -906,7 +931,7 @@ where
     }
 
     if !vines_first {
-        decorate_trunk(ctx, p, &plan);
+        decorate_trunk(ctx, p, plan.logs.as_slice(), false);
     }
     if let Some(MangroveRoots {
         above_root: Some((block, chance)),
@@ -960,13 +985,13 @@ fn place_base<W: BlockWorld>(ctx: &mut Ctx<'_, W>, p: &Params, at: BlockPos, wid
     }
 }
 
-/// `trunk_decoration`: vines on the free sides of the logs that get them.
-fn decorate_trunk<W: BlockWorld>(ctx: &mut Ctx<'_, W>, p: &Params, plan: &Plan) {
+/// `trunk_decoration`: vines on the free sides of the logs that get them, or of `all`.
+fn decorate_trunk<W: BlockWorld>(ctx: &mut Ctx<'_, W>, p: &Params, logs: &[PlannedLog], all: bool) {
     let Some(d) = p.trunk.decoration() else {
         return;
     };
-    for l in plan.logs.as_slice() {
-        if l.flags & DECO_VINES == 0 {
+    for l in logs {
+        if !all && l.flags & DECO_VINES == 0 {
             continue;
         }
         for dir in Direction::ALL {
@@ -1494,11 +1519,7 @@ fn acacia(
                 let n = b.length.sample(rng);
                 let stub_top = top - b.position.sample(rng);
                 for k in 0..n {
-                    plan.log(
-                        origin.offset(x + rx, stub_top - k, z + rz),
-                        block,
-                        DECO_VINES,
-                    )?;
+                    plan.log(origin.offset(x + rx, stub_top - k, z + rz), block, STUB)?;
                 }
                 plan.attach(origin.offset(x + rx, stub_top + 1, z + rz), true)?;
             }
@@ -2040,15 +2061,18 @@ fn spruce<W: BlockWorld>(
     }
 }
 
-/// Roof layer `index` (0 = one below the top log) cell test: the lowest
-/// layer is a full square, the roof layer (top log level) cuts three cells
-/// per corner, the layers above are diamonds.
+/// Roof layer `index` (0 = one below the top log) cell test for the cell at `(dx, dz)`
+/// from the trunk's low corner: the lowest layer is a full square, the layers above
+/// the roof are diamonds. The roof layer (top log level) is Java's, whose corners are
+/// not alike: it leaves out where both are `-inner`, `inner` or `inner + 1`, nine
+/// cells of 64, and with them BDS's 118 leaves a tree come out.
 #[inline]
-fn roofed_keep(index: i32, ax: i32, az: i32, outer: i32, inner: i32) -> bool {
+fn roofed_keep(index: i32, dx: i32, dz: i32, core: i32, outer: i32, inner: i32) -> bool {
+    let edge = |d: i32| d == -inner || d >= inner;
     match index {
         0 => true,
-        1 => ax + az <= 2 * inner - 2,
-        _ => ax + az <= outer,
+        1 => !(edge(dx) && edge(dz)),
+        _ => core_dist(dx, core) + core_dist(dz, core) <= outer,
     }
 }
 
@@ -2070,9 +2094,13 @@ fn roofed<W: BlockWorld>(
             continue;
         }
         let r = if index == 1 { inner } else { outer };
-        layer(ctx, sink, centre, c.core_width, r, c.leaf, |_, ax, az| {
-            roofed_keep(index, ax, az, outer, inner)
-        });
+        for dx in -r..r + c.core_width {
+            for dz in -r..r + c.core_width {
+                if roofed_keep(index, dx, dz, c.core_width, outer, inner) {
+                    sink.put(ctx, centre.offset(dx, 0, dz), c.leaf);
+                }
+            }
+        }
     }
 }
 
@@ -2395,12 +2423,15 @@ mod tests {
     #[test]
     fn roof_layers_match_the_dark_oak_shape() {
         // 2x2 core, outer radius 2, inner radius 3.
-        assert_eq!(count(2, 2, |ax, az| roofed_keep(0, ax, az, 2, 3)), 36);
-        assert_eq!(
-            count(2, 3, |ax, az| roofed_keep(1, ax, az, 2, 3)),
-            64 - 4 * 3
-        );
-        assert_eq!(count(2, 2, |ax, az| roofed_keep(2, ax, az, 2, 3)), 24);
+        let cells = |index, r| {
+            (-r..r + 2)
+                .flat_map(|dx| (-r..r + 2).map(move |dz| (dx, dz)))
+                .filter(|&(dx, dz)| roofed_keep(index, dx, dz, 2, 2, 3))
+                .count()
+        };
+        assert_eq!(cells(0, 2), 36);
+        assert_eq!(cells(1, 3), 64 - 9);
+        assert_eq!(cells(2, 2), 24);
     }
 
     #[test]
@@ -2770,7 +2801,7 @@ mod tests {
                 .filter(|&(_, &b)| b == bb::SAND || b == bb::GRAVEL)
                 .map(|(&p, _)| p)
                 .collect();
-            assert!((4..=6).contains(&lying.len()), "log length {}", lying.len());
+            assert!((2..=4).contains(&lying.len()), "log length {}", lying.len());
             assert_eq!(decorated.len(), lying.len());
             for p in &lying {
                 assert_eq!(p.y, 1);

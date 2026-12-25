@@ -833,6 +833,55 @@ fn chunks_of_every_biome_ratchet_against_bds() {
         .unwrap();
 }
 
+/// How much of each kind of block BDS and we have in the nine chunks around every
+/// biome's place. Trees and plants stand by chance, so one chunk says little of them:
+/// the nine of a mangrove swamp have 323 to 1,557 leaves each on BDS. Only prints.
+#[test]
+#[ignore = "prints amounts of 252 chunks"]
+fn amounts_around_the_first_biomes() {
+    print_amounts("bds_1_26_51_seed_12345_biomes_1.json");
+}
+
+/// The same of the other 28 biomes.
+#[test]
+#[ignore = "prints amounts of 252 chunks"]
+fn amounts_around_the_other_biomes() {
+    print_amounts("bds_1_26_51_seed_12345_biomes_2.json");
+}
+
+fn print_amounts(part: &'static str) {
+    use unastar::world::generator::{
+        ChunkPipeline,
+        parity::{Fixture, measure},
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let pipeline = ChunkPipeline::new(std::sync::Arc::new(BedrockGenerator::new(12345)));
+            let path = root.join(part);
+            let raw: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            let fixture = Fixture::load(&path).unwrap();
+            for (i, chunks) in fixture.chunks.chunks(9).enumerate() {
+                let biome = raw["chunks"][i * 9]["for"].as_str().unwrap();
+                let report = measure(
+                    &Fixture {
+                        chunks: chunks.to_vec(),
+                        ..fixture.clone()
+                    },
+                    &pipeline,
+                );
+                let m = report.metrics;
+                let of = [m.terrain_exact, m.terrain_within_2, m.surface_block];
+                println!("nine of {biome}: {of:.3?} {:?}", report.histogram);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
 /// The biomes under the ground, in cells of 4 blocks, of the nine chunks around a
 /// place of each cave biome: how much of BDS's is ours. The rest is border.
 #[test]

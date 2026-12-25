@@ -50,6 +50,8 @@ pub struct Fixture {
     pub edition: Edition,
     pub seed: i64,
     pub spawn: (i32, i32),
+    /// Blocks counted as terrain beside those of [`is_terrain_block`].
+    pub ground_too: Vec<String>,
     pub chunks: Vec<FixtureChunk>,
 }
 
@@ -61,6 +63,8 @@ struct RawFixture {
     /// Only fixtures of the spawn area have it.
     #[serde(default)]
     spawn: (i32, i32),
+    #[serde(default)]
+    ground_too: Vec<String>,
     palette: Vec<String>,
     chunks: Vec<RawChunk>,
 }
@@ -147,6 +151,7 @@ impl Fixture {
             edition,
             seed: raw.seed,
             spawn: raw.spawn,
+            ground_too: raw.ground_too,
             chunks,
         })
     }
@@ -243,7 +248,7 @@ pub fn measure(fixture: &Fixture, pipeline: &ChunkPipeline) -> ParityReport {
         count_blocks(&chunk, registry, &mut histogram);
         for column in 0..256usize {
             let (x, z) = ((column & 15) as u8, (column >> 4) as u8);
-            let (surface, top, terrain) = column_tops(&chunk, registry, x, z);
+            let (surface, top, terrain) = column_tops(&chunk, registry, &fixture.ground_too, x, z);
             columns += 1;
             let reference_terrain = reference.terrain[column];
             let diff = terrain.abs_diff(reference_terrain) as u64;
@@ -284,6 +289,7 @@ pub fn measure(fixture: &Fixture, pipeline: &ChunkPipeline) -> ParityReport {
 fn column_tops<'r>(
     chunk: &Chunk,
     registry: &'r BlockRegistry,
+    ground_too: &[String],
     x: u8,
     z: u8,
 ) -> (i32, &'r str, i32) {
@@ -296,7 +302,7 @@ fn column_tops<'r>(
         if top.is_none() {
             top = Some((y, name));
         }
-        if is_terrain_block(name) {
+        if is_terrain_block(name) || ground_too.iter().any(|ground| ground == name) {
             let (sy, sname) = top.unwrap_or((y, name));
             return (sy, sname, y);
         }

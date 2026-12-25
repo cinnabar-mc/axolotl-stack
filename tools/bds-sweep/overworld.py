@@ -54,6 +54,14 @@ TERRAIN = {f'minecraft:{name}' for name in (
     'powder_snow calcite mud bedrock tuff granite raw_iron_block raw_copper_block iron_ore copper_ore deepslate_iron_ore deepslate_copper_ore').split()}
 
 
+# What the fixtures of the biomes count as ground too; they say so in `ground_too`. Without them the
+# ground of badlands was the highest coloured band, not the plain clay over it.
+GROUND_TOO = [f'minecraft:{name}' for name in (
+    'andesite blue_ice cinnabar clay coal_ore diamond_ore diorite dirt_with_roots dripstone_block '
+    'emerald_ore gold_ore hardened_clay lapis_ore moss_block muddy_mangrove_roots pale_moss_block redstone_ore sulfur').split()]
+TERRAIN |= set(GROUND_TOO)
+
+
 def around(x: int, z: int, radius: int) -> tuple[int, int, int, int]:
     return (x >> 4) - radius, (z >> 4) - radius, (x >> 4) + radius, (z >> 4) + radius
 
@@ -214,7 +222,7 @@ def fixtures(args: argparse.Namespace) -> None:
     if args.structures_only:
         sites['biomes'] = {}
     seed, world = sites['seed'], saved_world.SavedWorld(args.runs[0] / 'world')
-    head = {'source': 'BDS 1.26.51, tools/bds-sweep/overworld.py', 'seed': seed}
+    head = {'source': 'BDS 1.26.51, tools/bds-sweep/overworld.py', 'seed': seed, 'ground_too': GROUND_TOO}
     vary: dict[str, dict] = {}
     if len(args.runs) > 1:
         vary = differing(args.runs, [(name, p['x'], p['z'], 1) for name, p in sites['biomes'].items()] + [(name, p['x'], p['z'], 2) for name, p in sites['structures'].items()])
