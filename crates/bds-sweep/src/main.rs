@@ -135,6 +135,7 @@
 //!
 //! Exits successfully when the server closes the session.
 
+use bds_sweep::scenario::FlagSource;
 use bds_sweep::{physics, scenario, world};
 use unastar_rules::math;
 
@@ -240,19 +241,6 @@ struct Args {
     /// are sent (see the `lockstep` module).
     #[arg(long, default_value = "0")]
     lockstep_delay_ms: u64,
-}
-
-/// How a scenario input's derived flags (`StartSprinting`, `StartJumping`,
-/// the collisions...) are chosen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-enum FlagSource {
-    /// From the client's own simulation, as a vanilla client derives them
-    /// from its prediction.
-    Simulation,
-    /// From the keys alone, with no simulation: starts and stops on the
-    /// key edges, no collision or swim flags (harness validation: BDS's
-    /// copy must not depend on them).
-    Keys,
 }
 
 /// A mining order in progress.
@@ -1342,6 +1330,8 @@ const LOBBY: &str = "/tp @s -14.5 100 10.5 0 0";
 /// second input after the teleport (BDS rests the first) play its inputs.
 struct ScenarioScript {
     scenarios: Vec<scenario::Scenario>,
+    /// The highest block of any scenario's area.
+    top: i32,
     /// The reported position's offset while a scenario plays.
     offset: [f32; 3],
     flags: FlagSource,
@@ -1382,8 +1372,12 @@ enum Stage {
 struct ScenarioTick {
     /// A scenario input: play it, reporting the far position.
     input: Option<scenario::TickInput>,
+    /// Where its derived flags come from.
+    flags: Option<FlagSource>,
     /// Commands to send after the input.
     commands: Vec<String>,
+    /// Input flags to add to the input.
+    press: Vec<EnumsPlayerAuthInputPacketPayloadInputData>,
     /// Turn to this yaw and pitch from the next input on.
     look: Option<(f32, f32)>,
 }
@@ -1397,8 +1391,10 @@ impl ScenarioScript {
     ) -> Result<Self> {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let corpus = scenario::Corpus::parse(&text)?;
         Ok(Self {
-            scenarios: scenario::Corpus::parse(&text)?.scenarios,
+            top: corpus.top(),
+            scenarios: corpus.scenarios,
             offset,
             flags,
             next: 0,
@@ -1428,12 +1424,12 @@ impl ScenarioScript {
             return Ok(());
         };
         let mut commands = VecDeque::from([LOBBY.to_owned()]);
-        commands.extend(scenario.setup_commands()?);
+        commands.extend(scenario.setup_commands(self.top)?);
         info!(scenario = scenario.name, "setting up");
         self.stage = Stage::Setup {
             lead: SCENARIO_LEAD,
             commands,
-            settle: SCENARIO_SETTLE,
+            settle: scenario.settle.unwrap_or(SCENARIO_SETTLE),
         };
         Ok(())
     }
@@ -1506,8 +1502,14 @@ impl ScenarioScript {
                 let number = u32::try_from(index + 1)?;
                 let last = index + 1 == inputs.len();
                 let scenario = &self.scenarios[self.next];
+                out.flags = Some(scenario.flags.unwrap_or(self.flags));
                 out.commands
                     .extend(scenario.commands_after(number).map(str::to_owned));
+                for name in scenario.pressed_after(number - 1) {
+                    out.press.push(
+                        input_flag(name).with_context(|| format!("unknown input flag {name}"))?,
+                    );
+                }
                 if last {
                     self.next += 1;
                     self.setup_next()?;
@@ -2659,6 +2661,7 @@ impl Player {
                     self.controls = input.controls;
                     self.jump_ticks = u32::from(input.controls.jump);
                     self.glide |= input.glide;
+                    self.pressed.extend(script.press.iter().copied());
                     if let Some(script) = &self.scenarios {
                         self.offset = script.offset;
                     }
@@ -2677,11 +2680,8 @@ impl Player {
         let walk = self.walk_input();
         let controls = self.tick_controls();
         let previous = std::mem::replace(&mut self.previous_controls, controls);
-        let key_derived = script.as_ref().is_some_and(|tick| tick.input.is_some())
-            && self
-                .scenarios
-                .as_ref()
-                .is_some_and(|script| script.flags == FlagSource::Keys);
+        let flags = script.as_ref().and_then(|tick| tick.flags);
+        let key_derived = flags.is_some_and(FlagSource::from_keys);
         let glide_key = self.glide;
         let started_gliding = std::mem::take(&mut self.glide)
             && !self.body.on_ground
@@ -2739,6 +2739,14 @@ impl Player {
             ),
         };
         for flag in self.pressed.drain(..).chain(derived) {
+            if flags == Some(FlagSource::Held)
+                && matches!(
+                    flag,
+                    Flag::Sprinting | Flag::Startsprinting | Flag::Stopsprinting
+                )
+            {
+                continue;
+            }
             if !input_data.contains(&flag) {
                 input_data.push(flag);
             }
@@ -2788,6 +2796,15 @@ impl Player {
         if let Some(claimed) = self.claimed_speed {
             [vx, vy, vz] = claimed;
         }
+        // A scenario may send other analog and raw vectors.
+        let sent = |vector: fn(&scenario::TickInput) -> [f32; 2]| {
+            script
+                .as_ref()
+                .and_then(|tick| tick.input.as_ref())
+                .map(vector)
+                .map_or_else(|| move_vector.clone(), |[x, y]| Vec2 { x, y })
+        };
+        let (analog_move_vector, raw_move_vector) = (sent(|i| i.analog), sent(|i| i.raw));
         let (yaw, pitch) = (controls.yaw.to_radians(), controls.pitch.to_radians());
         let mut packets = vec![McpePacket::from(PlayerAuthInputPacket {
             player_rotation: rotation.clone(),
@@ -2801,9 +2818,9 @@ impl Player {
             client_predicted_vehicle: claim.map(|claim| ActorUniqueId {
                 actor_unique_id: claim.vehicle,
             }),
-            move_vector: move_vector.clone(),
-            analog_move_vector: move_vector.clone(),
-            raw_move_vector: move_vector,
+            move_vector,
+            analog_move_vector,
+            raw_move_vector,
             pos_delta: Vec3 {
                 x: vx,
                 y: vy,

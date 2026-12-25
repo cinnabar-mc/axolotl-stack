@@ -260,12 +260,12 @@ pub struct Reported {
     pub swimming: bool,
 }
 
-/// Simulate an input on `copy`. Where the simulation cannot tell which height
-/// or vertical velocity is BDS's ([`super::Changes::unconfirmed`]) the copy
-/// follows the client's, but only as far as the rules in question can take
-/// it, so a client gains nothing by repeating a false one. The rest of the
-/// input is the simulation's, and the caller judges it like any other: a
-/// height the rules cannot reach, a sideways move, a knockback refused.
+/// Simulate an input on `copy`. Where the simulation is not sure of a swimmer's
+/// height or vertical velocity ([`super::Changes::unconfirmed`]) the copy
+/// follows the client's, but only as far as the rules in question can take it,
+/// so a client gains nothing by repeating a false one. The rest of the input is
+/// the simulation's, and the caller judges it like any other: a height the
+/// rules cannot reach, a sideways move, a knockback refused.
 pub fn follow(
     copy: &mut Body,
     controls: &Controls,
@@ -273,12 +273,7 @@ pub fn follow(
     terrain: &impl Terrain,
 ) -> Changes {
     let changes = super::step(copy, controls, terrain);
-    if let Some(Unconfirmed {
-        heights,
-        rises,
-        swim,
-    }) = changes.unconfirmed
-    {
+    if let Some(Unconfirmed { heights, rises }) = changes.unconfirmed {
         // A height past the range by no more than a tiny difference is its
         // end, not beyond it: the range ends where a floor or roof stops the
         // body.
@@ -291,9 +286,7 @@ pub fn follow(
             copy.feet = at;
         }
         copy.velocity[1] = reported.rise.clamp(rises[0], rises[1]);
-        if swim {
-            copy.swimming = reported.swimming;
-        }
+        copy.swimming = reported.swimming;
     }
     changes
 }
