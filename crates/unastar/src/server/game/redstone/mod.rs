@@ -551,7 +551,10 @@ impl Redstone {
             let view = self.seen(world, table);
             for &pos in &self.unseen {
                 let kind = view.kind(pos);
-                if matches!(kind, Kind::Consumer(_)) || power::cut_off(&view, pos) {
+                // What takes power is met when it is acted on, an upper half never is.
+                let acted_on = matches!(kind, Kind::Consumer(consumer)
+                    if !matches!(consumer, Consumer::Door { upper: true, .. }));
+                if acted_on || power::cut_off(&view, pos) {
                     continue;
                 }
                 met.push((pos, kind));
