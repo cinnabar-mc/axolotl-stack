@@ -6,9 +6,8 @@
 //! (`AMBIENT_SOUND_INTERVAL`, seconds), the random extra delay
 //! (`AMBIENT_SOUND_INTERVAL_RANGE`, seconds) and the sound event name
 //! (`AMBIENT_SOUND_EVENT_NAME`). The server's only ongoing work is choosing
-//! the event name: every tick the first `event_names` entry whose Molang
-//! condition holds wins (the chicken's `ambient.baby` while it is a baby),
-//! else `event_name`.
+//! the event name: the first `event_names` entry whose Molang condition holds
+//! wins (the chicken's `ambient.baby` while it is a baby), else `event_name`.
 
 use std::sync::Arc;
 

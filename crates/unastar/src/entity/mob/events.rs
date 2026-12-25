@@ -155,8 +155,8 @@ impl MobFacts<'_> {
     }
 
     /// `in_contact_with_water`: water overlaps the actor's box (the liquid
-    /// rule of the living physics step), or rain falls on it (BDS 1.26.51
-    /// hurts an enderman in both).
+    /// rule of the living physics step), or rain or snow falls on it (BDS
+    /// 1.26.51 hurts an enderman in all three).
     pub(crate) fn touches_water(&self, entity: Entity) -> Option<bool> {
         let aabb = self.body_box(entity)?;
         Some(
@@ -166,11 +166,13 @@ impl MobFacts<'_> {
         )
     }
 
-    /// Whether rain falls on the actor's head.
+    /// Whether rain or snow falls on the actor's head: an enderman on an ice
+    /// plain was hurt as fast as on plains, in a desert never
+    /// (`testdata/bds-1.26.51-enderman-more.json`).
     fn rained_on(&self, entity: Entity) -> Option<bool> {
         let head = self.feet(entity)?.with_y(self.body_box(entity)?.max.y);
         let head = head.floor().as_ivec3();
-        Some(crate::world::weather::sky::rains_on(self.world, head))
+        Some(crate::world::weather::sky::falling_on(self.world, head).is_some())
     }
 
     /// Where the actor breathes: a player's eye, a mob's head at

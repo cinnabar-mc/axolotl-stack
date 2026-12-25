@@ -25,6 +25,7 @@ use crate::entity::mob::ai::sensing::can_see;
 use crate::entity::mob::components::RideableConfig;
 use crate::entity::mob::constants::MELEE_REACH;
 use crate::entity::mob::interaction::actions::mob_by_runtime_id;
+use crate::entity::player_life::actor_data::LOW_EYE_HEIGHT;
 use crate::registry::collision::Aabb;
 use crate::server::game::books::{InteractText, interact_text_update};
 use crate::server::game::client_packets::permissions::{Ability, may};
@@ -111,8 +112,6 @@ fn may_mount(world: &World, player: Entity, target: Entity) -> bool {
         && sees(world, player, target)
 }
 
-/// How far above its feet a player looks from when its head has no room.
-const LOW_EYES: f64 = 0.3;
 /// Between the seen points of a mount and the faces of its box.
 const SIGHT_INSET: f64 = 0.01;
 
@@ -129,9 +128,10 @@ fn sees(world: &World, player: Entity, target: Entity) -> bool {
     };
     let body = mount_of(world, player)
         .and_then(|mount| place_of(world, mount))
-        .map_or(eye - DVec3::Y * (PLAYER_EYE_HEIGHT - LOW_EYES), |mount| {
-            mount.feet + DVec3::Y * (mount.height / 2.0)
-        });
+        .map_or(
+            eye - DVec3::Y * (PLAYER_EYE_HEIGHT - LOW_EYE_HEIGHT),
+            |mount| mount.feet + DVec3::Y * (mount.height / 2.0),
+        );
     let from = if can_see(world, body, eye) { eye } else { body };
     let whole = Aabb::from_feet(place.feet, place.width, place.height);
     let inset = whole.inflate(DVec3::splat(-SIGHT_INSET));

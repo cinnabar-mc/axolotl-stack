@@ -3,10 +3,11 @@
 //! Measured on BDS 1.26.51: a `gameMode.changed` message to each target, then
 //! its `UpdatePlayerGameType` to everyone; the source gets
 //! `commands.gamemode.success.self` (or `.other`). `default` makes the player
-//! follow the world default again and is sent as the game type `default`. A
-//! command that leaves the player in the mode it plays (`survival` right after
-//! `default` in a survival world) answers and messages as usual but sends no
-//! `UpdatePlayerGameType`.
+//! follow the world default again and is sent as the game type `default`, also
+//! when it follows it already or plays that mode by name. A named mode the
+//! player plays already (`survival` right after `default` in a survival world)
+//! answers and messages as usual but sends no `UpdatePlayerGameType`
+//! (`testdata/bds-equip-sounds.json`, `modes`).
 
 use crate::command::prelude::*;
 use crate::entity::components::{GameMode, Player, PlayerSession, RuntimeEntityId};
@@ -106,8 +107,8 @@ pub(crate) fn follow_default_game_mode(world: &mut World, player: Entity) {
 }
 
 /// Changes a player's game mode, its own (`explicit`) or the world default:
-/// `UpdatePlayerGameType` to every player when the mode it plays changes, and
-/// no abilities update, as BDS does. BDS's abilities depend on the game mode
+/// `UpdatePlayerGameType` to every player, unless it plays the mode it is given
+/// by name already, and no abilities update, as BDS does. BDS's abilities depend on the game mode
 /// too (creative adds flight, spectator a layer), but a mode change does not
 /// resend them: the client follows the game type, and the next abilities
 /// update (`/op`, `/deop`, a join) carries the new mode (2026-11-11
@@ -126,7 +127,7 @@ fn change_game_mode(world: &mut World, player: Entity, mode: GameMode, explicit:
     } else {
         entity.remove::<ExplicitGameMode>();
     }
-    if !changed {
+    if explicit && !changed {
         return;
     }
     let runtime_id = world.get::<RuntimeEntityId>(player).map_or(0, |id| id.0);
@@ -180,6 +181,46 @@ mod tests {
                 .any(|p| matches!(p, McpePacketData::TextPacket(t)
             if format!("{t:?}").contains("gameMode.changed")))
         );
+    }
+
+    /// Every change BDS 1.26.51 was asked for, in a world whose default mode is
+    /// creative: what it announces, if anything.
+    #[test]
+    fn every_change_is_announced_as_on_bds() {
+        #[derive(serde::Deserialize)]
+        struct Fixture {
+            modes: Vec<Change>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Change {
+            from: String,
+            to: String,
+            sent: Option<String>,
+        }
+        let fixture: Fixture =
+            serde_json::from_str(include_str!("testdata/bds-equip-sounds.json")).unwrap();
+        assert_eq!(fixture.modes.len(), 25);
+        for change in fixture.modes {
+            let mut h = Harness::new();
+            let alice = h.player("Alice", true);
+            let mut config = h.world().resource_mut::<ServerConfigResource>();
+            config.0.default_gamemode = GameMode::Creative;
+            h.run(alice, &format!("/gamemode {}", change.from));
+            h.sent(alice);
+            h.run(alice, &format!("/gamemode {}", change.to));
+            let sent: Vec<String> = h
+                .sent(alice)
+                .iter()
+                .filter_map(|packet| match packet {
+                    McpePacketData::UpdatePlayerGameTypePacket(update) => {
+                        Some(format!("{:?}", update.player_game_type))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let bds: Vec<String> = change.sent.into_iter().collect();
+            assert_eq!(sent, bds, "{} to {}", change.from, change.to);
+        }
     }
 
     #[test]

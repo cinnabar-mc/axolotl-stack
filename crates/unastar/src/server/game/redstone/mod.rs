@@ -32,6 +32,8 @@
 //! - A comparator reads a container's contents an update later than other
 //!   changes.
 
+#[cfg(test)]
+mod fliers_tests;
 pub(crate) mod kinds;
 mod live;
 pub(crate) mod piston_actors;
