@@ -167,6 +167,14 @@ impl unastar_rules::loot::LootContext for LootContext<'_> {
             })
     }
 
+    /// The measured data value of `minecraft:potion_type:<id>`.
+    fn potion_data(&self, id: &str) -> Option<i16> {
+        unastar_data::recipes::native::potions()
+            .types
+            .get(&format!("minecraft:potion_type:{id}"))
+            .copied()
+    }
+
     fn data_alias(&self, name: &str, data: i16) -> Option<&str> {
         let items: &[&str] = if LEGACY_WOOL.eq_ignore_ascii_case(name) {
             &WOOL_ITEMS

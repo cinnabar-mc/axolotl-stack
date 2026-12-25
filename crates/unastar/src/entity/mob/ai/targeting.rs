@@ -20,14 +20,16 @@ use super::goals::GoalContext;
 use super::sensing::can_see;
 use crate::entity::components::{
     ArmourInventory, EffectType, Effects, GameMode, Health, PhysicsBody, Player, PlayerState,
-    Position, RuntimeId,
+    Position,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::attributes::FollowRange;
 use crate::entity::mob::components::hostile::{TargetEntry, TargetGoalBase};
-use crate::entity::mob::components::{HurtByTargetGoal, NearestAttackableTargetGoal};
+use crate::entity::mob::components::{
+    HurtByTargetGoal, NearestAttackableTargetGoal, PrioritizedTargetGoal,
+};
 use crate::entity::mob::constants::{
     DEFAULT_FOLLOW_RANGE, DISGUISED_PLAYER_RANGE_FACTOR, HURT_BY_TARGET_MEMORY_TICKS,
     INVISIBLE_MIN_ARMOR_COVER, MOB_EYE_HEIGHT_RATIO, MOB_HEAD_DISGUISES, PLAYER_BOX_HEIGHT,
@@ -45,6 +47,7 @@ use jolyne::valentine::actor_flags;
 pub enum TargetSource {
     HurtBy,
     Nearest,
+    Prioritized,
 }
 
 /// Runtime state of the target goals.
@@ -55,9 +58,12 @@ pub struct TargetStates {
     /// The goal that set it.
     source: Option<TargetSource>,
     /// The target `can_start` found, adopted by `start`.
-    staged: Option<Entity>,
+    pub(super) staged: Option<Entity>,
     /// The entry of the nearest-attackable-target goal the target matched.
-    entry: Option<usize>,
+    pub(super) entry: Option<usize>,
+    /// The tier of the prioritized-target goal the target matched
+    /// (`super::prioritized`).
+    pub(super) tier: usize,
     /// Effective `must_see` and forget time for the current target.
     must_see: bool,
     forget_ticks: i32,
@@ -197,13 +203,20 @@ impl GoalContext<'_> {
     }
 
     /// The follow range: the nearest-attackable-target goal's
-    /// `within_radius`, else the follow range attribute's base
+    /// `within_radius` (or the prioritized one's), else the follow range
+    /// attribute's base
     /// (`minecraft:follow_range`, else the native default). The spawn bonus
     /// of the zombie classes is kept but not applied: its effect on the AI
     /// is not measured.
     fn follow_range(&self) -> f64 {
         if let Some(goal) = self.config::<NearestAttackableTargetGoal>() {
             return f64::from(goal.follow_range);
+        }
+        if let Some(tier) = self
+            .config::<PrioritizedTargetGoal>()
+            .and_then(|goal| goal.tiers.first())
+        {
+            return f64::from(tier.follow_range);
         }
         self.config::<FollowRange>()
             .map_or(f64::from(DEFAULT_FOLLOW_RANGE), |range| {
@@ -306,7 +319,7 @@ impl GoalContext<'_> {
     /// Visibility for the nearest-attackable-target goal: within the
     /// entry's `max_dist` (and `max_height`), shortened for sneaking or
     /// invisible players.
-    fn target_visible(
+    pub(super) fn target_visible(
         &self,
         goal: &NearestAttackableTargetGoal,
         target: &Candidate,
@@ -409,7 +422,7 @@ impl GoalContext<'_> {
 
     /// One acquisition attempt: roll the acquisition probability, find
     /// the nearest valid target and start its entry's cooldown.
-    fn select_target(&mut self, goal: &NearestAttackableTargetGoal) -> Option<Entity> {
+    pub(super) fn select_target(&mut self, goal: &NearestAttackableTargetGoal) -> Option<Entity> {
         if goal.target_acquisition_probability < 1.0
             && self.rng.r#gen::<f32>() >= goal.target_acquisition_probability
         {
@@ -461,7 +474,7 @@ impl GoalContext<'_> {
 
     /// Whether the current target stays valid this tick; drops the target
     /// when it does not.
-    fn keep_target(&mut self, base: &TargetGoalBase) -> bool {
+    pub(super) fn keep_target(&mut self, base: &TargetGoalBase) -> bool {
         let keep = self.keep_target_inner(base);
         if !keep {
             self.set_target(None);
@@ -532,25 +545,22 @@ impl GoalContext<'_> {
 
     // ----- behavior.nearest_attackable_target -----
 
+    /// Whether the goal looks for a target this tick.
+    pub(super) fn scan_due(&mut self, goal: &NearestAttackableTargetGoal) -> bool {
+        if goal.attack_interval_ticks > 0 {
+            self.rng.gen_range(0..goal.attack_interval_ticks) == 0
+        } else {
+            self.on_interval(goal.scan_interval as u64)
+        }
+    }
+
     pub(super) fn nearest_target_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<NearestAttackableTargetGoal>() else {
             return false;
         };
-        if goal.attack_interval_ticks > 0 {
-            if self.rng.gen_range(0..goal.attack_interval_ticks) != 0 {
-                return false;
-            }
-        } else {
-            let id = self
-                .world
-                .get::<RuntimeId>(self.entity)
-                .map_or(0, |id| id.0 as u64);
-            if !id
-                .wrapping_add(self.tick)
-                .is_multiple_of(goal.scan_interval as u64)
-            {
-                return false;
-            }
+        // A mob admiring an item ignores attackable targets.
+        if self.admiring() || !self.scan_due(goal) {
+            return false;
         }
         match self.select_target(goal) {
             Some(target) => {
@@ -565,11 +575,16 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<NearestAttackableTargetGoal>() else {
             return;
         };
+        self.take_staged(&goal.base, TargetSource::Nearest);
+    }
+
+    /// Adopt the staged target for the goal `source`.
+    pub(super) fn take_staged(&mut self, base: &TargetGoalBase, source: TargetSource) {
         let target = self.states.targets.staged.take();
-        self.adopt(&goal.base, self.states.targets.entry);
+        self.adopt(base, self.states.targets.entry);
         self.start_targeting();
         self.set_target(target);
-        self.states.targets.source = Some(TargetSource::Nearest);
+        self.states.targets.source = Some(source);
     }
 
     pub(super) fn nearest_target_can_continue(&mut self) -> bool {

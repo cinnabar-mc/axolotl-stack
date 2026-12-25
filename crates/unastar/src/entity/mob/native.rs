@@ -66,6 +66,9 @@ pub struct NativeTraits {
     /// (`server::game::explosion::blast_centre`): BDS 1.26.51's creepers
     /// sent their explosion at their feet (`sweep.py creeper`).
     pub explodes_at_feet: bool,
+    /// An adult's melee hit throws its target up and away on top of the
+    /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
+    pub throws_target: bool,
 }
 
 /// What the vex class does natively, whatever its definition's walk
@@ -166,6 +169,7 @@ impl NativeTraits {
             _ => None,
         };
         let explodes_at_feet = matches!(actor_type, ActorType::Creeper);
+        let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
@@ -194,6 +198,7 @@ impl NativeTraits {
                 bat,
                 vex,
                 explodes_at_feet,
+                throws_target,
             },
             _ => Self {
                 wing_flap_drag: None,
@@ -215,6 +220,7 @@ impl NativeTraits {
                 bat,
                 vex,
                 explodes_at_feet,
+                throws_target,
             },
         }
     }

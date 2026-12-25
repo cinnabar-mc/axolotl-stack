@@ -123,12 +123,12 @@ fn sound(world: &World, player: Entity, name: &str) {
 }
 
 /// The arrow a crossbow holds, if loaded.
-fn charged(stack: &ItemStack) -> bool {
+pub(crate) fn charged(stack: &ItemStack) -> bool {
     item_tag(stack).is_some_and(|tag| tag.0.contains_key("chargedItem"))
 }
 
 /// `stack` with a plain arrow stored as its `chargedItem`, or without one.
-fn with_charge(stack: &ItemStack, loaded: bool) -> ItemStack {
+pub(crate) fn with_charge(stack: &ItemStack, loaded: bool) -> ItemStack {
     let mut compound = item_tag(stack).unwrap_or_default();
     if loaded {
         let mut arrow = std::collections::HashMap::new();

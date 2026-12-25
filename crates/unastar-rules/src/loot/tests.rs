@@ -747,3 +747,47 @@ fn an_unknown_enchantment_rejects_the_table_naming_it() {
     .unwrap_err();
     assert!(error.message.contains("unknown enchantment"), "{error}");
 }
+
+/// `specific_enchants` puts every listed enchantment on the item at a level
+/// of its range and makes a book an enchanted book.
+#[test]
+fn specific_enchants_draw_a_level_in_range_and_turn_a_book_into_an_enchanted_one() {
+    use crate::ids::Enchantment;
+    let enchants = json!([{"function": "specific_enchants",
+        "enchants": [{"id": "soul_speed", "level": [1, 3]}]}]);
+    let entry = |name: &str| {
+        pool_table(json!({"rolls": 1, "entries": [
+            {"type": "item", "name": name, "functions": enchants}
+        ]}))
+    };
+    let mut rng = StdRng::seed_from_u64(3);
+    let mut levels = std::collections::BTreeSet::new();
+    for _ in 0..100 {
+        let drops = roll(
+            &LootTables::default(),
+            &entry("minecraft:book"),
+            &Context::default(),
+            &mut rng,
+        )
+        .unwrap();
+        assert_eq!(drops[0].item_id, "minecraft:enchanted_book");
+        assert_eq!(drops[0].enchantments.len(), 1);
+        assert_eq!(drops[0].enchantments[0].enchantment, Enchantment::SoulSpeed);
+        levels.insert(drops[0].enchantments[0].level);
+    }
+    assert_eq!(levels.into_iter().collect::<Vec<_>>(), [1, 2, 3]);
+    let boots = evaluate(&entry("minecraft:iron_boots"), &Context::default()).unwrap();
+    assert_eq!(boots[0].item_id, "minecraft:iron_boots");
+}
+
+/// A potion type the caller does not know fails instead of giving water.
+#[test]
+fn set_potion_without_a_known_type_is_an_error() {
+    let table = table(json!([{"function": "set_potion", "id": "fire_resistance"}]));
+    assert_eq!(
+        evaluate(&table, &Context::default()),
+        Err(LootError::Unsupported(
+            "potion type fire_resistance".to_owned()
+        ))
+    );
+}

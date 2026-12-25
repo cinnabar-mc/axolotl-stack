@@ -7,6 +7,10 @@ const MAX_TABLE_DEPTH: u8 = 16;
 /// `enchant_random_gear` level: `BASE + clamped regional difficulty × nextInt(SPREAD)`.
 const GEAR_ENCHANT_BASE_LEVEL: f32 = 5.0;
 const GEAR_ENCHANT_LEVEL_SPREAD: i32 = 18;
+/// `specific_enchants` turns the first into the second.
+const BOOK: &str = "minecraft:book";
+const ENCHANTED_BOOK: &str = "minecraft:enchanted_book";
+const ARROW: &str = "minecraft:arrow";
 
 /// Facts supplied by the entity/item/block caller. Enchantments are typed at
 /// decode, so rolls do not parse item NBT or look up enchantment names.
@@ -64,6 +68,11 @@ pub trait LootContext {
     /// Palette colour of the THIS actor (`set_data_from_color_index`); `None`
     /// when there is no THIS actor, which leaves the item unchanged.
     fn this_color_index(&self) -> Option<u8> {
+        None
+    }
+    /// The data value of the potion type `id` (`set_potion`); `None` for a
+    /// type the caller does not know.
+    fn potion_data(&self, _id: &str) -> Option<i16> {
         None
     }
     /// The modern item a legacy item name stands for (`minecraft:muttonRaw`
@@ -313,8 +322,30 @@ fn apply_functions(
                     }
                 }
             }
-            LootFunctionKind::SpecificEnchants { .. } => {
-                return Err(LootError::Unsupported("specific_enchants".to_owned()));
+            LootFunctionKind::SpecificEnchants { enchants } => {
+                for enchant in enchants {
+                    let level = if enchant.max_level > enchant.min_level {
+                        rng.gen_range(enchant.min_level..=enchant.max_level)
+                    } else {
+                        enchant.min_level
+                    };
+                    drop.enchantments.push(EnchantmentInstance {
+                        enchantment: enchant.enchantment,
+                        level,
+                    });
+                }
+                if drop.item_id == BOOK {
+                    drop.item_id.clear();
+                    drop.item_id.push_str(ENCHANTED_BOOK);
+                }
+            }
+            LootFunctionKind::SetPotion { id } => {
+                let potion = ctx
+                    .potion_data(id)
+                    .ok_or_else(|| LootError::Unsupported(format!("potion type {id}")))?;
+                // A tipped arrow's data value is its potion's plus one: 0 is
+                // the plain arrow.
+                drop.data = potion + i16::from(drop.item_id == ARROW);
             }
             LootFunctionKind::Other { name, .. } => {
                 return Err(LootError::Unsupported(name.clone()));

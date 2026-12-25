@@ -11,7 +11,7 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
-//! and
+//! the hoglin, piglin and piglin brute ([`nether`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`]).
 
@@ -26,6 +26,7 @@ mod enderman;
 mod facets;
 mod hostile;
 mod interaction;
+mod nether;
 mod passive;
 mod polar_bear;
 mod projectiles;

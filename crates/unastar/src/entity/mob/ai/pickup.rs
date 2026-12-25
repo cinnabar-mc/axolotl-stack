@@ -373,7 +373,11 @@ fn take_item(world: &mut World, mob: Entity, pickup: Pickup) {
     if emptied {
         stack.0 = ItemStack::empty();
     }
-    if count > 0 && !pickup.consume && world.get::<EquipItemConfig>(mob).is_some() {
+    if count > 0
+        && !pickup.consume
+        && let Some(taken) = super::admire::receive(world, mob, taken)
+        && world.get::<EquipItemConfig>(mob).is_some()
+    {
         world.entity_mut(mob).insert(PendingEquip(taken));
     }
     let packet = McpePacket::from(TakeItemActorPacket {

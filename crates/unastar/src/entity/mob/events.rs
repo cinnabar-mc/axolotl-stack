@@ -19,7 +19,9 @@ use unastar_rules::molang::eval::{MolangContext, Value as MolangValue};
 use super::MobKind;
 use super::archetype::MobArchetype;
 use crate::entity::EntityRandom;
-use crate::entity::components::{PhysicsBody, Player, PlayerState, Position};
+use crate::entity::components::{
+    ContainerWindows, PhysicsBody, Player, PlayerState, Position, ScreenKind,
+};
 use crate::entity::definition::events::{
     EventContext, EventEffect, EventEvaluationError, EventHandle, EventOutcome, FilterBinding,
     TriggerEvent,
@@ -55,6 +57,27 @@ pub enum EventError {
     Evaluation(#[from] EventEvaluationError<MobFilterError>),
     #[error(transparent)]
     Property(#[from] PropertyError),
+}
+
+/// Fire the event a component names on `mob`; one the mob does not define,
+/// or that fails, is logged with the component (`source`) that named it.
+pub fn fire_named(
+    world: &mut World,
+    mob: Entity,
+    event: &super::components::SelfEvent,
+    other: Option<Entity>,
+    source: &'static str,
+) {
+    let Some(handle) = world
+        .get::<MobKind>(mob)
+        .and_then(|kind| kind.0.events.event(&event.0))
+    else {
+        tracing::warn!(event = %event.0, source, "a component names an event the mob does not define");
+        return;
+    };
+    if let Err(error) = fire_event(world, mob, &handle, other) {
+        tracing::warn!(event = %event.0, source, %error, "a component's event failed");
+    }
 }
 
 /// Facts about a mob (and optionally the other actor of an interaction) for
@@ -410,6 +433,20 @@ impl FilterContext for MobFacts<'_> {
             }
             BuiltinTest::InBlock => Fact::Matches(self.in_block(entity, test.value.as_str()?)?),
             BuiltinTest::IsUnderground => Fact::Bool(self.underground(entity)?),
+            // unastar runs only the overworld (`command::context::Dimension`).
+            BuiltinTest::InNether => Fact::Bool(false),
+            BuiltinTest::HasTarget => Fact::Bool(
+                self.world
+                    .get::<super::state::AttackTarget>(entity)
+                    .is_some(),
+            ),
+            // A container block's window: the player's own inventory and the
+            // stations do not count. Provisional: which screens BDS counts.
+            BuiltinTest::HasContainerOpen => Fact::Bool(
+                self.world
+                    .get::<ContainerWindows>(entity)
+                    .is_some_and(|windows| matches!(windows.screen(), ScreenKind::Block(_))),
+            ),
             BuiltinTest::IsDaytime => Fact::Bool(crate::world::clock::is_daytime(self.world)),
             // A ranged weapon in the main hand (`constants::RANGED_WEAPONS`).
             BuiltinTest::HasRangedWeapon => {

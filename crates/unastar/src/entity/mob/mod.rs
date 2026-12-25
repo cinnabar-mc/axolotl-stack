@@ -161,6 +161,41 @@ pub fn spawn_mob_as(
     Ok(entity)
 }
 
+/// Spawn what `from` transforms into: [`spawn_mob_as`] with
+/// [`SpawnCause::Transformed`], whose `minecraft:entity_transformed` sees
+/// `from` as `other` (the zoglin and the zombie pigman ask it whether to be
+/// babies). An actor without that event (the stray) runs
+/// `minecraft:entity_spawned` instead; provisional: what BDS runs for it is
+/// not measured, and without either it would not attack.
+pub fn spawn_transformed(
+    world: &mut World,
+    reference: &ActorReference,
+    position: DVec3,
+    yaw: f32,
+    from: Entity,
+) -> Result<Entity, MobSpawnError> {
+    if reference.event.is_some() {
+        return spawn_mob_as(world, reference, position, yaw, SpawnCause::Transformed);
+    }
+    let transformed = archetype_of(world, &reference.identifier)?
+        .lifecycle
+        .transformed
+        .is_some();
+    let cause = if transformed {
+        SpawnCause::Transformed
+    } else {
+        SpawnCause::Spawned
+    };
+    spawn_mob_with(
+        world,
+        &reference.identifier,
+        position,
+        yaw,
+        cause,
+        Some(from),
+    )
+}
+
 /// The compiled archetype of a mob entity.
 #[derive(Component, Clone)]
 pub struct MobKind(pub Arc<MobArchetype>);

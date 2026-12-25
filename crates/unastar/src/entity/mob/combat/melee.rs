@@ -56,13 +56,14 @@ pub fn melee_attack(world: &mut World, attacker: Entity, target: Entity) {
     crate::entity::mob::life::anger::restart_on_attack(world, attacker);
 
     let damage = attack_damage(world, attacker, &attack);
+    let knockback_power = knockback_power_of(world, attacker, target);
     let hit = Hit {
         damage,
         cause: ActorDamageCause::EntityAttack,
         attacker: Some(attacker),
         by_player: false,
         knockback_from: Some(feet),
-        knockback_power: knockback_power_of(world, attacker, target),
+        knockback_power: super::throw::thrown(world, attacker, knockback_power),
     };
     let is_player = world.get::<Player>(target).is_some();
     let dealt = if is_player {

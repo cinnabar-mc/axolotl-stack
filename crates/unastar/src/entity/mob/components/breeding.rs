@@ -8,10 +8,11 @@ use thiserror::Error;
 use unastar_data::actor_components::body::{
     self, BreedItem, BreedsWith, FeedItem, InheritedProperties,
 };
+use unastar_rules::filter::Filter;
 
 use super::common::{
-    ItemMatcher, ItemNameError, SelfEvent, SelfEventError, insert, insert_infallible, items,
-    self_event,
+    FilterError, ItemMatcher, ItemNameError, SelfEvent, SelfEventError, filter, insert,
+    insert_infallible, items, self_event,
 };
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::constants;
@@ -26,8 +27,10 @@ pub enum BreedingError {
     AgeableExtras,
     #[error("breed result items are not implemented")]
     BreedResultItem,
-    #[error("love filters, environment requirements and pregnancy are not implemented")]
+    #[error("environment requirements and pregnancy are not implemented")]
     BreedableExtras,
+    #[error(transparent)]
+    Filter(#[from] FilterError),
     #[error(transparent)]
     Item(#[from] ItemNameError),
     #[error(transparent)]
@@ -65,6 +68,9 @@ pub struct BreedableConfig {
     /// Cooldown after mating, seconds.
     pub breed_cooldown: f32,
     pub extra_baby_chance: f32,
+    /// `love_filters`: what the mob must pass to fall in love (the feeding
+    /// player is `other`).
+    pub love_filter: Option<Arc<Filter>>,
 }
 
 /// `minecraft:offspring`.
@@ -181,7 +187,7 @@ fn compile_breedable(b: body::Breedable) -> Result<BreedableConfig, BreedingErro
             .map(Arc::from)
             .collect(),
     };
-    if b.love_filters.is_some() || b.environment_requirements.is_some() || b.causes_pregnancy {
+    if b.environment_requirements.is_some() || b.causes_pregnancy {
         return Err(BreedingError::BreedableExtras);
     }
     Ok(BreedableConfig {
@@ -190,5 +196,11 @@ fn compile_breedable(b: body::Breedable) -> Result<BreedableConfig, BreedingErro
         breeds_with: breeds_with.into(),
         breed_cooldown: b.breed_cooldown,
         extra_baby_chance: b.extra_baby_chance,
+        love_filter: b
+            .love_filters
+            .as_ref()
+            .map(filter)
+            .transpose()?
+            .map(Arc::new),
     })
 }

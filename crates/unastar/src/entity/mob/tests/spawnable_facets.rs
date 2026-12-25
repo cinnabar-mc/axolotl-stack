@@ -22,7 +22,6 @@ use crate::entity::components::{
     ActiveEffect, DroppedItem, EffectType, Effects, GameMode, Health, ItemEntityStack,
     MainInventory, OnGround, PhysicsBody, Position, Rotation, RuntimeId, Velocity,
 };
-use crate::entity::definition::DefinitionState;
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
@@ -502,8 +501,8 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
     }
 }
 
-/// `experience_reward` of the skeletons whose player-kill loot needs
-/// `set_potion`: 5 without equipment.
+/// `experience_reward` of the stray, bogged and parched: 5 without
+/// equipment.
 #[test]
 fn skeleton_kin_give_five_experience() {
     for identifier in [STRAY, BOGGED, PARCHED] {
@@ -516,9 +515,42 @@ fn skeleton_kin_give_five_experience() {
     }
 }
 
+/// `loot` with `set_potion`: a player's kill also rolls an arrow tipped with
+/// the skeleton's potion, whose data value is the measured potion type's plus
+/// one, beside the plain arrows and bones.
+#[test]
+fn skeleton_kin_drop_their_tipped_arrow_to_a_player() {
+    for (identifier, potion) in [
+        (STRAY, "slowness"),
+        (BOGGED, "poison"),
+        (PARCHED, "weakness"),
+    ] {
+        let data = unastar_data::recipes::native::potions().types
+            [&format!("minecraft:potion_type:{potion}")];
+        let mut a = floor(112, Difficulty::Normal, GameMode::Survival);
+        let mut arrows = std::collections::BTreeSet::new();
+        for _ in 0..40 {
+            let mob = a.adult(identifier, GROUND);
+            without::<MobEquipment>(&mut a, mob);
+            kill_by_player(&mut a, mob);
+            let world = a.world();
+            arrows.extend(
+                world
+                    .query::<&ItemEntityStack>()
+                    .iter(world)
+                    .filter(|stack| stack.0.item_id() == "minecraft:arrow")
+                    .map(|stack| stack.0.damage),
+            );
+            take_drops(&mut a);
+            despawn_mobs(&mut a);
+        }
+        let arrows: Vec<i16> = arrows.into_iter().collect();
+        assert_eq!(arrows, [0, data + 1], "{identifier}");
+    }
+}
+
 /// `loot` of the same skeletons when no player killed them: arrows and bones
-/// only. (A player's kill also rolls a tipped arrow, whose `set_potion` loot
-/// does not implement: see the rows' gaps.)
+/// only.
 #[test]
 fn skeleton_kin_drop_arrows_and_bones_when_no_player_killed_them() {
     for identifier in [STRAY, BOGGED, PARCHED] {
@@ -1411,9 +1443,10 @@ fn ambient_sounds_follow_their_conditions() {
     }
 }
 
-/// `timer` of the skeleton in powder snow: it shakes there for the authored
-/// 20 seconds, then its `become_stray_event` fires; one that leaves the snow
-/// first stops shaking and its timer goes.
+/// `timer` and `transformation` of the skeleton in powder snow: it shakes
+/// there for the authored 20 seconds, then its `become_stray_event` fires and
+/// it is a stray holding the skeleton's bow; one that leaves the snow first
+/// stops shaking and its timer goes.
 #[test]
 fn a_skeleton_in_powder_snow_times_out_after_twenty_seconds() {
     for leaves in [false, true] {
@@ -1426,12 +1459,16 @@ fn a_skeleton_in_powder_snow_times_out_after_twenty_seconds() {
         let timer = a.world().get::<Timer>(mob).cloned().expect("a timer");
         assert_eq!(timer.span_ticks, 400);
         assert!(flag(a.world(), mob, actor_flags::SHAKING));
-        let turning = |a: &mut Arena| {
-            a.world()
-                .get::<DefinitionState>(mob)
-                .unwrap()
-                .group_history()
-                .any(|(group, added)| group == "become_stray" && added)
+        let strays = |a: &mut Arena| {
+            let world = a.world();
+            world
+                .query::<(&MobKind, &MobEquipment)>()
+                .iter(world)
+                .filter(|(kind, gear)| {
+                    &*kind.0.identifier == STRAY
+                        && gear.get(GearSlot::Mainhand).item_id() == "minecraft:bow"
+                })
+                .count()
         };
         if leaves {
             for y in 64..66 {
@@ -1443,9 +1480,10 @@ fn a_skeleton_in_powder_snow_times_out_after_twenty_seconds() {
         }
         let now = a.world().resource::<crate::ecs::TickCounter>().current;
         hold(&mut a, mob, GROUND, timer.deadline - now - 2);
-        assert!(!turning(&mut a), "too early");
-        hold(&mut a, mob, GROUND, 5);
-        assert_eq!(turning(&mut a), !leaves, "left the snow: {leaves}");
+        assert_eq!(strays(&mut a), 0, "too early");
+        hold(&mut a, mob, GROUND, 6);
+        assert_eq!(strays(&mut a), usize::from(!leaves), "left: {leaves}");
+        assert_eq!(a.world().get_entity(mob).is_ok(), leaves);
     }
 }
 

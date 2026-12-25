@@ -1,6 +1,8 @@
 //! Whether a mob wants an item it sees on the ground, and how many it
 //! takes: the native `minecraft:shareables` rules for a mob without an
-//! inventory.
+//! inventory, and the piglin's admired and carried items
+//! (`admire`, `barter`, `stored_in_inventory`), which it wants whenever it can
+//! admire them or has room for them.
 //!
 //! Wanted items are matched against `shareables` in authored order; the
 //! first matching entry gives the item's priority (0 is the most wanted)
@@ -18,8 +20,8 @@
 //!   same priority rule. `singular_pickup` refuses a second copy of what
 //!   the hand holds. `consume_item` entries are always wanted.
 //!
-//! `can_pickup_to_hand_or_equipment` only matters for mobs with an
-//! inventory, which no supported mob has.
+//! `can_pickup_to_hand_or_equipment` is not read: the only supported mob with
+//! an inventory, the piglin, leaves it at its default.
 
 use bevy_ecs::prelude::*;
 use unastar_rules::ids::Enchantment;
@@ -100,6 +102,9 @@ pub fn will_pickup(world: &World, mob: Entity, item: &ItemStack, any: bool) -> b
     if !any && !wants.all_items && entry.is_none() {
         return false;
     }
+    if let Some(entry) = entry.filter(|entry| entry.admire || entry.stored_in_inventory) {
+        return crate::entity::mob::ai::admire::wants(world, mob, item, entry);
+    }
     let equipment = world.get::<MobEquipment>(mob);
     let max_amount = entry.map_or(wants.all_items_max_amount, |e| e.max_amount);
     let hand = carried(equipment, held_slot(item.item_id()));
@@ -126,6 +131,32 @@ pub fn will_pickup(world: &World, mob: Entity, item: &ItemStack, any: bool) -> b
         return false;
     }
     entry.is_some() && should_replace(&hand, item, wants, any)
+}
+
+/// Whether a mob that keeps `item` puts it on or in its hand rather than
+/// away: into an empty armour slot, or in place of something it wants less.
+pub fn would_equip(world: &World, mob: Entity, item: &ItemStack) -> bool {
+    let Some(wants) = world.get::<ShareablesConfig>(mob) else {
+        return false;
+    };
+    let equipment = world.get::<MobEquipment>(mob);
+    match item.item().and_then(worn_slot) {
+        Some(slot) => {
+            let worn = carried(equipment, slot);
+            !has_binding_curse(&worn) && should_replace(&worn, item, wants, true)
+        }
+        // Only what does damage is worth holding.
+        None => {
+            unastar_data::melee::attack_damage(Some(item.item_id()))
+                > unastar_data::melee::attack_damage(None)
+                && should_replace(
+                    &carried(equipment, held_slot(item.item_id())),
+                    item,
+                    wants,
+                    true,
+                )
+        }
+    }
 }
 
 /// `pickup_same_items_as_in_hand` (provisional: Microsoft Learn's
@@ -194,6 +225,9 @@ mod tests {
             want_amount: 1,
             surplus_amount: 1,
             consume_item: false,
+            admire: false,
+            barter: false,
+            stored_in_inventory: false,
         }
     }
 

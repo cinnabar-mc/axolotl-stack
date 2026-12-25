@@ -126,6 +126,7 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
     if let Some(sound) = &config.sound {
         play_level_sound(world, Some(shooter), centre, sound, -1);
     }
+    crate::entity::mob::ai::crossbow::fired(world, shooter);
 }
 
 /// Create the projectile with the centre of its box

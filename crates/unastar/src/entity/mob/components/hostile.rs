@@ -430,7 +430,7 @@ fn entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, HostileError> {
         .map(Into::into)
 }
 
-fn compile_nearest_attackable_target(
+pub(super) fn compile_nearest_attackable_target(
     b: body::BehaviorNearestAttackableTarget,
 ) -> Result<NearestAttackableTargetGoal, HostileError> {
     Ok(NearestAttackableTargetGoal {

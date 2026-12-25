@@ -4,11 +4,16 @@
 //! ([`despawn`]), transformations ([`transformation`]), silverfish
 //! hiding in and leaving infested blocks ([`infested`]), slimes splitting
 //! when they die ([`split`]), the enderman's stare ([`looked_at`]) and
-//! teleports ([`teleport`]).
+//! teleports ([`teleport`]), the hoglin's and piglin's rests from attacking
+//! ([`attack_cooldown`]), and the piglin's guarded blocks ([`block_sensor`])
+//! and hunt celebrations ([`celebrate`]).
 
 pub mod ageing;
 pub mod anger;
+pub mod attack_cooldown;
+pub mod block_sensor;
 pub mod breeding;
+pub mod celebrate;
 pub mod despawn;
 pub mod infested;
 pub mod looked_at;

@@ -9,21 +9,28 @@
 //! yaw, head yaw and velocity (acceleration and jumps) that the physics step
 //! then integrates. [`push_mobs`] then pushes nearby pushable mobs apart.
 
+pub(crate) mod admire;
 mod avoid;
+mod avoid_block;
+pub(crate) mod barter;
 mod break_door;
 pub(crate) mod carry;
 mod climb;
 mod control;
+pub(crate) mod crossbow;
 mod eat_block;
 mod flee_sun;
 pub mod fly;
+mod go_home;
 mod goals;
+mod group;
 pub mod hop;
 mod leap;
 mod melee;
 mod nearby;
 mod path;
 mod pickup;
+mod prioritized;
 mod ranged;
 pub mod roost;
 pub mod sensing;
@@ -52,8 +59,8 @@ use self::nearby::{ItemView, MobView, Nearby, PlayerView};
 use self::path::WalkPolicy;
 use super::MobKind;
 use super::components::{
-    BasicMovementConfig, FloatNavigation, HopMovementConfig, JumpConfig, Pushable,
-    WalkNavigationConfig,
+    BasicMovementConfig, FloatNavigation, GroupSize, HopMovementConfig, JumpConfig, Pushable,
+    SelfEvent, WalkNavigationConfig,
 };
 use super::constants::{
     DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
@@ -126,6 +133,17 @@ pub struct AiScratch {
     boxes: Vec<Aabb>,
 }
 
+/// What a mob does with the item in its hand this tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandWork {
+    /// It has looked at the item long enough, or was hurt (`admire`).
+    StopAdmiring { finished: bool },
+    /// It gives what its currency buys (`barter`).
+    Trade,
+    /// Its crossbow is loaded (`crossbow`).
+    Load,
+}
+
 /// World work the goals of this tick asked for, done once the AI's resource
 /// scopes end (it fires events, draws randomness, spawns actors or changes
 /// blocks).
@@ -145,6 +163,10 @@ struct Deferred {
     silverfish: Vec<(Entity, silverfish::SilverfishWork)>,
     /// Blocks taken and put down.
     carry: Vec<(Entity, carry::CarryWork)>,
+    /// Items admired and traded, crossbows loaded.
+    hands: Vec<(Entity, HandWork)>,
+    /// Events the goals fire on their mobs.
+    events: Vec<(Entity, SelfEvent)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -255,8 +277,20 @@ pub fn tick_mob_ai(
     for (entity, work) in deferred.carry.drain(..) {
         carry::finish(world, entity, work);
     }
+    for (entity, work) in deferred.hands.drain(..) {
+        match work {
+            HandWork::StopAdmiring { finished } => admire::finish(world, entity, finished),
+            HandWork::Trade => barter::trade(world, entity),
+            HandWork::Load => {
+                crossbow::set_loaded(world, entity, true);
+            }
+        }
+    }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
+    }
+    for (entity, event) in deferred.events.drain(..) {
+        super::events::fire_named(world, entity, &event, None, "goal");
     }
     break_door::tick_door_breakers(
         world,
@@ -317,13 +351,21 @@ fn think(
         movement: movement_speed(mob, kind),
         underwater: underwater_speed(mob, kind),
     };
-    let policy = WalkPolicy::new(
+    let mut policy = WalkPolicy::new(
         mob.get::<WalkNavigationConfig>(),
         mob.get::<ActorFlags>()
             .is_some_and(|f| f.get(actor_flags::DOOR_BREAKER).unwrap_or(false)),
         jump_power,
         physics.gravity,
     );
+    // Door openers (`minecraft:annotation.open_door`) do not open doors
+    // yet, so a closed one is a wall to them.
+    if mob
+        .get::<ActorFlags>()
+        .is_some_and(|f| f.get(actor_flags::DOOR_OPENER).unwrap_or(false))
+    {
+        policy.can_open_doors = false;
+    }
 
     let MobBrain {
         selector,
@@ -430,6 +472,7 @@ fn think(
         });
     }
     ctx.check_unheld_target();
+    ctx.count_group();
     selector.tick(&mut ctx);
     if let Some(class) = &vex {
         ctx.vex_wander(class);
@@ -695,6 +738,27 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     }
     if let Some(work) = effects.carry {
         deferred.carry.push((entity, work));
+    }
+    if let Some(size) = effects.group_size
+        && world.get::<GroupSize>(entity) != Some(&size)
+    {
+        world.entity_mut(entity).insert(size);
+    }
+    if let Some(using) = effects.using_item {
+        set_flag(&mut world.entity_mut(entity), actor_flags::USINGITEM, using);
+    }
+    if let Some(work) = effects.hand {
+        deferred.hands.push((entity, work));
+    }
+    deferred
+        .events
+        .extend(effects.events.into_iter().map(|event| (entity, event)));
+    if !effects.sounds.is_empty()
+        && let Some(head) = super::life::anger::head(world, entity)
+    {
+        for sound in &effects.sounds {
+            super::net::sound::queue_synced_sound(world, Some(entity), head, sound, -1);
+        }
     }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)

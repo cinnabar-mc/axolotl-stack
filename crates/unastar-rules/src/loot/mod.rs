@@ -165,11 +165,16 @@ pub enum LootFunctionKind {
     EnchantRandomGear {
         chance: f32,
     },
-    /// Put these enchantments on the item. Decoded so that every
-    /// enchantment name is checked at load; rolling it is not implemented
-    /// yet and fails as an unsupported feature.
+    /// Put these enchantments on the item, each at a uniform level of its
+    /// range; a book becomes an enchanted book.
     SpecificEnchants {
         enchants: Vec<SpecificEnchant>,
+    },
+    /// Make the item the potion type `id` names (`fire_resistance`), through
+    /// its data value ([`LootContext::potion_data`]); an arrow is tipped with
+    /// it.
+    SetPotion {
+        id: String,
     },
     Other {
         name: String,

@@ -88,6 +88,12 @@ impl GoalContext<'_> {
             ranged.cooldown = Some(cooldown);
             return;
         }
+        if seen && in_range && !self.weapon_ready() {
+            // The shot waits for the weapon (`super::crossbow`).
+            self.states.ranged.cooldown = Some(1);
+            return;
+        }
+        let ranged = &mut self.states.ranged;
         if seen && in_range {
             ranged.cooldown = Some(reload);
             self.effects.shoot = Some(target.entity);

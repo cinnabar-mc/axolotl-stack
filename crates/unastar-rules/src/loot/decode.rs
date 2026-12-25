@@ -265,6 +265,9 @@ fn function(v: &Value, path: &str) -> Result<LootFunction> {
         "specific_enchants" => LootFunctionKind::SpecificEnchants {
             enchants: array(v.get("enchants"), path, specific_enchant)?,
         },
+        "set_potion" => LootFunctionKind::SetPotion {
+            id: text(&v["id"], path)?.to_owned(),
+        },
         "limit_count" => LootFunctionKind::LimitCount {
             min: v["limit"].get("min").map(|v| float(v, path)).transpose()?,
             max: v["limit"].get("max").map(|v| float(v, path)).transpose()?,

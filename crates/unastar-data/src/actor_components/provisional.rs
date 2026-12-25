@@ -579,3 +579,29 @@ pub const AREA_ATTACK_DAMAGE_RANGE: f32 = 0.2;
 pub const AREA_ATTACK_DAMAGE_COOLDOWN: f32 = 0.0;
 /// `play_attack_sound` true.
 pub const AREA_ATTACK_PLAY_ATTACK_SOUND: bool = true;
+
+// minecraft:group_size (Mojang form `minecraft_group_size.form.json`)
+
+/// `radius` 16 blocks.
+pub const GROUP_SIZE_RADIUS: f32 = 16.0;
+
+// minecraft:block_sensor (Mojang form `minecraft_block_sensor.form.json`)
+
+/// `sensor_radius` 16 blocks.
+pub const BLOCK_SENSOR_RADIUS: f32 = 16.0;
+
+// minecraft:celebrate_hunt (Mojang form `minecraft_celebrate_hunt.form.json`)
+
+/// `broadcast` true.
+pub const CELEBRATE_HUNT_BROADCAST: bool = true;
+/// `duration` 4 seconds.
+pub const CELEBRATE_HUNT_DURATION: i32 = 4;
+/// `radius` 16 blocks.
+pub const CELEBRATE_HUNT_RADIUS: f32 = 16.0;
+
+// minecraft:inventory (Mojang form `minecraft_inventory.form.json`)
+
+/// `container_type` "none".
+pub const INVENTORY_CONTAINER_TYPE: &str = "none";
+/// `inventory_size` 5 slots.
+pub const INVENTORY_SIZE: i32 = 5;

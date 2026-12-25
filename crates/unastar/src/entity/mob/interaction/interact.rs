@@ -29,6 +29,7 @@ use crate::entity::components::{
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::ai::admire;
 use crate::entity::mob::components::{
     AgeableConfig, BreedableConfig, InteractConfig, InteractParticle, ItemMatcher,
     SpawnEggInteraction,
@@ -299,6 +300,13 @@ fn fall_in_love(world: &mut World, player: Entity, target: Entity, held: &ItemSt
             .get::<BreedCooldown>(target)
             .is_some_and(|cooldown| now < cooldown.until_tick)
         || is_baby(world, target)
+        || config.love_filter.as_ref().is_some_and(|filter| {
+            !filter.evaluate(&MobFacts {
+                world,
+                entity: target,
+                other: Some(player),
+            })
+        })
     {
         return false;
     }
@@ -323,7 +331,8 @@ pub struct InteractCooldown {
 /// player) and whose cooldown is not running: shows its particle, swings the
 /// player's arm, uses or wears the held item, hands out `transform_to_item`
 /// and `add_items` loot, drops `spawn_items` loot, plays the row's sounds,
-/// starts the cooldown and fires the row's event on the mob.
+/// hands an admired item to the mob (`mob::ai::admire`), starts the cooldown
+/// and fires the row's event on the mob.
 ///
 /// BDS 1.26.51 sends the particle, the swing and the inventory change while
 /// it handles the player's packet and the sounds (at the middle of the mob's
@@ -344,8 +353,20 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         entity: target,
         other: Some(player),
     };
+    // What an admiring row hands over is one of the item the player really
+    // holds, whatever hand its filter looked at.
+    let offered = held_item(world, player).map(|held| {
+        let mut one = held.clone();
+        one.count = 1;
+        one
+    });
     let Some(row) = interactions.iter().find(|row| {
         !(cooling && row.cooldown_ticks > 0)
+            && !(row.hurt_ticks > 0 && admire::recently_hurt(world, target, row.hurt_ticks))
+            && (!row.admire
+                || offered
+                    .as_ref()
+                    .is_some_and(|item| admire::accepts(world, target, item)))
             && row
                 .filter
                 .as_ref()
@@ -376,6 +397,11 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     }
     if row.hurt_item > 0 {
         crate::server::game::durability::wear_held(world, player, row.hurt_item);
+    }
+    if row.admire
+        && let Some(item) = offered
+    {
+        admire::receive(world, target, item);
     }
     if let Some(spawn) = &row.spawn_items {
         spawn_interaction_loot(world, target, spawn);

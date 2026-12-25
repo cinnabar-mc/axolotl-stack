@@ -1384,6 +1384,16 @@ impl Chunk {
             .unwrap_or(true)
     }
 
+    /// Whether the section at `y_index` may hold a block `wanted` picks: its
+    /// palette lists one. A palette can list states no cell uses any more,
+    /// so `true` is no promise; `false` is.
+    pub fn section_may_hold(&self, y_index: i32, wanted: impl Fn(u32) -> bool) -> bool {
+        usize::try_from(y_index - (MIN_Y >> 4))
+            .ok()
+            .and_then(|index| self.sub_chunks.get(index))
+            .is_some_and(|section| section.storage.palette.iter().any(|&state| wanted(state)))
+    }
+
     /// Get the height map for this chunk.
     pub fn height_map(&self) -> &HeightMap {
         &self.height_map

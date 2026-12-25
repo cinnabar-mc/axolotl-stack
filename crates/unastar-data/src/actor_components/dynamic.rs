@@ -1864,6 +1864,97 @@ defaults! {
     area_attack_play_attack_sound -> bool = p::AREA_ATTACK_PLAY_ATTACK_SOUND;
 }
 
+/// `minecraft:attack_cooldown`: a rest during which the actor's filters keep
+/// it from taking new targets.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttackCooldown {
+    /// Fired when the rest is over.
+    pub attack_cooldown_complete_event: Option<EventTrigger>,
+    /// Seconds.
+    pub attack_cooldown_time: TimerTime,
+}
+
+/// `minecraft:group_size`: how many actors around this one pass a filter.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroupSize {
+    /// What a counted actor must pass.
+    pub filters: Option<FilterJson>,
+    #[serde(default = "group_size_radius")]
+    pub radius: f32,
+}
+
+/// `minecraft:block_sensor`: events fired when a listed block breaks nearby.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlockSensor {
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub on_break: Vec<BlockSensorBreak>,
+    #[serde(default = "block_sensor_radius")]
+    pub sensor_radius: f32,
+    /// What the break's source must pass; absent: every break counts.
+    pub sources: Option<FilterJson>,
+}
+
+/// One `minecraft:block_sensor` `on_break` entry.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlockSensorBreak {
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub block_list: Vec<String>,
+    pub on_block_broken: String,
+}
+
+/// `minecraft:celebrate_hunt`: the actor celebrates a kill.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CelebrateHunt {
+    /// Others with the component within `radius` celebrate too.
+    #[serde(default = "celebrate_hunt_broadcast")]
+    pub broadcast: bool,
+    pub celebrate_sound: Option<String>,
+    /// What the killed actor must pass.
+    pub celebration_targets: Option<FilterJson>,
+    /// Seconds.
+    #[serde(default = "celebrate_hunt_duration")]
+    pub duration: i32,
+    #[serde(default = "celebrate_hunt_radius")]
+    pub radius: f32,
+    /// Seconds between two celebration sounds.
+    pub sound_interval: Option<ValueOrRange<f32>>,
+}
+
+/// `minecraft:inventory`: the slots the actor carries items in.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Inventory {
+    #[serde(default)]
+    pub additional_slots_per_strength: i32,
+    #[serde(default)]
+    pub can_be_siphoned_from: bool,
+    /// The screen the inventory opens as (`horse`, `minecart_chest`, ...).
+    #[serde(default = "inventory_container_type")]
+    pub container_type: String,
+    #[serde(default = "inventory_size")]
+    pub inventory_size: i32,
+    /// The items are not dropped on death.
+    #[serde(default)]
+    pub private: bool,
+    #[serde(default)]
+    pub restrict_to_owner: bool,
+}
+
+defaults! {
+    group_size_radius -> f32 = p::GROUP_SIZE_RADIUS;
+    block_sensor_radius -> f32 = p::BLOCK_SENSOR_RADIUS;
+    celebrate_hunt_broadcast -> bool = p::CELEBRATE_HUNT_BROADCAST;
+    celebrate_hunt_duration -> i32 = p::CELEBRATE_HUNT_DURATION;
+    celebrate_hunt_radius -> f32 = p::CELEBRATE_HUNT_RADIUS;
+    inventory_container_type -> String = p::INVENTORY_CONTAINER_TYPE.to_owned();
+    inventory_size -> i32 = p::INVENTORY_SIZE;
+}
+
 macro_rules! dynamic_bodies {
     ($($name:ident),* $(,)?) => {
         $(impl ComponentBody for $name {
@@ -1893,12 +1984,15 @@ dynamic_bodies!(
     AmbientSoundInterval,
     AreaAttack,
     Attack,
+    AttackCooldown,
     Balloonable,
     BehaviorPanic,
     BehaviorTempt,
+    BlockSensor,
     Boostable,
     Breathable,
     Breedable,
+    CelebrateHunt,
     Color,
     Color2,
     ConditionalBandwidthOptimization,
@@ -1910,8 +2004,10 @@ dynamic_bodies!(
     Equipment,
     Explode,
     FollowRange,
+    GroupSize,
     Health,
     HurtOnCondition,
+    Inventory,
     IsDyeable,
     ItemControllable,
     KnockbackResistance,

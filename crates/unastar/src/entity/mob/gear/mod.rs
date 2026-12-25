@@ -8,6 +8,7 @@
 //!   `pickup_based_on_chance` roll.
 //! - [`choice`]: which ground items a mob wants (`minecraft:shareables`).
 //! - [`drops`]: equipment dropped on death.
+//! - [`inventory`]: the items a mob carries in `minecraft:inventory`.
 //! - [`replicate`]: the equipment packets viewers receive.
 //! - [`persist`]: the equipment tags of the mob's saved NBT.
 //!
@@ -15,6 +16,7 @@
 
 pub mod choice;
 pub mod drops;
+pub mod inventory;
 pub mod persist;
 pub mod replicate;
 pub mod spawn;

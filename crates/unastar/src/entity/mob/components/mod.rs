@@ -14,6 +14,7 @@
 
 pub mod ambient;
 pub mod angry;
+pub mod avoid_block;
 pub mod bandwidth;
 pub mod body;
 pub mod breeding;
@@ -27,6 +28,8 @@ pub mod equipment;
 pub mod explode;
 pub mod flight;
 pub mod goals;
+pub mod group;
+pub mod home;
 pub mod hostile;
 pub mod hurt_on_condition;
 pub mod interact;
@@ -35,6 +38,8 @@ pub mod leap;
 pub mod looked_at;
 pub mod loot;
 pub mod movement;
+pub mod piglin;
+pub mod prioritized;
 pub mod ranged;
 pub mod sensors;
 pub mod shearing;
@@ -53,6 +58,7 @@ use std::sync::Arc;
 use unastar_data::actor_components::{ActorComponent, body as bodies};
 
 pub use ambient::AmbientSoundConfig;
+pub use avoid_block::{AvoidBlockGoal, FleeSound};
 pub use bandwidth::{BandwidthOptimization, BandwidthValues};
 pub use body::{BreathableConfig, NameableConfig, Pushable};
 pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
@@ -70,6 +76,8 @@ pub use goals::{
     LookAtEntityGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
     TemptGoal,
 };
+pub use group::{AttackCooldown, GroupSize, GroupSizeConfig};
+pub use home::{GoHomeGoal, Home};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
     NearestAttackableTargetGoal, SwellGoal,
@@ -83,6 +91,11 @@ pub use leap::LeapAtTargetGoal;
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
+pub use piglin::{
+    AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
+    CelebrateHuntConfig, ChargeHeldItemGoal,
+};
+pub use prioritized::PrioritizedTargetGoal;
 pub use ranged::{AvoidEntry, AvoidMobTypeGoal, RangedAttackGoal, ShooterConfig};
 pub use sensors::{EnvironmentSensorConfig, TargetNearbySensorConfig, TargetZone, Timer};
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
@@ -139,8 +152,8 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     (
         ActorComponent::Transformation,
         "a transformation with added component groups, a delay nearby blocks \
-         shorten (zombie villager curing), a starting sound or the \
-         drop/keep flags has no behaviour: what BDS keeps across those is \
+         shorten (zombie villager curing), a starting sound, dropped equipment \
+         or a kept owner has no behaviour: what BDS keeps across those is \
          not measured; the pig gains its transformation only when struck by \
          lightning (not implemented)",
     ),
@@ -151,7 +164,8 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     ),
     (
         ActorComponent::BehaviorFindMount,
-        "riding is not implemented: a baby zombie jockey has nothing to mount",
+        "riding is not implemented: baby zombie and piglin jockeys have nothing \
+         to mount",
     ),
     (
         ActorComponent::BehaviorUseKineticWeapon,
@@ -260,5 +274,10 @@ pub fn register_component_kinds(
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
+    avoid_block::register_component_kinds(builder)?;
+    group::register_component_kinds(builder)?;
+    home::register_component_kinds(builder)?;
+    piglin::register_component_kinds(builder)?;
+    prioritized::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }
