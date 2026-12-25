@@ -634,6 +634,7 @@ def places(args: argparse.Namespace) -> None:
     """The place and the look of a player coming out of a portal, and which
     of two portals above and below it takes (Q5)."""
     at, ideal = (800, 70, 800), (100, 70, 100)
+    spots = PLACES if args.what in ('spots', 'both') else []
     with Session('places', args.out, gamemode='creative') as s:
         s.cmd(*QUIET, 'gamerule dofiretick true')
         s.load_chunks('nether', 3, 3, 9, 9)
@@ -642,7 +643,7 @@ def places(args: argparse.Namespace) -> None:
         s.order(PLAYER, 'subchunks 0 0 0 0 1')
         s.cmd(f'tp {PLAYER} 800 -60 806')
         time.sleep(4)
-        for number, (axis, width, (along, up, across), yaw, to_axis, to_width) in enumerate(PLACES):
+        for number, (axis, width, (along, up, across), yaw, to_axis, to_width) in enumerate(spots):
             lit(s, 'overworld', at, axis, width)
             lit(s, 'nether', ideal, to_axis, to_width)
             time.sleep(1.2)
@@ -655,10 +656,13 @@ def places(args: argparse.Namespace) -> None:
                 s.cmd(f'{IN[dimension]}fill {x - 3} {y - 1} {z - 3} {x + 25} {y + 4} {z + 25} air')
             time.sleep(1.2)
         lit(s, 'overworld', at)
-        for up, down in ((21, 20), (22, 20), (23, 20), (24, 20), (20, 23), (24, 24)):
+        for up, down in () if args.what == 'spots' else ((24, 20), (25, 20), (26, 20), (27, 20), (28, 20), (30, 20)):
             lit(s, 'nether', (100, 70 - down, 100))
-            lit(s, 'nether', (100, 70 + up, 100))
+            if up < 1000:
+                lit(s, 'nether', (100, 70 + up, 100))
             time.sleep(1.2)
+            for y in (70 - down, 70 + up):
+                s.cmd(f'execute in nether run testforblock 100 {y} 100 portal')
             out = enter(s, f'up{up}-down{down}', 'overworld', '801 70 800.5')
             print(f'up {up}, down {down}', '->', out and round(out[1] - 71.62, 2), flush=True)
             put_out(s, 'nether', (101, 71 - down, 100))
@@ -697,6 +701,35 @@ def waits(args: argparse.Namespace) -> None:
             s.cmd(f'{home} {inside}')
             time.sleep(wait)
 
+        if args.what == 'more':
+            # Out for longer at half the wait, on foot and in a minecart.
+            for ticks in (5, 10, 20, 30, 40, 60):
+                go(f'out-{ticks}', 'survival', 2)
+                s.cmd(f'{home} {beside}')
+                time.sleep(ticks / 20)
+                s.cmd(f'{home} {inside}')
+                time.sleep(6)
+            for ticks in (2, 3, 4, 5, 6, 8):
+                go(f'again-{ticks}', 'creative', 1.5)
+                s.cmd(f'{there} 1 70 4.5')
+                time.sleep(ticks / 20)
+                s.mark(f'again-{ticks}-in')
+                s.cmd(f'{there} 1 70 1.5')
+                time.sleep(2)
+            for mode in ('survival', 'creative'):
+                s.cmd(f'{home} {beside}', f'gamemode {mode} {PLAYER}')
+                time.sleep(1)
+                s.cmd('summon minecart 7 -60 12.5', f'ride {PLAYER} start_riding @e[type=minecart,c=1] teleport_rider')
+                time.sleep(1)
+                s.mark(f'minecart-{mode}')
+                s.cmd('tp @e[type=minecart] 7 -60 8.5')
+                time.sleep(7)
+                s.cmd(f'querytarget {PLAYER}', 'querytarget @e[type=minecart]', f'ride {PLAYER} stop_riding')
+                time.sleep(1)
+                s.cmd('kill @e[type=minecart]')
+            s.mark('end')
+            time.sleep(0.5)
+            return
         for lap in range(3):
             for mode in ('survival', 'creative', 'adventure'):
                 go(f'{mode}-{lap}', mode, 6.5 if mode != 'creative' else 1.5)
@@ -733,6 +766,138 @@ def waits(args: argparse.Namespace) -> None:
         time.sleep(7)
         s.mark('end')
         time.sleep(0.5)
+
+
+# The stasis chamber: a glass pool of bubbling water at x and z 6 to 10, its
+# surface at y -50, trapdoors in the layer above, a glass floor to throw from.
+# Wide, because a pearl that touches the wall of a narrow shaft lands there.
+CHAMBER = ['fill 4 -61 4 13 -50 12 glass', 'fill 6 -61 6 10 -61 10 soul_sand', 'fill 6 -60 6 10 -51 10 water',
+           'fill 4 -49 4 13 -45 12 air']
+PEARL = '@e[type=ender_pearl]'
+TRAPDOOR = 'fill 6 -50 6 10 -50 10 trapdoor ["direction"=0,"open_bit"={0},"upside_down_bit"=false]'
+
+
+def where(s: Session, selector: str) -> tuple[int, float, float, float] | None:
+    """The dimension and position of a selector's (first) target."""
+    if 'Target data' not in s.ask(f'querytarget {selector}', TARGETS).string:
+        return None
+    text = ''
+    while '"yRot"' not in text:
+        text += s.bds.lines.get(timeout=10) + ' '
+    s.bds.history.append(text)
+    return int(re.search(r'"dimension" : (-?\d+)', text)[1]), *(
+        round(float(re.search(rf'"{axis}" : (\S+)', text)[1].rstrip(',')), 3) for axis in 'xyz')
+
+
+def throw(s: Session) -> None:
+    """The player drops a pearl into the chamber from its edge."""
+    s.cmd(TRAPDOOR.format('true'), f'gamemode survival {PLAYER}', f'execute as {PLAYER} in overworld run tp @s 11.4 -49 8.5 90 70')
+    time.sleep(2)
+    s.cmd(f'clear {PLAYER}', f'give {PLAYER} ender_pearl 16')
+    time.sleep(0.7)
+    s.order(PLAYER, 'subchunks 0 0 0 0 1')
+    s.order(PLAYER, 'select 0')
+    s.order(PLAYER, 'look 90 70')
+    time.sleep(0.3)
+    s.order(PLAYER, 'use')
+    time.sleep(3)
+
+
+def stasis(args: argparse.Namespace) -> None:
+    """An ender pearl held up by a bubble column, and whom it pulls when a
+    trapdoor closes on it (Q7b)."""
+    out = args.out
+    with Session('stasis', out, snapshot=True, difficulty='peaceful') as s:
+        s.cmd(*QUIET, 'gamerule falldamage false', 'gamerule doimmediaterespawn true')
+        s.join(OBSERVER)
+        s.cmd(f'gamemode creative {OBSERVER}', f'tp {OBSERVER} 12.5 -60 14.5 150 0')
+        time.sleep(2)
+        s.cmd(*CHAMBER)
+        s.join(PLAYER)
+        for name in (OBSERVER, PLAYER):
+            s.order(name, 'subchunks 0 0 0 0 1')
+        time.sleep(1)
+
+        def close(label: str, wait: float = 4.0) -> None:
+            before = where(s, PEARL)
+            s.mark(f'{label}-close')
+            s.cmd(TRAPDOOR.format('false'))
+            time.sleep(wait)
+            after = where(s, PEARL)
+            print(f'{label:18} pearl {before} then {after} thrower {where(s, f'@a[name={PLAYER}]')}', flush=True)
+            s.mark(f'{label}-end')
+            s.cmd('kill @e[type=ender_pearl]')
+
+        s.mark('float')
+        throw(s)
+        for _ in range(4):
+            print('floating', where(s, PEARL), flush=True)
+            time.sleep(1)
+        s.cmd(f'tp {PLAYER} 28.5 -60 8.5')
+        time.sleep(1)
+        close('a-20-away')
+        s.mark('b-throw')
+        throw(s)
+        s.cmd(f'tp {PLAYER} 308.5 -60 8.5')
+        time.sleep(5)
+        close('b-300-away')
+        s.mark('d-throw')
+        throw(s)
+        s.cmd(f'tp {PLAYER} 28.5 -60 8.5')
+        time.sleep(1)
+        s.step(['quit', PLAYER])
+        shutil.move(s.out / PLAYER, s.out / f'{PLAYER}-1')
+        time.sleep(1)
+        print('thrower away, pearl', where(s, PEARL), flush=True)
+        s.join(PLAYER)
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        time.sleep(3)
+        close('d-rejoined')
+        s.mark('f-throw')
+        throw(s)
+        s.cmd(f'spawnpoint {PLAYER} 28 -60 8', f'kill {PLAYER}')
+        time.sleep(4)
+        close('f-died')
+        s.mark('g-throw')
+        throw(s)
+        s.cmd('execute in nether run fill -3 90 -3 3 95 3 air', f'execute as {PLAYER} in nether run tp @s 0.5 90 0.5')
+        time.sleep(5)
+        s.cmd('execute in nether run fill -3 89 -3 3 89 3 stone', 'execute in nether run fill -3 90 -3 3 95 3 air',
+              f'execute as {PLAYER} in nether run tp @s 0.5 90 0.5')
+        time.sleep(2)
+        close('g-in-nether', 6)
+        s.mark('h-throw')
+        throw(s)
+        s.cmd(f'execute as {PLAYER} in nether run tp @s 0.5 90 0.5')
+        time.sleep(4)
+        s.cmd(f'execute as {PLAYER} in overworld run tp @s 28.5 -60 8.5')
+        time.sleep(4)
+        close('h-and-back')
+        # (c) Nobody near: the chunk unloads, then the observer comes back.
+        s.mark('c-throw')
+        throw(s)
+        s.cmd(f'tp {PLAYER} 600.5 -60 8.5', f'tp {OBSERVER} 620.5 -60 8.5')
+        time.sleep(25)
+        print('unloaded:', where(s, PEARL), flush=True)
+        s.cmd(f'tp {OBSERVER} 12.5 -60 14.5 150 0')
+        time.sleep(5)
+        close('c-reloaded')
+        # (e) Left floating for the restart.
+        s.mark('e-throw')
+        throw(s)
+        s.cmd(f'tp {PLAYER} 28.5 -60 8.5')
+        time.sleep(1)
+        print('before the restart', where(s, PEARL), flush=True)
+        out = s.out
+    with Session('stasis-restarted', world_from=out / 'world', difficulty='peaceful') as s:
+        s.join(OBSERVER)
+        time.sleep(3)
+        print('restarted, thrower offline: pearl', where(s, PEARL), flush=True)
+        s.join(PLAYER)
+        time.sleep(3)
+        s.cmd(TRAPDOOR.format('false'))
+        time.sleep(4)
+        print('e-restarted        pearl after', where(s, PEARL), 'thrower', where(s, f'@a[name={PLAYER}]'), flush=True)
 
 
 def pillars(args: argparse.Namespace) -> None:
@@ -807,12 +972,16 @@ def main() -> int:
     for name, run in {'travel': travel, 'answers': answers, 'terrain': terrain, 'frames': frames,
                       'travellers': travellers, 'pillars': pillars,
                       'links': links, 'builds': builds, 'places': places,
-                      'waits': waits}.items():
+                      'waits': waits, 'stasis': stasis}.items():
         command = commands.add_parser(name, help=run.__doc__)
         command.add_argument('--out', type=Path)
         if run is builds:
             command.add_argument('--part', type=lambda text: tuple(map(int, text.split(':'))), default=(0, len(BUILDS)),
                                  help='FIRST:COUNT of the spots')
+        if run is waits:
+            command.add_argument('--what', choices=['basic', 'more'], default='basic')
+        if run is places:
+            command.add_argument('--what', choices=['spots', 'heights', 'both'], default='both')
         if run is links:
             command.add_argument('--way', choices=['in', 'out', 'both'], default='both')
         if run is pillars:
