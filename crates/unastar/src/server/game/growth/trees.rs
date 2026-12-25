@@ -33,8 +33,7 @@ const BONE_MEAL_FUNGUS_CHANCE: f64 = 0.4;
 /// Stage of a hanging propagule that is ready to be picked.
 const LAST_PROPAGULE_STAGE: i32 = 4;
 
-/// The saplings whose stage is `age_bit`. Poplar has no tree in the data
-/// every build has, so its sapling does not grow.
+/// The saplings whose stage is `age_bit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::server::game) enum Sapling {
     Oak,
@@ -45,10 +44,12 @@ pub(in crate::server::game) enum Sapling {
     Cherry,
     DarkOak,
     PaleOak,
+    /// Its tree is no feature of Java Edition ([`super::poplar`]).
+    Poplar,
 }
 
 impl Sapling {
-    /// The tree of a lone sapling; dark and pale oaks have none.
+    /// The Java feature of a lone sapling; dark and pale oaks have none.
     fn single(self, rng: &mut impl Rng) -> Option<Feature> {
         Some(match self {
             Self::Oak if roll(rng, 0.1) => Feature::FancyOak,
@@ -58,7 +59,7 @@ impl Sapling {
             Self::Jungle => Feature::Jungle,
             Self::Acacia => Feature::Acacia,
             Self::Cherry => Feature::Cherry,
-            Self::DarkOak | Self::PaleOak => return None,
+            Self::DarkOak | Self::PaleOak | Self::Poplar => return None,
         })
     }
 
@@ -418,17 +419,26 @@ pub(super) fn build<T: LitTarget>(
         }
         plot.finish(cleared, digs)
     };
+    commit(world, &changes)
+}
+
+/// Put `changes`, each at another place, into the world, unless one is in the place
+/// of a block that holds something.
+pub(super) fn commit<T: LitTarget>(
+    world: &mut T,
+    changes: &[(IVec3, u32)],
+) -> Result<(), NotBuilt> {
     // What a chest or a sign in the way holds would be gone.
     if changes.iter().any(|&(pos, _)| world.has_actor(pos)) {
         return Err(NotBuilt::NoRoom);
     }
-    for &(pos, state) in &changes {
+    for &(pos, state) in changes {
         world.write(pos, state);
     }
     // Only blocks around the new ones have something to react to; most cells
     // of a tree have none.
     let grown: HashSet<IVec3> = changes.iter().map(|&(pos, _)| pos).collect();
-    for &(pos, _) in &changes {
+    for &(pos, _) in changes {
         let beside = NEIGHBOURS.iter().any(|&offset| {
             let at = pos + offset;
             !grown.contains(&at) && !is(world, at, BlockId::AIR)
@@ -471,7 +481,10 @@ fn grow_sapling<T: LitTarget>(
     let Some(block) = block_id(world, pos) else {
         return;
     };
-    if let Some(giant) = sapling.giant(rng)
+    if sapling == Sapling::Poplar {
+        // One that did not grow is still there to try again.
+        let _ = super::poplar::grow(world, pos, rng);
+    } else if let Some(giant) = sapling.giant(rng)
         && let Some(square) = square(world, pos, block)
     {
         grow(world, giant, square[0], &square, rng);

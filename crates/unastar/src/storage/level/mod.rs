@@ -46,6 +46,11 @@ pub trait LevelRecordStore: Send + Sync + 'static {
         deletes: Vec<Vec<u8>>,
     ) -> StorageResult<()>;
 
+    /// Whether BDS has ever saved this world: it keeps records nobody else writes.
+    async fn saved_by_bds(&self) -> StorageResult<bool> {
+        Ok(false)
+    }
+
     /// Where this world keeps its maps, if it does.
     fn maps(self: Arc<Self>) -> Option<Arc<dyn MapStore>> {
         None
@@ -86,6 +91,17 @@ impl LevelRecordStore for LevelDBWorldProvider {
             Ok(out)
         };
         task::spawn_blocking(move || db.read(load))
+            .await
+            .map_err(join_error)?
+    }
+
+    async fn saved_by_bds(&self) -> StorageResult<bool> {
+        let db = self.database();
+        let has = |db: &DB| {
+            db.get(records::BDS_KEY, &ReadOptions::new())
+                .map_err(StorageError::Database)
+        };
+        task::spawn_blocking(move || Ok(db.read(has)?.is_some()))
             .await
             .map_err(join_error)?
     }
