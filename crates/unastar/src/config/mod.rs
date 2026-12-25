@@ -118,6 +118,24 @@ impl UnastarConfig {
         if self.server.max_chunk_radius < 1 {
             return Err("`server.max_chunk_radius` must be >= 1".into());
         }
+        if let Some(entry) = self
+            .server
+            .operators
+            .iter()
+            .find(|entry| entry.is_empty() || !entry.bytes().all(|b| b.is_ascii_digit()))
+        {
+            let kept = if self.server.online_mode {
+                "`permissions.json` then keeps its XUID"
+            } else {
+                "it is an operator until it leaves, because without `online_mode` no login proves \
+                 an XUID"
+            };
+            return Err(format!(
+                "`server.operators` lists `{entry}`, which is not an XUID (digits only). Names give \
+                 no rights, because somebody else can take one: type `op {entry}` on the server \
+                 console while the player is online; {kept}"
+            ));
+        }
         if !(1..=9).contains(&self.server.compression_level) {
             return Err("`server.compression_level` must be 1..=9".into());
         }
@@ -196,9 +214,9 @@ pub struct ServerConfigFile {
     /// Deflate level (1-9) of outgoing batches. Lower levels compress
     /// faster (terrain streams sooner) and send more bytes.
     pub compression_level: u32,
-    /// Players granted operator permission (`/tp`, `/summon`) when they
-    /// join, by display name (case-insensitive) or XUID. Without
-    /// `online_mode` names and XUIDs are not verified.
+    /// XUIDs of the players granted operator permission (`/tp`, `/summon`)
+    /// when they join. Any other entry, a name too, fails to load. Without
+    /// `online_mode` no login proves an XUID, so nobody is granted it.
     pub operators: Vec<String>,
     /// Only players in `allowlist.json` may join (BDS `allow-list`);
     /// `/allowlist on|off` changes it while the server runs.

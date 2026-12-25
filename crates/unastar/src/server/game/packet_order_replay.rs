@@ -29,6 +29,11 @@ const PLAYERS: [(char, &str, DVec3); 3] = [
     ('C', "RaceC", DVec3::new(2.5, -60.0, 2.5)),
 ];
 
+/// The account of the player with this label.
+fn xuid(label: char) -> String {
+    format!("25354000000000{}", u32::from(label))
+}
+
 struct Arena {
     server: GameServer,
     sessions: Vec<(char, u64)>,
@@ -41,7 +46,7 @@ struct Arena {
 fn arena(race: &Fixture) -> Arena {
     let mut server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
-        operators: PLAYERS.iter().map(|(_, name, _)| (*name).into()).collect(),
+        operators: PLAYERS.iter().map(|(label, ..)| xuid(*label)).collect(),
         ..ServerConfig::default()
     });
     let join = race.header["join_order"].as_str().unwrap().to_owned();
@@ -59,7 +64,7 @@ fn arena(race: &Fixture) -> Arena {
             .spawn_player(PlayerSpawnData {
                 session_id: session,
                 display_name: (*name).into(),
-                xuid: None,
+                xuid: Some(xuid(label)),
                 uuid: Some(format!("00000000-0000-0000-0000-{session:012}")),
                 runtime_id,
                 position: *feet + DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT,
