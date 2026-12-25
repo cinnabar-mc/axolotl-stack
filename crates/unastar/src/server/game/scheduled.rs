@@ -116,28 +116,32 @@ mod tests {
             .unwrap()
     }
 
-    /// Two looks at one block come back as two; what the state of a block shows is not
-    /// added to them.
+    /// Two looks at one block are two waits; what the state of a block shows is added only
+    /// where none is.
     #[test]
-    fn every_look_that_was_saved_comes_back() {
+    fn every_look_waits_and_a_state_adds_none() {
         let mut h = Harness::new();
         let world = h.world();
         let other = BUTTON + IVec3::X;
-        resume(
-            world,
-            vec![(BUTTON, 7), (BUTTON, 30)],
-            [(BUTTON, 12), (other, 12)],
-        );
-        let waiting = |world: &World| {
-            let mut waiting = left(world);
-            waiting.retain(|(pos, _)| [BUTTON, other].contains(pos));
-            waiting.sort_by_key(|(pos, ticks)| (pos.x, *ticks));
-            waiting
-        };
-        let all = [(BUTTON, 7), (BUTTON, 30), (other, 12)];
-        assert_eq!(waiting(world), all);
-        resume(world, vec![(BUTTON, 3)], []);
-        assert_eq!(waiting(world), all, "it waits already");
+        for pos in [BUTTON, other] {
+            super::super::blocks::write_block(
+                world,
+                pos + IVec3::Y,
+                *crate::world::chunk::blocks::STONE,
+                false,
+            );
+            super::super::blocks::write_block(world, pos, button(1), false);
+        }
+        schedule(world, BUTTON, 7);
+        schedule(world, BUTTON, 30);
+        wait_anew(world, vec![(BUTTON, 12), (other, 12)]);
+        let now = chunk_work::time_at(world, BUTTON) as i64;
+        let mut waiting: Vec<_> = (world.resource::<BlockEvents>().listed((0, 0)).iter())
+            .filter(|(event, _)| [BUTTON, other].contains(&event.pos))
+            .map(|(event, due)| (event.pos.x, due - now))
+            .collect();
+        waiting.sort_unstable();
+        assert_eq!(waiting, [(BUTTON.x, 7), (BUTTON.x, 30), (other.x, 12)]);
     }
 
     /// A pressed button whose chunk is away when its time comes pops up once it

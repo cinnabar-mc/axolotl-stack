@@ -64,8 +64,8 @@ pub(crate) mod live;
 mod tests;
 
 pub(crate) use live::{
-    Poured, drain, first, hold, left, note_change, place_source, resume, send, send_layer,
-    soak_powder, soaked_state, stops_falling, take_source, tick_chunk,
+    Poured, drain, hold, note_change, place_source, send, send_layer, soak_powder, soaked_state,
+    stops_falling, take_source, tick,
 };
 
 /// Game ticks from a water wake to its tick.
