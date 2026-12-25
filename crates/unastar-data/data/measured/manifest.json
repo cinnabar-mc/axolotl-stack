@@ -7565,10 +7565,10 @@
     {
      "path": "mobs/looks.json",
      "rows": 69,
-     "sha256": "90d316427a72c46279ca002978b185a34595608c2151357506b358610cc1666c"
+     "sha256": "b3a9cc2baa28eec43a0af92ed53c97e86d1f79a76f40c8a8df1e41a72bdd94a3"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at e6b8b86d34233904974521d71e47006751c2d95a",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at c89c485d4393df6557cbff62e909b3fe098d2e89",
    "method": "four of each mob a run, four runs, in pens of three by three around a player, read from what its client is told of their heads: 600 ticks with the player in creative mode (`seen`), 600 with it a spectator (`alone`); mean, standard deviation and count of the share of the time the head points at the player (within 5 degrees), of the times it turned to it and of its turns elsewhere on the spot after ten ticks of rest, both in 600 ticks",
    "source": "bds_sweep",
    "sweeps": [
@@ -7578,6 +7578,14 @@
     },
     {
      "dir": "looks-20261225T181659Z",
+     "items": 69
+    },
+    {
+     "dir": "looks-20261225T183857Z",
+     "items": 69
+    },
+    {
+     "dir": "looks-20261225T184431Z",
      "items": 69
     }
    ]
@@ -7602,6 +7610,29 @@
     {
      "dir": "meeting-20261225T183040Z",
      "items": 203
+    }
+   ]
+  },
+  "mob_pairs": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/pairs.json",
+     "rows": 1560,
+     "sha256": "b5f105f443de6663c1c18e0bc37ae56415900f62a8e7ed94c294df05595f0949"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at c89c485d4393df6557cbff62e909b3fe098d2e89",
+   "method": "two mobs six blocks apart in a pen of nine by nine at night for 300 ticks, one of every kind with one of each of 20: `hits` by the first on the second and `hits back`, with the first tick, how many and the damage in each run; `near` the least distance and `far` the mean one of ticks 100 to 300, a run each",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "pairs-20261225T185011Z",
+     "items": 1560
+    },
+    {
+     "dir": "pairs-20261225T185102Z",
+     "items": 1560
     }
    ]
   },

@@ -179,3 +179,17 @@ Fixture: `crates/unastar-data/data/measured/mobs/pushed.json`, read by `crates/u
 - **Powder snow.** 1 damage from tick 160 on every 40; 5 for blazes, striders and magma cubes; none for polar bears, snow golems, creakings, strays, skeletons and vexes. Endermites, silverfish, foxes and rabbits stand on its full height; all others sink 0.1176 a tick.
 - **Noon.** Bogged, drowned, phantoms, skeletons, strays, zombies, zombie villagers, zombie horses and zombie nautiluses burn at once.
 - **Ladders and vines** carry who has `can_climb` 0.2 a tick against the wall behind them, and hold a fall to 0.2 a tick; the others fall past them.
+
+## M6. Every mob alone, beside a player and beside another
+
+`technical.py run strolls | looks | meeting | pairs --repeat 2` (`looks` twice), then `backlog_tables.py strolls`, `looks`, `meeting`, `pairs`. Fixtures under `crates/unastar-data/data/measured/mobs/`, each read by the test of its name
+(`measured_strolls.rs`, ...) in `crates/unastar/src/entity/mob/tests`. Rates and distances are compared as distributions. The machine was building meanwhile, which may slow what is drawn by the tick
+([measure on a quiet machine](../solutions/tooling/measure-random-goals-on-a-quiet-machine-and-interleave-the-cases.md)); BDS kept its 20 ticks a second.
+
+- **Strolls** (16 pens of each of 63 mobs, 1,200 ticks): 4 to 8 walks a minute for most. On the level the step of 54 mobs is 2.16 × (movement × the goal's speed)² a tick, as ours; the other nine swim, hop or draw their speed.
+- **Jumps** onto a block are 0.42, then 0.333, 1.252 in all, for every walker.
+- **Looks** (eight clients, four mobs of each kind a run; heads are only in a client's packets): who has `look_at_player` points at a creative player four blocks off a quarter to three quarters of the time, who has not never does. A spectator is not looked at. `random_look_around`
+  turns a resting head 5 to 13 times in 30 seconds.
+- **A player six blocks off** (`meetings.json`): who attacks one that stands there, who only one that hit it, with what, for how much and how often; a melee repeats every 20 ticks but for hoglins (40), ravagers (31), magma cubes and slimes (17 to 33), and wolves (31). Who holds what it likes has it at 1.8 to 2.4 blocks
+  within 60 to 240 ticks. Happy ghasts, both nautiluses (on land) and tadpoles did not come.
+- **Two mobs in a pen** (`pairs.json`, 1,560 pairs, 300 ticks): 65 came to blows in both runs. A zoglin strikes all but creepers; golems strike skeletons, zombies, piglins and wither skeletons; most others only whom their definition names.
