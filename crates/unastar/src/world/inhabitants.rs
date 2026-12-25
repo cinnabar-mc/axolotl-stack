@@ -36,7 +36,7 @@ pub struct Inhabitant {
 }
 
 /// The Java ids that have another name or a spawn event of their own here.
-const KINDS: [(&str, &str, Option<&str>); 6] = [
+const KINDS: [(&str, &str, Option<&str>); 9] = [
     (
         "minecraft:villager",
         "minecraft:villager_v2",
@@ -67,6 +67,23 @@ const KINDS: [(&str, &str, Option<&str>); 6] = [
         "minecraft:zombified_piglin",
         "minecraft:zombie_pigman",
         None,
+    ),
+    // Those of BDS's bastion templates, which are saved with these groups: they do
+    // not hunt, and nobody hunts the hoglins.
+    (
+        "bastion:crossbow_piglin",
+        "minecraft:piglin",
+        Some("spawn_adult_ranged_no_hunting"),
+    ),
+    (
+        "bastion:sword_piglin",
+        "minecraft:piglin",
+        Some("spawn_adult_melee_no_hunting"),
+    ),
+    (
+        "minecraft:hoglin",
+        "minecraft:hoglin",
+        Some("spawn_adult_unhuntable"),
     ),
 ];
 

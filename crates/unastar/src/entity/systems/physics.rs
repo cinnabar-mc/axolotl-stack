@@ -665,6 +665,8 @@ fn apply_living_drag(
             _ => drag,
         }
     } else {
+        // More than the 1e-5 a body spawned in mid-air starts with.
+        let fell = velocity.y < -1.0e-4;
         velocity.y = match effects.levitation {
             Some(speed) => velocity.y + (speed - velocity.y) * LEVITATION_ACCELERATION,
             None if effects.slow_falling && body.gravity > 0.0 && velocity.y <= 0.0 => {
@@ -674,8 +676,9 @@ fn apply_living_drag(
         } * body.motion.through_air(body.vertical_drag);
         if let Some(flap) = body.wing_flap_drag
             && velocity.y < 0.0
+            && (fell || !flap.once_falling)
         {
-            velocity.y *= 1.0 - flap;
+            velocity.y *= 1.0 - flap.drag;
         }
         let air = body.motion.through_air(body.horizontal_drag);
         if on_ground {
