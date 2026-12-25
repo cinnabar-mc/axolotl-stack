@@ -155,11 +155,11 @@ fn watch_loaded(
     for actor in chunk.inner.block_entities() {
         let [x, y, z] = actor.position();
         let (local_x, local_y, local_z) = world_to_local_coords(x, y, z);
-        let kind = blocks
-            .0
-            .get_by_runtime_id(chunk.inner.get_block(local_x, local_y, local_z))
-            .and_then(Kind::of);
-        if matches!(kind, Some(Kind::Campfire | Kind::Lectern)) {
+        let state = chunk.inner.get_block(local_x, local_y, local_z);
+        let wakes = blocks.0.get_by_runtime_id(state).is_some_and(|block| {
+            matches!(Kind::of(block), Some(Kind::Campfire | Kind::Lectern)) || is_suspicious(block)
+        });
+        if wakes {
             loaded.blocks.push(IVec3::new(x, y, z));
         }
     }
@@ -599,7 +599,7 @@ pub(crate) fn tick(world: &mut World) {
             Some(Kind::Campfire) => campfire::loaded(world, pos),
             Some(Kind::Lectern) => lectern::loaded(world, pos),
             Some(Kind::Hive) => beehive::loaded(world, pos),
-            _ => {}
+            _ => brushable::loaded(world, pos),
         }
     }
     for (pos, due) in due.into_values().flatten() {

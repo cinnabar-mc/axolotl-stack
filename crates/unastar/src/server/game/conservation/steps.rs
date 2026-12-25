@@ -225,7 +225,7 @@ impl Fixture {
     }
 }
 
-static FIXTURES: [Fixture; 26] = [
+static FIXTURES: [Fixture; 27] = [
     fixture(3, 0, 3, "chest", CHEST),
     fixture(3, 0, 6, "barrel", BARREL),
     fixture(
@@ -287,7 +287,8 @@ static FIXTURES: [Fixture; 26] = [
         .states(r#"["direction"=2]"#)
         .front(2)
         .takes(&["writable_book"]),
-    fixture(6, 0, 14, "decorated_pot", NONE).takes(&["gold_ingot", "potato"]),
+    fixture(6, 0, 14, "decorated_pot", NONE).takes(&["gold_ingot", "potato", "bundle"]),
+    fixture(12, 0, 14, "suspicious_gravel", NONE).takes(&["brush"]),
 ];
 
 const HIVE: &str = "beehive";
@@ -362,7 +363,7 @@ static BEASTS: [Beast; 9] = [
 ];
 
 /// What players are given: item, how many, data value.
-static SUPPLIES: [(&str, u8, u8); 28] = [
+static SUPPLIES: [(&str, u8, u8); 29] = [
     ("oak_log", 8, 0),
     ("oak_planks", 16, 0),
     ("stick", 8, 0),
@@ -385,6 +386,7 @@ static SUPPLIES: [(&str, u8, u8); 28] = [
     ("dandelion", 3, 0),
     ("undyed_shulker_box", 1, 0),
     ("bundle", 2, 0),
+    ("brush", 1, 0),
     ("red_dye", 4, 0),
     ("diamond_sword", 1, 0),
     ("lapis_lazuli", 16, 0),
@@ -609,7 +611,7 @@ impl Writer<'_> {
     fn restock(&mut self, round: u32) {
         let (low, high) = all_of(&INSIDE);
         let room = format!("{low} {GROUND} {low} {high} {} {high}", GROUND + 3);
-        for gone in ["water", "flowing_water", "redstone_block"] {
+        for gone in ["water", "flowing_water", "redstone_block", "gravel"] {
             self.server(format!("/fill {room} air replace {gone}"));
         }
         for fixture in &FIXTURES {

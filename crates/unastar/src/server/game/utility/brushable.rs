@@ -94,7 +94,7 @@ fn table(path: &str) -> &str {
 }
 
 /// Turn the loot table of `actor` into the item it gives, once.
-fn unearth(world: &World, pos: IVec3, actor: &mut tag::Compound) {
+fn unearth(world: &mut World, pos: IVec3, actor: &mut tag::Compound) {
     let Some(NBTTag::String(path)) = actor.0.remove("LootTable") else {
         return;
     };
@@ -103,6 +103,7 @@ fn unearth(world: &World, pos: IVec3, actor: &mut tag::Compound) {
         Some(NBTTag::Int(seed)) => i64::from(seed.0),
         _ => 0,
     };
+    let seed = containers::loot_seed(world, seed);
     let mut hidden = Inventory::new(1);
     containers::roll_loot(world, table(&path.0), seed, pos, &mut hidden);
     if let Some(item) = hidden.item(0).filter(|item| !item.is_empty()) {
@@ -137,11 +138,7 @@ pub(crate) fn brush(world: &mut World, player: Entity, pos: IVec3, face: u8) -> 
     }
     let known = live.map(|live| live.count);
     let mut actor = actor_of(world, pos, &block);
-    let saved = match actor.0.get(COUNT) {
-        Some(NBTTag::Int(count)) => count.0.clamp(0, STROKES - 1),
-        _ => 0,
-    };
-    let count = known.unwrap_or(saved) + 1;
+    let count = known.unwrap_or_else(|| saved_count(&actor)) + 1;
     unearth(world, pos, &mut actor);
     let noise = block.string_id.trim_start_matches("minecraft:");
     if count >= STROKES {
@@ -177,6 +174,36 @@ fn show(world: &mut World, pos: IVec3, mut actor: tag::Compound, count: i32, fac
     actor.0.insert(COUNT.to_owned(), block_actors::int(count));
     actor.0.insert(SIDE.to_owned(), block_actors::byte(face));
     store_actor(world, pos, actor);
+}
+
+/// The block at `pos` came with its chunk: one that was being brushed when the
+/// chunk or the server went goes on from there, and the sand runs back.
+pub(super) fn loaded(world: &mut World, pos: IVec3) {
+    let brushed = at(world, pos).is_some_and(|(block, _)| is_suspicious(&block));
+    let actor = block_actors::read(world, pos).filter(|_| brushed);
+    let count = actor.as_ref().map_or(0, saved_count);
+    if count == 0 {
+        return;
+    }
+    let now = world.get_resource_or_init::<Scheduled>().now;
+    let live = Brushed {
+        count,
+        next_stroke: now,
+        runs_back: now + REST_TICKS,
+    };
+    world
+        .get_resource_or_init::<Brushing>()
+        .0
+        .entry(pos)
+        .or_insert(live);
+}
+
+/// The strokes an actor was saved with.
+fn saved_count(actor: &tag::Compound) -> i32 {
+    match actor.0.get(COUNT) {
+        Some(NBTTag::Int(count)) => count.0.clamp(0, STROKES - 1),
+        _ => 0,
+    }
 }
 
 /// Sand runs back over what nobody brushed for a while.

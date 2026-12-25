@@ -150,6 +150,54 @@ fn suspicious_sand_covers_its_find_again_and_loses_it_when_broken() {
     assert!(arena.dropped_names().is_empty());
 }
 
+/// A chunk that goes in the middle of it, or a restart, keeps the strokes, and the
+/// sand runs back once it is there again.
+#[test]
+fn half_brushed_sand_runs_back_after_its_chunk_was_gone() {
+    let mut arena = Arena::with(AIR);
+    arena.bury();
+    arena.hold("minecraft:brush", 1);
+    for _ in 0..3 {
+        arena.click(AT, TOP);
+        arena.ticks(9);
+    }
+    assert_eq!(arena.progress(), StateValue::Int(2));
+    arena
+        .world()
+        .insert_resource(brushable::Brushing::default());
+    arena.reload_chunk();
+    arena.ticks(20);
+    assert_eq!(arena.progress(), StateValue::Int(2));
+    arena.ticks(40);
+    assert_eq!(arena.progress(), StateValue::Int(0));
+}
+
+/// A table saved without a seed is not the same find every time.
+#[test]
+fn finds_without_a_seed_differ() {
+    let mut arena = Arena::with(AIR);
+    let mut finds = std::collections::HashSet::new();
+    for _ in 0..20 {
+        arena.bury();
+        let mut actor = block_actors::read(arena.world(), AT).unwrap();
+        actor.0.remove("LootTableSeed");
+        block_actors::write(arena.world(), AT, actor).unwrap();
+        arena.hold("minecraft:brush", 1);
+        arena.click(AT, TOP);
+        let mut actor = block_actors::read(arena.world(), AT).unwrap();
+        let Some(NBTTag::Compound(mut find)) = actor.0.remove("item") else {
+            panic!("a find")
+        };
+        let Some(NBTTag::String(name)) = find.0.remove("Name") else {
+            panic!("a name")
+        };
+        finds.insert(name.0);
+        arena.0.set(AT, AIR);
+        arena.settle();
+    }
+    assert!(finds.len() > 1, "{finds:?}");
+}
+
 /// The chance is in the item's own component; an empty composter takes the first
 /// one whatever it is.
 #[test]
