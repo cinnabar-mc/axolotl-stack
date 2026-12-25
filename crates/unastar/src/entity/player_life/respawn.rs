@@ -20,7 +20,8 @@
 //!
 //! Whether a bed's point still holds and whether a point's block has room
 //! are read from the world, so a respawn waits until those columns are in
-//! memory ([`spawn_blocks`]).
+//! memory ([`spawn_blocks`]). Players without a point spread around the world
+//! spawn ([`super::spread`]).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -107,7 +108,8 @@ pub fn spawn_position_packet(
     }
 }
 
-/// Where `player` respawns: its own spawn point, else the world spawn. A
+/// Where `player` respawns: its own spawn point, else its place around the
+/// world spawn. A
 /// point whose block or the one above has a collision box moves up to the
 /// first block with room for the player.
 ///
@@ -120,7 +122,9 @@ pub fn spawn_position_packet(
 /// loads them first.
 pub fn respawn_position(world: &World, player: Entity) -> DVec3 {
     let Some(point) = world.get::<PlayerSpawnPoint>(player) else {
-        return world.resource::<WorldSpawn>().0;
+        return world
+            .get::<super::spread::SpreadSpawn>(player)
+            .map_or(world.resource::<WorldSpawn>().0, |place| place.0);
     };
     let open = |pos: glam::IVec3| {
         world
@@ -261,8 +265,12 @@ pub fn apply_respawn_requests(world: &mut World, mut requests: Local<Vec<Entity>
             .flatten();
         // Before the answer, which names the respawn position.
         super::sleep::check_spawn_bed(world, player);
+        super::spread::draw(world, player);
         answer_client(world, player);
         respawn(world, player);
+        world
+            .entity_mut(player)
+            .remove::<super::spread::SpreadSpawn>();
         if let Some(point) = unreadable {
             world.entity_mut(player).insert(point);
         }

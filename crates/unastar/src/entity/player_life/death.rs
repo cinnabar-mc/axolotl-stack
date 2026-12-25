@@ -131,6 +131,7 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
     // With `doImmediateRespawn` on BDS still waits for the client's answer
     // (its client skips the screen): BDS 1.26.51 `respawn.txt` capture.
     respawn::open_respawn_screen(world, player);
+    super::spread::prepare(world, player);
 }
 
 /// The death message for `player` killed by `cause`.

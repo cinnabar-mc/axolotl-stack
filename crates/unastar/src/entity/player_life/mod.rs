@@ -45,6 +45,7 @@ pub mod pvp;
 pub mod respawn;
 pub mod rules;
 pub mod sleep;
+mod spread;
 #[cfg(test)]
 mod tests;
 pub mod turtle_helmet;

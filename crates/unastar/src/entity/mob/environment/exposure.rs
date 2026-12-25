@@ -1,5 +1,6 @@
-//! Freezing in powder snow and the thorns of sweet berry bushes, for the
-//! mobs the physics step found in them ([`BlockContact`]).
+//! What the blocks a mob is in or on do to it, by what the physics step found
+//! ([`BlockContact`]): freezing in powder snow, the thorns of sweet berry
+//! bushes, cacti, campfires, wither roses and magma.
 //!
 //! In powder snow a mob freezes, [`FREEZE_PER_TICK`] a tick: the strength
 //! goes to viewers as `FREEZING_EFFECT_STRENGTH` and slows the mob through a
@@ -12,13 +13,19 @@
 //! A mob moving inside a grown sweet berry bush takes
 //! [`SWEET_BERRY_DAMAGE`]. The fox refuses it with its damage sensor's
 //! `is_block` filter (`mob::combat::damage_sensor`).
+//!
+//! A cactus, a burning campfire and magma under its feet hurt a mob as they
+//! hurt a player (`player_life::{hazards, environment}`), every tick under the
+//! hurt timer; what is immune to fire minds only the cactus. A wither rose
+//! withers it, not on peaceful. None of these is measured on a mob.
 
 use bevy_ecs::prelude::*;
+use glam::DVec3;
 use jolyne::valentine::actor_data_i_ds as ids;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::environment_hit;
-use crate::entity::components::Age;
+use crate::entity::components::{Age, OnGround, Position};
 use crate::entity::definition::attributes::{ActorAttributes, WireModifier};
 use crate::entity::definition::components::MovementConfig;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -33,7 +40,13 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::state::Dead;
+use crate::entity::player_life::constants::{
+    CACTUS_DAMAGE, CAMPFIRES, MAGMA_DAMAGE, STANDING_DEPTH,
+};
+use crate::entity::player_life::hazards::wither;
+use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::contact::BlockContact;
+use crate::registry::block::BlockId;
 
 /// A mob that freezes or thaws: how far it is frozen, above 0 and at most
 /// 1. Removed once it has thawed.
@@ -81,28 +94,56 @@ pub struct Exposed {
     /// The cold before and after this tick.
     cold: (f32, f32),
     hurt_by_cold: Option<f32>,
-    pricked: bool,
+    contact: BlockContact,
+    on_magma: bool,
+}
+
+/// Whether a body with its feet at `feet` stands on magma.
+fn on_magma(world: &World, feet: DVec3) -> bool {
+    let under = (feet - DVec3::Y * STANDING_DEPTH).floor().as_ivec3();
+    world
+        .block_at(under)
+        .is_some_and(|state| world.registry().is(state, BlockId::MAGMA))
+}
+
+/// The damage of the burning campfires a body is in, the strongest first.
+fn campfires(contact: &BlockContact) -> impl Iterator<Item = (f32, ActorDamageCause)> {
+    let BlockContact {
+        campfire,
+        soul_campfire,
+        ..
+    } = *contact;
+    CAMPFIRES
+        .iter()
+        .rev()
+        .filter(move |(block, ..)| match *block {
+            BlockId::SOUL_CAMPFIRE => soul_campfire,
+            _ => campfire,
+        })
+        .map(|&(_, damage, cause)| (damage, cause))
 }
 
 type Exposure = (
     Entity,
     &'static BlockContact,
     &'static Age,
+    &'static Position,
+    Option<&'static OnGround>,
     Option<&'static Freezing>,
     Has<FreezingImmune>,
     Has<FreezingVulnerable>,
     Option<&'static MobEquipment>,
 );
 
-/// System (exclusive, after the mobs moved): freeze, thaw and prick the
-/// mobs in powder snow and sweet berry bushes.
+/// System (exclusive, after the mobs moved): what the blocks around them do to
+/// the mobs.
 pub fn expose(
     world: &mut World,
     mobs: &mut QueryState<Exposure, (With<MobKind>, Without<Dead>)>,
     mut due: Local<Vec<Exposed>>,
 ) {
     due.extend(mobs.iter(world).filter_map(
-        |(mob, contact, age, freezing, immune, vulnerable, gear)| {
+        |(mob, contact, age, position, on_ground, freezing, immune, vulnerable, gear)| {
             let cold = freezing.map_or(0.0, |freezing| freezing.0);
             let freezes = contact.powder_snow && !immune && !wears_freeze_proof(gear);
             let next = if freezes {
@@ -116,11 +157,19 @@ pub fn expose(
             } else {
                 1.0
             };
-            (cold != next || hurts || contact.pricked).then_some(Exposed {
+            let on_magma = on_ground.is_some_and(|on| on.0) && on_magma(world, position.0);
+            let hurt_by_blocks = contact.pricked
+                || contact.cactus
+                || contact.wither_rose
+                || contact.campfire
+                || contact.soul_campfire
+                || on_magma;
+            (cold != next || hurts || hurt_by_blocks).then_some(Exposed {
                 mob,
                 cold: (cold, next),
                 hurt_by_cold: hurts.then_some(FREEZE_DAMAGE * factor),
-                pricked: contact.pricked,
+                contact: *contact,
+                on_magma,
             })
         },
     ));
@@ -136,12 +185,25 @@ pub fn expose(
                 environment_hit(damage, ActorDamageCause::Freezing),
             );
         }
-        if exposed.pricked {
-            hurt_mob(
-                world,
-                exposed.mob,
-                environment_hit(SWEET_BERRY_DAMAGE, ActorDamageCause::Contact),
+        let contact = exposed.contact;
+        let thorns = [
+            (contact.pricked, SWEET_BERRY_DAMAGE),
+            (contact.cactus, CACTUS_DAMAGE),
+        ];
+        let hits = thorns
+            .into_iter()
+            .filter_map(|(pricks, damage)| pricks.then_some((damage, ActorDamageCause::Contact)))
+            .chain(campfires(&contact))
+            .chain(
+                exposed
+                    .on_magma
+                    .then_some((MAGMA_DAMAGE, ActorDamageCause::Magma)),
             );
+        for (damage, cause) in hits {
+            hurt_mob(world, exposed.mob, environment_hit(damage, cause));
+        }
+        if contact.wither_rose && world.get::<Dead>(exposed.mob).is_none() {
+            wither(world, exposed.mob);
         }
     }
 }

@@ -26,7 +26,7 @@ use crate::entity::effects;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::environment::environment_hit;
-use crate::entity::mob::events::MobFacts;
+use crate::entity::mob::events::{MobFacts, is_family};
 use crate::entity::mob::state::Dead;
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::cell_liquid;
@@ -143,7 +143,7 @@ fn nearest_monster(world: &mut World, middle: DVec3) -> Option<Entity> {
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     near.into_iter()
         .map(|(_, mob)| mob)
-        .find(|&mob| effects::is_of_family(world, mob, "monster") && wet(world, mob))
+        .find(|&mob| is_family(world, mob, "monster") && wet(world, mob))
 }
 
 /// Keep in the block actor whether the conduit works, and show a change to who

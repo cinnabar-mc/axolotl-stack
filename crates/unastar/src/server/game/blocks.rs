@@ -1938,6 +1938,15 @@ pub(crate) fn destroyed(world: &mut World, pos: IVec3, state: u32) {
 /// (BDS's order: `LevelEvent` 2001, `UpdateBlock`, `AddItemActor`). Ore gives
 /// its experience and an infested block its silverfish.
 pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
+    destroy_block_with(world, pos, None);
+}
+
+/// [`destroy_block`], its drops those of a break with `tool`.
+pub(crate) fn destroy_block_with(
+    world: &mut World,
+    pos: IVec3,
+    tool: Option<&crate::item::ItemStack>,
+) {
     let Some(original) = block_at(world, (pos.x, pos.y, pos.z)) else {
         return;
     };
@@ -1949,7 +1958,7 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
     let held = super::utility::breaking(world, pos);
     write_block(world, pos, *blocks::AIR, false);
     if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
-        super::block_drops::drop_block_items_as(world, pos, original, None, held.own.as_ref());
+        super::block_drops::drop_block_items_as(world, pos, original, tool, held.own.as_ref());
     }
     destroyed(world, pos, original);
     if let Some(broken) = broken {

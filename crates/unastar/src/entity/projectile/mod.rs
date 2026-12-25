@@ -66,6 +66,7 @@
 //! Layout: [`config`] compiles the component, [`launch`] throws,
 //! [`flight`] moves and collides, [`hit`] runs the `on_hit` effects.
 
+mod breaks;
 pub mod cloud;
 pub mod config;
 pub mod enchanted;

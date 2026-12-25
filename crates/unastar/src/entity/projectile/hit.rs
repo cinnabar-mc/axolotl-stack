@@ -42,6 +42,7 @@ pub(super) fn on_hit(
     target: Target,
 ) -> bool {
     let mut removed = false;
+    let broke = target == Target::Block && super::breaks::strike(world, projectile, owner, at);
     if let (Target::Block, Some(lights)) = (target, rules.lights_blocks) {
         super::incendiary::light_block(world, owner, lights, at, at - origin);
     }
@@ -78,7 +79,10 @@ pub(super) fn on_hit(
     {
         arrow_effect(world, potion, actor);
     }
-    if let (Target::Block, Some(shake)) = (target, rules.stick_in_ground) {
+    // There is nothing left to stick in where the block broke.
+    if let (Target::Block, Some(shake)) = (target, rules.stick_in_ground)
+        && !broke
+    {
         stick(world, projectile, at, shake);
     }
     if let Some(particle) = &rules.particle {

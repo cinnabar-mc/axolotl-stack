@@ -202,7 +202,11 @@ struct Bedroom {
 impl Bedroom {
     fn new(fixture: &Fixture) -> Self {
         let mut replay = Replay::with_difficulty(Difficulty::Easy);
-        replay.world().resource_mut::<GameRules>().do_mob_spawning = false;
+        let mut rules = replay.world().resource_mut::<GameRules>();
+        rules.do_mob_spawning = false;
+        rules
+            .set_value("spawnRadius", GameRuleValue::Int(0))
+            .expect("a vanilla rule");
         for x in -12..=24 {
             for z in -12..=14 {
                 replay.set(IVec3::new(x, -61, z), "minecraft:stone");

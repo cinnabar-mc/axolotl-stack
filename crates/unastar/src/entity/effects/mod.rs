@@ -257,11 +257,6 @@ pub fn pack_visible_effects<'a>(
 
 /// Whether `entity` is in the `undead` family.
 pub fn is_undead(world: &World, entity: Entity) -> bool {
-    is_of_family(world, entity, "undead")
-}
-
-/// Whether `entity` is in the type family `family`.
-pub fn is_of_family(world: &World, entity: Entity, family: &str) -> bool {
     let (Some(families), Some(registry)) = (
         world.get::<crate::entity::definition::families::ActorFamilies>(entity),
         world.get_resource::<crate::entity::mob::MobRegistry>(),
@@ -270,7 +265,7 @@ pub fn is_of_family(world: &World, entity: Entity, family: &str) -> bool {
     };
     registry
         .families()
-        .resolve(family)
+        .resolve("undead")
         .is_some_and(|id| families.contains(&id).unwrap_or(false))
 }
 
