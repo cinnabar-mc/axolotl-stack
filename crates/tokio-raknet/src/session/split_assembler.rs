@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
 
+use super::held;
 use crate::protocol::encapsulated_packet::EncapsulatedPacket;
 use crate::protocol::packet::DecodeError;
 use crate::protocol::reliability::Reliability;
@@ -48,6 +49,23 @@ impl SplitAssembler {
             max_parts: max_parts.min(MAX_SPLIT_PARTS),
             max_concurrent: max_concurrent.min(MAX_CONCURRENT_SPLITS),
         }
+    }
+
+    /// Memory held by incomplete messages: the fragments received, each an
+    /// allocation, and per message an entry and the table of its parts.
+    pub fn buffered_bytes(&self) -> usize {
+        // A hash map has at most four places per entry (for its first one).
+        // It and the table are allocations of their own.
+        const ENTRY: usize = 4 * std::mem::size_of::<(u16, SplitEntry)>() + 2 * held::ALLOCATION;
+        self.entries
+            .values()
+            .map(|entry| {
+                entry.payload_bytes
+                    + entry.received * held::ALLOCATION
+                    + entry.parts.len() * std::mem::size_of::<Option<bytes::Bytes>>()
+                    + ENTRY
+            })
+            .sum()
     }
 
     pub fn add(
@@ -255,6 +273,20 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(reused.payload.as_ref(), b"reused");
+    }
+
+    #[test]
+    fn buffered_bytes_count_incomplete_messages_only() {
+        let now = Instant::now();
+        let mut assembler = SplitAssembler::new(Duration::from_secs(30), 512, 16);
+        assembler.add(make_split_encap(2, 0), now).unwrap();
+        let one = assembler.buffered_bytes();
+        assert!(one >= 4 + 2 * std::mem::size_of::<Option<Bytes>>());
+        // A copy of a fragment adds nothing.
+        assembler.add(make_split_encap(2, 0), now).unwrap();
+        assert_eq!(assembler.buffered_bytes(), one);
+        assembler.add(make_split_encap(2, 1), now).unwrap();
+        assert_eq!(assembler.buffered_bytes(), 0);
     }
 
     #[test]

@@ -16,6 +16,9 @@
 //! - Every list is length-bounded while it is deserialized (`bounded`):
 //!   unbounded lists of small structs let a compressed few-KB login expand to
 //!   100+ MB of retained memory. The caps are far above vanilla clients.
+//! - Only the fields that hold images, geometry and animations may be longer
+//!   than 64 KiB, and the geometry may be 512 KiB of JSON, 64 levels deep. Who
+//!   parses it again may recurse and builds a tree of it.
 
 use crate::error::AuthError;
 use base64::Engine as _;
@@ -62,6 +65,85 @@ const MAX_ANIMATIONS: usize = 32;
 const MAX_PERSONA_PIECES: usize = 128;
 const MAX_PIECE_TINTS: usize = 128;
 const MAX_TINT_COLOURS: usize = 16;
+
+/// Longest string of the client data outside [`LONG_FIELDS`], as written in the JSON.
+/// A string in the place of a number is repeated in serde's error message, which can take
+/// 18 times its memory: a DEL becomes six characters, in a buffer that doubles.
+#[cfg(feature = "server")]
+const MAX_STRING_BYTES: usize = 64 * 1024;
+/// Fields that are text in every struct of the client data that has them.
+#[cfg(feature = "server")]
+const LONG_FIELDS: [&[u8]; 5] = [
+    b"SkinData",
+    b"CapeData",
+    b"Image",
+    b"SkinGeometryData",
+    b"SkinAnimationData",
+];
+
+/// Largest skin geometry a login may carry, as JSON text. Ours: BDS's is not measured.
+/// Large vanilla ones are about 100 KB.
+pub const MAX_GEOMETRY_BYTES: usize = 512 * 1024;
+/// Deepest nesting of the JSON inside a skin. Vanilla geometry nests about ten levels.
+pub const MAX_SKIN_JSON_DEPTH: usize = 64;
+
+/// The length of the JSON string whose opening quote was just read, without its closing
+/// quote.
+fn string_len(rest: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        match rest.get(at)? {
+            b'"' => return Some(at),
+            // Takes the escaped byte along.
+            b'\\' => at += 2,
+            _ => at += 1,
+        }
+    }
+}
+
+/// Refuses client data with a string over [`MAX_STRING_BYTES`] that is not itself the value
+/// of a long field: `"SkinData":"..."`, with nothing but the colon between them. Serde also
+/// reads a struct written as an array, where a string's place and not a name says which field
+/// it is, so a long string in an array is never let through.
+#[cfg(feature = "server")]
+fn check_string_lengths(json: &[u8]) -> Result<(), AuthError> {
+    // The name of the field whose value is the next string.
+    let mut field = None;
+    let mut rest = json;
+    while let Some(quote) = rest.iter().position(|&byte| byte == b'"') {
+        rest = &rest[quote + 1..];
+        let (text, after) = string_len(rest)
+            .map(|len| rest.split_at(len))
+            .ok_or(AuthError::InvalidJson)?;
+        if text.len() > MAX_STRING_BYTES && !field.is_some_and(|name| LONG_FIELDS.contains(&name)) {
+            return Err(invalid("a text field is too long"));
+        }
+        rest = after[1..].trim_ascii_start();
+        field = rest
+            .strip_prefix(b":")
+            .filter(|value| value.trim_ascii_start().starts_with(b"\""))
+            .map(|_| text);
+    }
+    Ok(())
+}
+
+/// How deep arrays and objects nest in valid JSON.
+fn json_depth(json: &[u8]) -> usize {
+    let (mut depth, mut deepest, mut at) = (0usize, 0, 0);
+    while let Some(byte) = json.get(at) {
+        at += 1;
+        match byte {
+            b'"' => at += string_len(&json[at..]).map_or(json.len(), |len| len + 1),
+            b'[' | b'{' => {
+                depth += 1;
+                deepest = deepest.max(depth);
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest
+}
 
 /// Deserializes a JSON array into a `Vec`, failing as soon as it holds more
 /// than `MAX` elements so oversized input is rejected before it is retained.
@@ -354,6 +436,14 @@ fn invalid(rule: &'static str) -> AuthError {
 }
 
 impl ClientData {
+    /// Parses a decoded JWT payload. Takes at most three times the payload's memory besides
+    /// it: the strings, and while one with escapes is read, a buffer that doubles.
+    #[cfg(feature = "server")]
+    pub(crate) fn from_payload(payload: &[u8]) -> Result<Self, AuthError> {
+        check_string_lengths(payload)?;
+        serde_json::from_slice(payload).map_err(|_| AuthError::InvalidJson)
+    }
+
     /// Mirrors gophertunnel's `Parse`: Mojang omits brackets around IPv6
     /// addresses entered without them, so `a:b::c:port` becomes `[a:b::c]:port`.
     #[cfg(feature = "server")]
@@ -433,6 +523,9 @@ impl ClientData {
         let geometry = STANDARD
             .decode(&self.skin_geometry)
             .map_err(|_| invalid("SkinGeometryData must be base64"))?;
+        if geometry.len() > MAX_GEOMETRY_BYTES {
+            return Err(invalid("SkinGeometryData is too large"));
+        }
         if !geometry.is_empty() && !is_json_object(&geometry) {
             return Err(invalid("SkinGeometryData must be a JSON object"));
         }
@@ -482,10 +575,12 @@ fn check_image(data: &str, width: u32, height: u32, rule: &'static str) -> Resul
     Ok(())
 }
 
-/// Go `json.Unmarshal` into `map[string]any`: a JSON object, or `null`.
+/// Go `json.Unmarshal` into `map[string]any`: a JSON object, or `null`. Nested at most
+/// [`MAX_SKIN_JSON_DEPTH`] deep, which `IgnoredAny` does not check.
 fn is_json_object(bytes: &[u8]) -> bool {
     let trimmed = bytes.trim_ascii();
     (trimmed.first() == Some(&b'{') || trimmed == b"null")
+        && json_depth(bytes) <= MAX_SKIN_JSON_DEPTH
         && serde_json::from_slice::<serde::de::IgnoredAny>(bytes).is_ok()
 }
 
@@ -743,6 +838,75 @@ pub(crate) mod tests {
                 matches!(data.validate(), Err(AuthError::InvalidClientData(_))),
                 "{name} should be rejected"
             );
+        }
+    }
+
+    #[test]
+    fn skin_json_is_bounded_in_depth_and_size() {
+        let nested = |levels: usize| {
+            // Brackets inside strings, escaped quotes included, are text.
+            let text = r#""[[[\\\"{{{""#;
+            format!(
+                "{{{text}:{}{text}{}}}",
+                "[".repeat(levels - 1),
+                "]".repeat(levels - 1)
+            )
+        };
+        let with_geometry = |json: &str| ClientData {
+            skin_geometry: STANDARD.encode(json),
+            ..valid()
+        };
+        with_geometry(&nested(MAX_SKIN_JSON_DEPTH))
+            .validate()
+            .unwrap();
+        for json in [
+            nested(MAX_SKIN_JSON_DEPTH + 1),
+            // Far deeper than a recursive parser's stack.
+            nested(200_000),
+            format!(r#"{{"a":"{}"}}"#, "a".repeat(MAX_GEOMETRY_BYTES)),
+        ] {
+            assert!(with_geometry(&json).validate().is_err());
+        }
+        let mut patch = valid();
+        patch.skin_resource_patch = STANDARD.encode(nested(MAX_SKIN_JSON_DEPTH + 1));
+        assert!(patch.validate().is_err());
+    }
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn only_the_long_fields_may_hold_long_strings() {
+        let long = "a".repeat(MAX_STRING_BYTES + 1);
+        for (json, ok) in [
+            (format!(r#"{{"SkinData":"{long}"}}"#), true),
+            (
+                format!(r#"{{"AnimatedImageData":[{{"Image":"{long}"}}]}}"#),
+                true,
+            ),
+            (format!(r#"{{"SkinId":"{}"}}"#, &long[1..]), true),
+            (format!(r#"{{"SkinId":"{long}"}}"#), false),
+            (format!(r#"{{"DeviceOS":"{long}"}}"#), false),
+            (format!(r#"{{"{long}":1}}"#), false),
+            (format!("{{\"SkinData\" :\n \"{long}\"}}"), true),
+            // Structs as arrays: the place says which field a string is.
+            (
+                format!(r#"{{"AnimatedImageData":[[1,"Image","{long}"]]}}"#),
+                false,
+            ),
+            (
+                format!(r#"{{"PieceTintColors":[[["SkinData","{long}"]]]}}"#),
+                false,
+            ),
+            (format!(r#"[[],"SkinData","{long}"]"#), false),
+            // A long field's name before something else than its text.
+            (
+                format!(r#"{{"AnimatedImageData":[{{"x":{{"Image":1}}}},"{long}"]}}"#),
+                false,
+            ),
+            (format!(r#"{{"Image":["{long}"]}}"#), false),
+            (format!(r#"{{"x":"Image","{long}":1}}"#), false),
+            (r#"{"SkinId":"unfinished\"}"#.to_owned(), false),
+        ] {
+            assert_eq!(ClientData::from_payload(json.as_bytes()).is_ok(), ok);
         }
     }
 

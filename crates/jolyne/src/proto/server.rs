@@ -26,13 +26,15 @@ use rand::RngCore;
 
 use super::conn::{Connection, Framing};
 use super::handshake;
-use super::packs::{PackProgress, ServerPackExchange, ServerPacks};
+use super::packs::{MAX_PACK_ANSWER_BYTES, PackProgress, ServerPackExchange, ServerPacks};
 use super::phase::{Deferred, Failure, Owner, Phase, Step, deadline_after, unexpected};
 use super::raw::RawPacket;
 use super::session::Session;
 use crate::auth::{AuthenticatedLogin, Trust};
 use crate::config::BedrockListenerConfig;
-use crate::error::{AuthError, HandshakePhase, JolyneError, LoginRefusal, ProtocolError};
+use crate::error::{
+    AuthError, HandshakePhase, JolyneError, LoginRefusal, PackError, ProtocolError,
+};
 use crate::valentine::{
     BorrowedMcpePacketData, ChunkRadiusUpdatedPacket, EnumsConnectionDisconnectFailReason,
     McpePacket, McpePacketData, McpePacketName, NetworkSettingsPacket,
@@ -76,8 +78,12 @@ owner!(ServerHandshake);
 
 impl ServerHandshake {
     /// Starts the handshake; the login deadline is `config.login_timeout` after `now`.
-    pub fn new(conn: Connection, config: Arc<BedrockListenerConfig>, now: Instant) -> Self {
+    ///
+    /// Until `LoginSuccess` the connection holds inbound batches to
+    /// `ConnectionOptions::max_login_decompressed`.
+    pub fn new(mut conn: Connection, config: Arc<BedrockListenerConfig>, now: Instant) -> Self {
         let deadline = deadline_after(now, config.login_timeout);
+        conn.set_login_pending(true);
         Self {
             conn,
             shared: Shared { config, deadline },
@@ -396,8 +402,10 @@ impl Authenticated {
     }
 }
 
+/// Answers `LoginSuccess` and lifts the login stage's inbound batch limit.
 fn login_success(conn: &mut Connection, now: Instant) -> Result<(), JolyneError> {
     conn.queue_packet(&status_packet(PlayStatusPacketStatus::Loginsuccess), now)?;
+    conn.set_login_pending(false);
     conn.flush()
 }
 
@@ -545,6 +553,11 @@ impl Phase for ServerPacksPhase {
                 Ok(()) => Ok(Step::Wait(self)),
                 Err(error) => Err(Failure::new(error, self)),
             };
+        }
+        let size = packet.inner_frame().len();
+        if size > MAX_PACK_ANSWER_BYTES {
+            let max = MAX_PACK_ANSWER_BYTES;
+            return Err(Failure::new(PackError::AnswerTooLarge { size, max }, self));
         }
         let decoded = match packet.decode() {
             Ok(decoded) => decoded,
