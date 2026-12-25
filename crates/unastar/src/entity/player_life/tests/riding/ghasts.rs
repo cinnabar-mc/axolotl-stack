@@ -175,3 +175,66 @@ fn four_players_ride_and_get_off_onto_the_top() {
     assert!(shows(&mut h, ghast, actor_flags::COLLIDABLE));
     assert!(shows(&mut h, ghast, actor_flags::BODY_ROTATION_BLOCKED));
 }
+
+/// The server's copy of a player that gets off in the air finds no ground on the
+/// top and falls: that fall does not hurt, the next one does.
+#[test]
+fn getting_off_in_the_air_does_not_hurt() {
+    let mut h = sky();
+    let player = h.player;
+    let ghast = harnessed(&mut h, ALOFT);
+    board(&mut h, player, ghast);
+    h.tick();
+    interact(&mut h, Interact::Stopriding, 0);
+    h.tick();
+    assert_eq!(mount_of(h.world(), player), None);
+    assert!(h.feet().y > GROUND + 15.0, "{}", h.feet());
+    let mut landed = false;
+    for _ in 0..200 {
+        h.idle();
+        landed = h.feet().y <= GROUND + 1.0e-6;
+        if landed {
+            break;
+        }
+    }
+    assert!(landed, "{}", h.feet());
+    h.idle();
+    assert_eq!(h.health(), 20.0);
+    h.fall(HOME, 12);
+    assert!(h.health() < 15.0, "{}", h.health());
+}
+
+/// Who leaves the game on a happy ghast, or on the way down from it, comes back
+/// on the ground below, or over lava where it got on.
+#[test]
+fn a_player_leaving_in_the_air_is_saved_on_the_ground() {
+    let saved = |h: &mut Harness| {
+        let player = h.player;
+        let (_, record) = crate::server::game::player_record(h.world(), player).unwrap();
+        DVec3::from_array(record.position) - DVec3::Y * PLAYER_EYE_HEIGHT
+    };
+    let mut h = sky();
+    let player = h.player;
+    h.put(HOME);
+    h.idle();
+    h.idle();
+    let home = h.feet();
+    let ghast = harnessed(&mut h, ALOFT + DVec3::X * 3.0);
+    board(&mut h, player, ghast);
+    h.tick();
+    let below = saved(&mut h);
+    let under = feet_of(&mut h, ghast).with_y(GROUND);
+    assert!(below.distance(under) < 1.0e-3, "{below}");
+
+    let cell = under.floor().as_ivec3();
+    h.set_block(cell, blocks::get_block_id("minecraft:lava"));
+    let kept = saved(&mut h);
+    assert!(kept.distance(home) < 1.0e-3, "{kept}");
+    h.set_block(cell, blocks::get_block_id("minecraft:air"));
+
+    interact(&mut h, Interact::Stopriding, 0);
+    h.tick();
+    h.idle();
+    let falling = saved(&mut h);
+    assert!((falling.y - GROUND).abs() < 1.0e-3, "{falling}");
+}

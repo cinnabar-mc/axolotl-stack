@@ -29,6 +29,7 @@ use crate::entity::mob::life::allay::{Allay, DUPLICATION_COOLDOWN};
 use crate::entity::mob::life::dancing::Dancing;
 use crate::entity::mob::life::pets;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
+use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::spawn_item_drop;
@@ -154,6 +155,10 @@ fn duplicate(world: &mut World, player: Entity, mob: Entity, held: &ItemStack) -
         }
     }
     world.entity_mut(copy).insert(Persistent);
+    // Their chunks are saved with the player that paid the shard.
+    for allay in [mob, copy] {
+        mark_exchanged(world, allay);
+    }
     use_held_item(world, player, None);
     broadcast_actor_event(world, mob, EnumsActorEvent::LoveHearts, 0);
     heard(world, mob, "chime.amethyst_block");

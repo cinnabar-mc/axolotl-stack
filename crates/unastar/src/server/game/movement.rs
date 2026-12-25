@@ -403,7 +403,10 @@ fn process_auth_input(
         // A slow-falling body counts no fall, as a mob's does not (BDS
         // 1.26.51: a cow slow falling 20 blocks lands unhurt).
         if situation.effects.slow_falling {
-            *fall = PlayerFall::default();
+            *fall = PlayerFall {
+                spared: fall.spared,
+                ..PlayerFall::default()
+            };
         }
         if fall.fall.landed.is_some() {
             fall.landed_from = Some(old_pos - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT);

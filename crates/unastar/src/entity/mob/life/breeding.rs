@@ -153,7 +153,8 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
 
 /// The component group a baby takes its look (`component`: its
 /// `minecraft:variant` or `minecraft:mark_variant`) from: the one a random
-/// parent wears, unless the roll falls below the mutation chance. A mutated
+/// parent wears, unless the roll falls below the mutation chance. Marks are
+/// only inherited where the definition authors that chance for them. A mutated
 /// baby gets any group of the range `mutation_strategy` `random` gives, or
 /// draws its own when it is born. The baby wears it before `entity_born`, as
 /// that event asks whether the rabbit already has a variant.
@@ -165,11 +166,12 @@ fn inherited_look(
     config: Option<&OffspringConfig>,
 ) -> Option<Arc<str>> {
     let (mutation, random) = match (config, component) {
+        (config, ActorComponent::MarkVariant) => {
+            let config = config?;
+            let marks = config.random_variants.map(|[_, marks]| marks);
+            (config.mark_mutation?, marks)
+        }
         (None, _) => (0.0, None),
-        (Some(config), ActorComponent::MarkVariant) => (
-            config.mark_mutation,
-            config.random_variants.map(|[_, marks]| marks),
-        ),
         (Some(config), _) => (
             config.variant_mutation,
             config.random_variants.map(|[coats, _]| coats),

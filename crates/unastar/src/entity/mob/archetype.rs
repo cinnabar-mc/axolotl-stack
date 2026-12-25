@@ -349,7 +349,9 @@ impl MobArchetype {
             source.components.contains_key(projectile_name) || FREE_ACTORS.contains(&actor_type);
         // Before its components: no component that is still missing (the
         // cushion's dismount mode) is what keeps such an actor out.
+        let vehicle = VehicleClass::of(actor_type);
         if !projectile
+            && vehicle.is_none()
             && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
             && observation(identifier).is_some_and(|observed| observed.attributes.is_empty())
         {
@@ -385,14 +387,6 @@ impl MobArchetype {
             }
             seed => seed?,
         };
-        let vehicle = VehicleClass::of(actor_type);
-        if !projectile
-            && attribute_seed.is_empty()
-            && vehicle.is_none()
-            && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
-        {
-            return Err(ArchetypeError::NotLiving(identifier.to_owned()));
-        }
         if actor_type == ActorType::ArmorStand {
             return Err(ArchetypeError::NativeClass(
                 identifier.to_owned(),

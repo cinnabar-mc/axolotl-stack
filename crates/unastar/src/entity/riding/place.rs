@@ -107,6 +107,31 @@ pub fn beside(blocks: &impl LayeredBlocks, mount: &MountPlace, width: f64, heigh
     })
 }
 
+/// The feet of an actor `width` by `height` put on the ground straight below
+/// `feet`, or in the water there; `None` over lava and over nothing.
+pub fn ground_below(
+    blocks: &impl LayeredBlocks,
+    feet: DVec3,
+    width: f64,
+    height: f64,
+) -> Option<DVec3> {
+    let mut body = Aabb::from_feet(feet, width, height);
+    while body.min.y >= f64::from(crate::world::chunk::MIN_Y) {
+        match living_liquid(blocks, body) {
+            Some(LiquidKind::Water) => return Some(body.feet()),
+            Some(LiquidKind::Lava) => return None,
+            None => {}
+        }
+        let moved = move_aabb(blocks, body, DVec3::NEG_Y, 0.0, false);
+        body = moved.aabb;
+        if moved.on_ground {
+            let burns = living_liquid(blocks, body) == Some(LiquidKind::Lava);
+            return (!burns).then(|| body.feet());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

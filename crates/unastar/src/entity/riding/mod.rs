@@ -50,7 +50,7 @@ use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::authority::PlayerMotion;
-use crate::entity::player_life::environment::land_fall;
+use crate::entity::player_life::environment::{PlayerFall, Spared, land_fall};
 use crate::entity::player_life::motion::PlayerMoves;
 use crate::entity::player_life::sleep;
 
@@ -94,6 +94,8 @@ pub struct Seated {
     asked: bool,
     /// The tick it mounted.
     since: u64,
+    /// The feet of a player where it last stood on the ground.
+    ground: Option<DVec3>,
     /// Viewers that were sent the link, and whether it named this rider the
     /// first one.
     told: Vec<Entity>,
@@ -223,6 +225,11 @@ pub fn mount(
     can_ride(world, rider, mount)?;
     let place = place_of(world, mount).ok_or(Refusal::Unfit)?;
     let announced = world.get::<Position>(rider).ok_or(Refusal::Unfit)?.0;
+    let ground = world
+        .get::<PlayerMotion>(rider)
+        .filter(|motion| motion.body.on_ground && mount_of(world, rider).is_none())
+        .map(|_| announced - DVec3::Y * PLAYER_EYE_HEIGHT)
+        .or_else(|| world.get::<Seated>(rider)?.ground);
     dismount(world, rider, Leave::Moved);
     if world.get::<Player>(rider).is_some() {
         sleep::wake(world, rider, sleep::WakeCause::Moved);
@@ -253,6 +260,7 @@ pub fn mount(
             announced,
             asked: boarding == Boarding::Asked,
             since: now,
+            ground,
             told: Vec::new(),
             told_first: true,
         },
@@ -316,6 +324,14 @@ pub fn dismount(world: &mut World, rider: Entity, leave: Leave) -> bool {
     }
     if matches!(leave, Leave::Asked | Leave::Unseated) {
         stand_beside(world, rider, &place, seated.falling);
+        // Off onto the top of a living mount: the server's copy falls through
+        // it, which must not hurt.
+        if place.top
+            && mount.is_some_and(|mount| world.get::<Dead>(mount).is_none())
+            && let Some(mut fall) = world.get_mut::<PlayerFall>(rider)
+        {
+            fall.spared = Some(Spared::default());
+        }
     }
     true
 }
@@ -367,11 +383,29 @@ fn stand_beside(world: &mut World, rider: Entity, place: &MountPlace, mut fallin
     }
 }
 
-/// The eye position a riding `player` is saved at: beside its mount.
+/// The eye position a riding `player` is saved at: beside its mount. One that
+/// would get off onto the top of its mount, or is on its way down from there,
+/// is saved on the ground below, else where it last stood: the mount may be
+/// gone when it comes back.
 pub fn saved_eye(world: &World, player: Entity) -> Option<DVec3> {
-    let place = place_of(world, mount_of(world, player)?)?;
     let (width, height) = box_of(world, player)?;
-    Some(place::beside(world, &place, width, height).feet + DVec3::Y * PLAYER_EYE_HEIGHT)
+    let eye = |feet: DVec3| feet + DVec3::Y * PLAYER_EYE_HEIGHT;
+    let Some(mount) = mount_of(world, player) else {
+        world.get::<PlayerFall>(player)?.spared?;
+        let feet = world.get::<Position>(player)?.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
+        return place::ground_below(world, feet, width, height).map(eye);
+    };
+    let place = place_of(world, mount)?;
+    let ground = place
+        .top
+        .then(|| {
+            place::ground_below(world, place.feet, width, height)
+                .or_else(|| world.get::<Seated>(player)?.ground)
+        })
+        .flatten();
+    Some(eye(ground.unwrap_or_else(|| {
+        place::beside(world, &place, width, height).feet
+    })))
 }
 
 /// Fire the event `pick` names on `mount`, with `rider` as `other`.

@@ -19,6 +19,7 @@ use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::events::fire_event;
+use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, derive_entity, spawn_mob};
 use crate::entity::systems::physics::{cell_liquid, collides_with_blocks};
 use crate::registry::block::LiquidKind;
@@ -104,6 +105,8 @@ fn spawn(world: &mut World, item: &str, feet: DVec3, yaw: f32) -> Option<Entity>
     }
     apply_pending_definitions(world);
     derive_entity(world, vehicle);
+    // It is saved in the same tick as whoever gave the item for it.
+    mark_exchanged(world, vehicle);
     Some(vehicle)
 }
 

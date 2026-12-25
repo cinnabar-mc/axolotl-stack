@@ -10,12 +10,12 @@
 //! `{Slot: String, DropChance: Float}`; `canPickupItems` and
 //! `hasSetCanPickupItems` (Bytes) keep the `pickup_based_on_chance` roll.
 //!
+//! A mob that wears something on its body ([`super::body`]) has it as a fifth
+//! entry of `Armor`.
+//!
 //! `PendingEquip` (a list of one item compound) and `OwesTrade` (Byte) are our
 //! own: an item the mob has taken and not put on yet, and a trade it owes for
 //! currency it kept. Without them a save in between would lose the item.
-//!
-//! A mob that wears something on its body ([`super::body`]) has it as a fifth
-//! entry of `Armor`.
 //!
 //! What the mob carries (`minecraft:inventory`) is the list `ChestItems`: an
 //! item compound with its `Slot` (Byte) per filled slot, and
