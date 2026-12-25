@@ -19,10 +19,10 @@ use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
 use crate::entity::mob::combat::ram::RamWork;
 use crate::entity::mob::components::{
-    AdmireItemGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal, BreedableConfig,
-    ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal, EquipItemGoal,
-    FindMountGoal, FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal, GoHomeGoal,
-    GroupSize, GuardianAttackGoal, HomeRestrictionGoal, HopAttackGoal, HopFloatGoal,
+    AdmireItemGoal, AquaticChargeGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal,
+    BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal,
+    EquipItemGoal, FindMountGoal, FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal,
+    GoHomeGoal, GroupSize, GuardianAttackGoal, HomeRestrictionGoal, HopAttackGoal, HopFloatGoal,
     HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, JumpToBlockGoal,
     LeapAtTargetGoal, LeashableConfig, LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal,
     MergeWithStoneGoal, MountPathingGoal, MoveToBlockGoal, MoveTowardsTargetGoal,
@@ -136,6 +136,7 @@ pub enum Goal {
     CircleAnchor,
     Swoop,
     GuardianAttack,
+    AquaticCharge,
     // The land animals' (`super::land`).
     Nap,
     FindCover,
@@ -159,7 +160,7 @@ pub enum Goal {
 }
 
 impl Goal {
-    const ALL: [Goal; 101] = [
+    const ALL: [Goal; 102] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -243,6 +244,7 @@ impl Goal {
         Goal::CircleAnchor,
         Goal::Swoop,
         Goal::GuardianAttack,
+        Goal::AquaticCharge,
         Goal::Nap,
         Goal::FindCover,
         Goal::Pounce,
@@ -361,7 +363,7 @@ impl Goal {
             | Goal::RandomFly
             | Goal::CircleAnchor
             | Goal::Swoop => GoalControls::MOVE,
-            Goal::GuardianAttack => GoalControls::MOVE | GoalControls::LOOK,
+            Goal::GuardianAttack | Goal::AquaticCharge => GoalControls::MOVE | GoalControls::LOOK,
             // These carry their controls (`goal_specs` of their modules).
             Goal::RiseToLiquidLevel
             | Goal::MoveToLiquid
@@ -688,6 +690,12 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
                 .get::<GuardianAttackGoal>()
                 .map(|g| (g.priority, g.controls)),
         ),
+        (
+            Goal::AquaticCharge,
+            entity
+                .get::<AquaticChargeGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
     ];
     let flags = super::timer_flags::authored(entity)
         .map(|flag| flag.map(|config| (config.priority, config.controls)));
@@ -876,6 +884,8 @@ pub struct Effects {
     pub hive: Option<glam::IVec3>,
     /// What a guardian's beam and curse do (`super::guardian`).
     pub beam: Vec<crate::entity::mob::combat::beam::BeamWork>,
+    /// The mob's charge through the water hit this actor.
+    pub charged_into: Option<Entity>,
     /// What a fox, panda or sniffer does to the world (`super::land`).
     pub land: Vec<super::land::LandWork>,
 }
@@ -978,6 +988,7 @@ pub struct GoalStates {
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
     pub(super) beam: super::guardian::BeamState,
+    pub(super) charge: super::aquatic_charge::ChargeState,
 }
 
 /// Everything a goal reads and writes during one mob's tick.
@@ -1598,6 +1609,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::CircleAnchor => self.circle_can_start(),
             Goal::Swoop => self.swoop_can_start(),
             Goal::GuardianAttack => self.beam_can_start(),
+            Goal::AquaticCharge => self.aquatic_charge_can_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
             goal @ (Goal::Nap
             | Goal::FindCover
@@ -1643,6 +1655,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::CircleAnchor => self.circle_can_start(),
             Goal::Swoop => self.swoop_can_continue(),
             Goal::GuardianAttack => self.beam_can_continue(),
+            Goal::AquaticCharge => self.aquatic_charge_can_continue(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_continue(),
             goal @ (Goal::Nap
             | Goal::FindCover
@@ -1916,6 +1929,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::CircleAnchor => self.circle_start(),
             Goal::Swoop => self.swoop_start(),
             Goal::GuardianAttack => self.beam_start(),
+            Goal::AquaticCharge => self.aquatic_charge_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
             goal @ (Goal::Nap
             | Goal::FindCover
@@ -1990,6 +2004,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::CircleAnchor => {}
             Goal::Swoop => self.swoop_stop(),
             Goal::GuardianAttack => self.beam_stop(),
+            Goal::AquaticCharge => self.aquatic_charge_stop(),
             goal @ (Goal::Nap
             | Goal::FindCover
             | Goal::Pounce
@@ -2021,6 +2036,9 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.states.tempt.last_seen = None;
                 self.states.tempt.cooldown = TEMPT_COOLDOWN_TICKS;
                 self.effects.tempted = Some(false);
+                if let Some(goal) = self.config::<TemptGoal>() {
+                    self.effects.events.extend(goal.on_end.iter().cloned());
+                }
             }
             Goal::LookAtPlayer => self.states.look_player = None,
             Goal::LookAtEntity => self.states.look_mob = None,
@@ -2118,6 +2136,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::CircleAnchor => self.circle_tick(),
             Goal::Swoop => self.swoop_tick(),
             Goal::GuardianAttack => self.beam_tick(),
+            Goal::AquaticCharge => self.aquatic_charge_tick(),
             goal @ (Goal::Nap
             | Goal::FindCover
             | Goal::Pounce

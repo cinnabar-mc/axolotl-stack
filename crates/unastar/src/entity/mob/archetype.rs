@@ -147,6 +147,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::WasLastHurtBy
         | BuiltinTest::HasAbility
         | BuiltinTest::IsLeashedTo
+        | BuiltinTest::IsRidingSelf
         | BuiltinTest::IsOwner
         | BuiltinTest::Trusts => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
@@ -203,6 +204,12 @@ impl EventBindings for MobBindings {
                     .ok_or(BindingError::Action(action.key()))?;
                 self.sounds.push(Arc::from(sound));
                 Ok(ActionBinding((self.sounds.len() - 1) as u32))
+            }
+            // Where the mob is; no vanilla event says more.
+            EventAction::SetHomePosition
+                if body.as_object().is_some_and(serde_json::Map::is_empty) =>
+            {
+                Ok(ActionBinding(0))
             }
             // Nothing listens for vibrations (sculk sensors, wardens and
             // allays are not implemented), so emitting one does nothing.

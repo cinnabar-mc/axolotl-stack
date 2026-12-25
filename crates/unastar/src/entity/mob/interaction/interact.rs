@@ -367,7 +367,7 @@ fn ageable_interaction(
 
 /// The item feeding leaves in the player's hand: the water bucket of the
 /// tropical fish an axolotl ate.
-fn left_over(world: &World, item: &ItemMatcher) -> Option<ItemStack> {
+pub(super) fn left_over(world: &World, item: &ItemMatcher) -> Option<ItemStack> {
     let stack = modern_item(item).and_then(|name| world_stack(world, name, 1));
     if stack.is_none() {
         warn!(item = %item.identifier, "a food's result item is not in the registry");

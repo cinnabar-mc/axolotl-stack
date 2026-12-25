@@ -61,6 +61,8 @@ pub struct RideableConfig {
     /// Families that may ride; empty lets every actor (the boat authors none).
     pub families: Arc<[Arc<str>]>,
     pub crouching_skip_interact: bool,
+    /// Mobs that touch the mount get into a free seat.
+    pub pulls_in: bool,
     /// Widest rider; `None` without a limit.
     pub passenger_max_width: Option<f64>,
     pub interact_text: Arc<str>,
@@ -201,6 +203,7 @@ fn compile_rideable(b: body::Rideable) -> Result<RideableConfig, RidingError> {
             .iter()
             .map(|seat| compile_seat(seat, seat_count))
             .collect::<Result<_, _>>()?,
+        pulls_in: b.pulls_in_entities.unwrap_or(b.pull_in_entities),
         seat_count,
         families: b.family_types.iter().map(|f| Arc::from(&**f)).collect(),
         crouching_skip_interact: b.crouching_skip_interact,

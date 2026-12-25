@@ -551,12 +551,13 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
-            // The axolotl's and the dolphin's checks are not measured: taken
-            // to be the fish's (provisional).
+            // The axolotl's, the dolphin's and the nautilus' checks are not
+            // measured: taken to be the fish's (provisional).
             A::Axolotl
             | A::Cod
             | A::Dolphin
             | A::GlowSquid
+            | A::Nautilus
             | A::Pufferfish
             | A::Salmon
             | A::Squid

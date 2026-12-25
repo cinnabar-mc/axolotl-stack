@@ -19,6 +19,7 @@ use unastar_rules::molang::eval::{MolangContext, Value as MolangValue};
 
 use super::MobKind;
 use super::archetype::MobArchetype;
+use super::components::Home;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
     ContainerWindows, EffectType, Effects, GameMode, OnGround, PhysicsBody, Player, PlayerState,
@@ -459,6 +460,9 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::IsUnderwater => Fact::Bool(self.under_water(entity)?),
             BuiltinTest::InContactWithWater => Fact::Bool(self.touches_water(entity)?),
             BuiltinTest::InWaterOrRain => Fact::Bool(self.soaked(entity)?),
+            BuiltinTest::IsRidingSelf => {
+                Fact::Bool(riding::mount_of(self.world, entity) == Some(self.entity))
+            }
             BuiltinTest::IsVehicleFamily => {
                 let want = test.value.as_str()?;
                 Fact::Matches(
@@ -792,6 +796,15 @@ fn fire_inner(
                     super::net::sound::body_centre(world, entity),
                 ) {
                     super::net::sound::play_level_sound(world, Some(entity), centre, sound, -1);
+                }
+            }
+            EventEffect::Action {
+                kind: EventAction::SetHomePosition,
+                ..
+            } => {
+                let here = world.get::<Position>(entity).map(|position| position.0);
+                if let (Some(here), Some(mut home)) = (here, world.get_mut::<Home>(entity)) {
+                    home.0 = here;
                 }
             }
             // Heard by nothing yet (`archetype::MobBindings`).

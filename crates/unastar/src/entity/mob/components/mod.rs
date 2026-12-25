@@ -61,6 +61,7 @@ pub mod loot;
 pub mod mount;
 pub mod move_to_block;
 pub mod movement;
+pub mod nautilus;
 pub mod ocelot;
 pub mod panda;
 pub mod piglin;
@@ -152,6 +153,7 @@ pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use mount::{RideTamedGoal, RunAroundGoal, TamemountConfig, WasdControlled};
 pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
+pub use nautilus::{AquaticChargeGoal, FreeCameraControlled, UnderwaterMountBreathing};
 pub use ocelot::{Gait, OcelotAttackGoal};
 pub use piglin::{
     AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
@@ -414,6 +416,7 @@ pub fn register_component_kinds(
     axolotl::register_component_kinds(builder)?;
     frog::register_component_kinds(builder)?;
     guardian::register_component_kinds(builder)?;
+    nautilus::register_component_kinds(builder)?;
     storage::register_component_kinds(builder)?;
     mount::register_component_kinds(builder)?;
     buoyant::register_component_kinds(builder)?;

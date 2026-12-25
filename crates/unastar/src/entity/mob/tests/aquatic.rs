@@ -647,6 +647,11 @@ fn every_water_mob_has_a_working_spawn_egg() {
             "minecraft:elder_guardian_spawn_egg",
             "minecraft:elder_guardian",
         ),
+        ("minecraft:nautilus_spawn_egg", "minecraft:nautilus"),
+        (
+            "minecraft:zombie_nautilus_spawn_egg",
+            "minecraft:zombie_nautilus",
+        ),
     ] {
         a.hold(egg, 1);
         let player = a.player;

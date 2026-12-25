@@ -4,9 +4,10 @@
 use super::*;
 use crate::entity::definition::metadata::EntityMetadata;
 
-const WATER_MOBS: [&str; 7] = [
+const WATER_MOBS: [&str; 8] = [
     "minecraft:cod",
     "minecraft:dolphin",
+    "minecraft:nautilus",
     "minecraft:salmon",
     "minecraft:tropicalfish",
     "minecraft:pufferfish",
@@ -267,6 +268,25 @@ fn dolphins_spawn_in_the_ocean_and_not_in_the_cold() {
     let (mut server, mut rx) = sea("minecraft:cold_ocean", 6, 6, 22);
     let cold = herds_of(&mut server, &mut rx, "minecraft:dolphin", 1, 3_000);
     assert!(cold.is_empty());
+}
+
+/// Nautiluses spawn alone on the floor of an ocean between y 38 and 58, not in
+/// a shallow sea.
+#[test]
+fn nautiluses_spawn_deep_in_the_ocean() {
+    let (mut server, mut rx) = sea("minecraft:deep_ocean", 6, 0, 25);
+    let world = server.ecs.world_mut();
+    fill(world, 39..=39, *blocks::STONE);
+    fill(world, 40..=GROUND_Y + 1, *blocks::WATER);
+    let found = herds_of(&mut server, &mut rx, "minecraft:nautilus", 2, 20_000);
+    assert!(!found.is_empty(), "no nautilus in the deep ocean");
+    for herd in &found {
+        assert_eq!((herd.feet.y, herd.looks.len()), (40.0, 1));
+        assert!(herd.surface);
+    }
+    let (mut server, mut rx) = sea("minecraft:deep_ocean", 6, 6, 26);
+    let shallow = herds_of(&mut server, &mut rx, "minecraft:nautilus", 1, 3_000);
+    assert!(shallow.is_empty());
 }
 
 /// The guardian's rule asks for water and nothing else: it names neither the

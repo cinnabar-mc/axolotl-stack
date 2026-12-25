@@ -91,6 +91,8 @@ pub struct TemptGoal {
     pub can_tempt_while_ridden: bool,
     /// Extra stop distance beyond touching (a negative value means 1.5).
     pub stop_distance: f32,
+    /// `on_tempt_end`: nobody tempts the mob any more.
+    pub on_end: Arc<[SelfEvent]>,
 }
 
 /// `minecraft:behavior.follow_parent`.
@@ -290,6 +292,7 @@ fn compile_tempt(b: body::BehaviorTempt) -> Result<TemptGoal, GoalError> {
         } else {
             b.stop_distance
         },
+        on_end: super::avoid_block::self_events(b.on_tempt_end.as_slice())?,
     })
 }
 

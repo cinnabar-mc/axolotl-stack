@@ -10,6 +10,7 @@
 //! then integrates. [`push_mobs`] then pushes nearby pushable mobs apart.
 
 pub(crate) mod admire;
+mod aquatic_charge;
 mod avoid;
 mod avoid_block;
 pub(crate) mod barter;
@@ -55,6 +56,7 @@ pub(crate) mod play_dead;
 mod potion;
 mod pounce;
 mod prioritized;
+mod pull_in;
 mod raid_garden;
 mod ram;
 mod ranged;
@@ -252,6 +254,8 @@ struct Deferred {
     hives: Vec<(Entity, glam::IVec3)>,
     /// Beams heard and felt, and players cursed.
     beams: Vec<(Entity, super::combat::beam::BeamWork)>,
+    /// Charges through the water that hit `(mob, target)`.
+    charges: Vec<(Entity, Entity)>,
     /// What foxes, pandas and sniffers do to the world.
     land: Vec<(Entity, land::LandWork)>,
 }
@@ -425,6 +429,9 @@ pub fn tick_mob_ai(
     for (guardian, work) in deferred.beams.drain(..) {
         super::combat::beam::finish(world, guardian, work);
     }
+    for (mob, target) in deferred.charges.drain(..) {
+        super::combat::charge::hit(world, mob, target);
+    }
     for (entity, work) in deferred.land.drain(..) {
         land::finish(world, entity, work);
     }
@@ -432,6 +439,7 @@ pub fn tick_mob_ai(
         fire_target_trigger(world, change);
     }
     effect_aura::tick_effect_auras(world, &scratch.mobs, &scratch.nearby, tick);
+    pull_in::pull_riders_in(world, &scratch.mobs, &scratch.nearby);
     break_door::tick_door_breakers(
         world,
         scratch
@@ -656,7 +664,7 @@ fn think(
             yaw: drive.yaw,
             head_yaw: drive.yaw,
             velocity: drive.travel(&body, movement, friction, velocity),
-            swimming: false,
+            swimming: in_water && drive.dives(),
             effects,
         });
     }
@@ -1197,6 +1205,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .beams
         .extend(effects.beam.into_iter().map(|work| (entity, work)));
+    deferred
+        .charges
+        .extend(effects.charged_into.map(|target| (entity, target)));
     deferred
         .land
         .extend(effects.land.into_iter().map(|work| (entity, work)));
