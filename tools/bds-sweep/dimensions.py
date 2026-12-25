@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
+import os
 import re
 import shutil
 import subprocess
@@ -29,18 +31,21 @@ import player_script  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 LEVEL = 'bds-sweep-dimensions'
-CLIENT = REPO / 'target' / 'debug' / 'bds-sweep-client.exe'
-DUMP = REPO / 'target' / 'debug' / 'bds-sweep-dump.exe'
+BUILT = Path(os.environ.get('BDS_SWEEP_BIN', REPO / 'target' / 'debug'))
+CLIENT = BUILT / 'bds-sweep-client.exe'
+DUMP = BUILT / 'bds-sweep-dump.exe'
 SEED = 12345
-PLAYER, OBSERVER = 'BDSSweep', 'BDSObserver'
+PLAYER, OBSERVER, WATCHER = 'BDSSweep', 'BDSObserver', 'BDSWatcher'
 # Fixed identities: a player that leaves and joins again keeps its data.
-UUIDS = {PLAYER: '11111111-2222-4333-8444-555555555501', OBSERVER: '11111111-2222-4333-8444-555555555502'}
+UUIDS = {name: f'11111111-2222-4333-8444-55555555550{i}' for i, name in enumerate([PLAYER, OBSERVER, WATCHER], 1)}
 # BDS refuses a second login from one address right after another.
 LOGIN_GAP_S = 6.5
 # How a console command reaches a dimension.
 IN = {'overworld': '', 'nether': 'execute in nether run ', 'the_end': 'execute in the_end run '}
 # Any answer of /testforblock.
 ANSWERED = r'outside of the world|did not match|Successfully found|The block at'
+# Any answer of /querytarget.
+TARGETS = r'Target data|No targets|ERROR'
 QUIET = ['gamerule domobspawning false', 'gamerule randomtickspeed 0', 'gamerule commandblockoutput false']
 
 
@@ -60,6 +65,9 @@ class Session(player_script.Run):
         self.last_login = 0.0
 
     def __enter__(self) -> 'Session':
+        # Before the old world goes: it may be the one a running session uses.
+        if bds_runtime.bds_processes():
+            raise RuntimeError(f'a BDS runs from {bds_runtime.SERVER}: one session at a time')
         if self.world.exists():
             shutil.rmtree(self.world)
         if self.world_from:
@@ -132,108 +140,144 @@ class Session(player_script.Run):
 
 
 def travel(args: argparse.Namespace) -> None:
-    """Overworld to Nether to End and back by `/tp`, seen by the player and by
-    an observer, with the answer given, late and never; a death in the Nether;
-    a rejoin there."""
+    """The exchange of a dimension change (Q1): Overworld to Nether to End and
+    back, twice, by `/tp`, with one onlooker at the start and one at the
+    target."""
     with Session('travel', args.out) as s:
-        s.cmd(*QUIET, 'gamerule dodaylightcycle true', 'weather rain 100000')
-        s.join(OBSERVER)
-        s.join(PLAYER)
-        s.load('overworld', 0, 0)
-        s.load('nether', 100, 100)
-        s.load('the_end', 200, 200)
-        platform = 'fill {0} {1} {2} {3} {1} {4} minecraft:stone'
-        room = 'fill {0} {1} {2} {3} {4} {5} minecraft:air'
-        s.cmd('execute in nether run ' + room.format(92, 70, 92, 108, 76, 108),
-              'execute in nether run ' + platform.format(92, 69, 92, 108, 108),
-              'execute in the_end run ' + platform.format(192, 99, 192, 208, 208),
-              'tp BDSSweep 0.5 -60 0.5 0 0', 'tp BDSObserver 4.5 -60 0.5 90 0',
-              'summon armor_stand Marker 2 -60 4',
-              'execute in nether run summon armor_stand MarkerN 102 70 104',
-              'execute in the_end run summon armor_stand MarkerE 202 100 204',
-              f'give {PLAYER} diamond_sword', f'effect {PLAYER} night_vision 1000 0 true')
-        time.sleep(4)
-
-        def trip(label: str, place: str, wait: float = 8.0, who: str = PLAYER) -> None:
-            s.mark(label)
-            s.cmd(f'execute as {who} in {place.split()[0]} run tp @s {place.split(None, 1)[1]}')
-            time.sleep(wait)
-
-        # At once, with and without the loading screen reports.
-        s.order(PLAYER, 'dimension-ack now')
-        trip('ow-nether', 'nether 100.5 70 100.5 0 0')
-        trip('nether-end', 'the_end 200.5 100 200.5 0 0')
-        trip('end-ow', 'overworld 0.5 -60 0.5 0 0')
-        s.order(PLAYER, 'loading-screen off')
-        trip('ow-nether-noscreen', 'nether 100.5 70 100.5 0 0')
-        trip('nether-ow-noscreen', 'overworld 0.5 -60 0.5 0 0')
-        s.order(PLAYER, 'loading-screen on')
-        # Answered when the blocks have arrived.
-        s.order(PLAYER, 'dimension-ack loaded')
-        trip('ow-nether-loaded', 'nether 100.5 70 100.5 0 0')
-        trip('nether-ow-loaded', 'overworld 0.5 -60 0.5 0 0')
-        # Never answered: 40 s, then an answer.
-        s.order(PLAYER, 'dimension-ack never')
-        trip('ow-nether-never', 'nether 100.5 70 100.5 0 0', 15)
-        s.mark('never-hurt')
-        s.cmd(f'damage {PLAYER} 1 entity_attack')
-        time.sleep(3)
-        s.mark('never-walk')
-        s.order(PLAYER, 'move 1 0')
-        time.sleep(2)
-        s.order(PLAYER, 'move 0 0')
-        s.mark('never-query')
-        s.cmd(f'querytarget {PLAYER}')
-        time.sleep(18)
-        s.mark('never-done')
-        s.order(PLAYER, 'dimension-done')
-        time.sleep(8)
-        s.mark('never-done-query')
-        s.cmd(f'querytarget {PLAYER}')
+        stage(s)
+        for lap in (1, 2):
+            trip(s, f'ow-nether-{lap}', PLAYER, NETHER)
+            trip(s, f'nether-end-{lap}', PLAYER, END)
+            trip(s, f'end-ow-{lap}', PLAYER, HOME)
+        # The same with the target loaded by nobody.
+        trip(s, 'ow-nether-far', PLAYER, 'nether 2000.5 70 2000.5 0 0')
+        trip(s, 'nether-near', PLAYER, NETHER)
+        # A change of place without one of dimension, for comparison.
+        trip(s, 'nether-nether', PLAYER, 'nether 2000.5 70 2000.5 0 0')
+        trip(s, 'nether-ow', PLAYER, HOME)
+        s.mark('end')
         time.sleep(1)
-        # A second change before the first is answered.
-        trip('nether-end-never', 'the_end 200.5 100 200.5 0 0', 3)
-        trip('end-ow-pending', 'overworld 0.5 -60 0.5 0 0', 5)
-        s.mark('pending-done')
+
+
+HOME, NETHER, END = 'overworld 0.5 -60 0.5 0 0', 'nether 0.5 100 0.5 0 0', 'the_end 500.5 100 500.5 0 0'
+
+
+def stage(s: Session, *, onlookers: bool = True) -> None:
+    """The player of Q1: noon, rain, a helmet, Speed II, 13 health, a spawn
+    point; `BDSObserver` 5 blocks away and `BDSWatcher` at the target."""
+    s.cmd(*QUIET, 'gamerule dodaylightcycle false', 'gamerule doweathercycle false', 'gamerule naturalregeneration false',
+          'time set noon', 'weather rain 1000000')
+    s.load('overworld', 0, 0)
+    s.load('nether', 0, 0)
+    s.load('the_end', 500, 500)
+    s.cmd('execute in nether run fill -8 100 -8 8 106 8 air', 'execute in nether run fill -8 99 -8 8 99 8 stone',
+          'execute in the_end run fill 492 99 492 508 99 508 stone', 'execute in the_end run setblock 516 255 500 stone')
+    for name in ([OBSERVER, WATCHER] if onlookers else []) + [PLAYER]:
+        s.join(name)
+        # Clients without dimensions skip refused sub-chunks after this.
+        s.order(name, 'subchunks 0 0 0 0 1')
+    s.cmd('tp BDSObserver 5.5 -60 0.5 90 0', f'execute as {WATCHER} in nether run tp @s 5.5 100 0.5 90 0',
+          f'tp {PLAYER} 0.5 -60 0.5 0 0', f'spawnpoint {PLAYER} 10 -60 10', f'effect {PLAYER} speed 600 1',
+          f'replaceitem entity {PLAYER} slot.armor.head 0 iron_helmet', f'give {PLAYER} diamond_sword',
+          f'damage {PLAYER} 7 void')
+    time.sleep(6)
+
+
+def trip(s: Session, label: str, who: str, place: str, wait: float = 8.0) -> None:
+    dimension, spot = place.split(None, 1)
+    s.mark(label)
+    s.cmd(f'execute as {who} in {dimension} run tp @s {spot}')
+    time.sleep(wait)
+
+
+def answers(args: argparse.Namespace) -> None:
+    """Clients that answer a dimension change badly (Q3)."""
+    with Session('answers', args.out) as s:
+        stage(s)
+
+        def poke(label: str) -> None:
+            """Whether BDS hurts the player, moves it, and knows where it is."""
+            s.mark(f'{label}-hurt')
+            s.cmd(f'damage {PLAYER} 1 entity_attack')
+            time.sleep(2)
+            s.mark(f'{label}-walk')
+            s.order(PLAYER, 'move 1 0')
+            time.sleep(1.5)
+            s.order(PLAYER, 'move 0 0')
+            s.mark(f'{label}-query')
+            s.cmd(f'querytarget {PLAYER}')
+            time.sleep(1)
+
+        # (a) Never answered, for a minute; then an answer after all.
+        s.order(PLAYER, 'dimension-ack never')
+        trip(s, 'a-never', PLAYER, NETHER, 6)
+        poke('a')
+        s.mark('a-old-dimension-requests')
+        s.order(PLAYER, 'subchunks-in 0 0 -4 0 1 1')
+        s.order(PLAYER, 'subchunks-in 1 0 6 0 1 1')
+        time.sleep(45)
+        s.mark('a-late')
         s.order(PLAYER, 'dimension-done')
         time.sleep(5)
+        poke('a-late')
+        # A second change while the first waits for its answer.
+        trip(s, 'a-end', PLAYER, END, 3)
+        trip(s, 'a-end-home', PLAYER, HOME, 5)
+        s.mark('a-end-done')
+        s.order(PLAYER, 'dimension-done')
+        time.sleep(5)
+        # (b) After 200 ticks.
+        s.order(PLAYER, 'dimension-ack 200')
+        trip(s, 'b-late', PLAYER, NETHER, 16)
         s.order(PLAYER, 'dimension-ack now')
-        # The observer waits in the Nether for the player.
-        trip('observer-nether', 'nether 104.5 70 100.5 90 0', who=OBSERVER)
-        trip('ow-nether-watched', 'nether 100.5 70 100.5 0 0')
-        s.mark('requests')
-        for order in ['subchunks-in 0 6 -4 6 1 1', 'subchunks-in 1 6 0 6 1 1', 'subchunks-in 1 6 -1 6 1 1',
-                      'subchunks-in 1 6 8 6 1 1', 'subchunks-in 2 6 0 6 1 1', 'subchunks-in 1 90 0 90 1 1',
-                      'subchunks-in 7 6 0 6 1 1']:
-            s.order(PLAYER, order)
-            time.sleep(0.5)
-        # A death in the Nether, seen by the observer there.
-        s.mark('death-nether')
-        s.cmd(f'kill {PLAYER}')
-        time.sleep(10)
-        # A far, unloaded place.
-        trip('ow-nether-far', 'nether 2000.5 70 2000.5 0 0', 10)
-        trip('back-near', 'nether 100.5 70 100.5 0 0', 5)
-        # Weather and time while there.
-        s.mark('weather-clear')
-        s.cmd('weather clear')
-        time.sleep(2)
-        s.mark('weather-thunder')
-        s.cmd('weather thunder 100000')
-        time.sleep(2)
-        s.mark('time-set')
-        s.cmd('time set 13000')
-        time.sleep(2)
-        s.mark('difficulty')
-        s.cmd('difficulty hard')
-        time.sleep(2)
-        # Leave and join again in the Nether.
-        s.mark('quit-nether')
-        s.step(['quit', PLAYER])
-        time.sleep(1)
-        shutil.move(s.out / PLAYER, s.out / f'{PLAYER}-1')
-        s.join(PLAYER)
+        trip(s, 'b-home', PLAYER, HOME)
+        # (c) The acknowledgement without a loading screen.
+        s.order(PLAYER, 'loading-screen off')
+        trip(s, 'c-no-screen', PLAYER, NETHER)
+        trip(s, 'c-home', PLAYER, HOME)
+        # (d) A loading screen without the acknowledgement.
+        s.order(PLAYER, 'dimension-ack never')
+        s.order(PLAYER, 'loading-screen on')
+        trip(s, 'd-no-ack', PLAYER, NETHER, 3)
+        s.order(PLAYER, 'screen-done')
         time.sleep(8)
+        poke('d')
+        s.order(PLAYER, 'dimension-done')
+        time.sleep(3)
+        s.order(PLAYER, 'dimension-ack now')
+        # The answer once the blocks are there, as a client that loads first.
+        s.order(PLAYER, 'dimension-ack loaded')
+        trip(s, 'loaded-home', PLAYER, HOME)
+        trip(s, 'loaded', PLAYER, NETHER)
+        s.order(PLAYER, 'dimension-ack now')
+        # Requests that name another dimension, or lie outside of this one.
+        for label, order in {'req-overworld': '0 0 -4 0', 'req-own': '1 0 0 0', 'req-below': '1 0 -1 0',
+                             'req-top': '1 0 7 0', 'req-above': '1 0 8 0', 'req-end': '2 0 0 0', 'req-far': '1 90 0 90',
+                             'req-unknown': '7 0 0 0'}.items():
+            s.mark(label)
+            s.order(PLAYER, f'subchunks-in {order} 1 1')
+            time.sleep(1)
+        # (e) Inputs that keep the old position.
+        s.order(PLAYER, 'dimension-stay on')
+        trip(s, 'e-stay', PLAYER, HOME, 6)
+        s.mark('e-query')
+        s.cmd(f'querytarget {PLAYER}')
+        time.sleep(1)
+        s.order(PLAYER, 'dimension-stay off')
+        trip(s, 'e-after', PLAYER, NETHER)
+        # (f), (g) An acknowledgement, a loading screen, without any travel.
+        s.mark('f-ack')
+        s.order(PLAYER, 'loading-screen off')
+        s.order(PLAYER, 'dimension-done')
+        time.sleep(3)
+        poke('f')
+        s.mark('g-screen')
+        s.order(PLAYER, 'screen-start')
+        time.sleep(5)
+        poke('g')
+        s.mark('g-end')
+        s.order(PLAYER, 'screen-done')
+        time.sleep(3)
         s.mark('end')
         time.sleep(1)
 
@@ -395,49 +439,311 @@ def place(s: Session, dimension: str, at: tuple[int, int, int], axis: str, width
 
 
 # Actors put into a lit portal, by summon id; `item` is dropped by a loot
-# table. The second wave fights or destroys, so it goes alone.
+# table. At most 25 a wave: BDS cuts a longer /querytarget answer. The last
+# waves fight or destroy, so they go alone.
 TRAVELLERS = [
     ['item', 'xp_orb', 'armor_stand', 'minecart', 'chest_minecart', 'hopper_minecart', 'tnt_minecart',
-     'command_block_minecart', 'boat', 'chest_boat', 'cow', 'pig', 'chicken', 'sheep', 'villager_v2', 'iron_golem',
-     'snow_golem', 'creeper', 'skeleton', 'zombie', 'enderman', 'piglin', 'piglin_brute', 'zombie_pigman', 'blaze',
-     'hoglin', 'strider', 'bat', 'bee', 'horse', 'wolf', 'slime', 'magma_cube', 'shulker', 'arrow', 'snowball', 'tnt',
-     'ender_crystal', 'allay', 'camel', 'cod', 'squid', 'wandering_trader', 'vex', 'evocation_illager'],
+     'command_block_minecart', 'boat', 'chest_boat', 'arrow', 'snowball', 'tnt', 'ender_crystal', 'cow', 'pig',
+     'villager_v2', 'horse', 'wolf', 'cod', 'ender_pearl', 'thrown_trident', 'fireworks_rocket'],
+    ['chicken', 'iron_golem', 'snow_golem', 'creeper', 'skeleton', 'zombie', 'enderman', 'piglin', 'piglin_brute',
+     'zombie_pigman', 'blaze', 'hoglin', 'strider', 'bat', 'bee', 'slime', 'magma_cube', 'shulker', 'allay', 'camel',
+     'squid', 'vex'],
     ['ghast', 'happy_ghast', 'ravager', 'elder_guardian', 'warden'], ['wither'], ['ender_dragon'],
 ]
 
 
 def travellers(args: argparse.Namespace) -> None:
     """Which actors a nether portal takes, how soon, and whether they come
-    back."""
-    with Session('travellers', args.out, snapshot=True) as s:
+    back: with no portal in the Nether, with one, and with a player online."""
+    with Session('travellers', args.out, snapshot=True, gamemode='creative') as s:
         s.cmd(*QUIET, 'gamerule tntexplodes false', 'gamerule mobgriefing false')
         s.load_chunks('overworld', 0, 0, 9, 9)
         s.load_chunks('nether', -2, -2, 5, 5)
         s.await_loaded('overworld', [(x * 16, z * 16) for x in range(10) for z in range(10)])
         s.await_loaded('nether', [(x * 16, z * 16) for x in range(-2, 6) for z in range(-2, 6)], 200)
-        for wave, kinds in enumerate(TRAVELLERS):
-            s.mark(f'wave{wave}')
-            for index, kind in enumerate(kinds):
-                x, z = 6 + 16 * (index % 9), 8 + 16 * (index // 9) + 96 * (wave > 0)
-                place(s, 'overworld', (x, -60, z), 'x', 2, 3, {}, (0, 0))
+
+        def wave(label: str, kinds: list[str], polls: int) -> None:
+            spots = {kind: (6 + 16 * (i % 9), 8 + 16 * (i // 9)) for i, kind in enumerate(kinds)}
+            # Fire set into a lit portal breaks it: empty the frames first.
+            for x, z in spots.values():
+                s.cmd(f'fill {x} -60 {z} {x + 1} -58 {z} air', f'setblock {x} -60 {z} fire')
             time.sleep(2)
-            for index, kind in enumerate(kinds):
-                x, z = 6 + 16 * (index % 9), 8 + 16 * (index // 9) + 96 * (wave > 0)
-                if kind == 'item':
-                    s.cmd(f'loot spawn {x + 1}.0 -60 {z}.5 loot "entities/cow"')
-                else:
-                    s.cmd(f'summon {kind} N_{kind} {x + 1}.0 -60 {z}.5')
-            for step in range(80 if wave == 0 else 20):
-                for dimension in ('overworld', 'nether'):
-                    s.ask(f'{IN[dimension]}testfor @e[type=!player]', r'Found|No targets')
-                time.sleep(0.25)
-            for kind in kinds:
-                for dimension in ('overworld', 'nether'):
-                    s.ask(f'{IN[dimension]}querytarget @e[type={kind}]', r'Target data|No targets|ERROR')
-            s.cmd('kill @e[type=!player]', 'execute in nether run kill @e[type=!player]')
+            s.mark(label)
+            s.cmd(f'testforblock 0 0 0 stone ["wave"="{label}"]')
+            for kind, (x, z) in spots.items():
+                s.cmd(f'loot spawn {x + 1}.0 -60 {z}.5 loot "entities/cow"' if kind == 'item' else
+                      f'summon {kind} N_{kind} {x + 1}.0 -60 {z}.5')
+                s.ask(f'querytarget @e[type={kind}]', TARGETS)
+            for _ in range(polls):
+                s.ask('querytarget @e[type=!player]', TARGETS)
+                time.sleep(0.2)
+            for _ in range(2):
+                s.cmd('kill @e[type=!player]')
+                time.sleep(1)
+
+        for i in range(27):
+            frame(s, 'overworld', (6 + 16 * (i % 9), -60, 8 + 16 * (i // 9)), 'x', 2, 3)
+        few = ['item', 'armor_stand', 'cow', 'minecart']
+        wave('no-portal', few, 12)
+        s.cmd('execute in nether run fill 0 60 0 20 70 12 air', 'execute in nether run fill 0 60 0 20 60 12 stone')
+        place(s, 'nether', (8, 61, 5), 'x', 2, 3, {}, (0, 0))
+        wave('portal', few, 12)
+        s.join(PLAYER)
+        s.cmd(f'tp {PLAYER} 72 -50 72')
+        time.sleep(3)
+        for number, kinds in enumerate(TRAVELLERS):
+            wave(f'wave{number}', kinds, 90 if number == 0 else 25)
+
+
+def logged(s: Session, name: str, pattern: str, start: int, timeout: float) -> re.Match[str] | None:
+    """Waits for a line of a client's log after byte `start`."""
+    log, deadline = s.out / f'{name}.log', time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with log.open('rb') as file:
+            file.seek(start)
+            if match := re.search(pattern, file.read().decode('utf-8', 'replace')):
+                return match
+        time.sleep(0.05)
+    return None
+
+
+ARRIVED = r'server teleport tick=\d+ position=\[(\S+), (\S+), (\S+)\] mode=Respawn'
+
+
+def enter(s: Session, label: str, dimension: str, spot: str, timeout: float = 20.0) -> tuple[float, float, float] | None:
+    """Puts the player into a portal; where it comes out (its eyes)."""
+    start = (s.out / f'{PLAYER}.log').stat().st_size
+    s.mark(label)
+    s.cmd(f'execute as {PLAYER} in {dimension} run tp @s {spot}')
+    match = logged(s, PLAYER, ARRIVED, start, timeout)
+    place_ = tuple(float(v) for v in match.groups()) if match else None
+    s.record('arrival', label=label, eyes=place_)
+    return place_
+
+
+def lit(s: Session, dimension: str, at: tuple[int, int, int], axis: str = 'x', width: int = 2) -> None:
+    """A lit portal in a room of its own, floored with stone."""
+    x, y, z = at
+    s.cmd(f'{IN[dimension]}fill {x - 3} {y - 1} {z - 3} {x + 4 + width} {y + 4} {z + 4 + width} air',
+          f'{IN[dimension]}fill {x - 3} {y - 1} {z - 3} {x + 4 + width} {y - 1} {z + 4 + width} stone')
+    place(s, dimension, at, axis, width, 3, {}, (0, 0))
+
+
+def put_out(s: Session, dimension: str, at: tuple[float, float, float]) -> None:
+    x, y, z = (int(v // 1) for v in at)
+    y = max(y, {'overworld': -60, 'nether': 3}[dimension])
+    s.cmd(f'{IN[dimension]}fill {x - 5} {y - 5} {z - 5} {x + 5} {y + 5} {z + 5} air replace portal')
+
+
+# Portals in the Nether around the ideal point of a portal at (800, 70, 800),
+# as offsets from (100, 70, 100); BDS picks one or builds another.
+LINKS = {
+    'none': [],
+    **{f'x{d}': [(d, 0, 0)] for d in (10, 16, 17, 60, 127, 128, 129, 130, -127, -128, -129, -130)},
+    **{f'z{d}': [(0, 0, d)] for d in (17, 127, 128, 129, -128, -129)},
+    'diagonal90': [(90, 0, 90)], 'diagonal127': [(127, 0, 127)],
+    'up40': [(0, 40, 0)], 'down60': [(0, -60, 0)],
+    'x20-xm20': [(20, 0, 0), (-20, 0, 0)], 'xm20-x20': [(-20, 0, 0), (20, 0, 0)],
+    'x20-z20': [(20, 0, 0), (0, 0, 20)], 'z20-x20': [(0, 0, 20), (20, 0, 0)],
+    'up20-down20': [(0, 20, 0), (0, -20, 0)], 'down20-up20': [(0, -20, 0), (0, 20, 0)],
+    'x20-x8up40': [(20, 0, 0), (8, 40, 0)], 'x30-x20z20': [(30, 0, 0), (20, 0, 20)],
+}
+
+
+def links(args: argparse.Namespace) -> None:
+    """Which existing portal a player comes out of (Q5)."""
+    with Session('links', args.out, snapshot=True, gamemode='creative') as s:
+        s.cmd(*QUIET, 'gamerule dofiretick true')
+        if args.way in ('both', 'in'):
+            s.load_chunks('nether', -4, 5, 15, 7)
+            s.load_chunks('nether', 5, -3, 7, 15)
+            s.load_chunks('nether', 13, 13, 15, 15)
+            s.await_loaded('nether', [(x * 16, 100) for x in range(-4, 16)] + [(100, z * 16) for z in range(-3, 16)] + [(230, 230)], 200)
+            link_cases(s, 'overworld', (800, 70, 800), 'nether', (100, 70, 100))
+        if args.way in ('both', 'out'):
+            s.cmd('execute in nether run tickingarea remove_all')
+            s.load_chunks('overworld', 41, 49, 60, 51)
+            s.load_chunks('overworld', 49, 41, 51, 60)
+            s.load_chunks('overworld', 57, 57, 60, 60)
+            s.await_loaded('overworld', [(x * 16, 800) for x in range(41, 61)] + [(800, z * 16) for z in range(41, 61)] + [(927, 927)], 200)
+            link_cases(s, 'nether', (100, 70, 100), 'overworld', (800, 70, 800))
+
+
+def link_cases(s: Session, source: str, at: tuple[int, int, int], target: str, ideal: tuple[int, int, int]) -> None:
+    if PLAYER not in s.clients:
+        s.join(PLAYER)
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+    x, y, z = at
+    s.cmd(f'execute as {PLAYER} in {source} run tp @s {x} {y + 6} {z}')
+    time.sleep(4)
+    lit(s, source, at)
+    for name, offsets in LINKS.items():
+        for offset in offsets:
+            lit(s, target, tuple(a + b for a, b in zip(ideal, offset)))
+        time.sleep(1.5)
+        out = enter(s, f'{source}-{name}', source, f'{x + 1} {y} {z + 0.5}', 25)
+        print(name, offsets, '->', out and tuple(round(a - b, 3) for a, b in zip(out, ideal)), flush=True)
+        if out:
+            put_out(s, target, out)
+        for offset in offsets:
+            put_out(s, target, tuple(a + b + 1 for a, b in zip(ideal, offset)))
+        s.cmd(f'execute as {PLAYER} in {source} run tp @s {x} {y + 6} {z + 3}')
+        time.sleep(1.5)
+
+
+# Where new portals are built: spots in the Nether, 28 blocks apart over the
+# chunks of the reference world, and the height of the Overworld portal.
+BUILDS = [(x, [70, -60, 110, 40, 200, 70, 31][i % 7], z)
+          for i, (x, z) in enumerate((x, z) for x in range(-112, 113, 28) for z in range(-112, 113, 28))]
+
+
+def builds(args: argparse.Namespace) -> None:
+    """Where BDS builds a portal when the other side has none (Q5): the
+    Nether of the seed `terrain` saved untouched."""
+    first, count = args.part
+    with Session(f'builds{first}', args.out, snapshot=True, gamemode='creative') as s:
+        s.cmd(*QUIET, 'gamerule dofiretick true')
+        s.join(PLAYER)
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        for x, y, z in BUILDS[first:first + count]:
+            s.cmd(f'execute as {PLAYER} in overworld run tp @s {8 * x + 20} -60 {8 * z}')
+            s.await_loaded('overworld', [(8 * x, 8 * z)])
+            time.sleep(0.7)
+            lit(s, 'overworld', (8 * x, y, 8 * z))
+            time.sleep(0.4)
+            out = enter(s, f'build_{x}_{y}_{z}'.replace('-', 'm'), 'overworld', f'{8 * x + 1} {y} {8 * z + 0.5}', 25)
+            print((x, y, z), '->', out and tuple(round(a, 3) for a in out), flush=True)
+            time.sleep(0.4)
+            if out:
+                put_out(s, 'nether', out)
+
+
+# Where in a portal the player comes out: the source's axis and width, the
+# entry (along the width, up, and across it), the yaw, and the target's axis and width.
+PLACES = [
+    *(('x', 4, (a, 0.0, 0.5), 0, 'x', 4) for a in (0.3, 1.2, 1.9, 2.4, 3.7)),
+    *(('x', 4, (a, 0.0, 0.5), 0, 'z', 4) for a in (0.3, 2.4, 3.7)),
+    *(('z', 4, (a, 0.0, 0.5), 0, 'x', 4) for a in (0.3, 2.4, 3.7)),
+    ('z', 4, (1.5, 0.0, 0.5), 0, 'z', 4), ('x', 2, (0.4, 0.0, 0.5), 30, 'x', 5), ('x', 5, (4.6, 0.0, 0.5), 30, 'x', 2),
+    ('x', 2, (0.4, 0.0, 0.5), 30, 'z', 21), ('x', 21, (18.5, 0.0, 0.5), -45, 'x', 21), ('x', 3, (0.5, 1.0, 0.2), 170, 'x', 3),
+    ('x', 3, (2.5, 0.0, 0.8), 170, 'z', 3),
+]
+
+
+def places(args: argparse.Namespace) -> None:
+    """The place and the look of a player coming out of a portal, and which
+    of two portals above and below it takes (Q5)."""
+    at, ideal = (800, 70, 800), (100, 70, 100)
+    with Session('places', args.out, gamemode='creative') as s:
+        s.cmd(*QUIET, 'gamerule dofiretick true')
+        s.load_chunks('nether', 3, 3, 9, 9)
+        s.await_loaded('nether', [(x * 16, z * 16) for x in range(3, 10) for z in range(3, 10)], 200)
+        s.join(PLAYER)
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        s.cmd(f'tp {PLAYER} 800 -60 806')
+        time.sleep(4)
+        for number, (axis, width, (along, up, across), yaw, to_axis, to_width) in enumerate(PLACES):
+            lit(s, 'overworld', at, axis, width)
+            lit(s, 'nether', ideal, to_axis, to_width)
+            time.sleep(1.2)
+            x, z = (800 + along, 800 + across) if axis == 'x' else (800 + across, 800 + along)
+            out = enter(s, f'place{number}', 'overworld', f'{x} {70 + up} {z} {yaw} 10')
+            print(PLACES[number], '->', out and tuple(round(a - b, 3) for a, b in zip(out, ideal)), flush=True)
+            s.cmd(f'execute as {PLAYER} in overworld run tp @s 800 -60 806')
+            for dimension, centre in (('overworld', at), ('nether', ideal)):
+                x, y, z = centre
+                s.cmd(f'{IN[dimension]}fill {x - 3} {y - 1} {z - 3} {x + 25} {y + 4} {z + 25} air')
+            time.sleep(1.2)
+        lit(s, 'overworld', at)
+        for up, down in ((21, 20), (22, 20), (23, 20), (24, 20), (20, 23), (24, 24)):
+            lit(s, 'nether', (100, 70 - down, 100))
+            lit(s, 'nether', (100, 70 + up, 100))
+            time.sleep(1.2)
+            out = enter(s, f'up{up}-down{down}', 'overworld', '801 70 800.5')
+            print(f'up {up}, down {down}', '->', out and round(out[1] - 71.62, 2), flush=True)
+            put_out(s, 'nether', (101, 71 - down, 100))
+            put_out(s, 'nether', (101, 71 + up, 100))
+            s.cmd(f'execute as {PLAYER} in overworld run tp @s 800 -60 806')
+            time.sleep(1.2)
+
+
+def waits(args: argparse.Namespace) -> None:
+    """How long a player waits in a portal, and when it may use one again
+    (Q6). Read with `exchange --only ChangeDimension,MovePlayer`."""
+    inside, beside = '7 -60 8.5', '7 -60 12.5'
+    with Session('waits', args.out) as s:
+        s.cmd(*QUIET, 'gamerule dofiretick true')
+        for rule in ('playersNetherPortalDefaultDelay', 'playersNetherPortalCreativeDelay'):
+            s.cmd(f'gamerule {rule}')
+        s.load_chunks('overworld', 0, 0, 1, 1)
+        s.load_chunks('nether', -1, -1, 0, 0)
+        s.await_loaded('overworld', [(0, 0), (31, 31)])
+        s.await_loaded('nether', [(-16, -16), (15, 15)])
+        place(s, 'overworld', (6, -60, 8), 'x', 2, 3, {}, (0, 0))
+        lit(s, 'nether', (0, 70, 1))
+        s.join(PLAYER)
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        s.cmd(f'effect {PLAYER} resistance 10000 4 true')
+        there = f'execute as {PLAYER} in nether run tp @s'
+        home = f'execute as {PLAYER} in overworld run tp @s'
+
+        def go(label: str, mode: str, wait: float, *extra: str) -> None:
+            s.cmd(f'{home} {beside}', f'gamemode {mode} {PLAYER}')
             time.sleep(1)
-            s.cmd('kill @e[type=!player]', 'execute in nether run kill @e[type=!player]')
-            time.sleep(1)
+            for order in extra:
+                s.order(PLAYER, order)
+            time.sleep(0.3)
+            s.mark(label)
+            s.cmd(f'{home} {inside}')
+            time.sleep(wait)
+
+        for lap in range(3):
+            for mode in ('survival', 'creative', 'adventure'):
+                go(f'{mode}-{lap}', mode, 6.5 if mode != 'creative' else 1.5)
+        go('spectator', 'spectator', 6)
+        go('sneaking', 'survival', 6.5, 'sneak on')
+        s.order(PLAYER, 'sneak off')
+        # Out for a moment at half the wait.
+        go('interrupted', 'survival', 2)
+        s.cmd(f'{home} {beside}', f'{home} {inside}')
+        time.sleep(6.5)
+        # Staying inside after the arrival.
+        go('stay', 'creative', 32)
+        for ticks in (1, 10, 100, 300):
+            go(f'again-creative-{ticks}', 'creative', 1.5)
+            s.cmd(f'{there} 1 70 4.5')
+            time.sleep(ticks / 20)
+            s.mark(f'again-creative-{ticks}-in')
+            s.cmd(f'{there} 1 70 1.5')
+            time.sleep(3)
+        for ticks in (1, 100):
+            go(f'again-survival-{ticks}', 'survival', 6.5)
+            s.cmd(f'{there} 1 70 4.5')
+            time.sleep(ticks / 20)
+            s.mark(f'again-survival-{ticks}-in')
+            s.cmd(f'{there} 1 70 1.5')
+            time.sleep(7)
+        # Leaving the server while waiting in the portal.
+        go('left', 'survival', 2)
+        s.step(['quit', PLAYER])
+        shutil.move(s.out / PLAYER, s.out / f'{PLAYER}-1')
+        s.join(PLAYER)
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        s.mark('joined')
+        time.sleep(7)
+        s.mark('end')
+        time.sleep(0.5)
+
+
+def pillars(args: argparse.Namespace) -> None:
+    """The obsidian pillars of the End island for other seeds, saved."""
+    for seed in args.seeds.split(','):
+        with Session(f'pillars{seed}', args.out and args.out / seed, snapshot=True, level_seed=seed) as s:
+            s.load_chunks('the_end', -4, -4, 4, 4)
+            s.await_loaded('the_end', [(x * 16, z * 16) for x in range(-4, 5) for z in range(-4, 5)])
+            s.cmd('execute in the_end run fill -64 255 -64 79 255 79 glass',
+                  'execute in the_end run tickingarea remove_all')
+            time.sleep(8)
 
 
 # ---------------------------------------------------------------- reading
@@ -485,7 +791,7 @@ def exchange(args: argparse.Namespace) -> None:
             if not args.mark or label in args.mark.split(','):
                 print(f'== {label} (t{tick}, {ms} ms)')
             continue
-        if args.mark and label not in args.mark.split(',') or name in hide:
+        if args.mark and label not in args.mark.split(',') or name in hide or args.only and name not in args.only.split(','):
             continue
         if run and run[2:4] == (way, name) and not args.unfold:
             run = (*run[:5], run[5] + 1, ms)
@@ -498,15 +804,25 @@ def exchange(args: argparse.Namespace) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
-    for name, run in {'travel': travel, 'terrain': terrain, 'frames': frames,
-                      'travellers': travellers}.items():
+    for name, run in {'travel': travel, 'answers': answers, 'terrain': terrain, 'frames': frames,
+                      'travellers': travellers, 'pillars': pillars,
+                      'links': links, 'builds': builds, 'places': places,
+                      'waits': waits}.items():
         command = commands.add_parser(name, help=run.__doc__)
         command.add_argument('--out', type=Path)
+        if run is builds:
+            command.add_argument('--part', type=lambda text: tuple(map(int, text.split(':'))), default=(0, len(BUILDS)),
+                                 help='FIRST:COUNT of the spots')
+        if run is links:
+            command.add_argument('--way', choices=['in', 'out', 'both'], default='both')
+        if run is pillars:
+            command.add_argument('--seeds', default='1,-7,8589934597')
         command.set_defaults(run=run)
     command = commands.add_parser('exchange', help=exchange.__doc__)
     command.add_argument('capture', type=Path)
     command.add_argument('--mark', help='only these marks (comma separated)')
     command.add_argument('--hide', help='packets to leave out (comma separated)')
+    command.add_argument('--only', help='only these packets (comma separated)')
     command.add_argument('--unfold', action='store_true')
     command.add_argument('--width', type=int, default=220)
     command.set_defaults(run=exchange)

@@ -48,6 +48,8 @@ pub struct Travel {
     pub answer: Answer,
     /// Whether it reports its loading screen.
     pub screens: bool,
+    /// Whether it stays where it was, whatever position the server gives.
+    pub stay: bool,
     /// The change it has not answered yet: the loading screen id, and the
     /// inputs sent since.
     pending: Option<(Option<u32>, u32)>,
@@ -58,6 +60,7 @@ impl Default for Travel {
         Self {
             answer: Answer::default(),
             screens: true,
+            stay: false,
             pending: None,
         }
     }
@@ -94,6 +97,11 @@ impl Travel {
         if due { self.finish(ack()) } else { Vec::new() }
     }
 
+    /// The loading screen id of the change not answered yet.
+    pub fn pending_screen(&self) -> Option<u32> {
+        self.pending.and_then(|(screen, _)| screen)
+    }
+
     /// Answer now (`dimension-done`), a change pending or not.
     pub fn finish(&mut self, ack: McpePacket) -> Vec<McpePacket> {
         let screen = self.pending.take().and_then(|(screen, _)| screen);
@@ -103,6 +111,19 @@ impl Travel {
         }
         packets
     }
+}
+
+/// The start or end of a loading screen on its own (`screen-start`,
+/// `screen-done`): `id` is `None` for one no server packet asked for.
+pub fn screen(start: bool, id: Option<u32>) -> McpePacket {
+    loading_screen(
+        if start {
+            Screen::Startloadingscreen
+        } else {
+            Screen::Endloadingscreen
+        },
+        id,
+    )
 }
 
 fn loading_screen(kind: Screen, id: Option<u32>) -> McpePacket {
@@ -163,6 +184,8 @@ mod tests {
         travel.begin(None, ack());
         assert_eq!(shape(&travel.input(true, ack)), "");
         assert_eq!(shape(&travel.finish(ack())), "A E-1");
+        travel.begin(Some(9), ack());
+        assert_eq!(shape(&[screen(false, travel.pending_screen())]), "E9");
         assert_eq!(Answer::parse("sometimes"), None);
     }
 }

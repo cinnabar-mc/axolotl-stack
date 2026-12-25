@@ -94,6 +94,10 @@
 //! * `loading-screen on|off`: whether it reports its loading screen around the
 //!   answer (`ServerboundLoadingScreen`, on by default);
 //! * `dimension-done`: answer now, whether a change is pending or not;
+//! * `screen-start` / `screen-done`: only the start or the end of a loading
+//!   screen, with the pending change's id;
+//! * `dimension-stay on|off`: keep the old position through the next changes and
+//!   teleports;
 //! * `credits-done`: say the end credits are over (`ShowCredits`).
 //!
 //! `--script FILE` drives the client without the plugin, against any
@@ -315,6 +319,10 @@ enum Order {
     LoadingScreen(bool),
     /// Answer a `ChangeDimension` now.
     DimensionDone,
+    /// Only the start (or end) of a loading screen.
+    Screen(bool),
+    /// Keep the old position through dimension changes and teleports.
+    DimensionStay(bool),
     /// The end credits are over.
     CreditsDone,
     /// Item release `Release`.
@@ -883,6 +891,9 @@ fn parse_order(text: &str) -> Option<Order> {
         "dimension-ack" => dimension::Answer::parse(words.next()?).map(Order::DimensionAck),
         "loading-screen" => switch(words.next()).map(Order::LoadingScreen),
         "dimension-done" => Some(Order::DimensionDone),
+        "screen-start" => Some(Order::Screen(true)),
+        "screen-done" => Some(Order::Screen(false)),
+        "dimension-stay" => switch(words.next()).map(Order::DimensionStay),
         "credits-done" => Some(Order::CreditsDone),
         "equip-head" | "equip-feet" => Some(Order::Equip {
             slot: u8::try_from(numbers(words, 1)?[0]).ok()?,
@@ -1519,6 +1530,17 @@ impl Player {
             }
             Order::DimensionAck(answer) => self.travel.answer = answer,
             Order::LoadingScreen(on) => self.travel.screens = on,
+            Order::Screen(start) => {
+                return Ok(vec![dimension::screen(start, self.travel.pending_screen())]);
+            }
+            Order::DimensionStay(on) => {
+                self.travel.stay = on;
+                self.teleport_mode = if on {
+                    TeleportMode::Ignore
+                } else {
+                    TeleportMode::Follow
+                };
+            }
             Order::DimensionDone => {
                 let ack = self.action(EnumsPlayerActionType::Changedimensionack);
                 return Ok(self.travel.finish(ack));
@@ -2573,7 +2595,9 @@ impl Player {
                     "dimension change"
                 );
                 self.world.enter(packet.dimension_id.value)?;
-                self.place(&packet.position, false);
+                if !self.travel.stay {
+                    self.place(&packet.position, false);
+                }
                 let ack = self.action(EnumsPlayerActionType::Changedimensionack);
                 return Ok(self.travel.begin(packet.loading_screen_id, ack));
             }
