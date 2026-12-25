@@ -715,6 +715,53 @@ mod tests {
         assert_eq!(runs(&mut h, "named"), Some(2));
     }
 
+    /// Every player is sent, byte for byte, what BDS sent its two for `reload` and again for
+    /// `reload all`.
+    #[test]
+    fn a_reload_tells_everybody_what_bds_tells() {
+        use crate::server::game::client_packets::tests::{PROTOCOL, encode, payload};
+        const RUN: &str = "rows-3/reload";
+        let recorded = |reload: std::ops::RangeInclusive<u32>| -> Vec<Vec<u8>> {
+            let folder = std::fs::read_dir(format!("{PROTOCOL}/{RUN}")).unwrap();
+            let mut files: Vec<String> = folder
+                .map(|file| file.unwrap().file_name().into_string().unwrap())
+                .filter(|name| {
+                    let seq = name.split('-').next().unwrap().parse::<u32>();
+                    seq.is_ok_and(|seq| reload.contains(&seq))
+                })
+                .collect();
+            files.sort();
+            let read = |name: &String| payload(&format!("{RUN}/{name}"));
+            files.iter().map(read).collect()
+        };
+        let mut h = Harness::new();
+        let players = [h.player("Op", true), h.player("Watcher", false)];
+        for (line, bds) in [("reload", 1741..=1746), ("reload all", 2049..=2054)] {
+            let bds = recorded(bds);
+            assert_eq!(bds.len(), 6);
+            for player in players {
+                h.sent(player);
+            }
+            let output = execute(h.world(), CommandSource::server(), line);
+            assert_eq!(output.messages[0].key, "commands.reload.success", "{line}");
+            for player in players {
+                let sent: Vec<Vec<u8>> = h
+                    .sent(player)
+                    .iter()
+                    .map(|packet| match packet {
+                        McpePacketData::ClientboundDebugRendererPacket(packet) => encode(packet),
+                        McpePacketData::ClientboundDataDrivenUiCloseScreenPacket(packet) => {
+                            encode(packet)
+                        }
+                        McpePacketData::UpdateSoftEnumPacket(packet) => encode(packet),
+                        other => panic!("{line}: {other:?}"),
+                    })
+                    .collect();
+                assert_eq!(sent, bds, "{line}");
+            }
+        }
+    }
+
     #[test]
     fn functions_run_their_entries_and_schedules_run_them_later() {
         let mut h = Harness::new();
@@ -794,53 +841,6 @@ mod tests {
 #[cfg(test)]
 mod bds_capture {
     use crate::command::exec::evidence::Replay;
-
-    /// Every player is sent, byte for byte, what BDS sent its two for `reload` and again for
-    /// `reload all`.
-    #[test]
-    fn a_reload_tells_everybody_what_bds_tells() {
-        use crate::server::game::client_packets::tests::{PROTOCOL, encode, payload};
-        const RUN: &str = "rows-3/reload";
-        let recorded = |reload: std::ops::RangeInclusive<u32>| -> Vec<Vec<u8>> {
-            let folder = std::fs::read_dir(format!("{PROTOCOL}/{RUN}")).unwrap();
-            let mut files: Vec<String> = folder
-                .map(|file| file.unwrap().file_name().into_string().unwrap())
-                .filter(|name| {
-                    let seq = name.split('-').next().unwrap().parse();
-                    seq.is_ok_and(|seq: u32| reload.contains(&seq))
-                })
-                .collect();
-            files.sort();
-            let read = |name: &String| payload(&format!("{RUN}/{name}"));
-            files.iter().map(read).collect()
-        };
-        let mut h = Harness::new();
-        let players = [h.player("Op", true), h.player("Watcher", false)];
-        for (line, bds) in [("reload", 1741..=1746), ("reload all", 2049..=2054)] {
-            let bds = recorded(bds);
-            assert_eq!(bds.len(), 6);
-            for player in players {
-                h.sent(player);
-            }
-            let output = execute(h.world(), CommandSource::server(), line);
-            assert_eq!(output.messages[0].key, "commands.reload.success", "{line}");
-            for player in players {
-                let sent: Vec<Vec<u8>> = h
-                    .sent(player)
-                    .iter()
-                    .map(|packet| match packet {
-                        McpePacketData::ClientboundDebugRendererPacket(packet) => encode(packet),
-                        McpePacketData::ClientboundDataDrivenUiCloseScreenPacket(packet) => {
-                            encode(packet)
-                        }
-                        McpePacketData::UpdateSoftEnumPacket(packet) => encode(packet),
-                        other => panic!("{line}: {other:?}"),
-                    })
-                    .collect();
-                assert_eq!(sent, bds, "{line}");
-            }
-        }
-    }
 
     #[test]
     fn functions_and_schedules_match_the_bds_capture() {
