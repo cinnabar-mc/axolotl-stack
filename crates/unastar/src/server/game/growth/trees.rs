@@ -198,7 +198,7 @@ impl<T: LitTarget> Ground for T {
 
 /// The world a feature runs on: the live blocks under what it wrote, in the
 /// Java states it works in.
-struct Plot<'a> {
+pub(super) struct Plot<'a> {
     ground: &'a dyn Ground,
     cells: HashMap<IVec3, JavaState>,
     /// The cells written, each once, in order.
@@ -227,21 +227,19 @@ impl<'a> Plot<'a> {
         state.map(as_java)
     }
 
-    /// The blocks to change, as Bedrock states; `None` when part of the
-    /// ground is not loaded. States of the block that is there already are
-    /// left out, and so are blocks the feature broke at its edge: the block
-    /// updates of the live world decide about those.
-    fn finish(self, cleared: &[IVec3]) -> Option<Vec<(IVec3, u32)>> {
-        if self.unloaded {
-            return None;
-        }
+    /// The blocks to change, as Bedrock states. States of the block that is
+    /// there already are left out, and, unless the feature `digs`, so are blocks
+    /// it broke at its edge: the block updates of the live world decide about
+    /// those.
+    fn finish(self, cleared: &[IVec3], digs: bool) -> Vec<(IVec3, u32)> {
         let changes = self.written.iter().filter_map(|&pos| {
             let now = *self.cells.get(&pos)?;
             let before = as_java(self.ground.state(pos)?);
-            let kept = now.block() == before.block() || (now.is_air() && !cleared.contains(&pos));
+            let broken = now.is_air() && !digs && !cleared.contains(&pos);
+            let kept = now.block() == before.block() || broken;
             (!kept).then(|| (pos, JAVA_TO_BEDROCK[usize::from(now.0)]))
         });
-        Some(changes.collect())
+        changes.collect()
     }
 }
 
@@ -320,6 +318,16 @@ impl FeatureWorld for Plot<'_> {
     fn set_block_entity(&mut self, _pos: BlockPos, _data: BlockEntityData) {}
 }
 
+/// Why a feature was not built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotBuilt {
+    /// It does not fit where it was to be, or a block that holds something is in
+    /// its way.
+    NoRoom,
+    /// It looked at blocks that are not loaded.
+    NotLoaded,
+}
+
 /// Grow `feature` at `origin` in place of the plants on `cleared`. Without
 /// room, or beside chunks that are not loaded, nothing changes.
 fn grow<T: LitTarget>(
@@ -328,19 +336,45 @@ fn grow<T: LitTarget>(
     origin: IVec3,
     cleared: &[IVec3],
     rng: &mut impl Rng,
-) -> bool {
+) {
+    // A plant that did not grow is still there to try again.
+    let _ = build(
+        world,
+        |plot, random, at| feature.place(plot, random, at),
+        origin,
+        cleared,
+        false,
+        rng,
+    );
+}
+
+/// Put what `place` makes at `origin` into the world, in place of the plants on
+/// `cleared`: all of it, or nothing. A feature that `digs` takes blocks away too.
+pub(super) fn build<T: LitTarget>(
+    world: &mut T,
+    place: impl FnOnce(&mut Plot<'_>, &mut FeatureRandom, BlockPos) -> bool,
+    origin: IVec3,
+    cleared: &[IVec3],
+    digs: bool,
+    rng: &mut impl Rng,
+) -> Result<(), NotBuilt> {
     let changes = {
         let mut plot = Plot::new(&*world, cleared, rng.next_u64() as i64);
         let mut random = FeatureRandom::new(rng.next_u64() as i64);
         let at = BlockPos::new(origin.x, origin.y, origin.z);
-        if !feature.place(&mut plot, &mut random, at) {
-            return false;
+        let fits = place(&mut plot, &mut random, at);
+        if plot.unloaded {
+            return Err(NotBuilt::NotLoaded);
         }
-        match plot.finish(cleared) {
-            Some(changes) => changes,
-            None => return false,
+        if !fits {
+            return Err(NotBuilt::NoRoom);
         }
+        plot.finish(cleared, digs)
     };
+    // What a chest or a sign in the way holds would be gone.
+    if changes.iter().any(|&(pos, _)| world.has_actor(pos)) {
+        return Err(NotBuilt::NoRoom);
+    }
     for &(pos, state) in &changes {
         world.write(pos, state);
     }
@@ -356,7 +390,7 @@ fn grow<T: LitTarget>(
             world.settle(pos);
         }
     }
-    true
+    Ok(())
 }
 
 /// The offsets of four saplings that grow together, from their north-west one.

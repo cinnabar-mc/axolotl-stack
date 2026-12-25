@@ -106,6 +106,9 @@ Current golden artifacts:
 - `map_colors.json` (**OUT_DIR only**, `build/map_colors.rs`): what every block state shows on a map
   and the grass, leaf and water colours of every biome, from the native tables and the packs;
   `map_colors::{of,biome}`. `data/overrides/map_tints.json` lists the blocks a biome colours.
+- `data/overrides/structure_names.json`: the Java structures behind each name `/locate structure`
+  and the packs' `exploration_map` functions use, and the data value and icon of the map to each;
+  `structure_names::{java,map,destination}`.
 - `biomes.json` (**OUT_DIR only**): 89 native IDs/definitions enriched with
   complete pack components, tags and climate; `biomes::{vanilla,get,iter}`.
 - `items.kdl`: 2,076 native IDs/stack limits/properties/tags plus packet registry metadata.

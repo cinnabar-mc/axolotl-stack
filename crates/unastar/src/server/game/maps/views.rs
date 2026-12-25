@@ -16,7 +16,8 @@ use jolyne::valentine::types::{
 };
 use jolyne::valentine::{ClientboundMapItemDataPacket, McpePacket};
 
-use super::data::{MapData, SIDE};
+use super::data::{Destination, MapData, SIDE};
+use super::record::DESTINATION_ROTATION;
 use crate::entity::components::PlayerSession;
 use crate::server::game::block_actors::block_pos;
 
@@ -37,6 +38,10 @@ const NEW_MAPS: Rate = Rate {
 };
 /// How far off the map a player still has a mark at its edge, in pixels.
 const OFF_MAP: f64 = 320.0;
+
+/// The colours of marks, ARGB: a treasure's cross is red.
+const WHITE: i32 = -1;
+const RED: i32 = 0xffff_0000_u32 as i32;
 
 /// A mark on a map, and what it stands for.
 #[derive(Debug, Clone, PartialEq)]
@@ -75,6 +80,18 @@ impl Marker {
         })
     }
 
+    /// What an explorer map leads to.
+    pub fn destination(map: &MapData, destination: &Destination) -> Self {
+        let [x, z] = destination.block;
+        let at = map.offset(f64::from(x), f64::from(z)).map(half_pixels);
+        Self {
+            icon: destination.icon,
+            rotation: DESTINATION_ROTATION as u8,
+            at,
+            subject: on_block(IVec3::new(x, 0, z)),
+        }
+    }
+
     /// A frame the map hangs in; `None` when it hangs off the map.
     pub fn frame(map: &MapData, pos: IVec3, rotation: u8) -> Option<Self> {
         let [x, z] = map.offset(f64::from(pos.x), f64::from(pos.z));
@@ -83,11 +100,7 @@ impl Marker {
             icon: Icon::Markergreen,
             rotation,
             at: [half_pixels(x), half_pixels(z)],
-            subject: MapItemTrackedActorUniqueId {
-                type_: EnumsMapItemTrackedActorType::Blockentity,
-                entity_id: None,
-                block_position: Some(block_pos(pos)),
-            },
+            subject: on_block(pos),
         })
     }
 
@@ -98,8 +111,21 @@ impl Marker {
             x: self.at[0] as u8,
             y: self.at[1] as u8,
             label: Default::default(),
-            color: MceColor { color: -1 },
+            color: MceColor {
+                color: match self.icon {
+                    Icon::Xwhite => RED,
+                    _ => WHITE,
+                },
+            },
         }
+    }
+}
+
+fn on_block(pos: IVec3) -> MapItemTrackedActorUniqueId {
+    MapItemTrackedActorUniqueId {
+        type_: EnumsMapItemTrackedActorType::Blockentity,
+        entity_id: None,
+        block_position: Some(block_pos(pos)),
     }
 }
 
@@ -108,7 +134,8 @@ fn sixteenths(yaw: f32) -> u8 {
     (((yaw + round) * 16.0 / 360.0) as i32 & 15) as u8
 }
 
-fn half_pixels(offset: f64) -> i8 {
+/// A place on a map as its marks give it: half pixels from the middle.
+pub(super) fn half_pixels(offset: f64) -> i8 {
     // The cast clamps to the ends of the map.
     (offset * 2.0 + 0.5) as i8
 }

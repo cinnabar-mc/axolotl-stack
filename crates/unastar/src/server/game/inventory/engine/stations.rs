@@ -17,11 +17,13 @@ use super::{
     CREATED_OUTPUT_SLOT, CraftingGrid, EMPTY, ExpectedConsumption, GridCraftError, ItemStack,
     Request, ScreenKind, Status, Store, ValidationError, fresh_net_id,
 };
-use crate::crafting::execution::SmithingPlan;
+use crate::crafting::execution::{GridSize, SmithingPlan};
 use crate::entity::components::StationKind;
+use crate::item::enchant::with_custom_name;
 use crate::item::enchanting::enchanted;
 use crate::registry::ItemRegistry;
 use crate::server::game::maps::Maps;
+use crate::server::game::maps::items::NewMap;
 
 /// What station crafts depend on besides the slots.
 #[derive(Clone, Copy)]
@@ -264,24 +266,82 @@ impl Request<'_, '_> {
         if map.count < crafts || material.count < crafts {
             return Err(MAKES_NOTHING);
         }
-        let (output, new) = station
+        let made = station
             .maps
-            .and_then(|maps| station.rules.maps.worked(map, material, maps))
-            .filter(|(_, new)| new.is_none() || station.new_maps > 0)
+            .and_then(|maps| station.rules.maps.worked(map, material, maps));
+        let inputs = [
+            (CARTOGRAPHY_INPUT_SLOT, crafts),
+            (CARTOGRAPHY_ADDITIONAL_SLOT, crafts),
+        ];
+        self.make_map(made, crafts, &inputs)
+    }
+
+    /// The crafting grid: what the filled map in it and the other items make,
+    /// `num_crafts` times.
+    pub(super) fn craft_map_in_grid(&mut self, num_crafts: u32) -> Result<(), Status> {
+        let station = self.ctx.station;
+        let (size, cells) = match self.ctx.screen {
+            ScreenKind::Workbench => (GridSize::ThreeByThree, 9),
+            _ => (GridSize::TwoByTwo, 4),
+        };
+        let slots: Vec<u8> = (0..cells).filter_map(|cell| size.ui_slot(cell)).collect();
+        let grid: Vec<&ItemStack> = slots.iter().map(|slot| self.ui_stack(*slot)).collect();
+        let crafts = u8::try_from(num_crafts)
+            .ok()
+            .filter(|crafts| *crafts != 0)
+            .ok_or(Status::Invalidnumcrafts)?;
+        let filled = || {
+            grid.iter()
+                .zip(&slots)
+                .filter(|(stack, _)| !stack.is_empty())
+        };
+        if filled().any(|(stack, _)| stack.count < crafts) {
+            return Err(GridCraftError::Validation(ValidationError::GridMismatch).status());
+        }
+        let made = station
+            .maps
+            .and_then(|maps| station.rules.maps.worked_in_grid(&grid, maps));
+        let inputs: Vec<(u8, u8)> = filled().map(|(_, slot)| (*slot, crafts)).collect();
+        self.make_map(made, crafts, &inputs)
+    }
+
+    /// Create what `crafts` crafts on a map made, if it is something the player
+    /// may make now.
+    fn make_map(
+        &mut self,
+        made: Option<(ItemStack, Option<NewMap>)>,
+        crafts: u8,
+        inputs: &[(u8, u8)],
+    ) -> Result<(), Status> {
+        let (output, new) = made
+            .filter(|(_, new)| new.is_none() || self.ctx.station.new_maps > 0)
             .ok_or(MAKES_NOTHING)?;
         let count = output
             .count
             .checked_mul(crafts)
             .filter(|count| *count <= output.max_stack_size())
             .ok_or(MAKES_NOTHING)?;
-        self.make(
-            output.with_count(count),
-            &[
-                (CARTOGRAPHY_INPUT_SLOT, crafts),
-                (CARTOGRAPHY_ADDITIONAL_SLOT, crafts),
-            ],
-            StationUse::Map(new),
-        );
+        self.make(output.with_count(count), inputs, StationUse::Map(new));
+        Ok(())
+    }
+
+    /// Give what the station made the request's string `name`, if it has one.
+    /// A name has the length the anvil allows.
+    pub(super) fn name_output(&mut self, name: i32) -> Result<(), Status> {
+        let name = usize::try_from(name)
+            .ok()
+            .and_then(|index| self.strings.get(index))
+            .map(|name| &**name)
+            .filter(|name| !name.is_empty());
+        let Some(name) = name else {
+            return Ok(());
+        };
+        if name.chars().count() > unastar_data::stations::anvil().max_name_length {
+            return Err(MAKES_NOTHING);
+        }
+        let output = (Store::Ui, CREATED_OUTPUT_SLOT);
+        let named = with_custom_name(self.staging.get(self.stores, output), Some(name));
+        self.staging.set(output, named);
         Ok(())
     }
 

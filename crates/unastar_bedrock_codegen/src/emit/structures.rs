@@ -310,6 +310,7 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
         arms.push(quote!(#i => #call,));
     }
 
+    let identifiers = data.structures.iter().map(|s| s.identifier.as_str());
     let (nt, np, nl, ns, nset) = (
         templates.len(),
         pools.len(),
@@ -327,6 +328,8 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
         pub static PROCESSOR_LISTS: [structures::ProcessorList; #nl] = [#(#processors),*];
         /// `worldgen/structures` (jigsaw structures).
         pub static JIGSAW_STRUCTURES: [structures::Structure; #ns] = [#(#structures),*];
+        /// Their identifiers.
+        pub static JIGSAW_STRUCTURE_NAMES: [&str; #ns] = [#(#identifiers),*];
         /// `worldgen/structure_sets`.
         pub static STRUCTURE_SETS: [structures::StructureSet; #nset] = [#(#sets),*];
 

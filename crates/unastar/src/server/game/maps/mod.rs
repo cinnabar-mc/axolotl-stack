@@ -7,6 +7,7 @@
 //! - [`requested`]: a client that lacks a map it shows asks for it.
 //! - [`items`]: the map items and the work of the cartography table.
 //! - [`frames`]: the item frames that show maps.
+//! - [`explorer`]: maps to a structure.
 //! - [`data`], [`record`]: the maps of the world and how they are saved.
 //!
 //! The server draws every pixel. `MapInfoRequest` carries pixels of the client
@@ -26,6 +27,7 @@
 
 pub mod data;
 mod draw;
+mod explorer;
 mod frames;
 pub mod items;
 mod record;
@@ -40,10 +42,11 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::MapInfoRequestPacket;
+use unastar_data::structure_names;
 
 pub use data::{Maps, UnsavedMaps, Wanted};
+pub(crate) use explorer::explorer_map;
 
-use super::inventory::containers::CARTOGRAPHY_INPUT_SLOT;
 use super::inventory::stations::StationRules;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
@@ -233,7 +236,8 @@ pub(crate) fn make(world: &mut World, player: Entity, new: NewMap) {
 pub(crate) struct TooMany;
 
 /// Start the map of `stack`, a filled map a command of `who` gives, around `at`.
-/// Any other item needs nothing.
+/// One with the data value of an explorer map leads there; any other item needs
+/// nothing.
 pub(crate) fn start_given(
     world: &mut World,
     who: Option<Entity>,
@@ -241,7 +245,10 @@ pub(crate) fn start_given(
     at: DVec3,
 ) -> Result<(), TooMany> {
     if let Some(map) = shown(stack) {
-        let blank = around(world, at);
+        let mut blank = around(world, at);
+        blank.leads_to = structure_names::destination(stack.damage)
+            .filter(|name| crate::world::search::makes(world, name))
+            .map(str::to_owned);
         begin(world, who, map.id, blank).ok_or(TooMany)?;
     }
     Ok(())
@@ -283,6 +290,7 @@ fn see(world: &mut World, player: Entity, id: i64, players: bool, tick: u64) {
             world.get_resource_or_init::<Markers>().stale.insert(id);
         }
     }
+    explorer::seek(world, player, id);
 }
 
 /// A client asks for a map it has an item of but no pixels. The pixels it
@@ -393,7 +401,7 @@ pub(crate) fn tick(
 }
 
 /// The players with a map in a hand, another one first each tick. Their maps, and
-/// those on cartography tables, are kept in memory.
+/// those in tables and crafting grids, are kept in memory.
 fn holders(
     world: &mut World,
     players: &mut QueryState<Carrying, With<PlayerSession>>,
@@ -402,8 +410,8 @@ fn holders(
     let mut on_tables = Vec::new();
     let mut holders = Vec::new();
     for (player, main, held, offhand, at, ui) in players.iter(world) {
-        let table = ui.and_then(|ui| ui.0.item(usize::from(CARTOGRAPHY_INPUT_SLOT)));
-        on_tables.extend(table.and_then(shown).map(|map| map.id));
+        let table = ui.into_iter().flat_map(|ui| ui.0.slots());
+        on_tables.extend(table.filter_map(shown).map(|map| map.id));
         let hands = [main.0.item(usize::from(held.0)), Some(&offhand.0)];
         let maps = hands.into_iter().flatten().filter_map(shown);
         holders.extend(maps.map(|map| Holder {
@@ -455,7 +463,8 @@ fn draw(world: &mut World, holders: &[Holder], tick: u64) {
             else {
                 continue;
             };
-            if map.locked || map.dimension != terrain.dimension() {
+            let fixed = map.locked || map.leads_to.is_some();
+            if fixed || map.dimension != terrain.dimension() {
                 continue;
             }
             let at = [holder.at.x, holder.at.z];
@@ -523,14 +532,18 @@ fn mark(world: &mut World, holders: &[Holder], tick: u64) {
 /// frames such a map hangs in. `None` when the map is not in memory.
 fn marks(world: &World, holders: &[Holder], id: i64) -> Option<Vec<Marker>> {
     let map = world.resource::<Maps>().get(id)?;
-    let mut marks: Vec<Marker> = Vec::new();
+    let destination = map.destination.as_ref();
+    let mut marks: Vec<Marker> = destination
+        .map(|place| Marker::destination(map, place))
+        .into_iter()
+        .collect();
     if map.dimension != world.get_resource::<ChunkManager>()?.dimension() {
         return Some(marks);
     }
     let on_it = holders
         .iter()
         .filter(|holder| holder.map.id == id && holder.map.players);
-    for holder in on_it.take(MAX_MARKERS) {
+    for holder in on_it.take(MAX_MARKERS - 1) {
         let yaw = world.get::<Rotation>(holder.player).map_or(0.0, |r| r.yaw);
         let actor = world.get::<RuntimeEntityId>(holder.player);
         let marker = actor.and_then(|actor| Marker::player(map, actor.0, holder.at, yaw));

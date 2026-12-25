@@ -5,6 +5,7 @@
 //! bds-cartography.jsonl`), and `/give` only a `map_uuid`
 //! (`command/exec/testdata/bds-give.json`).
 
+use unastar_data::structure_names;
 use zuri_nbt::{NBTTag, tag};
 
 use super::data::{MAX_SCALE, MapData, Maps};
@@ -35,6 +36,7 @@ pub struct MapItems {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shown {
     pub id: i64,
+    /// Whether it marks where players are.
     pub players: bool,
 }
 
@@ -47,9 +49,11 @@ pub fn shown(stack: &ItemStack) -> Option<Shown> {
     let Some(NBTTag::Long(id)) = tag.0.get(MAP_ID) else {
         return None;
     };
+    let marked = matches!(tag.0.get(SHOWS_PLAYERS), Some(NBTTag::Byte(on)) if on.0 != 0);
+    let explorer = structure_names::destination(stack.damage).is_some();
     Some(Shown {
         id: id.0,
-        players: matches!(tag.0.get(SHOWS_PLAYERS), Some(NBTTag::Byte(on)) if on.0 != 0),
+        players: marked || explorer,
     })
 }
 
@@ -126,7 +130,8 @@ impl MapItems {
     /// - a compass: the same map, showing its players.
     ///
     /// `None` for anything else, for a map that is not there, a locked one
-    /// (which can only be copied) and one that is furthest out already.
+    /// or one whose place is still looked for (which can only be copied), and an
+    /// explorer map or one that is furthest out already with paper.
     pub fn worked(
         &self,
         map: &ItemStack,
@@ -139,21 +144,53 @@ impl MapItems {
         if self.is_empty_map(material) {
             return Some((one.with_count(2), None));
         }
-        if data.locked {
+        if data.locked || data.leads_to.is_some() {
             return None;
         }
         if is(material, &self.compass) {
             return (!players).then(|| (showing_players(&one), None));
         }
         let id = maps.free_id();
-        let new = if is(material, &self.paper) && data.scale < MAX_SCALE {
-            NewMap::ZoomedOut { from, id }
-        } else if is(material, &self.pane) {
-            NewMap::Locked { from, id }
-        } else {
+        let made = with_map(&one, id);
+        if is(material, &self.pane) {
+            let locked = made.with_damage(structure_names::LOCKED_MAP_DATA);
+            return Some((locked, Some(NewMap::Locked { from, id })));
+        }
+        // An explorer map keeps its place.
+        let can_grow = data.scale < MAX_SCALE && data.destination.is_none();
+        (is(material, &self.paper) && can_grow)
+            .then_some((made, Some(NewMap::ZoomedOut { from, id })))
+    }
+}
+
+impl MapItems {
+    /// What a crafting grid makes of one filled map and one of each other item
+    /// in it: a copy for each empty map, what a cartography table makes with a
+    /// compass, and with paper all around the map what it makes with paper.
+    pub fn worked_in_grid(
+        &self,
+        grid: &[&ItemStack],
+        maps: &Maps,
+    ) -> Option<(ItemStack, Option<NewMap>)> {
+        let mut filled = grid.iter().filter(|stack| is(stack, &self.filled));
+        let (map, None) = (filled.next()?, filled.next()) else {
             return None;
         };
-        Some((with_map(&one, id), Some(new)))
+        let others: Vec<&ItemStack> = grid
+            .iter()
+            .copied()
+            .filter(|stack| !stack.is_empty() && !is(stack, &self.filled))
+            .collect();
+        let first = others.first()?;
+        let copies = u8::try_from(others.len()).ok()?;
+        if others.iter().all(|stack| self.is_empty_map(stack)) {
+            let (copy, _) = self.worked(map, first, maps)?;
+            return Some((copy.with_count(copies + 1), None));
+        }
+        let paper = others.iter().all(|stack| is(stack, &self.paper));
+        let around = paper && copies == 8 && is(grid[4], &self.filled);
+        let marked = copies == 1 && is(first, &self.compass);
+        (around || marked).then(|| self.worked(map, first, maps))?
     }
 }
 
@@ -164,4 +201,10 @@ fn is(stack: &ItemStack, item: &ItemType) -> bool {
 /// `map` as the item that shows where players are.
 fn showing_players(map: &ItemStack) -> ItemStack {
     with(map, SHOWS_PLAYERS, byte(1)).with_damage(LOCATOR)
+}
+
+/// `filled`, a fresh filled map, as the explorer map with data value `data` and
+/// the id its map will have.
+pub fn explorer(filled: &ItemStack, data: i16, id: i64) -> ItemStack {
+    with(&with_map(filled, id), SHOWS_PLAYERS, byte(1)).with_damage(data)
 }

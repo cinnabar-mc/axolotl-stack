@@ -9,12 +9,68 @@
 
 use std::sync::Arc;
 
-use super::data::{FURTHEST, MAX_SCALE, MapData, PIXELS, SIDE, pixels_or_blank};
+use jolyne::valentine::bedrock::codec::BedrockCodec;
+use jolyne::valentine::types::EnumsMapDecorationType as Icon;
+
+use super::data::{Destination, FURTHEST, MAX_SCALE, MapData, PIXELS, SIDE, pixels_or_blank};
+use super::views::half_pixels;
 use crate::storage::level::nbt::{self, Compound, CompoundExt, Tag};
 use crate::storage::level::records::RecordError;
 
+/// Ours: the structure an explorer map nobody has seen yet is to lead to.
+const LEADS_TO: &str = "unastar:leads_to";
+/// `type` of a decoration's key that names a block.
+const BLOCK: i32 = 1;
+/// Structures are drawn upright.
+pub(super) const DESTINATION_ROTATION: i32 = 8;
 /// `parentMapId` of a map that was made from none.
 const NO_PARENT: i64 = -1;
+
+/// The entry of `decorations` for what an explorer map leads to: `data` says how
+/// it is drawn, `key` which block it stands for.
+fn decoration(map: &MapData, destination: &Destination) -> Tag {
+    let [x, z] = destination.block;
+    let compound = |fields: &[(&str, i32)]| {
+        let fields = fields.iter();
+        Tag::Compound(
+            fields
+                .map(|(name, value)| ((*name).to_owned(), Tag::Int(*value)))
+                .collect(),
+        )
+    };
+    let at = map.offset(f64::from(x), f64::from(z)).map(half_pixels);
+    let mut kind = Vec::new();
+    let _ = destination.icon.encode(&mut kind);
+    let data = [
+        ("rot", DESTINATION_ROTATION),
+        ("type", kind.first().map_or(0, |kind| i32::from(*kind))),
+        ("x", i32::from(at[0])),
+        ("y", i32::from(at[1])),
+    ];
+    let key = [("blockX", x), ("blockY", 0), ("blockZ", z), ("type", BLOCK)];
+    let entry = [("data", compound(&data)), ("key", compound(&key))];
+    Tag::Compound(
+        entry
+            .into_iter()
+            .map(|(name, tag)| (name.to_owned(), tag))
+            .collect(),
+    )
+}
+
+/// The destination an entry of `decorations` marks; frames and players are
+/// marked anew while they are there.
+fn destination(entry: &Tag) -> Option<Destination> {
+    let entry = entry.as_compound()?;
+    let (data, key) = (entry.compound("data").ok()?, entry.compound("key").ok()?);
+    let kind = [i8::try_from(data.int("type").ok()?).ok()? as u8];
+    let icon = Icon::decode(&mut &kind[..], ()).ok()?;
+    let comes_and_goes = matches!(
+        icon,
+        Icon::Markerwhite | Icon::Markergreen | Icon::Squarewhite | Icon::Smallsquarewhite
+    );
+    let block = [key.int("blockX").ok()?, key.int("blockZ").ok()?];
+    (!comes_and_goes).then_some(Destination { icon, block })
+}
 
 /// A map as a save takes it.
 pub struct StoredMap {
@@ -37,6 +93,17 @@ impl StoredMap {
         set("mapLocked", Tag::Byte(i8::from(map.locked)));
         set("width", Tag::Short(SIDE as i16));
         set("height", Tag::Short(SIDE as i16));
+        if let Some(name) = &map.leads_to {
+            set(LEADS_TO, Tag::String(name.clone()));
+        } else {
+            fields.remove(LEADS_TO);
+        }
+        if let Some(destination) = &map.destination {
+            let decorations = vec![decoration(map, destination)];
+            fields
+                .entry("decorations".to_owned())
+                .or_insert(Tag::list(decorations));
+        }
         Self {
             id,
             revision: map.revision(),
@@ -105,6 +172,11 @@ impl StoredMap {
         let mut map = MapData::with_pixels(center, scale, dimension, pixels);
         map.locked = locked;
         map.parent = (parent != NO_PARENT).then_some(parent);
+        map.destination = root.list("decorations")?.iter().find_map(destination);
+        map.leads_to = match root.get(LEADS_TO) {
+            Some(Tag::String(name)) => Some(name.clone()),
+            _ => None,
+        };
         map.extra = root;
         Ok(map)
     }
@@ -117,6 +189,11 @@ mod tests {
 
     fn drawn() -> MapData {
         let mut map = MapData::around(300, -900, 2, 1);
+        map.leads_to = Some("mansion".into());
+        map.destination = Some(Destination {
+            icon: Icon::Mansion,
+            block: [310, -950],
+        });
         map.draw(5, &[Some(pixel(0x0a0b0c)); SIDE]);
         map
     }
@@ -133,6 +210,8 @@ mod tests {
             (map.center, map.scale, map.dimension)
         );
         assert_eq!((back.locked, back.parent), (true, Some(-77)));
+        assert_eq!(back.destination, map.destination);
+        assert_eq!(back.leads_to, map.leads_to);
         assert_eq!(StoredMap::of(id, &back).encode(), record);
     }
 

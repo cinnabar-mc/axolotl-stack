@@ -111,6 +111,17 @@ What BDS 1.26.51 really duplicates, so that each one can be left out knowingly o
 | D20 | What stays of a furnace's stored experience and of a brewing stand's fuel when they break, and whether brewing with dragon's breath leaves a bottle | open |
 | D21 | A chest that a piston is moving when an explosion reaches it: whether the chest or what it holds is left, and where | open |
 
+## Finding and placing generated things
+
+| # | Question | Used by | Status |
+|---|---|---|---|
+| L1 | `/locate structure` in generated terrain from a place with two starts nearly as far: which one, and which block of it is named | `/locate`, eyes of ender, explorer maps | open |
+| L2 | `/locate biome` where the first candidate (32 blocks west and north) has another biome: the next candidates in order, the farthest one, a cave biome | `/locate` | open |
+| L3 | `/locate structure <name> true` beside a structure whose chunks are saved but not loaded | `/locate` | open |
+| L4 | A treasure map from a chest: its NBT, when the place is chosen (chest filled, opened, map taken), scale and first pixels, and what a second map from beside it leads to | explorer maps | open |
+| L5 | `/place feature` in the air, at the edge of the loaded chunks and above the world: the answers, and whether a part of it is built | `/place` | open |
+| L6 | A filled map with paper, empty maps and a compass in the crafting grid, and a name typed at the cartography table: the requests a client sends and the item it gets | maps | open |
+
 ## Known differences that are ours on purpose
 
 Limits against hostile clients (docs in [server-authority](../../openspec/specs/server-authority/spec.md)). If one of them stops

@@ -2,10 +2,11 @@
 //! pixels.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Weak};
 
 use bevy_ecs::prelude::Resource;
+use jolyne::valentine::types::EnumsMapDecorationType;
 use parking_lot::Mutex;
 use tokio::runtime::RuntimeFlavor;
 
@@ -30,6 +31,14 @@ pub(super) const FURTHEST: i32 = WORLD_EDGE + ((SIDE as i32) << MAX_SCALE);
 /// The colours of one column of pixels; `None` leaves a pixel as it is.
 pub type Column = [Option<u32>; SIDE];
 
+/// The place an explorer map leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Destination {
+    pub icon: EnumsMapDecorationType,
+    /// The block column.
+    pub block: [i32; 2],
+}
+
 /// One map.
 #[derive(Debug, Clone)]
 pub struct MapData {
@@ -42,6 +51,11 @@ pub struct MapData {
     pub locked: bool,
     /// The map this one was zoomed out or locked from.
     pub parent: Option<i64>,
+    /// What an explorer map leads to.
+    pub destination: Option<Destination>,
+    /// The structure an explorer map is to lead to, as long as nobody has seen
+    /// the map and nothing was looked for.
+    pub leads_to: Option<String>,
     /// Row by row, as they go to the client and to disk ([`pixel`]); none as
     /// long as nothing was drawn. Shared with a save that is still being
     /// written.
@@ -88,6 +102,8 @@ impl MapData {
             scale,
             locked: false,
             parent: None,
+            destination: None,
+            leads_to: None,
             pixels: Arc::new(pixels),
             columns: [1; SIDE],
             revision: 1,
@@ -257,6 +273,10 @@ pub struct Maps {
     /// Ids whose record could not be read. Nothing is drawn or saved under
     /// them, so the record stays as it is.
     unreadable: HashSet<i64>,
+    /// Explorer maps whose destination is being looked for.
+    pub(super) sought: HashMap<i64, Sought>,
+    /// Maps of items made where the maps could not be changed (loot).
+    promised: Mutex<Vec<(i64, MapData)>>,
     written: Written,
     /// Maps that may have no record yet.
     fresh: HashSet<i64>,
@@ -264,6 +284,16 @@ pub struct Maps {
     turn: Turn,
     /// Maps started since the server did.
     started: i32,
+}
+
+/// A search for the destination of an explorer map.
+#[derive(Debug, Default)]
+pub(super) struct Sought {
+    /// Alive as long as the search may still answer. One that panics or is
+    /// dropped with its world never does.
+    pub search: Weak<()>,
+    /// The tick it began in.
+    pub since: u64,
 }
 
 /// Held while maps are written, so that no older state lands after a newer one.
@@ -299,6 +329,14 @@ impl Maps {
             kept.wanted = now;
             return Wanted::Here;
         }
+        if self
+            .promised
+            .lock()
+            .iter()
+            .any(|(promised, _)| *promised == id)
+        {
+            return Wanted::Later;
+        }
         if !self.is_free(id) || self.absent.contains(&id) {
             return Wanted::Nothing;
         }
@@ -311,8 +349,27 @@ impl Maps {
         Wanted::Later
     }
 
-    /// Take in the maps that were read since the last tick.
+    /// The id `map` will have from the next tick on.
+    pub fn promise(&self, map: MapData) -> i64 {
+        let id = self.free_id();
+        self.promised.lock().push((id, map));
+        id
+    }
+
+    /// Put `map` in the place of map `id`, for everyone who has that.
+    pub fn replace(&mut self, id: i64, mut map: MapData, now: u64) {
+        let before = self.get(id).map_or(0, |map| map.revision);
+        let written = self.written.lock().get(&id).copied().unwrap_or(0);
+        map.revision = before.max(written) + 1;
+        map.columns = [map.revision; SIDE];
+        self.by_id.insert(id, Kept { map, wanted: now });
+    }
+
+    /// Take in the maps that were promised or read since the last tick.
     pub fn arrive(&mut self, now: u64) {
+        for (id, map) in std::mem::take(self.promised.get_mut()) {
+            self.insert(id, map, now);
+        }
         let Some(shelf) = &mut self.shelf else {
             return;
         };
@@ -396,8 +453,9 @@ impl Maps {
         let changed = self
             .by_id
             .iter()
-            .filter(|(id, kept)| written.get(*id) != Some(&kept.map.revision));
-        self.to_save(changed.map(|(id, kept)| StoredMap::of(*id, &kept.map)))
+            .filter(|(id, kept)| written.get(*id) != Some(&kept.map.revision))
+            .map(|(id, kept)| StoredMap::of(*id, &kept.map));
+        self.to_save(changed.collect())
     }
 
     /// The maps without a record yet. They are written before any player or
@@ -405,15 +463,20 @@ impl Maps {
     pub fn without_record(&self) -> UnsavedMaps {
         let written = self.written.lock();
         let new = self.fresh.iter().filter(|id| !written.contains_key(*id));
-        self.to_save(new.filter_map(|id| Some(StoredMap::of(*id, self.get(*id)?))))
+        let new = new.filter_map(|id| Some(StoredMap::of(*id, self.get(*id)?)));
+        self.to_save(new.collect())
     }
 
-    fn to_save(&self, maps: impl Iterator<Item = StoredMap>) -> UnsavedMaps {
+    /// `maps` and those promised since the last tick, whose items may be in a
+    /// chest already.
+    fn to_save(&self, mut maps: Vec<StoredMap>) -> UnsavedMaps {
         let Some(shelf) = &self.shelf else {
             return UnsavedMaps::default();
         };
+        let promised = self.promised.lock();
+        maps.extend(promised.iter().map(|(id, map)| StoredMap::of(*id, map)));
         UnsavedMaps {
-            maps: maps.collect(),
+            maps,
             store: Some(shelf.store.clone()),
             written: self.written.clone(),
             turn: self.turn.clone(),
@@ -589,6 +652,19 @@ pub(super) mod tests {
         let newer = drawer.maps.lock()[&4].clone();
         older.write().await.unwrap();
         assert!(drawer.maps.lock()[&4] == newer);
+        assert_eq!(maps.unsaved().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_promised_map_is_saved_before_it_arrives() {
+        let (mut maps, drawer) = stored();
+        let id = maps.promise(MapData::around(0, 0, 0, 0));
+        assert_eq!(maps.want(id, 0), Wanted::Later);
+        assert_eq!(maps.unsaved().len(), 1);
+        maps.without_record().write().await.unwrap();
+        assert!(drawer.maps.lock().contains_key(&id));
+        maps.arrive(0);
+        assert_eq!(maps.want(id, 0), Wanted::Here);
         assert_eq!(maps.unsaved().len(), 0);
     }
 

@@ -120,6 +120,36 @@ pub(crate) fn tell_operators(
     }
 }
 
+/// Who waits for the answer of the command that runs. A command whose work goes
+/// on beside the ticks answers with nothing at first, takes this and gives it
+/// its answer later ([`answer_late`]). Nobody waits for the commands of a
+/// function.
+#[derive(Resource, Debug, Clone)]
+pub enum Asker {
+    Player {
+        player: Entity,
+        origin: jolyne::valentine::types::CommandOriginDatajson,
+    },
+    Console,
+}
+
+/// Give `asker` the answer of a command that ran in an earlier tick.
+pub fn answer_late(world: &mut World, asker: Asker, output: &CommandOutput) {
+    match asker {
+        Asker::Player { player, origin } => {
+            let Some(source) = CommandSource::player(world, player) else {
+                return;
+            };
+            if world.get::<exec::Kicked>(player).is_some() {
+                return;
+            }
+            tell_operators(world, &source.name, output, Some(player));
+            crate::server::game::commands::answer_player(world, player, output, origin);
+        }
+        Asker::Console => crate::server::game::commands::answer_console(output),
+    }
+}
+
 fn dispatch(
     world: &mut World,
     registry: &CommandRegistry,

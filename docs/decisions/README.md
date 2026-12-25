@@ -105,5 +105,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0125](0125-draw-lodestone-numbers-at-random.md) | Draw lodestone numbers at random until the world records hold the list | 2026-12-25 | proposed | |
 | [0126](0126-take-old-names-from-dumps-of-the-game-upgrades.md) | Take old block and item names from dumps of the game's own upgrades | 2026-12-25 | proposed | |
 | [0134](0134-keep-block-breaking-as-an-old-name.md) | Keep reading `block_breaking` as an old name of two exceptions | 2026-12-25 | proposed | |
+| [0136](0136-search-for-places-on-a-thread-of-its-own.md) | Search for structures and biomes on a thread of its own | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

@@ -75,6 +75,12 @@ pub trait Generator: Send + Sync + 'static {
     /// biomes, all air outside `bounds`) for generators that search the generated
     /// terrain; a search centres itself inside `bounds`.
     fn find_spawn(&self, chunk_at: &dyn Fn(ChunkPos) -> Chunk, bounds: WorldBounds) -> SpawnPoint;
+
+    /// What this generator knows of places it has not generated, if it can be
+    /// searched.
+    fn finder(&self) -> Option<&dyn super::Finder> {
+        None
+    }
 }
 
 /// Bounded single-flight cache keyed by chunk position (FIFO eviction).

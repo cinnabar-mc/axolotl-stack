@@ -942,6 +942,12 @@ impl GameServer {
                 .after(containers::tick_block_containers)
                 .before(block_use::tick_scheduled_blocks),
         );
+        // What follows a finished search of the world (exclusive).
+        ecs.schedule_mut().add_systems(
+            crate::world::search::finish
+                .in_set(EntityLogicSet)
+                .before(maps::tick),
+        );
         // Held maps, and the maps players see (exclusive: reads chunks).
         ecs.schedule_mut()
             .add_systems(maps::tick.in_set(EntityLogicSet).after(utility::tick));

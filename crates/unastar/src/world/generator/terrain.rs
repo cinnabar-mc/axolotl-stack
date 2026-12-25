@@ -9,6 +9,7 @@
 //! - Cave and canyon carvers
 
 mod columns;
+mod locate;
 mod native;
 mod source;
 
@@ -435,5 +436,9 @@ impl Generator for JavaGenerator {
             chunk_at,
             &unastar_noise::java_blocks::BEDROCK_STATE_CLASSES,
         )
+    }
+
+    fn finder(&self) -> Option<&dyn super::Finder> {
+        Some(self)
     }
 }

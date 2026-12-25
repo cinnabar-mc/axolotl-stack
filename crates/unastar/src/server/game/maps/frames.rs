@@ -139,7 +139,7 @@ impl FramedMaps {
             .filter(|(_, here)| here.with_players > 0)
             .filter_map(move |(chunk, _)| self.chunks.get(chunk))
             .flatten()
-            .filter(move |(_, framed)| framed.shown == Shown { id, players: true })
+            .filter(move |(_, framed)| framed.shown.id == id && framed.shown.players)
             .filter_map(move |(pos, framed)| {
                 Marker::frame(map, IVec3::from_array(*pos), framed.rotation)
             })
