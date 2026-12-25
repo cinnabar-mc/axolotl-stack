@@ -405,8 +405,7 @@ fn two_quick_hits_break_a_stand() {
     assert_eq!(drops, [(STAND.to_owned(), 1), (HELMET.to_owned(), 1)]);
 }
 
-/// An arrow breaks it into its item. An explosion leaves none, as BDS's TNT
-/// did, nor does fire, a creative player or `/kill`: only what it wore.
+/// `doEntityDrops` off: what it wore falls, the stand does not.
 #[test]
 fn a_stand_leaves_itself_only_while_entities_drop() {
     use unastar_data::game_rules::GameRuleValue;
@@ -425,6 +424,8 @@ fn a_stand_leaves_itself_only_while_entities_drop() {
     assert_eq!(a.take_drops(), [(BOOTS.to_owned(), 1)]);
 }
 
+/// An arrow breaks it into its item. An explosion leaves none, as BDS's TNT
+/// did, nor does fire, a creative player or `/kill`: only what it wore.
 #[test]
 fn what_is_left_of_a_broken_stand() {
     type Break = fn(&mut Arena, Entity);
