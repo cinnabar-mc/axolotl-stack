@@ -107,6 +107,8 @@ pub struct NativeTraits {
     pub allay: bool,
     /// The class dances to jukeboxes (`mob::life::dancing`).
     pub dance: Option<DanceClass>,
+    /// The parrot class imitates mobs near it (`mob::life::imitation`).
+    pub imitates: bool,
 }
 
 /// How a class dances to a jukebox.
@@ -271,6 +273,7 @@ impl NativeTraits {
         };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
         let allay = matches!(actor_type, ActorType::Allay);
+        let imitates = matches!(actor_type, ActorType::Parrot);
         let dance = match actor_type {
             ActorType::Allay => Some(ALLAY_DANCE),
             ActorType::Parrot => Some(PARROT_DANCE),
@@ -336,6 +339,7 @@ impl NativeTraits {
                 throws_target,
                 allay,
                 dance,
+                imitates,
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -345,13 +349,15 @@ impl NativeTraits {
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
-                    // The breeze's is measured (its BDS 1.26.51 summon), as is
-                    // the bee's.
+                    // Those of the bee, the breeze, the happy ghast and the
+                    // parrot are measured (their BDS 1.26.51 summons).
                     ActorType::Bee
                     | ActorType::Blaze
                     | ActorType::Breeze
                     | ActorType::Ghast
+                    | ActorType::HappyGhast
                     | ActorType::IronGolem
+                    | ActorType::Parrot
                     | ActorType::SnowGolem => NO_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Cat | ActorType::Ocelot => CAT_FALL_DAMAGE_MULTIPLIER,
                     _ => 1.0,
@@ -382,6 +388,7 @@ impl NativeTraits {
                 throws_target,
                 allay,
                 dance,
+                imitates,
             },
         }
     }
@@ -491,9 +498,10 @@ impl SpawnClass {
             | A::SnowGolem
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's check is not measured: taken to be the
-            // animals' (provisional).
+            // The armadillo's and the parrot's checks are not measured: taken
+            // to be the animals' (provisional).
             | A::Armadillo
+            | A::Parrot
             | A::Cat
             | A::Chicken
             | A::Cow

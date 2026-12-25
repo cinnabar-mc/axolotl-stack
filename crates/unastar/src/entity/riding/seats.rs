@@ -220,7 +220,9 @@ fn sit(
     place: &MountPlace,
 ) -> Option<(DVec3, DVec3)> {
     let mut rider = world.entity_mut(rider);
-    let mut at = place.feet + turned(seat.map_or(DVec3::ZERO, |seat| seat.position), place.yaw);
+    let mut at = place.feet
+        + DVec3::Y * place.seat_rise
+        + turned(seat.map_or(DVec3::ZERO, |seat| seat.position), place.yaw);
     let player = rider.contains::<Player>();
     if player {
         at.y += PLAYER_EYE_HEIGHT - PLAYER_SINK;

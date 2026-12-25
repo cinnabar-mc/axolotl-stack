@@ -10,8 +10,8 @@
 //! ([`celebrate`]), what the wild animals save ([`wild_records`]), who owns a
 //! tamed mob ([`pets`]), the bee's pollination ([`grows_crop`]), where a mob
 //! belongs ([`home`]), mobs that go at once ([`instant_despawn`]), hearing note
-//! blocks ([`hearing`]), dancing to a jukebox ([`dancing`]) and what the allay
-//! class does by itself ([`allay`]).
+//! blocks ([`hearing`]), dancing to a jukebox ([`dancing`]), imitating other
+//! mobs ([`imitation`]) and what the allay class does by itself ([`allay`]).
 
 pub mod ageing;
 pub mod allay;
@@ -27,6 +27,7 @@ pub mod genetics;
 pub mod grows_crop;
 pub mod hearing;
 pub mod home;
+pub mod imitation;
 pub mod infested;
 pub mod instant_despawn;
 pub mod looked_at;

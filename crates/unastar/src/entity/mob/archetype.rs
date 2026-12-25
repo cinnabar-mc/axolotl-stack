@@ -121,7 +121,6 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         BuiltinTest::HasBiomeTag
         | BuiltinTest::IsBiome
         | BuiltinTest::InLava
-        | BuiltinTest::IsBaby
         | BuiltinTest::IsDifficulty
         | BuiltinTest::BoolProperty
         | BuiltinTest::IntProperty
@@ -158,6 +157,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
             matches!(subject, Subject::Self_ | Subject::Other | Subject::Damager)
         }
         BuiltinTest::HasComponent
+        | BuiltinTest::IsBaby
         | BuiltinTest::HasEquipment
         | BuiltinTest::HasRangedWeapon
         | BuiltinTest::HasContainerOpen

@@ -245,7 +245,9 @@ fn hurt_mob_with(
     {
         return 0.0;
     }
-    if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit) {
+    if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit)
+        || crate::entity::riding::shoulders::keeps_from_harm(world, target, hit.cause)
+    {
         return 0.0;
     }
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {

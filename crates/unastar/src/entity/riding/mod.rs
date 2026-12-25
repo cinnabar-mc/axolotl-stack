@@ -13,6 +13,8 @@
 //! - [`falls`]: a fall goes on through a ride.
 //! - [`links`]: `SetActorLink`, `AddActor` and `AddPlayer` links.
 //! - [`requests`]: what clients ask (use, sneak, leave) and the ride button.
+//! - [`shoulders`]: pets a player carries, who sits on it by its own
+//!   `minecraft:rideable`.
 //! - [`steer`]: the boost item. The goals a mount runs are `mob::ai::mount`.
 //! - [`jockeys`]: riders a mob spawns with.
 //! - [`persist`]: riders saved with their mount.
@@ -29,6 +31,7 @@ pub mod persist;
 pub mod place;
 pub mod requests;
 pub mod seats;
+pub mod shoulders;
 pub mod steer;
 
 use bevy_ecs::prelude::*;
@@ -89,6 +92,8 @@ pub struct Seated {
     announced: DVec3,
     /// The rider mounted by itself ([`Boarding::Asked`]).
     asked: bool,
+    /// The tick it mounted.
+    since: u64,
     /// Viewers that were sent the link, and whether it named this rider the
     /// first one.
     told: Vec<Entity>,
@@ -155,11 +160,17 @@ fn box_of(world: &World, actor: Entity) -> Option<(f64, f64)> {
 
 fn place_of(world: &World, mount: Entity) -> Option<MountPlace> {
     let (width, height) = box_of(world, mount)?;
+    let seat_rise = if world.get::<Player>(mount).is_some() {
+        PLAYER_EYE_HEIGHT
+    } else {
+        0.0
+    };
     Some(MountPlace {
-        feet: world.get::<Position>(mount)?.0,
+        feet: world.get::<Position>(mount)?.0 - DVec3::Y * seat_rise,
         yaw: world.get::<Rotation>(mount)?.yaw,
         width,
         height,
+        seat_rise,
     })
 }
 
@@ -227,6 +238,9 @@ pub fn mount(
         crate::entity::mob::persistence::unique_id(world, rider);
     }
     let mount_id = crate::entity::mob::ai::wire_actor_id(world, mount);
+    let now = world
+        .get_resource::<crate::ecs::TickCounter>()
+        .map_or(0, |tick| tick.current);
     world.entity_mut(rider).insert((
         Riding(mount),
         Seated {
@@ -235,6 +249,7 @@ pub fn mount(
             falling: Falling::default(),
             announced,
             asked: boarding == Boarding::Asked,
+            since: now,
             told: Vec::new(),
             told_first: true,
         },

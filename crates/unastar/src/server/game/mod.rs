@@ -876,6 +876,7 @@ impl GameServer {
                 crate::entity::mob::life::dancing::tick_dances,
                 crate::entity::mob::life::hearing::hear_note_blocks,
                 crate::entity::mob::life::allay::tick_allays,
+                crate::entity::mob::life::imitation::imitate,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1094,6 +1095,7 @@ impl GameServer {
                 crate::entity::mob::mounts::trap::tick_traps,
                 crate::entity::riding::jockeys::spawn_riders,
                 crate::entity::mob::mounts::buoyancy::dismount_sunk,
+                crate::entity::riding::shoulders::tick_shoulders,
                 crate::entity::riding::end_rides,
                 crate::entity::mob::mounts::steer::show_drivers,
                 crate::entity::mob::mounts::end_rearing,
@@ -1559,11 +1561,11 @@ impl GameServer {
         // The streamed spawn still owes `PlayStatus(PlayerSpawn)`; the chunk
         // systems send it after the player's first view and chunks.
         let (health_sent, hunger_sent) = (health.clone(), hunger.clone());
-        let breath_rules = self
+        let player_rules = self
             .ecs
             .world()
-            .resource::<crate::entity::player_life::PlayerRules>()
-            .breath;
+            .resource::<crate::entity::player_life::PlayerRules>();
+        let (breath_rules, shoulders) = (player_rules.breath, player_rules.shoulders.clone());
         let breath = match air {
             Some(air) => {
                 crate::entity::player_life::breath::PlayerBreath::restored(&breath_rules, air)
@@ -1583,6 +1585,7 @@ impl GameServer {
             crate::entity::player_life::motion::InWater::default(),
             crate::entity::player_life::authority::PlayerMotion::spawned(data.position),
             crate::entity::player_life::pvp::InputStart::default(),
+            shoulders,
         ));
         if explicit_game_mode {
             self.ecs

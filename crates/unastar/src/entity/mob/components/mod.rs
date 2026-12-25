@@ -36,6 +36,7 @@ pub mod entity_sensor;
 pub mod equipment;
 pub mod explode;
 pub mod flight;
+pub mod follow_mob;
 pub mod genetics;
 pub mod glide;
 pub mod goals;
@@ -114,6 +115,7 @@ pub use equipment::{
 pub use flight::{
     AirNavigation, FloatNavigation, FloatWanderGoal, FlyingSpeed, RandomFlyGoal, RandomHoverGoal,
 };
+pub use follow_mob::FollowMobGoal;
 pub use genetics::GeneticsConfig;
 pub use glide::{CircleAnchorGoal, GlideMovement, SwoopGoal};
 pub use goals::{
@@ -306,6 +308,7 @@ pub fn register_component_kinds(
     glide::register_component_kinds(builder)?;
     move_to_block::register_component_kinds(builder)?;
     deliver::register_component_kinds(builder)?;
+    follow_mob::register_component_kinds(builder)?;
     movement::register_component_kinds(builder)?;
     body::register_component_kinds(builder)?;
     blocks::register_component_kinds(builder)?;

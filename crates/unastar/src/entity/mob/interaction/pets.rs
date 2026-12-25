@@ -4,12 +4,15 @@
 //!   try and works with the authored probability. Viewers see `ActorEvent`
 //!   TamingSucceeded (hearts) or TamingFailed (smoke); a tamed mob belongs to
 //!   the player ([`pets::tame`]), a trusting one to nobody.
-//! - A `minecraft:healable` item heals a hurt mob by its `heal_amount`.
+//! - A `minecraft:healable` item heals a hurt mob by its `heal_amount` and
+//!   gives it the item's effects (a cookie kills a parrot).
 //! - An interaction by the owner that did nothing else makes a
 //!   `minecraft:sittable` pet sit down or stand up.
 //!
 //! Called only by [`super::interact::player_interact`], which decides whether
 //! the player can touch the mob at all.
+
+use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::EnumsActorEvent;
@@ -18,7 +21,8 @@ use rand::Rng;
 use super::fire_self_event;
 use super::interact::{broadcast_actor_event, feed_event, use_held_item};
 use crate::entity::EntityRandom;
-use crate::entity::components::Health;
+use crate::entity::components::{ActiveEffect, Health};
+use crate::entity::effects::give_from_item;
 use crate::entity::mob::components::tame::Persuasion;
 use crate::entity::mob::components::{
     HealableConfig, SittableConfig, TameableConfig, TrustingConfig,
@@ -99,11 +103,11 @@ fn heal(world: &mut World, player: Entity, mob: Entity, held: &ItemStack) -> boo
     let Some(config) = world.get::<HealableConfig>(mob) else {
         return false;
     };
-    let Some(amount) = config
+    let Some((amount, effects)) = config
         .items
         .iter()
         .find(|entry| entry.item.matches(held.item_id(), held.damage))
-        .map(|entry| entry.amount)
+        .map(|entry| (entry.amount, Arc::clone(&entry.effects)))
     else {
         return false;
     };
@@ -122,6 +126,12 @@ fn heal(world: &mut World, player: Entity, mob: Entity, held: &ItemStack) -> boo
     }
     if let Some(mut health) = world.get_mut::<Health>(mob) {
         health.heal(amount);
+    }
+    for given in effects.iter() {
+        if world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < given.chance {
+            let active = ActiveEffect::new(given.level, given.ticks);
+            give_from_item(world, mob, given.effect, active);
+        }
     }
     feed_event(world, mob, held);
     use_held_item(world, player, None);

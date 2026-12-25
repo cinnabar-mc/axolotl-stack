@@ -558,6 +558,9 @@ fn spawn_unattached(
         if archetype.native.allay {
             entity.insert(life::allay::Allay::default());
         }
+        if archetype.native.imitates {
+            entity.insert(life::imitation::Imitates);
+        }
         if let Some(dance) = archetype.native.dance {
             entity.insert(life::dancing::Dances(dance));
         }

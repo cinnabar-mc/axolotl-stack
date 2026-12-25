@@ -65,6 +65,7 @@ const VEX: &str = "minecraft:vex";
 const BAT: &str = "minecraft:bat";
 const BEE: &str = "minecraft:bee";
 const ALLAY: &str = "minecraft:allay";
+const PARROT: &str = "minecraft:parrot";
 const PHANTOM: &str = "minecraft:phantom";
 const SILVERFISH: &str = "minecraft:silverfish";
 const COW: &str = "minecraft:cow";
@@ -285,6 +286,7 @@ fn mobs_die_of_exactly_their_authored_health() {
         (GHAST, 10.0),
         (BEE, 10.0),
         (ALLAY, 20.0),
+        (PARROT, 6.0),
         (PHANTOM, 20.0),
         (WOLF, 8.0),
         (CAT, 10.0),
@@ -325,6 +327,7 @@ fn mobs_kept_in_lava_die_of_it() {
         BEE,
         PHANTOM,
         ALLAY,
+        PARROT,
         HORSE,
         DONKEY,
         MULE,
@@ -378,8 +381,8 @@ fn fire_immune_mobs_ignore_fire_and_never_burn() {
 }
 
 /// `damage_sensor` (`cause: fall`, `deals_damage: no`): a fall never hurts
-/// the bat, the magma cube, the golems, the blaze or the ghast, any other hit does; the slime, without the
-/// sensor, is hurt by both.
+/// the bat, the magma cube, the golems, the blaze, the ghast, the bee or the
+/// parrot, any other hit does; the slime, without the sensor, is hurt by both.
 #[test]
 fn the_fall_sensor_cancels_only_falls() {
     for (identifier, by_fall) in [
@@ -390,6 +393,7 @@ fn the_fall_sensor_cancels_only_falls() {
         (BLAZE, 0.0),
         (GHAST, 0.0),
         (BEE, 0.0),
+        (PARROT, 0.0),
         (SLIME, 1.0),
     ] {
         for (cause, dealt) in [
@@ -541,6 +545,7 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
         (CAT, None, &["minecraft:string"], 1..=3),
         (OCELOT, None, &[], 1..=3),
         (BEE, None, &[], 1..=3),
+        (PARROT, None, &["minecraft:feather"], 1..=3),
         (PHANTOM, None, &["minecraft:phantom_membrane"], 5..=5),
         (HORSE, None, &["minecraft:leather"], 1..=3),
         (DONKEY, None, &["minecraft:leather"], 1..=3),
@@ -1080,6 +1085,7 @@ fn mobs_turn_their_heads_toward_a_nearby_player() {
         CAT,
         OCELOT,
         ALLAY,
+        PARROT,
         HORSE,
         DONKEY,
         MULE,
@@ -1282,6 +1288,7 @@ fn overlapping_mobs_push_each_other_apart() {
         (CAT, ""),
         (BEE, ""),
         (ALLAY, ""),
+        (PARROT, ""),
         (PHANTOM, ""),
         (HORSE, ""),
         (DONKEY, ""),
@@ -1357,7 +1364,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 26] = [
+    let cases: [(&str, &[&str], &str); 27] = [
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1367,6 +1374,7 @@ fn actors_belong_to_their_authored_families() {
         (BAT, &["bat", "mob"], "monster"),
         (BEE, &["bee", "mob", "arthropod"], "pacified"),
         (ALLAY, &["allay", "mob"], "monster"),
+        (PARROT, &["parrot_wild", "mob"], "parrot_tame"),
         (PHANTOM, &["phantom", "undead", "monster", "mob"], "bat"),
         (POLAR_BEAR, &["polarbear", "mob"], "monster"),
         (WOLF, &["wolf", "mob"], "monster"),
@@ -1910,6 +1918,7 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         BEE,
         PHANTOM,
         ALLAY,
+        PARROT,
         "minecraft:wither",
         BREEZE,
         "minecraft:creaking",
@@ -2062,6 +2071,7 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (BAT, 5),
         (BEE, 5),
         (ALLAY, 5),
+        (PARROT, 5),
         (PHANTOM, 5),
         (SILVERFISH, 5),
         (SNOW_GOLEM, 5),

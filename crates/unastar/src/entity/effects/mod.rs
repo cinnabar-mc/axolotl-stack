@@ -938,6 +938,11 @@ fn act(world: &mut World, entity: Entity, effect: EffectType, state: &ActiveEffe
         {
             hurt(world, entity, 1.0, ActorDamageCause::Magic, true);
         }
+        // The parrot's cookie. Provisional: it hurts as often as poison, and
+        // unlike poison to the end.
+        EffectType::FATAL_POISON if pulses(POISON_INTERVAL, level, remaining) => {
+            hurt(world, entity, 1.0, ActorDamageCause::Magic, true);
+        }
         EffectType::WITHER if pulses(WITHER_INTERVAL, level, remaining) => {
             hurt(world, entity, 1.0, ActorDamageCause::Wither, true);
         }

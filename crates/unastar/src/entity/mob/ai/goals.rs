@@ -134,13 +134,14 @@ pub enum Goal {
     GiveToOwner,
     GiveToNoteBlock,
     StayNearNoteBlock,
+    FollowMob,
     /// The goals of a mount with a player on it (`super::ride_tamed`).
     RunAround,
     RideTamed,
 }
 
 impl Goal {
-    const ALL: [Goal; 83] = [
+    const ALL: [Goal; 84] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -222,6 +223,7 @@ impl Goal {
         Goal::GiveToOwner,
         Goal::GiveToNoteBlock,
         Goal::StayNearNoteBlock,
+        Goal::FollowMob,
         Goal::RunAround,
         Goal::RideTamed,
     ];
@@ -303,6 +305,7 @@ impl Goal {
             Goal::GiveToOwner
             | Goal::GiveToNoteBlock
             | Goal::StayNearNoteBlock
+            | Goal::FollowMob
             | Goal::HomeRestriction
             | Goal::MoveToBlock
             | Goal::RandomHover
@@ -335,6 +338,7 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
     let entity = world.entity(entity);
     super::owner::goal_specs(entity, out);
     super::deliver::goal_specs(entity, out);
+    super::follow_mob::goal_specs(entity, out);
     super::ride_tamed::goal_specs(entity, out);
     let priorities = [
         (Goal::Float, entity.get::<FloatGoal>().map(|g| g.priority)),
@@ -916,6 +920,7 @@ pub struct GoalStates {
     pub(super) glide: super::glide::GlideState,
     pub(super) to_block: super::move_to_block::ToBlockState,
     pub(super) deliver: super::deliver::DeliverState,
+    pub(super) follow: super::follow_mob::FollowState,
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
 }
@@ -1506,6 +1511,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::GiveToOwner => self.give_can_run(Recipient::Owner),
             Goal::GiveToNoteBlock => self.give_can_run(Recipient::NoteBlock),
             Goal::StayNearNoteBlock => self.stay_near_can_start(),
+            Goal::FollowMob => self.follow_mob_can_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
             Goal::RunAround => self.run_around_can_run(),
             Goal::RideTamed => self.ride_tamed_can_run(),
@@ -1529,6 +1535,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::GiveToOwner => self.give_can_run(Recipient::Owner),
             Goal::GiveToNoteBlock => self.give_can_run(Recipient::NoteBlock),
             Goal::StayNearNoteBlock => self.stay_near_can_continue(),
+            Goal::FollowMob => self.follow_mob_can_continue(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_continue(),
             Goal::RunAround => self.run_around_can_run(),
             Goal::RideTamed => self.ride_tamed_can_run(),
@@ -1793,6 +1800,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::GiveToOwner | Goal::GiveToNoteBlock | Goal::StayNearNoteBlock => {
                 self.deliver_start()
             }
+            Goal::FollowMob => self.follow_mob_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
         }
     }
@@ -1851,6 +1859,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToBlock => self.to_block_stop(),
             Goal::CircleAnchor => {}
             Goal::Swoop => self.swoop_stop(),
+            Goal::FollowMob => self.follow_mob_stop(),
             Goal::NearestPrioritizedTarget => {
                 self.target_stop(super::targeting::TargetSource::Prioritized)
             }
@@ -1952,6 +1961,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::GiveToOwner => self.give_tick(Recipient::Owner),
             Goal::GiveToNoteBlock => self.give_tick(Recipient::NoteBlock),
             Goal::StayNearNoteBlock => self.stay_near_tick(),
+            Goal::FollowMob => self.follow_mob_tick(),
             Goal::MountPathing => self.mount_pathing_tick(),
             Goal::FindMount => self.find_mount_tick(),
             Goal::ControlledByPlayer => self.steered_tick(),

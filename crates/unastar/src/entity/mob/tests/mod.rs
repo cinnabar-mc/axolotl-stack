@@ -55,6 +55,7 @@ mod illagers;
 mod interaction;
 mod leads;
 mod nether;
+mod parrot;
 mod passive;
 mod pets;
 mod polar_bear;

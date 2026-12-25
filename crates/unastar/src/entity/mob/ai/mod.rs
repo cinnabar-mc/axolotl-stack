@@ -26,6 +26,7 @@ mod effect_aura;
 mod flee_sun;
 mod flight;
 pub mod fly;
+mod follow_mob;
 mod glide;
 mod go_home;
 mod goals;
