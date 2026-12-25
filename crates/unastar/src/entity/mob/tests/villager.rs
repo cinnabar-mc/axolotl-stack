@@ -17,7 +17,7 @@ use super::raiders::{GROUND, data, health, hit, still, tough_player, without};
 use super::spawnable_facets::oak_door_halves;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
-    ActiveEffect, EffectType, GameMode, Health, PhysicsBody, Position,
+    ActiveEffect, ContainerWindows, EffectType, GameMode, Health, PhysicsBody, Position,
 };
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::effects;
@@ -465,6 +465,61 @@ fn a_villager_looks_as_far_as_on_bds() {
         }
     }
     assert!(played >= 45, "{played}");
+}
+
+/// A click at a trader opens its screen at any hour, but not while it sleeps: then it
+/// wakes it, and the next click opens the screen. As each click of the two sessions with
+/// BDS 1.26.51.
+#[test]
+fn a_click_wakes_a_sleeping_trader_and_opens_nothing_as_on_bds() {
+    let recording: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/trade_asleep.json"
+    ))
+    .unwrap();
+    let scene = &recording["cases"]["asleep"];
+    let sessions = scene["only"].as_array().unwrap().iter();
+    let mut clicks = [0, 0];
+    for row in sessions
+        .chain([&scene["rows"]])
+        .flat_map(|rows| rows.as_array().unwrap())
+    {
+        if row[1] == "click" {
+            let asleep = row[2][1].as_bool().unwrap();
+            assert_eq!(row[2][5] == "no screen", asleep, "{row}");
+            clicks[usize::from(asleep)] += 1;
+        }
+    }
+    assert!(clicks[0] > 40 && clicks[1] >= 5, "{clicks:?}");
+
+    let mut a = village(9, NIGHT);
+    let head = IVec3::new(6, 64, 1);
+    let mob = villager(&mut a, "minecraft:become_fletcher", GROUND);
+    put(&mut a, IVec3::new(4, 64, -3), "minecraft:fletching_table");
+    put_bed(&mut a, head);
+    look(&mut a, mob);
+    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+    let asleep = |a: &mut Arena| a.world().get::<Asleep>(mob).is_some();
+    wait(&mut a, 600, "the trader sleeps", asleep);
+    let screens = |a: &mut Arena| {
+        let packets = a.packets().into_iter();
+        packets
+            .filter(|packet| matches!(packet, McpePacketData::UpdateTradePacket(_)))
+            .count()
+    };
+    a.move_player(head.as_dvec3() + DVec3::new(2.0, 0.0, 0.5));
+    let player = a.player;
+    let windows = ContainerWindows::default();
+    a.world().entity_mut(player).insert(windows);
+    screens(&mut a);
+    a.interact(mob);
+    assert!(!asleep(&mut a), "the click wakes it");
+    // It gets up half a block above the floor, and trades with its feet on it.
+    a.ticks(10);
+    assert_eq!(screens(&mut a), 0);
+    assert!(!asleep(&mut a), "it does not lie down at once");
+    a.interact(mob);
+    a.ticks(1);
+    assert_eq!(screens(&mut a), 1, "awake it trades at night too");
 }
 
 /// `behavior.sleep`: at night a villager lies in the bed it claimed, as BDS
