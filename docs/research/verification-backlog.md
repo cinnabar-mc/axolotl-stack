@@ -205,6 +205,7 @@ Two kinds of rows need **no session**:
   only kelp, sea grass or a waterlogged slab holds; a stone, ice, glass, farmland, a dirt path, a slab, leaves and sand at its head; powder snow two deep, with and without leather boots;
   sweet berries, a cobweb, honey, soul sand; a bubble column up and one down; dry land for what lives in water; rain, snowfall and noon under open sky; lava and fire.
 - **Do:** summon, wait until it dies or 1,200 ticks. `effect @e[...] water_breathing` as the control for air. For ladders give it a target above: a villager for zombies, food for animals.
+  A cow, a zombie and a blaze in a cactus, a lit and a put-out campfire of both kinds, a wither rose and standing on magma, 400 ticks each: every hurt with its amount and cause.
 - **Record:** position, health and every damage event with its cause, each tick; actor data 7 (air) from one session with a player.
 - **Settles:** `breathable`, `can_climb`, `block_climber`, `freezing_vulnerable`, `hurt_on_condition`, `drying_out_timer`, `environment_sensor`; M5 of the technical list.
 - **Client:** only for the air a viewer is sent.
@@ -257,6 +258,8 @@ Two kinds of rows need **no session**:
   `/summon lightning_bolt` on a cow, a pig, a creeper, a villager, a mooshroom, an item, TNT and sand. Ice and snow in light 10 to 13; a snowy biome for an hour at `randomtickspeed 100`. Campfires: food over a put-out one, a cow and a player in one,
   rain, a snowball. Cactus, thorns, wither rose and magma against a standing, a sneaking and a moving player and a cow, on each difficulty. Starvation on each difficulty. `/weather rain` in a thunderstorm; the weather's own changes over 20
   saved countdowns; a night slept through in rain; a stop while it fades.
+  Daylight from the side at noon: a stone roof 40 x 40 and two high, open on one side, wheat at randomtickspeed 1000 at 1 to 16 blocks from the edge, then the same behind leaves and behind glass; a spider there, which attacks where it is dark, and beside a lamp at night.
+  Frost Walker I and II boots on a player that walks 20 blocks over water, sneaks, jumps and rides over it, a cow and a boat in the way: which cells freeze in which tick; the ice left at noon, at midnight and under a torch until it is gone, every state with its tick. Soul Speed boots over 1,000 blocks of soul sand and of soul soil: their damage.
 - **Record:** blocks and entities each tick, `LevelEvent`, sounds, `level.dat` after the stop.
 - **Settles:** the coral, rod, anvil, dripstone and fire rows, `world.fire`, `world.weather`, `world.falling_blocks`, `world.lighting`, `world.difficulty`.
 - **Client:** can do it.
@@ -277,6 +280,7 @@ Two kinds of rows need **no session**:
 - **Do:** hold, wear, take off and break each piece of armour and the off hand; change skins (small, 512, with a persona, twice in a second); an emote with and without its id, a list of 100; `RequestAbility` for flying in
   survival, creative and spectator; `RequestPermissions` by a member and by an operator; the settings screen's difficulty and game mode by both; 60 swings, chats and emotes in one second; a chat of 512 and 10,000 characters; a visitor with a door, a chest, a cow, an egg, a
   bottle and an item on the ground; an adventure player with and without `can_destroy`. The first player sneaks, is invisible, wears a pumpkin, is in another dimension: the locator bar. A second login of the same account (D10).
+  What earns an achievement, in a survival world made without cheats: open the inventory, mine a log, craft a table and a pickaxe, smelt iron, kill a cow and a zombie, sleep, enter the Nether: every `AwardAchievement` and `LegacyTelemetryEvent` with its content and to whom it goes.
 - **Record:** what each of the other two is sent, in which tick; the result sent back to the sender.
 - **Settles:** the player rows of `protocol`, `player.abilities_permissions`, `player.game_modes`; tells which of our limits an honest client could ever meet.
 - **Client:** **lacks** orders for `PlayerSkin`, `Emote`, `EmoteList`, `RequestAbility`, `RequestPermissions`, `SetDifficulty`, `SetPlayerGameType`, `NpcRequest`, `ActorEvent`. One order that sends any packet from JSON
@@ -289,6 +293,7 @@ Two kinds of rows need **no session**:
   joined; one half waxed, scraped, aged 1,000 random ticks, by a standing and a sneaking player. A brewing stand with a hopper on each side; its ingredient taken at half; broken full; stopped at half. 1,000 shots of a dispenser with nine kinds of items (R8);
   each item it can use, with room and without; a dropper into every container, full and empty. A crafter: ticks from power to item, slots switched off, hoppers into it, two recipes that fit. Every note block instrument. A decorated pot,
   a flower pot, a jukebox, a composter (1,000 of each item class) and a bell from each side. A chest in motion and TNT (D21). Chest boats and minecarts beside hoppers and droppers.
+  A furnace that smelted 20 glass into a hopper, and one with 20 glass in its output, broken by hand, by TNT and by `/setblock`: the orbs.
 - **Record:** containers each tick, `BlockEvent`, sounds, `LevelEvent`, items on the ground.
 - **Settles:** shulker boxes, copper chests, brewing, dispensers, droppers, crafters.
 - **Client:** clicks yes; taking an item out of an open brewing stand needs the general stack request of I3.
@@ -408,6 +413,8 @@ Two kinds of rows need **no session**:
 
 - **Do:** a lectern: put a book, turn pages 0 to the last and past it, two readers, a comparator on every page, a hit, from 1 to 10 blocks. Frames: put, turn eight times, hit in creative, a map, a comparator. Banners and looms: every pattern. Paintings on walls of 1 x 1 to 4 x 4, 200 each; the wall broken, an arrow, TNT, the saved record. Lodestones with
   one and 16 compasses, broken, asked for after a restart. Command blocks: every mode, delay and condition, a chain of 20, two due in one tick; where `~ ~ ~` is; `Version` in the saved block. Structure blocks: button and power, saved again after a restart. A crafter's switches. Statues with an axe, honeycomb and an empty hand. Copper doors with an axe, sneaking.
+  A beacon on 1 to 4 layers, one corner missing, under glass, leaves, a slab, water, bedrock and stone: open it (`ContainerOpen`, the slots), pay with each item for each power, without destroying the item, with two, for a power the level has not; the player 19 to 52 blocks away on each side, below and 100 blocks above: every
+  `MobEffect` with its duration, each sound, the block actor before and after, then take a layer, and break it. A conduit in water with 15, 16, 21, 28, 41 and 42 ring blocks: players in the water, in rain and dry at every 16 blocks, a zombie, a drowned and a cow within 8 and 9 blocks: `MobEffect`, hurts, sounds, the block actor.
 - **Set up:** plain BDS, two players, one of them an operator.
 - **Record:** `BlockActorData`, `LevelEvent`, sounds, the answers, the saved blocks.
 - **Settles:** the rows of these blocks and their packets.
@@ -433,6 +440,7 @@ Two kinds of rows need **no session**:
 
 - **Do:** a lingering cloud with a cow, a player and an undead beside, inside, above; six bottles; with Instant Health; with no effect. Pearls against a wall, a ceiling, into a hole one high. Wind charges at the feet, at a wall, near doors, buttons, candles, bells, a flying creative player; a fall afterwards from 5, 10 and 20 blocks. Rockets of flight 1 to 3, 200 each; with stars beside a
   cow at 1 to 6 blocks; under a roof; two in a glide. Eyes of ender, 100: way, life, shattering. Bows with every enchantment at three draws; tipped arrows on a player. Fishing: 200 casts with Lure 0 to III, under a roof, in rain; a bite's length; a hook in a cow, an item, a player, four and ten blocks deep, 30 to 40 blocks away, its owner asleep, changing the held item.
+  Each projectile at a chorus flower, a decorated pot with sherds and a dripstone (tridents at three draws), by a survival, an adventure and no player, with `projectilesCanBreakBlocks` and `mobGriefing` on and off: what breaks, what drops, where the arrow ends.
 - **Set up, client:** `script.py` as in `throwables*.txt` and `fishing_fixture.py`: can do it.
 - **Record:** projectiles each tick, effects, sounds, `LevelEvent`, rod wear.
 - **Settles:** `player.fishing`, `area_effect_cloud`, `fireworks_rocket`, `wind_charge_projectile`, `eye_of_ender_signal`, bows and crossbows.
