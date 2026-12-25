@@ -18,8 +18,8 @@
 //! plants do not raise it. Placement density and random draw order remain
 //! unmeasured.
 //!
-//! Plants replace the primary water block; these built-ins write no
-//! secondary liquid layer.
+//! Plants replace the primary water block and keep the water in their liquid
+//! layer, as BDS 1.26.51 keeps it under each of them ([`set_in_water`]).
 //!
 //! **unmeasured: to confirm by BDS fixture**: geometry, density, palettes and
 //! random draw order of built-in aquatic placements.
@@ -216,6 +216,12 @@ fn coral_colour(id: u32) -> Option<usize> {
 // Kelp and seagrass
 // ---------------------------------------------------------------------------
 
+/// Set `id` in the water at `pos`, which goes into its liquid layer (BDS:
+/// `crates/unastar-data/data/measured/liquids/blocks.json`, `holds`).
+fn set_in_water<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos, id: u32) -> bool {
+    ctx.set_layers(pos, id, Some(bb::WATER))
+}
+
 /// The first position above the highest motion-blocking block of `pos`'s
 /// column (the legacy ocean-floor heightmap): where kelp and seagrass start
 /// regardless of the input height. Existing plants do not raise it.
@@ -269,7 +275,7 @@ pub fn kelp_feature<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos) -> Optio
             // The column is blocked: the last stem becomes the tip.
             if i > 0 {
                 let tip = KELP_TIPS[ctx.rng.next_int(4) as usize];
-                ctx.set(at.below(), tip);
+                set_in_water(ctx, at.below(), tip);
             }
             break;
         }
@@ -278,11 +284,11 @@ pub fn kelp_feature<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos) -> Optio
         } else {
             bb::KELP_AGE_0
         };
-        if !ctx.set(at, id) {
+        if !set_in_water(ctx, at, id) {
             // Left the writable region: cap what was placed so far.
             if i > 0 {
                 let tip = KELP_TIPS[ctx.rng.next_int(4) as usize];
-                ctx.set(at.below(), tip);
+                set_in_water(ctx, at.below(), tip);
             }
             break;
         }
@@ -310,7 +316,7 @@ fn place_seagrass<W: BlockWorld>(
         return None;
     }
     if !tall {
-        return ctx.set(pos, bb::SEAGRASS).then_some(pos);
+        return set_in_water(ctx, pos, bb::SEAGRASS).then_some(pos);
     }
     let top = pos.above();
     if !bb::water(ctx.get(top)) {
@@ -318,10 +324,10 @@ fn place_seagrass<W: BlockWorld>(
     }
     // Place the upper half first so a write refused at the region edge never
     // leaves a lone bottom half.
-    if !ctx.set(top, bb::SEAGRASS_DOUBLE_TOP) {
+    if !set_in_water(ctx, top, bb::SEAGRASS_DOUBLE_TOP) {
         return None;
     }
-    ctx.set(pos, bb::SEAGRASS_DOUBLE_BOT);
+    set_in_water(ctx, pos, bb::SEAGRASS_DOUBLE_BOT);
     Some(pos)
 }
 
@@ -375,7 +381,7 @@ pub fn pickle_feature<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos) -> Opt
         let at = BlockPos::new(x, y, z);
         let placed = bb::water(ctx.get(at))
             && supports_water_plant(ctx.get(at.below()))
-            && ctx.set(at, pickle);
+            && set_in_water(ctx, at, pickle);
         if placed && first.is_none() {
             first = Some(at);
         }
@@ -526,17 +532,17 @@ fn place_coral_block<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos, block: 
     }
     if ctx.rng.next_float() < 0.25 {
         let decoration = random_coral_decoration(ctx.rng);
-        ctx.set(above, decoration);
+        set_in_water(ctx, above, decoration);
     } else if ctx.rng.next_float() < 0.05 {
         let pickle = SEA_PICKLES[ctx.rng.next_int(4) as usize];
-        ctx.set(above, pickle);
+        set_in_water(ctx, above, pickle);
     }
     for dir in Direction::ALL {
         if ctx.rng.next_float() < 0.2 {
             let side = pos.side(dir);
             if bb::water(ctx.get(side)) {
                 let fan = CORAL_WALL_FANS[ctx.rng.next_int(5) as usize][dir_index(dir)];
-                ctx.set(side, fan);
+                set_in_water(ctx, side, fan);
             }
         }
     }
@@ -726,8 +732,8 @@ pub fn coral_hang_feature<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos) ->
                 continue;
             }
             let side = at.side(dir);
-            let attached =
-                bb::water(ctx.get(side)) && ctx.set(side, CORAL_WALL_FANS[colour][dir_index(dir)]);
+            let attached = bb::water(ctx.get(side))
+                && set_in_water(ctx, side, CORAL_WALL_FANS[colour][dir_index(dir)]);
             if attached && placed.is_none() {
                 placed = Some(side);
             }
@@ -752,7 +758,7 @@ pub fn sea_anemone_feature<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos) -
         return None;
     }
     let decoration = random_coral_decoration(ctx.rng);
-    ctx.set(at, decoration).then_some(at)
+    set_in_water(ctx, at, decoration).then_some(at)
 }
 
 #[cfg(test)]
@@ -961,6 +967,9 @@ mod tests {
                 assert!(KELP_TIPS.contains(&world.get(BlockPos::new(0, top, 0))));
                 for y in base.y..top {
                     assert_eq!(world.get(BlockPos::new(0, y, 0)), bb::KELP_AGE_0);
+                }
+                for y in base.y..=top {
+                    assert_eq!(world.get_layer(BlockPos::new(0, y, 0), 1), bb::WATER);
                 }
                 assert_eq!(world.edits.len() as i32, len);
             }
@@ -1204,6 +1213,12 @@ mod tests {
             for (at, &id) in &world.edits {
                 assert!(reef_block(id), "{at:?}");
                 assert!(at.y > 40 && at.y <= 62, "{at:?}");
+                // What grows on the coral blocks keeps the water it stands in.
+                assert_eq!(
+                    world.get_layer(*at, 1) == bb::WATER,
+                    !bb::coral_block(id),
+                    "{at:?}"
+                );
             }
         }
         assert!(any);

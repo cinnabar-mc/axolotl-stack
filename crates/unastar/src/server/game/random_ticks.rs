@@ -27,6 +27,7 @@
 //! - Copper oxidises one stage with chance 0.0569 x (the share of nearby
 //!   copper that is not younger)^2 (x 0.75 for fresh copper); copper
 //!   younger nearby holds it back.
+//! - Lit redstone ore goes dark (not measured: public references).
 //!
 //! Crops grow and grass spreads only in light ([`CROP_MIN_LIGHT`],
 //! [`GRASS_SPREAD_MIN_LIGHT`]). BDS's fields were measured under the open sky
@@ -93,6 +94,10 @@ enum Rule {
     Oxidised,
     /// Ice, snow layers, fire and lava ([`LitTarget::world_tick`]).
     World,
+    /// Lit redstone ore and the dark ore it goes back to.
+    LitOre {
+        dark: u32,
+    },
 }
 
 struct Rules {
@@ -129,6 +134,11 @@ impl Rules {
                         | "minecraft:fire"
                         | "minecraft:lava"
                         | "minecraft:flowing_lava" => Rule::World,
+                        "minecraft:lit_redstone_ore" | "minecraft:lit_deepslate_redstone_ore" => {
+                            registry
+                                .default_state_id_by_name(&id.replacen("lit_", "", 1))
+                                .map_or(Rule::None, |dark| Rule::LitOre { dark })
+                        }
                         _ if id.ends_with("_leaves")
                             || id == "minecraft:azalea_leaves_flowered" =>
                         {
@@ -224,6 +234,7 @@ pub(crate) fn random_tick<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, r
         Rule::Leaves => leaves(world, pos, state),
         Rule::Copper { age, next } => copper(world, pos, age, next, rng),
         Rule::World => world.world_tick(pos, state, rng),
+        Rule::LitOre { dark } => set(world, pos, dark),
     }
 }
 
@@ -529,6 +540,10 @@ impl BlockSource for Live<'_> {
     fn registry(&self) -> &BlockRegistry {
         self.0.registry()
     }
+
+    fn brightness_at(&self, pos: IVec3) -> Option<u8> {
+        self.0.brightness_at(pos)
+    }
 }
 
 impl UpdateTarget for Live<'_> {
@@ -537,7 +552,8 @@ impl UpdateTarget for Live<'_> {
     }
 
     fn pop(&mut self, pos: IVec3, state: u32) {
-        super::blocks::pop_block(self.0, pos, state);
+        super::blocks::pop_unheld_block(self.0, pos, state);
+        super::block_update::settle(self.0, pos, false);
     }
 }
 
