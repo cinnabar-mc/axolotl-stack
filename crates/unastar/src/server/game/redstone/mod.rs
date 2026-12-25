@@ -510,6 +510,7 @@ impl Redstone {
             table,
             comparators: &self.comparators,
             observers: &self.observers,
+            told: &self.told,
         };
         let dust = |pos| match view.kind(pos) {
             Kind::Dust { signal } => signal,

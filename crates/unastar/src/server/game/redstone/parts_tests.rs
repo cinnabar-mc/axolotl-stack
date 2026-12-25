@@ -347,7 +347,7 @@ fn a_block_saved_in_motion_lands_when_its_chunk_loads() {
     let mut h = server();
     let goal = CELL + IVec3::X * 2;
     write_block(h.world(), CELL, piston(Face::East), false);
-    write_block(h.world(), CELL + IVec3::X, STONE, false);
+    write_block(h.world(), CELL + IVec3::X, *STONE, false);
     set_block(h.world(), CELL - IVec3::X, plain("redstone_block"), false);
     let moving = (0..10).any(|_| {
         h.tick();
@@ -379,7 +379,7 @@ fn either_of_two_pistons_wins_the_gap_between_them() {
     let cells: Vec<IVec3> = (0..16).map(|i| CELL + IVec3::Y * (3 * i + 1)).collect();
     for cell in &cells {
         write_block(h.world(), *cell, piston(Face::East), false);
-        write_block(h.world(), *cell + IVec3::X, STONE, false);
+        write_block(h.world(), *cell + IVec3::X, *STONE, false);
         write_block(h.world(), *cell + IVec3::X * 3, plain("dirt"), false);
         write_block(h.world(), *cell + IVec3::X * 4, piston(Face::West), false);
     }

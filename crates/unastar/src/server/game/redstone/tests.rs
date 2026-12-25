@@ -1040,7 +1040,7 @@ fn pressers_in_tick(actors: &[Value], t: u64) -> Vec<super::plates::Presser> {
         .filter_map(
             |(id, presser)| match after.iter().find(|(other, _)| *other == id) {
                 Some((_, moved)) => Some(*moved),
-                None => (!presser.item).then_some(presser),
+                None => (!presser.lifeless).then_some(presser),
             },
         )
         .collect()
