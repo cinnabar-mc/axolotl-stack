@@ -1147,6 +1147,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a cauldron takes its colour off for one of the six levels of its water: `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 4 more
 - a click changes it between comparing and subtracting, whatever the hand holds (public reference); no click on one is recorded: `minecraft:powered_comparator`, `minecraft:unpowered_comparator`
 - a click puts one item in, whatever the hand, and nothing comes out by hand (Minecraft Wiki): `minecraft:decorated_pot`
+- a click there still works doors, trapdoors, gates, buttons, levers, repeaters, comparators, containers, stations, jukeboxes, signs, beds, bells, candles, cakes, leads on fences, vaults, statues and a lectern with a book: `minecraft:border_block`, `minecraft:deny`
 - a click turns it into its other kind, without a sound: `minecraft:daylight_detector`, `minecraft:daylight_detector_inverted`
 - a column forms and goes in the tick of the change; BDS was only seen before and long after: `minecraft:bubble_column`
 - a command runs from the centre of its block, looking south, with the name ! or the hover note: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
@@ -1317,6 +1318,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - how catalysts spread it (minecraft:sculk_catalyst): `minecraft:sculk`, `minecraft:sculk_vein`
 - how charge wanders, what it costs and which blocks turn into sculk (Java Edition): `minecraft:sculk_catalyst`
 - ice melts to water in a block light over 11 less the 3 it takes itself (Java Edition): `minecraft:ice`
+- in such a column a click fills, turns or tunes no flower pot, frame, decorated pot, composter, cauldron, campfire, shelf, bookshelf, hive, note block or empty lectern, and sends no dragon egg away; an egg from elsewhere does not go into one: `minecraft:border_block`, `minecraft:deny`
 - it attacks monsters in water or rain within 8 blocks (Minecraft Wiki; BDS struck two in water at 3 and 4 blocks): `minecraft:conduit`
 - it blooms for 8 ticks (Java Edition): `minecraft:sculk_catalyst`
 - it breaks where it falls and gives nothing: `minecraft:suspicious_gravel`, `minecraft:suspicious_sand`
@@ -1359,6 +1361,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - needs the room Java Edition's tree checks, where logs, leaves and water are no obstacle (public references say that logs overhead stop it on Bedrock Edition): `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:mangrove_propagule`, `minecraft:oak_sapling`
 - needs the room Java Edition's trees check, where logs, leaves and water are no obstacle (public references say that on Bedrock Edition logs overhead stop it and giant trees need more room around them): `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
 - no ContainerOpen is sent: the client opens the reading screen from the block actor: `minecraft:lectern`
+- nobody comes in on a border block, or beyond a border block in a straight line from the spawn: `minecraft:border_block`
 - of several recipes it takes the one that goes first by the documented priority: `minecraft:crafter`
 - of the pages a player asks for in one tick only the last is turned: `minecraft:lectern`
 - on a side face it stands on the floor whatever the pitch, if there is one (one BDS pilot), and hangs from a block clicked from below: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
@@ -1720,6 +1723,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - natural spawning and despawning treat an area as any ticking chunk: mobs spawn there only within spawning distance of a player and despawn by their distance to the players online: `tickingarea`
 - nested calls share one functionCommandLimit budget: `function`
 - no_ride_change summons the ride and leaves the rider where it is: `ride`
+- nobody comes in on a border block, or beyond a border block in a straight line from the spawn: `setworldspawn`
 - on_area_loaded runs the function once, in the first tick that finds every chunk of the area in the world with its stored mobs, and does not load the area itself: `schedule`
 - one search a player and 32 in all; a second one answers Wait for the last search to end, which BDS does not have: `locate`
 - preload changes only the answers and the saved record, not when an area loads: `tickingarea`

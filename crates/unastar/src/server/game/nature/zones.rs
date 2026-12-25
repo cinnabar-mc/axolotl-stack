@@ -93,22 +93,64 @@ fn denied(world: &World, pos: IVec3) -> bool {
     else {
         return false;
     };
+    if has_border(world, pos.x, pos.z) {
+        return true;
+    }
     let default = |block: BlockId| registry.0.get(block.0).map(|entry| entry.default_state_id);
     let (allow, deny) = (default(BlockId::ALLOW), default(BlockId::DENY));
     let at = |y: i32| {
         let (x, y, z) = world_to_local_coords(pos.x, y, pos.z);
         chunk.inner.get_block(x, y, z)
     };
-    let bounds = chunk.inner.block_bounds();
-    if bounds
-        .clone()
-        .any(|y| registry.0.is(at(y), BlockId::BORDER_BLOCK))
-    {
-        return true;
-    }
-    (bounds.start..=pos.y)
+    (chunk.inner.block_bounds().start..=pos.y)
         .rev()
         .map(|y| Some(at(y)))
         .find(|&state| state == allow || state == deny)
         .is_some_and(|state| state == deny)
+}
+
+/// Whether a border block stands anywhere in the column at `x`, `z`; no when it is not
+/// loaded.
+pub(crate) fn has_border(world: &World, x: i32, z: i32) -> bool {
+    let (cx, cz) = world_to_chunk_coords(x, z);
+    let (Some(chunk), Some(registry)) = (
+        world
+            .get_resource::<ChunkManager>()
+            .and_then(|chunks| chunks.get_by_coords(cx, cz))
+            .and_then(|chunk| world.get::<ChunkData>(chunk)),
+        world.get_resource::<BlockRegistryResource>(),
+    ) else {
+        return false;
+    };
+    chunk.inner.block_bounds().any(|y| {
+        let (x, y, z) = world_to_local_coords(x, y, z);
+        let state = chunk.inner.get_block(x, y, z);
+        registry.0.is(state, BlockId::BORDER_BLOCK)
+    })
+}
+
+/// Whether a border block stands in a column that the straight way from the middle of
+/// the column `from` (x, z) to that of `to` touches, `to` included and `from` not.
+/// Between two columns that meet at a corner both beside it count.
+pub(crate) fn border_between(world: &World, from: (i32, i32), to: (i32, i32)) -> bool {
+    let (dx, dz) = ((to.0 - from.0).abs(), (to.1 - from.1).abs());
+    let (sx, sz) = ((to.0 - from.0).signum(), (to.1 - from.1).signum());
+    let (mut x, mut z) = from;
+    let (mut ix, mut iz) = (0, 0);
+    while ix < dx || iz < dz {
+        let side = (1 + 2 * ix) * dz - (1 + 2 * iz) * dx;
+        if side == 0 && (has_border(world, x + sx, z) || has_border(world, x, z + sz)) {
+            return true;
+        }
+        if side <= 0 {
+            (x, ix) = (x + sx, ix + 1);
+        }
+        if side >= 0 {
+            (z, iz) = (z + sz, iz + 1);
+        }
+        if has_border(world, x, z) {
+            return true;
+        }
+    }
+    false
 }
