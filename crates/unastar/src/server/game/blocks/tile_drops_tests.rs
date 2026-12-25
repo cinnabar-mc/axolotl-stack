@@ -69,9 +69,12 @@ fn a_mined_chest_spills_its_items_but_drops_no_chest_without_tile_drops() {
     }
 }
 
+/// Breaks a block at [`MINED`], or drops what breaking it would.
+type Cause = fn(&mut World);
+
 #[test]
 fn a_block_drops_no_items_or_experience_without_tile_drops_whatever_breaks_it() {
-    let causes: [(&str, fn(&mut World)); 3] = [
+    let causes: [(&str, Cause); 3] = [
         ("destroyed by a command", |world| {
             set_block(world, MINED, state("minecraft:dirt"), false);
             destroy_block(world, MINED);
