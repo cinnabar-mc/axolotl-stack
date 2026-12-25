@@ -18,7 +18,9 @@ use crate::dimension::tests::{Joined, inbound, join, server, succeed};
 use crate::dimension::travel::exchange::Arriving;
 use crate::dimension::{ActorRef, DimensionRules, OnlinePlayers, within};
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::Position;
+use crate::entity::components::{ItemEntityStack, Position};
+use crate::entity::mob::{SpawnCause, spawn_mob};
+use crate::entity::riding::{Boarding, Leave, dismount, mount};
 use crate::server::game::blocks::block_at;
 use crate::server::{GameServer, ServerConfig};
 use crate::storage::level::records::StoredPortals;
@@ -479,6 +481,67 @@ fn a_portal_without_room_is_forced_as_on_bds() {
     }
 }
 
+/// Diamonds and emeralds lying on the ground of the Nether.
+fn lying(server: &mut GameServer) -> (u32, u32) {
+    let counted = within(server.ecs.world_mut(), Nether, |world| {
+        let mut items = world.query::<&ItemEntityStack>();
+        items
+            .iter(world)
+            .fold((0, 0), |(diamonds, emeralds), item| {
+                let count = u32::from(item.0.count);
+                match item.0.item_id() {
+                    "minecraft:diamond" => (diamonds + count, emeralds),
+                    "minecraft:emerald" => (diamonds, emeralds + count),
+                    _ => (diamonds, emeralds),
+                }
+            })
+    });
+    counted.expect("the server runs it")
+}
+
+/// A new portal takes the place of a chest in its floor, or in its way where
+/// it is forced. What was in there falls out.
+#[test]
+fn a_new_portal_spills_what_it_replaces() {
+    let passage = passage(DVec3::new(64.5, 70.0, 64.5));
+    for forced in [false, true] {
+        // The same choice twice: first to see where, then with the chests there.
+        let mut chests: Option<[IVec3; 2]> = None;
+        for _ in 0..2 {
+            let mut server = server();
+            join(&mut server, 1, Nether);
+            if forced {
+                succeed(&mut server, Nether, "fill -16 16 -16 31 16 31 lava");
+            }
+            for (chest, item) in chests.into_iter().flatten().zip(["diamond 5", "emerald 7"]) {
+                set(&mut server, Nether, chest, "chest");
+                let IVec3 { x, y, z } = chest;
+                let line = format!("replaceitem block {x} {y} {z} slot.container 0 {item}");
+                succeed(&mut server, Nether, &line);
+            }
+            within(server.ecs.world_mut(), Nether, |world| {
+                come_out(world, &passage);
+            });
+            let [built] = records(&server)[..] else {
+                panic!("one portal");
+            };
+            let floor = built.corner - IVec3::Y;
+            let second = if forced {
+                // Beside the portal, where the air is cleared.
+                built.corner + built.axis.across()
+            } else {
+                floor + built.axis.along() * 2
+            };
+            let there = [floor - built.axis.along(), second];
+            if let Some(chests) = chests {
+                assert_eq!(there, chests, "the same place");
+                assert_eq!(lying(&mut server), (5, 7), "forced: {forced}");
+            }
+            chests = Some(there);
+        }
+    }
+}
+
 // ── Waiting and going through ───────────────────────────────────────────
 
 /// A server with a lit portal in the Overworld and a player beside it, whose
@@ -588,6 +651,28 @@ fn the_wait_runs_down_outside() {
         trip.place(INSIDE);
         assert_eq!(trip.turns_to_leave(200), Some(left), "{outside} outside");
     }
+}
+
+/// A player on a horse waits for nothing and stays.
+#[test]
+fn a_rider_does_not_go_through() {
+    let mut trip = Trip::new();
+    succeed(&mut trip.server, Overworld, "gamemode creative Player1");
+    trip.turn();
+    trip.place(INSIDE);
+    let actor = trip.actor();
+    let sits = actor.within(trip.server.ecs.world_mut(), |world, player| {
+        let horse = "minecraft:skeleton_horse";
+        let horse = spawn_mob(world, horse, INSIDE, 0.0, SpawnCause::Spawned).unwrap();
+        mount(world, player, horse, Boarding::Placed).is_ok()
+    });
+    assert_eq!(sits, Some(true));
+    assert_eq!(trip.turns_to_leave(20), None);
+    actor.within(trip.server.ecs.world_mut(), |world, player| {
+        dismount(world, player, Leave::Moved);
+    });
+    trip.place(INSIDE);
+    assert!(trip.turns_to_leave(COOLDOWN + 2).is_some(), "on foot");
 }
 
 /// Through a portal without another side: BDS's packets, a new portal of 14

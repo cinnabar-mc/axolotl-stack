@@ -579,6 +579,9 @@ pub struct StoredPortal {
     pub along_x: bool,
 }
 
+/// The farthest a stored portal may be from the origin along an axis.
+const MAX_PORTAL_COORDINATE: u32 = 1 << 30;
+
 /// The `portals` record.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct StoredPortals(pub Vec<StoredPortal>);
@@ -600,10 +603,18 @@ impl StoredPortals {
             if !(2..=21).contains(&span) {
                 return Err(invalid(format!("Span {span} is not in 2..=21")));
             }
+            let corner = [portal.int("TpX")?, portal.int("TpY")?, portal.int("TpZ")?];
+            // Far beyond any world, but distances to it must not overflow.
+            if corner
+                .iter()
+                .any(|at| at.unsigned_abs() > MAX_PORTAL_COORDINATE)
+            {
+                return Err(invalid(format!("a portal at {corner:?}")));
+            }
             portals.push(StoredPortal {
                 dimension,
                 span,
-                corner: [portal.int("TpX")?, portal.int("TpY")?, portal.int("TpZ")?],
+                corner,
                 along_x: match (portal.byte("Xa")?, portal.byte("Za")?) {
                     (1, 0) => true,
                     (0, 1) => false,
@@ -749,6 +760,20 @@ mod tests {
         clocks.set_overworld(4321);
         assert_eq!(StoredClocks::decode(&clocks.encode()).unwrap(), clocks);
         assert_eq!(clocks.overworld(), Some(4321));
+    }
+
+    #[test]
+    fn a_portal_out_of_every_world_is_refused() {
+        for (at, reads) in [(30_000_000, true), (i32::MAX, false), (i32::MIN, false)] {
+            let portals = StoredPortals(vec![StoredPortal {
+                dimension: 1,
+                span: 2,
+                corner: [at, 70, 0],
+                along_x: true,
+            }]);
+            let read = StoredPortals::decode(&portals.encode());
+            assert_eq!(read.ok(), reads.then_some(portals), "at {at}");
+        }
     }
 
     #[test]

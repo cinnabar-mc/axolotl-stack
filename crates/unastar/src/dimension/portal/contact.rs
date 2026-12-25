@@ -4,6 +4,9 @@
 //! spectator goes nowhere. Outside the portal the wait runs down four times as
 //! fast. A player that came out of a portal, or that appears in one, has to be
 //! out of it for [`COOLDOWN`] ticks before one takes it again.
+//!
+//! A player that rides counts as outside: BDS sends neither a boat with a pig
+//! in it nor the pig (Q7); with a player in it nobody has looked.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -12,6 +15,7 @@ use super::link::Passage;
 use super::{axis_of, frame, is_portal, leads_to};
 use crate::dimension::travel::{self, Arrival};
 use crate::entity::components::{GameMode, Rotation};
+use crate::entity::riding;
 use crate::entity::systems::BlockSource;
 
 /// Ticks a survival player waits.
@@ -33,6 +37,7 @@ pub struct PortalWait {
 /// The tick of a living `player` with its feet at `feet`; `portal` is a portal
 /// block its box reaches into.
 pub(crate) fn tick(world: &mut World, player: Entity, feet: DVec3, portal: Option<IVec3>) {
+    let portal = portal.filter(|_| riding::mount_of(world, player).is_none());
     let mode = world.get::<GameMode>(player).copied().unwrap_or_default();
     let Some(mut wait) = world.get_mut::<PortalWait>(player) else {
         // New in this world: a portal it stands in brought it here.

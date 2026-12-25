@@ -224,6 +224,7 @@ pub fn repeat_view(
 
 /// System, after the actors of the tick were shown: the server's side of the
 /// change is done, and the next tick sends the view at the new place.
+#[allow(clippy::type_complexity)]
 pub fn land(
     mut commands: Commands,
     mut players: Query<(

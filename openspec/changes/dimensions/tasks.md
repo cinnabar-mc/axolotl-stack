@@ -98,7 +98,7 @@ record. Needs: Q4, Q5, Q6.
 - [x] 4.2 Frame, lighting and breaking, from the measured frame tables; tests: 2x3, 21x21, too large, no corners, a lookalike of 1,000 obsidian blocks stays within the read limit
 - [x] 4.3 `PortalRecords`: added when lit, removed when broken, saved; a record without its portal is dropped; an unreadable record stops the start
 - [x] 4.4 `PortalContact` and the wait, survival and creative, leaving and re-entering, after an arrival, at a join inside a portal
-- [x] 4.5 `Arrival::NetherPortal`: scaling, choice among several, building in rock, over lava and under the roof, place inside the portal; tests replay Q5's cases
+- [ ] 4.5 (Built and tested but for one thing: the 81 places where BDS built over natural terrain are not replayed; the rule matches 46 of them.) `Arrival::NetherPortal`: scaling, choice among several, building in rock, over lava and under the roof, place inside the portal; tests replay Q5's cases
 - [ ] 4.6 (A server without the Nether lights nothing; the rest is open: BDS was not asked.) Zombified piglins from portal blocks; sounds and particles of a portal; switched-off Nether: nothing lights
 
 ## 5. End portals, exit portal and gateways

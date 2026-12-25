@@ -17,7 +17,7 @@ use super::{Axis, BLOCKS, Frame, fill, is_portal};
 use crate::dimension::{Dimension, NETHER_SCALE};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::systems::BlockSource;
-use crate::server::game::blocks::set_block;
+use crate::server::game::blocks::{replace_block, set_block};
 use crate::server::game::types::ServerConfigResource;
 use crate::world::WorldBounds;
 use crate::world::chunk::blocks::AIR;
@@ -223,7 +223,7 @@ fn build(world: &mut World, ideal: DVec3) -> Portal {
             let edge = along < 0 || along == frame.width || up < 0 || up == frame.height;
             if edge {
                 let cell = corner + axis.along() * along + IVec3::Y * up;
-                set_block(world, cell, BLOCKS.obsidian, false);
+                replace_block(world, cell, BLOCKS.obsidian);
             }
         }
     }
@@ -237,9 +237,9 @@ fn build(world: &mut World, ideal: DVec3) -> Portal {
 }
 
 /// Makes room for a portal along z at `ideal` itself, as BDS does where it
-/// finds none, and gives its corner: beside its two lowest inner blocks a block
-/// of obsidian on either side with 3 of air above it, and netherrack around
-/// that row where nothing is.
+/// finds none, and gives its corner: its 6 cells empty, beside its two lowest
+/// inner blocks a block of obsidian on either side with 3 of air above it, and
+/// netherrack around that row where nothing is.
 fn force(world: &mut World, ideal: IVec3) -> IVec3 {
     let range = world.build_range();
     let lowest = LOWEST_FORCED.max(range.start + 1);
@@ -247,14 +247,17 @@ fn force(world: &mut World, ideal: IVec3) -> IVec3 {
     let y = ideal.y.saturating_add(FORCED_ABOVE_FEET);
     let corner = ideal.with_y(y.clamp(lowest, highest));
     let floor = corner - IVec3::Y;
-    for side in [-1, 1] {
-        for along in 0..2 {
-            let step = floor + IVec3::new(side, 0, along);
-            set_block(world, step, BLOCKS.obsidian, false);
-            for up in 1..=3 {
-                set_block(world, step + IVec3::Y * up, *AIR, false);
-            }
+    for (side, along) in [-1, 0, 1]
+        .into_iter()
+        .flat_map(|side| [(side, 0), (side, 1)])
+    {
+        let step = floor + IVec3::new(side, 0, along);
+        replace_block(world, step, BLOCKS.obsidian);
+        for up in 1..=3 {
+            replace_block(world, step + IVec3::Y * up, *AIR);
         }
+    }
+    for side in [-1, 1] {
         for (x, z) in [(side, -1), (side, 2), (2 * side, 0), (2 * side, 1)] {
             let edge = floor + IVec3::new(x, 0, z);
             if world.block_at(edge) == Some(*AIR) {
