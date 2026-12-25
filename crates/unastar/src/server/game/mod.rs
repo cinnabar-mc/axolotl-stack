@@ -808,10 +808,11 @@ impl GameServer {
                 .after(block_use::tick_scheduled_blocks)
                 .before(tick_block_breaking),
         );
-        // Redstone, after this tick's other block changes, then random block
-        // ticks (exclusive: edit chunks).
+        // The blocks actors stand on, then redstone, after this tick's other
+        // block changes, then random block ticks (exclusive: edit chunks).
         ecs.schedule_mut().add_systems(
             (
+                block_update::stepped::step_on_blocks,
                 redstone::press_plates,
                 redstone::tick_redstone,
                 redstone::push_actors,

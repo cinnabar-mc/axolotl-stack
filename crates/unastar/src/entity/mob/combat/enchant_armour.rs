@@ -113,6 +113,7 @@ fn reduced_by_armour(cause: ActorDamageCause) -> bool {
             | ActorDamageCause::BlockExplosion
             | ActorDamageCause::EntityExplosion
             | ActorDamageCause::Anvil
+            | ActorDamageCause::Stalactite
             | ActorDamageCause::Thorns
             | ActorDamageCause::FallingBlock
             | ActorDamageCause::Piston

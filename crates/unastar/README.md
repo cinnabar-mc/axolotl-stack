@@ -1124,7 +1124,7 @@ the block BDS describes them with (`unastar_data::item_blocks`, measured for eve
 item). Covered since round 2: door hinges from neighbouring doors and blocks; coral
 fans on floors and walls (placed dead out of water) and coral blocks dying 45 ticks
 after any placement out of water (or 54 to 184 ticks after their water goes,
-`block_use.rs`, `crates/unastar-data/data/measured/block_updates/coral_timing.json`); skulls; beehives, bee nests, looms, chiseled bookshelves, decorated pots,
+`block_update/coral.rs`, `crates/unastar-data/data/measured/block_updates/coral_timing.json`); skulls; beehives, bee nests, looms, chiseled bookshelves, decorated pots,
 crafters, grindstones, shelf mushrooms; bells under blocks and on walls; vines, glow
 lichen, sculk veins and resin clumps on every face; stacking candles, snow layers, sea
 pickles, turtle eggs and petals; candles on cakes; seeds and other planting items (a
