@@ -78,6 +78,9 @@ impl Writer for DiskNbt {
     }
 }
 
+/// (A tag of the saved world format, which the reader has to find by its name;
+/// spelled out here and nowhere else.)
+///
 /// The component of a saved actor that has the eight bytes BDS stores it under
 /// (`storage::keys::actor_key`), in `internalComponents`. They stand there as a
 /// string and are no text: the reader refuses about every second one. In the
@@ -467,7 +470,8 @@ mod tests {
             assert_eq!(&*without_storage_keys(broken), broken, "cut at {cut}");
         }
         let mut other = Vec::new();
-        let text = NBTTag::String(tag::String("EntityStorageKeyComponent".into()));
+        let name = String::from_utf8(STORAGE_KEY.to_vec()).unwrap();
+        let text = NBTTag::String(tag::String(name));
         write_sorted(&mut other, &compound(vec![("CustomName", text)])).unwrap();
         assert_eq!(&*without_storage_keys(&other), other);
         // Lists in lists, far deeper than any record.

@@ -152,10 +152,22 @@ fn listed_actors(
     let mut seen = HashSet::new();
     for key in digest.chunks_exact(8) {
         let key: [u8; 8] = key.try_into().expect("8 bytes");
-        let Some(nbt) = get(keys::entity_data_key(key))? else {
+        let mut record = get(keys::entity_data_key(key))?;
+        if record.is_none() {
+            // An actor of this list that was saved with another chunk since took
+            // its former key away, and may have come back: the server stopped before
+            // this list was written again.
+            let unique_id = keys::actor_of_former_key(key);
+            record = get(keys::entity_data_key(keys::actor_key(unique_id)))?
+                .filter(|nbt| unique_id_of(nbt) == Some(unique_id));
+            if record.is_some() && seen.contains(&unique_id) {
+                continue;
+            }
+        }
+        let Some(nbt) = record else {
             tracing::warn!(
                 chunk = ?(pos.x, pos.z),
-                unique_id = keys::actor_of_key(key),
+                key = %format_args!("{:016x}", u64::from_be_bytes(key)),
                 "Actor listed by the chunk digest has no record; skipping it"
             );
             continue;
@@ -800,6 +812,31 @@ mod tests {
         record.is_some()
     }
 
+    /// One whose former key a list names, and who is dead since, does not come back.
+    #[tokio::test]
+    async fn a_dead_actor_an_old_list_names_stays_dead() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let (home, away) = (ChunkPos::new(0, 0), ChunkPos::new(1, 0));
+        let cow = cow(IDS[0]);
+        put_former(&provider, home, std::slice::from_ref(&cow)).await;
+        provider.load_column(home, 0).await?;
+        let mut column = column_of(away, std::slice::from_ref(&cow));
+        provider.save_column(away, 0, &column).await?;
+        column.actors.clear();
+        column.removed_actors = vec![cow.unique_id];
+        provider.save_column(away, 0, &column).await?;
+        assert!(
+            provider
+                .load_column(home, 0)
+                .await?
+                .unwrap()
+                .actors
+                .is_empty()
+        );
+        Ok(())
+    }
+
     const IDS: [i64; 4] = [1_721_553_966_012_522_895, -7, 5, -8_589_934_392];
 
     /// A world of ours from before: read whole, and moved to BDS's keys by the save.
@@ -859,8 +896,46 @@ mod tests {
             for pos in [left, entered] {
                 found.extend(provider.load_column(pos, 0).await?.unwrap().actors);
             }
-            assert_eq!(found, [cow], "left first: {left_first}");
+            // Both lists may name it, as they may in every world after a stop: whoever
+            // is in the world is not loaded a second time. It is one record.
+            assert_eq!(found.len(), if left_first { 1 } else { 2 });
+            assert!(found.iter().all(|actor| *actor == cow), "{left_first}");
         }
+        Ok(())
+    }
+
+    /// The same, but it comes back before the chunk it left was written, and the one
+    /// it had entered is written without it. Then the server stops: only the old list
+    /// names it, by the key that is gone.
+    #[tokio::test]
+    async fn an_actor_that_comes_back_before_a_stop_is_found_by_its_old_list() -> StorageResult<()>
+    {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let (home, away) = (ChunkPos::new(0, 0), ChunkPos::new(1, 0));
+        let cow = cow(IDS[0]);
+        put_former(&provider, home, std::slice::from_ref(&cow)).await;
+        provider.load_column(home, 0).await?;
+        let with_it = column_of(away, std::slice::from_ref(&cow));
+        provider.save_column(away, 0, &with_it).await?;
+        provider.save_column(away, 0, &column_of(away, &[])).await?;
+        drop(provider);
+
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        assert!(
+            provider
+                .load_column(away, 0)
+                .await?
+                .unwrap()
+                .actors
+                .is_empty()
+        );
+        let loaded = provider.load_column(home, 0).await?.unwrap();
+        assert_eq!(loaded.actors, std::slice::from_ref(&cow));
+        // Its next save puts the list right.
+        provider.save_column(home, 0, &loaded).await?;
+        let list = provider.db.get(&keys::entity_ids_key(home, 0))?;
+        assert_eq!(list, Some(keys::actor_key(cow.unique_id).to_vec()));
         Ok(())
     }
 
