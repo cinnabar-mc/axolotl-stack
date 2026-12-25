@@ -21,7 +21,7 @@ other notes in this folder, merged into **sessions**: one world, one set of play
 | `finish` | the finish line at the end of this page |
 
 `--with origin/feat/horses` in front of the command counts as if that branch were merged. Which session takes which question is
-in `tools/parity-backlog/sessions.toml`; `test_backlog.py` beside it fails when a new text has none (run by hand, not in CI).
+in `tools/parity-backlog/sessions.toml`; `test_backlog.py` beside it fails when a new text has none (CI runs it).
 
 The table counts `join/wave-3` at `17b59e19b` (2026-12-25), and in brackets the same with #131 and all of #169 to #201 merged.
 *Closes*: no other session has to answer for the row. *Work*: 1 the harness plays it and only its items are new; 2 a new scenario
@@ -33,6 +33,7 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | 1 | [B1](#b1-stack-sizes) stack sizes | 1660 (1659) | 1660 (1659) | 0 (0) | 1 | yes |
 | 2 | [B2](#b2-click-every-block-item) click every block item | 575 (636) | 521 (555) | 38 (45) | 1 | yes |
 | 3 | [B3](#b3-break-every-block) break every block | 574 (576) | 556 (557) | 8 (9) | 1 | yes |
+| | [B8](#b8-pick-every-block-bds-refuses-to-give) pick every block BDS refuses to give | 525 | 525 | 0 | 2 | sends no block pick |
 | 4 | [M2](#m2-census-of-the-mobs) census of the mobs | 499 (897) | 489 (867) | 10 (41) | 2 | yes, with a new group |
 | 5 | [M6](#m6-every-mob-alone-and-beside-a-player) every mob alone and beside a player | 418 (766) | 370 (674) | 31 (62) | 2 | yes, with new items |
 | 6 | [M4](#m4-names-leads-and-hands-on-a-mob) names, leads, hands on a mob | 199 (462) | 79 (207) | 51 (89) | 2 | yes, with a new script |
@@ -69,8 +70,8 @@ What the script does **not** send to BDS:
 | Class | Rows | What to do |
 |---|---:|---|
 | `java`: the Java-style generator | 444 (444) | Commit frames of Java Edition 1.21.11 and compare. BDS has no answer |
-| `ungiven`: items `/give` does not know | 538 (539) | Shown to need no recording (see [the finish line](#when-is-parity-finished)). Creative content and pick-block could still hold one: check the list against both captures once |
-| `ours`: limits against hostile clients, save intervals | 71 (109) | A decision: a limit is not a vanilla value nobody measured |
+| `ungiven`: items BDS gives nobody | 0 | 13 rows say so in `no_recording`. The other 525 rows of items `/give` does not know are asked in B8 |
+| `ours`: limits against hostile clients, save intervals | 0 | They stand in `limits` |
 | `answered`: measured, but the text still stands | 3 (13) | Copy the value, see below |
 
 ### One recording away
@@ -79,7 +80,7 @@ Two kinds of rows need **no session**:
 
 - 477 rows (488) are `done` and already name a recording as evidence. Either a test compares with it, and the row is `verified`, or it says what the
   recording leaves out.
-- The `java` and `ungiven` rows above.
+- The `java` rows above: they need frames of Java Edition.
 
 ## How to run a session
 
@@ -138,6 +139,21 @@ Two kinds of rows need **no session**:
 - **Record:** break ticks, tool wear, drops, orbs.
 - **Settles:** the `blocks` rows whose break time and drops only our own tests hold.
 - **Client:** can do it. A hand needs minutes for obsidian and its like: give Haste, whose factor is measured, and check two blocks without.
+
+### B8. Pick every block BDS refuses to give
+
+BDS refuses 415 items to `/give` and `/replaceitem`. That does not show that nobody has them: 172 drop from their block, and nobody
+has asked what a creative player gets who picks the placed block. 525 item rows wait for it.
+
+- **Set up:** one creative operator on a flat floor, an empty inventory, 3 blocks from one cell.
+- **Do:** for each block whose name, or whose name after `item.`, is in `not_given` of `item_blocks.json`: `/setblock` it (with `[]` and, for
+  double slabs, wall signs, crops and cakes, once in a grown or turned state), then `BlockPickRequest` without data, then with it.
+  Clear the inventory between two. **Controls:** stone, an oak standing sign (known: the sign item) and an empty cell. A block BDS refuses to
+  set is written down as such, not left out.
+- **Record:** `GuiDataPickItem`, the slot in the next `InventoryContent`, `PlayerHotbar`; nothing within 20 ticks is an answer too.
+- **Settles:** which of these items a player can hold at all. Commit the answer as a measured table; `crates/parity/src/recording.rs` then reads
+  it, the items no pick gives become `ungiven`, and the others can be held and asked for their stack size and their click (B1, B2).
+- **Client:** has to learn the block pick. `protocol_probe.py` sent it for the captures `protocol/pick*`.
 
 ### M2. Census of the mobs
 
@@ -481,33 +497,32 @@ Texts that still stand in rows although one of these answered them: `backlog.py 
 
 When `python tools/parity-backlog/backlog.py finish` prints the right column, on `main`:
 
-| Number | Now | With the open branches | Finished |
-|---|---:|---:|---|
-| rows that apply | 11263 | 11263 | |
-| verified | 1631 | 1841 | all but the rows shown to need no recording |
-| done, recording named but not verified | 477 | 488 | 0 |
-| done, only our own tests | 5360 | 6387 | 0, or shown to need no recording |
-| rows with provisional values | 701 | 1399 | 0 |
-| of them only limits of ours | 34 | 39 | 0, once limits have a field of their own |
-| partial | 2454 | 1060 | 0 |
-| missing | 786 | 245 | 0 |
-| provisional texts for BDS | 548 | 1276 | 0 |
-| provisional texts answered on a branch, not copied | 8 | 19 | 0 |
-| questions without a session | 0 | 0 | 0 |
+| Number | Now | Finished |
+|---|---:|---:|
+| rows that apply | 11263 | |
+| **checked**: the next two lines | 1644 | all of them |
+| verified | 1631 | all but the next line |
+| done, shown to need no recording | 13 | the rest |
+| done, recording named but not verified | 495 | 0 |
+| done, only our own tests | 5349 | 0 |
+| of them the Java generator, without frames of Java Edition | 444 | 0 |
+| rows with provisional values | 682 | 0 |
+| limits of ours still in provisional, for `settle.py` to move | 0 | 0 |
+| partial | 2454 | 0 |
+| missing | 786 | 0 |
+| provisional texts for BDS | 560 | 0 |
+| provisional texts answered on a branch, not copied | 5 | 0 |
+| questions without a session | 0 | 0 |
 
 The number of texts goes **up** as features land: that is honest, and not a step back. And two numbers the script does not know:
 
 - every line of [technical-behaviours-to-confirm.md](technical-behaviours-to-confirm.md) is `ours`: measured, and a test of ours does the same;
 - the comparison below runs 1,000 lists of 400 steps with no difference that BDS's own runs do not show among themselves.
 
-**Shown to need no recording.** Today a row has no way to say this. Proposal, for the owner to decide, because it changes the
-catalog's format: a field `no_recording` with one of four reasons, which `parity check` accepts instead of `evidence`:
-
-1. BDS gives nobody the item, or never makes the block or actor (the measured table names it).
-2. The behaviour is the pack's own data, and a test compares our compiled value with the pack for every row at once. It holds only for a plain value whose meaning was
-   recorded on at least one other row, such as a family or a box; never for a goal.
-3. The row is about Java Edition's generator, and frames of Java Edition are its recording.
-4. A limit of ours. It moves from `provisional` to a field `limits`, so that `provisional` means one thing again: a vanilla value nobody has measured.
+**Shown to need no recording.** A `done` row says so with the field `no_recording`, one of two reasons that `parity check`
+proves, and limits of ours have the field `limits`: see [the README](../parity/README.md#when-is-a-row-finished) and
+[decision 0138](../decisions/0138-count-a-row-as-finished-only-when-it-was-checked.md). After merging lanes that wrote rows
+the old way, run `python tools/parity-backlog/settle.py`, read its list, and run it again with `--write`.
 
 ### What no recording of a server can show
 
