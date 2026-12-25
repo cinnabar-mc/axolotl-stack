@@ -2,8 +2,8 @@
 //! station's slots and expects the request to take exactly its inputs.
 //!
 //! Statuses are BDS 1.26.51's where a capture shows them (`Invalidcraftresult`
-//! for inputs that make nothing, `Insufficientplayerleveltoenchant`); the
-//! others are ours.
+//! for inputs that make nothing, and those of a refused enchant); the others are
+//! ours.
 
 use super::super::containers::{
     ANVIL_INPUT_SLOT, ANVIL_MATERIAL_SLOT, ENCHANTING_INPUT_SLOT, ENCHANTING_MATERIAL_SLOT,
@@ -60,7 +60,6 @@ impl Request<'_, '_> {
                     ui_slot,
                     stack: self.ui_stack(ui_slot).clone(),
                     remaining,
-                    optional: false,
                 });
         let consumption = std::array::from_fn(|_| expected.next());
         self.consumption = consumption;
@@ -202,8 +201,10 @@ impl Request<'_, '_> {
     }
 
     /// Enchanting table: offer `net_id` of those shown for the stack in the
-    /// table. The player needs the offer's levels and pays its position in
-    /// levels and in lapis; a creative player needs neither.
+    /// table. The player needs the levels the offer shows and lapis for its
+    /// position, and pays the position in lapis and in levels, or the levels it
+    /// has. A creative player needs neither, and its request may not name the
+    /// lapis (BDS 1.26.51, `testdata/bds-enchanting-requests.json`).
     fn craft_enchant(&mut self, net_id: u32, num_crafts: u32) -> Result<(), Status> {
         let station = self.ctx.station;
         let input = self.ui_stack(ENCHANTING_INPUT_SLOT);
@@ -218,8 +219,7 @@ impl Request<'_, '_> {
             return Err(Status::Failedtoenchant);
         }
         let price = position + 1;
-        let needed = offer.cost.max(i32::from(price));
-        if !self.ctx.creative && station.levels < needed {
+        if !self.ctx.creative && station.levels < offer.cost {
             return Err(Status::Insufficientplayerleveltoenchant);
         }
         if !self.ctx.creative && self.ui_stack(ENCHANTING_MATERIAL_SLOT).count < price {
@@ -231,19 +231,17 @@ impl Request<'_, '_> {
             station.items,
         )
         .ok_or(Status::Failedtoenchant)?;
+        let lapis = if self.ctx.creative { 0 } else { price };
         self.make(
             output,
             &[
                 (ENCHANTING_INPUT_SLOT, 1),
-                (ENCHANTING_MATERIAL_SLOT, price),
+                (ENCHANTING_MATERIAL_SLOT, lapis),
             ],
             StationUse::Enchant {
-                levels: i32::from(price),
+                levels: i32::from(price).min(station.levels),
             },
         );
-        for expected in self.consumption.iter_mut().flatten() {
-            expected.optional = self.ctx.creative && expected.ui_slot == ENCHANTING_MATERIAL_SLOT;
-        }
         Ok(())
     }
 

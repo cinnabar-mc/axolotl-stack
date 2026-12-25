@@ -1,10 +1,10 @@
-//! Recipes unlocked by the items a player gets, and crafting limited to
-//! unlocked recipes.
+//! Recipes unlocked by the items a player gets.
 //!
 //! Measured on BDS 1.26.51. The nine unlock lists of the command capture
-//! (`crates/bds-extractor/captures/1.26.51/operator-commands`) and the 47
+//! (`crates/bds-extractor/captures/1.26.51/operator-commands`), the 47
 //! steps of the `pick` and `pick-data` probes (`protocol/`), each with or
-//! without an unlock, all follow from these rules:
+//! without an unlock, and the 83 rows of
+//! `testdata/bds-1.26.51-recipe-unlocks.json` all follow from these rules:
 //!
 //! - an item that reaches the main inventory unlocks every recipe that lists
 //!   it as an unlock ingredient, by name or by tag, and every recipe that
@@ -13,18 +13,21 @@
 //! - ten occupied slots unlock the `PlayerHasManyItems` recipe (the chest);
 //!   nine do not;
 //! - being in water unlocks the `PlayerInWater` recipes (the ten boats and the
-//!   raft): their data names no other condition. No capture has it; ours
-//!   unlocks them when the player gets into water ([`InWater`]);
+//!   raft; their data names no other condition) in a list of their own, one
+//!   tick after the player got in, and again at once when they are taken
+//!   ([`unlock_in_water`]);
 //! - armour and the off hand unlock nothing (iron leggings, iron boots and a
 //!   shield brought no packet);
 //! - a recipe without an unlock condition is never in a list, nor in the
 //!   `/recipe` syntax: it cannot be unlocked;
-//! - one `UnlockedRecipes` packet carries what is new, in the order of the
-//!   `/recipe` syntax, the many-items recipe first. No capture has one list
-//!   from two known items; ours keeps the same order across them;
-//! - the `recipesUnlock` rule turns all of it off (the saved player record in
-//!   `crates/unastar/tests/fixtures/bds_1_26_51_level_data.json`), but not
-//!   `/recipe`.
+//! - one `UnlockedRecipes` packet carries what the items of a tick unlock, in
+//!   the order of the `/recipe` syntax, the many-items recipe first;
+//! - the `doLimitedCrafting` rule turns all of it off, in every game mode, but
+//!   not `/recipe`; `recipesUnlock` changes nothing. What came while it was on
+//!   unlocks nothing later;
+//! - nothing keeps a player from crafting a recipe it has not unlocked, in the
+//!   2 x 2 grid at least: BDS accepts it under every pair of the two rules and
+//!   leaves `doLimitedCrafting` to the client.
 //!
 //! [`unlock_recipes`] finds changed inventories through change detection, so
 //! every way into an inventory is covered and an unchanged one costs nothing.
@@ -39,15 +42,12 @@ use bevy_ecs::prelude::*;
 use jolyne::valentine::{
     CerealizerNetworkItemInstanceDescriptorSerializedData as WireResult,
     CerealizerRecipeUnlockingRequirementSerializedData as WireUnlock,
-    EnumsRecipeUnlockingRequirementUnlockingContext as UnlockContext, ItemStackRequestPacket,
-    ItemStackRequestPacketDataRequestDataActionsItem as Action, McpePacket,
+    EnumsRecipeUnlockingRequirementUnlockingContext as UnlockContext, McpePacket,
 };
 
 use super::CraftingCatalog;
 use super::execution::{CompileError, Ingredient, compile_error, compile_ingredient};
-use crate::command::exec::{
-    INITIAL_RECIPES, UnlockedRecipes, newly_unlocked_packet, unlockable_recipes,
-};
+use crate::command::exec::{UnlockedRecipes, newly_unlocked_packet, unlockable_recipes};
 use crate::ecs::{NetworkSendSet, UnastarEcs};
 use crate::entity::components::{
     ArmourInventory, MainInventory, OffhandSlot, PlayerSession, PlayerUi,
@@ -80,8 +80,6 @@ pub struct RecipeUnlocks {
     by_item: HashMap<i32, Vec<Trigger>>,
     many_items: Vec<u32>,
     in_water: Vec<u32>,
-    /// By recipe network id; a recipe has one per station.
-    by_net_id: HashMap<u32, u32>,
 }
 
 /// An advertised recipe that has an unlock condition.
@@ -166,7 +164,6 @@ impl RecipeUnlocks {
             by_item: HashMap::new(),
             many_items: Vec::new(),
             in_water: Vec::new(),
-            by_net_id: HashMap::new(),
         };
         for recipe in &recipes {
             unlocks.add(recipe, items)?;
@@ -184,7 +181,6 @@ impl RecipeUnlocks {
 
     fn add(&mut self, recipe: &Unlockable, items: &ItemRegistry) -> Result<(), CompileError> {
         let number = self.numbers[recipe.name];
-        self.by_net_id.insert(recipe.net_id, number);
         match recipe.requirement.unlocking_context {
             UnlockContext::Playerhasmanyitems => self.many_items.push(number),
             UnlockContext::Playerinwater => self.in_water.push(number),
@@ -229,10 +225,15 @@ impl RecipeUnlocks {
         flags
     }
 
-    /// The name of an advertised recipe that has to be unlocked.
-    fn unlockable(&self, net_id: u32) -> Option<&str> {
-        let number = *self.by_net_id.get(&net_id)?;
-        Some(&self.names[number as usize])
+    /// Those of `recipes` that `unlocked` lacks, now flagged there, by name.
+    fn unlock(&self, unlocked: &mut [bool], recipes: &[u32]) -> Vec<String> {
+        let mut new = Vec::new();
+        for &recipe in recipes {
+            if !std::mem::replace(&mut unlocked[recipe as usize], true) {
+                new.push(self.names[recipe as usize].clone());
+            }
+        }
+        new
     }
 }
 
@@ -264,6 +265,7 @@ pub struct RecipeWatch {
     arrived: BTreeMap<ItemKey, u32>,
     /// The occupied main inventory slots.
     occupied: usize,
+    /// Whether the last tick left the player in water.
     in_water: bool,
     /// The player's book, one flag per unlockable recipe.
     unlocked: Vec<bool>,
@@ -308,7 +310,6 @@ type Inventories = (
 type WatchedPlayer = (
     Entity,
     Inventories,
-    Option<&'static InWater>,
     &'static PlayerSession,
     Option<&'static mut UnlockedRecipes>,
     Option<&'static mut RecipeWatch>,
@@ -322,14 +323,12 @@ type NeedsCheck = (
         Changed<PlayerUi>,
         Changed<ArmourInventory>,
         Changed<OffhandSlot>,
-        Changed<InWater>,
         Changed<UnlockedRecipes>,
         Without<RecipeWatch>,
     )>,
 );
 
-/// System (`NetworkSendSet`): unlocks what this tick's new items and getting
-/// into water unlock.
+/// System (`NetworkSendSet`): unlocks what this tick's new items unlock.
 pub fn unlock_recipes(
     mut commands: Commands,
     unlocks: Res<RecipeUnlocks>,
@@ -337,7 +336,7 @@ pub fn unlock_recipes(
     mut work: ResMut<UnlockWork>,
     mut players: Query<WatchedPlayer, NeedsCheck>,
 ) {
-    for (entity, inventories, in_water, session, mut book, mut known) in &mut players {
+    for (entity, inventories, session, book, mut known) in &mut players {
         work.players += 1;
         let mut first = RecipeWatch::default();
         let is_first = known.is_none();
@@ -374,22 +373,11 @@ pub fn unlock_recipes(
         let arrived = watch.arrivals(&held);
         let had_many = std::mem::replace(&mut watch.occupied, occupied) >= MANY_ITEMS;
         let many = occupied >= MANY_ITEMS && (!had_many || !arrived.is_empty());
-        let in_water = in_water.is_some_and(|water| water.0);
-        let was_in_water = std::mem::replace(&mut watch.in_water, in_water);
-        let got_in = in_water && !was_in_water;
 
         let mut new = Vec::new();
-        if rules.get(GameRule::RecipesUnlock) {
-            let unlocked = &mut watch.unlocked;
-            let mut unlock = |recipe: u32| {
-                let had = std::mem::replace(&mut unlocked[recipe as usize], true);
-                (!had).then_some(recipe)
-            };
+        if !rules.get(GameRule::DoLimitedCrafting) {
             if many {
-                new.extend(unlocks.many_items.iter().copied().filter_map(&mut unlock));
-            }
-            if got_in {
-                new.extend(unlocks.in_water.iter().copied().filter_map(&mut unlock));
+                new.extend(unlocks.unlock(&mut watch.unlocked, &unlocks.many_items));
             }
             let mut from_items = Vec::new();
             for item in arrived {
@@ -399,64 +387,67 @@ pub fn unlock_recipes(
                     triggers
                         .iter()
                         .filter(|trigger| trigger.aux.is_none_or(|aux| aux == item.1))
-                        .filter_map(|trigger| unlock(trigger.recipe)),
+                        .map(|trigger| trigger.recipe),
                 );
             }
             from_items.sort_unstable();
-            new.extend(from_items);
+            new.extend(unlocks.unlock(&mut watch.unlocked, &from_items));
         }
         if is_first {
             commands.entity(entity).insert(first);
         }
-        if new.is_empty() {
-            continue;
-        }
-        let names: Vec<String> = new
-            .into_iter()
-            .map(|recipe| unlocks.names[recipe as usize].clone())
-            .collect();
-        session.send(McpePacket::from(newly_unlocked_packet(names.clone())));
-        match &mut book {
-            Some(book) => book.0.extend(names),
-            None => {
-                let mut book = UnlockedRecipes::default();
-                book.0.extend(names);
-                commands.entity(entity).insert(book);
-            }
+        learn(&mut commands, entity, session, book, new);
+    }
+}
+
+/// Send `player` its `new` recipes, if there are any, and add them to its book.
+fn learn(
+    commands: &mut Commands,
+    player: Entity,
+    session: &PlayerSession,
+    book: Option<Mut<'_, UnlockedRecipes>>,
+    new: Vec<String>,
+) {
+    if new.is_empty() {
+        return;
+    }
+    session.send(McpePacket::from(newly_unlocked_packet(new.clone())));
+    match book {
+        Some(mut book) => book.0.extend(new),
+        None => {
+            let mut book = UnlockedRecipes::default();
+            book.0.extend(new);
+            commands.entity(player).insert(book);
         }
     }
 }
 
-/// The recipes (network ids) `request` crafts that `player` has to unlock
-/// first: none unless the `doLimitedCrafting` rule is on. A recipe that
-/// cannot be unlocked is never one of them.
-pub fn locked_crafts(world: &World, player: Entity, request: &ItemStackRequestPacket) -> Vec<u32> {
-    if !world
-        .get_resource::<GameRules>()
-        .is_some_and(|rules| rules.get(GameRule::DoLimitedCrafting))
-    {
-        return Vec::new();
+type Wader = (
+    Entity,
+    &'static InWater,
+    &'static PlayerSession,
+    Option<&'static mut UnlockedRecipes>,
+    &'static mut RecipeWatch,
+);
+
+/// System (after [`unlock_recipes`]): a player the last tick left in water
+/// has what water unlocks, in a list after the one its items brought. BDS
+/// 1.26.51 sends it one tick after the player got in, and in the same tick
+/// when the recipes are taken from a player in water or `doLimitedCrafting`
+/// goes off there.
+pub fn unlock_in_water(
+    mut commands: Commands,
+    unlocks: Res<RecipeUnlocks>,
+    rules: Res<GameRules>,
+    mut players: Query<Wader, Without<AwaitingSpawnStatus>>,
+) {
+    for (entity, in_water, session, book, mut watch) in &mut players {
+        let was_in_water = std::mem::replace(&mut watch.in_water, in_water.0);
+        if was_in_water && !rules.get(GameRule::DoLimitedCrafting) {
+            let new = unlocks.unlock(&mut watch.unlocked, &unlocks.in_water);
+            learn(&mut commands, entity, session, book, new);
+        }
     }
-    let unlocks = world.resource::<RecipeUnlocks>();
-    let book = world.get::<UnlockedRecipes>(player);
-    let unlocked = |name: &str| match book {
-        Some(book) => book.0.iter().any(|unlocked| unlocked == name),
-        None => INITIAL_RECIPES.contains(&name),
-    };
-    request
-        .requests
-        .iter()
-        .flat_map(|request| &request.actions)
-        .filter_map(|action| match action {
-            Action::CraftRecipeActionData(craft) => Some(craft.recipe_net_id.raw_id),
-            _ => None,
-        })
-        .filter(|net_id| {
-            unlocks
-                .unlockable(*net_id)
-                .is_some_and(|name| !unlocked(name))
-        })
-        .collect()
 }
 
 /// Adds the index and the system, once the recipes and items are resources.
@@ -475,7 +466,8 @@ pub fn install(world: &mut World) {
 pub fn register(ecs: &mut UnastarEcs) {
     // BDS lists new recipes after the tick's actor data.
     ecs.schedule_mut().add_systems(
-        unlock_recipes
+        (unlock_recipes, unlock_in_water)
+            .chain()
             .in_set(NetworkSendSet)
             .after(crate::entity::player_life::actor_data::sync_players),
     );

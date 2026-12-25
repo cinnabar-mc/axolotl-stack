@@ -5,13 +5,13 @@
 //! success count; a creative target is skipped with
 //! `commands.kill.attemptKillPlayerCreative` (a successful message) and, when
 //! nothing died, `commands.generic.noTargetMatch` follows. Players die
-//! through the player life systems; dropped items and orbs are removed.
+//! through the player life systems; dropped items and orbs are removed. Armour,
+//! Resistance and absorption save nobody (ours: BDS was not asked).
 
 use crate::command::prelude::*;
-use crate::entity::components::{GameMode, Health, Player};
+use crate::entity::components::{GameMode, Player};
 use crate::entity::mob::MobKind;
-use crate::entity::mob::combat::{Hit, hurt_mob};
-use crate::entity::mob::state::Dead;
+use crate::entity::mob::combat::kill_mob;
 
 overloads! {
     pub enum KillArgs for "kill" {
@@ -53,35 +53,64 @@ pub fn run(ctx: &mut CommandContext<'_>, args: KillArgs) -> CommandResult {
     Ok(output.with_count(killed.len()))
 }
 
-/// Override damage of the mob's whole health, as `/kill` deals it (it ignores
-/// the hurt timer); returns whether the mob died.
-fn kill_mob(world: &mut World, mob: Entity) -> bool {
-    if world.get::<crate::entity::vehicle::Vehicle>(mob).is_some() {
-        crate::entity::vehicle::damage::shatter(world, mob, true);
-        return true;
-    }
-    let Some(health) = world.get::<Health>(mob).map(|h| h.current) else {
-        return false;
-    };
-    let hit = Hit {
-        damage: health,
-        cause: unastar_data::actor_components::body::ActorDamageCause::Override,
-        attacker: None,
-        by_player: false,
-        knockback_from: None,
-        knockback_power: crate::entity::mob::components::KnockbackPower::DEFAULT,
-    };
-    // A crystal goes off instead of dying.
-    let explodes = world
-        .get::<crate::entity::end_crystal::EndCrystal>(mob)
-        .is_some();
-    hurt_mob(world, mob, hit) > 0.0 && (explodes || world.get::<Dead>(mob).is_some())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::command::exec::test_support::Harness;
+    use crate::entity::components::ArmourInventory;
+    use crate::entity::mob::gear::{GearSlot, MobEquipment};
+    use crate::entity::mob::state::Dead;
+    use crate::item::ItemStack;
+    use crate::item::enchant::with_enchantments;
+    use crate::item::test_support::stack;
+    use unastar_rules::ids::Enchantment;
+
+    /// Four diamond pieces with Protection IV, by armour slot: level IV takes
+    /// 64 % of override damage.
+    fn protected() -> [ItemStack; 4] {
+        ["helmet", "chestplate", "leggings", "boots"].map(|piece| {
+            let piece = stack(&format!("minecraft:diamond_{piece}"), 1);
+            with_enchantments(&piece, [(Enchantment::Protection, 4)])
+        })
+    }
+
+    /// `/kill` kills a player and a mob through Protection, Resistance V, which
+    /// takes a whole hit, and absorption.
+    #[test]
+    fn nothing_worn_and_no_effect_saves_from_kill() {
+        for guard in ["armour", "resistance", "absorption"] {
+            let mut h = Harness::new();
+            let op = h.player("Op", true);
+            let bob = h.player("Bob", false);
+            h.run(op, "/summon cow ~ ~ ~3 0 0 minecraft:spawn_adult");
+            let world = h.world();
+            let cow = world
+                .query_filtered::<Entity, bevy_ecs::prelude::With<MobKind>>()
+                .single(world)
+                .expect("one cow");
+            if guard == "armour" {
+                for (slot, piece) in protected().into_iter().enumerate() {
+                    let mut worn = world.get_mut::<ArmourInventory>(bob).unwrap();
+                    worn.set_slot(slot, piece.clone()).unwrap();
+                    if world.get::<MobEquipment>(cow).is_none() {
+                        world.entity_mut(cow).insert(MobEquipment::default());
+                    }
+                    let mut gear = world.get_mut::<MobEquipment>(cow).unwrap();
+                    gear.set(GearSlot::ARMOUR[slot], piece, false);
+                }
+            } else {
+                for target in ["Bob", "@e[type=cow]"] {
+                    let line = format!("/effect {target} {guard} 60 4 true");
+                    assert!(h.run(op, &line).is_success(), "{line}");
+                }
+            }
+            for (target, actor) in [("Bob", bob), ("@e[type=cow]", cow)] {
+                let output = h.run(op, &format!("/kill {target}"));
+                assert_eq!(output.success_count, 1, "{guard}: {target}");
+                assert!(h.world().get::<Dead>(actor).is_some(), "{guard}: {target}");
+            }
+        }
+    }
 
     #[test]
     fn mobs_die_and_creative_players_are_spared() {

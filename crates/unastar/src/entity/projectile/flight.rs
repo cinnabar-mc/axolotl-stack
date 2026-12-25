@@ -11,6 +11,7 @@ use unastar_data::actor_identifiers::ActorType;
 use super::enchanted;
 use super::hit::on_hit;
 use super::launch::heading;
+use super::neighbours::Neighbours;
 use super::{ProjectileConfig, ProjectileFlight, ProjectileRules};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
@@ -75,6 +76,14 @@ pub(super) enum Target {
 #[derive(Default)]
 pub struct ProjectileScratch {
     due: Vec<(Entity, Arc<ProjectileRules>)>,
+    flight: FlightScratch,
+}
+
+/// What one flight fills.
+#[derive(Default)]
+struct FlightScratch {
+    neighbours: Neighbours,
+    near: Vec<Entity>,
     boxes: Vec<Aabb>,
     hits: Vec<(f64, Target)>,
 }
@@ -92,14 +101,21 @@ pub fn tick_projectiles(
     players: &mut QueryState<(Entity, &Position, Option<&GameMode>, Option<&Health>), With<Player>>,
     mut scratch: Local<ProjectileScratch>,
 ) {
-    let ProjectileScratch { due, boxes, hits } = &mut *scratch;
+    let ProjectileScratch { due, flight } = &mut *scratch;
     due.extend(
         projectiles
             .iter(world)
             .map(|(entity, config)| (entity, Arc::clone(&config.0))),
     );
+    if due.is_empty() {
+        return;
+    }
+    flight.neighbours.gather(
+        mobs.iter(world)
+            .map(|(mob, feet, body, _)| (mob, feet.0, body.width)),
+    );
     for (projectile, rules) in due.drain(..) {
-        step(world, projectile, &rules, mobs, players, boxes, hits);
+        step(world, projectile, &rules, mobs, players, flight);
     }
 }
 
@@ -113,10 +129,15 @@ fn step(
         (Without<Dead>, Without<Projectile>),
     >,
     players: &mut QueryState<(Entity, &Position, Option<&GameMode>, Option<&Health>), With<Player>>,
-    boxes: &mut Vec<Aabb>,
-    hits: &mut Vec<(f64, Target)>,
+    scratch: &mut FlightScratch,
 ) {
     use crate::entity::systems::physics::BlockSource;
+    let FlightScratch {
+        neighbours,
+        near,
+        boxes,
+        hits,
+    } = scratch;
     let (Some(from), Some(velocity), Some(flight)) = (
         world.get::<Position>(projectile).map(|p| p.0),
         world.get::<Velocity>(projectile).map(|v| v.0),
@@ -136,6 +157,10 @@ fn step(
     }
     let now = world.resource::<TickCounter>().current;
     let ticks = now.saturating_sub(flight.launched_tick) + 1;
+    if rules.homing && ticks > super::homing::LIFETIME {
+        world.despawn(projectile);
+        return;
+    }
     let velocity = if rules.homing {
         super::homing::steer(world, projectile, rules, velocity)
     } else {
@@ -164,7 +189,12 @@ fn step(
             && !rules.ignored.contains(&actor)
             && !pierced.contains(&entity)
     };
-    for (entity, position, body, kind) in mobs.iter(world) {
+    neighbours.around(&swept.inflate(DVec3::splat(grow)), near);
+    for &mob in near.iter() {
+        // One that died or left since the flights began is met no more.
+        let Ok((entity, position, body, kind)) = mobs.get(world, mob) else {
+            continue;
+        };
         if !candidate(entity, kind.0.actor_type) {
             continue;
         }

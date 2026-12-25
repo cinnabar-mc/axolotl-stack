@@ -152,7 +152,7 @@ pub fn typed_bonus(world: &World, weapon: &ItemStack, target: Entity) -> f32 {
                 entity: target,
                 other: None,
             };
-            facts.touches_water(target).unwrap_or(false)
+            facts.wet(target).unwrap_or(false)
         })
 }
 

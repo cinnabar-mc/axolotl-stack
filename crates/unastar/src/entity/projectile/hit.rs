@@ -45,9 +45,7 @@ pub(super) fn on_hit(
     if let (Target::Block, Some(lights)) = (target, rules.lights_blocks) {
         super::incendiary::light_block(world, owner, lights, at, at - origin);
     }
-    if target == Target::Block {
-        super::plucked::break_flower(world, owner, origin, at);
-    }
+    let broke = target == Target::Block && super::plucked::break_flower(world, owner, origin, at);
     if rules.douse_fire {
         super::potion::douse_fire(world, projectile, at);
     }
@@ -81,7 +79,10 @@ pub(super) fn on_hit(
     {
         arrow_effect(world, potion, actor);
     }
-    if let (Target::Block, Some(shake)) = (target, rules.stick_in_ground) {
+    // Where the block broke there is nothing to stick in: it flies on.
+    if let (Target::Block, Some(shake)) = (target, rules.stick_in_ground)
+        && !broke
+    {
         stick(world, projectile, at, shake);
     }
     if let Some(particle) = &rules.particle {

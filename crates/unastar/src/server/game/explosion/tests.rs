@@ -13,7 +13,7 @@ use rand::{Rng, SeedableRng};
 use serde_json::Value;
 
 use super::{ExplosionBlocks, Sight, blast_centre, blasted_blocks};
-use crate::entity::mob::ai::sensing::can_see;
+use crate::entity::mob::ai::sensing::{cell_boxes, segment_clear, segment_hits};
 use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::registry::BlockRegistry;
 
@@ -182,6 +182,16 @@ fn an_explosion_reads_each_cell_once() {
     assert_eq!(reads.1.get(), first);
 }
 
+/// Whether the segment `from`–`to` passes no collision box, every cell read
+/// afresh.
+fn uncached(cell: &Cell, from: DVec3, to: DVec3) -> bool {
+    segment_clear(from, to, |at| {
+        let mut boxes = Vec::new();
+        !cell_boxes(cell, at, &mut boxes)
+            || boxes.iter().any(|part| segment_hits(from, to - from, part))
+    })
+}
+
 /// An explosion's lines of sight answer as the uncached check does, over
 /// full, half, thin and more than block-high boxes, within the cells it
 /// keeps and past them.
@@ -210,7 +220,7 @@ fn cached_lines_of_sight_agree_with_the_uncached_check() {
         };
         let (from, to) = (point(), point());
         let seen = sight.clear(from, to);
-        assert_eq!(seen, can_see(&cell, from, to), "{from} to {to}");
+        assert_eq!(seen, uncached(&cell, from, to), "{from} to {to}");
         clear += usize::from(seen);
     }
     assert!((200..1800).contains(&clear), "{clear} of 2000 clear");

@@ -187,12 +187,6 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             }
             _ => None,
         };
-        let locked_recipes = match &action {
-            InventoryAction::ItemStackRequest(pk) => {
-                crate::crafting::unlocks::locked_crafts(world, entity, pk)
-            }
-            _ => Vec::new(),
-        };
         // A block window's slots are copied out for the request and committed
         // back afterwards; a close releases the block's viewer.
         let block_screen = match world.get::<ContainerWindows>(entity).map(|w| w.screen()) {
@@ -232,7 +226,6 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                             &items.0,
                             &crafting.0,
                             &rules,
-                            &locked_recipes,
                             &world_template,
                             block_ids,
                             &mut player,
@@ -396,7 +389,6 @@ fn handle_item_stack_request(
     items: &ItemRegistry,
     crafting: &crate::crafting::execution::CraftingExecutor,
     rules: &stations::StationRules,
-    locked_recipes: &[u32],
     world_template: &super::types::ServerWorldTemplate,
     block_ids: BlockNetworkIds,
     player: &mut PlayerInventoryItem<'_, '_>,
@@ -420,7 +412,6 @@ fn handle_item_stack_request(
                 .enchanting
                 .and_then(|enchanting| enchanting.offered()),
         },
-        locked_recipes,
     };
     let mut handled = HandledRequests::default();
     for request in &pk.requests {
@@ -2379,46 +2370,30 @@ mod grid_transaction_tests {
         (world, player, rx)
     }
 
-    /// The `doLimitedCrafting` rule refuses the craft until the recipe is
-    /// unlocked; without the rule nobody asks (the tests above).
+    /// BDS 1.26.51 crafts a recipe the player has not unlocked under every pair
+    /// of the two recipe rules, in every mode
+    /// (`crafting/testdata/bds-1.26.51-recipe-unlocks.json`, 78 crafts).
     #[test]
-    fn limited_crafting_refuses_a_locked_recipe_without_touching_the_grid() {
-        use crate::command::exec::{UnlockedRecipes, unlockable_recipes};
-        use crate::crafting::unlocks::RecipeUnlocks;
+    fn a_locked_recipe_is_crafted_whatever_the_rules_say_like_bds() {
         use crate::world::rules::{GameRule, GameRules};
 
-        let mut unlocked = UnlockedRecipes::default();
-        unlocked.0.push("minecraft:oak_planks".to_owned());
-        for (book, expected, logs, planks) in [
-            (None, EnumsItemStackNetResult::Actionrequestnotallowed, 2, 0),
-            (Some(unlocked), EnumsItemStackNetResult::Success, 1, 4),
-        ] {
+        for (limited, unlock) in [(true, true), (true, false), (false, true), (false, false)] {
             let (mut world, player, mut rx) = queued(false);
             let mut rules = GameRules::default();
-            rules.set(GameRule::DoLimitedCrafting, true);
+            rules.set(GameRule::DoLimitedCrafting, limited);
+            rules.set(GameRule::RecipesUnlock, unlock);
             world.insert_resource(rules);
-            world.insert_resource(
-                RecipeUnlocks::new(
-                    &test_support::CRAFTING.0,
-                    &VANILLA,
-                    unlockable_recipes(unastar_data::commands::vanilla()),
-                )
-                .unwrap(),
-            );
-            if let Some(book) = book {
-                world.entity_mut(player).insert(book);
-            }
             apply(&mut world);
             let McpePacketData::ItemStackResponsePacket(packet) = rx.try_recv().unwrap().data
             else {
                 panic!("one grouped response")
             };
-            assert_eq!(packet.responses[0].result, expected);
+            assert_eq!(packet.responses[0].result, EnumsItemStackNetResult::Success);
             let ui = &world.get::<PlayerUi>(player).unwrap().0;
-            assert_eq!(ui.item(28).unwrap().count, logs);
+            assert_eq!(ui.item(28).unwrap().count, 1);
             // The second request of the packet moved the planks to slot 2.
             let main = &world.get::<MainInventory>(player).unwrap().0;
-            assert_eq!(main.item(2).unwrap().count, planks);
+            assert_eq!(main.item(2).unwrap().count, 4);
         }
     }
 

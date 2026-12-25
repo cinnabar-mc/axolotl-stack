@@ -78,8 +78,7 @@ pub use mobevent::MobEvents;
 pub use op::{OperatorList, PermissionLevel, UnknownPermissionLevel};
 pub(crate) use op::{give_level, same_account};
 pub use recipe::{
-    INITIAL_RECIPES, UnlockedRecipes, join_packet as recipes_join_packet, newly_unlocked_packet,
-    unlockable_recipes,
+    UnlockedRecipes, join_packet as recipes_join_packet, newly_unlocked_packet, unlockable_recipes,
 };
 pub(crate) use replaceitem::play_equip_sound;
 pub use scoreboard::join_packets as scoreboard_join_packets;

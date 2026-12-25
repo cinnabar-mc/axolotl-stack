@@ -52,7 +52,6 @@ use crate::entity::components::{
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::{Hit, HurtTimer};
-use crate::entity::mob::components::KnockbackPower;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT, spawn_item_drop};
 use crate::world::rules::GameRules;
 
@@ -72,9 +71,9 @@ pub struct DeathMessage {
     pub parameters: Vec<String>,
 }
 
-/// Kill `player` as `/kill` does: override damage of its whole health that
-/// ignores the hurt timer, armour and game-mode immunity, then the normal
-/// death. Returns whether the player was alive.
+/// Kill `player` as `/kill` does ([`Hit::kill`]): override damage of its whole
+/// health that ignores the hurt timer, what it wears, its effects, absorption and
+/// game-mode immunity, then the normal death. Returns whether it died.
 pub fn kill_player(world: &mut World, player: Entity) -> bool {
     let Some(health) = world.get::<Health>(player).map(|health| health.current) else {
         return false;
@@ -82,16 +81,13 @@ pub fn kill_player(world: &mut World, player: Entity) -> bool {
     if health <= 0.0 || world.get::<Dead>(player).is_some() {
         return false;
     }
-    super::hurt_player(
+    super::hurt::apply_player_hit(
         world,
         player,
-        &Hit {
-            damage: health,
-            cause: ActorDamageCause::Override,
-            attacker: None,
-            by_player: false,
-            knockback_from: None,
-            knockback_power: KnockbackPower::DEFAULT,
+        &Hit::kill(health),
+        super::hurt::PlayerHit {
+            whole: true,
+            ..Default::default()
         },
     );
     world.get::<Dead>(player).is_some()

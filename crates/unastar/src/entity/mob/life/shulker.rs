@@ -12,6 +12,8 @@
 //!   `entity::projectile::homing`).
 //! - Shut, it has [`SHELL_ARMOUR`] armour points and arrows and tridents bounce
 //!   off it.
+//! - In a boat or minecart it opens and shuts all the same and nothing holds it;
+//!   it teleports out of one.
 //! - Teleporting tries [`TELEPORT_TRIES`] random cells near it. A hit that leaves
 //!   it under half its health makes it try one time in four.
 //! - A shulker's bullet that hits an open one makes it teleport and leave another
@@ -32,7 +34,7 @@ use zuri_nbt::NBTTag;
 use crate::dimension::build_range;
 use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
-use crate::entity::components::{Health, Position, Rotation, Velocity};
+use crate::entity::components::{FallDistance, Health, Position, Rotation, Velocity};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::drop_target;
@@ -44,7 +46,7 @@ use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::persistence::ActorDecodeError;
 use crate::entity::mob::state::{AttackTarget, Dead, StruckBy};
 use crate::entity::mob::{Inherited, MobKind, spawn_offspring};
-use crate::entity::riding::Riding;
+use crate::entity::riding::{Leave, Riding, dismount};
 use crate::entity::systems::BlockSource;
 use crate::registry::collision::block_collision_aabbs;
 use crate::server::game::block_update::support::{Face, face_covered};
@@ -158,29 +160,34 @@ fn side_to_hold(world: &World, cell: IVec3) -> Option<Face> {
         .find(|&face| surroundings(world, cell, face).is_some_and(|around| fits(around, face)))
 }
 
-/// Shulkers at home, but not in the tick they appeared.
-type Shelled = (Entity, Has<AttackTarget>, Option<&'static MobNetState>);
-type AtHome = (With<Shell>, Without<Dead>, Without<Riding>);
+/// A shulker, whether it has a target and whether it rides.
+type Shelled = (
+    Entity,
+    Has<AttackTarget>,
+    Has<Riding>,
+    Option<&'static MobNetState>,
+);
 
 /// System (exclusive, `PhysicsSet`, between the AI and the move): keep every
-/// shulker in its place and open and shut its shell.
+/// shulker in its place, unless it rides, and open and shut its shell. One that
+/// has just appeared waits for the next tick.
 pub(crate) fn tick_shulkers(
     world: &mut World,
-    shulkers: &mut QueryState<Shelled, AtHome>,
-    mut due: Local<Vec<(Entity, bool)>>,
+    shulkers: &mut QueryState<Shelled, (With<Shell>, Without<Dead>)>,
+    mut due: Local<Vec<(Entity, bool, bool)>>,
 ) {
     due.extend(
         shulkers
             .iter(world)
-            .filter(|(_, _, net)| !net.is_some_and(MobNetState::in_spawn_tick))
-            .map(|(mob, hunting, _)| (mob, hunting)),
+            .filter(|(_, _, _, net)| !net.is_some_and(MobNetState::in_spawn_tick))
+            .map(|(mob, hunting, rides, _)| (mob, hunting, rides)),
     );
-    for (mob, hunting) in due.drain(..) {
-        tick(world, mob, hunting);
+    for (mob, hunting, rides) in due.drain(..) {
+        tick(world, mob, hunting, rides);
     }
 }
 
-fn tick(world: &mut World, mob: Entity, hunting: bool) {
+fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool) {
     let (Some(feet), Some(mut shell)) = (
         world.get::<Position>(mob).map(|position| position.0),
         world.get::<Shell>(mob).copied(),
@@ -192,22 +199,24 @@ fn tick(world: &mut World, mob: Entity, hunting: bool) {
     if world.block_at(cell).is_none() {
         return;
     }
-    if let Some(around) = surroundings(world, cell, shell.face)
-        && shell.fits != Some(around)
-    {
-        if fits(around, shell.face) {
-            shell.fits = Some(around);
-        } else if let Some(face) = side_to_hold(world, cell) {
-            shell = Shell {
-                face,
-                fits: None,
-                ..shell
-            };
-        } else if teleport(world, mob) {
-            return;
+    if !rides {
+        if let Some(around) = surroundings(world, cell, shell.face)
+            && shell.fits != Some(around)
+        {
+            if fits(around, shell.face) {
+                shell.fits = Some(around);
+            } else if let Some(face) = side_to_hold(world, cell) {
+                shell = Shell {
+                    face,
+                    fits: None,
+                    ..shell
+                };
+            } else if teleport(world, mob) {
+                return;
+            }
         }
+        hold_still(world, mob, feet_in(cell));
     }
-    hold_still(world, mob, feet_in(cell));
 
     let peek = next_peek(world, &mut shell, hunting);
     if peek != shell.peek {
@@ -316,11 +325,17 @@ pub(crate) fn teleport(world: &mut World, mob: Entity) -> bool {
     false
 }
 
-/// `mob` is in `cell` from now on, shutting, with nobody in its sights.
+/// `mob` is in `cell` from now on, off whatever it rode, shutting, with nobody in
+/// its sights.
 fn settle(world: &mut World, mob: Entity, cell: IVec3, face: Face) {
     drop_target(world, mob);
+    dismount(world, mob, Leave::Moved);
     let mut entity = world.entity_mut(mob);
     entity.insert((Position(feet_in(cell)), Velocity(DVec3::ZERO)));
+    // It leaves the fall of a boat it was in behind.
+    if let Some(mut fall) = entity.get_mut::<FallDistance>() {
+        *fall = FallDistance::default();
+    }
     let shell = Shell {
         face,
         lid: entity.get::<Shell>().map_or(0, |shell| shell.lid),
