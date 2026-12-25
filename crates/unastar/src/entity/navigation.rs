@@ -297,7 +297,8 @@ pub(crate) fn find_walk_path(
     output: &mut WalkNavigation,
     permitted: impl Fn(u32, WalkBlockRole) -> bool,
 ) -> WalkPathOutcome {
-    let ahead = |feet: DVec3, goal: DVec3| PATH_ESTIMATE_WEIGHT * feet.distance(goal);
+    let weight = crate::entity::mob::constants::PATH_ESTIMATE_WEIGHT;
+    let ahead = |feet: DVec3, goal: DVec3| weight * feet.distance(goal);
     let weigh = |_: DVec3, _: WalkMovement| 0.0;
     find_weighed_path(
         blocks, body, request, scratch, output, permitted, weigh, ahead,
