@@ -292,6 +292,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a pet on a lead neither walks nor teleports to its owner, and a sitting one does not walk after its holder: `minecraft:cat/leashable`, `minecraft:wolf/leashable`
 - a pet's kill does not count as a player's for the drop chance of worn equipment: `minecraft:wolf/is_tamed`
 - a pet's kill gives its victim's experience: its hit counts like its owner's, for 100 ticks: `minecraft:wolf/is_tamed`
+- a pig whose saddle was sheared off drops nothing: BDS restores nothing when a component group goes (measured on a test pack, not on a pig): `minecraft:pig/loot`
 - a piglin hurt while it admires keeps the item and trades nothing: `minecraft:piglin/admire_item`
 - a player in range whose client has the boss is sent Add, one out of range or without it Remove, and UpdatePercent or UpdateName as either changes: `minecraft:wither/boss`
 - a player is saved by UUID in TrustedPlayerUUIDs, a tag of ours; TrustedPlayersAmount and TrustedPlayer<n> of a BDS record are kept and trust nobody here (decision 0082): `minecraft:fox/trust`
@@ -1113,17 +1114,28 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 **owner**
 
 - `changesetting`: the settings are only stored: BDS sends nothing when they change and their effect on the running world is not measured
-- `save`: hold does not pause the world's writes, and query lists unastar's own world files (worlds/default)
+- `save`: what BDS writes while held, and what query and resume answer before the hold's own save is done, are not measured (unastar writes nothing to the world's files, answers query as when nothing is held, and lets resume end the hold); query lists unastar's own world files (worlds/default)
 
 ### Commands provisional values
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - /weather rain in a thunderstorm also sends 3004: `weather`
+- a box covers at most 100 chunks (the capture accepted 63): `tickingarea`
+- a chunk an area generates gets its mobs of world generation once a player is within 128 blocks (44 at simulation distance 4) and, from simulation distance 5, the chunks around it tick; it asks once a second: `tickingarea`
+- a circle covers the chunks at most its radius from its centre chunk (dx² + dz² <= r²): `tickingarea`
+- a circle covers the chunks at most its radius from its centre chunk, and a negative radius answers commands.generic.num.tooSmall [radius, 0]: `schedule`
+- a negative circle radius answers commands.generic.num.tooSmall [radius, 0]: `tickingarea`
+- a saved area beyond the command's limits is kept and listed but loads nothing: `tickingarea`
 - a scheduled function runs with the rights its player still has when it is due, so not at all once that player has left, was kicked or was deopped (decision 0112): `schedule`
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
+- a ticking area that does not exist yet is waited for: `schedule`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`
+- every area loads as soon as it exists or the world starts, with the loading budget players leave; when and in which order BDS loads areas is not measured: `tickingarea`
+- natural spawning and despawning treat an area as any ticking chunk: mobs spawn there only within spawning distance of a player and despawn by their distance to the players online: `tickingarea`
 - no_ride_change summons the ride and leaves the rider where it is: `ride`
+- on_area_loaded runs the function once, in the first tick that finds every chunk of the area in the world with its stored mobs, and does not load the area itself: `schedule`
+- preload changes only the answers and the saved record, not when an area loads: `tickingarea`
 - reload gives every player with an XUID the level it would join with, also one the file no longer lists: `permission`
 - success and refusal messages other than the captured startRiding.failure, summonRide.notRideable and empty answers, their order and success counts: `ride`
 - the abilities of a visitor: none of the six a member has: `permission`
@@ -1384,7 +1396,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 **world**
 
 - `world.block_updates`: neighbour updates, survival checks and shapes follow BDS; scheduled block ticks exist only for buttons, coral, scaffolding, big dripleaves, long falling spikes, fire, liquids, redstone and gravity (no general scheduled-tick queue)
-- `world.chunk_ticking`: chunks load around players in a view disk (nearest first with look-ahead; storage reads, generation and network encoding off the tick; spawning loaded columns, restoring their actors and unloading take at most 4 ms of a tick each; sending paced by acknowledgements and the transport's queue; timings in tools/perf/README.md) and entities tick in loaded chunks; the disk is centred on the player's chunk, BDS appears to centre it on the block position (153 columns at radius 6 against our 149); no ticking areas and no random block ticks
+- `world.chunk_ticking`: chunks load around players in a view disk (nearest first with look-ahead; storage reads, generation and network encoding off the tick; spawning loaded columns, restoring their actors and unloading take at most 4 ms of a tick each; sending paced by acknowledgements and the transport's queue; timings in tools/perf/README.md) and entities tick in loaded chunks; the disk is centred on the player's chunk, BDS appears to centre it on the block position (153 columns at radius 6 against our 149); the chunks of ticking areas load, stay loaded and tick without a player (what is not measured: the tickingarea command row), and ticking chunks get random block ticks (which blocks: world.random_ticks)
 - `world.day_cycle`: the darkening at night and what the moon phase changes are tested against hand-written values only, not against BDS
 - `world.difficulty`: mob damage scaling, peaceful monsters, regional difficulty and hard-only door breaking; no hunger effects (starvation floors, peaceful regeneration) and effects of unimplemented mobs
 - `world.explosions`: the blast pattern, block resistance, waterlogged blocks, drops (by hand, gathered into stacks, one in the power for non-TNT explosions), damage with exposure (from the exploding actor's middle; mobs less half their width, players the plain distance; also on blocks, slabs and ledges), the hurt knockback and the push towards the eyes, both less worn armour's knockback resistance, water, peaceful, the igniter as attacker, fire and the TNT fuse follow BDS (water and drop decay measured with TNT only; other exploding actors share them unmeasured); missing: beds and exploding actors other than TNT and creepers (their components are not implemented), the exploding actor as the attacker of an explosion nobody lit (BDS names it, tnt_player.json), the max_resistance of other sources and knockback_scaling (no vanilla source measured), a source inside a solid block; only the husk has armour points of its own (2; no other mob's are measured); block changes are sent at once, not with the next tick; not measured on BDS: what a broken container drops (its whole contents, undecayed, as when mined), tntExplodes off (TNT blocks stay, a primed TNT still explodes), respawnBlocksExplode off, a player's own TNT inside the hurt window (pushed, not lifted)
@@ -1428,6 +1440,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a pulled actor gets a tenth of the way to its owner and a lift fitted to one captured cow: `player.fishing`
 - a rider gets off to the mount's right, left, then behind and ahead, onto ground at most 1 up or 3 down, with a teleport of cause 0: `mobs.riding`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`
+- a running smelt is saved every 80 ticks, so a reload may take it back by up to 4 seconds: `crafting.smelting`
+- a save hold that keeps 4096 chunks waiting to be written ends by itself, and is warned about every 5 minutes: both ours: `world.persistence`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
 - a splash potion or tipped arrow of a player that may not hurt someone gives it no effect at all, a good one neither: `player.abilities_permissions`
 - a stretched lead sends LeashDestroyed with data 1 and plays lead.break at the holder (seen in a BDS run whose recording is not committed): `mobs.leads`
@@ -1506,6 +1520,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - specific_enchants puts every listed enchantment on, also ones that exclude each other: `crafting.loot_tables`
 - survival work costing 40 levels or more is refused: BDS did work costing 35, where it stops is not captured: `crafting.anvil`
 - the T of soul sand or soul soil may stand, lie or hang, and the two cells beside its foot must be air: `mobs.wither_summoning`
+- the autosave budget (4 chunks copied per tick, every player and up to 64 changed chunks in the last tick of a save, 32 writes at once) is ours: `world.persistence`
+- the autosave interval (60 s from the end of one save to the start of the next) is ours: `world.persistence`
 - the chest recipe, taken with /recipe, returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - the hook is removed more than 32 blocks from its owner and 1,200 ticks after it stuck in a block: `player.fishing`
 - the hook stays out while its owner sleeps: `player.fishing`

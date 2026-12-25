@@ -457,7 +457,8 @@ class WindowsEnv : public Env {
   Status NewWritableFile(const std::string& filename,
                          WritableFile** result) override {
     DWORD desired_access = GENERIC_WRITE;
-    DWORD share_mode = 0;  // Exclusive access.
+    // axolotl-stack: a backup reads the log and the manifest while they are open.
+    DWORD share_mode = FILE_SHARE_READ;
     ScopedHandle handle = ::CreateFileA(
         filename.c_str(), desired_access, share_mode,
         /*lpSecurityAttributes=*/nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
@@ -474,7 +475,8 @@ class WindowsEnv : public Env {
   Status NewAppendableFile(const std::string& filename,
                            WritableFile** result) override {
     DWORD desired_access = FILE_APPEND_DATA;
-    DWORD share_mode = 0;  // Exclusive access.
+    // axolotl-stack: a backup reads the log and the manifest while they are open.
+    DWORD share_mode = FILE_SHARE_READ;
     ScopedHandle handle = ::CreateFileA(
         filename.c_str(), desired_access, share_mode,
         /*lpSecurityAttributes=*/nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL,
