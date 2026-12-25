@@ -357,8 +357,9 @@ The bed's `occupied_bit` never changes, and no bed position is sent.
 - It **does not fade**: the same after 40 and after 280 seconds.
 - A golem that was summoned is no member of the village: hitting and killing it costs nothing, and it goes for nobody, not even at -30.
 
-**Its bounds** [`village_bounds`: read from the `INFO` record; **one session so far, the longer distances are still to come**]: 65 blocks from west to east and north to south and 25 high around the head of its first bed. A bed 64 blocks from the first one, 32
-outside, joins, and one 65 away, **33 outside, does as well**; the bounds grow by just enough to hold it.
+**Its bounds** [`village_bounds`: read from the `INFO` record; **one session so far**]: 65 blocks from west to east and north to south and 25 high around the head of its first bed. **A bed joins up to 64 blocks outside the bounds**: 65, 80 and 96
+blocks from the only bed joined, and the bounds grew by just enough to hold the new bed (32 west of the first one, 96 east), with no margin beyond it. At 98 and 110 the bed began a village of its own, 65 wide around itself. At 97 it did
+neither: one village, and the second bed in none. The second session shows whether that is a rule or chance. A first village of two beds changes nothing at 64 and 65.
 
 **The trade screen** [`trading`: a fletcher and one customer, twice; `screens` holds every `UpdateTrade` whole, `answers` every
 answer to a request]:
