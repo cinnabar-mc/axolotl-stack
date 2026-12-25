@@ -1923,6 +1923,8 @@ fn hopper_push(world: &mut World, pos: IVec3) -> bool {
         return false;
     };
     let from_above = target == pos + IVec3::NEG_Y;
+    let wakes = target_kind == ContainerKind::Hopper
+        && (0..target_slots.size()).all(|slot| target_slots.item(slot).unwrap().is_empty());
     for slot in 0..hopper.size() {
         let stack = hopper.item(slot).unwrap().clone();
         if stack.is_empty() {
@@ -1940,6 +1942,11 @@ fn hopper_push(world: &mut World, pos: IVec3) -> bool {
                 live.items = hopper;
             }
             store_view(world, target, &target_slots);
+            // An empty hopper hands on what it gets a whole wait later, whichever of
+            // the two has its turn first (`technical/hoppers.json`, the row).
+            if wakes && let Some(mut next) = container_mut(world, target) {
+                next.transfer_cooldown = HOPPER_COOLDOWN;
+            }
             refresh_viewers(world, target, None);
             return true;
         }
@@ -2052,7 +2059,8 @@ fn pull_items(world: &mut World, area: Aabb, hopper: &mut Inventory) -> bool {
 }
 
 /// Forget the cached actor when another path replaced a container block with
-/// a different kind (plugins, falling blocks); its chunk actor is gone too.
+/// a different kind (plugins, falling blocks); its chunk actor is gone too. A new
+/// container that works by itself begins to.
 pub fn forget_replaced(
     changed: On<crate::world::ecs::BlockChanged>,
     blocks: Option<Res<BlockRegistryResource>>,
@@ -2074,7 +2082,12 @@ pub fn forget_replaced(
         entry(event.old_block).map(|entry| entry.id) == entry(event.new_block).map(|e| e.id);
     if old != new || !same_block && !new.is_some_and(ContainerKind::changes_block) {
         containers.live.remove(&event.block_pos);
-        containers.ticking.remove(&event.block_pos.to_array());
+        // A hopper that a command set works before anybody looks into it.
+        if new.is_some_and(ContainerKind::ticks) {
+            containers.ticking.insert(event.block_pos.to_array());
+        } else {
+            containers.ticking.remove(&event.block_pos.to_array());
+        }
     } else if !same_block && new == Some(ContainerKind::CopperChest) {
         containers.reaged.push(event.block_pos);
     }

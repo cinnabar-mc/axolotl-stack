@@ -385,6 +385,9 @@ fn act(world: &mut World, chunk: Column, actors: Actors, hoppers_move: bool) {
 /// System (exclusive: edits chunks), once a server tick: every chunk that ticks
 /// does its work, one after the other.
 pub(crate) fn tick_chunks(world: &mut World) {
+    // What the circuit changed in the last tick is heard before any chunk's clock goes
+    // on: water beside a block that a piston took waits from the tick it was taken.
+    redstone::begin(world);
     let ticking = ticking_chunks(world);
     let beside_players = world
         .query_filtered::<(), With<Player>>()
@@ -395,7 +398,6 @@ pub(crate) fn tick_chunks(world: &mut World) {
     order.next(ticking, beside_players);
     let chunks = order.order().to_vec();
     let random_ticks = random_ticks::begin(world);
-    redstone::begin(world);
     let hoppers_move = redstone::hopper_tick(world);
     let mut containers = containers::ticking_by_chunk(world);
     let mut campfires = campfire::cooking_by_chunk(world);
