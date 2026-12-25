@@ -56,6 +56,13 @@
 //! * `bds-sweep:enchant-put ITEM LAPIS COUNT`: with an enchanting table open
 //!   (`use-on` it), put one item of hotbar index ITEM in it and COUNT of
 //!   hotbar index LAPIS beside it (0: none);
+//! * `bds-sweep:request ACTION ; ACTION ; | ACTION ;`: item stack requests
+//!   spelled out ([`requests`]), against whatever window is open;
+//! * `bds-sweep:open-inventory`: open the own inventory window;
+//! * `bds-sweep:command /LINE ;`: a slash command of the player's own
+//!   (`CommandRequest`);
+//! * `bds-sweep:permissions ACTOR LEVEL FLAGS`: `RequestPermissions` for the
+//!   player with this actor id;
 //! * `bds-sweep:enchant-take ITEM LAPIS`: take what is left in the table back
 //!   to hotbar indices ITEM and LAPIS (both empty), as a client does before it
 //!   closes the window: BDS leaves it in the table otherwise;
@@ -155,9 +162,9 @@ use jolyne::{
         ItemStackRequestPacketDataRequestDataActionsItem, ItemUseInventoryTransaction,
         ItemUseOnActorInventoryTransaction, McpePacket, McpePacketData, McpePacketName,
         MobEquipmentPacket, PackedItemUseLegacyInventoryTransaction, PlayerActionPacket,
-        PlayerAuthInputPacket, PlayerBlockActionData, PlayerInputTick, RespawnPacket,
-        TypedClientNetIdstructItemStackRequestIdTagint32T0, TypedServerNetIdstructRecipeNetIdTag,
-        Vec2, Vec3, actor_flags,
+        PlayerAuthInputPacket, PlayerBlockActionData, PlayerInputTick, RequestPermissionsPacket,
+        RespawnPacket, TypedClientNetIdstructItemStackRequestIdTagint32T0,
+        TypedServerNetIdstructRecipeNetIdTag, Vec2, Vec3, actor_flags,
     },
 };
 use physics::{Body, Changes, Controls};
@@ -169,6 +176,7 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 mod nbt;
+mod requests;
 
 #[derive(Parser, Debug)]
 #[command(about = "Idle scripted player for BDS sweeps")]
@@ -296,6 +304,19 @@ enum Order {
     AttackNamed(String),
     /// Interact with the actor added with this name tag.
     InteractNamed(String),
+    /// Item stack requests spelled out ([`requests`]).
+    Request(requests::RequestOrder),
+    /// A slash command of the player's own (`CommandRequest`).
+    Command(String),
+    /// Ask for the own inventory window.
+    OpenInventory,
+    /// `RequestPermissions` for the player with this actor id: level and
+    /// custom ability flags, as the pause screen sends them.
+    Permissions {
+        target: i64,
+        level: i32,
+        flags: u16,
+    },
     /// Item use `UseAsAttack`: the held item attacks by itself.
     Jab,
     /// [`Order::Jab`] packed into the next `PlayerAuthInput`
@@ -621,6 +642,7 @@ fn player_reads(name: McpePacketName) -> bool {
             | McpePacketName::InventoryContentPacket
             | McpePacketName::InventorySlotPacket
             | McpePacketName::ItemStackResponsePacket
+            | McpePacketName::UpdateTradePacket
             | McpePacketName::PlayerEnchantOptionsPacket
             | McpePacketName::ContainerOpenPacket
             | McpePacketName::ContainerClosePacket
@@ -842,6 +864,23 @@ fn parse_order(text: &str) -> Option<Order> {
                 } else {
                     Order::InteractNamed(name)
                 }
+            });
+        }
+        "request" => return requests::RequestOrder::parse(words).map(Order::Request),
+        "command" => {
+            // Up to the last ` ;`: the chat line goes on after it.
+            let text = rest[first.len()..].rsplit_once(" ;")?.0.trim();
+            return text
+                .starts_with('/')
+                .then(|| Order::Command(text.replace("\\\"", "\"")));
+        }
+        "open-inventory" => return Some(Order::OpenInventory),
+        "permissions" => {
+            let values = numbers(words, 3)?;
+            return Some(Order::Permissions {
+                target: values[0],
+                level: i32::try_from(values[1]).ok()?,
+                flags: u16::try_from(values[2]).ok()?,
             });
         }
         "use-on" => {
@@ -1139,6 +1178,8 @@ struct Player {
     inventory_window: Option<(u8, u8)>,
     pending_drop: Option<DropOrder>,
     next_request_id: i32,
+    /// The network ids of every stack the server named, for `request` orders.
+    stacks: requests::Stacks,
     walk: Option<Walk>,
     /// The block-actor data the server last sent per position.
     actors: HashMap<[i32; 3], Vec<u8>>,
@@ -1520,6 +1561,7 @@ impl Player {
             walk: None,
             actors: HashMap::new(),
             named: HashMap::new(),
+            stacks: requests::Stacks::default(),
             packed_use: None,
             held: Vec::new(),
             pressed: Vec::new(),
@@ -1646,6 +1688,40 @@ impl Player {
                     target,
                     EnumsItemUseOnActorInventoryTransactionActionType::Interact,
                 )]);
+            }
+            Order::Request(order) => {
+                let mut next = self.next_request_id;
+                let built = order.build(&self.stacks, || {
+                    let id = next;
+                    next = id.checked_sub(2).context("stack request ID exhausted")?;
+                    Ok(id)
+                })?;
+                self.next_request_id = next;
+                info!(ids = ?built.iter().map(|(id, _)| *id).collect::<Vec<_>>(), "stack requests");
+                let requests = built
+                    .into_iter()
+                    .map(|(id, actions)| ItemStackRequestPacketDataRequestData {
+                        client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 {
+                            id,
+                        },
+                        actions,
+                        ..Default::default()
+                    })
+                    .collect();
+                return Ok(vec![McpePacket::from(ItemStackRequestPacket { requests })]);
+            }
+            Order::Command(command) => return Ok(vec![command_request(&command)]),
+            Order::OpenInventory => return Ok(vec![self.open_inventory()]),
+            Order::Permissions {
+                target,
+                level,
+                flags,
+            } => {
+                return Ok(vec![McpePacket::from(RequestPermissionsPacket {
+                    target_player_ids_raw_id: target,
+                    player_permission_level: level,
+                    custom_permission_flags: flags,
+                })]);
             }
             Order::Jab => {
                 return Ok(vec![self.use_item(
@@ -2192,6 +2268,17 @@ impl Player {
                 ..Default::default()
             }],
         }))
+    }
+
+    /// The client opens its own inventory.
+    fn open_inventory(&self) -> McpePacket {
+        McpePacket::from(InteractPacket {
+            action: EnumsInteractPacketPayloadAction::Openinventory,
+            target_runtime_id: ActorRuntimeId {
+                actor_runtime_id: self.runtime_id,
+            },
+            position: None,
+        })
     }
 
     /// The next request id (negative and odd, as a client's).
@@ -2924,16 +3011,20 @@ impl Player {
                     return self.order(order);
                 }
             }
-            McpePacketData::InventoryContentPacket(content) if content.container_id == 0 => {
-                self.inventory = std::array::from_fn(|_| None);
-                for (slot, item) in content.slots.into_iter().take(36).enumerate() {
-                    self.inventory[slot] = Some(item);
+            McpePacketData::InventoryContentPacket(content) => {
+                self.stacks.content(&content);
+                if content.container_id == 0 {
+                    self.inventory = std::array::from_fn(|_| None);
+                    for (slot, item) in content.slots.into_iter().take(36).enumerate() {
+                        self.inventory[slot] = Some(item);
+                    }
                 }
             }
-            McpePacketData::InventorySlotPacket(slot)
-                if slot.container_id == 0 && slot.slot < 36 =>
-            {
-                self.inventory[slot.slot as usize] = Some(slot.item);
+            McpePacketData::InventorySlotPacket(slot) => {
+                self.stacks.slot(&slot);
+                if slot.container_id == 0 && slot.slot < 36 {
+                    self.inventory[slot.slot as usize] = Some(slot.item);
+                }
             }
             McpePacketData::PlayerEnchantOptionsPacket(offered) => {
                 self.offers = offered
@@ -2943,7 +3034,13 @@ impl Player {
                     .collect();
                 info!(offers = ?self.offers, "enchanting offers");
             }
+            // A trade screen has no ContainerOpen.
+            McpePacketData::UpdateTradePacket(trade) => {
+                self.inventory_window = Some((trade.container_id, trade.type_));
+                self.stacks.trade(&trade.data.0)?;
+            }
             McpePacketData::ItemStackResponsePacket(answer) => {
+                self.stacks.answer(&answer);
                 for response in &answer.responses {
                     info!(result = ?response.result, id = response.client_request_id.id, "item stack response");
                     for container in response.containers.iter().flatten() {
