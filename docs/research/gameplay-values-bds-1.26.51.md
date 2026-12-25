@@ -133,3 +133,7 @@ its spot every five ticks.
   of stone, glass or leaves two blocks over its head does the same for its own column: in nine such runs
   (about 2,000 ticks under it) 18 of 19 hurts came in the very tick a teleport took it out into the rain; the
   other fell on a run's last tick, where the next position is not known. As ours.
+- **It dodges every projectile like an arrow.** A dispenser two blocks away on the open floor: arrows 20 of 20,
+  snowballs 20 of 20, eggs 20 of 20, tridents 8 of 8, fire charges 19 of 19, wind charges 19 of 19,
+  experience bottles 18 of 18 and splash potions 9 of 9, with no hit among them (shots at a spot it had
+  already left are not counted). As ours.

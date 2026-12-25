@@ -13,7 +13,6 @@ drowned-ambient`), for the per-tick `effects` job. Run with `--client-capture`.
   daylight).
 - `shot`: a dispenser two blocks away shoots 20 arrows, snowballs, eggs, ...
   at it on the open superflat, where one attempt in two lands.
-- `falling`: the same projectiles summoned over its head.
 - `tries`: arrows while nearly no attempt can land: water covers the floor but
   for `posts` stone posts, so an attempt lands with a known small chance and
   the share of dodged arrows gives the number of attempts.
@@ -32,8 +31,6 @@ ENDERMAN = '@e[type=minecraft:enderman]'
 PLATFORM = 'fill -12 -45 -16 21 -45 17 stone'
 PROJECTILES = ('arrow', 'snowball', 'egg', 'trident', 'fire_charge', 'wind_charge', 'experience_bottle',
                'splash_potion')
-FALLING = ('arrow', 'snowball', 'egg', 'thrown_trident', 'small_fireball', 'wind_charge_projectile',
-           'xp_bottle', 'splash_potion', 'ender_pearl')
 # The teleport cube reaches 16 blocks from the feet on x and z.
 CUBE = 16
 
@@ -112,8 +109,6 @@ def enderman_more(player: str, climates: dict | None = None) -> list[dict]:
 
     for what in PROJECTILES:
         item(f'shot-{what}', 620, volley(fire, off), loaded(what), ['setblock 2 -58 0 air', 'setblock 2 -59 0 air'])
-    for what in FALLING:
-        item(f'falling-{what}', 620, volley([f'summon minecraft:{what} 4.5 -54 0.5'], [f'kill @e[type=minecraft:{what}]']))
     for count, runs in ((24, 5), (96, 3)):
         sea = [f'fill {4 - 18} -60 -18 {4 + 18} -60 18 water', 'setblock 4 -60 0 stone', 'setblock 2 -60 0 stone']
         dry = [f'fill {4 - 18} -60 -18 {4 + 18} -56 18 air']
