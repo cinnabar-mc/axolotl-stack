@@ -408,6 +408,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a waypoint more than a step up takes an ordinary 0.42 jump: `minecraft:rabbit/jump.dynamic`
 - a wing beat, a step or a stroke is heard every 1/0.6 blocks (Java Edition): `minecraft:phantom/game_event_movement_tracking`, `minecraft:allay/game_event_movement_tracking`, `minecraft:bat/game_event_movement_tracking`, `minecraft:bee/game_event_movement_tracking`, `minecraft:chicken/game_event_movement_tracking`, `minecraft:parrot/game_event_movement_tracking`
 - a witch killed as it drinks never drops the potion: `minecraft:witch/behavior.drink_potion`
+- a wither rose, which is bee food too, poisons the bee instead of putting it in love or growing it (Java Edition; the row would never run otherwise): `minecraft:bee/interact`
 - activation ranges are measured to a player's eyes: `minecraft:evocation_illager/behavior.summon_entity`
 - added to the magic damage of the beam: `minecraft:elder_guardian/attack`, `minecraft:guardian/attack`
 - additional_collision_buffer: 1 block of room around its box at the point (Java Edition): `minecraft:happy_ghast/behavior.float_wander`
@@ -784,6 +785,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the `shoot`, `spawn` and `break.block` sounds: the vanilla resource pack defines them for the mob, no capture shows them sent: `minecraft:wither`
 - the `throw` sound as it hits: defined by the vanilla resource pack, not captured: `minecraft:iron_golem`
 - the `warn` sound as it starts showing its charge: defined by the vanilla resource pack, not captured: `minecraft:ghast`
+- the `within_radius` (12) of its target goal goes before it, also for who hurt it: `minecraft:vindicator/follow_range`
+- the `within_radius` (16) of its target goal goes before it, also for who hurt it: `minecraft:pillager/follow_range`
 - the actor data of a new NPC is recorded, that of an edited one is not: the look is its variant, the text INTERACT_TEXT, the actions the JSON public server software writes: `minecraft:npc/npc`
 - the air of a rider stays as it is while it has Breath of the Nautilus, as the Minecraft Wiki says; what it stands at is not measured: `minecraft:nautilus/underwater_mount_breathing`, `minecraft:zombie_nautilus/underwater_mount_breathing`
 - the armour gives the points and toughness of horse armour, which the Minecraft Wiki lists: `minecraft:nautilus/equippable`, `minecraft:zombie_nautilus/equippable`
@@ -896,6 +899,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the rest between hops (jump_delay) counts from the landing: `minecraft:rabbit/jump.dynamic`, `minecraft:rabbit/movement.skip`
 - the rest is drawn uniformly, and starts again in full when the mob loads from storage: `minecraft:piglin/attack_cooldown`, `minecraft:hoglin/attack_cooldown`
 - the row animation advances pi/8 a tick: `minecraft:boat`
+- the rule's `biome_filter` is a bare array of three tests, read as `all_of` like every bare array (the bat's needs it), so it fits no biome and bees come from nests only; not measured on BDS: `minecraft:bee/spawn_rules`
 - the same item is the same id and data value; names, enchantments and contents do not matter (Minecraft Wiki): `minecraft:allay/behavior.pickup_items`
 - the saved tags are those of the public level format description; no BDS goat record is committed to compare with: `minecraft:goat/behavior.ram_attack`, `minecraft:goat/genetics`
 - the saved tags are those of the public level format description; no BDS panda record is committed to compare with: `minecraft:panda/genetics`

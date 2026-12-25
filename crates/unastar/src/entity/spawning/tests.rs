@@ -906,22 +906,22 @@ fn seeded_spawn_report() {
     println!("{report}");
 }
 
-/// The spawn rule of the bee: fresh plains get bees, outdoors.
+/// The bee's `biome_filter` is a bare array of three tests, which all have to
+/// pass: no biome is plains, sunflower plains and a flower forest at once, so
+/// the rule draws nowhere, and bees come with their nests.
 #[test]
-fn plains_get_bees() {
-    let bee = (0..40).find_map(|seed| {
-        let terrain = Terrain {
-            generated: true,
-            ..Terrain::plains(4)
-        };
-        let (mut server, mut rx) = build_server(&terrain, seed);
-        tick(&mut server, &mut rx, 2);
-        mobs(&mut server)
-            .into_iter()
-            .find(|(_, id, _, _)| id == "minecraft:bee")
-    });
-    let (_, _, feet, surface) = bee.expect("no bee in 40 worlds of plains");
-    assert!(surface, "at {feet}");
+fn the_bee_rule_fits_no_biome() {
+    let (server, _rx) = build_server(&Terrain::plains(0), 1);
+    let rules = server.ecs.world().resource::<NaturalSpawnRules>();
+    let own: Vec<usize> = (0..rules.entries.len())
+        .filter(|&index| &*rules.entries[index].identifier == "minecraft:bee")
+        .collect();
+    assert_eq!(own.len(), 1);
+    assert_eq!(rules.entries[own[0]].blocked, None, "a bee can spawn");
+    assert!(rules.pools.contains_key(&biome_id("minecraft:plains")));
+    for (biome, pool) in &rules.pools {
+        assert!(!pool.contains(&own[0]), "biome {biome}");
+    }
 }
 
 /// The spawn rules of the wolf, the ocelot and the parrot: fresh forests get

@@ -2225,7 +2225,7 @@
 "minecraft:bee/pushable_by_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::overlapping_mobs_push_each_other_apart"] }
 "minecraft:bee/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::babies_are_flagged_half_scale_and_small"] }
 "minecraft:bee/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/shared_facets.rs::a_spawn_egg_makes_the_baby_of_the_mobs_offspring_pair"] }
-"minecraft:bee/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::plains_get_bees"], notes = "Plains; the sunflower plains and flower forests of the rule use the same condition." }
+"minecraft:bee/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::the_bee_rule_fits_no_biome"], provisional = ["the rule's `biome_filter` is a bare array of three tests, read as `all_of` like every bare array (the bat's needs it), so it fits no biome and bees come from nests only; not measured on BDS"] }
 "minecraft:bee/spell_effects" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/flyers.rs::a_bee_is_poisoned_by_the_flowers_that_poison"] }
 "minecraft:bee/timer" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/flyers.rs::a_bee_stings_once_and_dies"], notes = "The 10 to 60 seconds a bee lives without its sting." }
 "minecraft:bee/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::actors_belong_to_their_authored_families"] }
