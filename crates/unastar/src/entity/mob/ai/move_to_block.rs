@@ -114,7 +114,7 @@ impl GoalContext<'_> {
         self.path_toward(pos.as_dvec3() + DVec3::new(0.5, 0.0, 0.5) + goal.offset)
     }
 
-    pub(super) fn to_block_can_start(&mut self) -> bool {
+    pub(super) fn go_to_block_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<MoveToBlockGoal>() else {
             return false;
         };
@@ -146,14 +146,14 @@ impl GoalContext<'_> {
         true
     }
 
-    pub(super) fn to_block_start(&mut self) {
+    pub(super) fn go_to_block_start(&mut self) {
         let speed = self
             .config::<MoveToBlockGoal>()
             .map_or(1.0, |goal| goal.speed_multiplier);
         self.follow_staged(speed);
     }
 
-    pub(super) fn to_block_can_continue(&self) -> bool {
+    pub(super) fn go_to_block_can_continue(&self) -> bool {
         self.config::<MoveToBlockGoal>().is_some_and(|goal| {
             self.states
                 .to_block
@@ -162,7 +162,7 @@ impl GoalContext<'_> {
         })
     }
 
-    pub(super) fn to_block_tick(&mut self) {
+    pub(super) fn go_to_block_tick(&mut self) {
         let (Some(goal), Some(block)) =
             (self.config::<MoveToBlockGoal>(), self.states.to_block.block)
         else {
@@ -199,7 +199,7 @@ impl GoalContext<'_> {
         }
     }
 
-    pub(super) fn to_block_stop(&mut self) {
+    pub(super) fn go_to_block_stop(&mut self) {
         self.nav.stop(self.movement);
         self.states.to_block.block = None;
     }

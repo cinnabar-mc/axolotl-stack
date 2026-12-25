@@ -1182,7 +1182,6 @@ fn what_changed_hands_is_copied_right_before_the_players() {
         let pass = live.autosave();
         let queued = pass.pass.as_ref().and_then(|pass| pass.queue.back());
         let queued = queued.expect("a chunk with a cow waits").entity();
-        drop(pass);
         live.touch(queued);
         let queued = live
             .world()

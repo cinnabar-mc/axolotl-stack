@@ -1290,7 +1290,7 @@ fn an_anchors_point_survives_a_rejoin() {
     let unpaid = record(&mut room);
     assert_eq!(unpaid.dimension, 0, "an autosave gives nothing for nothing");
     for _ in 0..2 {
-        room.with(1, |world, player| record_of_leaver(world, player));
+        room.with(1, record_of_leaver);
         assert_eq!(room.charge(), Some(1), "paid once");
     }
     let dead = record(&mut room);
@@ -1337,7 +1337,7 @@ fn leaving_dead_far_from_the_anchor_is_no_free_respawn() {
     room.until("the anchor's column unloads", |room| !loaded(room));
     room.run("kill Steve");
     room.turn();
-    let left = room.with(1, |world, player| record_of_leaver(world, player));
+    let left = room.with(1, record_of_leaver);
     let (_, saved) = left.expect("a player with a record");
     let spawn = room.server.ecs.world().resource::<WorldSpawn>().0;
     assert_eq!(saved.dimension, 0);

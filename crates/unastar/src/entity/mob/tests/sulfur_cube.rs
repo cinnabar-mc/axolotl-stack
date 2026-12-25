@@ -190,7 +190,7 @@ fn every_kind_of_block_changes_the_cube_and_lasts_over_a_reload() {
         assert!(!hops(&mut a, cube));
         let absorbed = a.packets().into_iter().any(|packet| {
             matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
-                if sound.sound_event.to_string() == "absorb_block")
+                if sound.sound_event == "absorb_block")
         });
         assert!(!absorbed, "{kind}: a reload is no change");
         a.world().despawn(cube);

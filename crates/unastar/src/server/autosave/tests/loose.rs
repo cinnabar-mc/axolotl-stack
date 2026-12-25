@@ -373,7 +373,7 @@ enum Seat {
     Playing(Entity),
     /// Its connection has the account and read its record. The game does not
     /// know of it yet.
-    Joining(AccountLease, Option<PlayerData>),
+    Joining(AccountLease, Box<Option<PlayerData>>),
     Gone,
 }
 
@@ -459,7 +459,7 @@ impl Hoard {
         let lease = roster.lease(self.session, player_uuid());
         let lease = lease.expect("no other session has the account");
         let record = self.record(&lease).await;
-        self.seat = Seat::Joining(lease, record);
+        self.seat = Seat::Joining(lease, Box::new(record));
     }
 
     async fn record(&self, lease: &AccountLease) -> Option<PlayerData> {
@@ -484,7 +484,7 @@ impl Hoard {
             runtime_id: self.session as i64,
             position: DVec3::new(0.5, 17.7, 0.5),
             outbound_tx,
-            saved_data,
+            saved_data: *saved_data,
             chunk_radius: 0,
         });
         lease.keep();
@@ -618,10 +618,8 @@ impl Hoard {
                     flags.as_mut().unwrap().mark_changed_by_itself();
                 }
             }
-            79..87 => {
-                if self.live.autosave().pass.is_none() {
-                    self.live.autosave().wait = Some(0);
-                }
+            79..87 if self.live.autosave().pass.is_none() => {
+                self.live.autosave().wait = Some(0);
             }
             roll @ 87..100 => match self.seat {
                 Seat::Playing(_) if roll < 93 => {
@@ -696,7 +694,7 @@ impl Hoard {
             .collect();
         let away = match &self.seat {
             Seat::Playing(_) => None,
-            Seat::Joining(_, record) => record.clone(),
+            Seat::Joining(_, record) => (**record).clone(),
             Seat::Gone => {
                 // What the next login would find.
                 let roster = self.live.world().resource::<OnlineRoster>().clone();

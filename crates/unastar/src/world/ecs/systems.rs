@@ -176,6 +176,7 @@ pub fn send_spawn_status(
 /// System: Send `NetworkChunkPublisherUpdate` when a player's chunk or radius
 /// changes, including the first tick after join. Runs before every system
 /// that sends chunks, so the view always precedes its terrain.
+#[allow(clippy::type_complexity)]
 pub fn send_chunk_publisher_updates(
     mut players: Query<
         (

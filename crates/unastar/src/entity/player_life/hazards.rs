@@ -215,9 +215,9 @@ fn touched(world: &World, player: Entity, body: Aabb, feet: DVec3) -> Touched {
         && !world
             .get::<PlayerState>(player)
             .is_some_and(|state| state.sneaking)
-        && !world
+        && world
             .get::<ArmourInventory>(player)
-            .is_some_and(|armour| armour.boots().enchantment_level(Enchantment::FrostWalker) > 0);
+            .is_none_or(|armour| armour.boots().enchantment_level(Enchantment::FrostWalker) == 0);
     touched
 }
 
