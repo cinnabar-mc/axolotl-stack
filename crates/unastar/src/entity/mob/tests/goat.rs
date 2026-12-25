@@ -1,10 +1,14 @@
-//! The goat: its native AddActor, its ram, horns, long jump, falls, genes
-//! and milk. The numbers BDS 1.26.51 gave (`sweep.py goat`) are those of
-//! `docs/research/tadpole-and-vex-bds-1.26.51.md`.
+//! The goat: its native AddActor, its ram, horns, long jump, falls, genes,
+//! milk and saved record. The numbers BDS 1.26.51 gave (`sweep.py goat`) are
+//! those written in `docs/research/tadpole-and-vex-bds-1.26.51.md`; the
+//! recording they were read from is not committed.
+
+use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
+use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
 
 use super::facets::{Arena, SURFACE, block};
 use super::hostile::{assert_add_actor_matches, native};
@@ -142,9 +146,12 @@ fn a_screaming_goat_rams_a_player_like_bds() {
     }
     let cooldown = a.world().get::<AttackCooldown>(goat).cloned().unwrap();
     let now = a.world().resource::<crate::ecs::TickCounter>().current;
-    let left = cooldown.deadline.unwrap() - now;
+    let left = cooldown.until_tick - now;
     assert!((100..=320).contains(&left), "{left} left of 600 to 800");
-    a.world().get_mut::<AttackCooldown>(goat).unwrap().deadline = Some(now);
+    a.world()
+        .get_mut::<AttackCooldown>(goat)
+        .unwrap()
+        .until_tick = now;
     a.ticks(2);
     assert!(a.world().get::<AttackCooldown>(goat).is_none());
     a.ticks(40);
@@ -213,9 +220,31 @@ fn a_ram_into_a_hard_block_costs_a_horn() {
     assert_eq!(ram_wall(25, "minecraft:glass", DEFAULT, 2), (vec![], 2));
 }
 
+/// The blocks that cost a horn are those of Java Edition's tag, and each is
+/// a block here.
 #[test]
-fn every_horn_breaking_block_is_in_the_registry() {
-    for name in HORN_BREAKING_BLOCKS {
+fn horns_break_on_the_blocks_of_the_java_tag() {
+    #[derive(serde::Deserialize)]
+    struct Tag {
+        values: Vec<String>,
+    }
+    let tag = |json: &str| serde_json::from_str::<Tag>(json).unwrap().values;
+    let mut blocks = tag(include_str!(
+        "../../../../../unastar_noise/java_data/tags/block/snaps_goat_horn.json"
+    ));
+    let logs = blocks
+        .iter()
+        .position(|name| name == "#minecraft:overworld_natural_logs")
+        .expect("the tag names the logs");
+    blocks.remove(logs);
+    blocks.extend(tag(include_str!(
+        "../../../../../unastar_noise/java_data/tags/block/overworld_natural_logs.json"
+    )));
+    blocks.sort();
+    let mut ours = HORN_BREAKING_BLOCKS;
+    ours.sort();
+    assert_eq!(blocks, ours);
+    for name in ours {
         assert!(
             BlockRegistry::vanilla().get_by_name(name).is_some(),
             "{name}"
@@ -309,12 +338,12 @@ fn goats_pass_their_scream_on() {
     let screaming = [(); 2].map(|()| rammer(&mut a, GROUND, SCREAMER));
     let count = screamers(&mut a, screaming, 60);
     assert!(count >= 52, "{count} of 60 kids of screamers scream");
-    // Restored goats have no alleles, but still what those gave them.
+    // A record without alleles still has what those gave the goat.
     for goat in screaming {
         assert!(a.world().entity_mut(goat).take::<Genes>().is_some());
     }
     let count = screamers(&mut a, screaming, 60);
-    assert!(count >= 52, "{count} of 60 after a restore");
+    assert!(count >= 52, "{count} of 60 without saved alleles");
     for goat in screaming {
         a.world().despawn(goat);
     }
@@ -346,4 +375,61 @@ fn a_goat_gives_milk_with_its_own_sound() {
         let held = a.world().get::<MainInventory>(player).unwrap();
         assert_eq!(held.0.item(0).unwrap().item_id(), "minecraft:bucket");
     }
+}
+
+/// Save `goat`, take it out of the world and restore it from its record,
+/// changed by `edit` first.
+fn reload(a: &mut Arena, goat: Entity, edit: impl Fn(&mut HashMap<String, NBTTag>)) -> Entity {
+    let world = a.world();
+    let record = persistence::encode_for_tests(world, goat);
+    let NBTTag::Compound(mut root) = NBTTag::read(&mut &record[..], LittleEndian).unwrap() else {
+        panic!("a record is a compound");
+    };
+    edit(&mut root.0);
+    let mut record = Vec::new();
+    NBTTag::Compound(root)
+        .write(&mut record, LittleEndian)
+        .unwrap();
+    world.despawn(goat);
+    persistence::restore_mob(world, &record).unwrap()
+}
+
+/// `GoatHornCount`, `GeneArray` and `Variant`: a goat that lost a horn does
+/// not grow it back by being unloaded, and keeps its alleles. Numbers a
+/// record cannot have are brought into range.
+#[test]
+fn a_reloaded_goat_keeps_its_lost_horn_and_its_alleles() {
+    let mut a = field(30, GameMode::Creative, 1, |_| None);
+    let goat = rammer(&mut a, GROUND, SCREAMER);
+    a.world()
+        .get_mut::<EntityMetadata>(goat)
+        .unwrap()
+        .set_int(ids::GOAT_HORN_COUNT, 1);
+    let genes = a.world().get::<Genes>(goat).unwrap().clone();
+    let goat = reload(&mut a, goat, |_| {});
+    assert_eq!(horns(a.world(), goat), 1);
+    assert_eq!(variant(a.world(), goat), SCREAMER);
+    assert_eq!(a.world().get::<Genes>(goat), Some(&genes));
+
+    for (saved, kept) in [(0, 0), (1_000_000, 2), (-5, 0)] {
+        let goat = rammer(&mut a, GROUND, DEFAULT);
+        let goat = reload(&mut a, goat, |record| {
+            record.insert("GoatHornCount".to_owned(), NBTTag::Int(saved.into()));
+            // No such allele: the goat draws one that fits when it breeds.
+            let pair = tag::Compound::builder()
+                .with_int("MainAllele", 5000)
+                .with_int("HiddenAllele", 1)
+                .build();
+            let genes = tag::List(vec![NBTTag::Compound(pair)]);
+            record.insert("GeneArray".to_owned(), NBTTag::List(genes));
+        });
+        assert_eq!(horns(a.world(), goat), kept, "a record of {saved} horns");
+        assert!(a.world().get::<Genes>(goat).is_none());
+    }
+    // A record from before horns were saved.
+    let goat = rammer(&mut a, GROUND, DEFAULT);
+    let goat = reload(&mut a, goat, |record| {
+        record.remove("GoatHornCount");
+    });
+    assert_eq!(horns(a.world(), goat), 2);
 }

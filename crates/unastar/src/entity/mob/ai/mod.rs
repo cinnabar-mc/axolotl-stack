@@ -35,6 +35,7 @@ mod skip;
 mod targeting;
 mod timer_flags;
 
+pub(crate) use raid_garden::Appetite;
 pub(crate) use targeting::{Candidate, untargetable_player};
 
 #[cfg(test)]

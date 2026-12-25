@@ -3,7 +3,8 @@
 //!
 //! With mobGriefing on, the goal looks for the nearest ripe crop of its list
 //! within `search_range` blocks sideways and `search_height` up and down
-//! every [`RAID_SEARCH_TICKS`] to twice that many ticks. Within
+//! every [`RAID_SEARCH_TICKS`] to twice that many ticks, the first time within
+//! that many. Within
 //! `goal_radius` of the crop the mob stops and, after `initial_eat_delay`,
 //! bites it every `eat_delay` seconds: a bite takes one growth stage off the
 //! crop, and one at the first stage the crop itself, both with the block's
@@ -20,6 +21,7 @@ use jolyne::valentine::LevelEventPacket;
 use jolyne::valentine::types::Vec3;
 use rand::Rng;
 
+use super::MobBrain;
 use super::carry::griefing;
 use super::goals::GoalContext;
 use crate::entity::mob::components::RaidGardenGoal;
@@ -36,13 +38,39 @@ use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to
 /// Runtime state of the raid garden goal.
 #[derive(Debug, Default)]
 pub struct RaidState {
-    /// The next tick the mob looks for a crop.
-    search_tick: u64,
+    /// The next tick the mob looks for a crop; drawn when first asked, so
+    /// mobs that appear together do not all look in one tick.
+    search_tick: Option<u64>,
     crop: Option<IVec3>,
     /// Bites since the mob was last full.
     bites: u32,
     /// Ticks until the next bite.
     timer: u32,
+}
+
+/// What a crop eater remembers across a save.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Appetite {
+    /// Bites since it was last full.
+    pub bites: u32,
+    /// Ticks until it looks for a crop again; 0 when that is not decided.
+    pub wait: u64,
+}
+
+impl MobBrain {
+    pub fn appetite(&self, now: u64) -> Appetite {
+        let raid = &self.states.raid;
+        Appetite {
+            bites: raid.bites,
+            wait: raid.search_tick.map_or(0, |next| next.saturating_sub(now)),
+        }
+    }
+
+    pub fn set_appetite(&mut self, appetite: Appetite, now: u64) {
+        let raid = &mut self.states.raid;
+        raid.bites = appetite.bites;
+        raid.search_tick = (appetite.wait > 0).then(|| now + appetite.wait);
+    }
 }
 
 /// The growth stage of crop state `state`.
@@ -57,8 +85,10 @@ fn growth(registry: &BlockRegistry, state: u32) -> Option<i32> {
 }
 
 impl GoalContext<'_> {
-    /// The nearest ripe crop in the goal's search box (at most 33 x 33 x 17
-    /// blocks, read a loaded chunk at a time).
+    /// The nearest ripe crop in the goal's search box: for the rabbit 33 x 33
+    /// blocks in three layers. A layer of a chunk is read only when the
+    /// palette of its section lists a crop, so away from a garden a search
+    /// reads no blocks.
     fn ripe_crop(&self, goal: &RaidGardenGoal) -> Option<IVec3> {
         let origin = self.body.feet.floor().as_ivec3();
         let reach = IVec3::new(goal.search_range, goal.search_height, goal.search_range);
@@ -78,9 +108,12 @@ impl GoalContext<'_> {
                 else {
                     continue;
                 };
-                for x in min.x.max(cx * 16)..=max.x.min(cx * 16 + 15) {
-                    for z in min.z.max(cz * 16)..=max.z.min(cz * 16 + 15) {
-                        for y in min.y..=max.y {
+                for y in min.y..=max.y {
+                    if !chunk.inner.section_may_contain(y, |state| goal.eats(state)) {
+                        continue;
+                    }
+                    for x in min.x.max(cx * 16)..=max.x.min(cx * 16 + 15) {
+                        for z in min.z.max(cz * 16)..=max.z.min(cz * 16 + 15) {
                             let (lx, ly, lz) = world_to_local_coords(x, y, z);
                             let state = chunk.inner.get_block(lx, ly, lz);
                             if !goal.eats(state) || growth(registry, state) != Some(RIPE_GROWTH) {
@@ -110,11 +143,16 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<RaidGardenGoal>() else {
             return false;
         };
-        if self.tick < self.states.raid.search_tick || !griefing(self.world) {
+        let Some(next) = self.states.raid.search_tick else {
+            let wait = self.rng.gen_range(1..=RAID_SEARCH_TICKS);
+            self.states.raid.search_tick = Some(self.tick + wait);
+            return false;
+        };
+        if self.tick < next || !griefing(self.world) {
             return false;
         }
         self.states.raid.search_tick =
-            self.tick + RAID_SEARCH_TICKS + self.rng.gen_range(0..RAID_SEARCH_TICKS);
+            Some(self.tick + RAID_SEARCH_TICKS + self.rng.gen_range(0..RAID_SEARCH_TICKS));
         let Some(crop) = self.ripe_crop(goal) else {
             return false;
         };
@@ -189,7 +227,7 @@ impl GoalContext<'_> {
             .is_some_and(|most| self.states.raid.bites >= most)
         {
             self.states.raid.bites = 0;
-            self.states.raid.search_tick = self.tick + u64::from(goal.full_ticks);
+            self.states.raid.search_tick = Some(self.tick + u64::from(goal.full_ticks));
         }
     }
 }

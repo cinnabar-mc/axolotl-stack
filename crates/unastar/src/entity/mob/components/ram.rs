@@ -76,15 +76,16 @@ pub struct RamAttackGoal {
 /// `minecraft:attack_cooldown`, counting down since the component arrived.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct AttackCooldown {
-    pub on_complete: SelfEvent,
-    /// The server tick the event fires at; `None` once it has.
-    pub deadline: Option<u64>,
+    /// The server tick the event fires at.
+    pub until_tick: u64,
+    /// `None` once it has fired, or when none is authored.
+    pub on_complete: Option<SelfEvent>,
 }
 
 /// The authored cooldown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct AttackCooldownConfig {
-    on_complete: SelfEvent,
+    on_complete: Option<SelfEvent>,
     span: TickRange,
 }
 
@@ -126,22 +127,25 @@ fn compile_ram(b: body::BehaviorRamAttack) -> Result<RamAttackGoal, RamError> {
 }
 
 fn compile_cooldown(b: body::AttackCooldown) -> Result<AttackCooldownConfig, RamError> {
+    let complete = b.attack_cooldown_complete_event;
     Ok(AttackCooldownConfig {
-        on_complete: self_event(&EventTrigger::Trigger(b.attack_cooldown_complete_event))?,
+        on_complete: (!complete.event.is_empty())
+            .then(|| self_event(&EventTrigger::Trigger(complete)))
+            .transpose()?,
         span: TickRange::seconds(b.attack_cooldown_time),
     })
 }
 
 /// The cooldown runs from the tick the component is added.
 fn start_cooldown(config: &AttackCooldownConfig, entity: &mut EntityWorldMut<'_>) {
-    let deadline = entity.world_scope(|world| {
+    let until_tick = entity.world_scope(|world| {
         let now = world.resource::<TickCounter>().current;
         now + config
             .span
             .draw(&mut world.get_resource_or_init::<EntityRandom>().0)
     });
     entity.insert(AttackCooldown {
+        until_tick,
         on_complete: config.on_complete.clone(),
-        deadline: Some(deadline),
     });
 }

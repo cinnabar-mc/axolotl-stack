@@ -10,8 +10,7 @@
 //! - **A wall** of one of the [`HORN_BREAKING_BLOCKS`], at the mob's feet or
 //!   one above, snaps a horn off an adult goat that has one left: the
 //!   `GOAT_HORN_COUNT` actor data drops by one and a goat horn falls. The
-//!   blocks and the horn's kinds are provisional (Java Edition). The count
-//!   is not saved.
+//!   blocks and the horn's kinds are provisional (Java Edition).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;

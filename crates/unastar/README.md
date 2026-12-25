@@ -773,7 +773,8 @@ equal their native summons. The goat's ram, falls and long jump follow the numbe
 `docs/research/tadpole-and-vex-bds-1.26.51.md`; how the rabbit uses its two hops and what it does to a
 carrot are provisional. Their parts are shared: the skip control (`mob::ai::skip`), `raid_garden`,
 `ram_attack`, `jump_to_block`, the three timer flags, `mob::life::{entity_sensor, attack_cooldown, genetics}`.
-A goat's alleles and lost horns are not saved.
+Horns, alleles, coats and a full rabbit's appetite are saved in the tags of BDS's records
+(`mob::life::wild_records`).
 
 The bat (`sweep.py bat --client-capture`: bats under the open sky, resting in
 one-block rooms, hurt, unroofed and approached, distilled by

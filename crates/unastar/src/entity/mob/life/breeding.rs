@@ -12,6 +12,7 @@
 
 use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::*;
+use jolyne::valentine::actor_data_i_ds as ids;
 use rand::Rng;
 use tracing::warn;
 use unastar_data::actor_components::ActorComponent;
@@ -19,8 +20,9 @@ use unastar_data::actor_components::ActorComponent;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::Position;
-use crate::entity::definition::DefinitionState;
+use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
+use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{BreedableConfig, ExperienceRewardConfig, OffspringConfig};
 use crate::entity::mob::interaction::interact::set_love_flag;
 use crate::entity::mob::life::genetics;
@@ -152,20 +154,21 @@ fn inherited_variant(
     inherited.filter(|_| rng.r#gen::<f32>() >= mutation)
 }
 
-/// The latest component group `mob` was given that sets its variant.
+/// The component group of `mob` that gives nothing but the variant it shows
+/// (`coat_black`).
 fn variant_group(world: &World, mob: Entity) -> Option<std::sync::Arc<str>> {
+    let shown = appearance_id(world.get::<EntityMetadata>(mob)?, ids::VARIANT)?;
     let groups = &world.get::<MobKind>(mob)?.0.source.component_groups;
-    world
-        .get::<DefinitionState>(mob)?
-        .group_history()
-        .filter(|&(group, added)| {
-            added
-                && groups
-                    .get(group)
-                    .is_some_and(|body| body.contains_key(ActorComponent::Variant.name()))
+    groups
+        .iter()
+        .find(|(_, body)| {
+            body.len() == 1
+                && body
+                    .get(ActorComponent::Variant.name())
+                    .and_then(|variant| variant.get("value")?.as_i64())
+                    == Some(i64::from(shown))
         })
-        .last()
-        .map(|(group, _)| std::sync::Arc::from(group))
+        .map(|(group, _)| std::sync::Arc::from(group.as_str()))
 }
 
 /// Copy the named properties from `parent` to `baby` (both must declare

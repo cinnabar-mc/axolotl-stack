@@ -11,10 +11,11 @@
 //! random parent; without it each parent passes on one of its two alleles at
 //! random, and which parent gives the main one is random too.
 //!
-//! The alleles are not saved. A mob restored from disk keeps what its genes
-//! gave it, because that is component groups; as a parent it is given
-//! alleles again, drawn among those that fire the birth event whose groups
-//! it wears, so a screaming goat still has screaming kids.
+//! The alleles are saved (`super::wild_records`). A record without them, or
+//! with ones that do not fit, still has what the genes gave the mob, because
+//! that is component groups; as a parent it is given alleles again, drawn
+//! among those that fire the birth event whose groups it wears, so a
+//! screaming goat still has screaming kids.
 
 use bevy_ecs::prelude::*;
 use rand::Rng;

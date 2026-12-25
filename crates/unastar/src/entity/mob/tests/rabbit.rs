@@ -310,6 +310,30 @@ fn a_rabbit_eats_a_ripe_carrot_until_it_is_full() {
     assert!(a.feet(rabbit).distance(beside) < 2.0);
 }
 
+/// `CarrotsEaten` and `MoreCarrotTicks`: a rabbit that ate its fill is
+/// still full after its chunk was unloaded, and its coat is the one it
+/// showed even when no component group of it says so.
+#[test]
+fn a_reloaded_rabbit_is_as_full_and_as_coloured_as_before() {
+    let (mut a, rabbit) = garden(12);
+    let ripe = a.world().block_at(CARROT).unwrap();
+    a.ticks(900);
+    assert_eq!(growth(a.world()), Some(1), "it had its six bites");
+    crate::server::game::blocks::set_block(a.world(), CARROT, ripe, false);
+    let coat = 5 - variant(a.world(), rabbit);
+    let world = a.world();
+    world
+        .get_mut::<EntityMetadata>(rabbit)
+        .unwrap()
+        .set_int(ids::VARIANT, coat);
+    let record = persistence::encode_for_tests(world, rabbit);
+    world.despawn(rabbit);
+    let rabbit = persistence::restore_mob(world, &record).unwrap();
+    assert_eq!(variant(world, rabbit), coat);
+    a.ticks(600);
+    assert_eq!(growth(a.world()), Some(7), "full for 100 seconds");
+}
+
 #[test]
 fn a_rabbit_leaves_carrots_alone_without_mob_griefing() {
     let (mut a, _) = garden(8);

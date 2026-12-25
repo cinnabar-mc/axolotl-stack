@@ -19,9 +19,10 @@ pub fn tick_attack_cooldowns(
 ) {
     let now = world.resource::<TickCounter>().current;
     for (mob, mut cooldown) in mobs.iter_mut(world) {
-        if cooldown.deadline.is_some_and(|deadline| deadline <= now) {
-            cooldown.deadline = None;
-            due.push((mob, cooldown.on_complete.clone()));
+        if now >= cooldown.until_tick
+            && let Some(event) = cooldown.on_complete.take()
+        {
+            due.push((mob, event));
         }
     }
     for (mob, event) in due.drain(..) {

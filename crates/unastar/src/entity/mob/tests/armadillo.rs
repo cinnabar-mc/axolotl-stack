@@ -160,6 +160,24 @@ fn a_relaxing_armadillo_shuts_when_the_threat_returns() {
     assert_ne!(state(&mut a, mob), "unrolled");
 }
 
+/// Its state is in the shared tags of its record: an armadillo saved shut
+/// comes back shut, and still unrolls once nothing threatens it.
+#[test]
+fn a_reloaded_armadillo_is_still_rolled_up() {
+    let mut a = field(40, GameMode::Survival, 1, |_| None);
+    let mob = rolled_up(&mut a);
+    let world = a.world();
+    let record = persistence::encode_for_tests(world, mob);
+    world.despawn(mob);
+    let mob = persistence::restore_mob(world, &record).unwrap();
+    assert_eq!(state(&mut a, mob), "rolled_up");
+    assert!(flag(&mut a, mob, actor_flags::BODY_ROTATION_BLOCKED));
+    a.ticks(20);
+    assert_ne!(state(&mut a, mob), "unrolled", "the player still sprints");
+    a.move_player(FAR);
+    until(&mut a, mob, "unrolled", 100);
+}
+
 /// `environment_sensor`: fire and water open the shell, threat or not.
 #[test]
 fn fire_and_water_unroll_an_armadillo() {
