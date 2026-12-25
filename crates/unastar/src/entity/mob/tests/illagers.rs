@@ -10,7 +10,7 @@ use unastar_rules::ids::Enchantment;
 use super::drowned::summon;
 use super::facets::{Arena, arena, block, floor};
 use super::raiders::{
-    EVOKER, GROUND, PILLAGER, VINDICATOR, health, held, hit, plain_weapon, still, target,
+    EVOKER, GROUND, PILLAGER, VINDICATOR, data, health, held, hit, plain_weapon, still, target,
     tough_player, without,
 };
 use crate::command::{CommandSource, execute};
@@ -373,8 +373,29 @@ fn a_pillager_without_a_crossbow_never_shoots() {
     }
 }
 
-/// `is_illager_captain`, `equipment`, `loot`: captains show the captain's
-/// flag and wear the illager banner (data 15) on the chest beside their
+/// `on_target_escape`: a patrolling pillager puts its crossbow attack away
+/// once its target is gone.
+#[test]
+fn a_patrolling_pillager_calms_when_it_loses_its_target() {
+    let mut a = floor(349, Difficulty::Normal, GameMode::Survival);
+    let player = tough_player(&mut a);
+    let event = "minecraft:spawn_as_patrol_follower";
+    let mob = summon(&mut a, PILLAGER, event, GROUND, 0.0);
+    a.move_player(GROUND + DVec3::X * 6.0);
+    let found = (0..200).any(|_| {
+        a.ticks(1);
+        target(&mut a, mob) == Some(player)
+    });
+    assert!(found, "it never saw the player");
+    assert!(a.world().get::<RangedAttackGoal>(mob).is_some());
+    *a.world().get_mut::<GameMode>(player).unwrap() = GameMode::Creative;
+    a.ticks(5);
+    assert_eq!(target(&mut a, mob), None);
+    assert!(a.world().get::<RangedAttackGoal>(mob).is_none());
+}
+
+/// `is_illager_captain`, `variant`, `equipment`, `loot`: captains show the
+/// captain's flag and variant and wear the illager banner (data 15) on the chest beside their
 /// weapon; others do neither. A player's kill always gets the banner and an
 /// ominous bottle.
 #[test]
@@ -391,6 +412,9 @@ fn illager_captains_show_it() {
         let event = "minecraft:spawn_as_illager_captain";
         let captain = summon(&mut a, identifier, event, GROUND, 0.0);
         assert!(flag(&mut a, captain, actor_flags::IS_ILLAGER_CAPTAIN));
+        let variant = jolyne::valentine::actor_data_i_ds::VARIANT;
+        assert_eq!(data(&mut a, plain, variant), Some(0), "{identifier}");
+        assert_eq!(data(&mut a, captain, variant), Some(1), "{identifier}");
         assert_eq!(held(&mut a, captain).unwrap().0, weapon);
         let gear = a.world().get::<MobEquipment>(captain).unwrap();
         let banner = gear.get(GearSlot::Chest);

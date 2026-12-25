@@ -22,7 +22,7 @@ use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::{
-    EnvironmentSensorConfig, RandomLookAroundGoal, RandomStrollGoal, TeleportConfig,
+    EnvironmentSensorConfig, RandomLookAroundGoal, RandomStrollGoal, TeleportConfig, TrailConfig,
 };
 use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment, equipment_count};
 use crate::entity::mob::state::{AttackTarget, Dead, Persistent};
@@ -481,6 +481,8 @@ fn listed_mobs_jump_a_block_to_reach_a_stroll_target() {
         a.move_player(DVec3::new(-14.5, SURFACE + 1.0, -14.5));
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
         a.keep_living(mob);
+        // A snow golem fills its pit with snow.
+        a.without::<TrailConfig>(mob);
         let mut climbed = false;
         for _ in 0..2400 {
             a.ticks(1);

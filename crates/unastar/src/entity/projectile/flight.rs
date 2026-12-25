@@ -19,6 +19,7 @@ use crate::entity::definition::components::RawCollisionBox;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::components::stats::CustomHitTest;
 use crate::entity::mob::constants::{
     DISAPPEARED_SOUND, PROJECTILE_HIT_INFLATE_DELAY, PROJECTILE_HIT_INFLATE_MAX,
     PROJECTILE_HIT_INFLATE_STEP, PROJECTILE_ROTATION_SMOOTHING, PROJECTILE_VISIBLE_TICK,
@@ -71,6 +72,15 @@ pub(super) enum Target {
     Actor(Entity),
 }
 
+/// A mob a projectile may hit.
+type MobTarget = (
+    Entity,
+    &'static Position,
+    &'static PhysicsBody,
+    &'static MobKind,
+    Option<&'static CustomHitTest>,
+);
+
 /// Reused per-tick buffers.
 #[derive(Default)]
 pub struct ProjectileScratch {
@@ -85,10 +95,7 @@ pub struct ProjectileScratch {
 pub fn tick_projectiles(
     world: &mut World,
     projectiles: &mut QueryState<(Entity, &ProjectileConfig), With<Projectile>>,
-    mobs: &mut QueryState<
-        (Entity, &Position, &PhysicsBody, &MobKind),
-        (Without<Dead>, Without<Projectile>),
-    >,
+    mobs: &mut QueryState<MobTarget, (Without<Dead>, Without<Projectile>)>,
     players: &mut QueryState<(Entity, &Position, Option<&GameMode>, Option<&Health>), With<Player>>,
     mut scratch: Local<ProjectileScratch>,
 ) {
@@ -108,10 +115,7 @@ fn step(
     world: &mut World,
     projectile: Entity,
     rules: &ProjectileRules,
-    mobs: &mut QueryState<
-        (Entity, &Position, &PhysicsBody, &MobKind),
-        (Without<Dead>, Without<Projectile>),
-    >,
+    mobs: &mut QueryState<MobTarget, (Without<Dead>, Without<Projectile>)>,
     players: &mut QueryState<(Entity, &Position, Option<&GameMode>, Option<&Health>), With<Player>>,
     boxes: &mut Vec<Aabb>,
     hits: &mut Vec<(f64, Target)>,
@@ -157,12 +161,19 @@ fn step(
             && !rules.ignored.contains(&actor)
             && !pierced.contains(&entity)
     };
-    for (entity, position, body, kind) in mobs.iter(world) {
+    let entry = |aabb: Aabb| segment_entry(&aabb.inflate(DVec3::splat(grow)), from, velocity);
+    for (entity, position, body, kind, hit_test) in mobs.iter(world) {
         if !candidate(entity, kind.0.actor_type) {
             continue;
         }
-        let aabb = Aabb::from_feet(position.0, body.width, body.height).inflate(DVec3::splat(grow));
-        if let Some(t) = segment_entry(&aabb, from, velocity) {
+        // The boxes of `minecraft:custom_hit_test` count beside the collision
+        // box, as for a player's hit.
+        let own = entry(Aabb::from_feet(position.0, body.width, body.height));
+        let wider = hit_test
+            .iter()
+            .flat_map(|hit_test| hit_test.0.iter())
+            .filter_map(|hitbox| entry(hitbox.at(position.0)));
+        if let Some(t) = own.into_iter().chain(wider).min_by(f64::total_cmp) {
             hits.push((t, Target::Actor(entity)));
         }
     }
@@ -173,8 +184,7 @@ fn step(
         {
             continue;
         }
-        let aabb = player_box(eye.0).inflate(DVec3::splat(grow));
-        if let Some(t) = segment_entry(&aabb, from, velocity) {
+        if let Some(t) = entry(player_box(eye.0)) {
             hits.push((t, Target::Actor(entity)));
         }
     }

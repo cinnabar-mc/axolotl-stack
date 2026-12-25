@@ -24,7 +24,7 @@
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
-//! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
+//! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`mob_facets`]).
 
 mod anger;
 mod aquatic;
@@ -47,6 +47,7 @@ mod hostile;
 mod illagers;
 mod interaction;
 mod leads;
+mod mob_facets;
 mod nether;
 mod passive;
 mod pets;
