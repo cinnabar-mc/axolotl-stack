@@ -113,7 +113,10 @@ fn structures(
     if ours.is_some() {
         return Ok(ours);
     }
-    let by_bds = get(keys::chunk_key(pos, dim, &[keys::KEY_METADATA_HASH]))?.is_some();
+    // A BDS from before the hash is told by its version: ours was never another.
+    let version = get(keys::version_key(pos, dim))?;
+    let by_bds = get(keys::chunk_key(pos, dim, &[keys::KEY_METADATA_HASH]))?.is_some()
+        || version.is_some_and(|version| version != [keys::CHUNK_VERSION]);
     Ok(by_bds.then(Known::default))
 }
 
@@ -567,6 +570,22 @@ mod tests {
         provider.save_column(pos, dim, &loaded).await?;
         let loaded = provider.load_column(pos, dim).await?.unwrap();
         assert_eq!(loaded.chunk.known_structures(), Some(&all[..]));
+        Ok(())
+    }
+
+    /// A chunk of a BDS from before the hash has no structures guessed from our seed,
+    /// nor after we saved it.
+    #[tokio::test]
+    async fn a_chunk_of_an_old_bds_is_not_ours() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(-8, 1);
+        put(&provider, &keys::version_key(pos, 0), &[22]);
+        for _ in 0..3 {
+            let loaded = provider.load_column(pos, 0).await?.unwrap();
+            assert_eq!(loaded.chunk.known_structures(), Some(&[][..]));
+            provider.save_column(pos, 0, &loaded).await?;
+        }
         Ok(())
     }
 
