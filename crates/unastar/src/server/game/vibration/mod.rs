@@ -46,7 +46,7 @@ use super::types::BlockRegistryResource;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{GameMode, PhysicsBody, Player, PlayerState, Position};
 use crate::entity::mob::components::deliver::VibrationListener;
-use crate::entity::mob::components::warden::VibrationDamper;
+use crate::entity::mob::components::vibration::VibrationDamper;
 use crate::entity::mob::life::hearing;
 use crate::entity::mob::state::Dead;
 use crate::entity::projectile::ProjectileFlight;

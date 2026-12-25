@@ -39,6 +39,9 @@ pub(crate) enum GameEvent {
     LightningStrike,
     EntityDie,
     Explode,
+    /// Amethyst beside a sensor that went off, at the frequency it took: other
+    /// sensors hear it.
+    Resonate(u8),
     /// A sculk sensor's tendrils as it activates: only shriekers and wardens
     /// hear it.
     TendrilsClick,
@@ -59,6 +62,7 @@ impl GameEvent {
     pub(crate) fn frequency(self) -> u8 {
         match self {
             Self::TendrilsClick | Self::Shriek => 0,
+            Self::Resonate(frequency) => frequency,
             Self::Step | Self::Swim | Self::Flap => 1,
             Self::HitGround | Self::Splash | Self::ProjectileLand => 2,
             Self::ProjectileShoot => 3,

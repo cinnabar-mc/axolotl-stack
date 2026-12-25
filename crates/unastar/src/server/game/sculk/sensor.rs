@@ -8,7 +8,8 @@
 //! Active it powers what is around it, the more the nearer the vibration
 //! began, and a comparator reads what it was. A calibrated sensor has an input
 //! at its back, which it does not power: a signal there makes it take only
-//! vibrations of that frequency.
+//! vibrations of that frequency. A block of amethyst beside a sensor that goes
+//! off resonates: other sensors hear that, at the same frequency.
 //!
 //! The power falls from 15 to 1 over the sensor's range as in Java Edition.
 //! The two strengths BDS left in the sweeps, 10 from a calibrated and 6 from a
@@ -21,10 +22,12 @@ use bevy_ecs::prelude::*;
 use glam::IVec3;
 
 use super::{Block, Sculk, SculkKind};
+use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::systems::BlockSource;
-use crate::registry::block::StateValue;
+use crate::registry::block::{BlockId, StateValue};
 use crate::server::game::block_update::support::Face;
-use crate::server::game::redstone;
+use crate::server::game::redstone::kinds::FACES;
+use crate::server::game::redstone::signal_into;
 use crate::server::game::vibration::{self, GameEvent, Vibration};
 
 /// The phases of `sculk_sensor_phase`.
@@ -68,7 +71,7 @@ pub(super) fn wants(world: &mut World, pos: IVec3, block: &Block, vibration: &Vi
     let Some(input) = input(block).filter(|_| block.kind == SculkKind::Calibrated) else {
         return true;
     };
-    let wanted = redstone::signal_into(world, pos, input);
+    let wanted = signal_into(world, pos, input);
     wanted == 0 || wanted == frequency
 }
 
@@ -112,6 +115,24 @@ pub(super) fn activate(
         source,
     };
     vibration::emit(world, tendrils, None);
+    resonate(world, pos, signal.frequency, source);
+}
+
+/// The amethyst around the sensor at `pos` passes on what it took. The sound of
+/// that is left out: the pack has one, but no level sound event names it.
+fn resonate(world: &mut World, pos: IVec3, frequency: u8, source: Option<Entity>) {
+    for face in FACES {
+        let beside = pos + face.offset();
+        let block = world
+            .block_at(beside)
+            .and_then(|state| world.registry().block_id(state));
+        if block != Some(BlockId::AMETHYST_BLOCK) {
+            continue;
+        }
+        let at = vibration::centre(beside);
+        let event = GameEvent::Resonate(frequency);
+        vibration::emit(world, Vibration { event, at, source }, None);
+    }
 }
 
 /// Somebody walks on the sensor: it feels a step at no distance.
@@ -151,7 +172,7 @@ fn click(world: &World, pos: IVec3, sound: &str) {
         .is_some_and(|layer| world.registry().liquid_state(layer).is_some());
     if !wet {
         let at = vibration::centre(pos);
-        crate::entity::mob::net::sound::play_level_sound(world, None, at, sound, -1);
+        play_level_sound(world, None, at, sound, -1);
     }
 }
 

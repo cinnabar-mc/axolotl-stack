@@ -58,8 +58,9 @@ pub(crate) fn wants(world: &World, mob: Entity, vibration: &Vibration) -> bool {
         let block = vibration.at.floor().as_ivec3();
         return liked_note_block(world, mob).is_none_or(|liked| liked == block);
     }
-    // A warden does not hear wings.
-    vibration.event != GameEvent::Flap && suspicion::listens(world, mob, vibration.source)
+    // A warden does not hear wings, nor amethyst (Java Edition).
+    !matches!(vibration.event, GameEvent::Flap | GameEvent::Resonate(_))
+        && suspicion::listens(world, mob, vibration.source)
 }
 
 /// What `mob` took has reached it.

@@ -15,7 +15,7 @@ use super::facets::{Arena, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use super::pets::{GROUND, flag, target, wait};
 use crate::entity::components::{
-    ArmourInventory, EffectType, Effects, GameMode, Health, PlayerInput, PlayerState,
+    ArmourInventory, EffectType, Effects, GameMode, Health, PlayerInput, PlayerState, Velocity,
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::warden::{InvestigateGoal, SniffGoal, SonicBoomGoal};
@@ -23,6 +23,7 @@ use crate::entity::mob::components::{KnockbackPower, MeleeAttackGoal, Pushable, 
 use crate::entity::mob::life::suspicion::{Suspicion, level, provoke};
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::*;
+use crate::entity::projectile::ProjectileFlight;
 use crate::server::game::vibration::{GameEvent, at_block, by_actor};
 use crate::server::game::world_stack;
 use crate::world::rules::{Difficulty, GameRules};
@@ -210,6 +211,44 @@ fn a_warden_hunts_who_it_hears_and_nobody_else() {
     // It comes for the player, who still does not move.
     wait(&mut a, 200, "it hits", |a| player_health(a) < HEALTH);
     assert!(HEALTH - player_health(&mut a) >= 10.0);
+}
+
+/// `default_projectile_annoyingness`: the first projectile that lands near it
+/// angers it by 10 and draws it there; the second within five seconds counts
+/// 35 and gives away who shot, though the projectile is gone by then.
+#[test]
+fn a_second_projectile_gives_the_shooter_away() {
+    let mut a = deep_dark(763, GameMode::Survival, 14.0);
+    let player = a.player;
+    let warden = listening_warden(&mut a);
+    // The throws themselves are silent.
+    let mut state = a.world().get_mut::<PlayerState>(player).unwrap();
+    state.sneaking = true;
+    let landing = GROUND - DVec3::X * 6.0;
+    let throw = |a: &mut Arena| {
+        let world = a.world();
+        let from = landing + DVec3::Y;
+        let ball = spawn_mob(world, "minecraft:snowball", from, 0.0, SpawnCause::Spawned).unwrap();
+        let mut flight = world.get_mut::<ProjectileFlight>(ball).unwrap();
+        flight.owner = Some(player);
+        world.get_mut::<Velocity>(ball).unwrap().0 = DVec3::Y * -0.5;
+        a.ticks(14);
+        assert!(a.world().get_entity(ball).is_err(), "it broke");
+    };
+    let place = |a: &mut Arena| {
+        let tick = a.world().resource::<crate::ecs::TickCounter>().current;
+        let suspicion = a.world().get::<Suspicion>(warden).unwrap();
+        suspicion.place(tick).expect("a place to look at")
+    };
+    throw(&mut a);
+    let first = anger(&mut a, warden);
+    assert!((9..=10).contains(&first), "{first}");
+    assert!(place(&mut a).distance(landing) < 0.6);
+    a.ticks(36);
+    throw(&mut a);
+    let second = anger(&mut a, warden);
+    assert!((40..=45).contains(&second), "{second}");
+    assert!(place(&mut a).distance(GROUND + DVec3::X * 14.0) < 0.01);
 }
 
 /// `anger_decrement_interval`, `remove_targets_below_angry_threshold` and

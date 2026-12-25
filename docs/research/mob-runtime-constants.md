@@ -140,14 +140,17 @@ fields that have no published schema). Status per group:
 | Pillager and piglin crossbow (`mob::ai::crossbow`) | 25 ticks to load, sounds at 5, 15 and 25; its enchantments act as on a player's | The player's, measured on BDS 1.26.51; a mob's are not measured |
 | Group size, block sensor, celebration and inventory defaults (`provisional.rs`) | `group_size.radius` 16, `block_sensor.sensor_radius` 16, `celebrate_hunt`: `broadcast` true, `duration` 4, `radius` 16; `inventory`: `container_type` "none", `inventory_size` 5 | Defaults: Mojang forms `minecraft_group_size`, `minecraft_block_sensor`, `minecraft_celebrate_hunt` and `minecraft_inventory`; every vanilla user the server spawns authors them |
 | Hoglin and piglin behaviour (`mob/ai/{avoid_block,group,admire,barter,go_home,prioritized}.rs`, `mob/combat/throw.rs`, `mob/life/{attack_cooldown,block_sensor,celebrate}.rs`) | the hoglin's throw adds U(0.2, 0.7) away and U(0, 0.5) up to the knockback; groups counted every 20 ticks, outnumbered when the other group is larger; `avoid_block` flees to a random point within 16 / 7 blocks at least `search_range` from the block, sprinting within 7, forgetting the target; the parts of `angry` `filters` that test the angry mob alone (the piglin's `attack_cooldown`) hold back spreading, not anger; an admired item sits in the off hand; what a mob carries is saved as `ChestItems`; a trade is thrown at 0.3 blocks a tick from 0.3 below the eyes at a player within 16; `go_home` walks legs of 12 blocks | Provisional: Java Edition 1.21.11 (throw, item throw, off hand), the published defaults of `behavior.avoid_mob_type` (flee distances), the Minecraft Wiki's Bedrock entity format (`ChestItems`); the rest are choices of ours. The durations, ranges, filters, tables, sounds and events are the pack's |
+| Vibrations (`server/game/vibration/`) | a vibration takes a tick per whole block, one at least, from the tick it happened | Measured on 1.26.51: three sensors of the redstone and piston sweeps went off 6 ticks after a block broke 6 blocks away. Another went off 7 ticks after a piston √37 blocks away showed its head: either the time rounds up or a piston sounds a tick later; not settled |
+| Sculk sensors (`server/game/sculk/sensor.rs`) | active for 30 ticks, a calibrated one 10, then 10 to cool down; repeaters, lamps and blocks set by a plugin beside one are silent | Measured on 1.26.51: the same sweeps |
+| What vibrates, and how it is heard | the frequency table, ranges 8 and 16, a listener takes the nearest of a tick, wool on all six lines stops it, a step every 1/0.6 blocks | Minecraft Wiki and Java Edition 1.21; the pack marks wool slabs and stairs as occluding and dampening |
+| Shriekers and catalysts (`server/game/sculk/{shrieker,catalyst,spread}.rs`) | 90 ticks of shriek, warnings 200 ticks apart that fade in 12,000, a warden at the fourth within 5 / 6 blocks, darkness 260 ticks within 40; a death within 8 blocks feeds the nearest catalyst; growth costs 10, none within 4 blocks | Provisional: Java Edition 1.21 and the Minecraft Wiki |
+| Warden summon (`mob/components/warden.rs`) | `HEARTBEAT_INTERVAL_TICKS` 20 and `HEARTBEAT_SOUND_EVENT` 376 (614 without a heart) | Measured: the retained 1.26.51 summon |
+| Warden (`mob/ai/warden.rs`, `mob/life/suspicion.rs`) | deaf for 40 ticks after a vibration, a projectile remembered 100, touched once in 20, a noise looked for 100; the roar heard after 25 ticks, the first boom 200 after a target and 40 after a blow | Provisional: Java Edition 1.21. Durations, ranges, damage, thresholds and annoyingness are the pack's |
 
 Components accepted without server behaviour so the vanilla cow, pig and
 sheep compile (`entity/mob/components/mod.rs` `ACCEPTED_WITHOUT_BEHAVIOUR`):
-`balloonable`,
-`game_event_movement_tracking` (only vibration listeners consume its game
-events), and a `transformation` with added groups, a delay nearby blocks
-shorten, a starting sound, `drop_equipment` or `keep_owner`. Removed when
-vibrations land. The iron golem adds `behavior.defend_village_target`,
+`balloonable`, and a `transformation` with added groups, a delay nearby blocks
+shorten, a starting sound, `drop_equipment` or `keep_owner`. The iron golem adds `behavior.defend_village_target`,
 `behavior.move_through_village`, `behavior.move_towards_dwelling_restriction`,
 `behavior.offer_flower` and `dweller` (villages are not implemented) and
 `preferred_path` (path searches weigh no block costs). The cat shares `dweller`

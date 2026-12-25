@@ -267,6 +267,27 @@ fn a_calibrated_sensor_takes_the_frequency_at_its_input() {
     assert!(goes_off(&mut a, 20), "12 is");
 }
 
+/// Amethyst beside a sensor passes what it took on, at its frequency, to a
+/// sensor out of reach of the noise.
+#[test]
+fn amethyst_passes_a_vibration_on() {
+    for amethyst in [false, true] {
+        let mut a = with_sensor(712, block("minecraft:sculk_sensor"));
+        let second = SENSOR - IVec3::X * 8;
+        put(&mut a, second, block("minecraft:sculk_sensor"));
+        if amethyst {
+            let beside = SENSOR - IVec3::X;
+            put(&mut a, beside, block("minecraft:amethyst_block"));
+        }
+        a.ticks(2);
+        break_by_player(&mut a, SENSOR + IVec3::Z * 4, "minecraft:stone");
+        wait(&mut a, 10, "the first goes off", |a| phase(a) == 1);
+        a.ticks(9);
+        let heard = sculk::comparator_signal(a.world(), second);
+        assert_eq!(heard, Some(if amethyst { 12 } else { 0 }));
+    }
+}
+
 /// Wool on the way, wool itself and a sneaking player are not heard; the same
 /// break and the same steps without them are.
 #[test]
@@ -298,6 +319,34 @@ fn wool_and_sneaking_keep_quiet() {
     };
     assert!(!walk(true), "sneaking");
     assert!(walk(false), "walking");
+}
+
+/// `game_event_movement_tracking`: the wings of those who have it are heard in
+/// the air. A cow in the air makes no sound, nor does a vex, which steps and
+/// swims in silence too.
+#[test]
+fn wing_beats_are_heard() {
+    for (identifier, heard) in [
+        ("minecraft:allay", true),
+        ("minecraft:bat", true),
+        ("minecraft:bee", true),
+        ("minecraft:chicken", true),
+        ("minecraft:phantom", true),
+        ("minecraft:cow", false),
+        ("minecraft:vex", false),
+    ] {
+        let mut a = with_sensor(711, block("minecraft:sculk_sensor"));
+        let mob = a.adult(identifier, DVec3::new(-4.0, 66.0, 2.5));
+        a.world().entity_mut(mob).remove::<ai::MobBrain>();
+        let mut went_off = false;
+        for tick in 0..32 {
+            let at = DVec3::new(-4.0 + 0.25 * f64::from(tick), 66.0, 2.5);
+            a.world().get_mut::<Position>(mob).unwrap().0 = at;
+            a.ticks(1);
+            went_off |= phase(&mut a) != 0;
+        }
+        assert_eq!(went_off, heard, "{identifier}");
+    }
 }
 
 /// A sensor saved in the middle of its active phase comes to rest.

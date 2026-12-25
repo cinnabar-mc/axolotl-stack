@@ -18,7 +18,7 @@ use super::{GameEvent, Vibration, Vibrations, emit, now};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, OnGround, PhysicsBody, Player, PlayerInput, Position};
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::warden::MovementSounds;
+use crate::entity::mob::components::vibration::MovementSounds;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::state::Dead;
 use crate::entity::riding::Riding;
