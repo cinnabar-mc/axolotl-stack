@@ -14,6 +14,7 @@ use super::generated::body::{
     ActorDamageCause, ActorDefinitionTrigger, BlockDescriptor, Color255RGBA, EquipmentSlot,
     FloatRange, GoalsControlFlags, ItemDescriptor, LevelSoundEvent, MolangValue, Vec3,
 };
+use super::mounts::{Buoyant, Equippable, HorseJumpStrength};
 use super::provisional as p;
 use super::taming::{Healable, Sittable, Tameable, Trusting};
 use super::{ActorComponent, ComponentBody, FilterJson, decode};
@@ -2319,6 +2320,7 @@ dynamic_bodies!(
     Boostable,
     Breathable,
     Breedable,
+    Buoyant,
     CelebrateHunt,
     Color,
     Color2,
@@ -2332,12 +2334,14 @@ dynamic_bodies!(
     EnvironmentSensor,
     EquipItem,
     Equipment,
+    Equippable,
     Explode,
     FollowRange,
     Genetics,
     GroupSize,
     Healable,
     Health,
+    HorseJumpStrength,
     HurtOnCondition,
     Inventory,
     IsDyeable,

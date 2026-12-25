@@ -39,6 +39,16 @@ const BREACH_PER_LEVEL: f32 = 0.15;
 const THORNS_CHANCE: f32 = 0.15;
 const THORNS_DAMAGE: std::ops::Range<f32> = 1.0..5.0;
 const THORNS_WEAR: i32 = 2;
+/// Defence points and toughness of each horse armour. Provisional: Minecraft
+/// Wiki "Horse Armor"; the BDS armour sweep measured what players wear.
+const HORSE_ARMOUR: [(&str, f32, f32); 6] = [
+    ("minecraft:leather_horse_armor", 3.0, 0.0),
+    ("minecraft:copper_horse_armor", 4.0, 0.0),
+    ("minecraft:iron_horse_armor", 5.0, 0.0),
+    ("minecraft:golden_horse_armor", 7.0, 0.0),
+    ("minecraft:diamond_horse_armor", 11.0, 2.0),
+    ("minecraft:netherite_horse_armor", 19.0, 3.0),
+];
 
 /// The piece `actor` wears in `slot`: 0 head, 1 chest, 2 legs, 3 feet.
 fn worn_piece(world: &World, actor: Entity, slot: usize) -> Option<&ItemStack> {
@@ -49,6 +59,17 @@ fn worn_piece(world: &World, actor: Entity, slot: usize) -> Option<&ItemStack> {
             .get(*GearSlot::ARMOUR.get(slot)?),
     };
     (!stack.is_empty()).then_some(stack)
+}
+
+/// The horse armour a mount wears and the points it gives. The protection
+/// enchantments of the piece count like any other's.
+fn worn_on_body(world: &World, actor: Entity) -> Option<(&ItemStack, f32, f32)> {
+    let stack = crate::entity::mob::mounts::storage::body_armour(world, actor)?;
+    let (defence, toughness) = HORSE_ARMOUR
+        .iter()
+        .find(|(item, ..)| *item == stack.item_id())
+        .map_or((0.0, 0.0), |(_, defence, toughness)| (*defence, *toughness));
+    Some((stack, defence, toughness))
 }
 
 /// The pieces a player or mob wears.
@@ -73,6 +94,7 @@ pub fn reduced(
     breach: u8,
 ) -> f32 {
     let pieces = worn(world, actor);
+    let body = worn_on_body(world, actor);
     let damage = if reduced_by_armour(cause) {
         let (defence, toughness) = pieces
             .iter()
@@ -81,6 +103,9 @@ pub fn reduced(
             .fold((own_armour(world, actor), 0.0), |sum, values| {
                 (sum.0 + values.defence, sum.1 + values.toughness)
             });
+        let (defence, toughness) = body.map_or((defence, toughness), |(_, points, tough)| {
+            (defence + points, toughness + tough)
+        });
         let defence = defence.min(MAX_ARMOUR_POINTS);
         let left = unastar_data::armour::damage_after_armour(damage, defence, toughness);
         if breach == 0 {
@@ -94,6 +119,8 @@ pub fn reduced(
     let points: u32 = pieces
         .iter()
         .flatten()
+        .copied()
+        .chain(body.map(|(stack, ..)| stack))
         .map(|stack| protection_points(stack, cause))
         .sum();
     damage * (1.0 - PROTECTION_POINT * points.min(MAX_PROTECTION_POINTS) as f32)

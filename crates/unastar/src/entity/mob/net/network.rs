@@ -423,6 +423,7 @@ pub fn sync_mob_viewers(
     items: Option<Res<ItemRegistryResource>>,
     config: Option<Res<ServerConfigResource>>,
     links: crate::entity::riding::links::Links,
+    drivers: Query<&crate::entity::mob::mounts::steer::Driving>,
     mut mobs: Query<(
         Entity,
         &MobKind,
@@ -533,6 +534,13 @@ pub fn sync_mob_viewers(
         // state the mob spawned with followed by this tick's movement.
         let spawn_tick = net.in_spawn_tick();
         let mut movers = viewers.viewers.clone();
+        // A client that predicts its mount is only told where it is wrong
+        // (`mob::mounts::steer`).
+        movers.retain(|viewer| {
+            !drivers
+                .get(*viewer)
+                .is_ok_and(|driving| driving.predicts(mob))
+        });
         if !changes.fresh.is_empty() {
             let (shown_position, shown_velocity, shown_rotation) =
                 net.shown(position.0, velocity.0, *rotation);

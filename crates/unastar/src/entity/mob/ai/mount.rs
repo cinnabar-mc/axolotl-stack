@@ -55,6 +55,10 @@ pub struct MountState {
     failed: u32,
     /// How the rider steers this tick.
     pub(super) steer: Option<Steer>,
+    /// The driver's keys this tick (`super::ride_tamed`).
+    pub(super) drive: Option<super::ride_tamed::Drive>,
+    /// The last jump it made: whose, and the tick the key was let go.
+    pub(super) jumped_for: Option<(Entity, u64)>,
 }
 
 /// One tick of steering.

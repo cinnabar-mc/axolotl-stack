@@ -105,6 +105,11 @@ impl MobFacts<'_> {
                 .get::<super::state::AttackTarget>(self.entity)
                 .map(|target| target.0)
                 .or(self.other),
+            // The player of an interaction, whom the horse armour's rows ask
+            // for by this name.
+            Subject::Player => self
+                .other
+                .filter(|other| self.world.get::<Player>(*other).is_some()),
             _ => None,
         }
     }
@@ -369,14 +374,22 @@ pub(crate) fn under_water_at(world: &World, point: DVec3) -> Option<bool> {
 /// Whether `point` is below the surface of the `liquid` that fills its
 /// block, by the rule of [`under_water_at`] (measured for water only).
 pub(crate) fn under_surface(point: DVec3, liquid: crate::registry::block::LiquidState) -> bool {
+    point.y < point.y.floor() + 1.0 - surface_drop(liquid)
+}
+
+/// How high above the bottom of its block `liquid` stands, by the same rule.
+pub(crate) fn liquid_height(liquid: crate::registry::block::LiquidState) -> f64 {
+    1.0 - surface_drop(liquid)
+}
+
+/// How far below the top of its block the surface of `liquid` lies.
+fn surface_drop(liquid: crate::registry::block::LiquidState) -> f64 {
     let level = if liquid.depth < 8 {
         liquid.depth + 1
     } else {
         1
     };
-    let surface =
-        point.y.floor() + 1.0 - f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS;
-    point.y < surface
+    f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS
 }
 
 /// Whether the `has_ability` filter's ability is one [`has_ability`] knows.
@@ -475,8 +488,9 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::IsVariant => self.appearance(entity, ids::VARIANT)?,
             BuiltinTest::IsMarkVariant => self.appearance(entity, ids::MARK_VARIANT)?,
             BuiltinTest::IsSkinId => self.appearance(entity, ids::SKIN_ID)?,
-            // Only players sneak.
-            BuiltinTest::IsSneakHeld => Fact::Bool(
+            // Only players sneak. The client says so with one flag, so that the
+            // key is held and that the player sneaks are the same.
+            BuiltinTest::IsSneakHeld | BuiltinTest::IsSneaking => Fact::Bool(
                 self.world
                     .get::<PlayerState>(entity)
                     .is_some_and(|state| state.sneaking),
@@ -515,8 +529,32 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::HasEquipment => {
                 let want = super::components::ItemMatcher::parse(test.value.as_str()?).ok()?;
                 let domain = test.domain_str().unwrap_or("any");
+                if domain == "inventory"
+                    && super::mounts::storage::carries(self.world, entity, &want)
+                {
+                    return Some(Fact::Matches(true));
+                }
                 let slots = super::gear::domain_slots(domain)?;
                 Fact::Matches(super::gear::has_equipment(self.world, entity, slots, &want))
+            }
+            BuiltinTest::HasEquipmentTag => {
+                let tag = test.value.as_str()?;
+                Fact::Matches(match test.domain_str()? {
+                    "inventory" => super::mounts::storage::carries_tagged(self.world, entity, tag),
+                    "hand" => held_item(self.world, entity)
+                        .or_else(|| super::gear::mainhand(self.world, entity))
+                        .is_some_and(|stack| super::mounts::storage::has_tag(stack, tag)),
+                    _ => return None,
+                })
+            }
+            // The first rider is the one that controls.
+            BuiltinTest::IsControllingPassengerFamily => {
+                let want = test.value.as_str()?;
+                Fact::Matches(
+                    riding::riders_of(self.world, entity)
+                        .first()
+                        .is_some_and(|rider| is_family(self.world, *rider, want)),
+                )
             }
             // A baby born to a pet has its owner before its tamed groups.
             BuiltinTest::IsTamed => Fact::Bool(super::life::pets::is_tamed(self.world, entity)),
@@ -725,6 +763,17 @@ fn fire_inner(
                     .get_mut::<ActorProperties>(entity)
                     .expect("every mob carries ActorProperties from spawn_mob")
                     .apply(assignment, &mut PropertyMolang { rng })?;
+            }
+            EventEffect::Action {
+                kind: EventAction::PlaySound,
+                binding,
+            } => {
+                if let (Some(sound), Some(centre)) = (
+                    archetype.event_sounds.get(binding.0 as usize),
+                    super::net::sound::body_centre(world, entity),
+                ) {
+                    super::net::sound::play_level_sound(world, Some(entity), centre, sound, -1);
+                }
             }
             // Heard by nothing yet (`archetype::MobBindings`).
             EventEffect::Action {

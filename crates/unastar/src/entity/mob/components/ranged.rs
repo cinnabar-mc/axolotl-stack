@@ -260,11 +260,10 @@ fn shot(def: &str, aux_val: i32) -> Result<(Arc<str>, Option<u8>), RangedError> 
 }
 
 fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeGoal, RangedError> {
-    // Fields only a few vanilla mobs author (the panda, phantom, wandering
-    // trader and dolphin), whose behaviour is not measured: rejected rather
-    // than guessed. `probability_per_strength` is accepted without behaviour:
-    // it scales with the strength of the avoided actor, which only llamas
-    // have, and no llama can spawn yet.
+    // Fields only a few vanilla mobs author, whose behaviour is not measured:
+    // rejected rather than guessed. `probability_per_strength` is accepted
+    // without behaviour: the wolf runs from every llama. The published text
+    // lets a strong one scare it less, Java Edition's more.
     for (set, name) in [
         (b.max_dist != 3.0, "a goal-level max_dist"),
         (b.max_flee != 10.0, "a goal-level max_flee"),

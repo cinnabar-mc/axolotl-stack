@@ -73,7 +73,7 @@ pub(crate) use blocks::{commit_block_event, reject_block_event};
 pub use commands::ConsoleCommands;
 pub use containers::{command_container_slots, command_set_container_slot};
 pub use inventory::RequestIdAssignments;
-pub(crate) use inventory::{send_armour_slot, send_offhand};
+pub(crate) use inventory::{close_block_window, send_armour_slot, send_offhand, send_window};
 pub(crate) use items::{PICKUP_REACH, item_descriptor, player_box};
 pub(crate) use items::{send_slot, world_stack};
 pub(crate) use join::{resend_inventory_contents, send_inventory_contents};
@@ -610,6 +610,15 @@ impl GameServer {
                 .after(movement::apply_movement)
                 .before(crate::entity::mob::interaction::actions::apply_mob_actions),
         );
+        // What the riders' inputs mean for their mounts.
+        ecs.world_mut()
+            .init_resource::<crate::entity::mob::mounts::steer::DriverInputs>();
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::mounts::steer::hear_drivers
+                .in_set(PacketApplySet)
+                .after(crate::entity::riding::requests::apply_requests)
+                .before(crate::entity::mob::interaction::actions::apply_mob_actions),
+        );
         // Player attacks/interactions with mobs (exclusive), after inventory
         // so the held item reflects this tick's slot changes.
         ecs.schedule_mut().add_systems(
@@ -696,6 +705,17 @@ impl GameServer {
                 .in_set(PhysicsSet)
                 .after(tick_physics)
                 .before(crate::entity::projectile::tick_projectiles),
+        ));
+        // Floating mobs are lifted before they move, and a client that
+        // predicts its mount is corrected after it did.
+        ecs.schedule_mut().add_systems((
+            crate::entity::mob::mounts::buoyancy::float_mobs
+                .in_set(PhysicsSet)
+                .after(crate::entity::mob::ai::push_mobs)
+                .before(tick_physics),
+            crate::entity::mob::mounts::steer::correct_predictions
+                .in_set(PhysicsSet)
+                .after(crate::entity::riding::seat_riders),
         ));
         // Wall climbers show whether their move climbed.
         ecs.schedule_mut().add_systems(
@@ -1020,7 +1040,11 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 crate::entity::riding::jockeys::spawn_riders,
+                crate::entity::mob::mounts::buoyancy::dismount_sunk,
                 crate::entity::riding::end_rides,
+                crate::entity::mob::mounts::steer::show_drivers,
+                crate::entity::mob::mounts::end_rearing,
+                crate::entity::mob::mounts::screen::close_lost,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1081,6 +1105,7 @@ impl GameServer {
                 crate::entity::mob::net::sound::flush_synced_sounds,
                 crate::entity::mob::derive::sync_mob_health,
                 crate::entity::mob::net::network::sync_mob_viewers,
+                crate::entity::mob::mounts::storage::show_body_armour,
                 crate::entity::riding::links::sync_links,
             )
                 .chain()
