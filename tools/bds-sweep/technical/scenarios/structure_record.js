@@ -27,6 +27,8 @@ export const scenarios = {
         const [x, y, z] = floor;
         const slab = (low, high, name) => c.fill([x - HALF, low, z - HALF], [x + HALF, high, z + HALF], name);
         slab(y - 1, y - 1, 'nether_brick');
+        // `quarters`: the south half is no brick (and the east half's records have no piece).
+        if (shared.quarters) c.fill([x - HALF, y - 1, z], [x + HALF, y - 1, z + HALF], 'netherrack');
         slab(y, y + 2, 'air');
         slab(y + 3, y + 5, 'air');
         slab(y + 6, y + 6, 'netherrack');
@@ -52,7 +54,8 @@ export const scenarios = {
         const { x, y, z } = entity.location;
         const [near, away] = [['floor', floor], ['fortress', fort]].map(([name, p]) => [name, Math.hypot(x - p[0] - 0.5, y - p[1], z - p[2] - 0.5)]).sort((a, b) => a[1] - b[1])[0];
         const on = [1, 2, 3].map((down) => c.describe([Math.floor(x), Math.floor(y + 0.01) - down, Math.floor(z)]).split('[')[0]).find((name) => name !== 'air') ?? 'air';
-        c.note(`${near}: ${entity.typeId.slice(10)}`, [cause, Math.round(away), on]);
+        const p = near === 'floor' ? floor : fort;
+        c.note(`${near}: ${entity.typeId.slice(10)}`, [cause, Math.round(away), on, Math.floor(x) - p[0], Math.floor(y + 0.01) - p[1], Math.floor(z) - p[2]]);
         entity.remove();
       }
     },

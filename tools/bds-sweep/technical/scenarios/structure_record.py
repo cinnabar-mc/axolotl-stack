@@ -1,7 +1,10 @@
 """The `structure_record` group: the structures BDS saves with a chunk (tag 119), moved between two sessions of one world of seed 12345.
 
 `EDIT=none` leaves the world as BDS saved it. `EDIT=swap` gives every chunk of the plain floor a record that names a fortress, as BDS writes
-one, and deletes those of the real fortress. `EDIT=floor` and `EDIT=fortress` do one half each. `TICKS=6200` is the second session's length.
+one, and deletes those of the real fortress. `EDIT=floor` and `EDIT=fortress` do one half each. `EDIT=seed` gives the world another seed,
+under which no fortress belongs there, and `EDIT=seed-fortress` deletes the fortress's records too. `EDIT=quarters` lays netherrack in the
+floor's south half and leaves the piece out of the records of its east half. `TICKS=6200` is the second session's
+length.
 """
 
 import os
@@ -17,18 +20,20 @@ NETHER, TAG = 1, 119
 # The block the player stands in: on the plain floor, and on the bricks of a fortress of the seed.
 FLOOR, FORT = (-1040, 70, 240), (41, 70, 826)
 HALF, REACH = 48, 8
+SEED, OTHER_SEED = 12345, 987654321
 
 
 def key(cx: int, cz: int) -> bytes:
     return struct.pack('<iiiB', cx, cz, NETHER, TAG)
 
 
-def record(cx: int, cz: int, low: int, high: int) -> bytes:
+def record(cx: int, cz: int, low: int, high: int, piece: bool = True) -> bytes:
     """A fortress whose box and whose one piece fill the chunk from `low` to `high`, laid out as BDS does."""
     name = b'minecraft:fortress'
     box = struct.pack('<6i', cx * 16, low, cz * 16, cx * 16 + 15, high, cz * 16 + 15)
-    return (struct.pack('<iiiH', 1, 1, 0, len(name)) + name + struct.pack('<i', 2) + struct.pack('<i', 0) + box + struct.pack('<i', 1) + box
-            + struct.pack('<i', 0) + struct.pack('<i', 2) + struct.pack('<4i', 0, 0, 0, 1) + struct.pack('<4i', 1, 0, 0, 0))
+    boxes = [struct.pack('<i', n) + box for n in range(1 + piece)]
+    parts = [struct.pack('<4i', n, 0, 0, n == 0) for n in range(1 + piece)]
+    return b''.join([struct.pack('<iiiH', 1, 1, 0, len(name)), name, struct.pack('<i', len(boxes)), *boxes, struct.pack('<ii', 0, len(parts)), *parts])
 
 
 def around(at: tuple, reach: int) -> list[tuple[int, int]]:
@@ -48,12 +53,19 @@ def between(world: Path) -> dict:
     edit = os.environ.get('EDIT', 'none')
     before, db = records(world), leveldb_read.read_db(world / 'db')
     changes = {}
-    if edit in ('swap', 'floor'):
-        changes |= {key(*chunk): record(*chunk, FLOOR[1] - 8, FLOOR[1] + 8) for chunk in around(FLOOR, HALF // 16)}
-    if edit in ('swap', 'fortress'):
+    if edit in ('swap', 'floor', 'quarters'):
+        changes |= {key(*chunk): record(*chunk, FLOOR[1] - 8, FLOOR[1] + 8, piece=edit != 'quarters' or chunk[0] < FLOOR[0] >> 4)
+                    for chunk in around(FLOOR, HALF // 16)}
+    if edit in ('swap', 'fortress', 'seed-fortress'):
         changes |= {key(*chunk): None for chunk in around(FORT, REACH) if key(*chunk) in db}
     if changes:
         leveldb_append.write(world / 'db', changes)
+    if edit.startswith('seed'):
+        level, name = (world / 'level.dat').read_bytes(), b'\x04\x0a\x00RandomSeed'
+        at = level.index(name) + len(name)
+        if struct.unpack_from('<q', level, at)[0] != SEED:
+            raise ValueError('the seed is not where it was looked for')
+        (world / 'level.dat').write_bytes(level[:at] + struct.pack('<q', OTHER_SEED) + level[at + 8:])
     return {'edit': edit, 'records saved': before, 'records after the edit': records(world)}
 
 
@@ -63,5 +75,5 @@ def after(world: Path) -> dict:
 
 def extras() -> dict:
     return {'players': ['OnFloor', 'InFortress'], 'restart': True, 'back': True, 'between': between, 'after': after,
-            'properties': {'level_type': 'DEFAULT', 'level_seed': '12345', 'gamemode': 'creative', 'tick_distance': 6, 'view_distance': 8},
-            'shared': {'floor': FLOOR, 'fort': FORT, 'ticks': int(os.environ.get('TICKS', '6200'))}}
+            'properties': {'level_type': 'DEFAULT', 'level_seed': str(SEED), 'gamemode': 'creative', 'tick_distance': 6, 'view_distance': 8},
+            'shared': {'quarters': os.environ.get('EDIT') == 'quarters', 'floor': FLOOR, 'fort': FORT, 'ticks': int(os.environ.get('TICKS', '6200'))}}
