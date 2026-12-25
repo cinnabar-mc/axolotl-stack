@@ -454,6 +454,29 @@ Two kinds of rows need **no session**:
 - **Record:** requests and answers, the stacks with NBT, `ClientboundMapItemData`.
 - **Settles:** the `crafting.*` systems and `player.maps`.
 
+### I4. Bundles
+
+- **Set up:** a creative operator A and a survival player B beside a chest; A gives B two bundles, 64 stone, 16 ender pearls, a diamond sword, a red shulker box and red dye.
+- **Do:** B opens its inventory with the first bundle in slot 0; puts 20 stone into it from the cursor, then from a slot; 16 pearls into one that has 1 stone in it; the sword and the
+  box into it; the bundle into itself; the second bundle, with 40 stone in it, into the first; takes the item that went in first, then the last; closes. Dyes the full bundle.
+  Uses it in the air once, then holds the button for 60 ticks. Puts it in the chest, where A takes a stone out while B looks. Throws it; picks it up; dies with it; joins again with it.
+  A throws one with 20 stone into lava, onto a cactus and beside a primed TNT.
+- **Record:** every `InventoryContent`, `InventorySlot`, `ItemStackRequest`, `ItemStackResponse` and `ContainerRegistryCleanup` with container names, dynamic ids and the bundle's NBT: when does an
+  item first carry an id, is the id the same after a move, a drop and a join, which slot does the client name for a new stack, and does the item that others are sent show what is in it. The saved
+  player record. What lies on the ground after lava, cactus and blast.
+- **Settles:** the four guesses in every `*bundle/bundle` row, `ContainerRegistryCleanupPacket`, and [decision 0143](../decisions/0143-name-a-bundles-container-by-its-stack-id.md).
+- **Client:** cannot name a dynamic container yet. The unmodified game through the relay can.
+
+### B8. Shelves
+
+- **Set up:** the `placements` job: an oak shelf in each of the four directions, a hopper above and one below another; five shelves in a row with a lever behind each; a comparator behind one.
+- **Do:** with 5 stone in the hand click the front at 0.1, 0.3, 0.34, 0.5, 0.66, 0.7 and 0.9 across and at 0.2, 0.26, 0.5, 0.74 and 0.8 up; with 3 stone on a third that has 5; with an empty hand; sneaking; in
+  creative on an empty and on a full third. Nine kinds in the hotbar, then click with one, two adjacent, three, four and five levers on, thrown from the left, from the right and from the middle
+  out; take the middle lever off; break the middle shelf. Stone in the upper hopper.
+- **Record:** the hotbar, `BlockActorData` (`Items` with empty places?), the three states of each shelf, sounds by name, the comparator's output, the hoppers.
+- **Settles:** the 13 `*_shelf` rows.
+- **Client:** can do it: `use-on` with a click position is the only new order.
+
 ## Sessions that settle contraptions and glitches
 
 They close few rows (`world.redstone`, `world.dimensions` and `world.explosions` are `partial` for other reasons too), but they are part of the
@@ -510,29 +533,6 @@ catalog's format: a field `no_recording` with one of four reasons, which `parity
    recorded on at least one other row, such as a family or a box; never for a goal.
 3. The row is about Java Edition's generator, and frames of Java Edition are its recording.
 4. A limit of ours. It moves from `provisional` to a field `limits`, so that `provisional` means one thing again: a vanilla value nobody has measured.
-
-### I4. Bundles
-
-- **Set up:** a creative operator A and a survival player B beside a chest; A gives B two bundles, 64 stone, 16 ender pearls, a diamond sword, a red shulker box and red dye.
-- **Do:** B opens its inventory with the first bundle in slot 0; puts 20 stone into it from the cursor, then from a slot; 16 pearls into one that has 1 stone in it; the sword and the
-  box into it; the bundle into itself; the second bundle, with 40 stone in it, into the first; takes the item that went in first, then the last; closes. Dyes the full bundle.
-  Uses it in the air once, then holds the button for 60 ticks. Puts it in the chest, where A takes a stone out while B looks. Throws it; picks it up; dies with it; joins again with it.
-  A throws one with 20 stone into lava, onto a cactus and beside a primed TNT.
-- **Record:** every `InventoryContent`, `InventorySlot`, `ItemStackRequest`, `ItemStackResponse` and `ContainerRegistryCleanup` with container names, dynamic ids and the bundle's NBT: when does an
-  item first carry an id, is the id the same after a move, a drop and a join, which slot does the client name for a new stack, and does the item that others are sent show what is in it. The saved
-  player record. What lies on the ground after lava, cactus and blast.
-- **Settles:** the four guesses in every `*bundle/bundle` row, `ContainerRegistryCleanupPacket`, and [decision 0143](../decisions/0143-name-a-bundles-container-by-its-stack-id.md).
-- **Client:** cannot name a dynamic container yet. The unmodified game through the relay can.
-
-### B8. Shelves
-
-- **Set up:** the `placements` job: an oak shelf in each of the four directions, a hopper above and one below another; five shelves in a row with a lever behind each; a comparator behind one.
-- **Do:** with 5 stone in the hand click the front at 0.1, 0.3, 0.34, 0.5, 0.66, 0.7 and 0.9 across and at 0.2, 0.26, 0.5, 0.74 and 0.8 up; with 3 stone on a third that has 5; with an empty hand; sneaking; in
-  creative on an empty and on a full third. Nine kinds in the hotbar, then click with one, two adjacent, three, four and five levers on, thrown from the left, from the right and from the middle
-  out; take the middle lever off; break the middle shelf. Stone in the upper hopper.
-- **Record:** the hotbar, `BlockActorData` (`Items` with empty places?), the three states of each shelf, sounds by name, the comparator's output, the hoppers.
-- **Settles:** the 13 `*_shelf` rows.
-- **Client:** can do it: `use-on` with a click position is the only new order.
 
 ### What no recording of a server can show
 
