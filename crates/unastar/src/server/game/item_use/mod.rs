@@ -230,6 +230,7 @@ pub fn start_using(world: &mut World, player: Entity, slot: u8, item: u32) {
 /// Stop using whatever the player uses.
 pub fn stop_using(world: &mut World, player: Entity) {
     if world.entity_mut(player).take::<ItemUsing>().is_some() {
+        crate::entity::projectile::trident::disarm(world, player);
         broadcast_using(world, player);
     }
 }
@@ -442,6 +443,9 @@ fn attack_air(world: &mut World, player: Entity, stack: Option<ItemStack>) {
         return;
     }
     crate::item::cooldown::start(world, player, &cooldown);
+    if let Some(stack) = &stack {
+        crate::entity::mob::combat::spear::lunge(world, player, stack);
+    }
     if let (Some(sound), Some(at)) = (miss_sound(stack.as_ref()), swing_sound_at(world, player)) {
         crate::entity::mob::net::sound::play_level_sound(world, Some(player), at, &sound, -1);
     }

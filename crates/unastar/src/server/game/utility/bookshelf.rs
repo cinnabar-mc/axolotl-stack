@@ -119,8 +119,8 @@ fn store(world: &mut World, pos: IVec3, books: &[ItemStack; PLACES], place: usiz
 
 /// What the bookshelf at `pos` holds, for it is about to go.
 pub(super) fn take_all(world: &World, pos: IVec3) -> Vec<ItemStack> {
-    let books = books(world, pos).into_iter().flatten();
-    books.filter(|book| !book.is_empty()).collect()
+    let actor = block_actors::read(world, pos);
+    actor.map_or_else(Vec::new, |actor| super::shelf::readable(world, &actor))
 }
 
 fn last_used(actor: &tag::Compound) -> Option<u8> {

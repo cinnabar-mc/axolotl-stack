@@ -34,6 +34,7 @@ use crate::entity::effects::{
     EffectFlags, EffectModifiers, EffectPhysics, EffectsChanged, GivenByItem, PendingInstant,
 };
 use crate::entity::mob::combat::HurtTimer;
+use crate::entity::mob::combat::spear::Charging;
 use crate::entity::mob::components::RideableConfig;
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::mob::life::pets::LastPetHit;
@@ -55,6 +56,7 @@ use crate::entity::player_life::respawn::{
 };
 use crate::entity::player_life::spread::SpreadSpawn;
 use crate::entity::player_life::{Dead, respawn::WorldSpawn, sleep};
+use crate::entity::projectile::trident::{RiptideReady, Spinning};
 use crate::entity::projectile::wind::ThrownUp;
 use crate::entity::riding::{self, requests::LooksAt, requests::RideText};
 use crate::entity::spawning::insomnia::TimeSinceRest;
@@ -234,6 +236,9 @@ left_behind! {
     ThrownUp,
     SneakTicks,
     GlideTicks,
+    Charging,
+    RiptideReady,
+    Spinning,
     ItemUsing,
     HandReport,
     OpenBook,

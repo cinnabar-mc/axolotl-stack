@@ -80,6 +80,8 @@ pub(crate) enum Consumer {
         facing: Face,
         sticky: bool,
     },
+    /// Dragon and piglin heads move while they have power, which their actor says.
+    Head,
     /// Command blocks and structure blocks, which keep whether they are
     /// powered in their actor (`crate::server::game::operator_blocks`).
     OperatorBlock,
@@ -450,6 +452,9 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                 });
         }
         "minecraft:tnt" => return Kind::Consumer(Consumer::Tnt),
+        "minecraft:dragon_head" | "minecraft:piglin_head" => {
+            return Kind::Consumer(Consumer::Head);
+        }
         "minecraft:command_block"
         | "minecraft:repeating_command_block"
         | "minecraft:chain_command_block"
@@ -547,6 +552,7 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         "minecraft:beehive" | "minecraft:bee_nest" => {
             Analog::State(level("honey_level").clamp(0, 15) as u8)
         }
+        _ if id.ends_with("copper_golem_statue") => Analog::Container,
         // The last place a player used decides a bookshelf's, 0 before the first.
         "minecraft:chiseled_bookshelf"
         | "minecraft:decorated_pot"

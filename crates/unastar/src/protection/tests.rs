@@ -201,11 +201,6 @@ const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
         Some(Exploit::FalsePosition),
     ),
     (
-        "entity/player_life/authority.rs",
-        "RIPTIDE_REACH",
-        Some(Exploit::FalsePosition),
-    ),
-    (
         "entity/player_life/constants.rs",
         "FALL_ACCIDENT_DISTANCE",
         None,

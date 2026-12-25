@@ -249,6 +249,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "Villages",
     "WakeQueue",
     "Watch",
+    "Ways",
     // Random generators and timings: one per dimension is as good as one.
     "EntityRandom",
     "ExplosionRandom",

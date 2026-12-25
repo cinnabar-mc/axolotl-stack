@@ -168,9 +168,11 @@ simulation reproduces; beyond that the copy judges the input:
   the movement differential (`tools/movement-diff`) matches BDS on them;
 - depth strider near water, swift sneak while sneaking, soul speed near soul
   sand or soil;
-- a riptide trident's spin started in water, for at most 20 inputs (up to 4
-  blocks per axis);
 - a crawl space at the copy's feet.
+
+A riptide trident's spin is judged. A trident drawn long enough in water or rain gives
+the copy one push along the look (`entity::projectile::riptide`), in the input that starts
+the spin; that input is the trident's release and wears it.
 
 Two more cases are covered:
 - A client only slower than the copy's simulation of its keys is taken (no
@@ -1691,7 +1693,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | A mob's armour, worn and its own, reduces damage | done | husks in netherite against TNT (`server/game/explosion/tests/round2/live.rs`); only the husk's own points are measured |
 | Melee reach (6 blocks from the eye to the mob's box) and a killing hit showing only the death | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`): a sword hit 5.55 blocks away lands, 6.55 does not |
 | Item cooldowns (`minecraft:cooldown`): a spear's attack cooldown starts on a hit and on a jab that hits nothing, `PlayerStartItemCooldown` with the category, every hit and jab of that category refused while it runs | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`); the ender pearl and the wind charge start theirs when thrown |
-| Spear jab (`UseAsAttack`, also packed into the input): the tier's miss sound and the cooldown, no damage; holding a spear sets the using flag | done | BDS spear capture; the charge (kinetic damage) and a jab that pierces several entities are not done |
+| Spear jab (`UseAsAttack`, also packed into the input): the tier's miss sound and the cooldown, no damage; holding a spear sets the using flag | done | BDS spear capture; a jab that pierces several entities is not done; the charge (kinetic damage) follows Java Edition's rule (`entity/mob/combat/spear.rs`) |
 | Missed swing (`MissedSwing` input): the item's `swing_sounds` miss sound or `attack.nodamage` | done | BDS spear capture |
 | `/enchant` on spears | done | BDS command capture (`item/spear_enchant_tests.rs`) |
 | Armour wear when hurt (`max(1, floor(damage/4))` per piece with armour points; the elytra never) | done | BDS armour-wear sweep (`entity/player_life/tests/hurt.rs`) |
@@ -1713,12 +1715,12 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Wind charges: launch, burst, spared fall, doors and buttons | done | launch from the BDS throwables capture (`thrown_tests/wind.rs`); the burst's push, blocks and fall rule are public references |
 | Firework rockets: from a block, pushing a glide, star damage | done | BDS recording of the climb and of two boosts (`thrown_tests/rocket.rs`); lifetime, star sounds and damage are public references; no crafting or crossbows |
 | Eyes of ender: rise, drop or shatter | partial | public reference; they fly to the nearest stronghold of a Java-style Overworld, elsewhere they only rise |
-| Tridents | not done | `minecraft:thrown_trident` lacks a measured `AddActor` shape |
+| Tridents: thrown, picked up, Impaling, Loyalty, Channeling, Riptide; saved with their chunk | done | public references (`entity/projectile/trident.rs`); damage, speed and sounds are the packs' |
 | Potions and ominous bottles: drinking (32 ticks), the effects of all 47 potion data values, instant health and damage, Bad Omen, sounds, glass bottle | done | BDS item-use capture (`server/game/item_use/drink_tests.rs`); tipped arrows give theirs for an eighth of the time |
 | Effect pulses (poison, wither, regeneration on the duration before the tick), poison as a hurt, invisibility sounds, effect packet order | done | BDS item-use capture |
 | Goat horns (`horn_call<data>`, 140-tick cooldown, using flag) and the spyglass (using flag) | done | BDS item-use capture |
 | Jukeboxes: music discs in and out, popup, actor data, drops, breaking a playing jukebox | done | BDS jukebox capture (`server/game/jukebox/tests.rs`); no redstone signal |
-| Blocks used in place: campfires, composters, cauldrons (buckets and water bottles), bells, note blocks, hives; lecterns, item frames, banners | done, with gaps | BDS utility capture for the first six (`server/game/utility/tests.rs`); lecterns and frames follow public reference; gaps per block in `docs/parity/blocks.toml` |
+| Blocks used in place: campfires, composters, cauldrons (buckets, bottles, potions, dyes, washing), bells, note blocks, hives; lecterns, item frames, banners | done, with gaps | BDS utility capture for the first six (`server/game/utility/tests.rs`); lecterns and frames follow public reference; gaps per block in `docs/parity/blocks.toml` |
 | Maps: started from empty and locator maps, drawn while held, saved with the world, sent to players who hold or see them, in item frames; copied, zoomed out, marked and (at the table) locked and named; explorer maps from chests | partial | The item an empty map becomes and `/give` follow BDS captures, block colours the native table; how BDS shades, sends and crafts them is not captured (`server/game/maps/`) |
 | Elytra: a glide needs one with more than 1 durability left, wears it every 20 ticks, ends at 1 left | done | BDS elytra captures (`server/game/elytra/tests.rs`); the glide's movement is the client's |
 | Experience from breaking ores, sculk blocks and the spawner (ranges, orb sizes, Silk Touch, harvesting tool, hoe for sculk) | done | BDS ore captures (`server/game/block_drops/experience_tests.rs`) |
@@ -1776,7 +1778,6 @@ of `docs/quirks/bds.md`.
 | Order: attacks after their player's input of the tick, and different players' attacks in one tick | not done | needs packets applied in BDS's order (decision 0045); ignored tests |
 | Shields and totems of undying | partial | BDS shield and totem captures of `/damage` hits (`server/game/item_use/shield_totem_tests.rs`); a player's blocked hit is not measured; open points in the `minecraft:shield` and `minecraft:totem_of_undying` rows of `docs/parity/items.toml` |
 | Mace smash | done | not measured above a jump's fall, which is a plain crit; numbers from the Minecraft Wiki |
-| Thrown tridents | not done | not measured |
 
 ### Sleeping
 

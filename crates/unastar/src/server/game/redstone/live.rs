@@ -87,6 +87,7 @@ impl Circuit for Live<'_> {
     fn container_signal(&mut self, pos: IVec3) -> Option<u8> {
         crate::server::game::containers::comparator_signal(self.0, pos)
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::golem_statue::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
             .or_else(|| crate::server::game::sculk::comparator_signal(self.0, pos))
@@ -94,6 +95,10 @@ impl Circuit for Live<'_> {
 
     fn sensor_power(&self, pos: IVec3) -> u8 {
         crate::server::game::sculk::power(self.0, pos)
+    }
+
+    fn head(&mut self, pos: IVec3, powered: bool) {
+        crate::server::game::block_actors::animate_head(self.0, pos, powered);
     }
 
     fn note_block(&mut self, pos: IVec3) {

@@ -76,6 +76,26 @@ ask = ["^blocks:.*(chiseled_bookshelf|decorated_pot|suspicious_sand|suspicious_g
 recheck = ["^items:.*/compostable$"]
 
 [[session]]
+id = "I5"
+title = "Spears and thrown tridents"
+work = 2
+ask = ["^items:minecraft:(trident|\\w+_spear)/", "behavior\\.use_kinetic_weapon"]
+
+[[session]]
+id = "B10"
+title = "Trapped chests, moving heads, jukeboxes and statues beside redstone"
+work = 2
+ask = ["^blocks:minecraft:(trapped_chest|dragon_head|piglin_head|jukebox) \\|", "drops as an item that has both under"]
+gaps = ["how long each disc plays"]
+
+[[session]]
+id = "M16"
+title = "Pistons against a mob or an item with a block behind it"
+work = 1
+ask = ["^systems:world\\.pistons"]
+gaps = ["^systems:world\\.pistons"]
+
+[[session]]
 id = "B2"
 title = "Click every block item"
 work = 1

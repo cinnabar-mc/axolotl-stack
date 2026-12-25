@@ -304,7 +304,9 @@ pub(super) fn throw_out(world: &mut World, shot: &Shot, stack: ItemStack) {
 /// it there.
 pub(super) fn feed(world: &mut World, shot: &Shot, stack: &ItemStack) -> Option<bool> {
     let Some(kind) = load(world, shot.front) else {
-        return super::actors::insert(world, shot.front, stack);
+        let from_above = shot.step == IVec3::NEG_Y;
+        return super::super::utility::fed(world, shot.front, stack, from_above)
+            .or_else(|| super::actors::insert(world, shot.front, stack));
     };
     if kind == ContainerKind::EnderChest {
         return None;

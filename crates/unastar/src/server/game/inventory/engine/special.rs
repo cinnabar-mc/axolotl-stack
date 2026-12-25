@@ -37,6 +37,7 @@ impl Request<'_, '_> {
         let made = match special {
             Special::Copying(copying) => copying.copies(&grid, crafts),
             Special::Fireworks(fireworks) => fireworks.make(&grid, crafts),
+            Special::Pottery(pottery) => pottery.make(&grid, crafts),
             Special::Repair => self.ctx.station.rules.repairs.in_grid(&grid, crafts),
         };
         let mismatch = GridCraftError::Validation(ValidationError::GridMismatch);

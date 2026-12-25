@@ -369,6 +369,7 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     {
         super::utility::dress_pot(&mut compound, &held);
     }
+    super::golem_statue::dress(world, player, &entry, &mut compound);
     if let Some(stored) = write(world, pos, compound) {
         broadcast(world, pos, &data_packet(pos, &stored), None);
     }
@@ -389,6 +390,29 @@ pub(crate) fn give_default(world: &mut World, pos: IVec3) {
         return;
     };
     if let Some(stored) = write(world, pos, compound) {
+        broadcast(world, pos, &data_packet(pos, &stored), None);
+    }
+}
+
+/// Power reached or left the dragon or piglin head at `pos`: its viewers see it
+/// move or stop. `DoingAnimation` is in the actor BDS gives a new head; that power
+/// sets it follows public reference.
+pub(crate) fn animate_head(world: &mut World, pos: IVec3, powered: bool) {
+    let Some(state) = super::blocks::block_at(world, (pos.x, pos.y, pos.z)) else {
+        return;
+    };
+    let name = world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .and_then(|registry| registry.0.get_by_runtime_id(state))
+        .map(|entry| entry.string_id.clone());
+    let actor = read(world, pos).or_else(|| default_compound(&name?, pos));
+    let Some(mut actor) = actor else {
+        return;
+    };
+    actor
+        .0
+        .insert("DoingAnimation".into(), byte(u8::from(powered)));
+    if let Some(stored) = write(world, pos, actor) {
         broadcast(world, pos, &data_packet(pos, &stored), None);
     }
 }

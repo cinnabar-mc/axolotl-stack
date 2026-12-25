@@ -9,7 +9,8 @@
 //! | `player`, `isCreative` | Byte | arrow, trident | a player's; a player's that nobody gets back |
 //! | `auxValue` | Byte | arrow | a tipped arrow's potion, plus one |
 //! | `enchantPower`, `enchantPunch`, `enchantFlame`, `enchantInfinity` | Byte | arrow | the bow's enchantments |
-//! | `Trident`, `favoredSlot` | item Compound, Int | trident | the trident itself; the slot it returns to, -1: nothing here returns |
+//! | `Trident`, `favoredSlot` | item Compound, Int | trident | the trident itself, enchantments included; the slot it returns to, -1: any |
+//! | `Spent` | Byte | trident | it hurt somebody or is on its way back, and hurts nobody any more. Our name |
 //! | `PotionId` | Short | potions | the potion |
 //! | `Life`, `LifeTime` | Int | rocket | ticks it flew, and flies in all |
 //! | `FlightTicks`, `StuckTicks` | Int | all | ticks since its launch, and since it stuck. Our names, as all below |
@@ -52,7 +53,7 @@ use crate::entity::projectile::launch::set_potion;
 use crate::entity::projectile::pearl::Pearl;
 use crate::entity::projectile::{
     ArrowPotion, ProjectileConfig, ProjectileFlight, ProjectileItem, ProjectilePotion, Stuck, eye,
-    firework, set_actor_invisible,
+    firework, set_actor_invisible, trident,
 };
 use crate::item::ItemStack;
 use crate::server::game::world_stack;
@@ -68,6 +69,7 @@ const FLAME: &str = "enchantFlame";
 const INFINITY: &str = "enchantInfinity";
 const PIERCING: &str = "enchantPiercing";
 const TRIDENT: &str = "Trident";
+const SPENT: &str = "Spent";
 const ITEM: &str = "Item";
 const POTION: &str = "PotionId";
 const LIFE: &str = "Life";
@@ -177,9 +179,14 @@ pub(in crate::entity::mob::persistence) fn save(
         }
         ActorType::ThrownTrident => {
             out.push(("favoredSlot", NBTTag::Int(tag::Int(-1))));
-            if let Some(item) = item {
+            let thrown = trident::saved(world, projectile);
+            if let Some(item) = item.or(thrown.map(|(item, _)| item)) {
                 out.push((TRIDENT, NBTTag::Compound(item_to_nbt(item))));
             }
+            out.push((
+                SPENT,
+                byte(u8::from(thrown.is_some_and(|(_, spent)| spent))),
+            ));
         }
         ActorType::SplashPotion | ActorType::LingeringPotion => {
             let potion = world.get::<ProjectilePotion>(projectile);
@@ -285,6 +292,11 @@ enum State {
         enchants: Option<ArrowEnchants>,
         item: Option<ItemStack>,
     },
+    Trident {
+        item: Option<ItemStack>,
+        given_back: bool,
+        spent: bool,
+    },
     Potion {
         potion: i16,
         lingering: bool,
@@ -326,10 +338,10 @@ impl State {
                     item: item.filter(|_| given_back),
                 }
             }
-            ActorType::ThrownTrident => Self::Shot {
-                aux: 0,
-                enchants: None,
-                item: read_item(world, fields, TRIDENT)?.filter(|_| given_back),
+            ActorType::ThrownTrident => Self::Trident {
+                item: read_item(world, fields, TRIDENT)?,
+                given_back,
+                spent: fields.flag(SPENT)?,
             },
             ActorType::SplashPotion | ActorType::LingeringPotion => Self::Potion {
                 potion: fields.short(POTION)?.unwrap_or(0),
@@ -373,6 +385,19 @@ impl State {
                     if burns {
                         show_fire(world, projectile, true);
                     }
+                }
+            }
+            Self::Trident {
+                item,
+                given_back,
+                spent,
+            } => {
+                if let Some(item) = item {
+                    if given_back {
+                        let item = ProjectileItem(item.clone());
+                        world.entity_mut(projectile).insert(item);
+                    }
+                    trident::restore(world, projectile, item, spent);
                 }
             }
             Self::Potion { potion, lingering } => {

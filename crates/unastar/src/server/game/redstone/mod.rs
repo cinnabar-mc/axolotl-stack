@@ -87,6 +87,8 @@ pub(crate) trait Circuit: BlockSource {
     fn sensor_power(&self, _pos: IVec3) -> u8 {
         0
     }
+    /// Power reached or left the dragon or piglin head at `pos`.
+    fn head(&mut self, _pos: IVec3, _powered: bool) {}
     /// A note block at `pos` was powered.
     fn note_block(&mut self, _pos: IVec3) {}
     /// Power rings the bell at `pos` (its `toggle_bit` was just written).
@@ -963,6 +965,11 @@ impl Redstone {
                         if powered {
                             world.shelf(pos, true);
                         }
+                    }
+                }
+                Consumer::Head => {
+                    if powered != was {
+                        world.head(pos, powered);
                     }
                 }
                 Consumer::NoteBlock => {

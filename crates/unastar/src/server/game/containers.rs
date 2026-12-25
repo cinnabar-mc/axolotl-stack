@@ -1839,8 +1839,8 @@ fn hopper_push(world: &mut World, pos: IVec3) -> bool {
     false
 }
 
-/// Push one item of the hopper at `pos` into the actor with a container in
-/// the block `target`.
+/// Push one item of the hopper at `pos` into the composter or pot at `target`, or
+/// the actor with a container there.
 fn push_into_actor(world: &mut World, pos: IVec3, target: IVec3) -> bool {
     let Some(mut hopper) = container(world, pos).map(|c| c.items.clone()) else {
         return false;
@@ -1850,7 +1850,10 @@ fn push_into_actor(world: &mut World, pos: IVec3, target: IVec3) -> bool {
         if stack.is_empty() {
             continue;
         }
-        match actors::insert(world, target, &stack) {
+        let from_above = target == pos + IVec3::NEG_Y;
+        let taken = super::utility::fed(world, target, &stack, from_above)
+            .or_else(|| actors::insert(world, target, &stack));
+        match taken {
             None => return false,
             Some(false) => {}
             Some(true) => {
@@ -1894,7 +1897,9 @@ fn pull_from_container(
 ) -> Option<bool> {
     let Some((source_kind, mut source)) = load(world, above).and_then(|_| view(world, above))
     else {
-        return actors::extract(world, above, hopper, itself);
+        let size = hopper.size();
+        return super::utility::emptied(world, above, |stack| insert_one(hopper, 0..size, stack))
+            .or_else(|| actors::extract(world, above, hopper, itself));
     };
     let size = hopper.size();
     for slot in extract_slots(source_kind, &source) {

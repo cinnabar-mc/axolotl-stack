@@ -24,8 +24,8 @@
 //! taking the client's position and velocity ([`Trust`]). How far a trusted
 //! input may move the copy depends on who brings the trust about: the
 //! server grants flight (up to [`MAX_TRUSTED_MOVE`], beyond it
-//! the input is rejected whole), while the blocks, gear, crawl spaces and
-//! riptide spins a client can seek out only cover about one tick of vanilla
+//! the input is rejected whole), while the blocks, gear and crawl spaces
+//! a client can seek out only cover about one tick of vanilla
 //! movement (beyond it the copy judges the input). Where the simulation
 //! does not know or follow BDS's rule for a height (a swimmer at the surface
 //! or holding the jump key), the copy follows the client's height as far as
@@ -54,6 +54,7 @@ use unastar_rules::movement::{
 
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{ArmourInventory, EffectType, Effects};
+use crate::entity::projectile::riptide::Riptide;
 use crate::entity::systems::physics::collect_block_boxes;
 use crate::entity::systems::{BlockSource, LayeredBlocks, chunk_layer};
 use crate::item::ItemStack;
@@ -280,8 +281,6 @@ pub enum Trust {
     /// Flying in a game mode that can fly, or a spectator: flight is not
     /// simulated.
     Flight,
-    /// A riptide trident's spin, started in water, launches the player.
-    Riptide,
     /// A block the simulation does not reproduce is near.
     Block,
     /// A movement enchantment where it acts: depth strider near water,
@@ -314,7 +313,6 @@ impl Trust {
     /// rest, which only cover about one tick of vanilla movement.
     fn reach(self) -> Reach {
         match self {
-            Trust::Riptide => Reach::Near(RIPTIDE_REACH),
             Trust::Block | Trust::Gear | Trust::Crawl => Reach::Near(NEAR_REACH),
             // Slowed, Spawn and Unsimulated are bounded where they are
             // decided.
@@ -348,12 +346,6 @@ pub const MAX_TRUSTED_MOVE: f32 = 64.0;
 /// BDS measurement: the limit of what this server takes unjudged.
 const NEAR_REACH: [f32; 3] = [1.5, 4.0, 1.5];
 
-/// The same for a riptide spin, which launches the player.
-const RIPTIDE_REACH: [f32; 3] = [4.0, 4.0, 4.0];
-
-/// The inputs a riptide spin is trusted for at most.
-const RIPTIDE_INPUTS: u8 = 20;
-
 /// The fastest velocity, per axis, a trusted input gives the copy (falling
 /// tops out at 3.92 a tick).
 const MAX_TRUSTED_SPEED: f32 = 4.0;
@@ -373,7 +365,7 @@ pub struct MovementEffects {
     pub levitation: u8,
 }
 
-/// Movement enchantments a player wears, and a riptide trident in hand.
+/// Movement enchantments a player wears.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MovementGear {
     /// Depth strider boots: faster in water.
@@ -382,8 +374,6 @@ pub struct MovementGear {
     pub soul_speed: bool,
     /// Swift sneak leggings: faster sneaking.
     pub swift_sneak: bool,
-    /// A riptide trident held: its spin launches the player.
-    pub riptide: bool,
 }
 
 /// What the server knows about a player besides its movement, for one
@@ -419,11 +409,8 @@ pub fn movement_effects_of(effects: Option<&Effects>) -> MovementEffects {
     }
 }
 
-/// The movement enchantments in `armour` and a riptide trident in `hand`.
-pub fn movement_gear_of(
-    armour: Option<&ArmourInventory>,
-    hand: Option<&ItemStack>,
-) -> MovementGear {
+/// The movement enchantments in `armour`.
+pub fn movement_gear_of(armour: Option<&ArmourInventory>) -> MovementGear {
     let worn = |slot: fn(&ArmourInventory) -> &ItemStack, enchantment| {
         armour.is_some_and(|armour| slot(armour).enchantment_level(enchantment) > 0)
     };
@@ -431,10 +418,6 @@ pub fn movement_gear_of(
         depth_strider: worn(ArmourInventory::boots, Enchantment::DepthStrider),
         soul_speed: worn(ArmourInventory::boots, Enchantment::SoulSpeed),
         swift_sneak: worn(ArmourInventory::leggings, Enchantment::SwiftSneak),
-        riptide: hand.is_some_and(|stack| {
-            stack.item_id() == "minecraft:trident"
-                && stack.enchantment_level(Enchantment::Riptide) > 0
-        }),
     }
 }
 
@@ -452,8 +435,8 @@ pub struct PlayerMotion {
     pub last: Option<Judgement>,
     /// Inputs left after a knockback in which a slower client is judged.
     pushed: u8,
-    /// Inputs left of a riptide spin.
-    spin: u8,
+    /// The push a drawn riptide trident has for one input.
+    pub riptide: Riptide,
     /// Inputs left that a firework rocket boosts.
     boost: u64,
     /// No input since joining or respawning yet.
@@ -558,7 +541,7 @@ impl PlayerMotion {
             corrections: 0,
             last: None,
             pushed: 0,
-            spin: 0,
+            riptide: Riptide::default(),
             boost: 0,
             settling: true,
         }
@@ -604,7 +587,7 @@ impl PlayerMotion {
         self.body.resume_sprint_inputs([0.0; 2]);
         self.push = None;
         self.pushed = 0;
-        self.spin = 0;
+        self.riptide.disarm();
         self.boost = 0;
     }
 
@@ -652,7 +635,7 @@ impl PlayerMotion {
     }
 
     /// Why `input` is trusted, if it is: the player's `situation`, the
-    /// blocks around the copy, a riptide spin or a crawl space.
+    /// blocks around the copy or a crawl space.
     fn trust(
         &self,
         input: &PlayerAuthInputPacket,
@@ -664,8 +647,6 @@ impl PlayerMotion {
         let sneaking = input.input_data.contains(&Flag::Sneaking) || self.body.sneaking;
         if situation.flight {
             Some(Trust::Flight)
-        } else if self.spin > 0 {
-            Some(Trust::Riptide)
         } else if !terrain.supported(&search) {
             Some(Trust::Block)
         } else if (gear.swift_sneak && sneaking)
@@ -683,23 +664,24 @@ impl PlayerMotion {
         }
     }
 
-    /// Follow the riptide spin `input` starts, goes on with or ends: it
-    /// starts in water (this server has no rain) with a riptide trident in
-    /// hand and lasts at most [`RIPTIDE_INPUTS`] inputs.
-    fn follow_spin(
-        &mut self,
-        input: &PlayerAuthInputPacket,
-        terrain: &WorldTerrain<'_, impl LayeredBlocks>,
-        situation: &Situation,
-    ) {
-        let has = |flag| input.input_data.contains(&flag);
-        self.spin = if !situation.gear.riptide || has(Flag::Stopspinattack) {
-            0
-        } else if has(Flag::Startspinattack) && terrain.water_near(&self.body.reach()) {
-            RIPTIDE_INPUTS
-        } else {
-            self.spin.saturating_sub(1)
-        };
+    /// Whether the last input was the first one after a push.
+    pub fn just_pushed(&self) -> bool {
+        self.pushed == PUSH_SETTLE
+    }
+
+    /// `input` starts a riptide spin: the push of the drawn trident, if there is one,
+    /// goes on top of the copy's own velocity.
+    fn start_spin(&mut self, input: &PlayerAuthInputPacket) {
+        let look = &input.player_rotation;
+        if input.input_data.contains(&Flag::Startspinattack)
+            && let Some(push) = self.riptide.launch(look.y, look.x)
+        {
+            let own = self.push.unwrap_or(self.body.velocity);
+            self.push =
+                Some([0, 1, 2].map(|axis| {
+                    (own[axis] + push[axis]).clamp(-MAX_TRUSTED_SPEED, MAX_TRUSTED_SPEED)
+                }));
+        }
     }
 
     /// Carry the player's movement effects on the copy: the walk speed of
@@ -722,7 +704,7 @@ impl PlayerMotion {
     ) -> Result<Outcome, Trust> {
         let tick = input.client_tick.inputtick;
         let claim = feet_of_reported(&input.position);
-        self.follow_spin(input, terrain, situation);
+        self.start_spin(input);
         self.follow_effects(&situation.effects);
         if std::mem::take(&mut self.settling) {
             // The spawn point is the server's choice (a configured location
