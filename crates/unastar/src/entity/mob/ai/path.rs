@@ -385,22 +385,40 @@ fn cheapest_between(
 ///
 /// They share [`WALK_NODES_PER_TICK`], in the order they think in. That order
 /// starts each tick at the first one that got none in the last
-/// ([`Self::take_first_refused`]), so that everybody's turn comes round however
+/// ([`Self::order`]), so that everybody's turn comes round however
 /// many search.
-#[derive(Resource, Debug, Default)]
+#[derive(Resource, Debug)]
 pub struct WalkBudget {
+    /// The nodes of a tick.
+    nodes: usize,
     tick: AtomicU64,
     kept: AtomicUsize,
     first_refused: Mutex<Option<Entity>>,
 }
 
+impl Default for WalkBudget {
+    fn default() -> Self {
+        Self::of(WALK_NODES_PER_TICK)
+    }
+}
+
 impl WalkBudget {
+    /// One with `nodes` a tick.
+    pub(in crate::entity::mob) fn of(nodes: usize) -> Self {
+        Self {
+            nodes,
+            tick: AtomicU64::default(),
+            kept: AtomicUsize::default(),
+            first_refused: Mutex::default(),
+        }
+    }
+
     /// Whether another search fits into `tick`. If not, `mob` is remembered.
     pub(super) fn allows(&self, tick: u64, mob: Entity) -> bool {
         if self.tick.swap(tick, Ordering::Relaxed) != tick {
             self.kept.store(0, Ordering::Relaxed);
         }
-        let allows = self.kept.load(Ordering::Relaxed) < WALK_NODES_PER_TICK;
+        let allows = self.kept.load(Ordering::Relaxed) < self.nodes;
         if !allows {
             self.first_refused.lock().get_or_insert(mob);
         }
@@ -411,9 +429,13 @@ impl WalkBudget {
         self.kept.fetch_add(nodes, Ordering::Relaxed);
     }
 
-    /// The first mob that got no search since the last call.
-    pub(super) fn take_first_refused(&self) -> Option<Entity> {
-        self.first_refused.lock().take()
+    /// Start `mobs`, in the order they think in, at the first that got no search
+    /// since the last call.
+    pub(super) fn order<T>(&self, mobs: &mut [T], entity: impl Fn(&T) -> Entity) {
+        let first = self.first_refused.lock().take();
+        if let Some(at) = first.and_then(|first| mobs.iter().position(|mob| entity(mob) == first)) {
+            mobs.rotate_left(at);
+        }
     }
 }
 
@@ -957,27 +979,46 @@ mod tests {
         }
     }
 
-    /// The walkers of a tick share its nodes, the next tick has its own, and the
-    /// first that got none is remembered.
+    /// 300 mobs that search on every tick, each time in vain, and one at their end
+    /// that asks every 100 ticks: all of the 300 get as many searches as the others,
+    /// and the one gets its own before the next is due.
     #[test]
-    fn walkers_share_the_nodes_of_a_tick() {
+    fn walkers_take_turns_at_the_nodes_of_a_tick() {
+        const TICKS: u64 = 1_500;
         let budget = WalkBudget::default();
-        let mobs: Vec<Entity> = (1..=6)
+        let mobs: Vec<Entity> = (1..=301)
             .map(|index| Entity::from_raw_u32(index).unwrap())
             .collect();
-        let served = |tick| {
-            let served = mobs.iter().filter(|&&mob| {
-                let allowed = budget.allows(tick, mob);
-                if allowed {
-                    budget.keep(PATH_NODE_BUDGET);
+        let rare = mobs[300];
+        let mut served = std::collections::HashMap::new();
+        let mut asks_since = None;
+        for tick in 0..TICKS {
+            // The world lists them the same way each time.
+            let mut order = mobs.clone();
+            budget.order(&mut order, |mob| *mob);
+            if tick % 100 == 0 {
+                assert_eq!(asks_since, None, "it still waits for the last one");
+                asks_since = Some(tick);
+            }
+            let mut searches = 0;
+            for mob in order {
+                if mob == rare && asks_since.is_none() {
+                    continue;
                 }
-                allowed
-            });
-            served.count()
-        };
-        assert_eq!(served(100), 4);
-        assert_eq!(budget.take_first_refused(), Some(mobs[4]));
-        assert_eq!(budget.take_first_refused(), None);
-        assert_eq!(served(101), 4);
+                if budget.allows(tick, mob) {
+                    budget.keep(PATH_NODE_BUDGET);
+                    searches += 1;
+                    *served.entry(mob).or_insert(0) += 1;
+                    if mob == rare {
+                        asks_since = None;
+                    }
+                }
+            }
+            assert_eq!(searches, 4, "tick {tick}");
+        }
+        assert_eq!(served.remove(&rare), Some(15));
+        let (least, most) = (served.values().min(), served.values().max());
+        assert_eq!(served.len(), 300);
+        assert!(most.unwrap() - least.unwrap() <= 1, "{least:?} to {most:?}");
     }
 }
