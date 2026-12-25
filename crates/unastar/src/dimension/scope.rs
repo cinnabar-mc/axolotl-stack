@@ -53,6 +53,7 @@ use crate::entity::mob::{ai, persistence};
 use crate::entity::player_life::{authority, respawn, rules as player_rules, sleep};
 use crate::entity::spawning;
 use crate::registry::entity as actors;
+use crate::server::autosave;
 use crate::server::game;
 use crate::server::game::appearance::skin;
 use crate::server::game::{books, hunger, liquids, redstone, roster, types};
@@ -111,11 +112,14 @@ server_wide! {
     rules::StartGameWorldState,
     rules::WorldTime,
     scoreboard::Scoreboard,
+    // Saving: one pass and one hold for all dimensions.
+    autosave::Autosave,
+    chunks::UnloadWritesPaused,
     ticks::TickCounter,
     weather::Weather,
     weather::WeatherLevels,
     // Ids that no two actors of the server share.
-    persistence::LoadedActorIds,
+    persistence::ActorIds,
     types::ItemEntityIdCounter,
     // Who is online, and administration.
     commands::ConsoleNotes,

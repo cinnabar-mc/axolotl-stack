@@ -36,7 +36,7 @@ use bevy_ecs::world::EntityRef;
 pub use online::OnlinePlayers;
 pub use rules::{DimensionRules, build_range};
 pub use worlds::{
-    Everyone, ParkedWorlds, at_home, awake, broadcast, each_world, is_home, within, worlds,
+    Everyone, ParkedWorlds, at_home, awake, broadcast, each_world, is_home, opened, within, worlds,
 };
 pub(crate) use worlds::{Home, enter};
 
@@ -152,6 +152,15 @@ impl ActorRef {
     /// The actor's components, wherever it is; `None` when it is gone.
     pub fn get(self, world: &World) -> Option<EntityRef<'_>> {
         self.world(world)?.get_entity(self.entity).ok()
+    }
+
+    /// The actor's components to change, wherever it is; `None` when it is
+    /// gone. Its world does not become the current one, so a hook of these
+    /// components finds nothing server-wide.
+    pub fn get_mut(self, world: &mut World) -> Option<EntityWorldMut<'_>> {
+        worlds::world_mut(world, self.dimension)?
+            .get_entity_mut(self.entity)
+            .ok()
     }
 
     /// Runs `f` in the actor's dimension ([`within`]); `None` when the actor

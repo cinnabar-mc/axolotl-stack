@@ -4,6 +4,7 @@
 //! - Processing chunk load queues (center-outward)
 //! - Updating chunk viewers when players move
 //! - Managing chunk unload with grace periods
+//! - Keeping the chunks of ticking areas loaded and ticking without a player
 //! - Sending chunk data to players
 //! - Broadcasting block updates to viewers
 //!
@@ -20,8 +21,12 @@ use std::time::{Duration, Instant};
 use bevy_ecs::prelude::*;
 use tracing::{debug, error, trace, warn};
 
+use crate::command::exec::TickingAreas;
 use crate::entity::components::{ChunkRadius, Player, PlayerSession, Position};
-use crate::entity::mob::persistence::{restore_actors_of_chunk, snapshot_chunks};
+use crate::entity::mob::persistence::{
+    Unsaved, chunks_awaiting_mob_writes, restore_actors_of_chunk, snapshot_chunks, unload_mob,
+    unsaved_chunks,
+};
 use crate::registry::block::BlockNetworkIds;
 use crate::storage::ChunkColumn;
 use crate::world::ecs::manager::{chunk_entity_components, restore_held_columns};
@@ -31,7 +36,7 @@ use crate::world::ecs::streaming::{
 };
 use crate::world::ecs::{
     ChunkData, ChunkLoader, ChunkManager, ChunkPendingUnload, ChunkPosition, ChunkState,
-    ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore,
+    ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore, SaveInFlight,
 };
 use jolyne::valentine::types::BlockPos;
 use jolyne::valentine::{
@@ -292,6 +297,19 @@ pub fn update_chunk_loaders(
     }
 }
 
+/// System: takes over the chunks of the world's ticking areas whenever the
+/// areas change (`/tickingarea`, or the level data of a world that loaded).
+/// [`stream_chunks`] loads them, the unload systems leave them alone and
+/// [`update_chunk_ticking`] ticks them, all without a player.
+pub fn update_ticking_areas(areas: Option<Res<TickingAreas>>, mut manager: ResMut<ChunkManager>) {
+    if let Some(areas) = areas
+        && areas.is_changed()
+    {
+        let chunks = areas.kept_chunks(manager.dimension()).collect();
+        manager.set_area_chunks(chunks);
+    }
+}
+
 // =============================================================================
 // Streaming (see `streaming.rs` for the stages)
 // =============================================================================
@@ -313,7 +331,7 @@ fn spawn_column(
     let (mut components, actors) = chunk_entity_components(position, column, stored);
     components.6 = ChunkNetCache::new(encoded);
     let mut spawned = commands.spawn(components);
-    // Stored actors are restored by `restore_chunk_actors`.
+    // Stored actors are restored by `restore_loaded_chunk_actors`.
     if let Some(actors) = actors {
         spawned.insert(actors);
     }
@@ -364,6 +382,13 @@ pub fn apply_loaded_columns(
             loader.retain_queue(|pos| !drained.failed.contains(pos));
         }
     }
+    if !drained.retry.is_empty() {
+        for mut loader in loaders.iter_mut() {
+            for &pos in &drained.retry {
+                loader.requeue(pos);
+            }
+        }
+    }
     if !drained.held.is_empty() {
         let held = drained.held;
         commands.queue(move |world: &mut World| restore_held_columns(world, held));
@@ -408,9 +433,9 @@ fn send_column(
 /// [`PENDING_GENERATIONS_PER_WORKER`] per pool worker in flight. What the
 /// views leave of those budgets loads the columns each moving player reaches
 /// next ([`ChunkLoader::prefetch`]), so they are in memory when they enter
-/// the view. Nothing is read, generated or encoded on the tick: an edited
-/// chunk is copied and encoded in the background, and sent once that
-/// finished.
+/// the view, and what the players leave loads the ticking areas' chunks.
+/// Nothing is read, generated or encoded on the tick: an edited chunk is
+/// copied and encoded in the background, and sent once that finished.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn stream_chunks(
     mut commands: Commands,
@@ -531,17 +556,35 @@ pub fn stream_chunks(
         manager.pending_viewers.entry(pos).or_default().push(player);
     }
     let left = start_loads(&manager, &mut loads, &stats, ids, &wishes, budget);
-    start_loads(&manager, &mut loads, &stats, ids, &prefetches, left);
+    let left = start_loads(&manager, &mut loads, &stats, ids, &prefetches, left);
+    let areas = area_wish(&manager, &loads, &left);
+    start_loads(&manager, &mut loads, &stats, ids, &[areas], left);
 
-    // Now and then, forget storage misses and failed loads no player wants.
+    // Now and then, forget storage misses and failed loads no player and no
+    // ticking area wants.
     *ticks += 1;
     if (*ticks).is_multiple_of(200) {
         let wanted: HashSet<(i32, i32)> = players
             .iter()
             .flat_map(|(_, _, loader, _)| loader.queue().iter().copied().chain(loader.prefetch()))
             .collect();
-        loads.forget_unwanted(|pos| wanted.contains(&pos));
+        loads.forget_unwanted(|pos| wanted.contains(&pos) || manager.area_chunks().contains(&pos));
     }
+}
+
+/// The chunks of the ticking areas that are not in memory, as far as the
+/// `budget` the players left goes.
+fn area_wish(manager: &ChunkManager, loads: &ColumnLoads, budget: &LoadBudget) -> Wish {
+    let mut wish = Wish::default();
+    for &pos in manager.area_chunks() {
+        if wish.is_full(budget) {
+            break;
+        }
+        if !manager.contains_coords(pos.0, pos.1) {
+            wish.want(pos, loads.state(pos), budget);
+        }
+    }
+    wish
 }
 
 /// The encoding of a chunk entity's current contents, or `None` while it is
@@ -736,19 +779,20 @@ pub fn handle_radius_changes(
     }
 }
 
-/// System: Schedule chunks for unload when they have no viewers.
-/// Adds ChunkPendingUnload with grace period.
+/// System: Schedule chunks for unload when they have no viewers and are in no
+/// ticking area. Adds ChunkPendingUnload with grace period.
 #[allow(clippy::type_complexity)]
 pub fn schedule_chunk_unloads(
     mut commands: Commands,
     config: Res<ChunkLoadConfig>,
+    manager: Res<ChunkManager>,
     chunks: Query<
         (Entity, &ChunkPosition, &ChunkViewers),
         (With<ChunkState>, Without<ChunkPendingUnload>),
     >,
 ) {
     for (entity, pos, viewers) in chunks.iter() {
-        if viewers.is_empty() {
+        if viewers.is_empty() && !manager.area_chunks().contains(&pos.as_tuple()) {
             commands
                 .entity(entity)
                 .insert(ChunkPendingUnload::new(config.unload_grace_ticks));
@@ -762,19 +806,20 @@ pub fn schedule_chunk_unloads(
     }
 }
 
-/// System: Cancel chunk unload if viewers return.
+/// System: Cancel chunk unload if viewers return or a ticking area covers it.
 pub fn cancel_chunk_unloads(
     mut commands: Commands,
+    manager: Res<ChunkManager>,
     chunks: Query<(Entity, &ChunkPosition, &ChunkViewers), With<ChunkPendingUnload>>,
 ) {
     for (entity, pos, viewers) in chunks.iter() {
-        if !viewers.is_empty() {
+        if !viewers.is_empty() || manager.area_chunks().contains(&pos.as_tuple()) {
             commands.entity(entity).remove::<ChunkPendingUnload>();
 
             trace!(
                 chunk = ?(pos.x, pos.z),
                 viewers = viewers.len(),
-                "Chunk unload cancelled - viewers returned"
+                "Chunk unload cancelled - viewers returned or a ticking area covers it"
             );
         }
     }
@@ -811,6 +856,18 @@ impl HeldChunkReport {
     }
 }
 
+/// While present, no unloading chunk is written, so that a backup can copy the
+/// world's files (`/save hold`). Chunks that changed or hold mobs stay loaded
+/// past their grace period. The others unload, also the generated ones nobody
+/// touched ([`discard_untouched`]): players who explore leave thousands of
+/// those behind in a minute.
+#[derive(Resource, Debug, Default)]
+pub struct UnloadWritesPaused {
+    /// Expired chunks kept in memory by the pause as of the last tick, over
+    /// all dimensions.
+    pub waiting: usize,
+}
+
 /// Tick time spent unloading expired chunks at most; chunks left over stay
 /// expired and unload on the next ticks.
 const UNLOAD_BUDGET: Duration = Duration::from_millis(4);
@@ -828,28 +885,71 @@ const MAX_SAVES_IN_FLIGHT: usize = 64;
 /// together with the mobs standing in it (when anything changed), and the mobs
 /// and the chunk are removed from the world; the column is not read again
 /// until the write finished. Unloading stops for the tick after
-/// [`UNLOAD_BUDGET`], or while [`MAX_SAVES_IN_FLIGHT`] writes are pending. If a
-/// write fails the column comes back with its edits and mobs (see
+/// [`UNLOAD_BUDGET`], or while [`MAX_SAVES_IN_FLIGHT`] writes are pending;
+/// [`UnloadWritesPaused`] keeps the chunks that changed. If a write fails
+/// the column comes back with its edits and mobs (see
 /// [`ColumnLoads::take_held`]) and its unload is retried with an exponential
 /// backoff per chunk (see [`ChunkPendingUnload::after_failed_save`]); one
 /// rate-limited summary reports how many chunks are held (see
 /// [`HeldChunkReport`]).
 pub fn process_chunk_unloads(world: &mut World) {
     let started = Instant::now();
-    let mut pending = world.query::<(Entity, &mut ChunkPendingUnload)>();
-    let expired: Vec<Entity> = pending
+    // A chunk an autosave is writing, or that a mob it is writing walked
+    // into, waits for that write (see `SaveInFlight`).
+    let awaiting = chunks_awaiting_mob_writes(world);
+    let mut pending = world
+        .query_filtered::<(Entity, &ChunkPosition, &mut ChunkPendingUnload), Without<SaveInFlight>>(
+        );
+    let mut expired: Vec<Entity> = pending
         .iter_mut(world)
-        .filter_map(|(entity, mut grace)| grace.tick().then_some(entity))
+        .filter_map(|(entity, pos, mut grace)| {
+            (grace.tick() && !awaiting.contains(&pos.as_tuple())).then_some(entity)
+        })
         .collect();
+    let paused = world.contains_resource::<UnloadWritesPaused>();
+    if paused {
+        let unsaved: HashSet<Entity> = if expired.is_empty() {
+            HashSet::new()
+        } else {
+            unsaved_chunks(world)
+                .into_iter()
+                .filter(|&(_, why)| why != Unsaved::Untouched)
+                .map(|(chunk, _)| chunk)
+                .collect()
+        };
+        let before = expired.len();
+        expired.retain(|chunk| !unsaved.contains(chunk));
+        let waiting = before - expired.len();
+        // The home ticks first; the other dimensions add theirs.
+        let counts_first = crate::dimension::is_home(world);
+        let mut pause = world.resource_mut::<UnloadWritesPaused>();
+        pause.waiting = waiting + if counts_first { 0 } else { pause.waiting };
+    }
     for batch in expired.chunks(UNLOAD_BATCH) {
         if started.elapsed() >= UNLOAD_BUDGET
             || world.resource::<ColumnLoads>().saves_in_flight() >= MAX_SAVES_IN_FLIGHT
         {
             break;
         }
+        if paused {
+            discard_untouched(world, batch);
+        }
         unload_expired_chunks(world, batch);
     }
     report_held_chunks(world);
+}
+
+/// Makes `chunks`, which hold no mobs, unload without a write if they are as
+/// the generator made them: it makes the same terrain again. What it rolled
+/// for them besides, the first animals, is rolled again.
+fn discard_untouched(world: &mut World, chunks: &[Entity]) {
+    for &chunk in chunks {
+        if let Some(mut flags) = world.get_mut::<ChunkStateFlags>(chunk)
+            && flags.is_untouched()
+        {
+            flags.clear_dirty();
+        }
+    }
 }
 
 /// Count held chunks and log the rate-limited summary when one is due.
@@ -899,7 +999,7 @@ fn unload_expired_chunks(world: &mut World, expired: &[Entity]) {
             });
         }
         for mob in snapshot.mobs {
-            world.despawn(mob);
+            unload_mob(world, mob);
         }
         world
             .resource_mut::<ChunkManager>()
@@ -958,21 +1058,23 @@ pub fn flush_pending_viewers(
     chunk_manager.pending_viewers = still_pending;
 }
 
-/// System: Update ChunkStateFlags::TICKING based on simulation distance.
+/// System: Update ChunkStateFlags::TICKING: chunks within the simulation
+/// distance of a player and chunks of ticking areas tick.
 ///
 /// OPTIMIZED (Phase 2): Uses bitflags mutation instead of component insert/remove,
 /// avoiding all archetype thrashing. Reuses a persistent HashSet via ChunkTickingState
 /// to eliminate per-tick allocations (~57KB/tick with many players).
 pub fn update_chunk_ticking(
     config: Res<ChunkLoadConfig>,
+    manager: Res<ChunkManager>,
     mut ticking_state: ResMut<ChunkTickingState>,
     players: Query<&Position, With<Player>>,
     mut chunks: Query<(&ChunkPosition, &mut ChunkStateFlags)>,
 ) {
     let sim_dist = config.simulation_distance;
 
-    // Fast path: no players = clear all ticking flags
-    if players.is_empty() {
+    // Fast path: no players and no ticking areas = clear all ticking flags
+    if players.is_empty() && manager.area_chunks().is_empty() {
         for (_, mut state) in chunks.iter_mut() {
             if state.is_ticking() {
                 state.set_ticking(false);
@@ -995,6 +1097,7 @@ pub fn update_chunk_ticking(
             }
         }
     }
+    ticking_state.should_tick.extend(manager.area_chunks());
 
     // Update chunk flags - no archetype changes!
     // Simply mutate the bitflag instead of inserting/removing components
@@ -1006,7 +1109,7 @@ pub fn update_chunk_ticking(
             if !is_in_range {
                 trace!(
                     chunk = ?(pos.x, pos.z),
-                    "Chunk stopped ticking (outside sim distance)"
+                    "Chunk stopped ticking (no player near, no ticking area)"
                 );
             }
         }
@@ -1099,6 +1202,7 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
     schedule.add_systems(
         (
             // NOTE: initialize_chunk_loaders removed - components now in PlayerBundle
+            update_ticking_areas,
             update_chunk_loaders,
             send_chunk_publisher_updates, // the view precedes every chunk below
             flush_pending_viewers,
@@ -1154,6 +1258,23 @@ mod tests {
         wish.want((0, 0), None, &pool_only);
         assert_eq!(wish.generations, [(0, 0)]);
         assert!(wish.reads.is_empty());
+    }
+
+    #[test]
+    fn ticking_areas_load_with_what_the_players_leave_of_the_budget() {
+        let mut manager = ChunkManager::new(crate::world::WorldConfig::void_spawn_platform(1));
+        manager.set_area_chunks([(0, 0), (1, 0), (2, 0), (3, 0)].into());
+        manager.insert(ChunkPosition::new(0, 0), Entity::PLACEHOLDER);
+        let loads = ColumnLoads::default();
+        let budget = |reads| LoadBudget {
+            reads,
+            generations: 0,
+            loads_first: true,
+        };
+        let none = area_wish(&manager, &loads, &budget(0));
+        assert!(none.reads.is_empty(), "the players took every read");
+        let two = area_wish(&manager, &loads, &budget(2));
+        assert_eq!(two.reads, [(1, 0), (2, 0)], "(0, 0) is in memory");
     }
 
     #[test]
