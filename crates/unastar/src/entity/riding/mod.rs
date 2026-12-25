@@ -121,6 +121,8 @@ pub enum Refusal {
     Unfit,
     #[error("the rider already carries the mount, or the stack is too high")]
     Stack,
+    #[error("the lead of the rider is too short")]
+    Leashed,
 }
 
 /// How far from a rider the ground it mounted on may be for it to be saved
@@ -240,6 +242,13 @@ fn may_board(
     }
     if riders_of(world, mount).len() >= config.seat_count {
         return Err(Refusal::Full);
+    }
+    if boarding != Boarding::Belongs
+        && world
+            .get::<Position>(mount)
+            .is_some_and(|at| crate::entity::mob::leash::holds_back(world, rider, at.0))
+    {
+        return Err(Refusal::Leashed);
     }
     let mut below = mount;
     for _ in 0..MAX_STACK {
