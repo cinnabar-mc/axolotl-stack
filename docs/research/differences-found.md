@@ -96,7 +96,7 @@ an experience orb and an arrow, whose time was up, and what is said of effects b
 | pig with a saddle, calf and its age, cow tied to a fence, the knot, allay with a diamond, fox with an emerald, axolotl's colour | whole | whole |
 | sheep's colour | whole | whole |
 | a shorn sheep | (none was shorn by then) | `Sheared` 1 is not read or written; BDS keeps it there, not in the groups alone |
-| slime | a medium one (`Variant` 2) **becomes small**: BDS goes by `Size` (byte), which ours does not write | whole for a small one, but ours drops `Size` |
+| slime | a medium one (`Variant` 2) **becomes small**: BDS goes by `Size` (byte), which ours does not write; in BDS's own it is 1, 2 or 4, as `Variant` | whole for a small one, but ours drops `Size` |
 | zombie: name, helmet, sword, health, tag | whole | whole |
 | its Speed effect | not in our record | **lost**: ours neither reads nor writes `ActiveEffects` of a mob, so our own restart loses it too |
 | a mob's `CustomNameVisible` | 0 | BDS has 1 in every mob `/summon` named; ours makes it 0 |
@@ -106,6 +106,6 @@ an experience orb and an arrow, whose time was up, and what is said of effects b
 | copper golem | its time to the next stage is lost (`TimerRemaining`, `TimerSpan` are names of ours) | whole but for that time |
 | end crystal, arrow, dropped stack | whole | whole |
 | item frame and glow item frame with an item | whole | whole |
-| painting | whole | **falls off the wall and lies there as an item** unless it looks south: ours reads `Dir` first (`mob/persistence/load.rs`), which BDS always writes as 0; the direction is in `Direction` |
+| painting | whole | **falls off the wall and lies there as an item** unless it looks south: ours reads `Dir` first (`mob/persistence/load.rs`), which BDS wrote as 0 in all six that were looked at (they all look north); the direction is in `Direction`, 2 in all six |
 
 Seen on the way: `/summon KIND NAME PLACE` gives a minecart, a boat and an end crystal no name on BDS; ours names them.

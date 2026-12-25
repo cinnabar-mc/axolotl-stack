@@ -117,6 +117,19 @@ def fill(server: shared.Ours | shared.Theirs, y: int, which: int) -> None:
         time.sleep(0.4)
         order(f'use-on {at} {y + 1} {z + 2} 2')
         time.sleep(0.4)
+    # A painting and a frame on each side of a pillar, so that every direction is there.
+    px, pz = x + 14, z
+    say(f'fill {px} {y} {pz} {px + 1} {y + 3} {pz + 1} stone')
+    for side, (dx, dz, yaw) in {2: (0, -2, 0), 3: (0, 3, 180), 4: (-2, 0, -90), 5: (3, 0, 90)}.items():
+        say(f'tp {PLAYER} {px + dx + 0.5} {y} {pz + dz + 0.5} {yaw} 0')
+        time.sleep(0.6)
+        for item, height in (('painting', 1), ('frame', 3)):
+            say(f'replaceitem entity {PLAYER} slot.hotbar 0 {item}')
+            time.sleep(0.4)
+            order(f'use-on {px + (side == 5)} {y + height} {pz + (side == 3)} {side}')
+            time.sleep(0.4)
+    say(f'tp {PLAYER} {x + 3} {y} {z + 1} 0 0')
+    time.sleep(0.6)
     say(f'replaceitem entity {PLAYER} slot.hotbar 0 stick 9')
     time.sleep(0.5)
     order('drop hotbar 0 9')
