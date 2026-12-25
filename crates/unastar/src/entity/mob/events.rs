@@ -452,6 +452,16 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::InBlock => Fact::Matches(self.in_block(entity, test.value.as_str()?)?),
             BuiltinTest::IsUnderground => Fact::Bool(self.underground(entity)?),
             BuiltinTest::IsDaytime => Fact::Bool(crate::world::clock::is_daytime(self.world)),
+            // The rule is named by the domain (`domobspawning`), in any case.
+            BuiltinTest::IsGameRule => {
+                let rules = self
+                    .world
+                    .get_resource::<crate::world::rules::GameRules>()?;
+                match rules.value(test.domain_str()?)? {
+                    (_, unastar_data::game_rules::GameRuleValue::Bool(value)) => Fact::Bool(value),
+                    _ => return None,
+                }
+            }
             // A ranged weapon in the main hand (`constants::RANGED_WEAPONS`).
             BuiltinTest::HasRangedWeapon => {
                 let held = if self.world.get::<MobKind>(entity).is_some() {

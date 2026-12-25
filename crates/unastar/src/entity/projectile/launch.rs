@@ -64,14 +64,18 @@ pub fn thrown_by(item: &str) -> Option<(ActorType, Option<&'static str>)> {
 
 /// Spawn-time derived state of a projectile actor (it has no living body):
 /// invisible until its second flight tick, and the physics flags, scale and
-/// collision box in its actor data.
+/// collision box in its actor data. A free actor (a cloud, rocket or eye) is
+/// visible from the start.
 pub(crate) fn derive_projectile(world: &mut World, entity: Entity) {
-    super::flight::set_invisible(world, entity, true);
+    if world.get::<ProjectileConfig>(entity).is_some() {
+        super::flight::set_invisible(world, entity, true);
+    }
     let physics = world.get::<PhysicsConfig>(entity).copied();
     let scale = world.get::<ScaleConfig>(entity).map_or(1.0, |s| s.value);
     let (width, height) = world
         .get::<RawCollisionBox>(entity)
         .map_or((0.0, 0.0), |b| (b.width.max(0.0), b.height.max(0.0)));
+    let id = entity;
     let mut entity = world.entity_mut(entity);
     let Some(mut flags) = entity.get_mut::<ActorFlags>() else {
         return;
@@ -97,6 +101,12 @@ pub(crate) fn derive_projectile(world: &mut World, entity: Entity) {
     metadata.set_float(ids::RESERVED_038, scale);
     metadata.set_float(ids::RESERVED_053, width * scale);
     metadata.set_float(ids::RESERVED_054, height * scale);
+    if world
+        .get::<crate::entity::mob::MobKind>(id)
+        .is_some_and(|kind| kind.0.actor_type == ActorType::FireworksRocket)
+    {
+        super::firework::fit_summoned(world, id);
+    }
 }
 
 /// System (exclusive, `PacketApplySet`): throw the held item of every
@@ -142,7 +152,8 @@ fn throw_held(world: &mut World, player: Entity) {
     let cooldown = stack
         .item()
         .and_then(crate::item::cooldown::cooldown)
-        .filter(|cooldown| !cooldown.attack);
+        .filter(|cooldown| !cooldown.attack)
+        .or_else(|| (actor == ActorType::EnderPearl).then(super::pearl::cooldown));
     if let Some(cooldown) = &cooldown {
         if crate::item::cooldown::cooling(world, player, &cooldown.category) {
             return;
@@ -169,6 +180,17 @@ fn throw_held(world: &mut World, player: Entity) {
         Ok(projectile) => {
             if let Some(potion) = potion {
                 set_potion(world, projectile, potion);
+                name_thrower(world, projectile, player);
+            }
+            if actor == ActorType::LingeringPotion {
+                super::cloud::mark_lingering(world, projectile);
+            }
+            if let Some(throwable) = stack
+                .item()
+                .and_then(|item| item.components().throwable.as_ref())
+            {
+                super::wind::throw(world, projectile, throwable, super::wind::HAND_DROP);
+                name_thrower(world, projectile, player);
             }
         }
         Err(error) => warn!(%error, actor = actor.name(), "Throwing a projectile failed"),
@@ -181,6 +203,21 @@ pub(crate) fn set_potion(world: &mut World, projectile: Entity, potion: i16) {
     entity.insert(super::ProjectilePotion(potion));
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
         metadata.set_short(ids::AUX_VALUE_DATA, potion);
+    }
+}
+
+/// The thrower as a projectile's owner in its actor data: BDS 1.26.51 names it
+/// on thrown potions and wind charges, not on pearls, snowballs, eggs and
+/// experience bottles (throwables capture).
+fn name_thrower(world: &mut World, projectile: Entity, thrower: Entity) {
+    let Some(id) = world
+        .get::<crate::entity::components::RuntimeEntityId>(thrower)
+        .map(|id| id.0)
+    else {
+        return;
+    };
+    if let Some(mut metadata) = world.get_mut::<EntityMetadata>(projectile) {
+        metadata.set_long(ids::OWNER, id);
     }
 }
 
@@ -323,8 +360,17 @@ pub(crate) fn launch_dispensed(
     if matches!(actor, ActorType::SplashPotion | ActorType::LingeringPotion) {
         set_potion(world, projectile, item.damage);
     }
+    if actor == ActorType::LingeringPotion {
+        super::cloud::mark_lingering(world, projectile);
+    }
     // Its first viewers see it as launched, not as `spawn_mob` placed it.
     crate::entity::mob::net::network::record_spawn_state(world, projectile, Some(false));
+    if let Some(throwable) = item
+        .item()
+        .and_then(|item| item.components().throwable.as_ref())
+    {
+        super::wind::throw(world, projectile, throwable, 0.0);
+    }
     Ok(Some(projectile))
 }
 
