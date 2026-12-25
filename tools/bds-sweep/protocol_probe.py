@@ -79,7 +79,8 @@ Probes:
   what players are sent when the console says `reload` and `reload all` (`reload`), and
   when one with a score in the sidebar leaves and comes back as the same account, once
   while its score stands and once after the score changed (`score`: `host` stays,
-  `guest`, `guest-2` and `guest-3` are that player).
+  `guest`, `guest-2` and `guest-3` are that player). With `renamed` as a third word only
+  the second part, two minutes, and the account comes back under another name.
 - `size`: where BDS refuses a serverbound packet as too large: one
   session per `size_scripts` entry, each sending ever longer packets of
   one kind (commands with a short and a long request id, commands of
@@ -816,10 +817,15 @@ SCORE = """\
 """
 
 
-def rows_3(out: Path, extractor: Path) -> int:
+def rows_3(out: Path, extractor: Path, renamed: bool = False) -> int:
     """The `rows-3` probe (module docstring). A session that BDS ends is an answer."""
-    codes = {'reload': capture.session(out / 'reload', extractor, 'operator', False, 180, player_input=True,
-                                       commands=write(out / 'reload-commands.txt', RELOAD))}
+    codes = {}
+    stays = [('guest', 'BDSExtractor2'), ('guest-2', 'BDSExtractor2'), ('guest-3', 'BDSExtractor2')]
+    if renamed:
+        stays = [('guest', 'BDSExtractor2'), ('renamed', 'BDSRenamed'), ('guest-2', 'BDSExtractor2')]
+    else:
+        codes['reload'] = capture.session(out / 'reload', extractor, 'operator', False, 180, player_input=True,
+                                          commands=write(out / 'reload-commands.txt', RELOAD))
     properties = bds_runtime.base_properties(capture.LEVEL, default_player_permission_level='operator',
                                              max_players=4, **capture.WORLD)
     account = str(uuid.uuid4())
@@ -839,8 +845,8 @@ def rows_3(out: Path, extractor: Path) -> int:
         host = start('host', 'BDSExtractor', write(out / 'score-commands.txt', SCORE))
         try:
             bds.wait_for(r'Player Spawned: BDSExtractor ', 120)
-            for session in ('guest', 'guest-2', 'guest-3'):
-                codes[session] = start(session, 'BDSExtractor2', stay, '--uuid', account).wait(timeout=120)
+            for session, name in stays:
+                codes[session] = start(session, name, stay, '--uuid', account).wait(timeout=120)
                 time.sleep(6)
             codes['host'] = host.wait(timeout=240)
         finally:
@@ -1014,7 +1020,7 @@ def main() -> int:
         elif probe == 'open-rows':
             code = open_rows(out, extractor, last=sys.argv[3:] == ['last'])
         elif probe == 'rows-3':
-            code = rows_3(out, extractor)
+            code = rows_3(out, extractor, renamed=sys.argv[3:] == ['renamed'])
         elif probe == 'ddui':
             code = ddui(out, extractor)
         elif probe == 'abilities':
