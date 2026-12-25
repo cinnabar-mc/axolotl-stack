@@ -10,7 +10,8 @@
 //!
 //! A hurt squid squirts ink ([`ink`]).
 //!
-//! Provisional throughout: no BDS squid is measured. The strokes, courses
+//! How a squid falls out of the water is BDS 1.26.51's (`mobs/census.json`).
+//! Provisional: the rest, for none is measured in the water. The strokes, courses
 //! and chances are Java Edition's squid, with the pack's movement speed as
 //! the length of a course; the ink is the protocol's `SquidFleeing` actor
 //! event, sent on the tick of the hit.

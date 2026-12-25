@@ -573,6 +573,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it holds back hunting hoglins and spreading anger, not attacking players: `minecraft:piglin/attack_cooldown`
 - it hops as the slime does, whose hops are measured: `minecraft:sulfur_cube/movement.jump`
 - it hops from node to node of its path: `minecraft:sulfur_cube/behavior.tempt`
+- it hops up to 0.05 aside, as Java Edition's fish; how high, and BDS's flop sound and its place, are recorded: `minecraft:cod`, `minecraft:pufferfish`, `minecraft:salmon`, `minecraft:tadpole`, `minecraft:tropicalfish`
 - it hovers 5 blocks over its target until it is armoured, then level with it, and comes no nearer than 3 blocks across, at 0.3 blocks a tick: `minecraft:wither`
 - it hurts with its magic and, in the same tick, with the attack damage plus that magic, of which the hurt window lets the larger count; that gives the wiki's 4, 6 and 9 health on Easy, Normal and Hard: `minecraft:guardian/behavior.guardian_attack`
 - it hurts with its magic and, in the same tick, with the attack damage plus that magic, of which the hurt window lets the larger count; that gives the wiki's 5, 8 and 12 health on Easy, Normal and Hard: `minecraft:elder_guardian/behavior.guardian_attack`
@@ -910,7 +911,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the first projectile near it counts `default_projectile_annoyingness`, another within 100 ticks counts in full (Java Edition): `minecraft:warden/anger_level`
 - the fish is used up and shown as fed: `minecraft:dolphin/bribeable`
 - the flight ends at least search_range from the block, at a random point within 16 blocks, sprinting within 7: `minecraft:piglin/behavior.avoid_block`, `minecraft:hoglin/behavior.avoid_block`
-- the flop jump (0.4 up, 0.05 aside) is Java Edition's; BDS's flop sound and its place are captured: `minecraft:cod`, `minecraft:pufferfish`, `minecraft:salmon`, `minecraft:tadpole`, `minecraft:tropicalfish`
 - the free beds are those with two free blocks above them, and homeless villagers need one too: `minecraft:villager_v2/behavior.make_love`
 - the fuse starts over when its chunk is loaded again: `minecraft:tnt_minecart/explode`
 - the goal fires minecraft:start_sitting and minecraft:stop_sitting, which nothing in the packs fires: `minecraft:camel/behavior.random_look_around_and_sit`, `minecraft:camel_husk/behavior.random_look_around_and_sit`

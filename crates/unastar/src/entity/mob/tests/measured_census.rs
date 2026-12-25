@@ -243,14 +243,16 @@ fn mobs_fall_like_on_bds() {
             for (tick, height) in fall.height.iter().enumerate().skip(1) {
                 a.ticks(1);
                 let Some(bds) = height else { break };
+                // What the fall killed lies there on BDS until it is gone.
+                let world = a.world();
+                if world.get_entity(mob).is_err() || world.get::<Dead>(mob).is_some() {
+                    break;
+                }
                 let ours = a.feet(mob).y - SURFACE;
                 if (ours - bds).abs() > 1e-3 {
                     found.push(format!(
                         "{kind}: falls to {ours:.3} at tick {tick}, BDS {bds}"
                     ));
-                    break;
-                }
-                if *bds == 0.0 {
                     break;
                 }
             }

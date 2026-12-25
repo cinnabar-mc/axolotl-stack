@@ -699,9 +699,8 @@ fn think(
     let amphibious = mob.contains::<AmphibiousMovement>();
     let afloat = in_water && amphibious;
     let mut effects = Effects::default();
-    let eased = mob
-        .get::<EffectPhysics>()
-        .is_some_and(|physics| physics.slow_falling || physics.levitation.is_some());
+    let effect_physics = mob.get::<EffectPhysics>().copied().unwrap_or_default();
+    let eased = effect_physics.slow_falling || effect_physics.levitation.is_some();
     // The vex's move control steers before its goals think, whatever its
     // navigation says (`vex`): a course a goal sets is first flown on the
     // next tick.
@@ -1048,7 +1047,7 @@ fn think(
             gravity: physics.gravity,
             beached: kind.0.native.beached.filter(|_| !leaping),
             first: states.swimmer.first_tick(),
-            eased,
+            effects: effect_physics,
             sway,
         };
         let flock = &mut states.swimmer.flock;
