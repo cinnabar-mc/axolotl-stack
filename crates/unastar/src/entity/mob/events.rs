@@ -12,10 +12,9 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use thiserror::Error;
 use unastar_data::actor_components::ActorComponent;
-use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
-use unastar_rules::molang::QueryId;
 use unastar_rules::molang::eval::{MolangContext, Value as MolangValue};
+use unastar_rules::molang::{BuiltinQuery, QueryId};
 
 use super::MobKind;
 use super::archetype::MobArchetype;
@@ -30,7 +29,9 @@ use crate::entity::definition::events::{
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::definition::properties::{ActorProperties, PropertyError, PropertyValue};
+use crate::entity::definition::properties::{
+    ActorProperties, NamedPropertyValue, PropertyError, PropertyValue,
+};
 use crate::entity::definition::{DefinitionState, GroupChange, queue_group_change};
 use crate::entity::riding;
 use crate::entity::systems::BlockSource;
@@ -77,7 +78,9 @@ pub fn fire_named(
         .get::<MobKind>(mob)
         .and_then(|kind| kind.0.events.event(&event.0))
     else {
-        tracing::warn!(event = %event.0, source, "a component names an event the mob does not define");
+        // Not worth a warning every tick: the vanilla bee's feeding groups
+        // end on two events it defines under another name.
+        tracing::debug!(event = %event.0, source, "a component names an event the mob does not define");
         return;
     };
     if let Err(error) = fire_event(world, mob, &handle, other) {
@@ -98,8 +101,24 @@ impl MobFacts<'_> {
         match subject {
             Subject::Self_ => Some(self.entity),
             Subject::Other => self.other,
+            Subject::Target => Some(self.world.get::<super::state::AttackTarget>(self.entity)?.0),
+            Subject::Damager => self.damager(),
             _ => None,
         }
+    }
+
+    /// What deals the hit being judged: the projectile that struck this tick,
+    /// else the attacker.
+    fn damager(&self) -> Option<Entity> {
+        let now = self
+            .world
+            .get_resource::<crate::ecs::TickCounter>()?
+            .current;
+        self.world
+            .get::<super::state::StruckBy>(self.entity)
+            .filter(|struck| struck.tick == now)
+            .map(|struck| struck.projectile)
+            .or(self.other)
     }
 
     /// The biome at the actor's feet.
@@ -162,6 +181,19 @@ impl MobFacts<'_> {
         Some(
             crate::entity::systems::physics::living_liquid(self.world, aabb)
                 == Some(crate::registry::block::LiquidKind::Water)
+                || self.rained_on(entity).unwrap_or(false),
+        )
+    }
+
+    /// `in_water_or_rain`: the actor's feet are in water, also water that a
+    /// block keeps (an axolotl in seagrass does not dry out), or rain falls on
+    /// it.
+    pub(crate) fn soaked(&self, entity: Entity) -> Option<bool> {
+        use crate::registry::block::LiquidKind;
+        let feet = self.feet(entity)?.floor().as_ivec3();
+        let liquid = crate::entity::systems::physics::cell_liquid(self.world, feet);
+        Some(
+            liquid.is_some_and(|liquid| liquid.kind == LiquidKind::Water)
                 || self.rained_on(entity).unwrap_or(false),
         )
     }
@@ -423,6 +455,7 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::InWater => Fact::Bool(self.in_liquid(entity, false)?),
             BuiltinTest::IsUnderwater => Fact::Bool(self.under_water(entity)?),
             BuiltinTest::InContactWithWater => Fact::Bool(self.touches_water(entity)?),
+            BuiltinTest::InWaterOrRain => Fact::Bool(self.soaked(entity)?),
             BuiltinTest::IsVehicleFamily => {
                 let want = test.value.as_str()?;
                 Fact::Matches(
@@ -628,15 +661,45 @@ pub fn held_item(world: &World, player: Entity) -> Option<&crate::item::ItemStac
         .filter(|stack| !stack.is_empty())
 }
 
-/// Molang context for property assignments: random numbers only. Queries
-/// evaluate to 0 (the vanilla passive-mob events assign literals).
+/// Molang context for property assignments: random numbers and the mob's own
+/// properties (the creaking counts its swaying ticks up). Other queries
+/// evaluate to 0.
 struct PropertyMolang<'a> {
     rng: &'a mut StdRng,
+    /// The number and bool properties before the assignment.
+    properties: Vec<(String, f32)>,
+}
+
+impl<'a> PropertyMolang<'a> {
+    fn of(world: &World, mob: Entity, rng: &'a mut StdRng) -> Self {
+        let number = |(name, value): (&str, NamedPropertyValue<'_>)| {
+            let value = match value {
+                NamedPropertyValue::Bool(value) => f32::from(u8::from(value)),
+                NamedPropertyValue::Int(value) => value as f32,
+                NamedPropertyValue::Float(value) => value,
+                NamedPropertyValue::Enum(_) => return None,
+            };
+            Some((name.to_owned(), value))
+        };
+        let properties = world
+            .get::<ActorProperties>(mob)
+            .map(|properties| properties.named_values().filter_map(number).collect())
+            .unwrap_or_default();
+        Self { rng, properties }
+    }
 }
 
 impl MolangContext for PropertyMolang<'_> {
-    fn query(&mut self, _: QueryId, _: &[MolangValue]) -> Option<MolangValue> {
-        None
+    fn query(&mut self, id: QueryId, args: &[MolangValue]) -> Option<MolangValue> {
+        let (Some(BuiltinQuery::Property), [MolangValue::Str(wanted)]) =
+            (BuiltinQuery::from_id(id), args)
+        else {
+            return None;
+        };
+        self.properties
+            .iter()
+            .find(|(name, _)| name.as_str() == wanted.as_ref())
+            .map(|&(_, value)| MolangValue::Num(value))
     }
     fn variable(&self, _: &str) -> Option<MolangValue> {
         None
@@ -721,21 +784,14 @@ fn fire_inner(
                     .expect(SAME_DEFINITION);
             }
             EventEffect::SetProperty(assignment) => {
+                let mut molang = PropertyMolang::of(world, entity, rng);
                 world
                     .get_mut::<ActorProperties>(entity)
                     .expect("every mob carries ActorProperties from spawn_mob")
-                    .apply(assignment, &mut PropertyMolang { rng })?;
+                    .apply(assignment, &mut molang)?;
             }
-            // Heard by nothing yet (`archetype::MobBindings`).
-            EventEffect::Action {
-                kind: EventAction::EmitVibration,
-                ..
-            } => {}
-            EventEffect::Action { kind, .. } => {
-                unreachable!(
-                    "event action {} was bound, but mob archetypes do not bind it",
-                    kind.key()
-                );
+            EventEffect::Action { binding, .. } => {
+                archetype.actions[binding.0 as usize].run(world, entity);
             }
         }
     }

@@ -204,6 +204,9 @@ defaults! {
     max_turn -> f32 = p::MOVEMENT_BASIC_MAX_TURN;
     sway_amplitude -> f32 = p::MOVEMENT_SWAY_AMPLITUDE;
     sway_frequency -> f32 = p::MOVEMENT_SWAY_FREQUENCY;
+    start_speed -> f32 = p::MOVEMENT_GLIDE_START_SPEED;
+    speed_when_turning -> f32 = p::MOVEMENT_GLIDE_SPEED_WHEN_TURNING;
+    flying_speed -> f32 = p::FLYING_SPEED;
     drag_factor -> f32 = p::WATER_MOVEMENT_DRAG_FACTOR;
     allow_name_tag_renaming -> bool = p::NAMEABLE_ALLOW_NAME_TAG_RENAMING;
     always_show -> bool = p::NAMEABLE_ALWAYS_SHOW;
@@ -921,6 +924,52 @@ pub struct MovementSway {
     pub sway_frequency: f32,
 }
 
+/// `minecraft:movement.hover`: the move control of a mob that hovers.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementHover {
+    /// Maximum turn per tick, in degrees.
+    #[serde(default = "max_turn")]
+    pub max_turn: f32,
+}
+
+/// `minecraft:movement.fly`: the move control of a mob that flies.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementFly {
+    /// Maximum turn per tick, in degrees.
+    #[serde(default = "max_turn")]
+    pub max_turn: f32,
+    #[serde(default = "start_speed")]
+    pub start_speed: f32,
+    #[serde(default = "speed_when_turning")]
+    pub speed_when_turning: f32,
+}
+
+/// `minecraft:movement.glide`: the move control of a mob that glides (the
+/// phantom).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementGlide {
+    /// Maximum turn per tick, in degrees.
+    #[serde(default = "max_turn")]
+    pub max_turn: f32,
+    /// Speed the glide starts at.
+    #[serde(default = "start_speed")]
+    pub start_speed: f32,
+    /// Speed the mob adjusts to when it turns quickly.
+    #[serde(default = "speed_when_turning")]
+    pub speed_when_turning: f32,
+}
+
+/// `minecraft:flying_speed`, in blocks per tick.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlyingSpeed {
+    #[serde(default = "flying_speed")]
+    pub value: f32,
+}
+
 /// `minecraft:nameable`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1010,6 +1059,19 @@ pub struct NavigationGeneric(pub NavigationWalk);
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(transparent)]
 pub struct NavigationFloat(pub NavigationWalk);
+
+/// `minecraft:navigation.hover`: the fields of `minecraft:navigation.walk`,
+/// for a mob that paths through the air and stays up (the bee, the allay).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(transparent)]
+pub struct NavigationHover(pub NavigationWalk);
+
+/// `minecraft:navigation.fly`: the fields of `minecraft:navigation.walk`,
+/// for a mob that paths through the air and comes down when it has nowhere
+/// to go (the parrot).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(transparent)]
+pub struct NavigationFly(pub NavigationWalk);
 
 /// `minecraft:offspring` (1.26): the offspring half of the old breedable
 /// fields.
@@ -1994,6 +2056,31 @@ defaults! {
     looked_at_set_target -> LookedAtSetTarget = LookedAtSetTarget::Never;
 }
 
+/// `minecraft:reflect_projectiles`: projectiles that hit the owner bounce off
+/// it (the breeze). Fields after the published form
+/// (`minecraft_reflect_projectiles.form.json`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReflectProjectiles {
+    /// Degrees added to the projectile's heading around the y axis.
+    #[serde(default)]
+    pub azimuth_angle: Option<MolangValue>,
+    /// Degrees added to its pitch.
+    #[serde(default)]
+    pub elevation_angle: Option<MolangValue>,
+    /// The projectile types that bounce, without their namespace.
+    pub reflected_projectiles: Vec<String>,
+    /// Scales the projectile's speed.
+    #[serde(default)]
+    pub reflection_scale: Option<MolangValue>,
+    #[serde(default = "reflection_sound")]
+    pub reflection_sound: String,
+}
+
+defaults! {
+    reflection_sound -> String = "reflect".to_owned();
+}
+
 /// `minecraft:teleport`: random teleports, and teleports toward a target.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2226,6 +2313,62 @@ pub struct MobEffect {
     pub mob_effect: String,
 }
 
+/// `minecraft:movement.amphibious`: a move control that swims in water and
+/// walks on land.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementAmphibious {
+    /// Degrees per tick.
+    #[serde(default = "max_turn")]
+    pub max_turn: f32,
+}
+
+/// `minecraft:drying_out_timer`: how long a water animal lasts out of water
+/// and rain.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DryingOutTimer {
+    /// Seconds.
+    #[serde(default)]
+    pub total_time: f32,
+    /// Seconds a splash water bottle adds.
+    #[serde(default)]
+    pub water_bottle_refill_time: f32,
+    pub dried_out_event: Option<EventTrigger>,
+    pub stopped_drying_out_event: Option<EventTrigger>,
+    pub recover_after_dried_out_event: Option<EventTrigger>,
+}
+
+/// `minecraft:bribeable`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bribeable {
+    /// Seconds before the entity can be bribed again.
+    #[serde(default = "bribe_cooldown")]
+    pub bribe_cooldown: f32,
+    #[serde(default, deserialize_with = "super::de::optional_one_or_many")]
+    pub bribe_items: Option<Vec<String>>,
+}
+
+/// `minecraft:combat_regeneration`: whoever kills the mob's target gets
+/// Regeneration I and loses Mining Fatigue.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CombatRegeneration {
+    #[serde(default)]
+    pub apply_to_family: bool,
+    #[serde(default)]
+    pub apply_to_self: bool,
+    #[serde(default = "combat_regeneration_duration")]
+    pub regeneration_duration: MobEffectTime,
+}
+
+defaults! {
+    bribe_cooldown -> f32 = p::BRIBE_COOLDOWN;
+    combat_regeneration_duration -> MobEffectTime =
+        MobEffectTime::Seconds(p::COMBAT_REGENERATION_DURATION);
+}
+
 defaults! {
     entity_sensor_find_players_only -> bool = p::ENTITY_SENSOR_FIND_PLAYERS_ONLY;
     entity_sensor_relative_range -> bool = p::ENTITY_SENSOR_RELATIVE_RANGE;
@@ -2361,13 +2504,16 @@ dynamic_bodies!(
     Boostable,
     Breathable,
     Breedable,
+    Bribeable,
     CelebrateHunt,
     Color,
     Color2,
+    CombatRegeneration,
     ConditionalBandwidthOptimization,
     CustomHitTest,
     DamageSensor,
     Despawn,
+    DryingOutTimer,
     Dweller,
     EconomyTradeTable,
     EntitySensor,
@@ -2375,6 +2521,7 @@ dynamic_bodies!(
     EquipItem,
     Equipment,
     Explode,
+    FlyingSpeed,
     FollowRange,
     Genetics,
     Giveable,
@@ -2394,18 +2541,25 @@ dynamic_bodies!(
     MobEffect,
     MobEffectImmunity,
     Movement,
+    MovementAmphibious,
     MovementBasic,
+    MovementFly,
     MovementGeneric,
+    MovementGlide,
+    MovementHover,
     MovementJump,
     MovementSkip,
     MovementSway,
     Nameable,
     NavigationClimb,
     NavigationFloat,
+    NavigationFly,
     NavigationGeneric,
+    NavigationHover,
     NavigationWalk,
     Offspring,
     PushableByBlock,
+    ReflectProjectiles,
     Rideable,
     Scale,
     Scheduler,

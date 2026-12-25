@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::drowned::summon;
 use super::facets::{Arena, SURFACE};
 use super::pets::{flag, wait};
-use super::raiders::{GROUND, hit, target, tough_player, without};
+use super::raiders::{GROUND, hit, target, tough_player};
 use super::villager::{
     UNSKILLED, VILLAGER, WORK, claims, family, fire, look, put, put_bed, village, villager,
 };

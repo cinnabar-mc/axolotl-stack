@@ -47,8 +47,10 @@ use crate::entity::components::{GameMode, MainInventory, Position};
 use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::item::user_data::{MAX_SHOWN_BYTES, fits};
+use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::world::block_entity::BlockEntity;
+use crate::world::chunk::{Chunk, MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::{BlockChanged, ChunkData, world_to_chunk_coords, world_to_local_coords};
 
 pub(crate) use banner::dress as dress_banner;
@@ -79,14 +81,61 @@ pub(crate) fn install(world: &mut World) {
     world.init_resource::<Loaded>();
     world.init_resource::<Readings>();
     world.add_observer(watch_loaded);
+    world.add_observer(watch_hives);
     world.add_observer(forget_reading);
 }
 
-/// Campfires and lecterns of chunks loaded since the last tick.
+/// Campfires, lecterns and hives of chunks loaded since the last tick, and the
+/// blocks that became a hive in it.
 #[derive(Resource, Debug, Default)]
-struct Loaded(Vec<IVec3>);
+struct Loaded {
+    blocks: Vec<IVec3>,
+    hives: Vec<IVec3>,
+}
 
-/// Observer: note the campfires and lecterns of a chunk that loads.
+/// Whether the block state `state` is a beehive or bee nest.
+fn is_hive(blocks: &BlockRegistry, state: u32) -> bool {
+    [BlockId::BEEHIVE, BlockId::BEE_NEST]
+        .into_iter()
+        .filter_map(|id| blocks.get(id.0))
+        .any(|hive| (hive.min_state_id..=hive.max_state_id).contains(&state))
+}
+
+/// Every hive of `chunk`: the generators leave nests without an actor, so
+/// they are found by their block, in the sections whose palette has one.
+fn hives_of(chunk: &Chunk, blocks: &BlockRegistry, out: &mut Vec<IVec3>) {
+    let sections = (MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16).step_by(16);
+    for bottom in sections {
+        if !chunk.section_may_contain(bottom, |state| is_hive(blocks, state)) {
+            continue;
+        }
+        for y in bottom..bottom + 16 {
+            for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+                let pos = IVec3::new(chunk.x * 16 + x, y, chunk.z * 16 + z);
+                let (local_x, local_y, local_z) = world_to_local_coords(pos.x, pos.y, pos.z);
+                if is_hive(blocks, chunk.get_block(local_x, local_y, local_z)) {
+                    out.push(pos);
+                }
+            }
+        }
+    }
+}
+
+/// Observer: note a block that became a hive.
+fn watch_hives(
+    changed: On<BlockChanged>,
+    blocks: Option<Res<BlockRegistryResource>>,
+    mut loaded: ResMut<Loaded>,
+) {
+    let change = changed.event();
+    if blocks.is_some_and(|blocks| {
+        is_hive(&blocks.0, change.new_block) && !is_hive(&blocks.0, change.old_block)
+    }) {
+        loaded.hives.push(change.block_pos);
+    }
+}
+
+/// Observer: note the campfires, lecterns and hives of a chunk that loads.
 fn watch_loaded(
     add: On<Add, ChunkData>,
     chunks: Query<&ChunkData>,
@@ -104,9 +153,10 @@ fn watch_loaded(
             .get_by_runtime_id(chunk.inner.get_block(local_x, local_y, local_z))
             .and_then(Kind::of);
         if matches!(kind, Some(Kind::Campfire | Kind::Lectern)) {
-            loaded.0.push(IVec3::new(x, y, z));
+            loaded.blocks.push(IVec3::new(x, y, z));
         }
     }
+    hives_of(&chunk.inner, &blocks.0, &mut loaded.blocks);
 }
 
 /// The group of a block of this module.
@@ -208,6 +258,10 @@ pub(crate) struct Broken {
     pub own: Option<ItemStack>,
     /// What it held.
     contents: Vec<ItemStack>,
+    /// Who lived in it, and the block's item with them inside: they go with
+    /// one of the two, never both.
+    bees: Vec<beehive::Occupant>,
+    with_bees: Option<ItemStack>,
 }
 
 impl Broken {
@@ -215,6 +269,18 @@ impl Broken {
     pub(crate) fn spill(self, world: &mut World, pos: IVec3) {
         for stack in self.contents {
             super::block_drops::pop_resource(world, pos, stack);
+        }
+        beehive::spill(world, pos, &self.bees);
+    }
+
+    /// A player broke the block with `tool`: with silk touch the bees stay in
+    /// the item.
+    pub(crate) fn broken_with(&mut self, world: &World, tool: Option<&ItemStack>) {
+        if beehive::takes_bees(world, tool)
+            && let Some(item) = self.with_bees.take()
+        {
+            self.own = Some(item);
+            self.bees.clear();
         }
     }
 }
@@ -228,14 +294,57 @@ pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
         Some(Kind::Banner) => {
             return Broken {
                 own: banner::item(world, pos),
-                contents: Vec::new(),
+                ..Broken::default()
+            };
+        }
+        Some(Kind::Hive) => {
+            let (bees, with_bees) = beehive::take_all(world, pos);
+            return Broken {
+                bees,
+                with_bees,
+                ..Broken::default()
             };
         }
         _ => Vec::new(),
     };
     Broken {
-        own: None,
         contents,
+        ..Broken::default()
+    }
+}
+
+/// `bee` flew home to the hive at `pos`.
+pub(crate) fn bee_returned(world: &mut World, bee: Entity, pos: IVec3) {
+    beehive::returned(world, bee, pos);
+}
+
+/// The block `block` was placed at `pos` by `player`: a hive keeps the bees of
+/// its item. Returns whether it is a hive.
+pub(crate) fn placed_hive(
+    world: &mut World,
+    player: Entity,
+    pos: IVec3,
+    block: &BlockEntry,
+) -> bool {
+    let hive = Kind::of(block) == Some(Kind::Hive);
+    if hive {
+        let held = super::item_use::held(world, player).map(|(_, stack)| stack);
+        beehive::placed(world, pos, held.as_ref());
+    }
+    hive
+}
+
+/// A dispenser uses `stack` on the hive in front of it: what is left of the
+/// honey's container, `None` when there is no honey to take.
+pub(crate) fn dispensed_at_hive(
+    world: &mut World,
+    pos: IVec3,
+    stack: &ItemStack,
+) -> Option<ItemStack> {
+    match stack.item_id() {
+        "minecraft:shears" => beehive::sheared_by_dispenser(world, pos).then(ItemStack::empty),
+        "minecraft:glass_bottle" => beehive::bottled_by_dispenser(world, pos),
+        _ => None,
     }
 }
 
@@ -428,11 +537,15 @@ pub(crate) fn tick(world: &mut World) {
         due
     };
     world.get_resource_or_init::<Moves>().0.clear();
-    let loaded = std::mem::take(&mut world.get_resource_or_init::<Loaded>().0);
-    for pos in loaded {
+    let loaded = std::mem::take(&mut *world.get_resource_or_init::<Loaded>());
+    for pos in loaded.hives {
+        beehive::appeared(world, pos);
+    }
+    for pos in loaded.blocks {
         match at(world, pos).and_then(|(block, _)| Kind::of(&block)) {
             Some(Kind::Campfire) => campfire::loaded(world, pos),
             Some(Kind::Lectern) => lectern::loaded(world, pos),
+            Some(Kind::Hive) => beehive::loaded(world, pos),
             _ => {}
         }
     }
@@ -445,6 +558,7 @@ pub(crate) fn tick(world: &mut World) {
     lectern::turn_pages(world);
     frame::turn_items(world);
     campfire::tick(world);
+    beehive::tick(world);
     show_changes(world);
 }
 

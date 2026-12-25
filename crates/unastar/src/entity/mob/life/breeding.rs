@@ -134,6 +134,17 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
     }
 }
 
+/// The coat of a baby from the spawn egg used on `parent`, when the parent's
+/// definition says how often a coat mutates: without one an axolotl's baby
+/// would be the rare blue. Provisional: Java Edition breeds the mob with
+/// itself.
+pub(crate) fn egg_coat(world: &mut World, parent: Entity) -> Option<std::sync::Arc<str>> {
+    let mutation = world.get::<OffspringConfig>(parent)?.variant_mutation;
+    (mutation > 0.0)
+        .then(|| inherited_variant(world, [parent, parent], mutation))
+        .flatten()
+}
+
 /// Two parents have their babies at `position`; `false` when one could not be
 /// spawned.
 fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) -> bool {

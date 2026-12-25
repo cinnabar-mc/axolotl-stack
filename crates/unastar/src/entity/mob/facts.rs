@@ -18,6 +18,7 @@ use unastar_rules::filter::{BuiltinTest, Fact, FilterTest, Subject};
 use bevy_ecs::prelude::*;
 
 use super::ai::Candidate;
+use super::components::Home;
 use super::components::color::color_of;
 use super::constants::{DYE_ITEMS, FIRE_IMMUNE_CAUSES, HURT_TICKS, MAGMA_BLOCK};
 use super::state::{AttackTarget, LastHurt};
@@ -37,10 +38,10 @@ pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::InOverworld
         | BuiltinTest::TargetDistance
         | BuiltinTest::WeatherAtPosition => subject == Subject::Self_,
-        // The world's clock: the same for every subject.
-        BuiltinTest::HourlyClockTime => true,
-        BuiltinTest::ActorHealth
-        | BuiltinTest::HasMobEffect
+        BuiltinTest::ActorHealth => {
+            matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
+        }
+        BuiltinTest::HasMobEffect
         | BuiltinTest::HasTarget
         | BuiltinTest::IsColor
         | BuiltinTest::IsMissingHealth
@@ -50,6 +51,8 @@ pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::OnFire
         | BuiltinTest::OnHotBlock
         | BuiltinTest::TakingFireDamage => matches!(subject, Subject::Self_ | Subject::Other),
+        // The sky is the same for every subject.
+        BuiltinTest::Weather => true,
         _ => false,
     }
 }
@@ -96,6 +99,16 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
             let target = Candidate::of(world, world.get::<AttackTarget>(entity)?.0)?;
             Fact::Number(world.get::<Position>(entity)?.0.distance(target.pos))
         }
+        BuiltinTest::HomeDistance => {
+            let home = world.get::<Home>(entity)?.0;
+            Fact::Number(world.get::<Position>(entity)?.0.distance(home))
+        }
+        BuiltinTest::HourlyClockTime => {
+            Fact::Number(world.get_resource::<WorldTime>()?.time_of_day() as f64)
+        }
+        BuiltinTest::IsBoundToCreakingHeart => {
+            Fact::Bool(crate::server::game::creaking_heart::is_bound(world, entity))
+        }
         BuiltinTest::HasNametag => {
             Fact::Bool(crate::command::context::name_tag(world, entity).is_some())
         }
@@ -109,19 +122,29 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
                     == Some(want),
             )
         }
-        BuiltinTest::HourlyClockTime => {
-            Fact::Number(world.get_resource::<WorldTime>()?.time_of_day() as f64)
-        }
         // A server runs one dimension, the configured one.
         BuiltinTest::InOverworld => Fact::Bool(
             world
                 .get_resource::<ChunkManager>()
                 .is_none_or(|chunks| chunks.dimension() == OVERWORLD_DIMENSION),
         ),
+        BuiltinTest::Weather => Fact::Matches(is_weather(world, test.value.as_str()?)),
         // Raids are not implemented: no actor is ever part of one.
         BuiltinTest::IsRaider => Fact::Bool(false),
         _ => return None,
     })
+}
+
+/// `weather`: the state `/weather query` reports, or `precipitation` for any
+/// but clear skies.
+fn is_weather(world: &World, wanted: &str) -> bool {
+    use crate::world::weather::{WeatherState, levels};
+    let (levels, now) = levels(world);
+    match levels.reported(now) {
+        WeatherState::Clear => wanted == "clear",
+        WeatherState::Rain => matches!(wanted, "rain" | "precipitation"),
+        WeatherState::Thunder => matches!(wanted, "thunderstorm" | "precipitation"),
+    }
 }
 
 /// Whether viewers see `entity` with the actor flag.

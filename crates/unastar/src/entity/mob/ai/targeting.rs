@@ -50,6 +50,8 @@ pub enum TargetSource {
     Nearest,
     /// `behavior.target_when_pushed` (`super::golem`).
     Pushed,
+    /// `behavior.wither_target_highest_damage` (`super::wither`).
+    HighestDamage,
     OwnerHurtBy,
     OwnerHurt,
     /// `behavior.nearest_prioritized_attackable_target`
@@ -296,7 +298,9 @@ impl GoalContext<'_> {
         if target.player && self.untargetable_player(target.entity) {
             return None;
         }
-        if self.world.get::<CannotBeAttacked>(target.entity).is_some() {
+        if self.world.get::<CannotBeAttacked>(target.entity).is_some()
+            || super::play_dead::plays_dead(self.world, target.entity)
+        {
             return None;
         }
         if !base.attack_owner && super::owner::spares(self.world, self.entity, target.entity) {
