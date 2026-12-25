@@ -13,9 +13,9 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 865 | 2536 | 489 | 146 | 46 | 15.7% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 850 | 2354 | 663 | 169 | 46 | 20.6% |
 | [Blocks](#blocks) | 1477 | 0 | 325 | 560 | 425 | 167 | 75.2% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 97 | 810 | 619 | 644 | 177 | 58.2% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 97 | 789 | 640 | 644 | 177 | 59.2% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 38 | 2 | 40 | 1 | 51.9% |
 | [Protocol](#protocol) | 231 | 112 | 33 | 40 | 31 | 15 | 32.9% |
@@ -66,11 +66,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 10 |
 
-**Items**: 0 open rows free, 907 claimed.
+**Items**: 0 open rows free, 886 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 907 |
+| Item use | lane ITEMS | 2026-10-29 | 886 |
 
 **Commands**: 0 open rows free, 39 claimed.
 
@@ -135,36 +135,36 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| pushable_by_block | 117 | 2 | 115 | 0 | 0 | 0 | 0.0% |
-| conditional_bandwidth_optimization | 116 | 98 | 12 | 0 | 5 | 1 | 4.3% |
-| type_family | 124 | 1 | 94 | 28 | 0 | 1 | 22.8% |
+| pushable_by_block | 117 | 2 | 93 | 21 | 1 | 0 | 18.8% |
 | nameable | 93 | 0 | 93 | 0 | 0 | 0 | 0.0% |
-| physics | 125 | 0 | 92 | 23 | 9 | 1 | 25.8% |
-| collision_box | 124 | 0 | 90 | 20 | 13 | 1 | 26.8% |
-| pushable_by_entity | 109 | 0 | 89 | 20 | 0 | 0 | 18.3% |
+| physics | 125 | 0 | 89 | 26 | 9 | 1 | 28.2% |
+| type_family | 124 | 1 | 87 | 35 | 0 | 1 | 28.5% |
+| collision_box | 124 | 0 | 87 | 21 | 15 | 1 | 29.3% |
+| pushable_by_entity | 109 | 0 | 85 | 24 | 0 | 0 | 22.0% |
 | breathable | 84 | 1 | 83 | 0 | 0 | 0 | 0.0% |
-| is_hidden_when_invisible | 92 | 1 | 74 | 0 | 17 | 0 | 18.5% |
-| health | 94 | 1 | 73 | 12 | 7 | 1 | 20.4% |
-| movement | 92 | 0 | 68 | 11 | 13 | 0 | 26.1% |
-| hurt_on_condition | 87 | 0 | 67 | 19 | 0 | 1 | 22.1% |
-| experience_reward | 80 | 0 | 61 | 19 | 0 | 0 | 23.8% |
-| jump.static | 79 | 0 | 61 | 16 | 2 | 0 | 22.8% |
-| loot | 78 | 0 | 59 | 18 | 0 | 1 | 23.4% |
+| conditional_bandwidth_optimization | 116 | 83 | 0 | 26 | 6 | 1 | 27.8% |
+| health | 94 | 1 | 69 | 12 | 11 | 1 | 24.7% |
+| is_hidden_when_invisible | 92 | 1 | 64 | 0 | 27 | 0 | 29.3% |
+| movement | 92 | 0 | 65 | 11 | 16 | 0 | 29.3% |
+| hurt_on_condition | 87 | 0 | 63 | 23 | 0 | 1 | 26.7% |
+| jump.static | 79 | 0 | 59 | 18 | 2 | 0 | 25.3% |
 | can_climb | 57 | 0 | 57 | 0 | 0 | 0 | 0.0% |
+| loot | 78 | 0 | 55 | 22 | 0 | 1 | 28.6% |
 | spawn_rules | 59 | 5 | 50 | 4 | 0 | 0 | 6.8% |
-| behavior.look_at_player | 69 | 0 | 53 | 16 | 0 | 0 | 23.2% |
-| despawn | 76 | 0 | 53 | 23 | 0 | 0 | 30.3% |
-| behavior.random_stroll | 64 | 0 | 51 | 13 | 0 | 0 | 20.3% |
-| navigation.walk | 66 | 0 | 48 | 17 | 1 | 0 | 27.3% |
-| movement.basic | 65 | 0 | 47 | 17 | 1 | 0 | 27.7% |
+| experience_reward | 80 | 0 | 53 | 27 | 0 | 0 | 33.8% |
+| behavior.look_at_player | 69 | 0 | 51 | 18 | 0 | 0 | 26.1% |
+| despawn | 76 | 0 | 49 | 27 | 0 | 0 | 35.5% |
+| navigation.walk | 66 | 0 | 47 | 18 | 1 | 0 | 28.8% |
+| movement.basic | 65 | 0 | 46 | 18 | 1 | 0 | 29.2% |
+| behavior.random_stroll | 64 | 0 | 45 | 19 | 0 | 0 | 29.7% |
 | leashable | 43 | 38 | 5 | 0 | 0 | 0 | 0.0% |
-| behavior.float | 49 | 0 | 42 | 7 | 0 | 0 | 14.3% |
 | leashable_to | 42 | 37 | 5 | 0 | 0 | 0 | 0.0% |
-| behavior.random_look_around | 55 | 0 | 39 | 16 | 0 | 0 | 29.1% |
-| damage_sensor | 39 | 0 | 37 | 1 | 1 | 0 | 5.1% |
+| behavior.float | 49 | 0 | 40 | 9 | 0 | 0 | 18.4% |
+| behavior.random_look_around | 55 | 0 | 37 | 18 | 0 | 0 | 32.7% |
 | rideable | 36 | 26 | 10 | 0 | 0 | 0 | 0.0% |
-| scale | 47 | 0 | 36 | 6 | 5 | 0 | 23.4% |
-| attack | 48 | 0 | 35 | 12 | 1 | 0 | 27.1% |
+| damage_sensor | 39 | 0 | 35 | 3 | 1 | 0 | 10.3% |
+| scale | 47 | 0 | 34 | 8 | 5 | 0 | 27.7% |
+| is_baby | 44 | 0 | 32 | 11 | 1 | 0 | 27.3% |
 
 ### Entities gaps
 
@@ -188,7 +188,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **object**
 
-- `minecraft:tnt`: spawned by power and explosions; its block motion is the shared physics, not compared with BDS; pistons do not push it
+- `minecraft:tnt`: spawned by power and explosions; its block motion is the shared physics, not compared with BDS
 - missing: `minecraft:area_effect_cloud`, `minecraft:armor_stand`, `minecraft:boat`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:command_block_minecart`, `minecraft:cushion`, `minecraft:eye_of_ender_signal`, `minecraft:fireworks_rocket`, `minecraft:hopper_minecart`, `minecraft:lightning_bolt`, `minecraft:minecart` and 3 more
 
 **passive**
@@ -213,8 +213,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
 - every projectile is dodged like an arrow: `minecraft:enderman/teleport`
 - it does not rain where it snows or in a biome without rain: `minecraft:enderman/hurt_on_condition`
+- pistons push every mob, also those without minecraft:pushable_by_block (the vex and the bat); what BDS does with those was not measured: `minecraft:bogged/pushable_by_block`
 - rain ends for mobs with /weather clear when our rain level says so: `minecraft:enderman/hurt_on_condition`
 - sky light alone decides whether daylight makes an enderman teleport: `minecraft:enderman/teleport`
+- the ambient.in.water name is chosen by the is_underwater rule (the breathing point below the water's surface); when BDS chooses it is not measured: `minecraft:drowned/ambient_sound_interval`
 - the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
 
 ## Blocks
@@ -413,7 +415,7 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | other_tools | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% |
 | potions_drinks | 3 | 0 | 0 | 0 | 2 | 1 | 100.0% |
 | ranged_weapons | 8 | 0 | 2 | 2 | 4 | 0 | 75.0% |
-| spawn_eggs | 91 | 0 | 85 | 1 | 4 | 1 | 5.6% |
+| spawn_eggs | 91 | 0 | 64 | 22 | 4 | 1 | 28.9% |
 | throwables | 16 | 6 | 2 | 0 | 8 | 0 | 50.0% |
 | tools | 280 | 29 | 35 | 1 | 211 | 4 | 76.8% |
 
@@ -422,7 +424,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | block_placer | 1504 | 28 | 692 | 615 | 0 | 169 | 46.1% |
-| spawn_egg | 91 | 0 | 85 | 1 | 4 | 1 | 5.6% |
+| spawn_egg | 91 | 0 | 64 | 22 | 4 | 1 | 28.9% |
 | entity_placer | 33 | 31 | 0 | 0 | 0 | 2 | 0.0% |
 | bundle | 17 | 17 | 0 | 0 | 0 | 0 | 0.0% |
 | durability | 83 | 2 | 10 | 2 | 67 | 2 | 85.2% |
@@ -493,9 +495,9 @@ Sub-rows by facet, most incomplete first (25 of 25):
 - `minecraft:allay_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:allay does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:armadillo_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:armadillo does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:axolotl_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:axolotl does not spawn on main (its definition does not compile to an archetype)
-- `minecraft:bat_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:bat does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:bee_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:bee does not spawn on main (its definition does not compile to an archetype)
-- 80 more partial rows with other gaps (see [items.toml](items.toml))
+- `minecraft:blaze_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:blaze does not spawn on main (its definition does not compile to an archetype)
+- 59 more partial rows with other gaps (see [items.toml](items.toml))
 
 **throwables**
 
