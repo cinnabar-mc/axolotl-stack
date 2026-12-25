@@ -735,8 +735,10 @@ fn die(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) {
         // BDS tells it twice.
         send_actor_event(world, dragon, EnumsActorEvent::Death, 0);
         set_health(world, dragon, LAST_HEALTH);
-        state.target = prey(world, feet, PLAYER_RANGE).map(|(player, _)| player);
-        if state.target.is_some() {
+        // It warns the nearest player at once.
+        let target = prey(world, feet, PLAYER_RANGE).map(|(player, _)| player);
+        watch(state, target);
+        if std::mem::take(&mut state.warns) {
             warn(world, dragon, state, feet);
         }
         Phase::Dying(0)

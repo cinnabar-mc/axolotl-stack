@@ -625,7 +625,8 @@ fn a_lost_crystal_hurts_the_dragon_as_on_bds() {
     let mut end = End::open(dir.path());
     end.arrive();
     let dragon = end.dragon();
-    let point = |at: &Json| DVec3::from_array([0usize, 1, 2].map(|axis| at[axis].as_f64().unwrap()));
+    let point =
+        |at: &Json| DVec3::from_array([0usize, 1, 2].map(|axis| at[axis].as_f64().unwrap()));
     let rows = native["losses"].as_array().unwrap();
     assert_eq!(rows.len(), 9);
     for (index, row) in rows.iter().enumerate() {
