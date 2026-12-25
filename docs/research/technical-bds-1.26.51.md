@@ -18,8 +18,8 @@ the first tick in which each saw a change; a change lies between the last that m
    [`order`, `order_redstone`, `order_ticks`]:
    1. random ticks;
    2. repeating command blocks;
-   3. scheduled ticks: sand looking down, water, coral;
-   4. block actors: hoppers, furnaces, pistons starting and landing;
+   3. scheduled ticks: sand looking down, water, coral, fire;
+   4. block actors: hoppers, furnaces, campfires, pistons starting and landing;
    5. what the last circuit update decided: dust, repeaters, comparators, lamps, rails, trapdoors, dispensers, lit TNT.
 4. Entities: movement, landing sand, items onto plates, TNT going off.
 5. **The circuit update**, every second tick: it reads its inputs here. What it decides is carried out in step 3 of the next
@@ -45,6 +45,21 @@ each time); an item that is there a turn earlier goes to the hopper every time (
 very tick in which water (which waits 5) comes beside it; a tick earlier the water saves it. Water that wants into the cell of sand that lost its
 ground in that tick still finds the sand, and flows five ticks after it has left. For works with a fixed wait this is the same as an order by kind, the
 longest wait first; the two cannot be told apart. A block set beside living coral starts its 45 ticks anew.
+
+**Campfires take part in the random order of the block actors** [`order_campfire`: a piston breaks the fire in the very tick its food is done]: the food
+came off first 16 times of 30. It comes off 599 ticks after the click that laid it shows in the inventory, always.
+
+**Fire has its turn with the scheduled ticks.** Of eight instruments the command blocks of its own chunk see a new age a tick later, those of the next
+chunk, the carts and the tick function in the same tick [`order_fire`, all seven ages in two sessions]. Against a piston it comes first [`order_burn`: wool set
+beside a fire in the tick a piston starts to carry it off]: it burned before the piston in 154 cells of 944 (four sessions); if fire always came first,
+the rate of the ticks before would give 182 ± 12, by chance 91 ± 9.
+
+- **A fire's first turn is in the tick it is lit**, the next ones every **(30 to 39) / `randomTickSpeed` ticks, rounded up** [`fire_ages_3`: 10, 11, 12 and 13 ticks,
+  13, 48, 54 and 57 times]. At speed 100 it acts every tick, **at speed 0 never**, whatever `doFireTick` says (one session each).
+- In a turn it ages by one with a chance of one in three (the first turn: 105 of 320). On grass and stone it goes out with the step after age 3, on netherrack it
+  never ages.
+
+Ours (`fire/mod.rs`): the first turn after 30 to 39 ticks, and the random tick speed is not looked at.
 
 **A record** goes from the jukebox into the hopper below 1,442 ticks after a hopper put it in ("11", 71 seconds), 16 of 16; the comparator beside reads it
 until then [`order_rest`, `jukebox`].
