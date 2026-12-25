@@ -10,6 +10,7 @@
     python tools/bds-sweep/gameplay_tables.py recipes SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py ambient SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py enderman SWEEP_DIR...
+    python tools/bds-sweep/gameplay_tables.py enchanting SWEEP_DIR...
 
 - `infested`: `infested_creative`, `infested_destroy` and `infested_blast`
   (`infested.py`) to `measured/infested/infested_release.json`: per way of
@@ -42,6 +43,9 @@
 - `enderman`: `enderman-more` sweeps to `bds-1.26.51-enderman-more.json`
   there: hurts under each roof, shots dodged by projectile, shots dodged with
   few places to land, and random teleports under block light.
+- `enchanting`: `enchanting` sweeps (with `--client-capture`) to
+  `crates/unastar/src/server/game/inventory/stations/testdata/bds-enchanting-requests.json`:
+  each request, the offers shown, BDS's status and what the player had left.
 """
 
 from __future__ import annotations
@@ -578,9 +582,75 @@ def enderman(sweeps: list[Path]) -> None:
     write_fixture('bds-1.26.51-enderman-more.json', ENDERMAN_METHOD, sweeps, [rows[key] for key in sorted(rows)])
 
 
+# ------------------------------------------------------------- enchanting
+
+ENCHANT_METHOD = (
+    'sweep.py enchanting --client-capture (tools/bds-sweep/enchanting.py): the player puts a diamond sword and '
+    '`lapis` lapis in an enchanting table (with 22 bookshelves round it, or none) and asks for one offer in one '
+    'request: craft, consume the sword, consume `pays` lapis (0: the request names none), place the result. '
+    '`offer` 0 to 2 and its `cost` as shown in `offers`; `result` is the name of the response status; '
+    '`levels_left` and `lapis_left` are read on the server after what was left in the table was taken back and the '
+    'window closed. `runs`: requests that came out exactly so. Statuses: 18 Expecteditemslotnotfullyconsumed, 24 '
+    'Failedtomatchexpectedslotconsumeditem, 39 Insufficientplayerleveltoenchant, 40 Missingmaterialitem.'
+)
+
+
+def enchanting(sweeps: list[Path]) -> None:
+    found: dict[str, list] = {}
+    for sweep in sweeps:
+        items = jobs(sweep)
+        # What the client asked for, in order (it may take another offer than
+        # the script's when that costs too much).
+        log = (sweep / 'client.log').read_text(encoding='utf-8', errors='replace')
+        asked = [tuple(map(int, m)) for m in re.findall(
+            r'asking for an enchantment position=(\d+) cost=(\d+) lapis=(\d+)', log)]
+        offers: dict[str, list] = {}
+        answers: dict[str, list] = defaultdict(list)
+        here = None
+        for line in dumped(sweep / 'client-capture' / 'packets.jsonl', 'ItemStackResponse,PlayerEnchantOptions,Text'):
+            mark = re.search(r'bds-sweep:mark (\S+) (\d+)', line)
+            if mark:
+                here = mark[1]
+            elif here and 'PlayerEnchantOptionsPacket' in line:
+                costs = [int(cost) for cost in re.findall(r'\{ cost: (\d+)', line)]
+                if costs:
+                    offers[here] = costs
+            elif here and 'ItemStackResponsePacket' in line:
+                answers[here] += re.findall(r'result: (\w+)', line)
+        rows = summarize.results(sweep)
+        if len(asked) != len(rows):
+            raise SystemExit(f'{sweep}: {len(asked)} requests for {len(rows)} items')
+        for row, (position, cost, pays) in zip(rows, asked):
+            start = items[row['key']]['actions'][0]['commands']
+            levels = next((int(m[1]) for m in (re.match(r'xp (\d+)L', c) for c in start) if m), 0)
+            lapis = next((int(m[1]) for m in (re.search(r'lapis_lazuli (\d+)', c) for c in start) if m), 0)
+            if offers[row['key']][position] != cost or answers[row['key']][0] != 'Success':
+                raise SystemExit(f'{row["key"]}: the table was not filled as asked')
+            stacks = row['report']['inventory']
+            result = answers[row['key']][1]
+            enchanted = any('sword' in stack[1] and stack[3] for stack in stacks)
+            if enchanted != (result == 'Success'):
+                raise SystemExit(f'{row["key"]}: {result}, but the sword says otherwise')
+            out = {'mode': start[0].split()[1], 'levels': levels, 'lapis': lapis, 'offer': position, 'cost': cost,
+                   'pays': pays, 'result': result, 'levels_left': row['report']['level'],
+                   'lapis_left': sum(stack[2] for stack in stacks if 'lapis' in stack[1])}
+            entry = found.setdefault(json.dumps(out, sort_keys=True), [out, 0, []])
+            entry[1] += 1
+            entry[2].append(offers[row['key']])
+    rows = [{**out, 'offers': sorted({tuple(o) for o in shown}), 'runs': runs} for out, runs, shown in found.values()]
+    rows.sort(key=lambda r: (r['mode'], r['levels'], r['lapis'], r['offer'], r['pays'], r['cost']))
+    head = {'method': ENCHANT_METHOD, 'bds_version': summarize.BDS_VERSION, 'harness': summarize.harness_revision(),
+            'sweeps': [sweep.name for sweep in sweeps]}
+    path = (summarize.REPO / 'crates' / 'unastar' / 'src' / 'server' / 'game' / 'inventory' / 'stations' / 'testdata'
+            / 'bds-enchanting-requests.json')
+    lines = ',\n'.join(json.dumps(row, separators=(',', ':')) for row in rows)
+    path.write_bytes((json.dumps(head)[:-1] + f', "rows": [\n{lines}\n]}}\n').encode('utf-8'))
+    print(path.name, len(rows), 'rows', path.stat().st_size, 'bytes')
+
+
 TABLES = {'infested': infested, 'powder': powder, 'sight': sight, 'doors': doors, 'light': light,
           'tile-drops': tile_drops, 'causes': causes, 'recipes': recipes, 'ambient': ambient,
-          'enderman': enderman}
+          'enderman': enderman, 'enchanting': enchanting}
 
 
 def main() -> int:
