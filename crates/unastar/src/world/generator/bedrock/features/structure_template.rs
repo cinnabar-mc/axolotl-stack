@@ -11,8 +11,10 @@
 //! - Constraints: `block_intersection` requires every non-void template cell
 //!   (only motion-blocking ones with
 //!   `only_check_intersection_for_motion_blocking_blocks`) to cover an
-//!   allowlisted world block; `unburied` requires air directly above every
-//!   footprint column; `grounded` requires a solid block under every
+//!   allowlisted world block; `unburied` requires air above every block in the
+//!   template's top layer. Both look at the template as it would stand without
+//!   `ground_level`: so all ten sulfur springs build on just the 12 or 16 of 48
+//!   spots where BDS builds them (`bedrock_features.json`, its trial run). `grounded` requires a solid block under every
 //!   footprint column at the ground level; `leveled` samples the terrain
 //!   halfway along each side of the footprint: a solid block with a
 //!   non-solid block above must exist within `max_steepness` of the input y.
@@ -139,13 +141,15 @@ fn fits<W: BlockWorld>(
             return false;
         }
     }
+    let raised = origin.offset(0, p.ground_level, 0);
     if p.unburied {
-        let y = bbox.max.y + 1;
-        for x in bbox.min.x..=bbox.max.x {
-            for z in bbox.min.z..=bbox.max.z {
-                if ctx.get(BlockPos::new(x, y, z)) != bb::AIR {
-                    return false;
-                }
+        let top = t.size[1] - 1;
+        for (_, cell, entry) in t.cells() {
+            if cell.y == top
+                && !bb::air(t.state(entry, rotation)[0])
+                && ctx.get(world_pos(raised, cell, rotation).offset(0, 1, 0)) != bb::AIR
+            {
+                return false;
             }
         }
     }
@@ -164,7 +168,7 @@ fn fits<W: BlockWorld>(
             if i.motion_blocking_only && (primary == KEEP_LAYER || !props::blocks_motion(primary)) {
                 continue;
             }
-            if !(i.allowed)(ctx.get(world_pos(origin, cell, rotation))) {
+            if !(i.allowed)(ctx.get(world_pos(raised, cell, rotation))) {
                 return false;
             }
         }

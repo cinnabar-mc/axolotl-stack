@@ -146,7 +146,12 @@ fn scatter_feature(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
     // a draw before the roll (see "Roofed forest draw order" in the codegen
     // README).
     let body = scatter::emit(em, o.origin, &s, quote!(ctx.rng.next_u32();), call)?;
-    Ok(quote!(let origin = pos; #body))
+    let origin = if s.project_input_to_floor {
+        quote!(ctx.floor_under(pos))
+    } else {
+        quote!(pos)
+    };
+    Ok(quote!(let origin = #origin; #body))
 }
 
 fn children(o: &Obj<'_>) -> Result<Vec<String>> {
@@ -374,22 +379,11 @@ fn snap_to_surface(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
     let found = match surface {
         "floor" => scan(-1, -1),
         "ceiling" => scan(1, 1),
-        // Snap sideways to a wall in a random horizontal direction.
+        // A random one of the two horizontal surfaces: of 400 small dripstones BDS put
+        // 192 on the floor and 208 under the ceiling.
         "random_horizontal" => {
-            let embed_step = i32::from(embed);
-            quote!({
-                let (sx, sz) = [(0i32, 1i32), (-1, 0), (0, -1), (1, 0)][ctx.rng.next_int(4) as usize];
-                let mut found = None;
-                for k in 0..=#range {
-                    let at = ctx.get(pos.offset(sx * k, 0, sz * k));
-                    let support = ctx.get(pos.offset(sx * (k + 1), 0, sz * (k + 1)));
-                    if #is_open && #is_surface {
-                        found = Some(pos.offset(sx * (k + #embed_step), 0, sz * (k + #embed_step)));
-                        break;
-                    }
-                }
-                found
-            })
+            let (floor, ceiling) = (scan(-1, -1), scan(1, 1));
+            quote!(if ctx.rng.next_bool() { #floor } else { #ceiling })
         }
         other => {
             return Err(Error::data(

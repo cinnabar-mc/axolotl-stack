@@ -106,17 +106,21 @@ fn cells_of_box() -> impl Iterator<Item = (i32, i32, i32)> {
     (0..WIDTH).flat_map(|x| (0..WIDTH).flat_map(move |z| (0..HEIGHT).map(move |y| (x, y, z))))
 }
 
-/// `minecraft:sulfur_pool` (embedded in a sulfur floor at `pos`): vanilla's
-/// lake of water in a bed of sulfur, open above. It fails where the water would
+/// `minecraft:sulfur_pool`: vanilla's lake of water in a bed of sulfur, open above,
+/// in the first ground at or under `pos`, whatever it is of. It fails where the water would
 /// run out or something liquid would run in.
 ///
-/// The box is centred on `pos`: the potent sulfur that follows is searched for
+/// The box is centred on that: the potent sulfur that follows is searched for
 /// within 8 blocks to every side, which is that box.
 pub fn sulfur_pool<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos) -> Option<BlockPos> {
-    if ctx.get(pos) != bb::SULFUR || pos.y <= ctx.world.min_y() + WATER_HEIGHT {
+    let mut ground = pos;
+    while bb::air(ctx.get(ground)) && ground.y > ctx.world.min_y() + WATER_HEIGHT {
+        ground = ground.below();
+    }
+    if ground.y <= ctx.world.min_y() + WATER_HEIGHT {
         return None;
     }
-    let corner = pos.offset(-WIDTH / 2, -WATER_HEIGHT, -WIDTH / 2);
+    let corner = ground.offset(-WIDTH / 2, -WATER_HEIGHT, -WIDTH / 2);
     let at = |(x, y, z): (i32, i32, i32)| corner.offset(x, y, z);
     let carved = Carved::draw(ctx.rng);
     for cell in cells_of_box().filter(|&cell| carved.is_shell(cell)) {

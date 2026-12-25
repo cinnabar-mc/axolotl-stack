@@ -4,8 +4,8 @@
 //! `docs/quirks/bds.md`):
 //! - numeric constants, Molang strings, and distribution objects are offsets
 //!   from the input position (rules use the chunk origin at y = 0);
-//! - `project_input_to_floor` moves the base of the y offset to the heightmap
-//!   of the column computed so far;
+//! - `project_input_to_floor` first lets the input down to the floor under it:
+//!   to the block over the first solid one, out of a cave's ceiling as well.
 //! - `scatter_chance` is rolled once per scatter, before any iteration;
 //! - grid distributions advance like an odometer: the first grid axis in
 //!   evaluation order takes the iteration index, and each later one the
@@ -147,26 +147,14 @@ pub fn emit(
     for axis in s.order {
         let (var, base, index) = match axis {
             Axis::X => (quote!(wx), quote!(origin.x), 0),
-            Axis::Y => (
-                quote!(wy),
-                if s.project_input_to_floor {
-                    quote!(ctx.heightmap(wx, wz))
-                } else {
-                    quote!(origin.y)
-                },
-                1,
-            ),
+            Axis::Y => (quote!(wy), quote!(origin.y), 1),
             Axis::Z => (quote!(wz), quote!(origin.z), 2),
         };
         let coord = coord_of(s, axis);
-        if matches!(coord, Coord::Offset(0)) && !(axis == Axis::Y && s.project_input_to_floor) {
+        if matches!(coord, Coord::Offset(0)) {
             continue;
         }
-        let mut reads = coord_reads(coord);
-        if axis == Axis::Y && s.project_input_to_floor {
-            reads[0] = true;
-            reads[2] = true;
-        }
+        let reads = coord_reads(coord);
         for (i, read) in reads.into_iter().enumerate() {
             if read {
                 bind(i, &mut defined, &mut prelude);

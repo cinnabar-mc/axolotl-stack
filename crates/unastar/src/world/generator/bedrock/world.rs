@@ -7,6 +7,7 @@
 //! matches no block predicate, and writes outside it are dropped and reported
 //! as `false`, so a feature near the edge of the region fails cleanly.
 
+use super::generated::props;
 use super::rng::BedrockRandom;
 
 /// Runtime id returned for positions outside the readable region. It is not
@@ -180,6 +181,14 @@ impl<W: BlockWorld> Ctx<'_, W> {
     #[inline]
     pub fn above_top_solid(&mut self, x: i32, z: i32) -> i32 {
         self.world.above_top_solid(x, z)
+    }
+
+    /// `pos` let down until the block under it is solid.
+    pub fn floor_under(&self, mut pos: BlockPos) -> BlockPos {
+        while pos.y > self.world.min_y() && !props::is_solid(self.get(pos.below())) {
+            pos = pos.below();
+        }
+        pos
     }
 
     #[inline]

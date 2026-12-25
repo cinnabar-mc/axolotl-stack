@@ -264,13 +264,13 @@ fn place_base_block<W: BlockWorld>(ctx: &mut Ctx<'_, W>, at: BlockPos, kind: &Sp
     (kind.replaceable)(ctx.get(at)) && ctx.set(at, kind.block)
 }
 
-/// Small spike: how far a start position looks up and down for a ceiling or
-/// floor (the `vertical_search_range` of `small_dripstone_snap_to_surface_feature`).
+/// Sulfur spike: how far a start position looks up and down for a ceiling or
+/// floor. A dripstone is put beside one by `small_dripstone_snap_to_surface_feature`.
 const SMALL_SPIKE_SEARCH: i32 = 12;
 /// Chance of each extra segment of a small spike.
 const SMALL_SPIKE_TALLER: f32 = 0.2;
-/// Longest small spike.
-const SMALL_SPIKE_MAX: i32 = 4;
+/// Longest small spike: 317 of BDS's 400 are one block long and 83 two.
+const SMALL_SPIKE_MAX: i32 = 2;
 /// Vanilla patch spread under a small spike: chance per horizontal side, then
 /// of a second and third random step.
 const PATCH_SPREAD: f32 = 0.7;
@@ -280,36 +280,20 @@ const PATCH_RADIUS_3: f32 = 0.5;
 /// One small spike near `pos` (vanilla `pointed_dripstone` feature): picks a
 /// ceiling or floor reachable through open blocks (random when both are), turns
 /// the attached block and a random patch around it into the family's block,
-/// then grows a 1 to 4 long spike. Vanilla's small dripstone is 1 or 2 long
-/// (20 % taller); here every further segment has the same 20 % chance, capped
-/// at 4, which keeps vanilla's 1/2 ratio and lets the rare longer ones BDS
-/// shows appear.
+/// then grows a spike of one block, or of two with a chance of 20 %.
 fn place_small_spike<W: BlockWorld>(
     ctx: &mut Ctx<'_, W>,
     pos: BlockPos,
     kind: &SpikeKind,
+    search: i32,
 ) -> Option<BlockPos> {
     if !is_empty_or_water(ctx.get(pos)) {
         return None;
     }
     // The feature receives a point in open space (the snap moves it beside a
     // wall); it attaches to the nearest ceiling/floor within the snap range.
-    let ceiling = scan_edge(
-        ctx,
-        pos,
-        1,
-        SMALL_SPIKE_SEARCH,
-        is_empty_or_water,
-        kind.attach,
-    );
-    let floor = scan_edge(
-        ctx,
-        pos,
-        -1,
-        SMALL_SPIKE_SEARCH,
-        is_empty_or_water,
-        kind.attach,
-    );
+    let ceiling = scan_edge(ctx, pos, 1, search, is_empty_or_water, kind.attach);
+    let floor = scan_edge(ctx, pos, -1, search, is_empty_or_water, kind.attach);
     let (root_y, dy) = match (ceiling, floor) {
         (Some(c), Some(f)) => {
             if ctx.rng.next_int(2) == 0 {
@@ -1206,13 +1190,13 @@ pub fn large_dripstone_feature<W: BlockWorld>(
 
 /// `minecraft:pointed_dripstone_feature` (reached through
 /// `small_dripstone_snap_to_surface_feature`): one small pointed dripstone on
-/// the nearest floor or ceiling within 12 blocks, over a random patch of
+/// the floor under `pos` or the ceiling over it, over a random patch of
 /// dripstone blocks (see `place_small_spike`).
 pub fn pointed_dripstone_feature<W: BlockWorld>(
     ctx: &mut Ctx<'_, W>,
     pos: BlockPos,
 ) -> Option<BlockPos> {
-    place_small_spike(ctx, pos, &DRIPSTONE_KIND)
+    place_small_spike(ctx, pos, &DRIPSTONE_KIND, 1)
 }
 
 /// `minecraft:sulfur_spike_cluster_feature` (sulfur caves, 48-96 attempts per
@@ -1234,7 +1218,7 @@ pub fn sulfur_spike_feature<W: BlockWorld>(
     ctx: &mut Ctx<'_, W>,
     pos: BlockPos,
 ) -> Option<BlockPos> {
-    place_small_spike(ctx, pos, &SULFUR_KIND)
+    place_small_spike(ctx, pos, &SULFUR_KIND, SMALL_SPIKE_SEARCH)
 }
 
 #[cfg(test)]

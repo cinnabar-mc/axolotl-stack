@@ -866,8 +866,12 @@ where
             ctx.set(at, block);
         }
     }
+    // The trunk grows through ground, but does not take its place.
     for l in plan.logs.as_slice() {
-        ctx.set(l.pos, l.block);
+        let here = ctx.get(l.pos);
+        if bb::air(here) || (p.may_replace)(here) {
+            ctx.set(l.pos, l.block);
+        }
     }
 
     let branch_canopy = p.trunk.branch_canopy();
@@ -1633,7 +1637,7 @@ fn poplar(
 }
 
 /// Fallen tree: an upright stump at `pos` plus, if it fits, a log of
-/// `log_length + height_modifier` blocks lying in a random direction starting
+/// `log_length + height_modifier - 2` blocks lying in a random direction starting
 /// two or three blocks away. The log start settles on the first cell from one
 /// above to four below that is free with solid ground under it; every log
 /// cell must be free and no more than two consecutive cells may lack solid
@@ -1649,7 +1653,7 @@ fn fallen<W: BlockWorld>(
     plan.log(origin, t.log.y, DECO_VINES)?;
     let dir = random_dir(ctx.rng);
     let (dx, dz) = dir.delta();
-    let len = t.length.sample(ctx.rng) + t.height_modifier.sample(ctx.rng);
+    let len = t.length.sample(ctx.rng) + t.height_modifier.sample(ctx.rng) - 2;
     let gap = 2 + ctx.rng.next_int(2);
     let probe = origin.offset(dx * gap, 0, dz * gap);
     let Some(start) = (-4..=1).rev().map(|dy| probe.offset(0, dy, 0)).find(|&at| {
