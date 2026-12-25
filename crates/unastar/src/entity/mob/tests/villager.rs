@@ -6,7 +6,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
+use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use zuri_nbt::{NBTTag, tag};
 
@@ -801,4 +801,91 @@ fn a_baby_villager_grows_up_and_no_villager_despawns() {
     a.move_player(DVec3::new(200.5, SURFACE, 0.5));
     a.ticks(700);
     assert!(a.world().get_entity(baby).is_ok());
+}
+
+/// After a restart nothing around a villager is read yet, and one that holds
+/// its bed, job site and bell does not search. When its job site is broken
+/// then, it loses its trade as any other that nobody traded with.
+#[test]
+fn a_restored_villager_loses_its_trade_with_its_job_site() {
+    let (site, bed) = (IVec3::new(4, 64, 0), IVec3::new(-4, 64, 1));
+    let build = |seed| {
+        let mut a = village(seed, WORK);
+        put_bed(&mut a, bed);
+        put(&mut a, site, "minecraft:lectern");
+        put(&mut a, IVec3::new(0, 64, 6), "minecraft:bell");
+        a
+    };
+    let mut a = build(23);
+    let mob = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, mob);
+    assert!(stock(a.world(), mob));
+    let record = encode_for_tests(a.world(), mob);
+
+    let mut a = build(24);
+    let mob = restore_mob(a.world(), &record).unwrap();
+    without::<RandomStrollGoal>(&mut a, mob);
+    assert!(family(&mut a, mob, "librarian"));
+    assert_eq!(claims(&mut a, mob).job, Some(site));
+    put(&mut a, site, "minecraft:air");
+    look(&mut a, mob);
+    assert_eq!(claims(&mut a, mob).job, None);
+    assert!(family(&mut a, mob, "unskilled"));
+    assert!(a.world().get::<Trades>(mob).is_none(), "its offers");
+}
+
+/// A villager restored while another one held its bed owns the bed again once
+/// that one is gone: nobody else can claim it.
+#[test]
+fn a_restored_villager_gets_its_bed_back_when_its_holder_leaves() {
+    let mut a = village(25, WORK);
+    let bed = IVec3::new(-4, 64, 1);
+    put_bed(&mut a, bed);
+    let holder = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, holder);
+    let mut record = decode(&encode_for_tests(a.world(), holder));
+    record.insert("UniqueID".into(), NBTTag::Long(77i64.into()));
+    let owner = restore_mob(a.world(), &encode(record)).unwrap();
+    a.world().despawn(holder);
+    look(&mut a, owner);
+    let third = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, third);
+    assert_eq!(claims(&mut a, owner).bed, Some(bed));
+    assert_eq!(claims(&mut a, third).bed, None);
+}
+
+/// A cure goes on where it was after a reload, without starting again.
+#[test]
+fn a_cure_goes_on_after_a_reload() {
+    fn left(a: &mut Arena, mob: Entity) -> u64 {
+        let now = a.world().resource::<TickCounter>().current;
+        a.world().get::<TransformationDue>(mob).unwrap().0 - now
+    }
+    fn starts(a: &mut Arena) -> bool {
+        a.packets().iter().any(|packet| {
+            matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+                if &*sound.sound_event == "remedy")
+        })
+    }
+    let mut a = village(26, NIGHT);
+    let mob = a.adult(ZOMBIE_VILLAGER, GROUND);
+    without::<ai::MobBrain>(&mut a, mob);
+    fire(&mut a, mob, "villager_converted");
+    a.ticks(2);
+    assert!(starts(&mut a), "the cure begins with its sound");
+    // Most of it is over.
+    a.world().get_mut::<TransformationDue>(mob).unwrap().0 -= 3000;
+    let before = left(&mut a, mob);
+    let record = encode_for_tests(a.world(), mob);
+    a.world().despawn(mob);
+
+    let back = restore_mob(a.world(), &record).unwrap();
+    without::<ai::MobBrain>(&mut a, back);
+    a.ticks(2);
+    assert_eq!(left(&mut a, back), before - 2);
+    assert!(!starts(&mut a), "it does not begin again");
+    let now = a.world().resource::<TickCounter>().current;
+    a.world().get_mut::<TransformationDue>(back).unwrap().0 = now;
+    a.ticks(3);
+    only(&mut a, VILLAGER);
 }
