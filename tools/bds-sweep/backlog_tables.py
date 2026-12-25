@@ -261,7 +261,7 @@ def meeting() -> None:
             for _, name, value in case['rows']:
                 if isinstance(value, dict) and value.get('path'):
                     kind, way = name.split(', ')
-                    table.setdefault(way, {}).setdefault(kind, []).append(met(value['path'], value['told']))
+                    table.setdefault(way, {}).setdefault(kind, []).append({**({'holds': value['holds']} if 'holds' in value else {}), **met(value['path'], value['told'])})
     for mobs in table.values():
         for kind, minutes in mobs.items():
             if len(minutes) == 2 and minutes[0] == minutes[1]:

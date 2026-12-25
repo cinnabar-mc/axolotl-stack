@@ -483,3 +483,12 @@ Ours (#211) has the powers, the times and the beam; to the north and west the re
 - **It attacks with all 42 only**, 41 hurt nobody: 4 damage (`magic`) every 40 ticks to **one** mob, the same until it is dead, and 80 ticks after
   the last blow the next one. Two sessions with a guardian and a drowned 3 blocks away and a drowned at 4.2: guardian, far drowned; near drowned, far
   drowned, guardian. So it is not the nearest, it is chance. A cow, a salmon and a zombie on dry ground are left alone.
+
+### Frost Walker
+
+[`frost`: a player walks over a pool]
+
+- **It freezes a square, not a circle**: every water block at the height of its feet within 2 blocks and one a level on both axes, 7 by 7 at level I and 9 by 9 at level II, each time it
+  enters a new block, on the ground beside the water too. Boots without it freeze nothing.
+- The two sessions agree in every square; the tick a row freezes in moves by one with the client's inputs. With the random tick speed at 0 the ice neither
+  ages nor melts, by day, by night or under a roof.

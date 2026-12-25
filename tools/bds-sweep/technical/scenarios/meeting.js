@@ -73,6 +73,6 @@ export const scenarios = Object.fromEntries(PLAYERS.map((player, i) => [`meeting
       for (const blow of hurts[player].splice(0)) c.told.push([k - 6, 'hurts the player', blow]);
       for (const blow of (hurts[c.one.id] ?? []).splice(0)) c.told.push([k - 6, 'is hurt', blow]);
     }
-    if (k === ticks + 10) c.note(`${kind}, ${way}`, { path: c.path, told: c.told });
+    if (k === ticks + 10) c.note(`${kind}, ${way}`, { ...(item ? { holds: item } : {}), path: c.path, told: c.told });
   },
 }]));
