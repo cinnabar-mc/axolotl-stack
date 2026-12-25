@@ -290,7 +290,7 @@ impl FilterContext for PlayerFacts {
     }
 }
 
-fn environment_hit(damage: f32, cause: ActorDamageCause) -> Hit {
+pub(super) fn environment_hit(damage: f32, cause: ActorDamageCause) -> Hit {
     Hit {
         damage,
         cause,
@@ -302,7 +302,7 @@ fn environment_hit(damage: f32, cause: ActorDamageCause) -> Hit {
 }
 
 /// Whether `player` is alive in a game mode the world can hurt.
-fn hurtable(world: &World, player: Entity) -> bool {
+pub(super) fn hurtable(world: &World, player: Entity) -> bool {
     world.get::<Dead>(player).is_none()
         && world
             .get::<GameMode>(player)
@@ -397,7 +397,8 @@ fn play_harmless_landing(world: &World, player: Entity, from: DVec3, block: Opti
 }
 
 /// The players the environment can hurt: alive, with a position.
-type LivingPlayers = QueryState<(Entity, &'static Position), (With<Player>, Without<Dead>)>;
+pub(super) type LivingPlayers =
+    QueryState<(Entity, &'static Position), (With<Player>, Without<Dead>)>;
 
 /// System (exclusive): lava, fire, burning and the void.
 pub fn hurt_players_by_environment(

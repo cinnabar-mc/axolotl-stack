@@ -26,6 +26,7 @@
 //!   `TRANSITION_BLOCKING` from the first sneak on, and `BLOCKED_USING_SHIELD`
 //!   with `BLOCKED_USING_DAMAGED_SHIELD` for one update when a shield blocks
 //!   a hit ([`blocked_with_shield`]);
+//! - 120, how far powder snow froze it ([`super::hazards`]);
 //! - 127, 128 and 129: the block and dimension of the last death and whether
 //!   the player ever died.
 //!
@@ -69,6 +70,7 @@ use crate::entity::components::{
     EffectType, Effects, GameMode, Player, PlayerState, Position, RuntimeEntityId, input_tick_of,
 };
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::riding::{self, SeatData};
 use crate::server::game::item_use::ItemUsing;
 use crate::world::ecs::AwaitingSpawnStatus;
@@ -125,6 +127,8 @@ pub struct Synced {
     pub entered_bed: [f32; 3],
     /// Keys 56 to 58: the seat of a riding player.
     pub seat: SeatData,
+    /// Key 120: how far it is frozen, 1 at most ([`super::hazards`]).
+    pub freezing: f32,
 }
 
 impl Synced {
@@ -144,6 +148,7 @@ impl Synced {
             bed: IVec3::ZERO,
             entered_bed: [0.0; 3],
             seat: SeatData::default(),
+            freezing: 0.0,
         }
     }
 }
@@ -415,6 +420,9 @@ fn current(world: &World, player: Entity, data: &PlayerActorData) -> Synced {
         bed: data.bed,
         entered_bed: data.entered_bed,
         seat: riding::seat_data(world, player),
+        freezing: world
+            .get::<Freezing>(player)
+            .map_or(0.0, |freezing| freezing.0),
     }
 }
 
@@ -557,6 +565,9 @@ fn changed_rows(before: &Synced, now: &Synced, keys: Keys) -> Vec<DataItemEntry>
     }
     if !box_only && now.flags2 != before.flags2 {
         rows.push(long(ids::RESERVED_092, now.flags2));
+    }
+    if !box_only && now.freezing != before.freezing {
+        rows.push(float(ids::FREEZING_EFFECT_STRENGTH, now.freezing));
     }
     if !box_only && now.death_pos != before.death_pos {
         rows.push(pos(ids::PLAYER_LAST_DEATH_POS, now.death_pos));
@@ -918,7 +929,7 @@ pub fn full_actor_data(name: &str, data: &PlayerActorData) -> Vec<DataItemEntry>
         }),
     );
     m.set_byte(ids::IS_BUOYANT, 0);
-    m.set_float(ids::FREEZING_EFFECT_STRENGTH, 0.0);
+    m.set_float(ids::FREEZING_EFFECT_STRENGTH, sent.freezing);
     m.set_float(ids::MOVEMENT_SOUND_DISTANCE_OFFSET, 1.0);
     m.set_int(ids::HEARTBEAT_INTERVAL_TICKS, 20);
     m.set_int(ids::HEARTBEAT_SOUND_EVENT, 614);

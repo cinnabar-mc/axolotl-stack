@@ -38,6 +38,7 @@ pub mod breath;
 pub mod constants;
 pub mod death;
 pub mod environment;
+pub mod hazards;
 pub mod hurt;
 pub mod motion;
 pub mod pvp;
