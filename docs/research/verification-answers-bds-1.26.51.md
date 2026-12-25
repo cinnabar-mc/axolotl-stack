@@ -110,6 +110,6 @@ damped spring. The rule gives all 52 pulls within 0.0005:
 3. **Times 0.3 if the mob's speed already points that way** (`speed . n >= 0`). The speed of one that stands is gravity's, 0.0784 down: a cow's or wolf's middle is below the holder's, so they get all of it; **a camel's is above it, so it gets 0.3 even at rest**.
 4. Drag: 0.11 of the difference between the holder's speed and the mob's is added.
 
-A happy ghast (`hard_distance` 10) that floats still gets 0.3 of it sideways as well (one pull). The stretch was not seen to be capped, up to 4.7. A mob that walks when it is pulled fits to a few hundredths: its own step is in the same tick.
+A happy ghast (`hard_distance` 10) that floats still gets 0.3 of it sideways as well (one pull). The stretch was not seen to be capped, up to 4.7. The lead **breaks by another measure, from feet to feet**: at 11.9 blocks it holds and at 12.1 it breaks for 36 kinds, thin or wide (`mobs/touches.json` on `parity/measure-mobs-a`). A mob that walks when it is pulled fits to a few hundredths: its own step is in the same tick.
 
 The scenes "7.5, 10.5 and 11.5 away" stand at 7, 10 and 11: `/tp` takes a whole number for the middle of the block.
