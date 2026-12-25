@@ -10,10 +10,11 @@ use jolyne::valentine::types::{
     ActorRuntimeId, ActorUniqueId, BlockPos, CommandBlockUpdatePacketPayloadBlockCommandData,
     CommandBlockUpdatePacketTarget, CommandOriginDatajson, EnumsCommandPermissionLevel,
     EnumsGameType, EnumsNpcRequestPacketPayloadRequestType, EnumsPlayerActionType,
-    EnumsPlayerPermissionLevel, EnumsRequestAbilityPacketPayloadType, EnumsTextPacketType,
-    GameRule, GameRuleRuleValue, GameRulesChangedPacketData, SerializedAbilitiesData,
-    TextPacketBody, TextPacketPayloadAuthorAndMessage,
-    TextPacketPayloadAuthorAndMessageMessageType, TextPacketPayloadMessageOnly,
+    EnumsPlayerPermissionLevel, EnumsRequestAbilityPacketPayloadType, EnumsStructureBlockType,
+    EnumsTextPacketType, GameRule, GameRuleRuleValue, GameRulesChangedPacketData,
+    SerializedAbilitiesData, StructureEditorData, TextPacketBody,
+    TextPacketPayloadAuthorAndMessage, TextPacketPayloadAuthorAndMessageMessageType,
+    TextPacketPayloadMessageOnly,
 };
 use jolyne::valentine::{
     BorrowedMcpePacket, CommandBlockUpdatePacket, CommandRequestPacket, GameRulesChangedPacket,
@@ -28,13 +29,15 @@ use unastar_data::commands::CommandPermission;
 
 use super::client_packets::limits::RelayBudget;
 use super::client_packets::permissions::{Access, MEMBER_ABILITIES, access_of, set_access};
+use super::plugins::queue_actions;
 use super::test_support::tick_until_loaded;
 use super::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::command::exec::{FunctionRegistry, PermissionLevel, StopRequested, give_level};
 use crate::command::parser::tests::every_overload;
 use crate::command::{CommandOutput, CommandSchema, CommandSource, Operator, execute};
-use crate::entity::components::{GameMode, Player};
-use crate::entity::mob::MobKind;
+use crate::ecs::events::PluginAction;
+use crate::entity::components::{GameMode, Player, RuntimeEntityId};
+use crate::entity::mob::{MobKind, MobRegistry};
 use crate::entity::player_life::Dead;
 use crate::world::rules::{Difficulty, GameRules};
 
@@ -268,15 +271,51 @@ fn an_operators_client_makes_no_operator() {
     }
 }
 
+/// The runtime id of an NPC next to the players, for the packets only an NPC
+/// answers. While the server cannot summon one, an id nobody has; from the
+/// day it can, a real one.
+fn npc(server: &mut GameServer) -> u64 {
+    let summoned = console(server, "summon npc 2 16 1").is_success();
+    let world = server.ecs.world_mut();
+    if !summoned {
+        let reason = world
+            .resource::<MobRegistry>()
+            .unsupported_reason("minecraft:npc");
+        assert!(reason.is_some(), "NPCs can spawn, but this one did not");
+        return u64::from(u32::MAX);
+    }
+    let mut mobs = world.query_filtered::<&RuntimeEntityId, With<MobKind>>();
+    mobs.single(world).expect("the NPC is the only mob").0 as u64
+}
+
 /// Packets that carry a command, a permission or a rule, most of which a
 /// server only sends: from a client they change nothing.
 #[test]
 fn packets_that_claim_rights_change_nothing() {
     const OP: &str = "op Mallory";
+    const NPC_ACTIONS: &str = r#"[{"button_name":"","data":[{"cmd_line":"op Mallory","cmd_ver":1}],"mode":0,"text":"op Mallory","type":1}]"#;
     let (mut server, _owner, mut mallory) = server();
     let block = BlockPos { x: 1, y: 15, z: 1 };
-    let placed = console(&mut server, "setblock 1 15 1 command_block");
-    assert!(placed.is_success(), "{placed:?}");
+    let structure_block = BlockPos { x: 2, y: 15, z: 1 };
+    for line in [
+        "setblock 1 15 1 command_block",
+        "setblock 2 15 1 structure_block",
+    ] {
+        assert!(console(&mut server, line).is_success(), "{line}");
+    }
+    let npc_runtime_id = ActorRuntimeId {
+        actor_runtime_id: npc(&mut server),
+    };
+    // What an NPC's button does: first stored, then pressed.
+    let npc_request = |request_type| -> McpePacket {
+        NpcRequestPacket {
+            npc_runtime_id: npc_runtime_id.clone(),
+            request_type,
+            actions: NPC_ACTIONS.into(),
+            ..Default::default()
+        }
+        .into()
+    };
     let packets = || -> Vec<McpePacket> {
         vec![
             SettingsCommandPacket {
@@ -299,18 +338,15 @@ fn packets_that_claim_rights_change_nothing() {
                 ..Default::default()
             }
             .into(),
-            NpcRequestPacket {
-                npc_runtime_id: ActorRuntimeId {
-                    actor_runtime_id: OWNER_SESSION,
-                },
-                request_type: EnumsNpcRequestPacketPayloadRequestType::Executeaction,
-                actions: r#"[{"button_name":"","data":[{"cmd_line":"op Mallory","cmd_ver":1}],"mode":0,"text":"op Mallory","type":1}]"#
-                    .into(),
-                ..Default::default()
-            }
-            .into(),
+            npc_request(EnumsNpcRequestPacketPayloadRequestType::Setactions),
+            npc_request(EnumsNpcRequestPacketPayloadRequestType::Executeaction),
             StructureBlockUpdatePacket {
-                block_position: block.clone(),
+                block_position: structure_block.clone(),
+                structure_data: StructureEditorData {
+                    structure_name: "mystructure:lend".into(),
+                    structure_block_type: EnumsStructureBlockType::Save,
+                    ..Default::default()
+                },
                 trigger: true,
                 ..Default::default()
             }
@@ -518,7 +554,8 @@ fn scheduled(line: &str, meanwhile: impl FnOnce(&mut GameServer, &Client)) -> (D
 }
 
 /// A scheduled function has the rights its operator has when it runs: none
-/// after a `/deop` or once the operator left, and never the console's.
+/// after a `/deop`, a kick or once the operator left, and never the
+/// console's.
 #[test]
 fn a_scheduled_function_keeps_no_rights_its_operator_lost() {
     const AS_OWNER: &str = "/schedule delay add lend 5";
@@ -527,6 +564,10 @@ fn a_scheduled_function_keeps_no_rights_its_operator_lost() {
     let hard = (Difficulty::Hard, false);
     let deop = |server: &mut GameServer, _: &Client| {
         assert!(console(server, "deop Owner").is_success());
+    };
+    // Kicked and not yet gone: the connection closes after a tick or more.
+    let kick = |server: &mut GameServer, _: &Client| {
+        assert!(console(server, "kick Owner bye").is_success());
     };
     let leave = |server: &mut GameServer, owner: &Client| server.despawn_player(owner.session);
     let cow_goes = |server: &mut GameServer, _: &Client| {
@@ -541,6 +582,7 @@ fn a_scheduled_function_keeps_no_rights_its_operator_lost() {
     for line in [AS_OWNER, AS_COW] {
         assert_eq!(scheduled(line, |_, _| ()), hard, "{line}");
         assert_eq!(scheduled(line, deop), easy, "{line}, then /deop");
+        assert_eq!(scheduled(line, kick), easy, "{line}, then a kick");
         assert_eq!(
             scheduled(line, leave),
             easy,
@@ -586,21 +628,56 @@ fn a_queued_command_loses_the_rights_its_sender_lost() {
     );
 }
 
-/// A kicked player is gone: what it had queued, or still sends until its
-/// connection closes, does not run.
+/// A kicked player is gone: what it had queued does not run, and nothing it
+/// still sends until its connection closes counts, commands or not.
 #[test]
 fn a_kicked_operator_runs_nothing_more() {
     let (mut server, mut owner, _mallory) = server();
+    let before = state(&mut server);
     owner.command(&mut server, "/difficulty hard");
     assert!(console(&mut server, "kick Owner bye").is_success());
     server.tick();
     owner.command(&mut server, "/difficulty hard");
+    owner.send(&mut server, SetDifficultyPacket { difficulty: 3 });
+    owner.send(
+        &mut server,
+        SetPlayerGameTypePacket {
+            player_game_type: EnumsGameType::Creative,
+        },
+    );
+    owner.send(
+        &mut server,
+        RequestPermissionsPacket {
+            target_player_ids_raw_id: MALLORY_SESSION as i64,
+            player_permission_level: 0,
+            custom_permission_flags: 0,
+        },
+    );
     server.tick();
     assert!(owner.answers().is_empty());
-    assert_eq!(
-        *server.ecs.world().resource::<Difficulty>(),
-        Difficulty::Easy
-    );
+    assert_eq!(state(&mut server), before);
+}
+
+/// A plugin's kick is a kick from the moment the plugin asks for it, although
+/// the server works off what plugins ask for after the tick's commands.
+#[test]
+fn an_operator_a_plugin_kicks_runs_nothing_more() {
+    let (mut server, mut owner, _mallory) = server();
+    let before = state(&mut server);
+    owner.command(&mut server, "/difficulty hard");
+    let kick = PluginAction::Kick {
+        entity: owner.entity,
+        reason: "bye".into(),
+    };
+    queue_actions(server.ecs.world_mut(), vec![kick]);
+    owner.send(&mut server, SetDifficultyPacket { difficulty: 3 });
+    server.tick();
+    let sent = owner.drain();
+    let count = |is: fn(&McpePacketData) -> bool| sent.iter().filter(|p| is(p)).count();
+    let answers = count(|p| matches!(p, McpePacketData::CommandOutputPacket(_)));
+    let goodbyes = count(|p| matches!(p, McpePacketData::DisconnectPacket(_)));
+    assert_eq!((answers, goodbyes), (0, 1));
+    assert_eq!(state(&mut server), before);
 }
 
 /// The level is there before the first packet: a member's command in the

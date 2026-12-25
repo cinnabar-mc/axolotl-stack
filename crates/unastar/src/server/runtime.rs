@@ -121,9 +121,15 @@ impl UnastarServer {
         let files = crate::command::exec::ServerFiles(std::env::current_dir().ok());
         {
             let world = server.ecs.world_mut();
-            world
-                .resource_mut::<crate::command::exec::OperatorList>()
-                .load_permissions(&files)?;
+            let mut operators = world.resource_mut::<crate::command::exec::OperatorList>();
+            operators.load_permissions(&files)?;
+            for (xuid, level) in operators.overruled() {
+                warn!(
+                    "`server.operators` lists {xuid}, but permissions.json makes it a {level}, \
+                     which counts: `/deop`, `/permission set` or an operator in the pause screen \
+                     did that. Type `op <name>` here while the player is online to undo it"
+                );
+            }
             world.insert_resource(crate::command::exec::Allowlist {
                 enabled: config.server.allow_list,
                 entries: crate::command::exec::Allowlist::load(&files)?,
