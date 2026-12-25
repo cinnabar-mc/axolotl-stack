@@ -53,7 +53,7 @@ fn join_error(error: task::JoinError) -> StorageError {
 impl LevelRecordStore for LevelDBWorldProvider {
     async fn load_level_records(&self) -> StorageResult<Vec<RawRecord>> {
         let db = self.database();
-        let load = |db: &DB| {
+        let load = |db: &DB| -> StorageResult<Vec<RawRecord>> {
             let read = ReadOptions::new();
             let mut out = Vec::new();
             for key in records::SINGLE_KEYS {

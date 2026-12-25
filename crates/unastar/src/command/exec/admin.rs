@@ -436,7 +436,7 @@ fn file_list(files: &WorldFiles) -> String {
             let path = entry.path();
             // Not the entry's own metadata: on Windows that has the length an
             // open file, such as the database's log, had long ago.
-            match std::fs::metadata(&path) {
+            match std::fs::symlink_metadata(&path) {
                 Ok(metadata) if metadata.is_dir() => pending.push(path),
                 Ok(metadata) => {
                     let relative = path.strip_prefix(&files.root).unwrap_or(&path);

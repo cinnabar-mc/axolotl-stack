@@ -328,7 +328,8 @@ mod tests {
         outlives_a_full_disk(&["ldb"]);
     }
 
-    /// The next log cannot be made: the write fails, and LevelDB goes on.
+    /// The next log cannot be made. LevelDB gets over that by itself, and
+    /// opening it again must lose nothing either.
     #[test]
     fn a_failed_log_is_followed_by_a_new_one() {
         outlives_a_full_disk(&["log", "ldb"]);

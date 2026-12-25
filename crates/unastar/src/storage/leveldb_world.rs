@@ -67,7 +67,7 @@ impl WorldProvider for LevelDBWorldProvider {
         let db = self.db.clone();
         let version_key = keys::version_key(pos, dim);
 
-        let read = move |db: &DB| {
+        let read = move |db: &DB| -> StorageResult<Option<ChunkColumn>> {
             let read_opts = ReadOptions::new();
 
             // Check if chunk exists by reading version
