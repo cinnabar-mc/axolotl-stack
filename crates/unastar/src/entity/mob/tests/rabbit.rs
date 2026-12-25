@@ -386,10 +386,13 @@ fn two_fed_rabbits_make_a_baby() {
         a.adult(RABBIT, GROUND + DVec3::X * 3.0),
     ];
     a.hold("minecraft:dandelion", 2);
+    a.move_player(GROUND + DVec3::X * 1.5);
     for parent in parents {
         a.interact(parent);
         assert!(a.world().get::<InLove>(parent).is_some());
     }
+    // Rabbits run from a player this near.
+    a.move_player(DVec3::new(12.5, SURFACE, 12.5));
     let mut born = Vec::new();
     for _ in 0..600 {
         a.ticks(1);

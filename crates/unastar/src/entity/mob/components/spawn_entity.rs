@@ -23,10 +23,10 @@ use thiserror::Error;
 use unastar_data::actor_components::body::{
     self, ActorDefinitionTrigger, EventTrigger, FilterSubject,
 };
-use unastar_rules::filter::Filter;
+use unastar_rules::filter::{BuiltinTest, Filter};
 use zuri_nbt::{NBTTag, tag};
 
-use super::common::{FilterError, ItemMatcher, ItemNameError, filter};
+use super::common::{FilterError, ItemMatcher, ItemNameError, filter_with};
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::constants;
 use crate::registry::ItemRegistry;
@@ -38,8 +38,6 @@ pub enum SpawnEntityError {
     ActorReference(#[from] crate::entity::mob::ActorReferenceError),
     #[error("a spawn_event trigger with a target or filters is not implemented")]
     SpawnEventTrigger,
-    #[error("leashing spawned actors is not implemented")]
-    Leash,
     #[error("unknown spawn item {0}")]
     UnknownItem(String),
     #[error("spawn_item_event {0} targets another actor; only self is implemented")]
@@ -65,6 +63,8 @@ pub struct SpawnRule {
     pub sound: Arc<str>,
     pub count: u32,
     pub single_use: bool,
+    /// The mob leads the actors it spawns (`mob::leash`).
+    pub leash: bool,
     /// Event fired on the mob after the items dropped.
     pub item_event: Option<Arc<str>>,
 }
@@ -251,9 +251,6 @@ fn compile(
 }
 
 fn compile_rule(items: &ItemRegistry, f: RuleFields) -> Result<SpawnRule, SpawnEntityError> {
-    if f.should_leash {
-        return Err(SpawnEntityError::Leash);
-    }
     let spawns = match f.spawn_entity.filter(|actor| !actor.is_empty()) {
         Some(actor) => {
             // An event in the reference (`id<event>`) wins over `spawn_event`.
@@ -296,11 +293,16 @@ fn compile_rule(items: &ItemRegistry, f: RuleFields) -> Result<SpawnRule, SpawnE
     Ok(SpawnRule {
         min_ticks: ticks(f.min_wait_time),
         max_ticks: ticks(f.max_wait_time),
-        filter: f.filters.as_ref().map(filter).transpose()?,
+        filter: f
+            .filters
+            .as_ref()
+            .map(|json| filter_with(json, &[BuiltinTest::RandomChance]))
+            .transpose()?,
         spawns,
         sound: Arc::from(f.spawn_sound.as_str()),
         count: f.num_to_spawn.max(0) as u32,
         single_use: f.single_use,
+        leash: f.should_leash,
         item_event,
     })
 }

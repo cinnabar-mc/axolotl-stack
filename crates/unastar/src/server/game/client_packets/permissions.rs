@@ -26,6 +26,7 @@ use super::limits;
 use crate::command::Operator;
 use crate::command::exec::{PermissionLevel, give_level};
 use crate::entity::components::{GameMode, Player, PlayerSession, PlayerState, RuntimeEntityId};
+use crate::entity::mob::leash;
 use crate::entity::player_life::sleep::{WakeCause, wake};
 use crate::entity::riding;
 use crate::server::game::join::player_abilities;
@@ -146,10 +147,10 @@ pub fn may_hurt(world: &World, attacker: Entity, target: Entity) -> bool {
 ///
 /// What the player is doing with an ability it loses ends here, because only
 /// its start is checked elsewhere: the window of a block closes, a break
-/// stops, a sign's editor counts as closed, a sleeper gets up and a rider gets
-/// off. An item in use needs no end: anyone may eat, and what a drawn bow
-/// shoots is checked when it hits ([`may_hurt`]). Whatever else is started
-/// once and then goes on belongs here too.
+/// stops, a sign's editor counts as closed, a sleeper gets up, a rider gets off
+/// and the mobs it leads go free. An item in use needs no end: anyone may eat,
+/// and what a drawn bow shoots is checked when it hits ([`may_hurt`]). Whatever
+/// else is started once and then goes on belongs here too.
 pub fn set_access(world: &mut World, player: Entity, access: Access) {
     let before = access_of(world, player);
     write_access(world, player, access);
@@ -167,6 +168,9 @@ pub fn set_access(world: &mut World, player: Entity, access: Access) {
     if lost(Ability::DoorsAndSwitches) {
         wake(world, player, WakeCause::Woken);
         riding::dismount(world, player, riding::Leave::Unseated);
+        for mob in leash::held_by(world, player) {
+            leash::release(world, mob, None);
+        }
     }
 }
 

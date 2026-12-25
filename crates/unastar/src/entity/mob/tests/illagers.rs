@@ -23,7 +23,7 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::gear::spawn::table_slot;
 use crate::entity::mob::gear::{GearSlot, MobEquipment, mainhand};
-use crate::entity::mob::life::naming::named;
+use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::{MobKind, constants::TICKS_PER_SECOND};
 use crate::entity::projectile::enchanted::ArrowEnchants;
 use crate::entity::projectile::{ProjectileConfig, ProjectileFlight};
@@ -103,7 +103,7 @@ fn a_vindicator_named_johnny_attacks_everything_but_illagers() {
         }
         assert!(a.world().get_entity(cow).is_err() || health(&mut a, cow) < before);
         let pig = still(&mut a, "minecraft:pig", GROUND + DVec3::Z * 4.0);
-        named(a.world(), mob, "Bob");
+        name_mob(a.world(), mob, "Bob", None);
         a.ticks(60);
         assert_ne!(target(&mut a, mob), Some(pig), "Bob attacks a pig");
     }

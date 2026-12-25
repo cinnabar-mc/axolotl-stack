@@ -1,6 +1,6 @@
-//! Target goals: `minecraft:behavior.hurt_by_target`,
-//! `minecraft:behavior.nearest_attackable_target` and its
-//! `nearest_prioritized` variant, run in the target phase of the goal
+//! Target goals: `minecraft:behavior.hurt_by_target` and
+//! `minecraft:behavior.nearest_attackable_target` (its `nearest_prioritized`
+//! variant is in [`super::prioritized`]), run in the target phase of the goal
 //! selector before the normal goals.
 //!
 //! Both share the native target-goal rules ([`can_attack`],
@@ -21,7 +21,7 @@ use super::goals::GoalContext;
 use super::sensing::can_see;
 use crate::entity::components::{
     ArmourInventory, EffectType, Effects, GameMode, Health, PhysicsBody, Player, PlayerState,
-    Position, RuntimeId,
+    Position,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
@@ -29,7 +29,7 @@ use crate::entity::mob::MobKind;
 use crate::entity::mob::attributes::FollowRange;
 use crate::entity::mob::components::hostile::{TargetEntry, TargetGoalBase};
 use crate::entity::mob::components::{
-    CannotBeAttacked, HurtByTargetGoal, NearestAttackableTargetGoal,
+    CannotBeAttacked, HurtByTargetGoal, NearestAttackableTargetGoal, PrioritizedTargetGoal,
 };
 use crate::entity::mob::constants::{
     DEFAULT_FOLLOW_RANGE, DISGUISED_PLAYER_RANGE_FACTOR, HURT_BY_TARGET_MEMORY_TICKS,
@@ -50,6 +50,11 @@ pub enum TargetSource {
     Nearest,
     /// `behavior.target_when_pushed` (`super::golem`).
     Pushed,
+    OwnerHurtBy,
+    OwnerHurt,
+    /// `behavior.nearest_prioritized_attackable_target`
+    /// (`super::prioritized`).
+    Prioritized,
 }
 
 /// Runtime state of the target goals.
@@ -60,9 +65,12 @@ pub struct TargetStates {
     /// The goal that set it.
     source: Option<TargetSource>,
     /// The target `can_start` found, adopted by `start`.
-    staged: Option<Entity>,
+    pub(super) staged: Option<Entity>,
     /// The entry of the nearest-attackable-target goal the target matched.
-    entry: Option<usize>,
+    pub(super) entry: Option<usize>,
+    /// The tier of the prioritized-target goal the target matched
+    /// (`super::prioritized`).
+    pub(super) tier: usize,
     /// Effective `must_see` and forget time for the current target.
     must_see: bool,
     forget_ticks: i32,
@@ -78,8 +86,8 @@ pub struct TargetStates {
     /// ticks left before it is recomputed.
     reach: i32,
     reach_countdown: i32,
-    /// Per-entry cooldown deadlines (`cooldown`).
-    cooldowns: Vec<(usize, u64)>,
+    /// Per-entry cooldown deadlines (`cooldown`), by tier and entry.
+    cooldowns: Vec<((usize, usize), u64)>,
     /// The tick of the hurt `behavior.hurt_by_target` last retaliated for.
     retaliated_for: Option<u64>,
 }
@@ -202,7 +210,8 @@ impl GoalContext<'_> {
     }
 
     /// The follow range: the nearest-attackable-target goal's
-    /// `within_radius`, else the follow range attribute's base
+    /// `within_radius` (or the prioritized one's), else the follow range
+    /// attribute's base
     /// (`minecraft:follow_range`, else the native default). The spawn bonus
     /// of the zombie classes is kept but not applied: its effect on the AI
     /// is not measured.
@@ -210,6 +219,13 @@ impl GoalContext<'_> {
         if let Some(radius) = self
             .config::<NearestAttackableTargetGoal>()
             .and_then(|goal| goal.within_radius)
+        {
+            return f64::from(radius);
+        }
+        // Every tier has the goal's own radius.
+        if let Some(radius) = self
+            .config::<PrioritizedTargetGoal>()
+            .and_then(|goal| goal.tiers.first()?.within_radius)
         {
             return f64::from(radius);
         }
@@ -251,11 +267,7 @@ impl GoalContext<'_> {
             if !entry.filter.evaluate(&facts) {
                 continue;
             }
-            let better = best.is_none_or(|b| {
-                let best = &base.entries[b];
-                (entry.priority, best.max_dist) < (best.priority, entry.max_dist)
-            });
-            if better {
+            if best.is_none_or(|b| base.entries[b].max_dist < entry.max_dist) {
                 best = Some(index);
             }
         }
@@ -281,6 +293,9 @@ impl GoalContext<'_> {
             return None;
         }
         if self.world.get::<CannotBeAttacked>(target.entity).is_some() {
+            return None;
+        }
+        if !base.attack_owner && super::owner::spares(self.world, self.entity, target.entity) {
             return None;
         }
         let entry = self.matches(base, target, current)?;
@@ -321,7 +336,7 @@ impl GoalContext<'_> {
     /// Visibility for the nearest-attackable-target goal: within the
     /// entry's `max_dist` (and `max_height`), shortened for sneaking or
     /// invisible players.
-    fn target_visible(
+    pub(super) fn target_visible(
         &self,
         goal: &NearestAttackableTargetGoal,
         target: &Candidate,
@@ -365,9 +380,13 @@ impl GoalContext<'_> {
             .any(|&(mob, head)| mob == &*self.archetype.identifier && head == helmet)
     }
 
-    /// The nearest actor the nearest-attackable-target goal may target,
-    /// among those of the lowest priority number.
-    fn find_target(&mut self, goal: &NearestAttackableTargetGoal) -> Option<(Entity, usize)> {
+    /// The nearest actor the nearest-attackable-target goal (`tier` of a
+    /// prioritized one, else 0) may target.
+    fn find_target(
+        &mut self,
+        goal: &NearestAttackableTargetGoal,
+        tier: usize,
+    ) -> Option<(Entity, usize)> {
         let range = goal
             .base
             .entries
@@ -398,62 +417,58 @@ impl GoalContext<'_> {
                 .distance_squared(feet)
                 .total_cmp(&b.pos.distance_squared(feet))
         });
-        let first = goal.base.entries.iter().map(|entry| entry.priority).min();
-        let mut best: Option<(i32, Entity, usize)> = None;
         for candidate in candidates {
             let Some(index) = self.can_attack(&goal.base, &candidate, false) else {
                 continue;
             };
             let entry = &goal.base.entries[index];
-            if best.is_some_and(|(priority, ..)| priority <= entry.priority) {
-                continue;
-            }
             if self
                 .states
                 .targets
                 .cooldowns
                 .iter()
-                .any(|(i, until)| *i == index && self.tick < *until)
+                .any(|(entry, until)| *entry == (tier, index) && self.tick < *until)
             {
                 continue;
             }
             if !self.target_visible(goal, &candidate, entry) {
                 continue;
             }
-            best = Some((entry.priority, candidate.entity, index));
-            if Some(entry.priority) == first {
-                break;
+            if goal.set_persistent {
+                self.effects.persistent = true;
             }
+            return Some((candidate.entity, index));
         }
-        let (_, target, index) = best?;
-        if goal.set_persistent {
-            self.effects.persistent = true;
-        }
-        Some((target, index))
+        None
     }
 
     /// One acquisition attempt: roll the acquisition probability, find
     /// the nearest valid target and start its entry's cooldown.
-    fn select_target(&mut self, goal: &NearestAttackableTargetGoal) -> Option<Entity> {
+    pub(super) fn select_target(
+        &mut self,
+        goal: &NearestAttackableTargetGoal,
+        tier: usize,
+    ) -> Option<Entity> {
         if goal.target_acquisition_probability < 1.0
             && self.rng.r#gen::<f32>() >= goal.target_acquisition_probability
         {
             return None;
         }
-        let (target, index) = self.find_target(goal)?;
+        let (target, index) = self.find_target(goal, tier)?;
         let entry = &goal.base.entries[index];
         let until = self.tick + entry.cooldown_ticks.max(0) as u64;
         let cooldowns = &mut self.states.targets.cooldowns;
-        match cooldowns.iter_mut().find(|(i, _)| *i == index) {
+        let key = (tier, index);
+        match cooldowns.iter_mut().find(|(entry, _)| *entry == key) {
             Some(slot) => slot.1 = until,
-            None => cooldowns.push((index, until)),
+            None => cooldowns.push((key, until)),
         }
         self.states.targets.entry = Some(index);
         Some(target)
     }
 
     /// Adopt the sight rule of `entry` (or of the goal) for a new target.
-    fn adopt(&mut self, base: &TargetGoalBase, entry: Option<usize>) {
+    pub(super) fn adopt(&mut self, base: &TargetGoalBase, entry: Option<usize>) {
         let states = &mut self.states.targets;
         match entry.and_then(|i| base.entries.get(i)) {
             Some(entry) if entry.must_see.is_some() => {
@@ -571,29 +586,39 @@ impl GoalContext<'_> {
         self.states.targets.persist_ticks < base.persist_ticks
     }
 
+    /// Stage `actor` as the next target when `base` accepts it.
+    pub(super) fn stage_if_accepted(&mut self, base: &TargetGoalBase, actor: Entity) -> bool {
+        let Some(candidate) = Candidate::of(self.world, actor) else {
+            return false;
+        };
+        let current = self.states.targets.target == Some(actor);
+        let Some(entry) = self.can_attack(base, &candidate, current) else {
+            return false;
+        };
+        self.stage_target(actor, entry);
+        true
+    }
+
     // ----- behavior.nearest_attackable_target -----
+
+    /// Whether the goal looks for a target this tick.
+    pub(super) fn scan_due(&mut self, goal: &NearestAttackableTargetGoal) -> bool {
+        if goal.attack_interval_ticks > 0 {
+            self.rng.gen_range(0..goal.attack_interval_ticks) == 0
+        } else {
+            self.on_interval(goal.scan_interval as u64)
+        }
+    }
 
     pub(super) fn nearest_target_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<NearestAttackableTargetGoal>() else {
             return false;
         };
-        if goal.attack_interval_ticks > 0 {
-            if self.rng.gen_range(0..goal.attack_interval_ticks) != 0 {
-                return false;
-            }
-        } else {
-            let id = self
-                .world
-                .get::<RuntimeId>(self.entity)
-                .map_or(0, |id| id.0 as u64);
-            if !id
-                .wrapping_add(self.tick)
-                .is_multiple_of(goal.scan_interval as u64)
-            {
-                return false;
-            }
+        // A mob admiring an item ignores attackable targets.
+        if self.admiring() || !self.scan_due(goal) {
+            return false;
         }
-        match self.select_target(goal) {
+        match self.select_target(goal, 0) {
             Some(target) => {
                 self.states.targets.staged = Some(target);
                 true
@@ -606,11 +631,7 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<NearestAttackableTargetGoal>() else {
             return;
         };
-        let target = self.states.targets.staged.take();
-        self.adopt(&goal.base, self.states.targets.entry);
-        self.start_targeting();
-        self.set_target(target);
-        self.states.targets.source = Some(TargetSource::Nearest);
+        self.start_staged_target(&goal.base, TargetSource::Nearest);
     }
 
     pub(super) fn nearest_target_can_continue(&mut self) -> bool {
@@ -631,7 +652,7 @@ impl GoalContext<'_> {
         if !goal.reselect_targets {
             return true;
         }
-        if let Some(target) = self.select_target(goal) {
+        if let Some(target) = self.select_target(goal, 0) {
             if Some(target) != self.states.targets.target {
                 self.adopt(&goal.base, self.states.targets.entry);
                 self.set_target(Some(target));

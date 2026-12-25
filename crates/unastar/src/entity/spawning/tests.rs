@@ -704,3 +704,58 @@ fn seeded_spawn_report() {
     ));
     println!("{report}");
 }
+
+/// The spawn rules of the wolf and the ocelot: fresh forests get wolves in
+/// the woods coat, fresh jungles ocelots, both on the grass, and fresh
+/// plains neither. A herd is a rare draw, so worlds are made until one has
+/// its mob.
+#[test]
+fn forests_get_wolves_and_jungles_ocelots() {
+    use crate::entity::definition::metadata::EntityMetadata;
+    use crate::entity::mob::components::variant::appearance_id;
+
+    let animals = |biome: &str, seed: u64| {
+        let terrain = Terrain {
+            biome: biome_id(biome),
+            generated: true,
+            ..Terrain::plains(4)
+        };
+        let (mut server, mut rx) = build_server(&terrain, seed);
+        tick(&mut server, &mut rx, 2);
+        let found = mobs(&mut server);
+        (server, found)
+    };
+    for (biome, animal) in [
+        ("minecraft:forest", "minecraft:wolf"),
+        ("minecraft:jungle", "minecraft:ocelot"),
+    ] {
+        let (server, herd) = (0..40)
+            .find_map(|seed| {
+                let (server, mut found) = animals(biome, seed);
+                found.retain(|(_, id, _, _)| id == animal);
+                (!found.is_empty()).then_some((server, found))
+            })
+            .unwrap_or_else(|| panic!("no {animal} in 40 worlds of {biome}"));
+        for (mob, _, feet, surface) in herd {
+            assert!(surface, "{animal} at {feet}");
+            // A tick of gravity and pushing may have moved it.
+            assert!((feet.y - f64::from(GROUND_Y + 1)).abs() < 0.1, "{feet}");
+            if animal == "minecraft:wolf" {
+                let metadata = server.ecs.world().get::<EntityMetadata>(mob).unwrap();
+                assert_eq!(
+                    appearance_id(metadata, jolyne::valentine::actor_data_i_ds::VARIANT),
+                    Some(8)
+                );
+            }
+        }
+    }
+    for seed in 0..5 {
+        let (_, found) = animals("minecraft:plains", seed);
+        assert!(
+            found
+                .iter()
+                .all(|(_, id, _, _)| id != "minecraft:wolf" && id != "minecraft:ocelot"),
+            "{found:?}"
+        );
+    }
+}

@@ -1,10 +1,6 @@
 use crate::ecs::events::{ActionQueue, PluginAction};
 use crate::entity::components::{PlayerSession, Position, Rotation, RuntimeEntityId};
 use crate::server::game::types::system_text;
-use crate::world::ecs::{
-    BlockBroadcastEvent, ChunkData, ChunkManager, ChunkStateFlags, world_to_chunk_coords,
-    world_to_local_coords,
-};
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::{
@@ -26,13 +22,11 @@ const MOVE_PLAYER_SOURCE_ACTOR_TYPE_PLAYER: i32 = 63;
 /// All lookups are O(1) via direct entity access — no string-based scanning.
 #[allow(clippy::too_many_arguments)]
 pub fn process_plugin_actions(
+    mut commands: Commands,
     mut action_queue: ResMut<ActionQueue>,
     item_registry: Res<super::types::ItemRegistryResource>,
     block_registry: Res<super::types::BlockRegistryResource>,
     config: Res<super::types::ServerConfigResource>,
-    chunk_manager: Res<ChunkManager>,
-    mut chunks: Query<(&mut ChunkData, &mut ChunkStateFlags)>,
-    mut block_events: ResMut<bevy_ecs::message::Messages<BlockBroadcastEvent>>,
     mut players: Query<(
         &mut Position,
         &Rotation,
@@ -199,27 +193,17 @@ pub fn process_plugin_actions(
                 }
             }
             PluginAction::SetBlock { position, block_id } => {
-                let (x, y, z) = position;
-                let (cx, cz) = world_to_chunk_coords(x, z);
-                let Some(chunk_entity) = chunk_manager.get_by_coords(cx, cz) else {
-                    warn!(pos=?position, block_id, "Plugin set_block target chunk is not loaded");
-                    continue;
-                };
-
-                let (local_x, local_y, local_z) = world_to_local_coords(x, y, z);
-                if let Ok((mut chunk_data, mut state_flags)) = chunks.get_mut(chunk_entity) {
-                    chunk_data
-                        .inner
-                        .set_block(local_x, local_y, local_z, block_id);
-                    state_flags.mark_dirty();
-                    state_flags.mark_needs_rebroadcast();
-                    block_events.write(BlockBroadcastEvent {
-                        chunk_entity,
-                        block_pos: glam::IVec3::new(x, y, z),
-                        new_block: block_id,
-                    });
-                    info!(pos=?position, block_id, "Plugin set block");
-                }
+                // Through the write every other change goes through, so that
+                // what stands on or in the old block hears of it.
+                commands.queue(move |world: &mut World| {
+                    match super::blocks::store_block(world, position.into(), block_id, true) {
+                        Some(_) => info!(pos=?position, block_id, "Plugin set block"),
+                        None => warn!(
+                            pos=?position,
+                            block_id, "Plugin set_block target chunk is not loaded"
+                        ),
+                    }
+                });
             }
         }
     }
@@ -233,7 +217,6 @@ mod tests {
     use crate::registry::block::BlockRegistry;
     use crate::registry::item::{ItemRegistry, test_support};
     use crate::server::game::types::{BlockRegistryResource, ItemRegistryResource};
-    use crate::world::{WorldConfig, ecs::ChunkManager};
     use jolyne::valentine::McpePacketData;
     use std::sync::Arc;
     use tokio::sync::mpsc;
@@ -245,8 +228,6 @@ mod tests {
         world.insert_resource(ItemRegistryResource(Arc::new(limited_item_registry())));
         world.insert_resource(BlockRegistryResource(Arc::new(BlockRegistry::new())));
         world.insert_resource(super::super::types::ServerConfigResource(Default::default()));
-        world.insert_resource(ChunkManager::new(WorldConfig::void_spawn_platform(1)));
-        world.insert_resource(bevy_ecs::message::Messages::<BlockBroadcastEvent>::default());
 
         let (outbound_tx, mut outbound_rx) = mpsc::channel(8);
         let player = world

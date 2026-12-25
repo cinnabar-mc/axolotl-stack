@@ -2,14 +2,11 @@
 //! axolotl, the dolphin on land): `minecraft:movement.amphibious`, the goals
 //! that look for a block to go to (`minecraft:behavior.move_to_water`,
 //! `move_to_land`, `lay_egg` and `stomp_turtle_egg`, run by
-//! `mob::ai::shore`), `minecraft:home` with `minecraft:behavior.go_home`
-//! (`mob::ai::go_home`) and `minecraft:drying_out_timer`
-//! (`mob::life::drying`).
+//! `mob::ai::shore`) and `minecraft:drying_out_timer` (`mob::life::drying`).
 
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
 use thiserror::Error;
 use unastar_data::actor_components::body::{self, ActorDefinitionTrigger, EventTrigger};
 
@@ -18,7 +15,6 @@ use super::common::{
 };
 use super::hostile::controls;
 use super::movement::BasicMovementConfig;
-use crate::entity::components::Position;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
 use crate::entity::mob::constants::{SEEK_MAX_BLOCKS_A_TICK, TICKS_PER_SECOND};
@@ -27,8 +23,6 @@ use crate::entity::mob::life::drying::Drying;
 /// Why a shore component cannot be compiled.
 #[derive(Debug, Error)]
 pub enum ShoreError {
-    #[error("home restrictions (a radius, a type or a block list) are not implemented")]
-    RestrictedHome,
     #[error("lay_egg target material {0:?} is not air, water or lava")]
     Material(String),
     #[error("lay_egg allows {0} blocks above its target; at most 4 are looked at")]
@@ -56,13 +50,11 @@ pub(super) fn trigger_event(
     self_event(&EventTrigger::Trigger(trigger)).map(Some)
 }
 
-fn trigger_events(triggers: Vec<ActorDefinitionTrigger>) -> Result<Arc<[SelfEvent]>, ShoreError> {
-    let events: Vec<Option<SelfEvent>> = triggers
-        .into_iter()
-        .map(trigger_event)
-        .collect::<Result<_, _>>()?;
-    Ok(events.into_iter().flatten().collect())
-}
+/// `minecraft:movement.amphibious`: the mob walks on land and swims in water,
+/// and its paths cross the shore. Its turn limit is its
+/// [`BasicMovementConfig`].
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AmphibiousMovement;
 
 /// How a goal looks for the block it goes to: `per_tick` random blocks of the
 /// box around the mob each tick, as the published `search_count` says.
@@ -164,32 +156,6 @@ pub struct LayEggGoal {
     pub on_lay: Option<SelfEvent>,
 }
 
-/// `minecraft:home`: the mob keeps the place it first stood at
-/// ([`HomePosition`]).
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HomeConfig;
-
-/// Where the mob is at home (its feet when it spawned).
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub struct HomePosition(pub DVec3);
-
-/// `minecraft:behavior.go_home`.
-#[derive(Component, Debug, Clone, PartialEq)]
-pub struct GoHomeGoal {
-    pub priority: i32,
-    pub(crate) controls: GoalControls,
-    pub speed_multiplier: f32,
-    /// 1-in-`interval` chance per tick to start; 0 starts every tick.
-    pub interval: i32,
-    /// Home is reached this close to it.
-    pub radius: f64,
-    /// The next stretch of the way is looked for this close to the end of
-    /// the last.
-    pub next_leg_radius: f64,
-    pub on_home: Arc<[SelfEvent]>,
-    pub on_failed: Arc<[SelfEvent]>,
-}
-
 /// `minecraft:drying_out_timer`.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct DryingOutConfig {
@@ -205,11 +171,15 @@ pub struct DryingOutConfig {
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
 ) -> Result<(), DefinitionError> {
-    // Swimming or walking follows from the path (`mob::ai`); the component
-    // itself only limits the turn.
-    insert_infallible(builder, |b: body::MovementAmphibious| BasicMovementConfig {
-        max_turn: b.max_turn,
-    })?;
+    builder.register(
+        |b: body::MovementAmphibious| Ok(b.max_turn),
+        |&max_turn: &f32, entity| {
+            entity.insert((AmphibiousMovement, BasicMovementConfig { max_turn }));
+        },
+        |entity| {
+            entity.remove::<(AmphibiousMovement, BasicMovementConfig)>();
+        },
+    )?;
     insert_infallible(builder, |b: body::BehaviorMoveToWater| {
         MoveToWaterGoal(
             BlockSeek::new(b.priority, &b.control_flags, b.speed_multiplier)
@@ -233,42 +203,6 @@ pub fn register_component_kinds(
         }
     })?;
     insert(builder, compile_lay_egg)?;
-    builder.register(
-        |b: body::Home| {
-            let restricted = b.restriction_radius != 0
-                || b.restriction_type != body::RestrictionType::None
-                || !b.home_block_list.is_empty();
-            if restricted {
-                return Err(ShoreError::RestrictedHome.into());
-            }
-            Ok(HomeConfig)
-        },
-        // Home is where the component arrived; a re-applied composition (or
-        // a restored save, `mob::life::shore_records`) keeps it.
-        |home: &HomeConfig, entity| {
-            entity.insert(*home);
-            if !entity.contains::<HomePosition>()
-                && let Some(feet) = entity.get::<Position>().map(|position| position.0)
-            {
-                entity.insert(HomePosition(feet));
-            }
-        },
-        |entity| {
-            entity.remove::<(HomeConfig, HomePosition)>();
-        },
-    )?;
-    insert(builder, |b: body::BehaviorGoHome| {
-        Ok::<_, ShoreError>(GoHomeGoal {
-            priority: b.priority,
-            controls: controls(&b.control_flags, GoalControls::MOVE),
-            speed_multiplier: b.speed_multiplier,
-            interval: b.interval,
-            radius: f64::from(b.goal_radius.max(0.0)),
-            next_leg_radius: f64::from(b.calculate_new_path_radius.max(0.0)),
-            on_home: trigger_events(b.on_home)?,
-            on_failed: trigger_events(b.on_failed)?,
-        })
-    })?;
     builder.register(
         |b: body::DryingOutTimer| {
             let event = |trigger: Option<EventTrigger>| {
