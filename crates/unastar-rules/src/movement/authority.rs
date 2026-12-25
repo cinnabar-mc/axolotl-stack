@@ -279,10 +279,16 @@ pub fn follow(
         swim,
     }) = changes.unconfirmed
     {
-        let height = reported.height;
-        if (heights[0] - TINY..=heights[1] + TINY).contains(&height) {
+        // A height past the range by no more than a tiny difference is its
+        // end, not beyond it: the range ends where a floor or roof stops the
+        // body.
+        let height = reported.height.clamp(heights[0], heights[1]);
+        let at = [copy.feet[0], height, copy.feet[2]];
+        if (height - reported.height).abs() <= TINY
+            && !inside_blocks(terrain, at, copy.pose().height())
+        {
             copy.on_ground &= height <= copy.feet[1];
-            copy.feet[1] = height;
+            copy.feet = at;
         }
         copy.velocity[1] = reported.rise.clamp(rises[0], rises[1]);
         if swim {
@@ -293,8 +299,11 @@ pub fn follow(
 }
 
 /// Whether a client standing at `feet` in a box `height` tall would be
-/// inside a block (a reported position BDS never takes).
+/// inside a block (a reported position BDS never takes). Not one the wire's
+/// rounding alone puts it in: a body placed there is moved out of it before
+/// its next move ([`super::step`]).
 pub fn inside_blocks(terrain: &impl Terrain, feet: [f32; 3], height: f32) -> bool {
-    let bb = Aabb::from_feet(feet, super::WIDTH, height).inflate([-1.0e-5; 3]);
+    let within = feet.map(|v| -super::slack(v));
+    let bb = Aabb::from_feet(feet, super::WIDTH, height).inflate(within);
     super::collides(terrain, &bb)
 }

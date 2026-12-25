@@ -716,6 +716,7 @@ fn break_blocks(
                     drops.add(pos, as_own(stack, broken.own.as_ref()));
                 }
             }
+            crate::server::game::blocks::break_other_half(world, pos, state);
         }
         held.push((pos, broken));
         changed.push(pos);
