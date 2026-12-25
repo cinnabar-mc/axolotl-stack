@@ -19,8 +19,8 @@
 //!
 //! Ours, not measured: an anchor whose column cannot be read counts as gone;
 //! of two players the first gets the last charge; and one that leaves the
-//! server dead pays its charge as it leaves, if the anchor is in memory
-//! ([`leaves`]).
+//! server dead pays its charge as it leaves ([`leaves`]). When the anchor is
+//! not in memory then, it is saved at the world spawn and keeps its point.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -67,6 +67,10 @@ impl AnchorSpawn {
             .map(|spawn| spawn.anchor)
     }
 }
+
+/// The dead player has paid its anchor for the respawn to come.
+#[derive(Component, Debug)]
+pub struct AnchorPaid;
 
 /// The player's point is lost, and it has not been told yet.
 #[derive(Component, Debug)]
@@ -137,7 +141,9 @@ fn state(world: &mut World, point: &PlayerSpawnPoint, anchor: IVec3) -> Anchor {
 pub(super) fn look_after(world: &mut World, players: &[Entity]) -> Vec<Entity> {
     let anchored: Vec<(Entity, PlayerSpawnPoint, AnchorSpawn)> = players
         .iter()
-        .filter(|player| world.get::<Dead>(**player).is_some())
+        .filter(|player| {
+            world.get::<Dead>(**player).is_some() && world.get::<AnchorPaid>(**player).is_none()
+        })
         .filter_map(|&player| {
             let point = *world.get::<PlayerSpawnPoint>(player)?;
             Some((player, point, AnchorSpawn::of(world, player)?))
@@ -172,7 +178,8 @@ pub(super) fn look_after(world: &mut World, players: &[Entity]) -> Vec<Entity> {
 /// Whether the anchor `player` came back to in this dimension is spent by now
 /// (someone else took the last charge); the point is gone then.
 pub(super) fn spent(world: &mut World, player: Entity) -> bool {
-    let Some(anchor) = AnchorSpawn::here(world, player) else {
+    let anchor = AnchorSpawn::here(world, player);
+    let Some(anchor) = anchor.filter(|_| world.get::<AnchorPaid>(player).is_none()) else {
         return false;
     };
     let spent = charge_at(world, anchor).is_none_or(|left| left <= 0);
@@ -195,29 +202,51 @@ fn lose(world: &mut World, player: Entity) {
     send(world, player, packet);
 }
 
-/// `player` leaves the server. A dead one is saved as it will come back, so it
-/// pays its anchor now, or loses it.
-pub(crate) fn leaves(world: &mut World, player: Entity) {
-    if !look_after(world, &[player]).is_empty() || world.get::<Dead>(player).is_none() {
-        return;
-    }
-    if let Some(spawn) = AnchorSpawn::of(world, player) {
-        within(world, spawn.dimension, |world| pay(world, spawn.anchor));
+/// `players` leave the server. A dead one is saved where it comes back, and
+/// that is at its anchor only if it has paid for it ([`saves_elsewhere`]): it
+/// pays now if the anchor is in memory, or loses the point with an anchor that
+/// is gone. Everybody at once at a server stop, before the chunks are written.
+/// A second call changes nothing.
+pub(crate) fn leaves(world: &mut World, players: &[Entity]) {
+    look_after(world, players);
+    for &player in players {
+        if world.get::<Dead>(player).is_none() || world.get::<AnchorPaid>(player).is_some() {
+            continue;
+        }
+        let Some(spawn) = AnchorSpawn::of(world, player) else {
+            continue;
+        };
+        if within(world, spawn.dimension, |world| pay(world, spawn.anchor)) == Some(true) {
+            world.entity_mut(player).insert(AnchorPaid);
+        }
     }
 }
 
-fn pay(world: &mut World, anchor: IVec3) {
-    if spend_charge(world, anchor) {
+/// Whether a record of the dead `player` must not put it at its anchor, which
+/// it has not paid: it is saved at the world spawn then and keeps the point for
+/// its next death. So it is for every record, an autosave's too, that nobody
+/// comes back for nothing.
+pub(super) fn saves_elsewhere(world: &World, player: Entity) -> bool {
+    AnchorSpawn::of(world, player).is_some() && world.get::<AnchorPaid>(player).is_none()
+}
+
+/// Takes a charge from the anchor at `anchor`; whether it had one.
+fn pay(world: &mut World, anchor: IVec3) -> bool {
+    let paid = spend_charge(world, anchor);
+    if paid {
         play_level_sound(world, None, centre(anchor), DEPLETE_SOUND, -1);
     }
+    paid
 }
 
 /// `player` comes back at its anchor, which has one charge less for it.
 pub(super) fn deplete(world: &mut World, player: Entity) {
-    let Some(anchor) = AnchorSpawn::here(world, player) else {
+    if world.entity_mut(player).take::<AnchorPaid>().is_some() {
         return;
-    };
-    pay(world, anchor);
+    }
+    if let Some(anchor) = AnchorSpawn::here(world, player) {
+        pay(world, anchor);
+    }
 }
 
 /// `player` is back: tell it that its anchor was not there.

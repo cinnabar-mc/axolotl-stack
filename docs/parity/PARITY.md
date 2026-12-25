@@ -640,7 +640,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a wind charge flies with the speed, spread and CRITICAL flag it has from a hand: `minecraft:dispenser`
 - actor id GlowItemFrame: `minecraft:glow_frame`
 - actor keys Item, ItemRotation (degrees) and ItemDropChance 1: `minecraft:frame`, `minecraft:glow_frame`
-- an anchor whose column cannot be read counts as gone; the first of two players gets the last charge; who leaves the server dead pays its charge then: `minecraft:respawn_anchor`
+- an anchor whose column cannot be read counts as gone; the first of two players gets the last charge; who leaves the server dead, or is dead when it stops, pays its charge then, and is saved at the world spawn with its point kept when the anchor is not in memory: `minecraft:respawn_anchor`
 - an empty block, or an item that cannot act where it points, only plays block.click.fail: `minecraft:dispenser`
 - an item the container in front does not take stays in the dropper: `minecraft:dropper`
 - an item with more than 64 KB of user data, or NBT nested over 32 deep, is refused (a campfire: 16 KB); changed actors leave a chunk at 8 KB a tick: `minecraft:campfire`, `minecraft:frame`, `minecraft:glow_frame`, `minecraft:lectern`, `minecraft:soul_campfire`

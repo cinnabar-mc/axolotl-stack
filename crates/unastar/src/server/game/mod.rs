@@ -206,6 +206,17 @@ fn game_mode_to_storage_id(game_mode: GameMode) -> u8 {
     }
 }
 
+/// The record a player that leaves is saved with. Whoever takes a leaver's
+/// record, to write it now or later, takes it here: a dead one pays its respawn
+/// anchor first.
+pub(crate) fn record_of_leaver(
+    world: &mut World,
+    player: Entity,
+) -> Option<(uuid::Uuid, PlayerData)> {
+    crate::entity::player_life::anchor_spawn::leaves(world, &[player]);
+    player_record(world, player)
+}
+
 /// The stored state of a player. A player saved while dead is stored as it
 /// will respawn (respawn position, full health, fresh hunger, full air), so
 /// it never reloads with zero health.
@@ -1420,6 +1431,12 @@ impl GameServer {
     /// failed close are logged and counted; see [`StorageShutdown::is_clean`].
     pub async fn save_and_close_storage(&mut self) -> StorageShutdown {
         self.in_each_dimension(crate::entity::player_life::sleep::wake_all);
+        // Before the chunks, which have the anchors the dead pay.
+        self.in_each_dimension(|world| {
+            let mut players = world.query_filtered::<Entity, With<PlayerUuid>>();
+            let players: Vec<Entity> = players.iter(world).collect();
+            crate::entity::player_life::anchor_spawn::leaves(world, &players);
+        });
         let mut chunks = self.chunks_to_save().await;
         self.save_chunks(&mut chunks, Unsaved::Edited).await;
         self.checkpoint_chunks().await;
@@ -1477,8 +1494,7 @@ impl GameServer {
         let player = self.ecs.world().resource::<OnlinePlayers>().get(session_id);
         let record = player.and_then(|player| {
             player.within(self.ecs.world_mut(), |world, entity| {
-                crate::entity::player_life::anchor_spawn::leaves(world, entity);
-                player_record(world, entity)
+                record_of_leaver(world, entity)
             })
         });
         let Some((uuid, data)) = record.flatten() else {

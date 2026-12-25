@@ -32,24 +32,26 @@ use crate::entity::components::{
 use crate::entity::mob::components::{RideableConfig, riding::Seat};
 use crate::entity::mob::life::pets::LastPetHit;
 use crate::entity::mob::{SpawnCause, spawn_mob};
-use crate::entity::player_life::anchor_spawn::{AnchorSpawn, leaves};
+use crate::entity::player_life::anchor_spawn::AnchorSpawn;
 use crate::entity::player_life::respawn::{WorldSpawn, standing_in};
 use crate::entity::player_life::sleep;
 use crate::entity::projectile::wind::{ThrownUp, throw_up};
 use crate::entity::riding::{Boarding, Riding, Seated, mount};
 use crate::item::ItemStack;
 use crate::server::connect::resolve_join_place;
-use crate::server::game::blocks::block_at;
+use crate::server::game::blocks::{block_at, chunk_loaded};
 use crate::server::game::capture_replay::decode;
 use crate::server::game::respawn_anchor::{self, charge_at};
 use crate::server::game::types::{ItemRegistryResource, PlayerDataStoreResource};
-use crate::server::game::{command_container_slots, containers, player_record, queue_actions};
+use crate::server::game::{
+    command_container_slots, containers, player_record, queue_actions, record_of_leaver,
+};
 use crate::server::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::storage::{
     ChunkColumn, LevelDBWorldProvider, PlayerData, StorageError, StorageResult, WorldProvider,
 };
 use crate::world::chunk::blocks;
-use crate::world::ecs::ChunkLoader;
+use crate::world::ecs::{ChunkLoadConfig, ChunkLoader};
 use crate::world::scoreboard::{ScoreHolder, Scoreboard};
 use crate::world::{ChunkManager, ChunkPos, OtherDimensionConfig, WorldConfig};
 
@@ -1267,8 +1269,12 @@ fn an_anchors_point_survives_a_rejoin() {
     // It leaves dead: one charge for the respawn it is saved as.
     room.run("kill Steve");
     room.turn();
-    room.with(1, leaves);
-    assert_eq!(room.charge(), Some(1));
+    let unpaid = record(&mut room);
+    assert_eq!(unpaid.dimension, 0, "an autosave gives nothing for nothing");
+    for _ in 0..2 {
+        room.with(1, |world, player| record_of_leaver(world, player));
+        assert_eq!(room.charge(), Some(1), "paid once");
+    }
     let dead = record(&mut room);
     assert_eq!(dead.dimension, 1);
     assert_eq!(DVec3::from_array(dead.position), point.unwrap().position);
@@ -1290,6 +1296,77 @@ fn an_anchors_point_survives_a_rejoin() {
     }
     let old: PlayerData = serde_json::from_value(old).unwrap();
     assert_eq!((old.spawn_anchor, old.spawn_dimension), (None, 0));
+}
+
+/// Who leaves dead while its anchor is not in memory is saved at the world spawn
+/// and keeps the point: it did not pay, and may not find the anchor there. The
+/// next death goes to the anchor, for a charge.
+#[test]
+fn leaving_dead_far_from_the_anchor_is_no_free_respawn() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.use_anchor(1);
+    let point = room.get::<PlayerSpawnPoint>(1);
+    room.go(1, Overworld);
+    room.settle();
+    within(room.server.ecs.world_mut(), Nether, |world| {
+        world.resource_mut::<ChunkLoadConfig>().unload_grace_ticks = 1;
+    });
+    let loaded = |room: &Room| {
+        worlds(room.server.ecs.world())
+            .any(|world| Dimension::of(world) == Nether && chunk_loaded(world, ANCHOR))
+    };
+    room.until("the anchor's column unloads", |room| !loaded(room));
+    room.run("kill Steve");
+    room.turn();
+    let left = room.with(1, |world, player| record_of_leaver(world, player));
+    let (_, saved) = left.expect("a player with a record");
+    let spawn = room.server.ecs.world().resource::<WorldSpawn>().0;
+    assert_eq!(saved.dimension, 0);
+    assert_eq!(DVec3::from_array(saved.position), spawn);
+    assert_eq!(saved.spawn_anchor, Some(ANCHOR.to_array()));
+
+    let mut room = Room::new();
+    room.join_in(1, "Steve", Overworld, spawn, Some(saved));
+    assert_eq!(room.get::<PlayerSpawnPoint>(1), point);
+    room.go(1, Nether);
+    room.settle();
+    room.charged(1);
+    room.go(1, Overworld);
+    room.settle();
+    room.run("kill Steve");
+    assert_eq!(changes(&room.comes_back(Nether)), [1]);
+    assert_eq!(room.charge(), Some(0));
+}
+
+/// A server that stops takes the charge of who lies dead, before it writes the
+/// chunks. With one charge for two, the second is saved at the world spawn.
+#[test]
+fn the_dead_pay_their_anchor_when_the_server_stops() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.join(2, "Alex", HOME);
+    room.use_anchor(1);
+    room.go(2, Nether);
+    room.settle();
+    let used = room.with(2, |world, player| {
+        respawn_anchor::used(world, player, ANCHOR)
+    });
+    assert_eq!(used, Some(true));
+    room.run("kill @a");
+    room.turn();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(room.server.save_and_close_storage());
+    assert_eq!(room.charge(), Some(0));
+    let mut places = [1, 2].map(|session| {
+        let record = room.with(session, |world, player| player_record(world, player));
+        record.unwrap().1.dimension
+    });
+    places.sort_unstable();
+    assert_eq!(places, [0, 1]);
 }
 
 struct TempDir(std::path::PathBuf);

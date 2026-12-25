@@ -137,8 +137,15 @@ pub fn respawn_position(world: &World, player: Entity) -> DVec3 {
 }
 
 /// Where a dead `player` is saved: where it comes back. In another dimension
-/// nobody looks whether its point has room; the respawn there would.
+/// nobody looks whether its point has room; the respawn there would. At an
+/// anchor only when that is paid ([`super::anchor_spawn::leaves`]).
 pub(crate) fn saved_at(world: &World, player: Entity) -> (Dimension, DVec3) {
+    if super::anchor_spawn::saves_elsewhere(world, player) {
+        return (
+            crate::dimension::home(world),
+            world.resource::<WorldSpawn>().0,
+        );
+    }
     let home = travel::respawn_dimension(world, player);
     let position = if home == Dimension::of(world) {
         respawn_position(world, player)

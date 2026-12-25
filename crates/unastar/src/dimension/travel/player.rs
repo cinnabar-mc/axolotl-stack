@@ -37,7 +37,7 @@ use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::mob::life::pets::LastPetHit;
 use crate::entity::mob::state::{LastAttack, LastHurt, LastPlayerHit, StruckBy};
 use crate::entity::player_life::actor_data::{ExplicitGameMode, PlayerActorData};
-use crate::entity::player_life::anchor_spawn::{AnchorLost, AnchorSpawn};
+use crate::entity::player_life::anchor_spawn::{AnchorLost, AnchorPaid, AnchorSpawn};
 use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::player_life::breath::PlayerBreath;
 use crate::entity::player_life::environment::{Burning, PlayerFall};
@@ -144,6 +144,7 @@ carried! {
     spawn_point: PlayerSpawnPoint,
     anchor_spawn: AnchorSpawn,
     anchor_lost: AnchorLost,
+    anchor_paid: AnchorPaid,
     tags: Tags,
     // What it has.
     main_inventory: MainInventory,
