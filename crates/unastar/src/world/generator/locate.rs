@@ -132,7 +132,7 @@ macro_rules! plain_finder {
             }
 
             fn surface(&self, _x: i32, _z: i32) -> i32 {
-                Self::SURFACE_Y
+                self.surface_y()
             }
         }
     };
