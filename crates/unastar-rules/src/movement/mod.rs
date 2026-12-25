@@ -122,6 +122,9 @@ const STAND_PUSH: f32 = 0.01;
 /// Penetrations this small count as touching (BDS 1.26.51, `random_248`: a
 /// box 3e-7 into a slab's side is stopped by it; 1e-7 lets it through).
 const EPSILON: f32 = 1.0e-6;
+/// How far into a block a position a client reports may be and still count as
+/// beside it, at least ([`slack`]).
+const SLACK: f32 = 1.0e-5;
 /// Water: input acceleration, drag, sink rate, jump push.
 const WATER_SPEED: f32 = 0.02;
 const WATER_DRAG: f32 = 0.8;
@@ -646,6 +649,42 @@ impl Body {
         bb.inflate([-EPSILON; 3])
     }
 
+    /// Moves a body that was put somewhere (a client's position taken, a
+    /// teleport, another pose) out of the blocks it is barely in, through the
+    /// face it is least deep into. Collisions ignore a block the box is in by
+    /// more than [`EPSILON`], while the wire's rounding, and whoever takes a
+    /// client's position, put it in by up to [`slack`]: without this the body
+    /// would fall through that floor or walk through that wall. A body deeper
+    /// in a block stays where it is.
+    fn settle(&mut self, terrain: &impl Terrain) {
+        if self
+            .swept
+            .is_some_and(|(_, feet, pose)| feet == self.feet && pose == self.pose())
+        {
+            return;
+        }
+        let start = self.aabb();
+        let mut bb = start;
+        let mut blocks = collisions(terrain, &start);
+        body_boxes(self, terrain, &start, &mut blocks);
+        for block in blocks {
+            if !block.intersects(&bb.inflate([-EPSILON; 3])) {
+                continue;
+            }
+            let (axis, by) = way_out(&bb, &block, [0, 1, 2]);
+            // Twice the slack: what a check in `f32` lets through.
+            if by.abs() <= 2.0 * slack(block.max[axis]) {
+                let mut out = [0.0; 3];
+                out[axis] = by;
+                bb = bb.offset(out);
+            }
+        }
+        if bb != start {
+            self.feet = bb.feet();
+            self.swept = Some((bb, self.feet, self.pose()));
+        }
+    }
+
     /// The wire position.
     pub fn network_position(&self) -> [f32; 3] {
         [
@@ -886,17 +925,7 @@ fn room_to_stand(body: &Body, terrain: &impl Terrain) -> (bool, [f32; 3]) {
     let bb = Aabb::from_feet(body.feet, WIDTH, Pose::Standing.height());
     let mut push = [0.0f32; 3];
     for block in &blocking {
-        // Out through the face the box is least deep into.
-        let (axis, by) = [0, 2]
-            .into_iter()
-            .flat_map(|axis| {
-                [
-                    (axis, block.max[axis] - bb.min[axis]),
-                    (axis, block.min[axis] - bb.max[axis]),
-                ]
-            })
-            .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
-            .expect("two axes");
+        let (axis, by) = way_out(&bb, block, [0, 2]);
         if by.abs() > push[axis].abs() {
             push[axis] = by;
         }
@@ -904,9 +933,33 @@ fn room_to_stand(body: &Body, terrain: &impl Terrain) -> (bool, [f32; 3]) {
     (true, push)
 }
 
+/// The way out of `block` for a box in it, through the face it is least deep
+/// into: the axis, of `axes`, and how far.
+fn way_out<const N: usize>(bb: &Aabb, block: &Aabb, axes: [usize; N]) -> (usize, f32) {
+    axes.into_iter()
+        .flat_map(|axis| {
+            [
+                (axis, block.max[axis] - bb.min[axis]),
+                (axis, block.min[axis] - bb.max[axis]),
+            ]
+        })
+        .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+        .expect("an axis")
+}
+
+/// How far into a block a position a client reports near coordinate `v` may be
+/// and still count as beside it: what the wire's rounding can do (the feet
+/// plus [`NETWORK_OFFSET`], in `f32`: 1.5e-5 at y 255), at least [`SLACK`] and
+/// at most the difference the server ignores ([`authority::TINY`]).
+pub fn slack(v: f32) -> f32 {
+    let v = v.abs() + 2.0;
+    (v.next_up() - v).clamp(SLACK, authority::TINY)
+}
+
 /// Move the body one tick.
 pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Changes {
     let mut changes = Changes::default();
+    body.settle(terrain);
     let surroundings = Surroundings::of(body, controls, terrain);
     update_state(body, controls, surroundings, &mut changes);
     let push = surroundings.stand_push;
@@ -1586,7 +1639,7 @@ fn body_boxes(body: &Body, terrain: &impl Terrain, area: &Aabb, out: &mut Vec<Aa
                     _ => continue,
                 };
                 let [fx, fy, fz] = [x, y, z].map(|v| v as f32);
-                if body.feet[1] > fy + top - 1.0e-5 {
+                if body.feet[1] > fy + top - 2.0 * slack(fy + top) {
                     out.push(Aabb {
                         min: [fx, fy, fz],
                         max: [fx + 1.0, fy + top, fz + 1.0],
