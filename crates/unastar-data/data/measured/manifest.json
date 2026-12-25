@@ -168,6 +168,41 @@
     }
    ]
   },
+  "block_breaks": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "block_breaks.json",
+     "rows": 2526,
+     "sha256": "bd9e3075bffc910f2c188ed794bfe2d1fcf613251f659fc511fe69c67d735633"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 73ff62923dbfb7a6ab73024c4b2c41123e1da145",
+   "method": "how long a survival player takes to break every block by hand and with the diamond tool of its kind (soft ones also with shears and a sword): [ticks from the hit to the break, wear, Haste level if any]; stands: not broken in the time its hardness gives; other: what did not stand or went another way",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "breaking-20261225T091009Z",
+     "items": 2526
+    },
+    {
+     "dir": "breaking-20261225T093049Z",
+     "items": 2526
+    },
+    {
+     "dir": "breaking_again-20261225T100836Z",
+     "items": 2526
+    },
+    {
+     "dir": "breaking_again-20261225T100946Z",
+     "items": 2526
+    },
+    {
+     "dir": "breaking_again-20261225T101052Z",
+     "items": 2526
+    }
+   ]
+  },
   "block_clicks": {
    "bds_version": "1.26.51",
    "files": [
@@ -6187,6 +6222,29 @@
        "status": "done"
       }
      ]
+    }
+   ]
+  },
+  "block_drops_many": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "block_drops_many.json",
+     "rows": 193,
+     "sha256": "1cfeae8b6d8a1c5d489e9b90a1197c99ef256627d9645284b8b6e8b2b2e236a6"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 73ff62923dbfb7a6ab73024c4b2c41123e1da145",
+   "method": "/loot insert ... mine of a block with a tool, 10,000 times a run, both runs together: how often each outcome came",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "drops_many-20261225T095135Z",
+     "items": 193
+    },
+    {
+     "dir": "drops_many-20261225T095846Z",
+     "items": 193
     }
    ]
   },

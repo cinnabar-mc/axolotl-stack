@@ -44,6 +44,7 @@ CRATE = Path(__file__).resolve().parent.parent
 SWEEP = CRATE / "data/measured/block_drops"
 TABLES = CRATE / "data/overrides/loot_tables/blocks.json"
 VANILLA = CRATE / "data/vanilla_bp/behavior_pack/loot_tables/blocks"
+MANY = CRATE / "data/measured/block_drops_many.json"
 GRASS = CRATE.parent / "unastar/src/server/game/block_drops/testdata/bds-grass-seeds.json"
 
 HEADER = (
@@ -167,6 +168,12 @@ def sweep(block, stacks):
             for observed, samples in cell["outcomes"].items():
                 seen[stacks.outcome(block, observed)] += samples
             yield cell["states"] or {"upper_block_bit": 0}, tool(key), seen
+    for cell in json.loads(MANY.read_text(encoding="utf-8"))["cells"]:
+        if cell["block"] == f"minecraft:{block}":
+            seen = collections.Counter()
+            for observed, samples in cell["outcomes"].items():
+                seen[stacks.outcome(block, observed)] += samples
+            yield cell["states"], tool(cell["tool"]), seen
 
 
 # --- exact outcome distributions of a table ---------------------------------
@@ -442,8 +449,13 @@ def seed_crop_laws():
 def root_crop_laws():
     """Carrots and potatoes: 1 before they are ripe, 1 + binomial after; a potato may bring a poisonous one."""
     ripe = when(growth=7)
-    for (name, p), slope, poison in itertools.product(CROP_CHANCES.items(), (1, 2), (0.02, 0.01)):
-        bonus = [plus_binomial(3, p)] + [plus_binomial(0, p)] * (slope - 1)
+    extras = {
+        "3 + Fortune": lambda p: [],
+        "3 + 2 x Fortune": lambda p: [plus_binomial(0, p)],
+        "3 + Fortune, + uniform 0..Fortune": lambda p: [plus_uniform()],
+    }
+    for (name, p), (label, extra), poison in itertools.product(CROP_CHANCES.items(), extras.items(), (0.02, 0.01)):
+        bonus = [plus_binomial(3, p), *extra(p)]
 
         def pools(block, bonus=bonus, poison=poison):
             root = {"carrots": "carrot", "potatoes": "potato"}[block]
@@ -453,7 +465,8 @@ def root_crop_laws():
                 result.append(pool(item("poisonous_potato", conditions=[ripe, rare])))
             return result
 
-        yield f"1 + binomial(3 + {slope} x Fortune, {name}) when ripe, poisonous potato {percents([poison])}", pools
+        tries, _, more = label.partition(", ")
+        yield f"1 + binomial({tries}, {name}) {more} when ripe, poisonous potato {percents([poison])}", pools
 
 
 def stem_laws():
@@ -818,6 +831,7 @@ def generate():
     tables, notes, rivals = {}, [], []
     source = lambda name: f"BDS 1.26.51 drop sweep (data/measured/block_drops/{name}.json)"
     random = set()
+    many = {cell["block"].removeprefix("minecraft:") for cell in json.loads(MANY.read_text(encoding="utf-8"))["cells"]}
     for names, laws in RANDOM:
         found, label, p, samples, close = choose(names, laws, blocks, cells)
         text = f"{label} (p = {p:.2g} over {samples} samples)"
@@ -826,7 +840,7 @@ def generate():
             rivals.append(f"{', '.join(names)}: also fits {other} (likelihood x{math.exp(ahead):.2g})")
         for name in names:
             also = "".join(f"; also fits: {other}" for other, rival, _ in close if rival[name]["pools"] != found[name])
-            where = source(name) + (" and its 20000-sample grass sweep" if laws is grass_laws else "")
+            where = source(name) + (" and 20000 samples more (block_drops_many.json)" if name in many else "") + (" and its 20000-sample grass sweep" if laws is grass_laws else "")
             tables[name] = {"//source": f"{where}: {text}{also}", "pools": found[name]}
             random.add(name)
     for name, block_cells in cells.items():

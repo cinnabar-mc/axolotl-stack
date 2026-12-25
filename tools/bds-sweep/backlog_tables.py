@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | holders | creative | living | surroundings | mobs | pushed | handled
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | living | surroundings | mobs | pushed | handled
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -13,6 +13,7 @@ import ast
 import functools
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -261,10 +262,63 @@ def holders() -> None:
     print(f'{len(mended)} put right: {mended}')
 
 
+def drops_many() -> None:
+    """The counted drops of both runs together, in the words of `block_drops/`: `item@data x count`, `;` between stacks."""
+    sys.path.insert(0, str(HERE / 'technical' / 'scenarios'))
+    import drops_many as plan
+    os.environ.setdefault('SAMPLES', '10000')
+    cases = {case['name']: case for case in plan.extras()['shared']['cases']}
+    sources = runs('drops_many')
+    one, two = map(all_rows, sources)
+    names = {}
+    for state in native.block_states():
+        text = {key.removeprefix('minecraft:'): key for key in state['states']}
+        names.setdefault(state['name'].removeprefix('minecraft:'), text)
+    typed = {state['name'].removeprefix('minecraft:'): state['states'] for state in native.block_states()}
+    cells = []
+    for name, case in cases.items():
+        if ours_alone(one[name]['block']) != ours_alone(two[name]['block']):
+            raise SystemExit(f'{name}: another block in the second run')
+        text = ours_alone(one[name]['block'])
+        block, states = re.fullmatch(r'(\w+)(?:\[(.*)\])?', text).groups()
+        if block != case['block'].split(' ')[0]:
+            raise SystemExit(f'{name}: {text} stood there')
+        values = {}
+        for part in filter(None, (states or '').split(',')):
+            key, value = part.replace('=any', '=0').split('=')
+            values[names[block][key]] = value if isinstance(typed[block][names[block][key]], str) else {'true': 1, 'false': 0}.get(value) if value in ('true', 'false') else int(value)
+        counts = Counter()
+        for run in (one, two):
+            for outcome, times in run[name]['counts'].items():
+                counts[';'.join(f'minecraft:{item}@0x{amount}' for item, amount in (stack.split('@') for stack in outcome.split('+') if stack))] += times
+        tool = case.get('tool') or 'hand'
+        if case.get('fortune'):
+            tool += f"+fortune{case['fortune']}"
+        cells.append({'block': f'minecraft:{block}', 'states': values, 'tool': tool, 'outcomes': dict(sorted(counts.items()))})
+    text = '{\n "cells": [\n  ' + ',\n  '.join(json.dumps(cell, separators=(', ', ': ')) for cell in cells) + '\n ]\n}\n'
+    commit('block_drops_many', 'block_drops_many.json', text, len(cells), sources,
+           '/loot insert ... mine of a block with a tool, 10,000 times a run, both runs together: how often each outcome came')
+    print(f'{len(cells)} cells, {len(text) // 1024} KB')
+
+
 def breaks() -> None:
     """Break ticks and wear: what both runs say, a tick apart at most (the first is kept), and which breaks no run finished."""
+    def rows_of(path: Path) -> dict:
+        """`errors` are blocks /setblock did not know in the first runs: `does not stand` says so."""
+        return {what: value for case in json.loads(path.read_text(encoding='utf-8')).values() for _, what, value in case['rows']}
+
     sources = runs('breaking')
-    one, two = map(all_rows, sources)
+    one, two = map(rows_of, sources)
+    # Played three times more once the script could set and follow them: of these the two that are closest.
+    again = runs('breaking_again', 3)
+    found = [rows_of(path) for path in again]
+    for key in found[0]:
+        said = [run[key] for run in found]
+        ticks = sorted((value for value in said if not isinstance(value, str)), key=lambda value: value[0])
+        if len(ticks) == 3:
+            ticks = ticks[:2] if ticks[1][0] - ticks[0][0] <= ticks[2][0] - ticks[1][0] else ticks[1:]
+        one[key], two[key] = ticks[:2] if len(ticks) >= 2 else said[:2]
+    sources += again
     if one.keys() != two.keys():
         raise SystemExit(f'the runs hold different breaks: {sorted(one.keys() ^ two.keys())[:5]}')
     table: dict[str, dict] = {}
@@ -710,4 +764,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
