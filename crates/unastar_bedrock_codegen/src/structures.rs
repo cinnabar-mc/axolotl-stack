@@ -1313,6 +1313,8 @@ pub struct ProcessorRule {
     /// `random_block_match` probability (1 for `block_match` / `always_true`).
     pub probability: f32,
     pub output: u32,
+    /// Loot table of `minecraft:append_loot`.
+    pub loot: Option<String>,
 }
 
 /// One processor of a list.
@@ -2035,13 +2037,28 @@ fn parse_rule(palette: &BlockPalette, origin: &str, v: &Value) -> Result<Process
         always_true(origin, p)?;
     }
     let output = ir::block(palette, origin, o.req("output_state")?)?;
-    // Loot tables of the replaced block entity are out of scope.
-    o.ignore(&["block_entity_modifier"]);
+    let loot = match o.opt("block_entity_modifier") {
+        None => None,
+        Some(modifier) => {
+            let modifier = Obj::new(origin, modifier)?;
+            let kind = modifier.str("type")?;
+            if kind != "minecraft:append_loot" {
+                return Err(Error::data(
+                    origin,
+                    format!("unsupported block entity modifier {kind}"),
+                ));
+            }
+            let table = modifier.str("loot_table")?.to_owned();
+            modifier.finish()?;
+            Some(table)
+        }
+    };
     o.finish()?;
     Ok(ProcessorRule {
         input: range,
         probability,
         output,
+        loot,
     })
 }
 

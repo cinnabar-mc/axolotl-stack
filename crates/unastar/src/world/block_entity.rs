@@ -180,6 +180,19 @@ impl BlockEntity {
         }
     }
 
+    /// The actor of a suspicious block that nobody brushed yet.
+    pub fn brushable(position: [i32; 3], block: &str, table: &str, seed: i32) -> Self {
+        let mut fields = Vec::new();
+        string_tag(&mut fields, "type", block);
+        named(&mut fields, 3, "brush_count");
+        varuint(&mut fields, 0);
+        // No side was brushed.
+        named(&mut fields, 1, "brush_direction");
+        fields.push(6);
+        let loot = LootTable::Bedrock(table, i64::from(seed));
+        Self::generated(position, "BrushableBlock", &fields, Some(loot), None)
+    }
+
     /// Retain source-native metadata, without materializing any Bedrock bytes.
     pub fn generated_java(position: [i32; 3], block: &'static str, data: BlockEntityData) -> Self {
         Self {

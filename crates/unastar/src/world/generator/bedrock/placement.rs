@@ -8,13 +8,12 @@ use unastar_noise::features::random::PieceRandom;
 use unastar_noise::structures::start::Placed;
 
 use super::rng::BedrockRandom;
-use super::structures::region_random;
 
 struct Grid {
     /// Chunks per cell, and how many of them a start may lie in.
     spacing: i32,
     range: i32,
-    salt: i32,
+    salt: u32,
     /// The mean of two draws in place of one.
     triangular: bool,
 }
@@ -42,7 +41,14 @@ impl Grid {
     /// The cell's random after the place was drawn, if that is this chunk.
     fn starts(&self, seed: i64, x: i32, z: i32) -> Option<BedrockRandom> {
         let (cell_x, cell_z) = (x.div_euclid(self.spacing), z.div_euclid(self.spacing));
-        let mut rng = region_random(seed, cell_x, cell_z, self.salt);
+        let mixed = i64::from(cell_x)
+            .wrapping_mul(341_873_128_712)
+            .wrapping_add(i64::from(cell_z).wrapping_mul(132_897_987_541));
+        let mut rng = BedrockRandom::new(
+            (mixed as u32)
+                .wrapping_add(super::level_seed(seed))
+                .wrapping_add(self.salt),
+        );
         let mut draw = || {
             if self.triangular {
                 (rng.next_int(self.range) + rng.next_int(self.range)) / 2

@@ -121,11 +121,16 @@ fn rules_tokens(rules: &[ProcessorRule]) -> TokenStream {
     let items = rules.iter().map(|r| {
         let (first, last) = r.input;
         let (probability, output) = (r.probability, r.output);
+        let loot = match &r.loot {
+            Some(table) => quote!(Some(#table)),
+            None => quote!(None),
+        };
         quote!(structures::ProcessorRule {
             input_first: #first,
             input_last: #last,
             probability: #probability,
             output: #output,
+            loot: #loot,
         })
     });
     quote!(&[#(#items),*])
@@ -267,7 +272,9 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
             2 * extent
         };
         let reach = (reach_blocks + 15) / 16 + 1;
+        let identifier = &s.identifier;
         structures.push(quote!(structures::Structure {
+            identifier: #identifier,
             start_pool: #start_pool,
             max_depth: #max_depth,
             horizontal: #horizontal,

@@ -12,15 +12,19 @@
 //! `spacing` x `spacing` chunks. Each region holds at most one start, in the
 //! chunk `region * spacing + offset` with `offset` in `[0, spacing -
 //! separation)` per axis (uniform for `linear`, the mean of two uniform draws
-//! for `triangular`). The offsets are drawn from the region's own random
-//! ([`region_random`]), which fits all 212 places BDS named in the Nether and
-//! the End (see `placement.rs`); no place of an Overworld set was measured
-//! yet. The same random then picks the
-//! set's structures by weight, without replacement, until one passes its
-//! biome filter at the start piece's centre.
+//! for `triangular`). A start then picks the set's structures by weight, without
+//! replacement, until one passes its biome filter at the start piece's centre.
+//!
+//! **Randoms.** All of them are Java's 48-bit ones, unlike everything else BDS
+//! generates: the region's is seeded with its number and the set's salt, the
+//! choice of the structure and each structure's pieces with the start chunk,
+//! a rule processor's with the block's position, a capped processor's with the
+//! piece's. All 32 starts `/locate` named, their 95 pieces, and every weathered
+//! block and suspicious gravel in the two trail ruins among them come out as in
+//! BDS (`tests/fixtures/bds_1_26_51_jigsaw_structures.json`).
 //!
 //! **Assembly** ([`start_piece`], [`assemble`]) follows the vanilla jigsaw
-//! algorithm: a weighted start element in a random rotation at the start
+//! algorithm: a start element in a random rotation at the start
 //! chunk's corner, lowered so its bottom layer sits one block below
 //! `start_height` (plus the surface height at the piece centre for
 //! `heightmap_projection: world_surface`); then breadth-first expansion by
@@ -38,17 +42,18 @@
 //! **Generation** ([`place_in_chunk`]) is a pure function of the seed and the
 //! chunk: every start within reach is assembled again and only the blocks of
 //! pieces inside the chunk are written. Terrain adaptation is approximated
-//! after the fact (see [`adapt`]); processors use position-hashed randomness
-//! so a piece spanning chunks is processed identically in each.
+//! after the fact (see [`adapt`]). No random depends on the chunk being
+//! generated, so a piece spanning chunks is processed identically in each.
 //!
 //! Block actors carry AOT-compiled native NBT through the shared sparse sink.
 //! Template entities and gameplay loot evaluation are separate concerns.
 
 use super::generated::{self, bb, props};
-use super::rng::BedrockRandom;
 use super::world::{BlockPos, BlockWorld, Ctx, OUT_OF_BOUNDS};
 use smallvec::SmallVec;
 use std::cmp::Reverse;
+use unastar_noise::features::LegacyRandom;
+use unastar_noise::structures::util::{pos_seed, shuffle};
 
 /// "No index" marker in the tables (empty pool, no processors, no feature).
 pub const NONE: u16 = u16::MAX;
@@ -56,10 +61,6 @@ pub const NONE: u16 = u16::MAX;
 pub const KEEP_LAYER: u32 = u32::MAX;
 /// Bytes per template cell: `x, y, z` (u8) and the palette index (u16 LE).
 pub const CELL_BYTES: usize = 5;
-/// Largest `limit` of a capped processor (checked by the code generator).
-pub const MAX_CAPPED_LIMIT: usize = 64;
-/// Largest number of capped processors per list (checked by the code generator).
-pub const MAX_CAPPED_PER_LIST: usize = 4;
 
 /// Beard approximation: blocks cleared above the floor of a `beard_thin` piece.
 const THIN_CLEAR: i32 = 6;
@@ -188,6 +189,12 @@ impl BoundingBox {
         (self.min.x..=self.max.x).contains(&p.x)
             && (self.min.y..=self.max.y).contains(&p.y)
             && (self.min.z..=self.max.z).contains(&p.z)
+    }
+
+    /// Horizontal centre as jigsaw structures take it (`(min + max) / 2`, towards 0).
+    #[inline]
+    pub fn jigsaw_center_xz(&self) -> (i32, i32) {
+        ((self.min.x + self.max.x) / 2, (self.min.z + self.max.z) / 2)
     }
 
     /// Horizontal centre (`min + span / 2`).
@@ -343,6 +350,17 @@ impl Template {
             })
     }
 
+    /// Position and palette entry of one cell.
+    #[inline]
+    fn cell(&self, cell: u32) -> ([i32; 3], u16) {
+        let at = cell as usize * CELL_BYTES;
+        let c = &self.cells[at..at + CELL_BYTES];
+        (
+            [i32::from(c[0]), i32::from(c[1]), i32::from(c[2])],
+            u16::from_le_bytes([c[3], c[4]]),
+        )
+    }
+
     /// Both layer ids in `rotation`; [`KEEP_LAYER`] retains that layer.
     #[inline]
     pub fn state(&self, entry: u16, rotation: u8) -> [u32; 2] {
@@ -438,6 +456,8 @@ pub struct ProcessorRule {
     pub input_last: u32,
     pub probability: f32,
     pub output: u32,
+    /// Loot table the new block is given to be brushed out.
+    pub loot: Option<&'static str>,
 }
 
 /// One processor of a list.
@@ -491,6 +511,7 @@ impl Anchor {
 /// A jigsaw structure.
 #[derive(Debug, Clone, Copy)]
 pub struct Structure {
+    pub identifier: &'static str,
     pub start_pool: u16,
     pub max_depth: u8,
     pub horizontal: i32,
@@ -519,43 +540,29 @@ pub struct StructureSet {
     pub triangular: bool,
 }
 
-/// The random of one placement region, which places its start and is read on for
-/// the structure. Of the region only the low 32 bits count.
-pub fn region_random(world_seed: i64, region_x: i32, region_z: i32, salt: i32) -> BedrockRandom {
-    let region = i64::from(region_x)
-        .wrapping_mul(341_873_128_712)
-        .wrapping_add(i64::from(region_z).wrapping_mul(132_897_987_541));
-    BedrockRandom::new(
-        (region as u32)
-            .wrapping_add(super::level_seed(world_seed))
-            .wrapping_add(salt as u32),
-    )
+/// The random of the start in chunk `(chunk_x, chunk_z)`: of the choice of its
+/// structure, and anew of each structure's pieces.
+fn start_random(world_seed: i64, chunk_x: i32, chunk_z: i32) -> LegacyRandom {
+    let mut rng = LegacyRandom::new(0);
+    rng.set_large_feature_seed(world_seed, chunk_x, chunk_z);
+    rng
 }
 
 impl StructureSet {
-    /// Start chunk of region `(region_x, region_z)` and the random that
-    /// continues with structure selection and assembly.
-    pub fn start_chunk(
-        &self,
-        world_seed: i64,
-        region_x: i32,
-        region_z: i32,
-    ) -> (i32, i32, BedrockRandom) {
-        let mut rng = region_random(world_seed, region_x, region_z, self.salt);
+    /// Start chunk of region `(region_x, region_z)`.
+    pub fn start_chunk(&self, world_seed: i64, region_x: i32, region_z: i32) -> (i32, i32) {
+        let mut rng = LegacyRandom::new(0);
+        rng.set_large_feature_with_salt(world_seed, region_x, region_z, self.salt);
         let span = self.spacing - self.separation;
-        let (ox, oz) = if self.triangular {
-            let x = (rng.next_int(span) + rng.next_int(span)) / 2;
-            let z = (rng.next_int(span) + rng.next_int(span)) / 2;
-            (x, z)
-        } else {
-            let x = rng.next_int(span);
-            (x, rng.next_int(span))
+        let mut offset = || {
+            if self.triangular {
+                (rng.next_int_bounded(span) + rng.next_int_bounded(span)) / 2
+            } else {
+                rng.next_int_bounded(span)
+            }
         };
-        (
-            region_x * self.spacing + ox,
-            region_z * self.spacing + oz,
-            rng,
-        )
+        let (x, z) = (offset(), offset());
+        (region_x * self.spacing + x, region_z * self.spacing + z)
     }
 }
 
@@ -620,20 +627,13 @@ pub fn can_attach(
         && parent.target == child.name
 }
 
-fn shuffle<T>(rng: &mut BedrockRandom, items: &mut [T]) {
-    for i in (1..items.len()).rev() {
-        let j = rng.next_int(i as i32 + 1) as usize;
-        items.swap(i, j);
-    }
-}
-
 /// Weighted pick of one element index.
-fn pick_weighted(rng: &mut BedrockRandom, elements: &[Element]) -> Option<usize> {
+fn pick_weighted(rng: &mut LegacyRandom, elements: &[Element]) -> Option<usize> {
     let total: i32 = elements.iter().map(|e| i32::from(e.weight)).sum();
     if total <= 0 {
         return None;
     }
-    let mut r = rng.next_int(total);
+    let mut r = rng.next_int_bounded(total);
     for (i, e) in elements.iter().enumerate() {
         r -= i32::from(e.weight);
         if r < 0 {
@@ -648,44 +648,22 @@ fn pick_weighted(rng: &mut BedrockRandom, elements: &[Element]) -> Option<usize>
 type ConnectorOrder = SmallVec<[u16; 32]>;
 type ElementOrder = SmallVec<[(u16, u16); 64]>;
 
-/// Append `(pool, element)` for every element of `pool` in weighted random
-/// order (sequential weighted draws without replacement, which orders
-/// elements like the first occurrences of a shuffled weight-repeated list).
-fn weighted_order(
-    rng: &mut BedrockRandom,
-    elements: &[Element],
-    pool: u16,
-    out: &mut ElementOrder,
-) {
+/// Append `(pool, element)` for every element of `pool`, repeated by its weight,
+/// shuffled.
+fn weighted_order(rng: &mut LegacyRandom, elements: &[Element], pool: u16, out: &mut ElementOrder) {
     let start = out.len();
-    out.extend((0..elements.len() as u16).map(|i| (pool, i)));
-    for k in start..out.len() {
-        let total: i32 = out[k..]
-            .iter()
-            .map(|&(_, i)| i32::from(elements[i as usize].weight))
-            .sum();
-        if total <= 0 {
-            return;
-        }
-        let mut r = rng.next_int(total);
-        let mut chosen = k;
-        for (j, &(_, i)) in out.iter().enumerate().skip(k) {
-            r -= i32::from(elements[i as usize].weight);
-            if r < 0 {
-                chosen = j;
-                break;
-            }
-        }
-        out.swap(k, chosen);
+    for (i, element) in (0u16..).zip(elements) {
+        out.extend(std::iter::repeat_n((pool, i), usize::from(element.weight)));
     }
+    shuffle(&mut out[start..], rng);
 }
 
 /// Connector indices of `template` shuffled, then stably ordered by
 /// descending selection priority.
-fn ordered_connectors(rng: &mut BedrockRandom, template: &Template, out: &mut ConnectorOrder) {
+fn ordered_connectors(rng: &mut LegacyRandom, template: &Template, out: &mut ConnectorOrder) {
     out.clear();
     out.extend(0..template.connectors.len() as u16);
-    shuffle(rng, out);
+    shuffle(out, rng);
     out.sort_by_key(|&c| Reverse(template.connectors[c as usize].selection_priority));
 }
 
@@ -695,23 +673,23 @@ fn ordered_connectors(rng: &mut BedrockRandom, template: &Template, out: &mut Co
 pub fn start_piece(
     t: Tables<'_>,
     structure: &Structure,
-    rng: &mut BedrockRandom,
+    rng: &mut LegacyRandom,
     chunk_x: i32,
     chunk_z: i32,
     surface: &dyn Fn(i32, i32) -> i32,
     min_y: i32,
     max_y: i32,
 ) -> Option<Piece> {
+    let rotation = rng.next_int_bounded(4) as u8;
     let pool = t.pools.get(structure.start_pool as usize)?;
     let element = pool.elements[pick_weighted(rng, pool.elements)?];
     if element.template == NONE {
         return None;
     }
     let template = &t.templates[element.template as usize];
-    let rotation = rng.next_int(4) as u8;
     let origin = BlockPos::new(chunk_x * 16, 0, chunk_z * 16);
     let bbox = template.bounding_box(origin, rotation);
-    let (cx, cz) = bbox.center_xz();
+    let (cx, cz) = bbox.jigsaw_center_xz();
     let anchor = structure.start_height.resolve(min_y, max_y);
     let ground = if structure.project_to_surface {
         surface(cx, cz) + anchor
@@ -736,7 +714,7 @@ pub fn start_piece(
 pub fn assemble(
     t: Tables<'_>,
     structure: &Structure,
-    rng: &mut BedrockRandom,
+    rng: &mut LegacyRandom,
     start: Piece,
     min_y: i32,
     max_y: i32,
@@ -747,7 +725,7 @@ pub fn assemble(
     if structure.max_depth == 0 {
         return;
     }
-    let (cx, cz) = start.bbox.center_xz();
+    let (cx, cz) = start.bbox.jigsaw_center_xz();
     let cy = start.bbox.min.y + 1;
     let bounds = BoundingBox {
         min: BlockPos::new(
@@ -824,7 +802,7 @@ pub fn assemble(
                 }
                 let child = &t.templates[element.template as usize];
                 let mut rotations = [0u8, 1, 2, 3];
-                shuffle(rng, &mut rotations);
+                shuffle(&mut rotations, rng);
                 for rotation in rotations {
                     ordered_connectors(rng, child, &mut child_connectors);
                     let local_box = child.bounding_box(BlockPos::new(0, 0, 0), rotation);
@@ -872,7 +850,7 @@ pub fn generate_start(
     t: Tables<'_>,
     structures: &[Structure],
     set: &StructureSet,
-    rng: &mut BedrockRandom,
+    seed: i64,
     chunk_x: i32,
     chunk_z: i32,
     surface: &dyn Fn(i32, i32) -> i32,
@@ -882,9 +860,10 @@ pub fn generate_start(
 ) -> Option<(usize, Vec<Piece>)> {
     // Vanilla sets contain one or 18 entries; larger custom sets still spill.
     let mut remaining: SmallVec<[(u16, u16); 32]> = SmallVec::from_slice(set.structures);
+    let mut choice = start_random(seed, chunk_x, chunk_z);
     while !remaining.is_empty() {
         let total: i32 = remaining.iter().map(|&(_, w)| i32::from(w)).sum();
-        let mut r = rng.next_int(total.max(1));
+        let mut r = choice.next_int_bounded(total.max(1));
         let mut chosen = 0;
         for (i, &(_, w)) in remaining.iter().enumerate() {
             r -= i32::from(w);
@@ -895,16 +874,19 @@ pub fn generate_start(
         }
         let (index, _) = remaining.remove(chosen);
         let structure = &structures[index as usize];
-        let Some(start) = start_piece(t, structure, rng, chunk_x, chunk_z, surface, min_y, max_y)
-        else {
+        let mut rng = start_random(seed, chunk_x, chunk_z);
+        let start = start_piece(
+            t, structure, &mut rng, chunk_x, chunk_z, surface, min_y, max_y,
+        );
+        let Some(start) = start else {
             continue;
         };
-        let (cx, cz) = start.bbox.center_xz();
+        let (cx, cz) = start.bbox.jigsaw_center_xz();
         if !(structure.biome)(biome(cx, start.bbox.min.y + 1, cz)) {
             continue;
         }
         let mut pieces = Vec::new();
-        assemble(t, structure, rng, start, min_y, max_y, &mut pieces);
+        assemble(t, structure, &mut rng, start, min_y, max_y, &mut pieces);
         return Some((index as usize, pieces));
     }
     None
@@ -950,7 +932,7 @@ pub fn place_in_chunk<W: BlockWorld>(
         let rz1 = (chunk_z + reach).div_euclid(set.spacing);
         for rx in rx0..=rx1 {
             for rz in rz0..=rz1 {
-                let (sx, sz, mut rng) = set.start_chunk(ctx.seed, rx, rz);
+                let (sx, sz) = set.start_chunk(ctx.seed, rx, rz);
                 if (sx - chunk_x).abs() > reach || (sz - chunk_z).abs() > reach {
                     continue;
                 }
@@ -959,7 +941,7 @@ pub fn place_in_chunk<W: BlockWorld>(
                         unastar_noise::profile::Stage::StructureStarts,
                     );
                     generate_start(
-                        t, structures, set, &mut rng, sx, sz, surface, biome, min_y, max_y,
+                        t, structures, set, ctx.seed, sx, sz, surface, biome, min_y, max_y,
                     )
                 };
                 let Some((index, pieces)) = generated else {
@@ -1104,130 +1086,92 @@ pub fn adapt<W: BlockWorld>(
 // Processors
 // ---------------------------------------------------------------------------
 
-#[inline]
-fn mix64(mut z: u64) -> u64 {
-    z = z.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^ (z >> 31)
-}
-
-/// Position-seeded hash: processors draw from it so the result of a block
-/// does not depend on which chunk places it.
-#[inline]
-pub fn position_hash(seed: i64, pos: BlockPos, salt: u64) -> u64 {
-    let xz = u64::from(pos.x as u32) | (u64::from(pos.z as u32) << 32);
-    mix64(seed as u64 ^ mix64(xz) ^ mix64(u64::from(pos.y as u32) ^ salt.rotate_left(32)))
-}
-
-#[inline]
-fn unit_float(h: u64) -> f32 {
-    (h >> 40) as f32 / (1u64 << 24) as f32
-}
-
-/// First matching rule's output for `state` at `pos`. `random_block_match`
-/// rules draw only when the block matches, like vanilla.
+/// The first of `rules` that replaces `state` at `pos`. A `random_block_match`
+/// rule draws only when the block matches.
 pub fn apply_rules(
-    rules: &[ProcessorRule],
+    rules: &'static [ProcessorRule],
     state: u32,
-    seed: i64,
     pos: BlockPos,
-    salt: u64,
-) -> Option<u32> {
-    let mut draw = 0u64;
-    for r in rules {
-        if state < r.input_first || state > r.input_last {
-            continue;
-        }
-        if r.probability < 1.0 {
-            let roll = unit_float(position_hash(
-                seed,
-                pos,
-                salt.wrapping_mul(64).wrapping_add(draw),
-            ));
-            draw += 1;
-            if roll >= r.probability {
-                continue;
-            }
-        }
-        return Some(r.output);
-    }
-    None
+) -> Option<&'static ProcessorRule> {
+    let mut matching = rules
+        .iter()
+        .filter(|rule| (rule.input_first..=rule.input_last).contains(&state))
+        .peekable();
+    matching.peek()?;
+    let mut rng = LegacyRandom::new(pos_seed(pos.x, pos.y, pos.z));
+    matching.find(|rule| rule.probability >= 1.0 || rng.next_float() < rule.probability)
 }
 
-/// One cell chosen by a capped processor.
-#[derive(Debug, Clone, Copy, Default)]
-struct Pick {
-    key: u64,
-    cell: u32,
-    output: u32,
+/// The cells one capped processor changes, and the rules that do.
+type Picks = SmallVec<[(u32, &'static ProcessorRule); 8]>;
+
+/// The picks of the capped processors of a piece, in list order.
+type Caps = SmallVec<[Picks; 2]>;
+
+/// A cell after its processors: both layers, and the loot of a new block.
+#[derive(Clone, Copy)]
+struct Processed {
+    state: [u32; 2],
+    loot: Option<&'static str>,
 }
 
-/// Cells chosen by the capped processors of one piece: per capped processor
-/// the `limit` changing cells with the smallest piece-seeded keys, which is
-/// a uniformly random choice independent of the chunk being generated.
-struct Caps {
-    picks: [[Pick; MAX_CAPPED_LIMIT]; MAX_CAPPED_PER_LIST],
-    len: [usize; MAX_CAPPED_PER_LIST],
-}
-
-impl Caps {
-    fn selected(&self, capped: usize, cell: u32) -> Option<u32> {
-        self.picks[capped][..self.len[capped]]
-            .iter()
-            .find(|p| p.cell == cell)
-            .map(|p| p.output)
-    }
-
-    fn offer(&mut self, capped: usize, limit: usize, pick: Pick) {
-        let limit = limit.min(MAX_CAPPED_LIMIT);
-        let len = self.len[capped];
-        let picks = &mut self.picks[capped];
-        if len < limit {
-            picks[len] = pick;
-            self.len[capped] = len + 1;
-            return;
-        }
-        let mut worst = 0;
-        for i in 1..len {
-            if picks[i].key > picks[worst].key {
-                worst = i;
-            }
-        }
-        if len > 0 && pick.key < picks[worst].key {
-            picks[worst] = pick;
-        }
-    }
-}
-
-/// Layer actions after `list[..upto]`; processors replace only the primary id.
+/// Layer actions of a cell after the processors of `list`, of the capped ones
+/// those whose picks are in `caps`; they replace only the primary id.
 fn process(
-    list: &[Processor],
-    caps: &Caps,
-    upto: usize,
+    list: &'static [Processor],
+    caps: &[Picks],
     cell: u32,
     pos: BlockPos,
     state: [u32; 2],
-    seed: i64,
-) -> [u32; 2] {
-    let mut state = state;
-    let mut capped = 0;
-    for (k, p) in list.iter().take(upto).enumerate() {
-        match p {
-            Processor::Rules(rules) => {
-                if let Some(out) = apply_rules(rules, state[0], seed, pos, k as u64) {
-                    state[0] = out;
-                }
-            }
-            Processor::Capped { .. } => {
-                if let Some(out) = caps.selected(capped, cell) {
-                    state[0] = out;
-                }
-                capped += 1;
-            }
+) -> Processed {
+    let mut out = Processed { state, loot: None };
+    let mut caps = caps.iter();
+    for processor in list {
+        let rule = match processor {
+            Processor::Rules(rules) => apply_rules(rules, out.state[0], pos),
+            Processor::Capped { .. } => match caps.next() {
+                Some(picks) => picks.iter().find(|pick| pick.0 == cell).map(|pick| pick.1),
+                None => None,
+            },
+        };
+        if let Some(rule) = rule {
+            out.state[0] = rule.output;
+            out.loot = rule.loot;
         }
     }
-    state
+    out
+}
+
+/// What the capped processors of `piece` pick: each goes through all cells in
+/// one shuffled order and changes the first `limit` that its rules match. They
+/// see the cells as the rule processors before and after them leave them.
+fn capped_picks(seed: i64, template: &Template, piece: &Piece, list: &'static [Processor]) -> Caps {
+    let mut caps = Caps::new();
+    for processor in list {
+        let Processor::Capped { limit, rules } = processor else {
+            continue;
+        };
+        let origin = piece.origin;
+        let world = LegacyRandom::new(seed).next_long();
+        let mut rng = LegacyRandom::new(pos_seed(origin.x, origin.y, origin.z) ^ world);
+        let mut order: Vec<u32> = (0..(template.cells.len() / CELL_BYTES) as u32).collect();
+        shuffle(&mut order, &mut rng);
+        let picks = order.into_iter().filter_map(|cell| {
+            let (local, entry) = template.cell(cell);
+            let pos = world_pos(origin, local, piece.rotation);
+            let before = process(
+                list,
+                &caps,
+                cell,
+                pos,
+                template.state(entry, piece.rotation),
+            );
+            Some((cell, apply_rules(rules, before.state[0], pos)?))
+        });
+        let picks: Picks = picks.take(usize::from(*limit)).collect();
+        caps.push(picks);
+    }
+    caps
 }
 
 /// Write the cells of `piece` inside `columns`, processors applied.
@@ -1240,50 +1184,11 @@ fn place_piece<W: BlockWorld>(
     let _templates =
         unastar_noise::profile::scope(unastar_noise::profile::Stage::StructureTemplates);
     let template = &t.templates[piece.template as usize];
-    let list: &[Processor] = match t.processors.get(piece.processors as usize) {
+    let list: &'static [Processor] = match t.processors.get(piece.processors as usize) {
         Some(l) => l.processors,
         None => &[],
     };
-    let seed = ctx.seed;
-    let mut caps = Caps {
-        picks: [[Pick::default(); MAX_CAPPED_LIMIT]; MAX_CAPPED_PER_LIST],
-        len: [0; MAX_CAPPED_PER_LIST],
-    };
-    // Capped processors look at the whole piece, so they are resolved over
-    // every cell first (deterministically, whatever chunk is generated).
-    let piece_seed = position_hash(
-        seed,
-        piece.origin,
-        (u64::from(piece.template) << 8) | u64::from(piece.rotation),
-    );
-    let mut capped = 0;
-    for (k, p) in list.iter().enumerate() {
-        let Processor::Capped { limit, rules } = p else {
-            continue;
-        };
-        if capped >= MAX_CAPPED_PER_LIST {
-            break;
-        }
-        for (cell, local, entry) in template.cells() {
-            let pos = world_pos(piece.origin, local, piece.rotation);
-            let before = process(
-                list,
-                &caps,
-                k,
-                cell,
-                pos,
-                template.state(entry, piece.rotation),
-                seed,
-            );
-            if let Some(output) = apply_rules(rules, before[0], seed, pos, k as u64)
-                && output != before[0]
-            {
-                let key = mix64(piece_seed ^ u64::from(cell).wrapping_mul(0x2545_f491_4f6c_dd1d));
-                caps.offer(capped, *limit as usize, Pick { key, cell, output });
-            }
-        }
-        capped += 1;
-    }
+    let caps = capped_picks(ctx.seed, template, piece, list);
     if template.block_entities.is_empty() {
         place_piece_cells::<W, false>(ctx, template, piece, columns, list, &caps);
     } else {
@@ -1291,12 +1196,28 @@ fn place_piece<W: BlockWorld>(
     }
 }
 
+/// The actor of the suspicious block `id` at `pos`. BDS's loot seeds have no
+/// relation to the place that was found; ours come from it.
+fn buried_loot(pos: BlockPos, id: u32, table: &str) -> crate::world::block_entity::BlockEntity {
+    let registry = crate::registry::BlockRegistry::vanilla();
+    let block = registry
+        .get_by_runtime_id(id)
+        .expect("a processor's output is a block");
+    let seed = LegacyRandom::new(pos_seed(pos.x, pos.y, pos.z)).next_int();
+    crate::world::block_entity::BlockEntity::brushable(
+        [pos.x, pos.y, pos.z],
+        &block.string_id,
+        table,
+        seed,
+    )
+}
+
 fn place_piece_cells<W: BlockWorld, const ACTORS: bool>(
     ctx: &mut Ctx<'_, W>,
     template: &Template,
     piece: &Piece,
     columns: ChunkColumns,
-    list: &[Processor],
+    list: &'static [Processor],
     caps: &Caps,
 ) {
     let mut actors = template.block_entities;
@@ -1306,11 +1227,13 @@ fn place_piece_cells<W: BlockWorld, const ACTORS: bool>(
             continue;
         }
         let original = template.state(entry, piece.rotation);
-        let state = process(list, caps, list.len(), cell, pos, original, ctx.seed);
-        if let Some(primary) = place_state(ctx, pos, state)
-            && ACTORS
-            && let Some(actor) = actor_for_cell(&mut actors, cell)
-        {
+        let processed = process(list, caps, cell, pos, original);
+        let Some(primary) = place_state(ctx, pos, processed.state) else {
+            continue;
+        };
+        if let Some(table) = processed.loot {
+            ctx.world.set_block_entity(buried_loot(pos, primary, table));
+        } else if ACTORS && let Some(actor) = actor_for_cell(&mut actors, cell) {
             actor.place(ctx, pos, original[0], primary);
         }
     }
@@ -1406,6 +1329,7 @@ mod tests {
 
     fn structure() -> Structure {
         Structure {
+            identifier: "test:rooms",
             start_pool: 1,
             max_depth: 1,
             horizontal: 32,
@@ -1442,10 +1366,10 @@ mod tests {
             let mut seen = std::collections::HashSet::new();
             for rx in -6..6 {
                 for rz in -6..6 {
-                    let (x, z, _) = set.start_chunk(12345, rx, rz);
+                    let (x, z) = set.start_chunk(12345, rx, rz);
                     assert!((rx * 34..rx * 34 + 26).contains(&x), "x {x} region {rx}");
                     assert!((rz * 34..rz * 34 + 26).contains(&z), "z {z} region {rz}");
-                    let (x2, z2, _) = set.start_chunk(12345, rx, rz);
+                    let (x2, z2) = set.start_chunk(12345, rx, rz);
                     assert_eq!((x, z), (x2, z2));
                     seen.insert((x - rx * 34, z - rz * 34));
                 }
@@ -1490,7 +1414,7 @@ mod tests {
     fn overlapping_children_are_rejected() {
         let s = structure();
         let t = tables();
-        let mut rng = BedrockRandom::new(7);
+        let mut rng = LegacyRandom::new(7);
         let start = start_piece(t, &s, &mut rng, 0, 0, &|_, _| 64, -64, 320).unwrap();
         assert_eq!(start.bbox.min.y, 63, "bottom layer one below the surface");
         let mut pieces = Vec::new();
@@ -1517,7 +1441,7 @@ mod tests {
         let s = structure();
         let t = tables();
         let run = || {
-            let mut rng = BedrockRandom::new(99);
+            let mut rng = LegacyRandom::new(99);
             let start = start_piece(t, &s, &mut rng, 3, -2, &|_, _| 70, -64, 320).unwrap();
             let mut pieces = Vec::new();
             assemble(t, &s, &mut rng, start, -64, 320, &mut pieces);
@@ -1543,43 +1467,84 @@ mod tests {
 
     #[test]
     fn rules_are_position_deterministic_and_respect_probability() {
-        let rules = [ProcessorRule {
+        static RULES: [ProcessorRule; 1] = [ProcessorRule {
             input_first: 5,
             input_last: 5,
             probability: 0.25,
             output: 9,
+            loot: None,
         }];
         let mut hits = 0;
         for x in 0..4000 {
             let pos = BlockPos::new(x, 64, x / 7);
-            let a = apply_rules(&rules, 5, 1, pos, 0);
-            assert_eq!(a, apply_rules(&rules, 5, 1, pos, 0));
-            assert_eq!(apply_rules(&rules, 4, 1, pos, 0), None);
-            hits += usize::from(a.is_some());
+            let hit = |state| apply_rules(&RULES, state, pos).is_some();
+            assert_eq!(hit(5), hit(5));
+            assert!(!hit(4));
+            hits += usize::from(hit(5));
         }
         assert!((800..1200).contains(&hits), "{hits} hits");
     }
 
+    /// Two processors with the same rule each get their number of cells, and none
+    /// gets a cell of the other.
     #[test]
-    fn capped_keeps_the_smallest_keys() {
-        let mut caps = Caps {
-            picks: [[Pick::default(); MAX_CAPPED_LIMIT]; MAX_CAPPED_PER_LIST],
-            len: [0; MAX_CAPPED_PER_LIST],
+    fn capped_processors_share_the_cells_out() {
+        static RULES: [ProcessorRule; 1] = [ProcessorRule {
+            input_first: 5,
+            input_last: 5,
+            probability: 1.0,
+            output: 9,
+            loot: Some("loot"),
+        }];
+        static LIST: [Processor; 2] = [
+            Processor::Capped {
+                limit: 3,
+                rules: &RULES,
+            },
+            Processor::Capped {
+                limit: 2,
+                rules: &RULES,
+            },
+        ];
+        static STATES: [TemplateState; 1] = [TemplateState {
+            primary: [5; 4],
+            secondary: [0; 4],
+        }];
+        // Eight cells in a row, all in state 5.
+        static CELLS: [u8; 8 * CELL_BYTES] = {
+            let mut cells = [0; 8 * CELL_BYTES];
+            let mut i = 0;
+            while i < 8 {
+                cells[i * CELL_BYTES] = i as u8;
+                i += 1;
+            }
+            cells
         };
-        for (cell, key) in [(0u32, 50u64), (1, 10), (2, 40), (3, 5)] {
-            caps.offer(
-                0,
-                2,
-                Pick {
-                    key,
-                    cell,
-                    output: 7,
-                },
-            );
-        }
-        assert_eq!(caps.len[0], 2);
-        assert_eq!(caps.selected(0, 3), Some(7));
-        assert_eq!(caps.selected(0, 1), Some(7));
-        assert_eq!(caps.selected(0, 0), None);
+        let template = Template {
+            size: [8, 1, 1],
+            palette: &STATES,
+            cells: &CELLS,
+            connectors: &[],
+            block_entities: &[],
+        };
+        let origin = BlockPos::new(3, 60, -7);
+        let piece = Piece {
+            template: 0,
+            processors: 0,
+            feature: NONE,
+            origin,
+            rotation: 0,
+            bbox: template.bounding_box(origin, 0),
+            depth: 0,
+        };
+        let caps = capped_picks(1, &template, &piece, &LIST);
+        assert_eq!([caps[0].len(), caps[1].len()], [3, 2]);
+        let changed = (0..8).filter(|&cell| {
+            let (local, entry) = template.cell(cell);
+            let pos = world_pos(origin, local, 0);
+            let out = process(&LIST, &caps, cell, pos, template.state(entry, 0));
+            out.state[0] == 9 && out.loot.is_some()
+        });
+        assert_eq!(changed.count(), 5);
     }
 }
