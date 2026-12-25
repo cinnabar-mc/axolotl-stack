@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | living | surroundings | mobs | pushed | handled
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | feature-plan | features | living | surroundings | mobs | pushed | handled
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -440,6 +440,81 @@ def creative() -> None:
     print(f'{len(items)} items in {len(groups)} groups, {len(text) // 1024} KB; ours lacks {sum((theirs - ours).values())} and has {sum((ours - theirs).values())} more')
 
 
+# The sessions the features are shared out over.
+FEATURE_PARTS = 4
+
+
+def feature_plan() -> None:
+    """For every Bedrock feature the ground and spot on which the pilot built it most often, 200 tries each: a file for `PLAN`."""
+    found, refused = {}, {}
+    for path in runs('features_pilot', FEATURE_PARTS):
+        some, no = feature_rows(path)
+        found |= some
+        refused |= no
+    plan, never = [], []
+    for name, spots in found.items():
+        # Leaves of the forest grounds change by themselves, so `silent` says nothing there.
+        # As often as can be, and of those where most is built.
+        best = max(spots, key=lambda spot: (spot[2]['placed'] - spot[2]['silent'], sum(kind[1] for kind in spot[2]['kinds'].values())))
+        if best[2]['placed'] - best[2]['silent']:
+            plan.append([name, best[0], best[1], 200])
+        else:
+            never.append(name)
+    path = bds_runtime.RUNTIME / 'captures' / 'technical' / 'features-plan.json'
+    path.write_text(json.dumps(plan, indent=0), encoding='utf-8')
+    print(f'{len(plan)} features have a spot -> {path}; {len(never)} were built nowhere: {never}; {len(refused)} names BDS refuses')
+
+
+def feature_rows(path: Path) -> tuple[dict, dict]:
+    """By feature [ground, spot, what came of it], and the refused names."""
+    found, refused = {}, {}
+    for case in json.loads(path.read_text(encoding='utf-8')).values():
+        if case.get('errors'):
+            raise SystemExit(f'{path.name}: {case["errors"][:3]}')
+        for _, what, value in case['rows']:
+            name, ground, *spot = what.split(' | ')
+            if ground == 'refused':
+                refused[name] = value['refused']
+            else:
+                found.setdefault(name, []).append([ground, list(map(int, spot[0].split())), value])
+    return found, refused
+
+
+def features() -> None:
+    one, two, refused, sources = {}, {}, set(), []
+    for part in range(FEATURE_PARTS):
+        both_runs = runs(f'features_{part}')
+        sources += both_runs
+        for table, path in zip((one, two), both_runs):
+            table |= feature_rows(path)[0]
+    seen = set()
+    for path in runs('features_pilot', FEATURE_PARTS):
+        some, no = feature_rows(path)
+        seen |= some.keys()
+        refused |= no.keys()
+    if one.keys() != two.keys():
+        raise SystemExit('the runs hold different features')
+    table = {}
+    for name, [[ground, spot, first]] in one.items():
+        [[_, _, second]] = two[name]
+        tries = first['tries'] + second['tries']
+        placed = first['placed'] + second['placed']
+        # Per kind of block: in how many of the built ones, how many in all, and the sum of their squares.
+        kinds = {kind: [a + b for a, b in zip(first['kinds'].get(kind, [0, 0, 0]), second['kinds'].get(kind, [0, 0, 0]))] for kind in sorted(first['kinds'] | second['kinds'])}
+        spread = lambda key: dict(sorted((Counter(first[key]) + Counter(second[key])).items(), key=lambda item: int(item[0])))
+        table[name] = {'ground': ground, 'at': spot, 'tries': tries, 'built': placed, 'blocks': kinds, 'top': spread('top'), 'bottom': spread('bottom'), 'wide': spread('wide')}
+    sys.path.insert(0, str(HERE / 'technical' / 'scenarios'))
+    import features as plan
+    used = {row['ground'] for row in table.values()}
+    grounds = {name: ground['blocks'] for name, ground in plan.GROUNDS.items() if name in used}
+    text = '{\n' + ',\n'.join([lines('grounds', grounds), lines('features', table), ' "unbuilt": ' + json.dumps(sorted(seen - table.keys())), ' "refused": ' + json.dumps(sorted(refused))]) + '\n}\n'
+    commit('bedrock_features', 'bedrock_features.json', text, len(table), sources,
+           '/place feature from the console, 200 tries a run on a ground of its own: how often BDS builds each feature, how many blocks of each kind the ground has not '
+           '(in how many of the built ones, the sum, the sum of squares), and how far its highest and lowest block are from the spot and how wide it is. unbuilt: three tries on each of 48 spots of 19 grounds built nothing; '
+           'refused: names /place does not know')
+    print(f'{len(table)} features, {len(refused)} names refused, {len(text) // 1024} KB')
+
+
 def walks(rows: list) -> dict | str:
     """What a minute alone says of a mob: how fast it goes, how often, how long and how far it walks, where it looks."""
     place, steps, segments, turns = None, [], [], 0
@@ -715,4 +790,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'feature-plan': feature_plan, 'features': features, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()

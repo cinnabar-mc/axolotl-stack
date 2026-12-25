@@ -939,3 +939,206 @@ fn creaking_hearts_are_enclosed_by_logs() {
         assert!(hearts > 0);
     });
 }
+
+/// Features that come out otherwise than on BDS, and how; their rows name the
+/// same gap. One that matches must leave the list.
+const FEATURES_DIFFER: &[(&str, &str)] = &[];
+
+/// `/place feature` on BDS (`tools/bds-sweep/technical.py run features`).
+#[derive(serde::Deserialize)]
+struct Measured {
+    /// Boxes of one block, `[x0, y0, z0, x1, y1, z1]`, the last one wins.
+    grounds: BTreeMap<String, Vec<([i32; 6], String)>>,
+    features: BTreeMap<String, Built>,
+}
+
+/// What came of placing a feature `tries` times. Blocks of a kind the ground
+/// has are not counted.
+#[derive(Default, serde::Deserialize)]
+struct Built {
+    ground: String,
+    /// The spot in the ground's coordinates.
+    at: [i32; 3],
+    tries: u32,
+    /// How often it changed anything.
+    built: u32,
+    /// Per kind: in how many of the built ones, the blocks, and the sum of their
+    /// squares.
+    blocks: BTreeMap<String, [u64; 3]>,
+    /// How often the highest and lowest block were that far from the spot.
+    top: BTreeMap<i32, u32>,
+    bottom: BTreeMap<i32, u32>,
+}
+
+/// Mean and variance of the mean of `n` values with this sum and sum of squares.
+fn mean(n: f64, sum: f64, squares: f64) -> (f64, f64) {
+    let mean = sum / n;
+    (mean, (squares / n - mean * mean).max(0.0) / n)
+}
+
+fn heights(at: &BTreeMap<i32, u32>) -> (f64, f64) {
+    let total = |f: fn(f64) -> f64| -> f64 {
+        at.iter()
+            .map(|(&y, &n)| f(f64::from(y)) * f64::from(n))
+            .sum()
+    };
+    let n = total(|_| 1.0);
+    if n == 0.0 {
+        return (0.0, 0.0);
+    }
+    mean(n, total(|y| y), total(|y| y * y))
+}
+
+/// Six standard errors, and a twentieth, apart: over 280 features with a handful
+/// of figures each, chance alone does not get there.
+fn apart((a, var_a): (f64, f64), (b, var_b): (f64, f64)) -> bool {
+    (a - b).abs() > 6.0 * (var_a + var_b).sqrt() + 0.05 * a.abs().max(b.abs()).max(1.0)
+}
+
+/// Where the spot of a ground lies in the authored terrain.
+const SPOT: [i32; 3] = [8, 64, 8];
+
+fn place_often(
+    feature: &str,
+    bds: &Built,
+    terrain: &Terrain,
+    kinds: &BTreeSet<&str>,
+    middle: i32,
+) -> Built {
+    let mut ours = Built {
+        tries: 400,
+        ..Built::default()
+    };
+    let pos = BlockPos::new(
+        SPOT[0] + bds.at[0] - middle,
+        SPOT[1] + bds.at[1],
+        SPOT[2] + bds.at[2] - middle,
+    );
+    for seed in 0..ours.tries {
+        let Some(run) = terrain.feature(feature, pos, seed) else {
+            continue;
+        };
+        ours.built += 1;
+        let mut counts = BTreeMap::<&str, u64>::new();
+        let mut ys = BTreeSet::new();
+        for (&(_, y, _), &id) in &run.changes {
+            let block = name(id).trim_start_matches("minecraft:");
+            if !kinds.contains(block) {
+                *counts.entry(block).or_default() += 1;
+                ys.insert(y - pos.y);
+            }
+        }
+        for (block, n) in counts {
+            let sum = ours.blocks.entry(block.to_owned()).or_default();
+            sum[0] += 1;
+            sum[1] += n;
+            sum[2] += n * n;
+        }
+        if let (Some(&low), Some(&high)) = (ys.first(), ys.last()) {
+            *ours.top.entry(high).or_default() += 1;
+            *ours.bottom.entry(low).or_default() += 1;
+        }
+    }
+    ours
+}
+
+/// What of `ours` is not as on BDS.
+fn differences(bds: &Built, ours: &Built) -> Vec<String> {
+    let mut out = Vec::new();
+    let rate = |built: &Built| {
+        let (n, k) = (f64::from(built.tries), f64::from(built.built));
+        mean(n, k, k)
+    };
+    if apart(rate(bds), rate(ours)) {
+        out.push(format!(
+            "built {} of {}, BDS {} of {}",
+            ours.built, ours.tries, bds.built, bds.tries
+        ));
+    }
+    if ours.built == 0 || bds.built == 0 {
+        return out;
+    }
+    let kinds: BTreeSet<&String> = bds.blocks.keys().chain(ours.blocks.keys()).collect();
+    for kind in kinds {
+        let of = |built: &Built| {
+            let [_, sum, squares] = built.blocks.get(kind).copied().unwrap_or_default();
+            mean(f64::from(built.built), sum as f64, squares as f64)
+        };
+        if apart(of(bds), of(ours)) {
+            out.push(format!("{:.2} {kind}, BDS {:.2}", of(ours).0, of(bds).0));
+        }
+    }
+    for (what, theirs, ours) in [
+        ("top", &bds.top, &ours.top),
+        ("bottom", &bds.bottom, &ours.bottom),
+    ] {
+        if apart(heights(theirs), heights(ours)) {
+            out.push(format!(
+                "{what} at {:.2}, BDS {:.2}",
+                heights(ours).0,
+                heights(theirs).0
+            ));
+        }
+    }
+    out
+}
+
+/// Every feature `/place` knows, on the ground BDS built it on: as often, with
+/// as many blocks of each kind, as high and as low.
+#[test]
+fn features_build_what_bds_builds() {
+    on_a_big_stack(|| {
+        let bds: Measured = serde_json::from_str(include_str!(
+            "../../unastar-data/data/measured/bedrock_features.json"
+        ))
+        .unwrap();
+        let mut wrong = Vec::new();
+        let mut mended = Vec::new();
+        let mut terrains = BTreeMap::new();
+        for (ground, boxes) in &bds.grounds {
+            // The arena is 40 wide, its spots around 20.
+            let boxes: Vec<([i32; 6], u32)> = boxes
+                .iter()
+                .map(|(at, name)| (*at, block(&format!("minecraft:{name}"))))
+                .collect();
+            let at = move |x: i32, y: i32, z: i32| {
+                let (x, y, z) = (x - SPOT[0] + 20, y - SPOT[1], z - SPOT[2] + 20);
+                boxes
+                    .iter()
+                    .rev()
+                    .find(|([x0, y0, z0, x1, y1, z1], _)| {
+                        (*x0..=*x1).contains(&x)
+                            && (*y0..=*y1).contains(&y)
+                            && (*z0..=*z1).contains(&z)
+                    })
+                    .map_or(bb::AIR, |&(_, block)| block)
+            };
+            terrains.insert(ground, Terrain::new("pad", "minecraft:plains", at));
+        }
+        for (feature, measured) in &bds.features {
+            if !generated::FEATURES.contains(&feature.as_str()) {
+                wrong.push(format!("{feature}: we have no such feature"));
+                continue;
+            }
+            let mut kinds: BTreeSet<&str> = bds.grounds[&measured.ground]
+                .iter()
+                .map(|(_, name)| name.as_str())
+                .collect();
+            kinds.insert("air");
+            let ours = place_often(feature, measured, &terrains[&measured.ground], &kinds, 20);
+            let differ = differences(measured, &ours);
+            let known = FEATURES_DIFFER.iter().any(|(name, _)| name == feature);
+            if known && differ.is_empty() {
+                mended.push(feature.clone());
+            } else if !known && !differ.is_empty() {
+                wrong.push(format!(
+                    "{feature} on {}: {}",
+                    measured.ground,
+                    differ.join("; ")
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{} differ: {wrong:#?}", wrong.len());
+        assert!(mended.is_empty(), "as on BDS now: {mended:?}");
+    });
+}
