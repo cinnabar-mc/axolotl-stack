@@ -2008,6 +2008,33 @@ pub struct GeneticVariant {
     pub main_allele: Option<ValueOrRange<i32>>,
 }
 
+/// How long `minecraft:mob_effect` gives its effect.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum MobEffectTime {
+    Seconds(f32),
+    /// `"infinite"`.
+    Named(String),
+}
+
+/// `minecraft:mob_effect`: an effect given to matching actors that come
+/// close.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobEffect {
+    #[serde(default)]
+    pub ambient: bool,
+    /// Seconds between two applications.
+    #[serde(default)]
+    pub cooldown_time: f32,
+    #[serde(default = "mob_effect_range")]
+    pub effect_range: f32,
+    #[serde(default = "mob_effect_time")]
+    pub effect_time: MobEffectTime,
+    pub entity_filter: Option<FilterJson>,
+    pub mob_effect: String,
+}
+
 defaults! {
     entity_sensor_find_players_only -> bool = p::ENTITY_SENSOR_FIND_PLAYERS_ONLY;
     entity_sensor_relative_range -> bool = p::ENTITY_SENSOR_RELATIVE_RANGE;
@@ -2020,6 +2047,8 @@ defaults! {
     genetics_mutation_rate -> f32 = p::GENETICS_MUTATION_RATE;
     gene_mutation_rate -> f32 = p::GENE_MUTATION_RATE;
     gene_use_simplified_breeding -> bool = p::GENE_USE_SIMPLIFIED_BREEDING;
+    mob_effect_range -> f32 = p::MOB_EFFECT_RANGE;
+    mob_effect_time -> MobEffectTime = MobEffectTime::Seconds(p::MOB_EFFECT_TIME);
 }
 
 macro_rules! dynamic_bodies {
@@ -2082,6 +2111,7 @@ dynamic_bodies!(
     Loot,
     LookedAt,
     MarkVariant,
+    MobEffect,
     MobEffectImmunity,
     Movement,
     MovementBasic,

@@ -449,6 +449,9 @@ fn spawn_unattached(
                 hash as i32,
             );
         }
+        if archetype.native.puffs {
+            metadata.set_byte(jolyne::valentine::actor_data_i_ds::PUFFED_STATE, 0);
+        }
         if archetype.native.slime.is_some() {
             // The slime classes' summons carry it at 0 (nothing yet).
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::CLIENT_EVENT, 0);

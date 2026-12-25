@@ -38,6 +38,7 @@
 
 #[cfg(test)]
 mod bds_zombie;
+mod bucketed;
 mod load;
 mod save;
 
@@ -47,6 +48,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
+pub(crate) use bucketed::{bucket_record, release_bucketed};
 pub use load::{ActorDecodeError, RestoreError, restore_mob};
 use save::encode_mob;
 
@@ -116,16 +118,21 @@ fn unique_id(world: &mut World, mob: Entity) -> i64 {
     if let Some(id) = world.get::<MobUniqueId>(mob) {
         return id.0;
     }
+    let id = fresh_unique_id(world);
+    world.entity_mut(mob).insert(MobUniqueId(id));
+    id
+}
+
+/// A unique ID no loaded mob has.
+fn fresh_unique_id(world: &mut World) -> i64 {
     world.init_resource::<LoadedActorIds>();
-    let id = loop {
+    loop {
         let id: i64 = rand::random();
         // -1 is the invalid actor ID.
         if id != -1 && id != 0 && !world.resource::<LoadedActorIds>().0.contains(&id) {
-            break id;
+            return id;
         }
-    };
-    world.entity_mut(mob).insert(MobUniqueId(id));
-    id
+    }
 }
 
 /// The NBT a save writes for `mob` (tests).

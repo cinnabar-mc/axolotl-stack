@@ -24,6 +24,7 @@ pub mod common;
 pub mod damage_sensor;
 pub mod despawn;
 pub mod doors;
+pub mod effect_aura;
 pub mod entity_sensor;
 pub mod equipment;
 pub mod explode;
@@ -50,6 +51,7 @@ pub mod skip;
 pub mod slime;
 pub mod spawn_entity;
 pub mod stats;
+pub mod swim;
 pub mod target_triggers;
 pub mod teleport;
 pub mod timer_flags;
@@ -300,5 +302,7 @@ pub fn register_component_kinds(
     genetics::register_component_kinds(builder)?;
     entity_sensor::register_component_kinds(builder)?;
     timer_flags::register_component_kinds(builder)?;
+    effect_aura::register_component_kinds(builder)?;
+    swim::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

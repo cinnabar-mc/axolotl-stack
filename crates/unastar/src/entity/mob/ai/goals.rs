@@ -84,10 +84,18 @@ pub enum Goal {
     TimerFlag1,
     TimerFlag2,
     TimerFlag3,
+    RandomSwim,
+    SwimWander,
+    SwimIdle,
+    SquidLeaveGround,
+    SquidIdle,
+    SquidDive,
+    SquidStranded,
+    SquidFlee,
 }
 
 impl Goal {
-    const ALL: [Goal; 38] = [
+    const ALL: [Goal; 46] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -126,6 +134,14 @@ impl Goal {
         Goal::TimerFlag1,
         Goal::TimerFlag2,
         Goal::TimerFlag3,
+        Goal::RandomSwim,
+        Goal::SwimWander,
+        Goal::SwimIdle,
+        Goal::SquidLeaveGround,
+        Goal::SquidIdle,
+        Goal::SquidDive,
+        Goal::SquidStranded,
+        Goal::SquidFlee,
     ];
 
     pub fn id(self) -> GoalId {
@@ -168,6 +184,12 @@ impl Goal {
             Goal::RaidGarden | Goal::RamAttack => GoalControls::MOVE | GoalControls::LOOK,
             Goal::JumpToBlock => GoalControls::MOVE | GoalControls::LOOK | GoalControls::JUMP,
             Goal::TimerFlag1 | Goal::TimerFlag2 | Goal::TimerFlag3 => GoalControls::NONE,
+            Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle => GoalControls::MOVE,
+            Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee => GoalControls::NONE,
         }
     }
 }
@@ -445,6 +467,7 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             controls,
         })
     }));
+    super::swim::goal_specs(entity, out);
 }
 
 /// A mob's eyes, as the look goals see them.
@@ -501,6 +524,12 @@ pub struct Effects {
     pub ram: Option<RamWork>,
     /// The crop bitten this tick.
     pub bite: Option<glam::IVec3>,
+    /// The body pitch a swimmer turns to (`super::swim`).
+    pub pitch: Option<f32>,
+    /// The `SWIMMING` flag changes.
+    pub swimming: Option<bool>,
+    /// The mob flopped on land: its `flop` sound plays.
+    pub flopped: bool,
 }
 
 #[derive(Debug, Default)]
@@ -552,6 +581,7 @@ pub struct GoalStates {
     pub(super) fly: super::fly::FlyState,
     pub(super) charge: super::vex::ChargeState,
     pub(super) hover: super::hover::HoverState,
+    pub(super) swimmer: super::swim::SwimState,
     /// Ticks the swell goal has run.
     swell_ticks: u32,
     pub(super) skip: super::skip::SkipState,
@@ -609,6 +639,9 @@ impl<'a> GoalContext<'a> {
 
     /// Search a path to `goal` into the staging buffer.
     pub(super) fn path_to(&mut self, goal: DVec3) -> bool {
+        if self.swims_only() && !self.swimming() {
+            return false;
+        }
         if self.swimming() {
             return super::path::find_swim(
                 self.world,
@@ -688,6 +721,9 @@ impl<'a> GoalContext<'a> {
         y: i32,
         away: Option<DVec3>,
     ) -> Option<DVec3> {
+        if self.swims_only() {
+            return self.prepare_swim_path(xz, y, away, false);
+        }
         let mut candidates = std::mem::take(&mut self.states.candidates);
         random_targets(
             self.world,
@@ -1056,6 +1092,14 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::TimerFlag1 => self.timer_flag_can_start(0),
             Goal::TimerFlag2 => self.timer_flag_can_start(1),
             Goal::TimerFlag3 => self.timer_flag_can_start(2),
+            goal @ (Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle) => {
+                self.swim_can_start(goal)
+            }
+            goal @ (Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee) => self.squid_can_start(goal),
         }
     }
 
@@ -1084,6 +1128,14 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::TimerFlag1 => self.timer_flag_can_continue(0),
             Goal::TimerFlag2 => self.timer_flag_can_continue(1),
             Goal::TimerFlag3 => self.timer_flag_can_continue(2),
+            goal @ (Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle) => {
+                self.swim_can_continue(goal)
+            }
+            goal @ (Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee) => self.squid_can_continue(goal),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
@@ -1242,6 +1294,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::TimerFlag1 => self.timer_flag_start(0),
             Goal::TimerFlag2 => self.timer_flag_start(1),
             Goal::TimerFlag3 => self.timer_flag_start(2),
+            goal @ (Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle) => self.swim_start(goal),
+            goal @ (Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee) => self.squid_start(goal),
         }
     }
 
@@ -1299,6 +1357,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::TimerFlag1 => self.timer_flag_stop(0),
             Goal::TimerFlag2 => self.timer_flag_stop(1),
             Goal::TimerFlag3 => self.timer_flag_stop(2),
+            Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle => self.swim_stop(),
+            Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee => {}
         }
     }
 
@@ -1364,6 +1428,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::EquipItem => self.equip_tick(),
             Goal::RangedAttack => self.ranged_tick(),
             Goal::AvoidMobType => self.avoid_tick(),
+            goal @ (Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle) => self.swim_tick(goal),
+            goal @ (Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee) => self.squid_tick(goal),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return;

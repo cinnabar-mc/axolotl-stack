@@ -15,11 +15,13 @@
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
-//! ([`armadillo`]) and
+//! ([`armadillo`]), the water mobs ([`aquatic`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
 mod anger;
+mod aquatic;
+mod aquatic_facets;
 mod armadillo;
 mod bat;
 mod bds_mob;

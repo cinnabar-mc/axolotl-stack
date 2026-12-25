@@ -1703,6 +1703,13 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:rabbit",
         "minecraft:goat",
         "minecraft:armadillo",
+        "minecraft:cod",
+        "minecraft:salmon",
+        "minecraft:tropicalfish",
+        "minecraft:pufferfish",
+        "minecraft:tadpole",
+        "minecraft:squid",
+        "minecraft:glow_squid",
         TNT,
     ] {
         let mut a = floor(142, Difficulty::Normal, GameMode::Creative);

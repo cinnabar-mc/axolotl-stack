@@ -33,7 +33,15 @@ pub fn register_component_kinds(
 ) -> Result<(), DefinitionError> {
     builder.register(
         |b: body::Variant| Ok(b.value),
-        |value: &i32, entity| set_int(entity, ids::VARIANT, *value),
+        |value: &i32, entity| {
+            set_int(entity, ids::VARIANT, *value);
+            let puffs = entity
+                .get::<crate::entity::mob::MobKind>()
+                .is_some_and(|kind| kind.0.native.puffs);
+            if puffs && let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
+                metadata.set_byte(ids::PUFFED_STATE, *value as i8);
+            }
+        },
         keep,
     )?;
     builder.register(
