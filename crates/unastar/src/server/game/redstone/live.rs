@@ -11,7 +11,7 @@ use super::kinds::{Kind, Table};
 use super::pistons::Unfinished;
 use super::plates::{Plates, Presser};
 use super::power::{self, View};
-use super::{Circuit, Redstone, tripwire};
+use super::{Circuit, PowerSource, Redstone, tripwire};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
@@ -89,6 +89,18 @@ pub(crate) fn strength_at(world: &World, pos: IVec3) -> u8 {
     power::settled(&view, pos)
 }
 
+impl PowerSource for World {
+    fn sensor_power(&self, pos: IVec3) -> u8 {
+        crate::server::game::sculk::power(self, pos)
+    }
+}
+
+impl PowerSource for Live<'_> {
+    fn sensor_power(&self, pos: IVec3) -> u8 {
+        self.0.sensor_power(pos)
+    }
+}
+
 impl Circuit for Live<'_> {
     fn write(&mut self, pos: IVec3, state: u32) {
         crate::server::game::blocks::write_circuit_block(self.0, pos, state);
@@ -105,10 +117,6 @@ impl Circuit for Live<'_> {
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
             .or_else(|| crate::server::game::sculk::comparator_signal(self.0, pos))
-    }
-
-    fn sensor_power(&self, pos: IVec3) -> u8 {
-        crate::server::game::sculk::power(self.0, pos)
     }
 
     fn head(&mut self, pos: IVec3, powered: bool) {

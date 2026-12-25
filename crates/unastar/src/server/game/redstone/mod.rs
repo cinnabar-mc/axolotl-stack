@@ -78,8 +78,16 @@ const LAMP_OFF_TICKS: u64 = 4;
 /// Ticks of an observer pulse.
 const OBSERVER_PULSE: u64 = 2;
 
+/// Blocks, and the power that none of them shows.
+pub(crate) trait PowerSource: BlockSource {
+    /// The power of the active sculk sensor at `pos`.
+    fn sensor_power(&self, _pos: IVec3) -> u8 {
+        0
+    }
+}
+
 /// A world the circuit can read and change.
-pub(crate) trait Circuit: BlockSource {
+pub(crate) trait Circuit: PowerSource {
     /// Store `state` at `pos` as the circuit's own change, without block
     /// updates: BDS runs the block updates of a circuit change in the next
     /// tick ([`Redstone::take_written`]), so dust on a trapdoor the circuit
@@ -92,10 +100,6 @@ pub(crate) trait Circuit: BlockSource {
     /// The comparator reading of the container at `pos` from its contents
     /// ([`container_reading`]).
     fn container_signal(&mut self, pos: IVec3) -> Option<u8>;
-    /// The power of the active sculk sensor at `pos`.
-    fn sensor_power(&self, _pos: IVec3) -> u8 {
-        0
-    }
     /// Power reached or left the dragon or piglin head at `pos`.
     fn head(&mut self, _pos: IVec3, _powered: bool) {}
     /// A note block at `pos` was powered.
@@ -215,7 +219,7 @@ pub(crate) struct Redstone {
 }
 
 /// The update's view: outside changes of this tick hidden.
-struct Seen<'a, W: BlockSource + ?Sized> {
+struct Seen<'a, W: PowerSource + ?Sized> {
     world: &'a W,
     pending: &'a HashMap<IVec3, u32>,
     table: &'a Table,
@@ -224,7 +228,7 @@ struct Seen<'a, W: BlockSource + ?Sized> {
     told: &'a HashMap<IVec3, u8>,
 }
 
-impl<W: BlockSource + ?Sized> View for Seen<'_, W> {
+impl<W: PowerSource + ?Sized> View for Seen<'_, W> {
     fn state(&self, pos: IVec3) -> Option<u32> {
         self.pending
             .get(&pos)
@@ -616,7 +620,7 @@ impl Redstone {
         }
     }
 
-    fn seen<'a, W: BlockSource + ?Sized>(&'a self, world: &'a W, table: &'a Table) -> Seen<'a, W> {
+    fn seen<'a, W: PowerSource + ?Sized>(&'a self, world: &'a W, table: &'a Table) -> Seen<'a, W> {
         Seen {
             world,
             pending: &self.pending,
@@ -630,7 +634,7 @@ impl Redstone {
     /// What of the circuit is saved with its chunks: the pulses of observers to begin
     /// and to end, also of those whose change the next step would see first, and the
     /// strength of comparators.
-    pub(crate) fn left(&self, world: &impl BlockSource) -> Vec<Waiting> {
+    pub(crate) fn left(&self, world: &impl PowerSource) -> Vec<Waiting> {
         let mut out = Vec::new();
         for (queue, wait) in [
             (&self.observer_on, Wait::PulseOn),
@@ -664,7 +668,7 @@ impl Redstone {
     /// Doors, bells, note blocks, heads and TNT that got or lost their power and have
     /// not acted on it, also by a change that the next step would see first. Their
     /// state does not show it.
-    fn news(&self, world: &impl BlockSource, out: &mut Vec<Waiting>) {
+    fn news(&self, world: &impl PowerSource, out: &mut Vec<Waiting>) {
         let Some(table) = self
             .table
             .clone()
