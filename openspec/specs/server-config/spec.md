@@ -9,7 +9,7 @@ How the `unastar` server binary reads its configuration: the `unastar.toml` file
 The server SHALL read its configuration from the path in `UNASTAR_CONFIG`, or `unastar.toml` in the working directory when the variable is unset. When that file does not exist, `UnastarConfig::load_or_create` MUST write `DEFAULT_CONFIG_TOML` (the crate's `unastar.toml`, embedded at build time) to the path and load it. A read error other than "not found" MUST fail with `ConfigError::Read`, and a failed write with `ConfigError::WriteDefault`.
 
 #### Scenario: First run
-- **WHEN** the config path does not exist
+- **WHEN** the config path does not exist and there is no `server.properties`
 - **THEN** the file is created with exactly the embedded template and the loaded config equals `UnastarConfig::default()`
 
 Evidence: crates/unastar/src/main.rs, crates/unastar/src/config/mod.rs (`DEFAULT_CONFIG_TOML`, `UnastarConfig::load_or_create`, `ConfigError`), crates/unastar/unastar.toml, crates/unastar/src/config/tests.rs (`generated_and_shipped_configs_load_with_the_same_safe_defaults`)
@@ -118,8 +118,47 @@ Evidence: crates/unastar/src/world/mod.rs (`WorldBounds::contains`, `contains_bl
 
 Evidence: crates/unastar/src/config/mod.rs (`PlayerStorageConfig`, `UnastarConfig::server_config`), crates/unastar/src/world/mod.rs (`WorldConfig::default`), crates/unastar/src/config/tests.rs (`storage_settings_reach_runtime_configuration`)
 
+### Requirement: BDS's server.properties fills in what unastar.toml leaves out
+Each key of a `server.properties` in the working directory that has a meaning here SHALL set the matching key of `unastar.toml`, unless that file sets it itself. A new `unastar.toml` MUST have those keys as comments. A value its key cannot have MUST fail with `ConfigError::Property`. Other keys MUST be named in the log and change nothing, and `default-player-permission-level=operator` MUST NOT be followed. `docs/guides/server-properties.md` lists the keys.
+
+#### Scenario: Ours wins
+- **WHEN** `unastar.toml` has `max_players = 3` and `server.properties` has `max-players=50` and `tick-distance=8`
+- **THEN** the server takes 3 players and ticks 8 chunks around each
+
+#### Scenario: First run beside a server.properties
+- **WHEN** there is no `unastar.toml` and `server.properties` has `max-players=50`
+- **THEN** the new `unastar.toml` has `max_players` as a comment and the limit is 50
+
+#### Scenario: Everybody an operator
+- **WHEN** `server.properties` has `default-player-permission-level=operator`
+- **THEN** newcomers are members and the log says so
+
+Evidence: crates/unastar/src/config/properties.rs, crates/unastar/src/config/properties/tests.rs, crates/unastar/tests/packs_loopback.rs
+
+### Requirement: level-seed is for a new world
+`level-seed` of `server.properties` SHALL give a world its seed only when `unastar.toml` has none and the world has no `level.dat`; a world that exists MUST keep the seed saved there.
+
+#### Scenario: Another seed for an old world
+- **WHEN** a world saved with seed 5 starts with `level-seed=77`
+- **THEN** its seed is 5
+
+#### Scenario: Empty seed
+- **WHEN** `level-seed` is empty and the world is new
+- **THEN** a seed is drawn and written to `level.dat` before the server runs, and later starts use it
+
+Evidence: crates/unastar/src/server/world_seed.rs (test `a_world_keeps_the_seed_it_was_made_with`), crates/unastar/src/server/runtime.rs (`UnastarServer::new`)
+
+### Requirement: World name, tick distance and idle players
+`server.level_name` (default `default`) SHALL name the world's folder below `worlds/` and MUST be refused when it is not the name of one folder. `server.tick_distance` (default 6) MUST be 4 to 12. A player who does nothing for `server.player_idle_timeout` minutes (default 0: never) MUST be disconnected with reason `Kickedforidle`.
+
+#### Scenario: A name that leads elsewhere
+- **WHEN** `level_name` is empty, `..` or contains a slash
+- **THEN** loading fails
+
+Evidence: crates/unastar/src/config/mod.rs (`check_level_name`), crates/unastar/src/config/properties/tests.rs (`a_value_a_key_cannot_have_stops_the_start`), crates/unastar/src/server/game/idle.rs, crates/unastar/src/entity/player_life/tests/idle.rs (`who_does_nothing_for_the_timeout_is_kicked`)
+
 ### Requirement: Values the file does not expose use fixed defaults
-`UnastarConfig::server_config` SHALL take `simulation_distance` (6 chunks) and `chunk_unload_ticks` (100 ticks) from `ServerConfig::default()`; the file MUST NOT be able to set them. `server.operators` (default empty) MUST be the starting operator list, matched by proven XUID as specified in `server-authority`, and an entry that is not all digits MUST fail validation; `/op` and `/deop` are not written back to the file.
+`UnastarConfig::server_config` SHALL take `chunk_unload_ticks` (100 ticks) from `ServerConfig::default()`; the file MUST NOT be able to set it. `server.operators` (default empty) MUST be the starting operator list, matched by proven XUID as specified in `server-authority`, and an entry that is not all digits MUST fail validation; `/op` and `/deop` are not written back to the file.
 
 #### Scenario: Operators from the file
 - **WHEN** `operators = ["2535400000000042"]`

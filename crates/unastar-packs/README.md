@@ -1,8 +1,8 @@
 # unastar-packs
 
 Bevy-free behaviour-pack ingestion shared by datagen, build scripts and worldgen
-codegen. Nothing loads packs at server runtime yet; a startup loader for addon
-packs (D5) is planned and would reuse these loaders. The brarchive reader, comment-aware JSON parser
+codegen. The server finds and checks its world's resource packs with it; behaviour
+packs are not loaded at runtime yet. The brarchive reader, comment-aware JSON parser
 and versioned pack stack were moved from `unastar_bedrock_codegen` when actor
 definitions became a second consumer; consumers must not keep private copies.
 
@@ -13,6 +13,11 @@ definitions became a second consumer; consumers must not keep private copies.
   vanilla, then numeric-version vanilla layers through 1.26.51.
 - `PackStack::single_pack(name, root)` reads one pack, including the pinned
   bedrock-samples `behavior_pack` directory.
+- `installed::{scan,used,find}` and `Installed::archive` read the packs in a server's
+  folders, a world's list of them, and turn a folder into one archive. Packs are files of
+  strangers: names, links, sizes and counts are checked (`zip::Limits`).
+- `manifest::Manifest::parse` reads `manifest.json` in formats 1 to 3.
+- `zip::{Archive,Builder}` reads archives without unpacking them and writes them.
 - `inputs(Family)` provides build-script dependencies; `files(Family)` gives
   raw entries with layer/origin; `resolve(Family)` is for identifier-keyed
   worldgen families. Path-keyed families must not use `resolve`.

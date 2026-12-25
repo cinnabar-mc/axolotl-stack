@@ -44,6 +44,7 @@ pub(crate) mod golem_statue;
 mod golems;
 pub(crate) mod growth;
 pub mod hunger;
+pub(crate) mod idle;
 mod inventory;
 pub mod item_use;
 mod items;
@@ -1570,6 +1571,8 @@ impl GameServer {
         // What clients did this tick that only modified ones do.
         ecs.schedule_mut()
             .add_systems(crate::protection::violations::settle_violations.in_set(NetworkSendSet));
+        ecs.schedule_mut()
+            .add_systems(idle::kick_idle_players.in_set(NetworkSendSet));
         ecs.schedule_mut()
             .add_systems(join::preload::end_waits.in_set(NetworkSendSet));
         ecs.schedule_mut()

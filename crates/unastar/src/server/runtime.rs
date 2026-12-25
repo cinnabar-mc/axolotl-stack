@@ -3,7 +3,7 @@
 //! Provides the `UnastarServer` struct that ties together configuration,
 //! networking, and the game server tick loop.
 
-use jolyne::proto::packs::ServerPacks;
+use jolyne::proto::packs::ResourcePack;
 use jolyne::status::StaticStatus;
 use jolyne::{BedrockListener, BedrockListenerConfig, FlushMode};
 use p384::SecretKey;
@@ -41,6 +41,8 @@ pub struct UnastarServer {
     server: GameServer,
     server_key: SecretKey,
     plugin_manager: PluginManager,
+    /// The resource packs of the world, for the listener.
+    packs: Vec<Arc<ResourcePack>>,
 }
 
 impl UnastarServer {
@@ -65,6 +67,15 @@ impl UnastarServer {
                  next save of the world, or what it put into chests before would double"
             );
         }
+
+        // Everything the world has is in a folder of its name.
+        let worlds = std::path::PathBuf::from("worlds");
+        let world_directory = worlds.join(&config.server.level_name);
+        let level_files = crate::storage::level::LevelFiles::new(&world_directory);
+        let mut config = Arc::unwrap_or_clone(config);
+        let seed_drawn = crate::server::world_seed::settle(&mut config, &level_files)
+            .map_err(|e| format!("cannot load the world's level data: {e}"))?;
+        let config = Arc::new(config);
 
         // Create ECS-based game server
         let mut server = GameServer::with_config(config.server_config());
@@ -95,9 +106,7 @@ impl UnastarServer {
         // Without its world database the server can't load or save terrain,
         // so a database that won't open (e.g. locked by another instance)
         // stops startup instead of running with persistence off.
-        let world_db_path = std::path::PathBuf::from("worlds")
-            .join("default")
-            .join("db");
+        let world_db_path = world_directory.join("db");
         let (provider, level_records) =
             open_world_provider(&world_db_path, &config.server_config().world).map_err(|e| {
                 format!(
@@ -109,15 +118,17 @@ impl UnastarServer {
         // scoreboard, ...). Data that cannot be read stops the start rather
         // than being replaced.
         let new_world = crate::world::level_data::new_world(&config.server_config());
-        let level = crate::world::level_data::open(
-            crate::storage::level::LevelFiles::new(
-                std::path::PathBuf::from("worlds").join("default"),
-            ),
-            level_records,
-            &new_world,
-        )
-        .await
-        .map_err(|e| format!("cannot load the world's level data: {e}"))?;
+        let level = crate::world::level_data::open(level_files.clone(), level_records, &new_world)
+            .await
+            .map_err(|e| format!("cannot load the world's level data: {e}"))?;
+        // A drawn seed is on disk before the first chunk of it can be: after a crash
+        // the world would go on with another one.
+        if seed_drawn {
+            let dat = crate::storage::level::dat::LevelDat::fresh(&new_world);
+            level_files
+                .write(&dat, &new_world.level_name)
+                .map_err(|e| format!("cannot save the new world's seed: {e}"))?;
+        }
         level
             .apply(server.ecs.world_mut())
             .map_err(|e| format!("cannot load the world's level data: {e}"))?;
@@ -149,22 +160,27 @@ impl UnastarServer {
                 entries: crate::command::exec::Allowlist::load(&files)?,
             });
             world.insert_resource(crate::command::exec::WorldFiles {
-                root: std::path::PathBuf::from("worlds"),
-                world: std::path::PathBuf::from("worlds").join("default"),
+                root: worlds,
+                world: world_directory.clone(),
             });
             // `/function` files of the world's behaviour packs (BDS's layout).
+            let behavior_packs = world_directory.join("behavior_packs");
             world.insert_resource(crate::command::exec::FunctionRegistry::load(
-                &std::path::Path::new("worlds")
-                    .join("default")
-                    .join("behavior_packs"),
+                &behavior_packs,
             ));
             world.insert_resource(crate::entity::mob::npc::scenes::DialogueScenes::load(
-                &std::path::Path::new("worlds")
-                    .join("default")
-                    .join("behavior_packs"),
+                &behavior_packs,
             ));
             world.insert_resource(files.clone());
         }
+
+        // Packing and hashing them takes a while; nobody can join yet.
+        let (offer, left_out) = tokio::task::spawn_blocking(move || {
+            crate::server::packs::Offer::read(std::path::Path::new(""), &world_directory)
+        })
+        .await?;
+        crate::server::packs::log_left_out(&left_out);
+        server.ecs.world_mut().insert_resource(offer.active);
 
         // The server identity key (also the encryption key): the saved one
         // in `keys/server_identity_key.pem` when present, as BDS does.
@@ -200,6 +216,7 @@ impl UnastarServer {
             server,
             server_key,
             plugin_manager,
+            packs: offer.packs,
         })
     }
 
@@ -216,19 +233,20 @@ impl UnastarServer {
     pub async fn run(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         info!("run() called, starting server initialization");
 
+        let (resource_packs, resource_pack_timeout) =
+            crate::server::packs::listener_packs(self.packs.clone(), &self.config.server);
         // Build listener config from server settings
         let listener_config = BedrockListenerConfig {
             online_mode: self.config.server.online_mode,
             allow_legacy_auth: self.config.server.allow_legacy_auth,
             encryption_enabled: self.config.server.encryption_enabled,
             compression: jolyne::config::CompressionConfig {
+                algorithm: self.config.server.compression_algorithm.into(),
                 level: self.config.server.compression_level,
-                ..Default::default()
+                threshold: self.config.server.compression_threshold,
             },
-            resource_packs: Arc::new(ServerPacks {
-                required: self.config.server.require_resource_packs,
-                ..ServerPacks::default()
-            }),
+            resource_packs: Arc::new(resource_packs),
+            resource_pack_timeout,
             // Advertise the configured MOTD, live player count and limit
             // (protocol and game version come from jolyne's pinned surface).
             max_players: self.config.server.max_players as usize,
