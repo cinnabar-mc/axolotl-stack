@@ -118,7 +118,7 @@ Server program `w8a`: #334 at ac7364aa7 and fix/village-records at 47a4e2a0a, wi
 | Chain | Expected | Came |
 |---|---|---|
 | menagerie of BDS, in ours | all 38 named mobs, 19 on either side of the 127th id; 6 riders, 2 leads | 38 of 38, 6 of 6, 2 of 2 |
-| ... in BDS again, in ours again | the same | 36, then 35: the pig in one minecart (the cart sinks, below) and both tamed wolves, which ran over the edge of BDS's ground: ours had made 754 chunks around it with the ground 64 blocks higher, and they fell out of the world |
+| ... in BDS again, in ours again | the same | 36, then 35: who sat in the two minecarts (the carts sink, below), a pig and a tamed wolf that had got in before the other pig; and the other wolf, which ran over the edge of BDS's ground: ours had made 754 chunks around it with the ground 64 blocks higher, and it was seen falling at y -65.7 |
 | menagerie of ours, in BDS, in ours again | 38 | 36 and 36: the two pigs in minecarts |
 | menagerie of the older program (`w7`), in ours, in BDS, in ours again | its 32 | 32, 32, 32 |
 | records: every actor once, under BDS's key | none left behind, none twice | all listed ones under BDS's key, no id twice, no list entry without a record; left behind: 0, but for actors of chunks without ground (below) |
@@ -132,3 +132,32 @@ What is left:
 - **A chunk of BDS that has a list of actors and no ground**: BDS saves the list of a chunk it has not saved itself. Ours finds no chunk, makes a new one with an empty list, and its actors are gone from the game, their records left behind: all 8 that stood in such chunks (7 in one world, 1 in the other), and no others.
 - **Vehicles are saved at their feet**, 0.35 (minecarts) or 0.375 (boats) too low, as the table above says.
 - **A villager that sleeps opens no trade screen on BDS, and the click wakes it** [`trade_asleep`: 6 of 6 asleep, 76 of 76 awake got a screen, at any hour]. That is why BDS opened none at night (22,000 on the clock); ours opened one at that hour in the step before.
+
+## The two-way test, round two: with fix/mob-records
+
+Server program `w8b`: fix/mob-records at 8871a9301 and fix/village-records at 0e2d720cf. New menageries (`actors_world.py make`), now inside a glass wall so that nobody runs over the edge of BDS's ground; `actors_world.py state` reads each point below out of every saved world, and on the worlds of round one it finds every fault listed above.
+
+| Point | Expected | Came |
+|---|---|---|
+| menagerie of BDS, in ours, in BDS, in ours | 38 named mobs, 6 riders, 2 leads | 38 in every step; riders 6 of 6, leads 2 of 2 |
+| menagerie of ours, in BDS, in ours, in BDS | the same | the same |
+| menagerie of the oldest program (`w7`), in ours, in BDS, in ours | its 32 | 32 in every step, and its carts and boats at BDS's height from the first step on |
+| carts 0.35 and boats 0.375 above the ground, the pigs in the minecarts alive on BDS | all | all |
+| paintings on all four walls | 10 | 10, none fell; `Direction` and `Dir` as BDS has them |
+| the zombie's Speed | what is left of it | 18,080 ticks, then 17,073, 16,051, 15,036 |
+| shorn sheep, medium slimes, the copper golem's `TimeStamp` | kept | kept |
+| ids | the same | all 62 actors of BDS's menagerie that were still there after two steps |
+| pets of BDS, clicked by their owner, on BDS after a visit in ours | obey | 4 of 4 |
+| pets of ours, in ours after BDS dropped `OwnerUUID` | obey | 4 of 4 |
+| pets of BDS, in ours; pets of ours, on BDS, also after BDS had met the player | (decision 0082: not before the players are taken over) | 0 of 4; 0 of 4: `OwnerNew` keeps our id, which BDS does not know |
+| villages of BDS, in ours, in BDS, in ours; villages of `w7`, the same | 11 beds, 8 and 10 job sites, the village of one, standings | all of it in every step |
+
+What is left:
+
+- **Every mob that was in ours moves at speed 0.7 on BDS.** Ours saves `health` alone of the attributes (with a horse's speed and jump strength, a zombie's `follow_range` and `knockback_resistance`), and BDS does not fill the others in from its own files but takes bare defaults, tells its players so
+  in `AddActor`, and saves them: `movement` 0.7 (a sheep's own is 0.25, a villager's 0.5, an iron golem's 0.25), 0.98 for a zombie with Speed II; `follow_range` 16 (villager 128, golem 64, llama 40, allay 1024); `knockback_resistance` 0 (golem and armor stand 1); `underwater_movement` 0.02
+  (axolotl 0.2); a donkey has no `horse.jump_strength`, a tamed cat no `attack_damage`. It was so in round one as well, where the comparison left the attributes out. What BDS saves for 18 kinds: [`saved_attributes`].
+- Fields ours leaves out come back from BDS as 0: `OwnerNew` of a mob nobody owns (-1 on BDS), `LoveCause`, `NaturalSpawn` and `Surface` of an animal that spawned by itself (1).
+- **The 8 animals of chunks without ground are in the game now.** Some still fall out of the world: BDS's ground is missing there, ours makes its own 64 blocks higher, and a sheep that stood at y -60 was at -78.8 a second later. That is the height of the flat world (#332).
+- The rest of the 18 animals of that world go by a rule both servers share: one that spawned by itself is gone at once when the player is more than 128 blocks away. BDS showed it too (0 of 18 left after a player went from x = 0 to 201 in five steps). In a short visit some stay on BDS, because it gets to
+  far chunks only after ten seconds or more; ours has them at once.

@@ -9001,6 +9001,29 @@
     }
    ]
   },
+  "technical_saved_attributes": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/saved_attributes.json",
+     "rows": 18,
+     "sha256": "a27a80ab3f12cccd87c2eef485bdb536f1c1b4bdc8d2cc51f14161beeb91da21"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 34d4d60e15fd546adb5c6517d61417ec473b56dd",
+   "method": "tools/bds-sweep/saved_attributes.py: the `Attributes` of every kind of actor in worlds BDS 1.26.51 made and saved (`actors_world.py make bds`, `village_world.py native`): [Base, Current, Min, Max, DefaultMin, DefaultMax] and modifiers, one row or, where actors of a kind differ, several",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "zoo-bds",
+     "items": 18
+    },
+    {
+     "dir": "native",
+     "items": 18
+    }
+   ]
+  },
   "technical_tempt_sounds": {
    "bds_version": "1.26.51",
    "files": [

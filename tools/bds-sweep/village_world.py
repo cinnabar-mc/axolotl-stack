@@ -64,14 +64,16 @@ class Ours:
     def __enter__(self) -> 'Ours':
         config = self.folder / 'unastar.toml'
         if not config.exists():
-            # The server writes its template and the settings go into it.
+            # The server writes its template and the settings go into it. The world it makes on the way goes again, but none that was there before.
+            before = {world.name for world in (self.folder / 'worlds').glob('*')}
             process = subprocess.Popen([str(self.exe)], cwd=self.folder, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
             deadline = time.monotonic() + 60
             while not config.exists() and time.monotonic() < deadline and process.poll() is None:
                 time.sleep(0.2)
             process.kill()
             process.wait()
-            shutil.rmtree(self.folder / 'worlds', ignore_errors=True)
+            for world in [world for world in (self.folder / 'worlds').glob('*') if world.name not in before]:
+                shutil.rmtree(world, ignore_errors=True)
         text = config.read_text(encoding='utf-8')
         for key, value in {'bind_address': f'"127.0.0.1:{PORT}"', 'online_mode': 'false', 'allow_list': 'false', 'level_name': f'"{self.level}"', 'kind': '"super_flat"',
                            'difficulty': '"peaceful"', 'storage_provider': '"level_db"', 'tick_distance': '12', 'max_chunk_radius': '14'}.items():

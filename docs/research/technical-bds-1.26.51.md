@@ -922,3 +922,25 @@ From two worlds BDS saved with three players in it, once stopped with all of the
   before. The others are told by `PlayerList` alone: no `SetScore`, no `SetScoreboardIdentity` to anybody.
 - **The same account under another name keeps its score**: same entry number, same unique id; the watcher's `PlayerList` has the new name with that id, and nothing else is sent about it. `@a[name=<old name>]` finds nobody then.
 - **`reload` and `reload all` on the console** send each player the same six packets: `ClientboundDebugRenderer`, `ClientboundDataDrivenUiCloseScreen` and four `UpdateSoftEnum`. Nobody is transferred or has to join again.
+
+## A mob's timer in a saved world or structure
+
+[`timers`: mobs of our own with a `minecraft:timer` of 60 s once, 20 s looping and 15 to 45 s at random, and a copper golem, saved into a structure 300 ticks after they came]
+
+**BDS saves the world tick at which the timer goes off next**, `TimeStamp` (long), not what is left of it. So a timer runs on while its mob is in no world:
+
+| Loaded | The timer of 60 s goes off | Looping |
+|---|---|---|
+| in the same world, 20 ticks after the save | in the same tick as the original's | in step with the original |
+| in the same world, 300 ticks after it was due | in the next tick, once | in the next tick, and every 400 ticks from there: it does not catch up |
+| in a younger world, saved at tick 1,524 and loaded at about 84 and 624 | when that world reaches the saved tick, 2,424 | the same |
+
+- A copper golem's `TimeStamp` was 525,496 ticks after it came, 26,275 s, inside the 25,200 to 27,600 of its file. In a younger world it would turn that much later.
+- After it went off, a timer that does not loop still has a `TimeStamp`, one round further on, and does not go off again.
+
+## Whose hand a pet obeys, and animals after a restart
+
+- **A pet obeys the player whose `UniqueID` is in its `OwnerNew`, and nobody else** (`actors_world.py owners`: two sessions of four pets with other numbers written into the saved world): with the right id 2 of 2 stood up or sat down at an empty hand, with an id nobody has or with -1 0 of 6. BDS keeps such a
+  number as it is when it saves, and the pet stays tame.
+- **Animals that spawned by themselves, when a world is opened again** (`animals_kept.py`, 18 of them at 100 to 317 blocks from the world's spawn point): with nobody on the server all 18 were still in the save after 12 seconds. When the first player joined at the spawn point, the seven around it, 100 to 123 blocks away, were never
+  seen in the game (two sessions) and were gone from the save (the two sessions where it was compared); why, although they are closer than 128 blocks, is open. The others went as the player came near enough for their chunks to load while it was still more than 128 blocks away from them: two were seen for half a second, 152 and 155 blocks away.

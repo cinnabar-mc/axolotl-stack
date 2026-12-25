@@ -4,6 +4,7 @@
     python tools/bds-sweep/actors_world.py open ours|bds FOLDER WORLD [SERVER_EXE]           the server opens a copy of WORLD for 20 seconds: `WORLD-then-ours` or `WORLD-then-bds`
     python tools/bds-sweep/actors_world.py compare FOLDER WORLD COPY                         what each actor kept of its record, and whether it was in the game
     python tools/bds-sweep/actors_world.py count FOLDER WORLD ...                            records and lists: every actor once, under which key, who rides whom, whose lead holds
+    python tools/bds-sweep/actors_world.py state FOLDER WORLD ...                            what the records say about vehicles, paintings, pets, effects, wool, sizes and timers
     python tools/bds-sweep/actors_world.py owners FOLDER WORLD                               BDS and pets whose `OwnerNew` names nobody: do they answer a player's hand, and what is saved
 
 Between the two sets 130 actors come and go, so that on BDS the second set's ids are past the 127th. FOLDER is one outside the repository. A scripted client (`BDS_SWEEP_BIN`)
@@ -41,7 +42,7 @@ ZOO: dict[str, tuple] = {
     'Calf': ('cow', 'minecraft:entity_born', [], []),
     'Bessie': ('cow', '', [], [('lead', 1)]),
     'Zed': ('zombie', 'minecraft:as_adult', ['replaceitem entity {e} slot.armor.head 0 iron_helmet', 'replaceitem entity {e} slot.weapon.mainhand 0 iron_sword', 'effect {e} speed 1000 1', 'tag {e} add marked', 'damage {e} 5'], []),
-    'Blob': ('slime', '', [], []),
+    'Blob': ('slime', 'spawn_medium', [], []),
     'Reynard': ('fox', '', ['replaceitem entity {e} slot.weapon.mainhand 0 emerald'], []),
     'Ally': ('allay', '', [], [('diamond', 1)]),
     'Axel': ('axolotl', '', [], []),
@@ -74,6 +75,10 @@ def fill(server: shared.Ours | shared.Theirs, y: int, which: int) -> None:
     say = server.say
     z = SETS[which]
     end = 4 * len(ZOO) - 1
+    if which == 1:
+        # A wall around everything: ground the other server makes later may lie 64 blocks higher, and who runs over that edge falls out of the world.
+        for low, high in (((-10, -10), (125, -10)), ((-10, 34), (125, 34)), ((-10, -10), (-10, 34)), ((125, -10), (125, 34))):
+            say(f'fill {low[0]} {y} {low[1]} {high[0]} {y + 3} {high[1]} glass')
     # One wall of glass, and a cell in it for each.
     for x in range(-1, end, 32):
         say(f'fill {x} {y} {z - 1} {min(x + 31, end)} {y + 2} {z + 2} glass')
@@ -85,6 +90,8 @@ def fill(server: shared.Ours | shared.Theirs, y: int, which: int) -> None:
     order('select 0')
     for n, (name, (kind, event, lines, clicks)) in enumerate(ZOO.items()):
         x, z = spot(n, which)
+        if name == 'Woolly':
+            say(f'fill {x} {y - 1} {z} {x + 1} {y - 1} {z + 1} stone')
         name = f'{name}{which}'
         # Not every kind has an event to name; `/summon KIND NAME PLACE` needs none.
         say(f'summon {kind} {x + 1} {y} {z + 1} 0 0 {event} {name}' if event else f'summon {kind} {name} {x + 1} {y} {z + 1}')
@@ -198,6 +205,8 @@ def open_copy(which: str, folder: Path, world: str, exe: Path | None) -> None:
             asked = ask(server)
             (folder / f'{name}.json').write_text(json.dumps(asked, indent=1), encoding='utf-8')
             print('in the game:', sum(asked.values()), 'of', len(asked), 'missing', [one for one, there in asked.items() if not there])
+            shear(server, y)
+            hand(server)
         finally:
             player.terminate()
             player.wait()
@@ -227,6 +236,52 @@ def count(folder: Path, worlds: list[str]) -> None:
 OWNERS = {'Rex1': -1, 'Rex2': 123_456_789_012, 'Tom2': -4_294_000_000} if os.environ.get('SWAP') else {'Rex1': -4_294_000_000, 'Tom1': 123_456_789_012, 'Tom2': -1}
 
 
+PETS = ('Rex1', 'Tom1', 'Rex2', 'Tom2')
+
+
+def hand(server: shared.Ours | shared.Theirs) -> None:
+    """The player's empty hand at each pet, once."""
+    server.say(f'gamemode creative {PLAYER}', f'clear {PLAYER}', shared.order('select 0'))
+    for name in PETS:
+        # To the pet: one that does not sit has followed its owner out of its pen.
+        server.say(f'tp {PLAYER} @e[name={name}]')
+        time.sleep(3)
+        server.say(f'tp {PLAYER} @e[name={name}]', shared.order(f'interact-named {name}'))
+        time.sleep(2)
+
+
+def shear(server: shared.Ours | shared.Theirs, y: int) -> None:
+    """Shears at both sheep, on stone: on grass they had their wool back within seconds, and the next server could not show what it keeps."""
+    server.say(f'gamemode creative {PLAYER}', f'clear {PLAYER}', shared.order('select 0'))
+    for which in SETS:
+        x, z = spot(list(ZOO).index('Woolly'), which)
+        server.say(f'fill {x} {y - 1} {z} {x + 1} {y - 1} {z + 1} stone', f'replaceitem entity {PLAYER} slot.hotbar 0 shears', f'tp {PLAYER} @e[name=Woolly{which}]')
+        time.sleep(1.5)
+        server.say(shared.order(f'interact-named Woolly{which}'))
+        time.sleep(0.5)
+
+
+def state(folder: Path, worlds: list[str]) -> None:
+    """What the saved worlds of a chain say about everything that was once lost on the way: who is there, vehicles with their height and rider, paintings by side, owners and sitting, effects, wool, size, timers."""
+    for world in worlds:
+        floor = -60 if world.startswith('zoo-bds') else 4
+        db = leveldb_read.read_db(folder / 'worlds' / world / 'db')
+        listed = {value[at:at + 8] for key, value in db.items() if key.startswith(b'digp') for at in range(0, len(value), 8)}
+        actors = [le_nbt.plain(le_nbt.read(value)[1]) for key, value in db.items() if key.startswith(b'actorprefix') and key[11:] in listed]
+        named = {actor['CustomName']: actor for actor in actors if actor.get('CustomName')}
+        names = {actor['UniqueID']: actor.get('CustomName') or actor['identifier'][10:] for actor in actors}
+        want = [f'{name}{which}' for which in SETS for name, (kind, *_) in ZOO.items() if kind not in NAMELESS]
+        kinds = lambda kind: [actor for actor in actors if actor['identifier'] == f'minecraft:{kind}']  # noqa: E731
+        print(f'== {world}: {sum(name in named for name in want)} of {len(want)}, missing {[name for name in want if name not in named]}')
+        print('   vehicles', [(kind, round(actor['Pos'][1] - floor, 3), [names.get(link['entityID'], 'nobody') for link in actor.get('LinksTag', [])]) for kind in NAMELESS if kind != 'ender_crystal' for actor in kinds(kind)])
+        print('   paintings [Direction, Dir]', sorted([actor.get('Direction'), actor.get('Dir'), actor.get('Motif')] for actor in kinds('painting')), 'loose', [actor['Item']['Name'] for actor in kinds('item')])
+        print('   pets', {name: [named[name].get(field) for field in ('OwnerNew', 'OwnerUUID', 'Sitting', 'IsTamed', 'Color')] for name in PETS if name in named})
+        for name, fields in {'Zed': ('ActiveEffects',), 'Woolly': ('Sheared', 'Color'), 'Blob': ('Size', 'Variant'), 'Coppy': ('TimeStamp', 'TimerRemaining', 'TimerSpan', 'CustomNameVisible')}.items():
+            show = lambda value: [(e['Id'], e['Amplifier'], e['Duration']) for e in value] if isinstance(value, list) else value  # noqa: E731
+            print('  ', name, [{field: show(named[f'{name}{which}'].get(field)) for field in fields} for which in SETS if f'{name}{which}' in named], end='')
+        print()
+
+
 def owners(folder: Path, world: str) -> None:
     import leveldb_append
     patched = f'{world}-owners'
@@ -240,19 +295,12 @@ def owners(folder: Path, world: str) -> None:
             if name in OWNERS:
                 changes[key] = le_nbt.write('', (kind, [(field, (le_nbt.LONG, OWNERS[name]) if field == 'OwnerNew' else tag) for field, tag in fields]))
     leveldb_append.write(folder / 'worlds' / patched / 'db', changes)
-    pets = ('Rex1', 'Tom1', 'Rex2', 'Tom2')
 
     def play(server: shared.Ours | shared.Theirs, address: str, y: int) -> None:
         player = shared.client(address, folder / f'{patched}-client.log')
         try:
             time.sleep(12)
-            server.say(f'gamemode creative {PLAYER}', f'clear {PLAYER}', shared.order('select 0'))
-            for name in pets:
-                # To the pet: one that does not sit has followed its owner out of its pen.
-                server.say(f'tp {PLAYER} @e[name={name}]')
-                time.sleep(3)
-                server.say(f'tp {PLAYER} @e[name={name}]', shared.order(f'interact-named {name}'))
-                time.sleep(2)
+            hand(server)
         finally:
             player.terminate()
             player.wait()
@@ -260,11 +308,11 @@ def owners(folder: Path, world: str) -> None:
     copy = f'{patched}-then-bds'
     run('bds', folder, None, copy, patched, play)
     before, after = records(folder / 'worlds' / patched), records(folder / 'worlds' / copy)
-    for name in pets:
+    for name in PETS:
         print(name, {field: (before[name].get(field), after.get(name, {}).get(field, 'gone')) for field in ('OwnerNew', 'Sitting', 'IsTamed')})
 
 
-def run(which: str, folder: Path, exe: Path | None, name: str, of: str | None, play) -> None:
+def run(which: str, folder: Path, exe: Path | None, name: str, of: str | None, play, difficulty: str = 'easy') -> None:
     kept = folder / 'worlds' / name
     shutil.rmtree(kept, ignore_errors=True)
     if which == 'ours':
@@ -280,7 +328,7 @@ def run(which: str, folder: Path, exe: Path | None, name: str, of: str | None, p
     if of:
         shutil.copytree(folder / 'worlds' / of, world)
     try:
-        with bds_runtime.Bds({**shared.properties(name), 'difficulty': 'easy'}, folder / f'{name}.log', endstone=False) as bds:
+        with bds_runtime.Bds({**shared.properties(name), 'difficulty': difficulty}, folder / f'{name}.log', endstone=False) as bds:
             play(shared.Theirs(bds), bds_runtime.ADDR, -60)
         shutil.copytree(world, kept)
     finally:
@@ -331,14 +379,14 @@ def compare(folder: Path, world: str, copy: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=['make', 'open', 'compare', 'count', 'owners'])
+    parser.add_argument('command', choices=['make', 'open', 'compare', 'count', 'state', 'owners'])
     parser.add_argument('what', nargs='+')
     args = parser.parse_args()
     if args.command == 'compare':
         compare(Path(args.what[0]).resolve(), *args.what[1:3])
         return
-    if args.command == 'count':
-        count(Path(args.what[0]).resolve(), args.what[1:])
+    if args.command in ('count', 'state'):
+        {'count': count, 'state': state}[args.command](Path(args.what[0]).resolve(), args.what[1:])
         return
     if args.command == 'owners':
         owners(Path(args.what[0]).resolve(), args.what[1])
