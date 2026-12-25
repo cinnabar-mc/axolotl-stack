@@ -1,0 +1,2264 @@
+[
+  {
+    "index": 0,
+    "kind": "player",
+    "line": "/gamerule domobspawning false",
+    "seq": 1101,
+    "t_ms": 5127.0
+  },
+  {
+    "index": 1,
+    "kind": "player",
+    "line": "/gamerule dodaylightcycle false",
+    "seq": 1414,
+    "t_ms": 6638.0
+  },
+  {
+    "index": 2,
+    "kind": "player",
+    "line": "/time set 1000",
+    "seq": 1514,
+    "t_ms": 8152.0
+  },
+  {
+    "index": 3,
+    "kind": "player",
+    "line": "/fill ~-6 ~-1 ~-6 ~6 ~-1 ~6 stone",
+    "seq": 1637,
+    "t_ms": 9668.0
+  },
+  {
+    "index": 4,
+    "kind": "action",
+    "line": "!wait 35000",
+    "seq": 1763,
+    "t_ms": 11174.0
+  },
+  {
+    "index": 5,
+    "kind": "action",
+    "line": "!packet 400100",
+    "seq": 3992,
+    "t_ms": 46188.0,
+    "packet": "SimpleEventPacket"
+  },
+  {
+    "index": 6,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 4084,
+    "t_ms": 47689.0
+  },
+  {
+    "index": 7,
+    "kind": "action",
+    "line": "!packet 400300",
+    "seq": 4151,
+    "t_ms": 49203.0,
+    "packet": "SimpleEventPacket"
+  },
+  {
+    "index": 8,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 4231,
+    "t_ms": 50705.0
+  },
+  {
+    "index": 9,
+    "kind": "action",
+    "line": "!packet c302010000",
+    "seq": 4303,
+    "t_ms": 52216.0,
+    "packet": "UpdateClientOptionsPacket"
+  },
+  {
+    "index": 10,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 4403,
+    "t_ms": 53731.0
+  },
+  {
+    "index": 11,
+    "kind": "action",
+    "line": "!packet c302010100",
+    "seq": 4510,
+    "t_ms": 55245.0,
+    "packet": "UpdateClientOptionsPacket"
+  },
+  {
+    "index": 12,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 4601,
+    "t_ms": 56753.0
+  },
+  {
+    "index": 13,
+    "kind": "action",
+    "line": "!packet c302010200",
+    "seq": 4695,
+    "t_ms": 58254.0,
+    "packet": "UpdateClientOptionsPacket"
+  },
+  {
+    "index": 14,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 4795,
+    "t_ms": 59765.0
+  },
+  {
+    "index": 15,
+    "kind": "action",
+    "line": "!packet c302010300",
+    "seq": 4909,
+    "t_ms": 61278.0,
+    "packet": "UpdateClientOptionsPacket"
+  },
+  {
+    "index": 16,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 5028,
+    "t_ms": 62793.0
+  },
+  {
+    "index": 17,
+    "kind": "action",
+    "line": "!packet c302000101",
+    "seq": 5127,
+    "t_ms": 64294.0,
+    "packet": "UpdateClientOptionsPacket"
+  },
+  {
+    "index": 18,
+    "kind": "action",
+    "line": "!chat fuck",
+    "seq": 5246,
+    "t_ms": 65807.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 19,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 5351,
+    "t_ms": 67319.0
+  },
+  {
+    "index": 20,
+    "kind": "action",
+    "line": "!packet c302000100",
+    "seq": 5459,
+    "t_ms": 68826.0,
+    "packet": "UpdateClientOptionsPacket"
+  },
+  {
+    "index": 21,
+    "kind": "action",
+    "line": "!chat fuck",
+    "seq": 5552,
+    "t_ms": 70326.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 22,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 5627,
+    "t_ms": 71834.0
+  },
+  {
+    "index": 23,
+    "kind": "action",
+    "line": "!packet 24{me}4a00000000000000",
+    "seq": 5721,
+    "t_ms": 73341.0,
+    "packet": "PlayerActionPacket"
+  },
+  {
+    "index": 24,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 5816,
+    "t_ms": 74847.0
+  },
+  {
+    "index": 25,
+    "kind": "action",
+    "line": "!packet 1b{me}390000",
+    "seq": 5914,
+    "t_ms": 76362.0,
+    "packet": "ActorEventPacket"
+  },
+  {
+    "index": 26,
+    "kind": "action",
+    "line": "!packet 1b{me}150000",
+    "seq": 5998,
+    "t_ms": 77866.0,
+    "packet": "ActorEventPacket"
+  },
+  {
+    "index": 27,
+    "kind": "action",
+    "line": "!packet 1b{me}030000",
+    "seq": 6101,
+    "t_ms": 79369.0,
+    "packet": "ActorEventPacket"
+  },
+  {
+    "index": 28,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 6227,
+    "t_ms": 80881.0
+  },
+  {
+    "index": 29,
+    "kind": "action",
+    "line": "!packet c902010101010101010101010101010101010a6e6f3a73657474696e670101",
+    "seq": 6341,
+    "t_ms": 82393.0,
+    "packet": "ServerboundPackSettingChangePacket"
+  },
+  {
+    "index": 30,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 6473,
+    "t_ms": 83894.0
+  },
+  {
+    "index": 31,
+    "kind": "action",
+    "line": "!packet b3020404010404",
+    "seq": 6602,
+    "t_ms": 85409.0,
+    "packet": "SetPlayerInventoryOptionsPacket"
+  },
+  {
+    "index": 32,
+    "kind": "action",
+    "line": "!packet b302c601c60101c601c601",
+    "seq": 6730,
+    "t_ms": 86915.0,
+    "packet": "SetPlayerInventoryOptionsPacket"
+  },
+  {
+    "index": 33,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 6855,
+    "t_ms": 88422.0
+  },
+  {
+    "index": 34,
+    "kind": "player",
+    "line": "/give @s cow_spawn_egg",
+    "seq": 6956,
+    "t_ms": 89933.0
+  },
+  {
+    "index": 35,
+    "kind": "action",
+    "line": "!wait 500",
+    "seq": 7096,
+    "t_ms": 91443.0
+  },
+  {
+    "index": 36,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 7134,
+    "t_ms": 91958.0
+  },
+  {
+    "index": 37,
+    "kind": "player",
+    "line": "/summon cow ~2 ~ ~",
+    "seq": 7161,
+    "t_ms": 92270.0
+  },
+  {
+    "index": 38,
+    "kind": "action",
+    "line": "!wait 600",
+    "seq": 7281,
+    "t_ms": 93781.0
+  },
+  {
+    "index": 39,
+    "kind": "action",
+    "line": "!pick-actor actor",
+    "seq": 7338,
+    "t_ms": 94385.0,
+    "packet": "ActorPickRequestPacket"
+  },
+  {
+    "index": 40,
+    "kind": "action",
+    "line": "!wait 500",
+    "seq": 7462,
+    "t_ms": 95895.0
+  },
+  {
+    "index": 41,
+    "kind": "player",
+    "line": "/kill @e[type=cow]",
+    "seq": 7502,
+    "t_ms": 96397.0
+  },
+  {
+    "index": 42,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 7609,
+    "t_ms": 97909.0
+  },
+  {
+    "index": 43,
+    "kind": "player",
+    "line": "/summon cow ~3 ~ ~",
+    "seq": 7629,
+    "t_ms": 98218.0
+  },
+  {
+    "index": 44,
+    "kind": "action",
+    "line": "!wait 600",
+    "seq": 7737,
+    "t_ms": 99727.0
+  },
+  {
+    "index": 45,
+    "kind": "action",
+    "line": "!pick-actor actor",
+    "seq": 7787,
+    "t_ms": 100336.0,
+    "packet": "ActorPickRequestPacket"
+  },
+  {
+    "index": 46,
+    "kind": "action",
+    "line": "!wait 500",
+    "seq": 7922,
+    "t_ms": 101850.0
+  },
+  {
+    "index": 47,
+    "kind": "player",
+    "line": "/kill @e[type=cow]",
+    "seq": 7967,
+    "t_ms": 102354.0
+  },
+  {
+    "index": 48,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 8099,
+    "t_ms": 103867.0
+  },
+  {
+    "index": 49,
+    "kind": "player",
+    "line": "/summon cow ~4 ~ ~",
+    "seq": 8124,
+    "t_ms": 104182.0
+  },
+  {
+    "index": 50,
+    "kind": "action",
+    "line": "!wait 600",
+    "seq": 8235,
+    "t_ms": 105697.0
+  },
+  {
+    "index": 51,
+    "kind": "action",
+    "line": "!pick-actor actor",
+    "seq": 8276,
+    "t_ms": 106307.0,
+    "packet": "ActorPickRequestPacket"
+  },
+  {
+    "index": 52,
+    "kind": "action",
+    "line": "!wait 500",
+    "seq": 8376,
+    "t_ms": 107820.0
+  },
+  {
+    "index": 53,
+    "kind": "player",
+    "line": "/kill @e[type=cow]",
+    "seq": 8407,
+    "t_ms": 108334.0
+  },
+  {
+    "index": 54,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 8501,
+    "t_ms": 109842.0
+  },
+  {
+    "index": 55,
+    "kind": "player",
+    "line": "/summon cow ~5 ~ ~",
+    "seq": 8519,
+    "t_ms": 110157.0
+  },
+  {
+    "index": 56,
+    "kind": "action",
+    "line": "!wait 600",
+    "seq": 8639,
+    "t_ms": 111672.0
+  },
+  {
+    "index": 57,
+    "kind": "action",
+    "line": "!pick-actor actor",
+    "seq": 8688,
+    "t_ms": 112277.0,
+    "packet": "ActorPickRequestPacket"
+  },
+  {
+    "index": 58,
+    "kind": "action",
+    "line": "!wait 500",
+    "seq": 8815,
+    "t_ms": 113792.0
+  },
+  {
+    "index": 59,
+    "kind": "player",
+    "line": "/kill @e[type=cow]",
+    "seq": 8865,
+    "t_ms": 114305.0
+  },
+  {
+    "index": 60,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 9016,
+    "t_ms": 115816.0
+  },
+  {
+    "index": 61,
+    "kind": "player",
+    "line": "/summon cow ~6 ~ ~",
+    "seq": 9036,
+    "t_ms": 116127.0
+  },
+  {
+    "index": 62,
+    "kind": "action",
+    "line": "!wait 600",
+    "seq": 9142,
+    "t_ms": 117629.0
+  },
+  {
+    "index": 63,
+    "kind": "action",
+    "line": "!pick-actor actor",
+    "seq": 9178,
+    "t_ms": 118237.0,
+    "packet": "ActorPickRequestPacket"
+  },
+  {
+    "index": 64,
+    "kind": "action",
+    "line": "!wait 500",
+    "seq": 9292,
+    "t_ms": 119750.0
+  },
+  {
+    "index": 65,
+    "kind": "player",
+    "line": "/kill @e[type=cow]",
+    "seq": 9336,
+    "t_ms": 120264.0
+  },
+  {
+    "index": 66,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 9441,
+    "t_ms": 121776.0
+  },
+  {
+    "index": 67,
+    "kind": "player",
+    "line": "/summon cow ~7 ~ ~",
+    "seq": 9457,
+    "t_ms": 122084.0
+  },
+  {
+    "index": 68,
+    "kind": "action",
+    "line": "!wait 600",
+    "seq": 9559,
+    "t_ms": 123598.0
+  },
+  {
+    "index": 69,
+    "kind": "action",
+    "line": "!pick-actor actor",
+    "seq": 9601,
+    "t_ms": 124205.0,
+    "packet": "ActorPickRequestPacket"
+  },
+  {
+    "index": 70,
+    "kind": "action",
+    "line": "!wait 500",
+    "seq": 9698,
+    "t_ms": 125710.0
+  },
+  {
+    "index": 71,
+    "kind": "player",
+    "line": "/kill @e[type=cow]",
+    "seq": 9733,
+    "t_ms": 126210.0
+  },
+  {
+    "index": 72,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 9819,
+    "t_ms": 127718.0
+  },
+  {
+    "index": 73,
+    "kind": "player",
+    "line": "/summon cow ~8 ~ ~",
+    "seq": 9831,
+    "t_ms": 128026.0
+  },
+  {
+    "index": 74,
+    "kind": "action",
+    "line": "!wait 600",
+    "seq": 9911,
+    "t_ms": 129533.0
+  },
+  {
+    "index": 75,
+    "kind": "action",
+    "line": "!pick-actor actor",
+    "seq": 9942,
+    "t_ms": 130139.0,
+    "packet": "ActorPickRequestPacket"
+  },
+  {
+    "index": 76,
+    "kind": "action",
+    "line": "!wait 500",
+    "seq": 10038,
+    "t_ms": 131651.0
+  },
+  {
+    "index": 77,
+    "kind": "player",
+    "line": "/kill @e[type=cow]",
+    "seq": 10069,
+    "t_ms": 132161.0
+  },
+  {
+    "index": 78,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 10189,
+    "t_ms": 133676.0
+  },
+  {
+    "index": 79,
+    "kind": "player",
+    "line": "/summon cow ~10 ~ ~",
+    "seq": 10212,
+    "t_ms": 133982.0
+  },
+  {
+    "index": 80,
+    "kind": "action",
+    "line": "!wait 600",
+    "seq": 10347,
+    "t_ms": 135497.0
+  },
+  {
+    "index": 81,
+    "kind": "action",
+    "line": "!pick-actor actor",
+    "seq": 10396,
+    "t_ms": 136109.0,
+    "packet": "ActorPickRequestPacket"
+  },
+  {
+    "index": 82,
+    "kind": "action",
+    "line": "!wait 500",
+    "seq": 10497,
+    "t_ms": 137623.0
+  },
+  {
+    "index": 83,
+    "kind": "player",
+    "line": "/kill @e[type=cow]",
+    "seq": 10534,
+    "t_ms": 138135.0
+  },
+  {
+    "index": 84,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 10660,
+    "t_ms": 139647.0
+  },
+  {
+    "index": 85,
+    "kind": "player",
+    "line": "/summon cow ~12 ~ ~",
+    "seq": 10685,
+    "t_ms": 139960.0
+  },
+  {
+    "index": 86,
+    "kind": "action",
+    "line": "!wait 600",
+    "seq": 10846,
+    "t_ms": 141466.0
+  },
+  {
+    "index": 87,
+    "kind": "action",
+    "line": "!pick-actor actor",
+    "seq": 10901,
+    "t_ms": 142073.0,
+    "packet": "ActorPickRequestPacket"
+  },
+  {
+    "index": 88,
+    "kind": "action",
+    "line": "!wait 500",
+    "seq": 11016,
+    "t_ms": 143585.0
+  },
+  {
+    "index": 89,
+    "kind": "player",
+    "line": "/kill @e[type=cow]",
+    "seq": 11043,
+    "t_ms": 144095.0
+  },
+  {
+    "index": 90,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 11132,
+    "t_ms": 145596.0
+  },
+  {
+    "index": 91,
+    "kind": "player",
+    "line": "/summon cow ~14 ~ ~",
+    "seq": 11153,
+    "t_ms": 145906.0
+  },
+  {
+    "index": 92,
+    "kind": "action",
+    "line": "!wait 600",
+    "seq": 11273,
+    "t_ms": 147423.0
+  },
+  {
+    "index": 93,
+    "kind": "action",
+    "line": "!pick-actor actor",
+    "seq": 11320,
+    "t_ms": 148027.0,
+    "packet": "ActorPickRequestPacket"
+  },
+  {
+    "index": 94,
+    "kind": "action",
+    "line": "!wait 500",
+    "seq": 11436,
+    "t_ms": 149537.0
+  },
+  {
+    "index": 95,
+    "kind": "player",
+    "line": "/kill @e[type=cow]",
+    "seq": 11466,
+    "t_ms": 150039.0
+  },
+  {
+    "index": 96,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 11558,
+    "t_ms": 151541.0
+  },
+  {
+    "index": 97,
+    "kind": "player",
+    "line": "/summon cow ~16 ~ ~",
+    "seq": 11579,
+    "t_ms": 151853.0
+  },
+  {
+    "index": 98,
+    "kind": "action",
+    "line": "!wait 600",
+    "seq": 11714,
+    "t_ms": 153362.0
+  },
+  {
+    "index": 99,
+    "kind": "action",
+    "line": "!pick-actor actor",
+    "seq": 11768,
+    "t_ms": 153964.0,
+    "packet": "ActorPickRequestPacket"
+  },
+  {
+    "index": 100,
+    "kind": "action",
+    "line": "!wait 500",
+    "seq": 11870,
+    "t_ms": 155472.0
+  },
+  {
+    "index": 101,
+    "kind": "player",
+    "line": "/kill @e[type=cow]",
+    "seq": 11894,
+    "t_ms": 155985.0
+  },
+  {
+    "index": 102,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 11979,
+    "t_ms": 157500.0
+  },
+  {
+    "index": 103,
+    "kind": "player",
+    "line": "/summon npc ~2 ~ ~",
+    "seq": 12005,
+    "t_ms": 157814.0
+  },
+  {
+    "index": 104,
+    "kind": "action",
+    "line": "!wait 800",
+    "seq": 12133,
+    "t_ms": 159319.0
+  },
+  {
+    "index": 105,
+    "kind": "action",
+    "line": "!interact mouseover actor",
+    "seq": 12190,
+    "t_ms": 160133.0,
+    "packet": "InteractPacket"
+  },
+  {
+    "index": 106,
+    "kind": "action",
+    "line": "!interact npc-open actor",
+    "seq": 12283,
+    "t_ms": 161643.0,
+    "packet": "InteractPacket"
+  },
+  {
+    "index": 107,
+    "kind": "action",
+    "line": "!wait 2500",
+    "seq": 12375,
+    "t_ms": 163159.0
+  },
+  {
+    "index": 108,
+    "kind": "player",
+    "line": "/kill @e[type=npc]",
+    "seq": 12526,
+    "t_ms": 165666.0
+  },
+  {
+    "index": 109,
+    "kind": "player",
+    "line": "/summon pig ~2 ~ ~",
+    "seq": 12626,
+    "t_ms": 167177.0
+  },
+  {
+    "index": 110,
+    "kind": "player",
+    "line": "/summon minecart ~3 ~ ~",
+    "seq": 12731,
+    "t_ms": 168687.0
+  },
+  {
+    "index": 111,
+    "kind": "player",
+    "line": "/ride @s start_riding @e[type=pig,c=1] teleport_rider",
+    "seq": 12817,
+    "t_ms": 170200.0
+  },
+  {
+    "index": 112,
+    "kind": "action",
+    "line": "!wait 800",
+    "seq": 12904,
+    "t_ms": 171715.0
+  },
+  {
+    "index": 113,
+    "kind": "player",
+    "line": "/ride @s stop_riding",
+    "seq": 12943,
+    "t_ms": 172525.0
+  },
+  {
+    "index": 114,
+    "kind": "player",
+    "line": "/ride @s start_riding @e[type=minecart,c=1] teleport_ride",
+    "seq": 13017,
+    "t_ms": 174038.0
+  },
+  {
+    "index": 115,
+    "kind": "action",
+    "line": "!wait 800",
+    "seq": 13094,
+    "t_ms": 175547.0
+  },
+  {
+    "index": 116,
+    "kind": "player",
+    "line": "/ride @s evict_riders",
+    "seq": 13144,
+    "t_ms": 176349.0
+  },
+  {
+    "index": 117,
+    "kind": "player",
+    "line": "/ride @e[type=minecart,c=1] evict_riders",
+    "seq": 13230,
+    "t_ms": 177861.0
+  },
+  {
+    "index": 118,
+    "kind": "player",
+    "line": "/ride @s summon_ride minecart skip_riders",
+    "seq": 13334,
+    "t_ms": 179365.0
+  },
+  {
+    "index": 119,
+    "kind": "player",
+    "line": "/ride @s summon_ride boat no_ride_change",
+    "seq": 13449,
+    "t_ms": 180869.0
+  },
+  {
+    "index": 120,
+    "kind": "player",
+    "line": "/ride @s summon_ride boat reassign_rides",
+    "seq": 13545,
+    "t_ms": 182376.0
+  },
+  {
+    "index": 121,
+    "kind": "player",
+    "line": "/ride @e[type=pig,c=1] summon_rider chicken",
+    "seq": 13674,
+    "t_ms": 183889.0
+  },
+  {
+    "index": 122,
+    "kind": "action",
+    "line": "!wait 800",
+    "seq": 13812,
+    "t_ms": 185390.0
+  },
+  {
+    "index": 123,
+    "kind": "player",
+    "line": "/ride @s stop_riding",
+    "seq": 13873,
+    "t_ms": 186203.0
+  },
+  {
+    "index": 124,
+    "kind": "player",
+    "line": "/kill @e[type=!player]",
+    "seq": 13957,
+    "t_ms": 187711.0
+  },
+  {
+    "index": 125,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 14153,
+    "t_ms": 189224.0
+  },
+  {
+    "index": 126,
+    "kind": "player",
+    "line": "/summon horse ~2 ~ ~",
+    "seq": 14201,
+    "t_ms": 190727.0
+  },
+  {
+    "index": 127,
+    "kind": "player",
+    "line": "/summon donkey ~3 ~ ~",
+    "seq": 14243,
+    "t_ms": 192228.0
+  },
+  {
+    "index": 128,
+    "kind": "player",
+    "line": "/summon llama ~4 ~ ~",
+    "seq": 14309,
+    "t_ms": 193737.0
+  },
+  {
+    "index": 129,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse] slot.saddle 0 saddle",
+    "seq": 14388,
+    "t_ms": 195247.0
+  },
+  {
+    "index": 130,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse] slot.armor 0 iron_horse_armor",
+    "seq": 14443,
+    "t_ms": 196749.0
+  },
+  {
+    "index": 131,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse] slot.saddle 0 stone",
+    "seq": 14540,
+    "t_ms": 198257.0
+  },
+  {
+    "index": 132,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse] slot.armor 0 stone",
+    "seq": 14665,
+    "t_ms": 199761.0
+  },
+  {
+    "index": 133,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=donkey] slot.chest 0 chest",
+    "seq": 14793,
+    "t_ms": 201275.0
+  },
+  {
+    "index": 134,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=donkey] slot.inventory 1 diamond 3",
+    "seq": 14916,
+    "t_ms": 202780.0
+  },
+  {
+    "index": 135,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=llama] slot.armor 0 white_carpet",
+    "seq": 15042,
+    "t_ms": 204284.0
+  },
+  {
+    "index": 136,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse] slot.equippable 0 saddle",
+    "seq": 15191,
+    "t_ms": 205794.0
+  },
+  {
+    "index": 137,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse] slot.equippable 1 golden_horse_armor",
+    "seq": 15350,
+    "t_ms": 207303.0
+  },
+  {
+    "index": 138,
+    "kind": "player",
+    "line": "/kill @e[type=!player]",
+    "seq": 15512,
+    "t_ms": 208818.0
+  },
+  {
+    "index": 139,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 15616,
+    "t_ms": 210331.0
+  },
+  {
+    "index": 140,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 15680,
+    "t_ms": 211846.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 141,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 15748,
+    "t_ms": 213358.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 142,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 15813,
+    "t_ms": 214871.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 143,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 15878,
+    "t_ms": 216372.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 144,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 15942,
+    "t_ms": 217873.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 145,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16005,
+    "t_ms": 219376.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 146,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16068,
+    "t_ms": 220891.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 147,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16127,
+    "t_ms": 222392.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 148,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16159,
+    "t_ms": 223904.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 149,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16194,
+    "t_ms": 225416.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 150,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16229,
+    "t_ms": 226932.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 151,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16264,
+    "t_ms": 228447.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 152,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16297,
+    "t_ms": 229955.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 153,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16329,
+    "t_ms": 231459.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 154,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16362,
+    "t_ms": 232976.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 155,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16393,
+    "t_ms": 234479.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 156,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16426,
+    "t_ms": 235991.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 157,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16463,
+    "t_ms": 237495.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 158,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16495,
+    "t_ms": 239004.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 159,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16529,
+    "t_ms": 240519.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 160,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16560,
+    "t_ms": 242029.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 161,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16592,
+    "t_ms": 243533.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 162,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16625,
+    "t_ms": 245041.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 163,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16656,
+    "t_ms": 246547.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 164,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16690,
+    "t_ms": 248063.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 165,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16723,
+    "t_ms": 249566.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 166,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16756,
+    "t_ms": 251079.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 167,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16791,
+    "t_ms": 252586.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 168,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16825,
+    "t_ms": 254098.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 169,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16860,
+    "t_ms": 255614.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 170,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16896,
+    "t_ms": 257125.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 171,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16929,
+    "t_ms": 258639.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 172,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16961,
+    "t_ms": 260153.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 173,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 16994,
+    "t_ms": 261656.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 174,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17027,
+    "t_ms": 263161.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 175,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17061,
+    "t_ms": 264671.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 176,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17093,
+    "t_ms": 266176.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 177,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17128,
+    "t_ms": 267680.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 178,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17160,
+    "t_ms": 269183.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 179,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17191,
+    "t_ms": 270693.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 180,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17224,
+    "t_ms": 272195.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 181,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17260,
+    "t_ms": 273707.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 182,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17296,
+    "t_ms": 275220.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 183,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17329,
+    "t_ms": 276727.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 184,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17361,
+    "t_ms": 278228.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 185,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17392,
+    "t_ms": 279741.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 186,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17425,
+    "t_ms": 281247.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 187,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17459,
+    "t_ms": 282759.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 188,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17490,
+    "t_ms": 284270.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 189,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17523,
+    "t_ms": 285773.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 190,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17555,
+    "t_ms": 287273.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 191,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17590,
+    "t_ms": 288775.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 192,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17621,
+    "t_ms": 290291.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 193,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17653,
+    "t_ms": 291798.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 194,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17686,
+    "t_ms": 293303.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 195,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17720,
+    "t_ms": 294820.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 196,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17752,
+    "t_ms": 296330.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 197,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17784,
+    "t_ms": 297831.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 198,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17815,
+    "t_ms": 299345.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 199,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 17851,
+    "t_ms": 300854.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 200,
+    "kind": "action",
+    "line": "!wait 3000",
+    "seq": 17886,
+    "t_ms": 302365.0
+  },
+  {
+    "index": 201,
+    "kind": "action",
+    "line": "!chat line 0",
+    "seq": 17949,
+    "t_ms": 305366.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 202,
+    "kind": "action",
+    "line": "!chat line 1",
+    "seq": 17982,
+    "t_ms": 306879.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 203,
+    "kind": "action",
+    "line": "!chat line 2",
+    "seq": 18015,
+    "t_ms": 308389.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 204,
+    "kind": "action",
+    "line": "!chat line 3",
+    "seq": 18049,
+    "t_ms": 309900.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 205,
+    "kind": "action",
+    "line": "!chat line 4",
+    "seq": 18082,
+    "t_ms": 311414.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 206,
+    "kind": "action",
+    "line": "!chat line 5",
+    "seq": 18118,
+    "t_ms": 312918.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 207,
+    "kind": "action",
+    "line": "!chat line 6",
+    "seq": 18151,
+    "t_ms": 314421.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 208,
+    "kind": "action",
+    "line": "!chat line 7",
+    "seq": 18185,
+    "t_ms": 315927.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 209,
+    "kind": "action",
+    "line": "!chat line 8",
+    "seq": 18218,
+    "t_ms": 317442.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 210,
+    "kind": "action",
+    "line": "!chat line 9",
+    "seq": 18250,
+    "t_ms": 318951.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 211,
+    "kind": "action",
+    "line": "!chat line 10",
+    "seq": 18284,
+    "t_ms": 320468.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 212,
+    "kind": "action",
+    "line": "!chat line 11",
+    "seq": 18317,
+    "t_ms": 321975.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 213,
+    "kind": "action",
+    "line": "!chat line 12",
+    "seq": 18351,
+    "t_ms": 323479.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 214,
+    "kind": "action",
+    "line": "!chat line 13",
+    "seq": 18385,
+    "t_ms": 324982.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 215,
+    "kind": "action",
+    "line": "!chat line 14",
+    "seq": 18419,
+    "t_ms": 326494.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 216,
+    "kind": "action",
+    "line": "!chat line 15",
+    "seq": 18454,
+    "t_ms": 328008.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 217,
+    "kind": "action",
+    "line": "!chat line 16",
+    "seq": 18489,
+    "t_ms": 329523.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 218,
+    "kind": "action",
+    "line": "!chat line 17",
+    "seq": 18523,
+    "t_ms": 331037.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 219,
+    "kind": "action",
+    "line": "!chat line 18",
+    "seq": 18559,
+    "t_ms": 332547.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 220,
+    "kind": "action",
+    "line": "!chat line 19",
+    "seq": 18593,
+    "t_ms": 334062.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 221,
+    "kind": "action",
+    "line": "!chat line 20",
+    "seq": 18626,
+    "t_ms": 335565.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 222,
+    "kind": "action",
+    "line": "!chat line 21",
+    "seq": 18660,
+    "t_ms": 337073.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 223,
+    "kind": "action",
+    "line": "!chat line 22",
+    "seq": 18692,
+    "t_ms": 338574.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 224,
+    "kind": "action",
+    "line": "!chat line 23",
+    "seq": 18726,
+    "t_ms": 340078.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 225,
+    "kind": "action",
+    "line": "!chat line 24",
+    "seq": 18760,
+    "t_ms": 341578.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 226,
+    "kind": "action",
+    "line": "!chat line 25",
+    "seq": 18794,
+    "t_ms": 343094.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 227,
+    "kind": "action",
+    "line": "!chat line 26",
+    "seq": 18828,
+    "t_ms": 344602.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 228,
+    "kind": "action",
+    "line": "!chat line 27",
+    "seq": 18862,
+    "t_ms": 346113.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 229,
+    "kind": "action",
+    "line": "!chat line 28",
+    "seq": 18896,
+    "t_ms": 347619.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 230,
+    "kind": "action",
+    "line": "!chat line 29",
+    "seq": 18930,
+    "t_ms": 349130.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 231,
+    "kind": "action",
+    "line": "!chat line 30",
+    "seq": 18963,
+    "t_ms": 350631.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 232,
+    "kind": "action",
+    "line": "!chat line 31",
+    "seq": 18998,
+    "t_ms": 352135.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 233,
+    "kind": "action",
+    "line": "!chat line 32",
+    "seq": 19033,
+    "t_ms": 353641.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 234,
+    "kind": "action",
+    "line": "!chat line 33",
+    "seq": 19066,
+    "t_ms": 355155.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 235,
+    "kind": "action",
+    "line": "!chat line 34",
+    "seq": 19099,
+    "t_ms": 356669.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 236,
+    "kind": "action",
+    "line": "!chat line 35",
+    "seq": 19131,
+    "t_ms": 358184.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 237,
+    "kind": "action",
+    "line": "!chat line 36",
+    "seq": 19164,
+    "t_ms": 359686.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 238,
+    "kind": "action",
+    "line": "!chat line 37",
+    "seq": 19199,
+    "t_ms": 361191.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 239,
+    "kind": "action",
+    "line": "!chat line 38",
+    "seq": 19232,
+    "t_ms": 362703.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 240,
+    "kind": "action",
+    "line": "!chat line 39",
+    "seq": 19266,
+    "t_ms": 364212.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 241,
+    "kind": "action",
+    "line": "!chat line 40",
+    "seq": 19302,
+    "t_ms": 365723.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 242,
+    "kind": "action",
+    "line": "!chat line 41",
+    "seq": 19336,
+    "t_ms": 367226.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 243,
+    "kind": "action",
+    "line": "!chat line 42",
+    "seq": 19369,
+    "t_ms": 368729.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 244,
+    "kind": "action",
+    "line": "!chat line 43",
+    "seq": 19401,
+    "t_ms": 370239.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 245,
+    "kind": "action",
+    "line": "!chat line 44",
+    "seq": 19434,
+    "t_ms": 371741.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 246,
+    "kind": "action",
+    "line": "!chat line 45",
+    "seq": 19467,
+    "t_ms": 373254.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 247,
+    "kind": "action",
+    "line": "!chat line 46",
+    "seq": 19502,
+    "t_ms": 374770.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 248,
+    "kind": "action",
+    "line": "!chat line 47",
+    "seq": 19536,
+    "t_ms": 376281.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 249,
+    "kind": "action",
+    "line": "!chat line 48",
+    "seq": 19570,
+    "t_ms": 377793.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 250,
+    "kind": "action",
+    "line": "!chat line 49",
+    "seq": 19604,
+    "t_ms": 379305.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 251,
+    "kind": "action",
+    "line": "!chat line 50",
+    "seq": 19639,
+    "t_ms": 380819.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 252,
+    "kind": "action",
+    "line": "!chat line 51",
+    "seq": 19671,
+    "t_ms": 382322.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 253,
+    "kind": "action",
+    "line": "!chat line 52",
+    "seq": 19703,
+    "t_ms": 383825.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 254,
+    "kind": "action",
+    "line": "!chat line 53",
+    "seq": 19736,
+    "t_ms": 385331.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 255,
+    "kind": "action",
+    "line": "!chat line 54",
+    "seq": 19768,
+    "t_ms": 386838.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 256,
+    "kind": "action",
+    "line": "!chat line 55",
+    "seq": 19803,
+    "t_ms": 388344.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 257,
+    "kind": "action",
+    "line": "!chat line 56",
+    "seq": 19836,
+    "t_ms": 389859.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 258,
+    "kind": "action",
+    "line": "!chat line 57",
+    "seq": 19872,
+    "t_ms": 391374.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 259,
+    "kind": "action",
+    "line": "!chat line 58",
+    "seq": 19906,
+    "t_ms": 392886.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 260,
+    "kind": "action",
+    "line": "!chat line 59",
+    "seq": 19940,
+    "t_ms": 394394.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 261,
+    "kind": "action",
+    "line": "!wait 5000",
+    "seq": 19974,
+    "t_ms": 395909.0
+  },
+  {
+    "index": 262,
+    "kind": "action",
+    "line": "!packet b901{peer.raw}04ff00",
+    "seq": 20081,
+    "t_ms": 400913.0,
+    "packet": "RequestPermissionsPacket"
+  },
+  {
+    "index": 263,
+    "kind": "action",
+    "line": "!packet b901{peer.raw}06ff01",
+    "seq": 20113,
+    "t_ms": 402423.0,
+    "packet": "RequestPermissionsPacket"
+  },
+  {
+    "index": 264,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 20146,
+    "t_ms": 403927.0
+  },
+  {
+    "index": 265,
+    "kind": "player",
+    "line": "/scoreboard objectives add o dummy",
+    "seq": 20177,
+    "t_ms": 405430.0
+  },
+  {
+    "index": 266,
+    "kind": "player",
+    "line": "/scoreboard objectives setdisplay sidebar o",
+    "seq": 20213,
+    "t_ms": 406936.0
+  },
+  {
+    "index": 267,
+    "kind": "player",
+    "line": "/scoreboard players set @a o 3",
+    "seq": 20248,
+    "t_ms": 408449.0
+  },
+  {
+    "index": 268,
+    "kind": "action",
+    "line": "!wait 3000",
+    "seq": 20284,
+    "t_ms": 409962.0
+  },
+  {
+    "index": 269,
+    "kind": "action",
+    "line": "!wait 150000",
+    "seq": 20348,
+    "t_ms": 412977.0
+  },
+  {
+    "index": 270,
+    "kind": "player",
+    "line": "/scoreboard players list",
+    "seq": 23513,
+    "t_ms": 562985.0
+  },
+  {
+    "index": 271,
+    "kind": "player",
+    "line": "/setblock ~3 ~ ~ jukebox",
+    "seq": 23547,
+    "t_ms": 564500.0
+  },
+  {
+    "index": 272,
+    "kind": "player",
+    "line": "/setblock ~3 ~1 ~ hopper",
+    "seq": 23586,
+    "t_ms": 566016.0
+  },
+  {
+    "index": 273,
+    "kind": "player",
+    "line": "/replaceitem block ~3 ~1 ~ slot.container 0 music_disc_13",
+    "seq": 23621,
+    "t_ms": 567518.0
+  },
+  {
+    "index": 274,
+    "kind": "action",
+    "line": "!wait 8000",
+    "seq": 23663,
+    "t_ms": 569021.0
+  },
+  {
+    "index": 275,
+    "kind": "player",
+    "line": "/setblock ~3 ~1 ~ air",
+    "seq": 23828,
+    "t_ms": 577037.0
+  },
+  {
+    "index": 276,
+    "kind": "player",
+    "line": "/setblock ~3 ~ ~ air",
+    "seq": 23862,
+    "t_ms": 578542.0
+  },
+  {
+    "index": 277,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 23897,
+    "t_ms": 580046.0
+  },
+  {
+    "index": 278,
+    "kind": "player",
+    "line": "/gamemode spectator @s",
+    "seq": 23931,
+    "t_ms": 581555.0
+  },
+  {
+    "index": 279,
+    "kind": "player",
+    "line": "/tp @s 536 70 100",
+    "seq": 23968,
+    "t_ms": 583068.0
+  },
+  {
+    "index": 280,
+    "kind": "action",
+    "line": "!wait 9000",
+    "seq": 24127,
+    "t_ms": 584582.0
+  },
+  {
+    "index": 281,
+    "kind": "player",
+    "line": "/tp @s 530 152 104",
+    "seq": 25058,
+    "t_ms": 593587.0
+  },
+  {
+    "index": 282,
+    "kind": "action",
+    "line": "!wait 9000",
+    "seq": 25100,
+    "t_ms": 595097.0
+  },
+  {
+    "index": 283,
+    "kind": "player",
+    "line": "/tp @s 536 200 100",
+    "seq": 25297,
+    "t_ms": 604100.0
+  },
+  {
+    "index": 284,
+    "kind": "action",
+    "line": "!wait 9000",
+    "seq": 25338,
+    "t_ms": 605605.0
+  },
+  {
+    "index": 285,
+    "kind": "player",
+    "line": "/tp @s 24 0 200",
+    "seq": 25530,
+    "t_ms": 614614.0
+  },
+  {
+    "index": 286,
+    "kind": "action",
+    "line": "!wait 9000",
+    "seq": 25820,
+    "t_ms": 616128.0
+  },
+  {
+    "index": 287,
+    "kind": "player",
+    "line": "/tp @s 24 -30 205",
+    "seq": 26763,
+    "t_ms": 625131.0
+  },
+  {
+    "index": 288,
+    "kind": "action",
+    "line": "!wait 9000",
+    "seq": 26801,
+    "t_ms": 626646.0
+  },
+  {
+    "index": 289,
+    "kind": "player",
+    "line": "/tp @s 0 -40 0",
+    "seq": 26993,
+    "t_ms": 635658.0
+  },
+  {
+    "index": 290,
+    "kind": "action",
+    "line": "!wait 9000",
+    "seq": 27286,
+    "t_ms": 637170.0
+  },
+  {
+    "index": 291,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 27746,
+    "t_ms": 646173.0
+  },
+  {
+    "index": 292,
+    "kind": "action",
+    "line": "!packet 400200",
+    "seq": 27785,
+    "t_ms": 647676.0,
+    "packet": "SimpleEventPacket"
+  },
+  {
+    "index": 293,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 27822,
+    "t_ms": 649190.0
+  },
+  {
+    "index": 294,
+    "kind": "player",
+    "line": "/time set 1000",
+    "seq": 27853,
+    "t_ms": 650696.0
+  },
+  {
+    "index": 295,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 27887,
+    "t_ms": 652210.0
+  },
+  {
+    "index": 296,
+    "kind": "action",
+    "line": "!packet 400100",
+    "seq": 27921,
+    "t_ms": 653712.0,
+    "packet": "SimpleEventPacket"
+  },
+  {
+    "index": 297,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 27956,
+    "t_ms": 655226.0
+  },
+  {
+    "index": 298,
+    "kind": "player",
+    "line": "/time set 1000",
+    "seq": 27990,
+    "t_ms": 656739.0
+  },
+  {
+    "index": 299,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 28028,
+    "t_ms": 658249.0
+  },
+  {
+    "index": 300,
+    "kind": "action",
+    "line": "!packet b8020200",
+    "seq": 28062,
+    "t_ms": 659758.0,
+    "packet": "ServerboundLoadingScreenPacket"
+  }
+]

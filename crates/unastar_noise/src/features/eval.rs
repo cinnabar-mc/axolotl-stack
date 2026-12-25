@@ -115,6 +115,9 @@ pub trait FeatureWorld {
     fn set_block_entity(&mut self, pos: BlockPos, data: BlockEntityData);
     /// A mob that comes with a structure. It does not affect generation.
     fn add_inhabitant(&mut self, _inhabitant: Inhabitant) {}
+    /// An item frame with an elytra at `pos`, its back to the block opposite
+    /// `facing`. It does not affect generation.
+    fn hang_elytra(&mut self, _pos: BlockPos, _facing: Direction) {}
 
     // ---- derived helpers -------------------------------------------------
 

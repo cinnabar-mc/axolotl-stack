@@ -1,0 +1,183 @@
+[
+  {
+    "index": 0,
+    "kind": "action",
+    "line": "!wait 12000",
+    "seq": 1043,
+    "t_ms": 4121.0
+  },
+  {
+    "index": 1,
+    "kind": "action",
+    "line": "!packet 400100",
+    "seq": 2147,
+    "t_ms": 16126.0,
+    "packet": "SimpleEventPacket"
+  },
+  {
+    "index": 2,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 2251,
+    "t_ms": 17637.0
+  },
+  {
+    "index": 3,
+    "kind": "action",
+    "line": "!packet 400200",
+    "seq": 2378,
+    "t_ms": 19139.0,
+    "packet": "SimpleEventPacket"
+  },
+  {
+    "index": 4,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 2478,
+    "t_ms": 20650.0
+  },
+  {
+    "index": 5,
+    "kind": "action",
+    "line": "!packet 400300",
+    "seq": 2580,
+    "t_ms": 22157.0,
+    "packet": "SimpleEventPacket"
+  },
+  {
+    "index": 6,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 2688,
+    "t_ms": 23657.0
+  },
+  {
+    "index": 7,
+    "kind": "action",
+    "line": "!packet c302010000",
+    "seq": 2797,
+    "t_ms": 25173.0,
+    "packet": "UpdateClientOptionsPacket"
+  },
+  {
+    "index": 8,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 2905,
+    "t_ms": 26677.0
+  },
+  {
+    "index": 9,
+    "kind": "action",
+    "line": "!packet c302010100",
+    "seq": 3006,
+    "t_ms": 28178.0,
+    "packet": "UpdateClientOptionsPacket"
+  },
+  {
+    "index": 10,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 3089,
+    "t_ms": 29683.0
+  },
+  {
+    "index": 11,
+    "kind": "action",
+    "line": "!packet c302010200",
+    "seq": 3192,
+    "t_ms": 31190.0,
+    "packet": "UpdateClientOptionsPacket"
+  },
+  {
+    "index": 12,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 3282,
+    "t_ms": 32700.0
+  },
+  {
+    "index": 13,
+    "kind": "action",
+    "line": "!packet c302010300",
+    "seq": 3371,
+    "t_ms": 34209.0,
+    "packet": "UpdateClientOptionsPacket"
+  },
+  {
+    "index": 14,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 3454,
+    "t_ms": 35714.0
+  },
+  {
+    "index": 15,
+    "kind": "action",
+    "line": "!packet c302000101",
+    "seq": 3528,
+    "t_ms": 37222.0,
+    "packet": "UpdateClientOptionsPacket"
+  },
+  {
+    "index": 16,
+    "kind": "action",
+    "line": "!chat fuck",
+    "seq": 3626,
+    "t_ms": 38729.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 17,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 3712,
+    "t_ms": 40238.0
+  },
+  {
+    "index": 18,
+    "kind": "action",
+    "line": "!packet c302000100",
+    "seq": 3790,
+    "t_ms": 41748.0,
+    "packet": "UpdateClientOptionsPacket"
+  },
+  {
+    "index": 19,
+    "kind": "action",
+    "line": "!chat fuck",
+    "seq": 3861,
+    "t_ms": 43260.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 20,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 3946,
+    "t_ms": 44766.0
+  },
+  {
+    "index": 21,
+    "kind": "action",
+    "line": "!packet 24{me}4a00000000000000",
+    "seq": 4021,
+    "t_ms": 46278.0,
+    "packet": "PlayerActionPacket"
+  },
+  {
+    "index": 22,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 4102,
+    "t_ms": 47793.0
+  },
+  {
+    "index": 23,
+    "kind": "action",
+    "line": "!packet 7b0661747461636b{eyes}01106d696e6563726166743a706c617965720000ffffffffffffffff00",
+    "seq": 4184,
+    "t_ms": 49307.0,
+    "packet": "LevelSoundEventPacket"
+  }
+]

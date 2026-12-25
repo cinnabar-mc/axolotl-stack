@@ -808,6 +808,12 @@ impl Liquids {
 /// set over a block holding water leaves that water as the block; a block that
 /// brings its own water ([`brings_water`]) has a source wherever it is set;
 /// anything else clears the liquid layer. Returns `(block, liquid layer)`.
+///
+/// The water a block brings is called `flowing_water`, as BDS 1.26.51 tells its clients
+/// of kelp and seagrass set into air (`measured/liquids/liquids_logged.json`,
+/// `self_watered`); what it is set into keeps its name, and so does the water of all
+/// 10,700 such blocks in 902 sections of worlds BDS generated. In the first layer
+/// BDS never has it: left alone, or to another block, it is `water` again.
 pub(crate) fn stored(
     registry: &BlockRegistry,
     old_block: u32,
@@ -828,18 +834,26 @@ pub(crate) fn stored(
         None
     };
     let water = held.or_else(|| source(old_block).then_some(old_block));
+    let own = *crate::world::chunk::blocks::FLOWING_WATER;
     let Some(water) = water else {
-        let own = if brings_water(registry, new_block) {
+        let brought = if !brings_water(registry, new_block) {
+            air
+        } else if registry.liquid_state(old_block).is_some() {
+            // Set into water that runs, it makes a source of it.
             *crate::world::chunk::blocks::WATER
         } else {
-            air
+            own
         };
-        return (new_block, own);
+        return (new_block, brought);
     };
-    if new_block == air
-        && let Some(held) = held
-    {
-        return (held, air);
+    // Only the plant that brought it has it by that name.
+    let water = if water == own && !brings_water(registry, new_block) {
+        *crate::world::chunk::blocks::WATER
+    } else {
+        water
+    };
+    if new_block == air && held.is_some() {
+        return (water, air);
     }
     if holds_water(registry, new_block) {
         return (new_block, water);

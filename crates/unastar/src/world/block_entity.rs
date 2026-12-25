@@ -199,6 +199,30 @@ impl BlockEntity {
         Self::generated(position, "BrushableBlock", &fields, Some(loot), None)
     }
 
+    /// The item frame with the elytra in the ship of an end city, as BDS 1.26.51 saved
+    /// it (`tests/fixtures/bds_1_26_51_seed_12345_end_city.json`).
+    pub fn elytra_frame(position: [i32; 3]) -> Self {
+        let mut fields = Vec::new();
+        named(&mut fields, 10, "Item");
+        named(&mut fields, 1, "Count");
+        fields.push(1);
+        named(&mut fields, 2, "Damage");
+        fields.extend(0i16.to_le_bytes());
+        string_tag(&mut fields, "Name", "minecraft:elytra");
+        named(&mut fields, 1, "WasPickedUp");
+        fields.push(0);
+        named(&mut fields, 10, "tag");
+        named(&mut fields, 3, "Damage");
+        varuint(&mut fields, 0);
+        // The ends of `tag` and `Item`.
+        fields.extend([0, 0]);
+        named(&mut fields, 5, "ItemDropChance");
+        fields.extend(1f32.to_le_bytes());
+        named(&mut fields, 5, "ItemRotation");
+        fields.extend(0f32.to_le_bytes());
+        Self::generated(position, "ItemFrame", &fields, None, None)
+    }
+
     /// Retain source-native metadata, without materializing any Bedrock bytes.
     pub fn generated_java(position: [i32; 3], block: &'static str, data: BlockEntityData) -> Self {
         Self {
