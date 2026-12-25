@@ -12,6 +12,7 @@ use jolyne::valentine::types::{
     ActorRuntimeId, EnumsItemUseOnActorInventoryTransactionActionType as ActionType,
     ItemUseOnActorInventoryTransaction,
 };
+use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, SURFACE, arena, arena_of, block};
 use crate::ecs::TickCounter;
@@ -23,7 +24,8 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::fire;
 use crate::entity::mob::components::{
-    FloatWanderGoal, MeleeAttackGoal, RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal,
+    FloatWanderGoal, KnockbackPower, MeleeAttackGoal, OnHurt, RandomLookAroundGoal,
+    RandomStrollGoal, RangedAttackGoal, TargetNearbySensorConfig, TeleportConfig,
 };
 use crate::entity::mob::constants::PROJECTILE_MAX_FLIGHT_TICKS;
 use crate::entity::mob::interaction::actions::MobActionQueue;
@@ -39,6 +41,9 @@ use crate::world::rules::{Difficulty, GameRules};
 const BLAZE: &str = "minecraft:blaze";
 const GHAST: &str = "minecraft:ghast";
 const COW: &str = "minecraft:cow";
+const IRON_GOLEM: &str = "minecraft:iron_golem";
+const ENDERMAN: &str = "minecraft:enderman";
+const SKELETON: &str = "minecraft:skeleton";
 const SMALL_FIREBALL: &str = "minecraft:small_fireball";
 const FIREBALL: &str = "minecraft:fireball";
 const WITHER_SKULLS: [&str; 2] = ["minecraft:wither_skull", "minecraft:wither_skull_dangerous"];
@@ -63,6 +68,18 @@ fn dummy(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
         .remove::<MobBrain>()
         .insert(Health::new(10_000.0));
     mob
+}
+
+/// One point of damage without knockback.
+fn plain_hit(attacker: Option<Entity>) -> combat::Hit {
+    combat::Hit {
+        damage: 1.0,
+        cause: ActorDamageCause::EntityAttack,
+        attacker,
+        by_player: false,
+        knockback_from: None,
+        knockback_power: KnockbackPower::DEFAULT,
+    }
 }
 
 fn lost(a: &mut Arena, actor: Entity) -> f32 {
@@ -239,6 +256,44 @@ fn a_ghast_only_flies_where_it_fits() {
     }
 }
 
+/// `follow_range`: a mob whose target goal authors no `within_radius` keeps
+/// its target within its follow range (the blaze's 48, the ghast's, iron
+/// golem's and enderman's 64), one without the component within 16. (BDS
+/// 1.26.51's enderman kept chasing a player 17 to 40 blocks away.)
+#[test]
+fn mobs_keep_their_target_within_their_follow_range() {
+    for (identifier, distance, kept) in [
+        (BLAZE, 40.0, true),
+        (BLAZE, 52.0, false),
+        (GHAST, 52.0, true),
+        (IRON_GOLEM, 52.0, true),
+        (ENDERMAN, 52.0, true),
+        (SKELETON, 24.0, false),
+    ] {
+        let mut a = quiet(14, Difficulty::Normal, GameMode::Creative);
+        let home = DVec3::new(-15.5, SURFACE, 0.5);
+        let mob = a.adult(identifier, home);
+        a.world()
+            .entity_mut(mob)
+            .remove::<(RandomStrollGoal, TeleportConfig)>();
+        let cow = dummy(&mut a, COW, home + DVec3::X * 12.0);
+        a.ticks(1);
+        combat::hurt_mob(a.world(), mob, plain_hit(Some(cow)));
+        a.ticks(2);
+        let target = |a: &mut Arena| a.world().get::<AttackTarget>(mob).map(|t| t.0);
+        assert_eq!(target(&mut a), Some(cow), "{identifier} 12 blocks away");
+        let from = a.feet(mob);
+        a.world().get_mut::<Position>(cow).unwrap().0 =
+            DVec3::new(from.x + distance, SURFACE, from.z);
+        a.ticks(5);
+        assert_eq!(
+            target(&mut a),
+            kept.then_some(cow),
+            "{identifier} {distance} blocks away"
+        );
+    }
+}
+
 /// The blaze's native hovering: it rises to a target far above it and, once
 /// the target is lost, sinks slowly and lands unhurt.
 #[test]
@@ -313,6 +368,40 @@ fn a_blaze_hits_a_target_beside_it() {
     a.move_player(away);
     a.ticks(3);
     assert_eq!(attacks(&mut a), (true, false), "away again");
+}
+
+/// `on_hurt`, `on_hurt_by_player`: a blaze that was never given its spawn
+/// event gets its attacks when anything hurts it; without `on_hurt` only when
+/// a player does.
+#[test]
+fn a_hurt_blaze_gets_its_attacks() {
+    for (any_hurt, by_player, armed) in [
+        (true, false, true),
+        (false, false, false),
+        (false, true, true),
+    ] {
+        let mut a = quiet(15, Difficulty::Normal, GameMode::Creative);
+        a.move_player(GROUND + DVec3::X * 3.0);
+        let player = a.player;
+        let world = a.world();
+        let blaze = spawn_mob(world, BLAZE, GROUND, 0.0, SpawnCause::Event).unwrap();
+        if !any_hurt {
+            world.entity_mut(blaze).remove::<OnHurt>();
+        }
+        assert!(world.get::<TargetNearbySensorConfig>(blaze).is_none());
+        if by_player {
+            combat::player_attack(world, player, blaze, &Default::default());
+        } else {
+            combat::hurt_mob(world, blaze, plain_hit(None));
+        }
+        a.ticks(1);
+        let sensor = a.world().get::<TargetNearbySensorConfig>(blaze);
+        assert_eq!(
+            sensor.is_some(),
+            armed,
+            "on_hurt {any_hurt}, by a player {by_player}"
+        );
+    }
 }
 
 /// `on_hit.impact_damage`, `catch_fire` of the small fireball: it hurts by 5
