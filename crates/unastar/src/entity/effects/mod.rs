@@ -654,7 +654,9 @@ fn derive_effect_attributes(
     }
 }
 
-/// How many modifiers were added, removed or changed between two lists.
+/// How many modifiers were added, removed or changed between two lists. A saved
+/// one that changed counts twice: BDS 1.26.51 lists the movement of a freezing
+/// player once when the cold begins and twice for every change of it.
 pub(crate) fn modifier_changes(before: &[WireModifier], after: &[WireModifier]) -> usize {
     let removed = before
         .iter()
@@ -664,7 +666,12 @@ pub(crate) fn modifier_changes(before: &[WireModifier], after: &[WireModifier]) 
         .iter()
         .filter(|modifier| !before.contains(modifier))
         .count();
-    removed + added_or_changed
+    let saved_ones_changed = after
+        .iter()
+        .filter(|modifier| modifier.serializable && !before.contains(modifier))
+        .filter(|modifier| before.iter().any(|other| other.name == modifier.name))
+        .count();
+    removed + added_or_changed + saved_ones_changed
 }
 
 /// Fire resistance's `FIRE_IMMUNE` and invisibility's `INVISIBLE` on a mob.

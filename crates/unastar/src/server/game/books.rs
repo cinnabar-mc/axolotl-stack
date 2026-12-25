@@ -10,6 +10,8 @@
 //!   any other slot, a slot without a book and quill, or before any book was
 //!   opened get no answer and change nothing (the round 2 relay runs never
 //!   opened the book, so BDS ignored every edit).
+//! - Every use of a book on air tells the player its attributes and actor data
+//!   again, whole.
 //! - Opening a book with no `pages` gives it an empty `pages` list and
 //!   resends the inventory (the four containers and `PlayerHotbar`).
 //! - `ReplacePage` and `AddPage` past the last page pad the book with empty
@@ -44,13 +46,14 @@ use jolyne::valentine::types::{
 };
 use jolyne::valentine::{
     BookEditPacket, InventoryTransactionPacket, McpePacket, SetActorDataPacket,
-    actor_data_i_ds as actor_data_ids,
+    UpdateAttributesPacket, actor_data_i_ds as actor_data_ids,
 };
 use zuri_nbt::{NBTTag, tag};
 
 use crate::entity::components::{
-    HeldSlot, MainInventory, PlayerInput, PlayerSession, RuntimeEntityId,
+    HeldSlot, MainInventory, PlayerInput, PlayerName, PlayerSession, RuntimeEntityId,
 };
+use crate::entity::player_life::actor_data::{PlayerActorData, full_actor_data};
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, try_with_item_tag};
 use crate::network::packet_limits::BOOK_TEXT_MAX_CHARS;
@@ -415,6 +418,7 @@ pub fn edit_transaction(
 /// its inventory again, as BDS does.
 pub fn open(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
     world.entity_mut(player).insert(OpenBook { slot });
+    tell_itself(world, player);
     if pages(stack).is_some() {
         return;
     }
@@ -425,6 +429,44 @@ pub fn open(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
         let _ = inventory.0.set_item(usize::from(slot), opened);
     }
     super::join::send_inventory_contents(world, player);
+}
+
+/// Tells `player` all of its attributes and actor data again, as BDS 1.26.51 does
+/// with every use of a book (`book-held` session).
+fn tell_itself(world: &World, player: Entity) {
+    let (Some(session), Some(runtime_id), Some(name), Some(data)) = (
+        world.get::<PlayerSession>(player),
+        world.get::<RuntimeEntityId>(player),
+        world.get::<PlayerName>(player),
+        world.get::<PlayerActorData>(player),
+    ) else {
+        return;
+    };
+    let target_runtime_id = ActorRuntimeId {
+        actor_runtime_id: runtime_id.0 as u64,
+    };
+    let tick = crate::entity::components::input_tick_of(world, player);
+    let _ = session.send(McpePacket::from(UpdateAttributesPacket {
+        target_runtime_id: target_runtime_id.clone(),
+        attribute_list: super::attributes::every_attribute(world, player),
+        tick: tick.clone(),
+    }));
+    let mut rows = full_actor_data(&name.0, data);
+    // Its own interact text, which nobody else is sent.
+    let text = world.get::<InteractText>(player);
+    for row in &mut rows {
+        if let DataItemEntryPayload::DataItemStringPayload(value) = &mut row.payload
+            && row.id == actor_data_ids::INTERACT_TEXT
+        {
+            value.value = text.map_or("", |text| text.text()).into();
+        }
+    }
+    let _ = session.send(McpePacket::from(SetActorDataPacket {
+        target_runtime_id,
+        actor_data: SynchedActorDataCopyableDataList { data: rows },
+        synched_properties: PropertySyncData::default(),
+        tick,
+    }));
 }
 
 /// Applies a player's `BookEdit` (module docs).

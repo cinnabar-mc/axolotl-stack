@@ -21,6 +21,7 @@
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_data_i_ds as ids;
+use jolyne::valentine::types::EnumsActorEvent;
 use rand::Rng;
 use tracing::warn;
 
@@ -35,6 +36,7 @@ use crate::entity::mob::constants::{
     MILK_ITEM, MILK_SOUND, POTION_ITEM, TRADER_DRINK_DROP, VANISH_SOUND,
 };
 use crate::entity::mob::gear::{GearSlot, MobEquipment, mainhand};
+use crate::entity::mob::interaction::interact::broadcast_actor_event;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::state::Dead;
 use crate::item::ItemStack;
@@ -80,6 +82,8 @@ impl DrinkState {
 pub enum PotionWork {
     /// Take the drink in hand.
     Hold(Drink),
+    /// Nearly empty: its viewers see a trader finish it.
+    Finishing(Drink),
     /// It is empty: put it away and feel its effects.
     Drunk(Drink),
     /// Interrupted: put it away.
@@ -164,6 +168,9 @@ impl GoalContext<'_> {
             return;
         };
         if *left > 0 {
+            if *left == FINISH_TICKS {
+                self.effects.potion = Some(PotionWork::Finishing(*drink));
+            }
             *left -= 1;
             return;
         }
@@ -186,6 +193,11 @@ impl GoalContext<'_> {
     }
 }
 
+/// A trader's drink sends its actor event this long before its effects (BDS
+/// 1.26.51: 29 for a potion 92 ms before the trader vanished, 78 for milk 92 ms
+/// before it was back, each recorded once). No recorded witch sent one.
+const FINISH_TICKS: u32 = 2;
+
 fn is_hidden(world: &World, mob: Entity) -> bool {
     world
         .get::<Effects>(mob)
@@ -200,6 +212,16 @@ fn say(world: &World, mob: Entity, sound: &str) {
 
 /// Do a drink goal's `work` for `mob`, after the AI tick that asked for it.
 pub(super) fn finish(world: &mut World, mob: Entity, work: PotionWork) {
+    if let PotionWork::Finishing(drink) = work {
+        if world.get::<EconomyTradeConfig>(mob).is_some() {
+            let event = match drink {
+                Drink::Potion(_) => EnumsActorEvent::DrinkPotion,
+                Drink::Milk => EnumsActorEvent::DrinkMilk,
+            };
+            broadcast_actor_event(world, mob, event, 0);
+        }
+        return;
+    }
     let (stack, using) = match work {
         PotionWork::Hold(drink) => {
             let (item, data) = match drink {
@@ -213,7 +235,9 @@ pub(super) fn finish(world: &mut World, mob: Entity, work: PotionWork) {
             stack.damage = data;
             (stack, true)
         }
-        PotionWork::Drunk(_) | PotionWork::PutAway => (ItemStack::empty(), false),
+        PotionWork::Drunk(_) | PotionWork::PutAway | PotionWork::Finishing(_) => {
+            (ItemStack::empty(), false)
+        }
     };
     let trades = world.get::<EconomyTradeConfig>(mob).is_some();
     let drops = if trades { TRADER_DRINK_DROP } else { 0.0 };
@@ -231,7 +255,7 @@ pub(super) fn finish(world: &mut World, mob: Entity, work: PotionWork) {
         PotionWork::Drunk(drink) if world.get::<Dead>(mob).is_none() => {
             feel(world, mob, drink, trades);
         }
-        PotionWork::Drunk(_) | PotionWork::PutAway => {}
+        PotionWork::Drunk(_) | PotionWork::PutAway | PotionWork::Finishing(_) => {}
     }
 }
 
