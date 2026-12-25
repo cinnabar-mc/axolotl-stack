@@ -1,17 +1,16 @@
 """The `meeting` group (backlog M6): every mob beside a player. `ONLY=cow,zombie`, `WAYS=standing,hit,food,sneaking`,
 `TIME=noon|midnight`."""
 
-import json
 import os
 import re
+import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(REPO / 'tools/bds-sweep/technical'))
+from summons import ALONE, THINGS, VEHICLES, kinds  # noqa: E402
+
 ENTITIES = REPO / 'crates/unastar-data/data/vanilla_bp/behavior_pack/entities'
-SUMMONS = REPO / 'crates/bds-extractor/captures/1.26.51/operator/summons'
-LEFT_OUT = {'ender_dragon', 'wither', 'lightning_bolt', 'elder_guardian_ghost', 'arrow', 'egg', 'ender_crystal', 'evocation_fang', 'fireworks_rocket', 'leash_knot', 'snowball',
-            'splash_potion', 'tnt', 'wind_charge_projectile', 'xp_bottle', 'xp_orb', 'npc', 'boat', 'chest_boat', 'minecart', 'chest_minecart', 'hopper_minecart',
-            'command_block_minecart', 'tnt_minecart', 'cushion', 'armor_stand'}
 LENGTH = {'standing': 400, 'hit': 300, 'food': 300, 'sneaking': 300}
 
 
@@ -28,12 +27,11 @@ def food(kind: str) -> str | None:
 
 
 def extras() -> dict:
-    only = os.environ.get('ONLY')
-    kinds = only.split(',') if only else sorted({path.stem for path in SUMMONS.glob('*.bin')} - LEFT_OUT)
+    every = kinds(ALONE, THINGS, VEHICLES, {'wither', 'armor_stand'})
     ways = os.environ.get('WAYS', 'standing,hit,food').split(',')
     rounds = []
     for way in ways:
-        for kind in kinds:
+        for kind in every:
             item = {'fish': 'cod'}.get(food(kind), food(kind)) if way == 'food' else None
             if way != 'food' or item:
                 rounds.append([kind, way, LENGTH[way], item])
@@ -41,5 +39,5 @@ def extras() -> dict:
 
 
 if __name__ == '__main__':
-    every = extras()['shared']['rounds']
-    print(len(every), 'rounds', sum(ticks + 12 for _, _, ticks, _ in every) // 8, 'ticks', [(k, f) for k, w, _, f in every if w == 'food'])
+    played = extras()['shared']['rounds']
+    print(len(played), 'rounds', sum(ticks + 12 for _, _, ticks, _ in played) // 8, 'ticks', [(k, f) for k, w, _, f in played if w == 'food'])

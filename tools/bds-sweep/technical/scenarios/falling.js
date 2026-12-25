@@ -6,7 +6,7 @@ export const scenarios = {};
 for (const kind of shared.kinds)
   for (const height of [4, 8, 23, 24])
     scenarios[`${kind} from ${height}`] = {
-      ticks: 90,
+      ticks: 170,
       build: (c) => c.fill([-1, -1, -1], [1, -1, 1], 'stone'),
       at: {
         2(c) {
@@ -18,13 +18,13 @@ for (const kind of shared.kinds)
           c.full = health.currentValue;
           c.least = c.full;
         },
-        88(c) {
+        168(c) {
           c.note('health', [c.full, c.least, c.one.isValid ? Math.round((c.one.location.y - c.origin.y) * 100) / 100 : 'dead']);
           if (c.one.isValid) c.one.remove();
         },
       },
       each(c, t) {
-        if (t < 3 || t > 87 || !c.full) return;
+        if (t < 3 || t > 167 || !c.full) return;
         c.least = Math.min(c.least, c.one.isValid ? c.one.getComponent('minecraft:health').currentValue : 0);
       },
     };

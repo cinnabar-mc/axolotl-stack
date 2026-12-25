@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | surroundings
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | surroundings | mobs
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -265,5 +265,99 @@ def surroundings() -> None:
     print(entries, 'cells in', len(table), 'surroundings;', sum(isinstance(v, list) for mobs in table.values() for v in mobs.values()), 'differ between the runs')
 
 
+# What the script API says of a component when the definition says nothing: left out of the table.
+DULL = {
+    'breathable': {'totalSupply': 15, 'suffocateTime': 0, 'inhaleTime': 0, 'breathesAir': True, 'breathesWater': False, 'breathesLava': True, 'breathesSolids': False, 'generatesBubbles': True},
+    'rideable': {'crouchingSkipInteract': True, 'interactText': '', 'controllingSeat': 0, 'pullInEntities': False, 'riderCanInteract': False, 'passengerMaxWidth': 0},
+}
+
+
+def makeup(rows: list) -> dict:
+    """What one mob is made of, without what every mob has and what is drawn by lot."""
+    out: dict = {}
+    for _, what, value in rows:
+        if what in ('health', 'movement', 'underwater_movement', 'lava_movement'):
+            if what in ('health', 'movement') or value['defaultValue'] != 0.02:
+                out[what] = value['effectiveMax'] if what == 'health' else value['defaultValue']
+        elif what == 'type_family':
+            out['families'] = sorted(value['getTypeFamilies'])
+        elif what in ('head', 'name', 'came'):
+            out[what] = value
+        elif what in ('fall', 'is_hidden_when_invisible', 'onfire', 'variant', 'mark_variant', 'skin_id', 'color', 'color2', 'strength'):
+            continue
+        elif what.startswith('navigation.'):
+            # The switches that are on.
+            out[what] = sorted(key for key, one in value.items() if one)
+        else:
+            said = {key: one for key, one in value.items() if DULL.get(what, {}).get(key, ()) != one and key not in ('isLeashed', 'isTamed', 'getSeats')}
+            if said or what not in DULL:
+                out[what] = said
+    return out
+
+
+def mobs() -> None:
+    sources, table = [], {}
+    pair = runs('census')
+    sources += pair
+    first, second = (json.loads(path.read_text(encoding='utf-8')) for path in pair)
+    falls: dict[str, list] = {}
+    for name in first:
+        kind, how = name.split(', ')
+        one, two = (makeup(run[name]['rows']) for run in (first, second))
+        # Size, breed and the like are drawn at the spawn: what both runs agree on is the mob's.
+        same = {key: value for key, value in one.items() if two.get(key) == value}
+        table.setdefault(kind, {})[how] = same
+        fall = [next((value for _, what, value in run[name]['rows'] if what == 'fall'), None) for run in (first, second)]
+        if how == 'plain' and fall[0] == fall[1]:
+            falls.setdefault(json.dumps(fall[0]), []).append(kind)
+    for kinds in table.values():
+        plain = kinds['plain']
+        for how in ('born', 'named'):
+            # Only what makes it another one than the plain mob.
+            other = kinds[how]
+            lacks = [key for key in plain if key not in other]
+            kinds[how] = {key: value for key, value in other.items() if plain.get(key) != value} | ({'lacks': lacks} if lacks else {})
+    drops: dict[str, dict] = {}
+    pair = runs('falling')
+    sources += pair
+    first, second = (json.loads(path.read_text(encoding='utf-8')) for path in pair)
+    for name in first:
+        kind, height = name.split(' from ')
+        found = [next((value for _, what, value in run[name]['rows'] if what == 'health'), None) for run in (first, second)]
+        if found[0] and found[1]:
+            lost = [value[0] - value[1] if value[2] != 'dead' else 'dead' for value in found]
+            drops.setdefault(kind, {})[height] = lost[0] if lost[0] == lost[1] else lost
+    spoils: dict[str, dict] = {}
+    pair = runs('spoils')
+    sources += pair
+    for path in pair:
+        for case in json.loads(path.read_text(encoding='utf-8')).values():
+            for _, what, value in case['rows']:
+                kind, way = what.split(', ')
+                items, experience, _, *others = value
+                said = spoils.setdefault(kind, {}).setdefault(way, {'kills': 0, 'experience': [], 'items': {}})
+                said['kills'] += 1
+                said['experience'].append(experience)
+                for stack in items:
+                    name, amount = stack.split('*')
+                    said['items'].setdefault(name.split(' ')[0], []).append(int(amount.split(' ')[0]))
+                for other in {name for names in others for name in names}:
+                    said.setdefault('leaves', {})[other] = said.setdefault('leaves', {}).get(other, 0) + 1
+    for ways in spoils.values():
+        for said in ways.values():
+            said['experience'] = sorted(said['experience'])
+            # How many of the kills gave the item, the least and the most.
+            said['items'] = {name: [len(counts), min(counts), max(counts)] for name, counts in sorted(said['items'].items())}
+    text = '{\n' + ',\n'.join([
+        lines('mobs', table),
+        ' "falls": [\n  ' + ',\n  '.join(json.dumps({'mobs': kinds, 'height': json.loads(path)}) for path, kinds in falls.items()) + '\n ]',
+        lines('hurt_by_falls', drops), lines('spoils', spoils)]) + '\n}\n'
+    commit('mob_census', 'mobs/census.json', text, len(table), sources,
+           'every actor /summon makes, as it comes, by its birth event and named: what the script API says of its components (what every mob has is left out), its height '
+           'above the floor for 40 ticks after it was let go 20 blocks up, the health it loses on stone from 4, 8, 23 and 24 blocks, and what it leaves and pays killed by '
+           'a player, by a fall and by /kill: per item in how many kills, the least and the most.')
+    print(len(table), 'kinds,', len(falls), 'ways to fall,', len(text) // 1024, 'KB')
+
+
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'surroundings': surroundings}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'surroundings': surroundings, 'mobs': mobs}[sys.argv[1]]()
