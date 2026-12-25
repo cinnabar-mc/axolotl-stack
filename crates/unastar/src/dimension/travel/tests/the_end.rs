@@ -3,12 +3,15 @@
 
 use glam::IVec3;
 use jolyne::valentine::ShowCreditsPacket;
+use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::{NBTTag, tag};
 
 use super::*;
 use crate::dimension::portal::end::{SeenCredits, WatchingCredits};
+use crate::entity::components::Velocity;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::persistence::{MobUniqueId, unique_id};
+use crate::entity::projectile::launch;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
 use crate::server::game::block_actors;
@@ -72,6 +75,16 @@ impl Room {
                 })
             })
             .collect()
+    }
+
+    /// Has the gateway at [`GATE`] lead somewhere, by its block actor.
+    fn lead(&mut self, place: [i32; 3]) {
+        self.end(|world| {
+            let mut fields = block_actors::header("EndGateway", GATE);
+            let place = place.map(block_actors::int);
+            fields.insert("ExitPortal".into(), NBTTag::List(tag::List(place.into())));
+            block_actors::write(world, GATE, tag::Compound(fields)).unwrap();
+        });
     }
 
     /// How often the client was shown the credits since the last time.
@@ -331,6 +344,39 @@ fn a_gateway_makes_its_exit_and_the_way_back() {
     assert_eq!(room.found(id).len(), 1, "one cow");
 }
 
+/// A pearl that hits a gateway does not go through. It pulls its thrower half
+/// into it, and the gateway takes the thrower.
+#[test]
+fn a_pearl_pulls_its_thrower_into_a_gateway() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.go(1, TheEnd);
+    room.settle();
+    room.set(TheEnd, GATE, "end_gateway");
+    room.lead([2, 16, 2]);
+    let pearl = room.with(1, |world, player| {
+        let pearl = launch(world, player, ActorType::EnderPearl, None).unwrap();
+        let from = GATE.as_dvec3() + DVec3::new(2.0, 0.5, 0.5);
+        let straight = Velocity(DVec3::new(-1.5, 0.0, 0.0));
+        world.entity_mut(pearl).insert((Position(from), straight));
+        ActorRef::of(world, pearl)
+    });
+    room.got(1);
+    room.until("the way through", |room| room.feet(1).x < 5.0);
+    assert!(pearl.get(room.server.ecs.world()).is_none(), "it is gone");
+    let there = DVec3::new(2.5, 16.0, 2.5);
+    assert!(room.feet(1).distance(there) < 1e-9, "{}", room.feet(1));
+    let places: Vec<f32> = room
+        .got(1)
+        .iter()
+        .filter_map(|(_, packet)| match packet {
+            McpePacketData::MovePlayerPacket(moved) => Some(moved.position.x),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(places, [9.0, 2.5], "to its side, then through");
+}
+
 /// A saved exit that is outside of every world is none, and one over a block
 /// leads on top of it: BDS names the block once a gateway was used.
 #[test]
@@ -340,22 +386,14 @@ fn a_saved_exit_is_read_as_bds_means_it() {
     room.go(1, TheEnd);
     room.settle();
     room.set(TheEnd, GATE, "end_gateway");
-    let lead = |room: &mut Room, place: [i32; 3]| {
-        room.end(|world| {
-            let mut fields = block_actors::header("EndGateway", GATE);
-            let place = place.map(block_actors::int);
-            fields.insert("ExitPortal".into(), NBTTag::List(tag::List(place.into())));
-            block_actors::write(world, GATE, tag::Compound(fields)).unwrap();
-        });
-    };
     // The floor of the platform is under y 16.
-    lead(&mut room, [2, 15, 2]);
+    room.lead([2, 15, 2]);
     room.put(1, feet_in(GATE));
     room.until("the way through", |room| room.feet(1).x < 5.0);
     let there = DVec3::new(2.5, 16.0, 2.5);
     assert!(room.feet(1).distance(there) < 1e-9, "{}", room.feet(1));
 
-    lead(&mut room, [i32::MIN, 60, i32::MAX]);
+    room.lead([i32::MIN, 60, i32::MAX]);
     for _ in 0..50 {
         room.turn();
     }

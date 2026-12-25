@@ -91,6 +91,15 @@ impl Strongholds {
         None
     }
 
+    /// As if the nearest stronghold to `from` had been found.
+    #[cfg(test)]
+    pub(crate) fn knowing(from: Chunk, found: Chunk) -> Self {
+        Self {
+            known: VecDeque::from([(from, Some(found))]),
+            running: None,
+        }
+    }
+
     fn take_answer(&mut self) {
         let Some((from, answer)) = &mut self.running else {
             return;

@@ -427,7 +427,28 @@ fn island(world: &mut World, top: IVec3) {
     }
 }
 
-/// The gateway whose side a thrown thing that stopped at `at` hit.
+/// Adds the gateways in `swept` to the `boxes` a pearl hits: bodies pass one, but
+/// a pearl stops at its side (BDS 1.26.51, 3 of 3).
+pub(crate) fn stop_pearl(world: &World, swept: &Aabb, boxes: &mut Vec<Aabb>) {
+    if Dimension::of(world) != Dimension::TheEnd {
+        return;
+    }
+    let min = swept.min.floor().as_ivec3();
+    let max = swept.max.floor().as_ivec3();
+    for x in min.x..=max.x {
+        for y in min.y..=max.y {
+            for z in min.z..=max.z {
+                let cell = IVec3::new(x, y, z);
+                if is_gateway(world, cell) {
+                    let corner = cell.as_dvec3();
+                    boxes.push(Aabb::new(corner, corner + DVec3::ONE));
+                }
+            }
+        }
+    }
+}
+
+/// Whether what stopped at `at` hit the side of a gateway.
 pub(crate) fn beside(world: &World, at: DVec3) -> bool {
     const NEAR: f64 = 1.0e-3;
     [DVec3::X, DVec3::Y, DVec3::Z].into_iter().any(|axis| {
@@ -435,4 +456,67 @@ pub(crate) fn beside(world: &World, at: DVec3) -> bool {
             .into_iter()
             .any(|far| is_gateway(world, (at + axis * far).floor().as_ivec3()))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dimension::tests::{join, server};
+    use crate::dimension::within;
+    use crate::server::game::blocks::set_block;
+
+    /// The edge of the island BDS 1.26.51 found from the first gateway of seed
+    /// 12345, five blocks around where it put the exit: the row at each z starts so
+    /// far east, all equally high. The first column from the west, and there from
+    /// the north, is the one it took.
+    #[test]
+    fn the_exit_is_on_the_block_bds_took() {
+        const ROWS: [(i32, i32); 9] = [
+            (-3, 3),
+            (-2, 2),
+            (-1, 1),
+            (0, 0),
+            (1, 0),
+            (2, 0),
+            (3, 0),
+            (4, 0),
+            (5, 0),
+        ];
+        let mut server = server();
+        join(&mut server, 1, Dimension::TheEnd);
+        let taken = IVec3::new(4, 40, 4);
+        let found = within(server.ecs.world_mut(), Dimension::TheEnd, |world| {
+            let id = |block: BlockId| world.registry().get(block.0).unwrap().default_state_id;
+            let (stone, bedrock) = (id(BlockId::END_STONE), id(BlockId::BEDROCK));
+            for (z, east) in ROWS {
+                for x in east..=5 {
+                    set_block(world, taken + IVec3::new(x, 0, z), stone, false);
+                }
+            }
+            // Bedrock is no place to stand, however high.
+            set_block(world, taken + IVec3::new(2, 9, 2), bedrock, false);
+            highest(world, taken, NARROW)
+        });
+        assert_eq!(found, Some(Some(taken)));
+    }
+
+    /// Whatever land there is, a search looks at no more than 32 chunks.
+    #[test]
+    fn a_search_ends() {
+        for pattern in 0..4u32 {
+            let mut search = Search::Back(0);
+            let mut looks = 0;
+            while !matches!(search, Search::Chosen(_)) {
+                looks += 1;
+                assert!(looks <= 2 * STEPS + 1, "{pattern}");
+                let land = match pattern {
+                    0 => false,
+                    1 => true,
+                    2 => looks % 2 == 0,
+                    _ => looks < 9,
+                };
+                search = after(search, land);
+            }
+        }
+    }
 }

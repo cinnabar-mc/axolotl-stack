@@ -75,7 +75,7 @@
 "SetPlayerGameTypePacket" = { status = "done", owner = "protocol", tests = ["crates/unastar/src/entity/player_life/tests/appearance.rs::the_settings_screen_is_for_operators"], provisional = ["a client that may run /gamemode changes its own mode from its settings screen, any other is sent the mode it has"], notes = "never sent by the server, as BDS: no SetPlayerGameType in the member join capture or the scripted command captures; the join game mode travels in StartGame and /gamemode answers with UpdatePlayerGameType" }  # id 62
 "SetPlayerInventoryOptionsPacket" = { status = "missing" }  # id 307
 "SettingsCommandPacket" = { status = "missing" }  # id 140
-"ShowCreditsPacket" = { status = "missing" }  # id 75
+"ShowCreditsPacket" = { status = "done", owner = "protocol", tests = ["crates/unastar/src/dimension/travel/tests/the_end.rs::the_way_home_is_told_as_on_bds", "crates/unastar/src/dimension/travel/tests/the_end.rs::the_credits_are_shown_once_and_waited_for"], evidence = "crates/unastar/src/dimension/travel/testdata/bds-end-exit.jsonl" }  # id 75
 "SimpleEventPacket" = { status = "missing" }  # id 64
 "SpawnExperienceOrbPacket" = { status = "missing", notes = "orbs are replicated as actors with AddActorPacket (crates/unastar/src/entity/xp_orb.rs)" }  # id 66
 "StructureBlockUpdatePacket" = { status = "missing" }  # id 90

@@ -173,6 +173,9 @@ fn step(
     let swept = Aabb::new(from.min(to), from.max(to)).inflate(DVec3::splat(1e-7));
     boxes.clear();
     collect_block_boxes(world, swept, boxes);
+    if rules.teleport_owner {
+        crate::dimension::portal::gateway::stop_pearl(world, &swept, boxes);
+    }
     if let Some(t) = boxes
         .iter()
         .filter_map(|b| segment_entry(b, from, velocity))

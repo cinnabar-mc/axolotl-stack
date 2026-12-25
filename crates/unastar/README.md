@@ -293,6 +293,14 @@ player waits 80 ticks in it and a creative one none, and it comes out of the nea
 divided or multiplied by 8. Without one, a portal is built within 16 blocks. The world database keeps the lit portals under
 BDS's key `portals`. A server without the Nether lights none.
 
+End portals open with the twelfth eye of ender, in a ring whose frames all face its middle, and lead at once to a platform
+at (100, 50, 0) in the End that every arrival makes new. The exit portal leads home, to where the player would respawn, with
+its health and everything it has. The first time the client shows the credits, and the player waits for it (`ShowCredits`).
+An End gateway is a block with an actor that names its exit, as in BDS's worlds. One without an exit looks for the outer
+islands when somebody first goes in, 1,024 blocks out and at most 32 chunks, and builds the gateway back; until the exit is
+loaded the traveller stands in the gateway. A thrown eye of ender flies towards the nearest stronghold of a Java-style
+Overworld, which is looked for on a thread of its own.
+
 Mobs, items, experience orbs, primed TNT and thrown things go through at once when the other side has a portal within reach;
 only players have one built. A mob goes as its saved record plus its effects, fuse and the like, at most 64 actors a tick, and
 does not go back before it has been outside. A zombified piglin comes out of an Overworld portal now and then.

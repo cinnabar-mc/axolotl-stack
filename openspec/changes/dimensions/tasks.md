@@ -106,12 +106,12 @@ record. Needs: Q4, Q5, Q6.
 Files: `dimension/portal/{end,gateway}.rs` (new), `server/game/block_use.rs` (one arm), `world/block_entity.rs` (gateway),
 `entity/projectile/eye.rs`. Depends on: 2, and 4 for contact (agree on `contact.rs` first, it is small). Needs: Q20, Q22.
 
-- [ ] 5.1 Claims for the lane's rows
-- [ ] 5.2 Eyes and the ring from the integration branch; replay `blocks-end-portal`
-- [ ] 5.3 `Arrival::EndPlatform`: the platform, built and cleared as Q20 says; test: a block placed in it is gone after the next arrival, if BDS does so
-- [ ] 5.4 `Arrival::EndExit`: exit portal to the spawn, `ShowCredits` as measured
-- [ ] 5.5 Gateways: block actor with its exit, saved and loaded; players, pearls, items; the first use finds or builds the outer end
-- [ ] 5.6 The thrown eye flies to the nearest stronghold of the Java-style generator's structure starts; the search is bounded and off the tick
+- [x] 5.1 Claims for the lane's rows
+- [x] 5.2 Eyes and the ring, compared with the recorded last eyes of two rings
+- [x] 5.3 `Arrival::EndPlatform`: the platform, built and cleared as Q20 says; test: a block placed in it is gone after the next arrival, and what a chest held is not
+- [x] 5.4 `Arrival::EndExit`: exit portal to the spawn, `ShowCredits` as measured
+- [ ] 5.5 (Built and tested; open is what BDS does to the exit after the first use, and the beam.) Gateways: block actor with its exit, saved and loaded; players, pearls, items; the first use finds or builds the outer end
+- [x] 5.6 The thrown eye flies to the nearest stronghold of the Java-style generator's structure starts; the search is bounded and off the tick
 
 ## 6. Mobs and items across
 
