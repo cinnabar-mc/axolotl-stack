@@ -1,7 +1,7 @@
 //! Chunk manager resource for O(1) chunk entity lookup.
 
 use bevy_ecs::prelude::*;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use super::components::{
@@ -81,9 +81,11 @@ pub(crate) fn chunk_entity_components(
 
 /// Components of a chunk entity for an unloaded column whose write failed:
 /// its edits and actors come back, it stays dirty, and its unload is retried
-/// after a backoff (see [`ChunkPendingUnload::after_failed_save`]).
+/// after a backoff (see [`ChunkPendingUnload::after_failed_save`]). Storage
+/// still has the records the write was to delete, so the chunk goes on
+/// listing them.
 pub(crate) fn held_column_components(
-    held: HeldColumn,
+    mut held: HeldColumn,
     grace_ticks: u32,
 ) -> (
     ChunkEntityComponents,
@@ -95,11 +97,13 @@ pub(crate) fn held_column_components(
         failed_saves: held.failed_saves.saturating_sub(1),
     }
     .after_failed_save(grace_ticks);
+    let not_deleted = std::mem::take(&mut held.column.removed_actors);
     let (mut components, restore) = chunk_entity_components(
         ChunkPosition::new(held.pos.0, held.pos.1),
         held.column,
         true,
     );
+    components.4.stored.extend(not_deleted);
     components.5.mark_dirty();
     (components, restore, retry)
 }
@@ -154,6 +158,9 @@ pub struct ChunkManager {
     /// Runtime that runs background loads (none outside a multi-thread
     /// runtime: tools and tests use a private one).
     runtime: Option<tokio::runtime::Handle>,
+    /// Chunks the world's ticking areas keep loaded and ticking without a
+    /// player.
+    area_chunks: BTreeSet<(i32, i32)>,
 }
 
 /// The current runtime, if background loads can run on it while the tick
@@ -187,6 +194,7 @@ impl ChunkManager {
             pending_viewers: HashMap::new(),
             generation_worker,
             runtime: background_runtime(),
+            area_chunks: BTreeSet::new(),
         }
     }
 
@@ -223,6 +231,17 @@ impl ChunkManager {
     #[cfg(test)]
     pub fn set_dimension(&mut self, dimension: i32) {
         self.world_config.dimension = dimension;
+    }
+
+    /// The chunks the world's ticking areas keep loaded and ticking.
+    pub fn area_chunks(&self) -> &BTreeSet<(i32, i32)> {
+        &self.area_chunks
+    }
+
+    /// Replaces the chunks the ticking areas keep. Chunks no longer among
+    /// them unload like any chunk nobody views.
+    pub(super) fn set_area_chunks(&mut self, chunks: BTreeSet<(i32, i32)>) {
+        self.area_chunks = chunks;
     }
 
     /// Insert a chunk entity mapping.

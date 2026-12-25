@@ -132,7 +132,8 @@ pub fn result_alias(name: &str, data: i16) -> Option<ItemIdentity<'static>> {
 /// without a data value (`minecraft:fish` is `minecraft:cod`), from the same
 /// measured identities. Item names compare without regard to case: the wolf
 /// authors both `muttonRaw` and `muttonraw`. `None` for any other name,
-/// current names included.
+/// current names included: `minecraft:dye` and `minecraft:boat` are still items
+/// of their own next to what recipes read them as.
 pub fn current_name(name: &str) -> Option<&'static str> {
     static CURRENT: LazyLock<HashMap<String, &'static str>> = LazyLock::new(|| {
         let identities = vanilla();
@@ -140,6 +141,7 @@ pub fn current_name(name: &str) -> Option<&'static str> {
         [&identities.outputs, &identities.inputs]
             .into_iter()
             .flatten()
+            .filter(|(legacy, _)| crate::items::get(legacy).is_none())
             .filter_map(|(legacy, variants)| {
                 let identity = variants
                     .by_aux
@@ -164,4 +166,17 @@ pub fn has_aux_aliases(name: &str) -> bool {
             .outputs
             .get(name)
             .is_some_and(|variants| variants.has_aux_aliases)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::current_name;
+
+    #[test]
+    fn only_a_name_that_is_no_item_any_more_has_a_current_one() {
+        assert_eq!(current_name("minecraft:fish"), Some("minecraft:cod"));
+        for item in crate::items::vanilla() {
+            assert_eq!(current_name(&item.identifier), None, "{}", item.identifier);
+        }
+    }
 }
