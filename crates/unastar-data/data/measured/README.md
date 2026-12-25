@@ -14,7 +14,7 @@ the measurement method. The capture-derived tables (`recipe_legacy_identities.js
 `pack_stack.json`, `actor_pick_items.json`) are not
 sweep artefacts and record their source capture's SHA-256 inside the file
 instead.
-`enchantments.json`, `enchantable_items.json`, `stations.json` and `utility_blocks.json` are not
+`dimensions.json`, `enchantments.json`, `enchantable_items.json`, `stations.json` and `utility_blocks.json` are not
 sweep artefacts either; they record their provenance in their `source` objects.
 `tests/measured_manifest.rs` checks every listed hash and that no other file is
 missing from the manifest. Regenerate a family with `sweep.py` (exclusive BDS

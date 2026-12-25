@@ -74,8 +74,12 @@ pub fn open_to_sky(world: &World, pos: IVec3) -> bool {
     rain_height(world, pos.x, pos.z).is_some_and(|height| height <= pos.y)
 }
 
-/// What falls at `pos` when it rains, whatever is above it.
+/// What falls at `pos` when it rains, whatever is above it: nothing where
+/// there is no sky.
 pub fn climate_at(world: &World, pos: IVec3) -> Option<Precipitation> {
+    if !crate::dimension::rules(world).sky {
+        return None;
+    }
     let climate = biome_at(world, pos)?.climate?;
     climate.rain.then(|| {
         if is_cold(&climate, pos.y) {

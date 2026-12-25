@@ -12,12 +12,14 @@ use super::client_packets::permissions::{Ability, may};
 use super::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{BreakingState, PlayerSession, PlayerUuid};
+use crate::item::ItemStack;
 use crate::registry::block::BlockId;
 use crate::world::chunk::blocks;
 use crate::world::ecs::{BlockBroadcastEvent, BlockChanged, ChunkManager, ChunkViewers};
 use crate::world::ecs::{world_to_chunk_coords, world_to_local_coords};
 use jolyne::valentine::types::{BlockPos, EnumsPlayerActionType, Vec3};
 use jolyne::valentine::{LevelEventPacket, McpePacket};
+use unastar_rules::ids::Enchantment;
 
 // LevelEvent ids, carried as canonical i32 values (the names gophertunnel and
 // Dragonfly use).
@@ -1120,6 +1122,10 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
             tool.as_ref(),
         );
         wear_held_tool(world, breaking_player, original_block_id);
+        let silk = |tool: &ItemStack| tool.enchantment_level(Enchantment::SilkTouch) > 0;
+        if !tool.as_ref().is_some_and(silk) {
+            super::liquids::evaporate::ice_broke(world, IVec3::new(x, y, z), original_block_id);
+        }
         super::hunger::exhaust_player(world, breaking_player, |values| values.mine);
     }
     if let Some(broken) = broken {

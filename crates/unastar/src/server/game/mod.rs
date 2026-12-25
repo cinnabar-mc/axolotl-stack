@@ -511,7 +511,7 @@ impl GameServer {
         let (runs, rules) = if home == Dimension::Overworld {
             (Dimension::ALL.to_vec(), DimensionRules::vanilla(home))
         } else {
-            (vec![home], DimensionRules::alone())
+            (vec![home], DimensionRules::alone(home))
         };
         ecs.world_mut().insert_resource(dimension::Home);
         ecs.world_mut()

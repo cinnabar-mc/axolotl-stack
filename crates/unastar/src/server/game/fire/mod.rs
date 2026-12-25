@@ -41,6 +41,7 @@ use rand::{Rng, SeedableRng};
 use super::block_update::support::{Face, face_covered};
 use super::block_update::{NEIGHBOURS, world_changed};
 use super::blocks::{set_block, write_block};
+use crate::dimension::{self, FireRule};
 use crate::ecs::TickCounter;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -347,7 +348,12 @@ pub(crate) fn tick_fires(world: &mut World) {
     }
 }
 
+/// Whether the fire at `pos` never goes out by itself: on netherrack, magma
+/// and what the packs mark, and everywhere in the End (`DimensionRules::fire`).
 fn burns_forever(world: &World, pos: IVec3) -> bool {
+    if dimension::rules(world).fire == FireRule::BurnsOn {
+        return true;
+    }
     let Some(below) = world.block_at(pos - IVec3::Y) else {
         return false;
     };

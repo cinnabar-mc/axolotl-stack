@@ -34,7 +34,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityRef;
 
 pub use online::OnlinePlayers;
-pub use rules::{DimensionRules, build_range};
+pub use rules::{
+    AnchorRule, BedRule, DimensionRules, FireRule, LavaRule, WaterRule, build_range, rules,
+};
 pub use worlds::{
     Everyone, ParkedWorlds, at_home, awake, broadcast, each_world, is_home, within, worlds,
 };

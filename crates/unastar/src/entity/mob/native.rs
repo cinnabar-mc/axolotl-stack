@@ -434,7 +434,15 @@ impl SpawnClass {
             | A::Allay
             | A::Bat
             | A::CopperGolem
+            // The mobs of the Nether but for skeletons and endermen: only
+            // their pack rules ask for light (provisional: BDS 1.26.51's own
+            // checks for them are not measured).
+            | A::Ghast
             | A::Hoglin
+            | A::MagmaCube
+            | A::Piglin
+            | A::Strider
+            | A::ZombiePigman
             | A::Npc
             | A::SnowGolem
             | A::Villager => Self::Mob,

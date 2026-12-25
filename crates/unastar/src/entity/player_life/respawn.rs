@@ -54,7 +54,8 @@ pub struct PlayerSpawnPoint {
     pub position: DVec3,
     /// The head of the bed that set the point: a point set by a bed is
     /// dropped when the player respawns and the bed is gone
-    /// ([`super::sleep::check_spawn_bed`]).
+    /// ([`super::sleep::check_spawn_bed`]). The block of a respawn anchor that
+    /// set it, if the player has an [`AnchorSpawn`](super::anchor_spawn).
     pub bed: Option<glam::IVec3>,
 }
 
@@ -274,6 +275,7 @@ pub fn respawn(world: &mut World, player: Entity) {
     }
     super::sleep::check_spawn_bed(world, player);
     let spawn = respawn_position(world, player);
+    super::anchor_spawn::deplete(world, player);
     {
         let mut entity = world.entity_mut(player);
         entity.remove::<(Dead, Burning, HurtTimer, LastHurt)>();
@@ -333,4 +335,5 @@ pub fn respawn(world: &mut World, player: Entity) {
         sent.respawned(&hunger);
     }
     super::actor_data::respawned(world, player);
+    super::anchor_spawn::tell_lost(world, player);
 }

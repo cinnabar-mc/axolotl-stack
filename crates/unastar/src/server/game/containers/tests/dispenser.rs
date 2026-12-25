@@ -343,11 +343,9 @@ fn buckets_armour_and_tools_act_or_stay() {
     with_world(GameMode::Survival, |h| {
         // A stack of buckets with no room for the full one: it pops out.
         loaded(h, "minecraft:dispenser", &[("minecraft:bucket", 16); 9]);
-        assert!(place_source(
-            h.world(),
-            FRONT,
-            crate::registry::block::LiquidKind::Water
-        ));
+        assert!(
+            place_source(h.world(), FRONT, crate::registry::block::LiquidKind::Water).is_some()
+        );
         fire(h);
         assert_eq!(count(h, AT, "minecraft:bucket"), 143);
         assert_eq!(count(h, AT, "minecraft:water_bucket"), 0);

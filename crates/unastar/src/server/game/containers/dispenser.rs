@@ -9,7 +9,7 @@
 //!   the facing and 0.2 up, scattered.
 //! - Arrows and thrown items fly ([`launch_dispensed`]) with `LevelEvent` 1002.
 //! - A water bucket empties into the block in front, an empty one takes the
-//!   source back.
+//!   source back. A fish bucket empties its fish with the water.
 //! - A dropper moves the item into a container in front, without a sound.
 //!
 //! Not recorded, after public references: which slot fires (any filled one,
@@ -21,7 +21,9 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use rand::Rng;
 
+use super::super::item_use::fish_bucket;
 use super::super::items::world_stack;
+use super::super::liquids::Poured;
 use super::super::{durability, explosion, item_use, liquids};
 use super::{
     BlockContainers, insert_one, insert_range, kind_at, load, refresh_viewers, state_value,
@@ -104,6 +106,8 @@ struct Used {
     /// The data of the click, if there is one.
     click: Option<i32>,
     launched: bool,
+    /// Its water evaporated.
+    fizzed: bool,
 }
 
 impl Used {
@@ -114,6 +118,7 @@ impl Used {
             extra: ItemStack::empty(),
             click: Some(-1),
             launched: false,
+            fizzed: false,
         }
     }
 
@@ -220,6 +225,9 @@ fn fire(world: &mut World, pos: IVec3) {
                     level_event(world, shot.at, LAUNCH_EVENT, LAUNCH_DATA);
                 }
                 smoke(world, &shot);
+                if used.fizzed {
+                    liquids::evaporate::fizz(world, shot.front);
+                }
                 if let Some(data) = used.click {
                     play_level_sound(world, None, shot.at, CLICK, data);
                 }
@@ -303,6 +311,7 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
         "minecraft:lava_bucket" => empty_bucket(world, shot, Some(LiquidKind::Lava)),
         "minecraft:powder_snow_bucket" => empty_bucket(world, shot, None),
         "minecraft:bucket" => fill_bucket(world, shot, stack),
+        id if fish_bucket::is_fish_bucket(id) => empty_fish_bucket(world, shot, stack),
         "minecraft:bone_meal" => {
             if item_use::on_block::grow(world, shot.front) {
                 Used::one_of(stack).into()
@@ -365,8 +374,11 @@ fn empty_bucket(world: &mut World, shot: &Shot, liquid: Option<LiquidKind>) -> F
     let Some(bucket) = world_stack(world, "minecraft:bucket", 1) else {
         return Fired::Popped;
     };
+    let mut fizzed = false;
     let emptied = match liquid {
-        Some(kind) => liquids::place_source(world, shot.front, kind),
+        Some(kind) => liquids::place_source(world, shot.front, kind)
+            .inspect(|poured| fizzed = *poured == Poured::Evaporated)
+            .is_some(),
         None => {
             let snow = world
                 .registry()
@@ -383,6 +395,28 @@ fn empty_bucket(world: &mut World, shot: &Shot, liquid: Option<LiquidKind>) -> F
     }
     Used {
         click: Some(EMPTIED),
+        fizzed,
+        ..Used::leaving(bucket)
+    }
+    .into()
+}
+
+/// Empty a fish bucket into the block in front: its water and its mob, which
+/// comes out alone where water does not last (BDS 1.26.51,
+/// `docs/research/dimensions-bds-1.26.51.md`, Q8).
+fn empty_fish_bucket(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
+    if !in_world(world, shot.front) {
+        return Fired::Popped;
+    }
+    let Some(bucket) = world_stack(world, "minecraft:bucket", 1) else {
+        return Fired::Popped;
+    };
+    let Some((_, poured)) = fish_bucket::pour(world, stack, &[shot.front]) else {
+        return Fired::Popped;
+    };
+    Used {
+        click: Some(EMPTIED),
+        fizzed: poured == Poured::Evaporated,
         ..Used::leaving(bucket)
     }
     .into()

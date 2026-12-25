@@ -18,6 +18,7 @@ use super::setblock::{BlockSpec, volume};
 use crate::command::prelude::*;
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{block_at, destroy_block, write_block};
+use crate::server::game::liquids::evaporate::ice_broke;
 use crate::world::chunk::blocks::AIR;
 
 /// The most blocks one `/fill` may cover.
@@ -187,6 +188,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: FillArgs) -> CommandResult {
                     write_block(ctx.world, pos, new, false);
                     written.push(pos);
                     changed += 1;
+                }
+                if matches!(mode, Mode::Destroy) && new == *AIR {
+                    ice_broke(ctx.world, pos, old);
                 }
             }
         }
