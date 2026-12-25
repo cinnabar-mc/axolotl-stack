@@ -51,7 +51,7 @@ a conflict loses something in the rows of the second table.
 | world.block_updates | this PR (scheduler) | Build: saving the ticks that wait (persistence lane) |
 | world.chunk_ticking | #146 | Build: the disk centred on the block position |
 | world.dimensions | #178, #185, #199, #208 | Portals and gateways, by those lanes |
-| world.explosions | | Measure; block changes with the next tick |
+| world.explosions | | Build: a TNT nobody lit as the attacker of its explosion, a source inside a solid block, block changes with the next tick; measure the rest |
 | world.falling_blocks | | Build: suspicious sand and gravel break; measure: an anvil's landing |
 | world.fire | | Build: humid biomes, campfires; portals by the Nether's lane |
 | world.game_rules | #197, this PR | Measure: rules switched off. Nothing to build |

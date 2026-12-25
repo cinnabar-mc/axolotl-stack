@@ -421,6 +421,15 @@ fn projectiles_break_flowers_and_pots_by_the_rule() {
         let from = DVec3::new(2.5, SURFACE + 0.5, 0.5);
         let shot = spawn_mob(a.world(), projectile, from, 0.0, SpawnCause::Spawned).unwrap();
         a.world().get_mut::<Velocity>(shot).unwrap().0 = DVec3::X;
+        // The griefing rule asks for a mob that shot it.
+        if off == Some("mobGriefing") {
+            let archer = a.adult("minecraft:cow", DVec3::new(-6.5, SURFACE, 0.5));
+            let world = a.world();
+            let mut flight = world
+                .get_mut::<crate::entity::projectile::ProjectileFlight>(shot)
+                .unwrap();
+            flight.owner = Some(archer);
+        }
         a.ticks(4);
         let gone = a.world().block_at(cell) == Some(super::facets::block("minecraft:air"));
         assert_eq!(gone, !drops.is_empty(), "{case}");

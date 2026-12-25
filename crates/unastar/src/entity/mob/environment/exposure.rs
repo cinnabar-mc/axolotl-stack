@@ -16,8 +16,10 @@
 //!
 //! A cactus, a burning campfire and magma under its feet hurt a mob as they
 //! hurt a player (`player_life::{hazards, environment}`), every tick under the
-//! hurt timer; what is immune to fire minds only the cactus. A wither rose
-//! withers it, not on peaceful. None of these is measured on a mob.
+//! hurt timer. What is immune to fire is spared by magma but not by campfires,
+//! as BDS's `/damage` has it (`mob::constants::FIRE_IMMUNE_CAUSES`). A wither
+//! rose withers it, not on peaceful. That the blocks do this to a mob, and how
+//! much, is not measured.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;

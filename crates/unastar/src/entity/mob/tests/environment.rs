@@ -876,7 +876,7 @@ fn a_mob_moving_in_a_sweet_berry_bush_is_pricked() {
 }
 
 /// Cacti, burning campfires, wither roses and magma act on a mob as on a
-/// player; what is immune to fire minds none of the hot ones.
+/// player; magma spares what is immune to fire, campfires do not.
 #[test]
 fn blocks_that_hurt_players_hurt_mobs() {
     use ActorDamageCause as Cause;
@@ -900,7 +900,12 @@ fn blocks_that_hurt_players_hurt_mobs() {
             "minecraft:cow",
             Some(Cause::SoulCampfire),
         ),
-        ("minecraft:campfire", feet, "minecraft:blaze", None),
+        (
+            "minecraft:campfire",
+            feet,
+            "minecraft:blaze",
+            Some(Cause::Campfire),
+        ),
         (
             "minecraft:magma",
             feet - IVec3::Y,

@@ -303,15 +303,7 @@ pub const DAYLIGHT_BURN_BLOCKER: &str = "minecraft:powder_snow";
 /// included, hurts all four; `testdata/bds-1.26.51-fire-immune-causes.json`).
 pub const FIRE_IMMUNE_CAUSES: &[unastar_data::actor_components::body::ActorDamageCause] = {
     use unastar_data::actor_components::body::ActorDamageCause as Cause;
-    &[
-        Cause::Fire,
-        Cause::FireTick,
-        Cause::Lava,
-        Cause::Magma,
-        // Not measured: Java Edition's campfires count as fire.
-        Cause::Campfire,
-        Cause::SoulCampfire,
-    ]
+    &[Cause::Fire, Cause::FireTick, Cause::Lava, Cause::Magma]
 };
 
 // --- Entity pushing ---------------------------------------------------------------

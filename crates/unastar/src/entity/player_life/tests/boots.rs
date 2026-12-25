@@ -87,7 +87,8 @@ fn frost_walker_freezes_the_water_around_a_walker() {
 fn frost_walker_needs_the_ground() {
     let mut h = beside_a_pond();
     wear(&mut h, Enchantment::FrostWalker, 2);
-    let above = DVec3::new(4.5, GROUND + 1.0, 4.5);
+    // Its feet are still in the cell over the water's level.
+    let above = DVec3::new(4.5, GROUND + 0.5, 4.5);
     h.step(above, true);
     assert!(frozen(&mut h).is_empty());
 }

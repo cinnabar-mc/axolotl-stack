@@ -3,7 +3,8 @@
 //! them, and pointed dripstone, by tridents only.
 //!
 //! `projectilesCanBreakBlocks` turns it off. A player's projectile breaks what
-//! the player may build on, a mob's what `mobGriefing` allows. Which projectiles
+//! the player may break, a mob's what `mobGriefing` allows, and nobody's (a
+//! dispenser's) everything. Which projectiles
 //! do it, and that a trident needs some speed, is Java Edition's; nothing of it
 //! is measured on BDS 1.26.51.
 
@@ -12,7 +13,7 @@ use glam::DVec3;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::incendiary::BEFORE_FACE;
-use crate::entity::components::{Player, Velocity};
+use crate::entity::components::{GameMode, Player, Velocity};
 use crate::entity::mob::MobKind;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
@@ -80,9 +81,18 @@ pub(super) fn strike(
 
 fn allowed(world: &World, owner: Option<Entity>) -> bool {
     match owner.filter(|owner| world.get::<Player>(*owner).is_some()) {
-        Some(player) => may(world, player, Ability::Build),
-        None => world
-            .get_resource::<GameRules>()
-            .is_none_or(|rules| rules.mob_griefing),
+        Some(player) => {
+            may(world, player, Ability::Mine)
+                && matches!(
+                    world.get::<GameMode>(player),
+                    Some(GameMode::Survival | GameMode::Creative)
+                )
+        }
+        None => {
+            owner.is_none()
+                || world
+                    .get_resource::<GameRules>()
+                    .is_none_or(|rules| rules.mob_griefing)
+        }
     }
 }

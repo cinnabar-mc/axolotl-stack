@@ -324,3 +324,89 @@ fn a_whole_conduit_hurts_monsters_in_water_only() {
         assert_eq!(magic, hurt, "{identifier} at {frame}: {cause:?}");
     }
 }
+
+/// Put `actor` in the place of the beacon's.
+fn put_actor(h: &mut Harness, actor: crate::world::block_entity::BlockEntity) {
+    let world = h.world();
+    let chunk = crate::server::game::block_actors::chunk_entity(world, BEACON).unwrap();
+    let mut chunk = world.get_mut::<ChunkData>(chunk).unwrap();
+    assert!(chunk.inner.set_block_entity(actor));
+}
+
+/// The powers somebody paid for are in the chunk's saved actors, and a server
+/// that loads the chunk gives them without another payment.
+#[test]
+fn a_beacons_powers_outlast_a_save_and_a_load() {
+    use crate::server::game::power::PowerBlocks;
+    use crate::world::block_entity::BlockEntity;
+    let mut h = beside_a_beacon(4);
+    click(&mut h, BEACON);
+    assert_eq!(pay(&mut h, -1, [SPEED, REGENERATION], 1), Status::Success);
+    let world = h.world();
+    let chunk = crate::server::game::block_actors::chunk_entity(world, BEACON).unwrap();
+    let mut away = world.entity_mut(chunk).take::<ChunkData>().unwrap();
+    let live = away.inner.block_entities().to_vec();
+    let mut saved = Vec::new();
+    for actor in &live {
+        actor.write_disk_nbt(&mut saved).unwrap();
+    }
+    let mut read = saved.as_slice();
+    let mut beacons = 0;
+    while !read.is_empty() {
+        let actor = BlockEntity::read_disk_nbt(&mut read).unwrap();
+        beacons += usize::from(actor.position() == BEACON.to_array());
+        assert!(away.inner.set_block_entity(actor));
+    }
+    assert_eq!(beacons, 1);
+    // Nothing is left of the running server's knowledge.
+    world.insert_resource(PowerBlocks::default());
+    world.entity_mut(chunk).insert(away);
+    assert_eq!(gets(&mut h, EffectType::SPEED, 81), Some(0));
+    assert_eq!(gets(&mut h, EffectType::REGENERATION, 81), Some(0));
+}
+
+/// A beacon's actor as a Bedrock world holds it on disk, byte by byte: its
+/// powers count, and numbers that are no beacon's power give nothing. (The
+/// layout is the public one; no capture of ours has a beacon.)
+#[test]
+fn a_beacon_of_a_bedrock_world_gives_its_powers() {
+    fn record(primary: i32, secondary: i32) -> Vec<u8> {
+        let mut out = vec![10, 0, 0];
+        let mut tag = |kind: u8, name: &str, value: &[u8]| {
+            out.push(kind);
+            out.extend((name.len() as u16).to_le_bytes());
+            out.extend(name.as_bytes());
+            out.extend(value);
+        };
+        tag(8, "id", &[&6u16.to_le_bytes()[..], b"Beacon"].concat());
+        tag(1, "isMovable", &[1]);
+        tag(3, "primary", &primary.to_le_bytes());
+        tag(3, "secondary", &secondary.to_le_bytes());
+        for (name, at) in ["x", "y", "z"].into_iter().zip(BEACON.to_array()) {
+            tag(3, name, &at.to_le_bytes());
+        }
+        out.push(0);
+        out
+    }
+    for (primary, secondary, speed, regeneration) in [
+        (SPEED, REGENERATION, Some(0), Some(0)),
+        (SPEED, SPEED, Some(1), None),
+        (SPEED, 0, Some(0), None),
+        (0, 0, None, None),
+        (REGENERATION, SPEED, None, None),
+        (i32::MAX, -1, None, None),
+    ] {
+        let mut h = beside_a_beacon(4);
+        let bytes = record(primary, secondary);
+        let mut read = bytes.as_slice();
+        let actor = crate::world::block_entity::BlockEntity::read_disk_nbt(&mut read).unwrap();
+        put_actor(&mut h, actor);
+        let case = format!("{primary} and {secondary}");
+        assert_eq!(gets(&mut h, EffectType::SPEED, 81), speed, "{case}");
+        assert_eq!(
+            gets(&mut h, EffectType::REGENERATION, 81),
+            regeneration,
+            "{case}"
+        );
+    }
+}

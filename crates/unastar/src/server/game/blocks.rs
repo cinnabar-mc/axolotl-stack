@@ -1103,12 +1103,14 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
 
     // Survival breaks drop the block's items as real item entities and wear
     // the tool.
+    let mut melts = false;
     if original_block_id != *blocks::AIR
         && !world
             .get::<crate::entity::components::GameMode>(breaking_player)
             .is_some_and(|mode| mode.instant_break())
     {
         let tool = held_item(world, breaking_player);
+        melts = leaves_water(world, IVec3::new(x, y, z), original_block_id, tool.as_ref());
         held.broken_with(world, tool.as_ref());
         if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
             super::block_drops::drop_block_items_as(
@@ -1141,7 +1143,37 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     break_other_half(world, IVec3::new(x, y, z), original_block_id);
     // Neighbours react after the break itself (the other half of a door, a
     // torch that stood on the block).
-    super::block_update::world_changed(world, IVec3::new(x, y, z), false);
+    if melts {
+        set_block(world, IVec3::new(x, y, z), BlockId::WATER.0, false);
+    } else {
+        super::block_update::world_changed(world, IVec3::new(x, y, z), false);
+    }
+}
+
+/// Whether ice of `state` that a player mined with `tool` at `pos` leaves water:
+/// over ground or a liquid, not by Silk Touch (Java Edition; not measured on
+/// BDS).
+fn leaves_water(
+    world: &World,
+    pos: IVec3,
+    state: u32,
+    tool: Option<&crate::item::ItemStack>,
+) -> bool {
+    use unastar_rules::ids::Enchantment;
+    let Some(registry) = world.get_resource::<super::types::BlockRegistryResource>() else {
+        return false;
+    };
+    let is_ice = matches!(
+        registry.0.block_id(state),
+        Some(BlockId::ICE | BlockId::FROSTED_ICE)
+    );
+    let below = pos - IVec3::Y;
+    is_ice
+        && tool.is_none_or(|tool| tool.enchantment_level(Enchantment::SilkTouch) == 0)
+        && block_at(world, (below.x, below.y, below.z)).is_some_and(|state| {
+            registry.0.liquid_state(state).is_some()
+                || !super::placement::placed_boxes(&registry.0, below, state).is_empty()
+        })
 }
 
 /// What a break shows its viewers right away: the destroy particles (whose
@@ -1975,6 +2007,8 @@ mod adventure;
 mod breaking_tests;
 #[cfg(test)]
 mod destroyed_tests;
+#[cfg(test)]
+mod ice_tests;
 #[cfg(test)]
 mod infested_tests;
 #[cfg(test)]
