@@ -25,6 +25,8 @@ mod worlds;
 #[cfg(test)]
 mod bench;
 #[cfg(test)]
+mod command_tests;
+#[cfg(test)]
 mod scope_tests;
 #[cfg(test)]
 mod tests;

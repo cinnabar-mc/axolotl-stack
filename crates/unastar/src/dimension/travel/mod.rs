@@ -21,7 +21,7 @@ use jolyne::valentine::McpePacket;
 
 use super::{Dimension, awake, home, runs, within};
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{Player, PlayerSession};
+use crate::entity::components::Player;
 use crate::entity::player_life::respawn::PlayerSpawnPoint;
 use crate::entity::player_life::{Dead, respawn};
 use crate::world::ecs::{ColumnRequest, request_column, world_to_chunk_coords};
@@ -39,7 +39,8 @@ pub struct Departing {
     arrival: Arrival,
     /// The server tick it was asked for.
     since: u64,
-    /// For the player once it has left, or when it stays after all.
+    /// For the player once it has left; it is not told of a journey that did
+    /// not happen.
     afterwards: Vec<McpePacket>,
 }
 
@@ -177,7 +178,9 @@ fn step(world: &mut World, from: Dimension, player: Entity) -> bool {
     match verdict {
         Verdict::Wait => false,
         Verdict::Stay => {
-            within(world, from, |world| stay(world, player));
+            within(world, from, |world| {
+                world.entity_mut(player).remove::<Departing>();
+            });
             false
         }
         Verdict::Go => {
@@ -196,16 +199,4 @@ fn request(world: &mut World, dimension: Dimension, blocks: &[IVec3]) -> ColumnR
             .fold(ColumnRequest::Loaded, Ord::max)
     });
     worst.unwrap_or(ColumnRequest::Failed)
-}
-
-/// `player` does not go after all.
-fn stay(world: &mut World, player: Entity) {
-    let Some(departing) = world.entity_mut(player).take::<Departing>() else {
-        return;
-    };
-    if let Some(session) = world.get::<PlayerSession>(player) {
-        for packet in departing.afterwards {
-            let _ = session.send(packet);
-        }
-    }
 }
