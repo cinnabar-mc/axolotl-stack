@@ -40,6 +40,7 @@ use crate::entity::components::{ContainerWindows, GameMode, Player, PlayerSessio
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::{target_feet, wire_actor_id};
 use crate::entity::mob::components::village::{EconomyTradeConfig, TradeWithPlayerGoal};
+use crate::entity::mob::components::village_life::ReceiveLoveGoal;
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::state::{Dead, LastHurt, Persistent};
@@ -260,7 +261,8 @@ pub(crate) fn sold(world: &mut World, player: Entity, index: usize, times: u32) 
         .is_some_and(|offer| offer.reward_exp);
     trade::show_level(&mut trader);
     let rng = &mut world.resource_mut::<EntityRandom>().0;
-    if first_use || rng.gen_ratio(1, WILLING_CHANCE) {
+    let willing = first_use || rng.gen_ratio(1, WILLING_CHANCE);
+    if willing && world.get::<ReceiveLoveGoal>(mob).is_some() {
         world.entity_mut(mob).insert(Willing);
     }
     if rewards {

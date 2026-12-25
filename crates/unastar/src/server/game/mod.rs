@@ -1126,6 +1126,12 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(crate::entity::spawning::natural_spawning),
         );
+        // The wandering trader's visits.
+        ecs.schedule_mut().add_systems(
+            crate::entity::spawning::wanderer::send_traders
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::insomnia::spawn_phantoms),
+        );
         // Riders of this tick's spawns, then the rides that a death (by
         // lightning too), a despawn or a game mode ended.
         ecs.schedule_mut().add_systems(

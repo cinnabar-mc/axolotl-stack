@@ -5,7 +5,8 @@
 //! biome; [`natural_spawning`] is the spawn cycle (see `cycle.rs` for the
 //! cycle, the world-generation pass and how brightness is derived), and
 //! `spawn_check.rs` the check each mob's native class runs at its spawn
-//! position. [`insomnia`] sends phantoms to players who do not sleep.
+//! position. [`insomnia`] sends phantoms to players who do not sleep,
+//! [`wanderer`] the wandering trader.
 //!
 //! Population caps count the mobs of each `population_control` category in
 //! the 9 × 9 chunks around the spawning chunk, separately for mobs the cycle
@@ -20,6 +21,7 @@ mod position;
 pub mod rules;
 pub mod slime_chunk;
 pub mod spawn_check;
+pub mod wanderer;
 
 #[cfg(test)]
 mod tests;
@@ -103,4 +105,5 @@ pub fn install(world: &mut World) {
     );
     world.insert_resource(insomnia::InsomniaClock::compile(&rules));
     world.insert_resource(rules);
+    world.init_resource::<wanderer::TraderVisits>();
 }

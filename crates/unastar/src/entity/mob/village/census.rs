@@ -212,7 +212,7 @@ fn spawn_golem(world: &mut World, id: VillageId) {
 
 /// The highest block with a collision box from `top` down, at most `depth`
 /// blocks, if its top is a whole one.
-fn highest_floor(world: &World, top: IVec3, depth: i32) -> Option<IVec3> {
+pub(crate) fn highest_floor(world: &World, top: IVec3, depth: i32) -> Option<IVec3> {
     let mut boxes = Vec::new();
     for down in 0..depth {
         let block = top - IVec3::Y * down;

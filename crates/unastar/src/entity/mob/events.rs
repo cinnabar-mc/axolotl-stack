@@ -461,6 +461,11 @@ impl FilterContext for MobFacts<'_> {
                     .get::<super::ai::MobBrain>(entity)
                     .is_some_and(super::ai::MobBrain::is_panicking),
             ),
+            BuiltinTest::IsAvoidingMobs => Fact::Bool(
+                self.world
+                    .get::<super::ai::MobBrain>(entity)
+                    .is_some_and(super::ai::MobBrain::is_avoiding),
+            ),
             // Only players sprint.
             BuiltinTest::IsSprinting => Fact::Bool(
                 self.world

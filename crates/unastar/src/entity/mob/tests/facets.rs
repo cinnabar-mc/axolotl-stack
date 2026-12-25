@@ -22,7 +22,8 @@ use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::{
-    EnvironmentSensorConfig, RandomLookAroundGoal, RandomStrollGoal,
+    EnvironmentSensorConfig, RandomLookAroundGoal, RandomStrollGoal, SpawnEntityConfig,
+    SpawnEntityTimers,
 };
 use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment, equipment_count};
 use crate::entity::mob::state::{AttackTarget, Dead, Persistent};
@@ -65,6 +66,7 @@ const PIGLIN: &str = "minecraft:piglin";
 const BRUTE: &str = "minecraft:piglin_brute";
 /// Its summon and its egg are named `villager`.
 const VILLAGER: &str = "minecraft:villager_v2";
+const WANDERING_TRADER: &str = "minecraft:wandering_trader";
 
 pub(super) fn block(name: &str) -> u32 {
     BlockRegistry::vanilla()
@@ -172,7 +174,8 @@ impl Arena {
     /// A mob of `identifier` with its feet at `feet`, a baby exactly when
     /// `baby`, that drew a spawn branch with component groups (the zombie
     /// pigman can draw an undeclared one and spawn without any) and brings no
-    /// rider (one spider in a hundred does at night).
+    /// rider (one spider in a hundred does at night). A wandering trader comes
+    /// without its llamas.
     pub(super) fn spawn(&mut self, identifier: &str, feet: DVec3, baby: bool) -> Entity {
         let world = self.world();
         for _ in 0..2000 {
@@ -183,6 +186,11 @@ impl Arena {
                 && world.get::<ActorFamilies>(mob).is_some()
                 && world.get::<components::riding::RidersDue>(mob).is_none()
             {
+                // Its llamas would be in the way (`super::wanderer` has them).
+                if identifier == WANDERING_TRADER {
+                    let mut trader = world.entity_mut(mob);
+                    trader.remove::<(SpawnEntityConfig, SpawnEntityTimers)>();
+                }
                 return mob;
             }
             world.despawn(mob);
@@ -367,6 +375,7 @@ fn listed_mobs_fall_and_stay_on_the_ground() {
         PIGLIN,
         BRUTE,
         VILLAGER,
+        WANDERING_TRADER,
     ] {
         let mut a = floor(1, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, DVec3::new(0.5, 70.0, 0.5));
@@ -408,6 +417,7 @@ fn listed_mobs_stroll_within_their_range_around_obstacles() {
         PIGLIN,
         BRUTE,
         VILLAGER,
+        WANDERING_TRADER,
     ] {
         let mut a = arena(3, Difficulty::Normal, GameMode::Creative, move |pos| {
             let pillar = matches!((pos.x, pos.z), (3, 1) | (-2, 4) | (1, -3));
@@ -465,6 +475,7 @@ fn listed_mobs_jump_a_block_to_reach_a_stroll_target() {
         PIGLIN,
         BRUTE,
         VILLAGER,
+        WANDERING_TRADER,
     ] {
         let mut a = arena(5, Difficulty::Normal, GameMode::Creative, move |pos| {
             let pit = (-1..=1).contains(&pos.x) && (-1..=1).contains(&pos.z);
@@ -509,6 +520,7 @@ fn overlapping_listed_mobs_push_each_other_apart() {
         PIGLIN,
         BRUTE,
         VILLAGER,
+        WANDERING_TRADER,
     ] {
         let mut a = floor(7, Difficulty::Normal, GameMode::Creative);
         let first = a.adult(identifier, DVec3::new(0.4, SURFACE, 0.5));
@@ -528,7 +540,7 @@ fn overlapping_listed_mobs_push_each_other_apart() {
 }
 
 /// Mobs with `behavior.float` (the cow's own test is in `ai::tests`).
-const FLOATERS: &[&str] = &[ENDERMITE, CREEPER, VILLAGER];
+const FLOATERS: &[&str] = &[ENDERMITE, CREEPER, VILLAGER, WANDERING_TRADER];
 
 /// `behavior.float`: a mob sunk in deep water swims up to the surface.
 #[test]
@@ -574,6 +586,7 @@ fn listed_mobs_turn_their_heads_toward_a_nearby_player() {
         PIGLIN,
         BRUTE,
         VILLAGER,
+        WANDERING_TRADER,
     ] {
         let mut a = floor(11, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
@@ -614,6 +627,7 @@ fn idle_listed_mobs_look_around_within_the_angle_range() {
         HOGLIN,
         PIGLIN,
         BRUTE,
+        WANDERING_TRADER,
     ] {
         let mut a = floor(13, Difficulty::Normal, GameMode::Creative);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
@@ -687,7 +701,7 @@ fn listed_mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for a family it lacks.
 #[test]
 fn listed_mobs_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 21] = [
+    let cases: [(&str, &[&str], &str); 22] = [
         (
             HOGLIN,
             &["hoglin", "hoglin_adult", "hoglin_huntable", "mob"],
@@ -765,6 +779,7 @@ fn listed_mobs_belong_to_their_authored_families() {
         (SLIME, &["slime", "monster", "mob"], "magmacube"),
         (MAGMA_CUBE, &["magmacube", "monster", "mob"], "slime"),
         (VILLAGER, &["villager", "mob"], "monster"),
+        (WANDERING_TRADER, &["wandering_trader", "mob"], "villager"),
     ];
     let mut a = floor(17, Difficulty::Normal, GameMode::Creative);
     for (identifier, families, absent) in cases {

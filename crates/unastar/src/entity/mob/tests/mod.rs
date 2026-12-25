@@ -27,9 +27,8 @@
 //! the hoglin, piglin and piglin brute ([`nether`]), the dolphin, axolotl,
 //! turtle and frog ([`shore`]) with their eggs ([`eggs`]), the horse
 //! family ([`horses`]), what the camels and llamas do ([`pack_animals`]), the
-//! villager
-//! ([`villager`]), trading with it ([`trading`]) and its village
-//! ([`village_life`]), and
+//! villager ([`villager`]), trading with it ([`trading`]) and its village
+//! ([`village_life`]), the wandering trader ([`wanderer`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
 //! [`pack_facets`]).
@@ -88,6 +87,7 @@ mod trading;
 mod vex;
 mod village_life;
 mod villager;
+mod wanderer;
 mod wild_facets;
 mod witch;
 mod zombie;

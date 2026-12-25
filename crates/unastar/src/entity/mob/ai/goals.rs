@@ -138,6 +138,8 @@ pub enum Goal {
     ShareItems,
     HarvestFarm,
     FertilizeFarm,
+    TradeInterest,
+    DrinkMilk,
     MoveToWater,
     MoveToLand,
     LayEgg,
@@ -178,7 +180,7 @@ pub enum Goal {
 }
 
 impl Goal {
-    const ALL: [Goal; 119] = [
+    const ALL: [Goal; 121] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -263,6 +265,8 @@ impl Goal {
         Goal::ShareItems,
         Goal::HarvestFarm,
         Goal::FertilizeFarm,
+        Goal::TradeInterest,
+        Goal::DrinkMilk,
         Goal::MoveToWater,
         Goal::MoveToLand,
         Goal::LayEgg,
@@ -348,7 +352,8 @@ impl Goal {
             | Goal::ReceiveLove
             | Goal::ShareItems
             | Goal::HarvestFarm
-            | Goal::FertilizeFarm => GoalControls::NONE,
+            | Goal::FertilizeFarm
+            | Goal::TradeInterest => GoalControls::NONE,
             Goal::StayWhileSitting
             | Goal::FollowOwner
             | Goal::TeleportToOwner
@@ -395,7 +400,7 @@ impl Goal {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee => GoalControls::NONE,
-            Goal::DrinkPotion => GoalControls::NONE,
+            Goal::DrinkPotion | Goal::DrinkMilk => GoalControls::NONE,
             Goal::ChargeHeldItem | Goal::SummonEntity | Goal::SendEvent => {
                 GoalControls::MOVE | GoalControls::LOOK
             }
@@ -950,6 +955,8 @@ pub struct Effects {
     pub flopped: bool,
     /// A potion taken in hand, drunk or put away (`super::potion`).
     pub potion: Option<super::potion::PotionWork>,
+    /// What a trader shows a player (`super::interest`).
+    pub interest: Option<super::interest::InterestWork>,
     /// A crossbow being loaded (`super::crossbow`).
     pub crossbow: Option<super::crossbow::CrossbowWork>,
     /// What a spell being cast does this tick (`super::spell`).
@@ -1049,6 +1056,7 @@ pub struct GoalStates {
     pub(super) mount: super::mount::MountState,
     pub(super) swimmer: super::swim::SwimState,
     pub(super) potion: super::potion::DrinkState,
+    pub(super) interest: super::interest::InterestState,
     pub(super) crossbow: super::crossbow::CrossbowState,
     pub(super) summon: super::spell::SpellState,
     pub(super) send_event: super::spell::SpellState,
@@ -1683,6 +1691,8 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_can_start(goal),
             Goal::DrinkPotion => self.drink_can_start(),
+            Goal::DrinkMilk => self.milk_can_start(),
+            Goal::TradeInterest => self.interest_can_start(),
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_start(),
             Goal::SendEvent => self.send_event_can_start(),
@@ -1826,6 +1836,8 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_can_continue(goal),
             Goal::DrinkPotion => self.drink_can_continue(),
+            Goal::DrinkMilk => self.milk_can_continue(),
+            Goal::TradeInterest => self.interest_can_continue(),
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_continue(),
             Goal::SendEvent => self.send_event_can_continue(),
@@ -2021,7 +2033,8 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_start(goal),
-            Goal::DrinkPotion => self.drink_start(),
+            Goal::DrinkPotion | Goal::DrinkMilk => self.drink_start(),
+            Goal::TradeInterest => self.interest_start(),
             Goal::ChargeHeldItem => self.load_start(),
             Goal::SummonEntity => self.summon_start(),
             Goal::SendEvent => self.send_event_start(),
@@ -2224,6 +2237,8 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidStranded
             | Goal::SquidFlee => {}
             Goal::DrinkPotion => self.drink_stop(),
+            Goal::DrinkMilk => self.milk_stop(),
+            Goal::TradeInterest => self.interest_stop(),
             Goal::ChargeHeldItem => self.load_stop(),
             Goal::SummonEntity => self.summon_stop(),
             Goal::SendEvent => self.send_event_stop(),
@@ -2366,7 +2381,8 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_tick(goal),
-            Goal::DrinkPotion => self.drink_tick(),
+            Goal::DrinkPotion | Goal::DrinkMilk => self.drink_tick(),
+            Goal::TradeInterest => self.interest_tick(),
             Goal::ChargeHeldItem => self.load_tick(),
             Goal::SummonEntity => self.summon_tick(),
             Goal::SendEvent => self.send_event_tick(),

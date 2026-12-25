@@ -888,6 +888,13 @@ match BDS, but how they fight was never swept: the provisional values are in the
 parity rows. Raids and patrols are not implemented, so nobody leads,
 celebrates or heals a raider.
 
+Villagers trade, claim beds, job sites and bells (`mob::village`,
+`mob::trade`), and the places they claim make their village, with golems,
+children and a memory of players (decisions 0103 and 0129). The wandering
+trader visits the players of the overworld (`spawning::wanderer`), unless
+`/mobevent` or `doMobSpawning` turns it off, and leaves with the llamas it
+leads. No village and no visit of BDS is captured.
+
 The fish, the tadpole and the squids live in water. A mob with
 `minecraft:movement.sway` swims with the control of `mob::ai::swim` (turning and
 pushing as BDS's tadpole was measured to), along the swim paths of

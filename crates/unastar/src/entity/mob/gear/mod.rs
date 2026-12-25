@@ -153,6 +153,8 @@ pub struct MobEquipment {
     /// Slots changed since viewers were last told, one bit per slot
     /// ([`replicate`]).
     dirty: u8,
+    /// What the main hand seems to hold ([`Self::show`]).
+    shown: Option<ItemStack>,
 }
 
 impl MobEquipment {
@@ -173,6 +175,21 @@ impl MobEquipment {
             GearItem { stack, picked_up }
         };
         std::mem::replace(&mut self.items[slot as usize], item)
+    }
+
+    /// Have viewers see `stack` in the main hand, or again what is there. The
+    /// mob does not have it: it neither drops nor saves it.
+    pub fn show(&mut self, stack: Option<ItemStack>) {
+        self.dirty |= GearSlot::Mainhand.bit();
+        self.shown = stack;
+    }
+
+    /// What viewers see in `slot`.
+    pub fn seen(&self, slot: GearSlot) -> &ItemStack {
+        match &self.shown {
+            Some(shown) if slot == GearSlot::Mainhand => shown,
+            _ => self.get(slot),
+        }
     }
 
     /// Empty `slot`, returning what was there.

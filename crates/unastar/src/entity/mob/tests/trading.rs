@@ -33,7 +33,7 @@ use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::hurt_mob;
-use crate::entity::mob::components::SelfEvent;
+use crate::entity::mob::components::{SelfEvent, SpawnEntityConfig, SpawnEntityTimers};
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::interaction::actions::MobActionQueue;
 use crate::entity::mob::state::Dead;
@@ -741,11 +741,37 @@ fn an_unskilled_villager_does_not_trade() {
     assert_eq!((shop.window(), shop.customer()), (None, None));
 }
 
-/// `behavior.trade_with_player` and `behavior.look_at_trading_player`: the
-/// trader stands still for its customer and looks at it.
+/// `behavior.trade_with_player` and `behavior.look_at_trading_player`: a
+/// villager stands still for its customer and looks at it.
 #[test]
 fn a_trader_stands_still_and_looks_at_its_customer() {
     let mut shop = Shop::new(ARROW);
+    serves_its_customer(&mut shop);
+}
+
+/// The same for the wandering trader, whose screen has its nine offers and no
+/// level.
+#[test]
+fn a_wandering_trader_serves_its_customer() {
+    let mut shop = Shop::new(ARROW);
+    let villager = shop.trader;
+    let world = shop.h.world();
+    world.despawn(villager);
+    let feet = FEET + DVec3::X * 2.0;
+    let cause = SpawnCause::Spawned;
+    shop.trader = spawn_mob(world, "minecraft:wandering_trader", feet, 0.0, cause).unwrap();
+    // It comes alone and stays where it is.
+    world
+        .entity_mut(shop.trader)
+        .remove::<(MobBrain, SpawnEntityConfig, SpawnEntityTimers)>();
+    shop.settle();
+    serves_its_customer(&mut shop);
+    let trades = shop.trades();
+    assert_eq!((trades.offers.len(), trades.requirements.len()), (9, 1));
+    assert!(trades.offers.iter().all(|offer| offer.tier == 0));
+}
+
+fn serves_its_customer(shop: &mut Shop) {
     let (player, trader) = (shop.h.player, shop.trader);
     let world = shop.h.world();
     world.entity_mut(trader).insert(MobBrain::default());
@@ -755,11 +781,11 @@ fn a_trader_stands_still_and_looks_at_its_customer() {
         let world = shop.h.world();
         world.get::<Position>(actor).unwrap().0
     };
-    let place = at(&mut shop, trader);
+    let place = at(shop, trader);
     shop.ticks(80);
-    let moved = at(&mut shop, trader).distance(place);
+    let moved = at(shop, trader).distance(place);
     assert!(moved < 0.05, "it moved {moved}");
-    let way = at(&mut shop, player) - place;
+    let way = at(shop, player) - place;
     let asked = (-way.x).atan2(way.z).to_degrees() as f32;
     let head = shop.h.world().get::<Rotation>(trader).unwrap().head_yaw;
     let off = (head - asked + 540.0).rem_euclid(360.0) - 180.0;

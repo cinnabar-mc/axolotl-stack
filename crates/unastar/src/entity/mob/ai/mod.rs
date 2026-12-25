@@ -40,6 +40,7 @@ mod golem;
 mod group;
 pub mod hop;
 mod hover;
+mod interest;
 mod jump_to_block;
 pub(crate) mod land;
 mod leap;
@@ -162,6 +163,12 @@ impl MobBrain {
         self.selector.is_running(Goal::Panic.id())
     }
 
+    /// Whether the mob runs from someone (`behavior.avoid_mob_type`, the
+    /// `is_avoiding_mobs` filter). Not known while the mob itself thinks.
+    pub fn is_avoiding(&self) -> bool {
+        self.selector.is_running(Goal::AvoidMobType.id())
+    }
+
     /// The path searches its goals have made (tests).
     #[cfg(test)]
     pub fn searches(&self) -> u32 {
@@ -245,6 +252,8 @@ struct Deferred {
     caravans: Vec<(Entity, caravan::CaravanWork)>,
     /// Potions taken in hand and drunk.
     potions: Vec<(Entity, potion::PotionWork)>,
+    /// What traders hold up.
+    interests: Vec<(Entity, interest::InterestWork)>,
     /// Crossbows being loaded.
     crossbows: Vec<(Entity, crossbow::CrossbowWork)>,
     /// The skulls of withers and the shots goals aim themselves.
@@ -420,6 +429,9 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.potions.drain(..) {
         potion::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.interests.drain(..) {
+        interest::finish(world, entity, work);
     }
     for (entity, work) in deferred.crossbows.drain(..) {
         crossbow::finish(world, entity, work);
@@ -1240,6 +1252,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .potions
         .extend(effects.potion.map(|work| (entity, work)));
+    deferred
+        .interests
+        .extend(effects.interest.map(|work| (entity, work)));
     deferred
         .crossbows
         .extend(effects.crossbow.map(|work| (entity, work)));

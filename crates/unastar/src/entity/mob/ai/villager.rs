@@ -25,6 +25,7 @@ use rand::Rng;
 use super::goals::{Goal, GoalContext};
 use super::nearby::PlayerView;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
+use crate::entity::mob::components::trader::{DrinkMilkGoal, TradeInterestGoal};
 use crate::entity::mob::components::village::{
     DwellingRestrictionGoal, LookAtTradingPlayerGoal, MingleGoal, SleepGoal, TradeWithPlayerGoal,
     WorkComposterGoal, WorkGoal,
@@ -135,6 +136,12 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
         entity
             .get::<FertilizeFarmGoal>()
             .map(|g| (Goal::FertilizeFarm, g.base.priority, g.controls)),
+        entity
+            .get::<TradeInterestGoal>()
+            .map(|g| (Goal::TradeInterest, g.priority, g.controls)),
+        entity
+            .get::<DrinkMilkGoal>()
+            .map(|g| (Goal::DrinkMilk, g.priority, g.controls)),
     ];
     out.extend(
         goals

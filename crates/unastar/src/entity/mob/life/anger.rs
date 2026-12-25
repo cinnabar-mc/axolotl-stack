@@ -18,6 +18,10 @@
 //! 3. When the anger runs out the mob calms the same way as in 1.
 //! 4. Every `sound_interval` it plays `angry_sound` at its head.
 //!
+//! A mob that turns on nobody by itself (the wandering trader has no goal for
+//! it) takes who hurt it for its target when it gets angry: whom its llamas spit
+//! at and which potion it drinks follow from that. Provisional.
+//!
 //! Every swing of an angry mob draws its span again ([`restart_on_attack`]).
 //! Removing the component drops the anger without the calm event.
 //!
@@ -43,8 +47,8 @@ use crate::entity::components::{GameMode, Health, PhysicsBody, Player, Position}
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::OnFriendlyAnger;
 use crate::entity::mob::components::angry::AngryConfig;
+use crate::entity::mob::components::{HurtByTargetGoal, OnFriendlyAnger};
 use crate::entity::mob::constants::{MOB_EYE_HEIGHT_RATIO, TICKS_PER_SECOND};
 use crate::entity::mob::events::{MobFacts, fire_event, is_family};
 use crate::entity::mob::state::{AttackTarget, Dead, LastAttack, LastHurt};
@@ -165,7 +169,10 @@ pub fn tick_anger(
         ) else {
             continue;
         };
-        let target = world.get::<AttackTarget>(mob).map(|t| t.0);
+        let mut target = world.get::<AttackTarget>(mob).map(|t| t.0);
+        if target.is_none() && !state.broadcast_done {
+            target = take_attacker(world, mob, now);
+        }
         if !can_stay_angry(world, mob, &config, target) {
             calm(world, mob, &config);
             continue;
@@ -201,6 +208,20 @@ pub fn tick_anger(
             }
         }
     }
+}
+
+/// Give a `mob` without a goal that answers a hurt its attacker of a moment ago
+/// for a target. Its anger starts the tick after the hurt that caused it.
+fn take_attacker(world: &mut World, mob: Entity, now: u64) -> Option<Entity> {
+    if world.get::<HurtByTargetGoal>(mob).is_some() {
+        return None;
+    }
+    let hurt = world.get::<LastHurt>(mob)?;
+    let attacker = hurt
+        .attacker
+        .filter(|_| now.saturating_sub(hurt.tick) <= 2)?;
+    (alive(world, attacker) && crate::entity::mob::ai::provoke(world, mob, attacker))
+        .then_some(attacker)
 }
 
 /// The mob's head: its feet plus [`MOB_EYE_HEIGHT_RATIO`] of its height

@@ -72,6 +72,7 @@ const CAT: &str = "minecraft:cat";
 const OCELOT: &str = "minecraft:ocelot";
 const TNT: &str = "minecraft:tnt";
 const VILLAGER: &str = "minecraft:villager_v2";
+const WANDERING_TRADER: &str = "minecraft:wandering_trader";
 const HORSE: &str = "minecraft:horse";
 const DONKEY: &str = "minecraft:donkey";
 const MULE: &str = "minecraft:mule";
@@ -289,6 +290,7 @@ fn mobs_die_of_exactly_their_authored_health() {
         (CAT, 10.0),
         (OCELOT, 10.0),
         (VILLAGER, 20.0),
+        (WANDERING_TRADER, 20.0),
         (BREEZE, 30.0),
         (STRIDER, 20.0),
         (CAMEL, 32.0),
@@ -333,6 +335,7 @@ fn mobs_kept_in_lava_die_of_it() {
         BEE,
         PHANTOM,
         VILLAGER,
+        WANDERING_TRADER,
     ] {
         let mut a = floor(102, Difficulty::Easy, GameMode::Creative);
         a.set_block(IVec3::new(0, 64, 0), "minecraft:lava");
@@ -1911,6 +1914,7 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:pillager",
         "minecraft:evocation_illager",
         VILLAGER,
+        WANDERING_TRADER,
         BEE,
         PHANTOM,
         "minecraft:wither",
@@ -2070,6 +2074,7 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (BLAZE, 5),
         (GHAST, 5),
         (VILLAGER, 5),
+        (WANDERING_TRADER, 5),
         ("minecraft:wither", 5),
         (BREEZE, 5),
         (BREEZE_WIND_CHARGE, 3),
@@ -2180,6 +2185,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "vex",
         "villager",
         "vindicator",
+        "wandering_trader",
         "witch",
         "wither",
         "wither_skeleton",

@@ -60,7 +60,7 @@ pub fn inventory_packets(
     [
         equipment_packet(
             runtime_id,
-            equipment.get(GearSlot::Mainhand),
+            equipment.seen(GearSlot::Mainhand),
             GearSlot::Mainhand as u8,
             GearSlot::Mainhand as u8,
             0,
@@ -99,7 +99,7 @@ pub fn changed_packets(
     out: &mut Vec<McpePacket>,
 ) {
     for slot in equipment.take_dirty() {
-        let stack = equipment.get(slot);
+        let stack = equipment.seen(slot);
         out.push(if slot.is_hand() {
             equipment_packet(runtime_id, stack, slot as u8, 0, 0, items, block_ids)
         } else {
@@ -169,6 +169,35 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_shown_item_is_sent_and_not_owned() {
+        let items = registry();
+        let emerald = items.stack("minecraft:emerald", 1).unwrap();
+        let network_id = emerald.item().unwrap().network_id();
+        let ids = BlockNetworkIds::Hashed;
+        let mut equipment = MobEquipment::default();
+        equipment.show(Some(emerald));
+        let mut out = Vec::new();
+        changed_packets(3, &mut equipment, &items, ids, &mut out);
+        out.extend(
+            inventory_packets(3, &equipment, &items, ids)
+                .into_iter()
+                .take(1),
+        );
+        equipment.show(None);
+        changed_packets(3, &mut equipment, &items, ids, &mut out);
+        let sent: Vec<i32> = out
+            .iter()
+            .map(|packet| match &packet.data {
+                McpePacketData::MobEquipmentPacket(p) => i32::from(p.item.id),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(sent, [network_id, network_id, 0]);
+        assert!(equipment.get(GearSlot::Mainhand).is_empty());
+        assert_eq!(equipment.count(), 0);
     }
 
     #[test]

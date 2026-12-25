@@ -6,9 +6,9 @@
 //! `commands.mobevent.eventSetToTrue|eventSetToFalse` (`…ButEventsDisabled`
 //! when events are off), always as a success.
 //!
-//! unastar runs none of these events (no pillager patrols, wandering trader
-//! visits or dragon fight): the switches are kept but change nothing, and
-//! they are not saved with the world.
+//! The wandering trader's visits (`entity::spawning::wanderer`) ask their
+//! switch. unastar runs none of the other events yet (no pillager patrols or
+//! dragon fight): their switches are kept and saved but change nothing.
 
 use crate::command::prelude::*;
 use bevy_ecs::prelude::Resource;

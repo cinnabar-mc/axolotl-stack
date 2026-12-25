@@ -87,6 +87,7 @@ pub mod tame;
 pub mod target_triggers;
 pub mod teleport;
 pub mod timer_flags;
+pub mod trader;
 pub mod transformation;
 pub mod variant;
 pub mod vex;
@@ -333,9 +334,9 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          village",
     ),
     (
-        ActorComponent::BehaviorTradeInterest,
-        "a villager does not show what it would trade for the item a player \
-         holds",
+        ActorComponent::ManagedWanderingTrader,
+        "marks the wandering trader the world sent (minecraft:scheduled); what \
+         BDS does with the mark is not known",
     ),
     (
         ActorComponent::BehaviorInspectBookshelf,
@@ -401,7 +402,8 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorMoveOutdoors>(builder)?;
     inert::<bodies::BehaviorMoveIndoors>(builder)?;
     inert::<bodies::BehaviorExploreOutskirts>(builder)?;
-    inert::<bodies::BehaviorTradeInterest>(builder)?;
+    inert::<bodies::ManagedWanderingTrader>(builder)?;
+    trader::register_component_kinds(builder)?;
     inert::<bodies::BehaviorInspectBookshelf>(builder)?;
     inert::<bodies::BehaviorPlay>(builder)?;
     inert::<bodies::BehaviorTakeFlower>(builder)?;

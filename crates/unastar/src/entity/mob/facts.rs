@@ -22,6 +22,7 @@ use super::components::Home;
 use super::components::color::color_of;
 use super::constants::{DYE_ITEMS, FIRE_IMMUNE_CAUSES, HURT_TICKS, MAGMA_BLOCK};
 use super::state::{AttackTarget, LastHurt};
+use super::trade::Trades;
 use crate::entity::components::{EffectType, Effects, Health, Player, PlayerState, Position};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::systems::BlockSource;
@@ -35,8 +36,10 @@ const OVERWORLD_DIMENSION: i32 = 0;
 pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasNametag
+        | BuiltinTest::HasTradeSupply
         | BuiltinTest::InCaravan
         | BuiltinTest::InOverworld
+        | BuiltinTest::IsVisible
         | BuiltinTest::TargetDistance
         | BuiltinTest::WeatherAtPosition => subject == Subject::Self_,
         BuiltinTest::ActorHealth => {
@@ -75,6 +78,17 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
             )
         }
         BuiltinTest::OnFire => Fact::Bool(burning(world, entity)),
+        BuiltinTest::IsVisible => Fact::Bool(
+            !world
+                .get::<Effects>(entity)
+                .is_some_and(|effects| effects.has(EffectType::INVISIBILITY)),
+        ),
+        // A trader nobody asked for its offers still has them all.
+        BuiltinTest::HasTradeSupply => Fact::Bool(
+            world
+                .get::<Trades>(entity)
+                .is_none_or(|trades| trades.offers.iter().any(|offer| offer.uses_left() > 0)),
+        ),
         // A mob sleeps by its flag; a player has its own way to bed.
         BuiltinTest::IsSleeping => Fact::Bool(
             shows(world, entity, actor_flags::SLEEPING)
