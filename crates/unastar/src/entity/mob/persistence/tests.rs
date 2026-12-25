@@ -1168,6 +1168,7 @@ fn a_bad_value_costs_the_value_and_not_the_mob() {
     let harmless = [
         "ActiveEffects",
         "Age",
+        "Air",
         "Attributes",
         "BreedCooldown",
         "Color",
@@ -1205,6 +1206,42 @@ fn a_bad_value_costs_the_value_and_not_the_mob() {
         assert!(restore_mob(world, &with(&[tag])).is_err(), "{tag}");
     }
     assert_eq!(count(world), before, "nothing is left of a refused one");
+}
+
+/// A mob comes back with the air it had left, and its viewers are told of it. A number no
+/// mob of its kind can have is brought to one it can; without one it has all its air.
+#[test]
+fn a_mob_comes_back_with_the_air_it_had() {
+    use crate::entity::components::AirSupply;
+    use crate::entity::mob::components::BreathableConfig;
+    let mut server = void_server();
+    let world = server.ecs.world_mut();
+    let cow = spawn_cow(world, false);
+    let hurt_at = world.get::<BreathableConfig>(cow).unwrap().hurt_at;
+    world.get_mut::<AirSupply>(cow).unwrap().current_ticks = 42;
+    let record = fields_of(&encode_for_tests(world, cow));
+    assert_eq!(record["Air"], NBTTag::Short(42.into()));
+    world.despawn(cow);
+    for (saved, back) in [
+        (Some(42i16), 42),
+        (Some(i16::MAX), 300),
+        (Some(i16::MIN), hurt_at),
+        (None, 300),
+    ] {
+        let mut fields = record.clone();
+        match saved {
+            Some(air) => fields.insert("Air".into(), NBTTag::Short(air.into())),
+            None => fields.remove("Air"),
+        };
+        let cow = restore_mob(world, &bytes_of(fields)).unwrap();
+        assert_eq!(world.get::<AirSupply>(cow).unwrap().current_ticks, back);
+        let key = jolyne::valentine::actor_data_i_ds::AIR_SUPPLY;
+        let mut told = EntityMetadata::living_base();
+        told.set_short(key, back as i16);
+        let shown = world.get::<EntityMetadata>(cow).unwrap();
+        assert_eq!(shown.get(key), told.get(key), "{saved:?}");
+        world.despawn(cow);
+    }
 }
 
 /// The tick a `minecraft:timer` runs out in is one of the world, also in a structure, as

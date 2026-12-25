@@ -10,7 +10,7 @@ use zuri_nbt::{NBTTag, tag};
 use crate::dimension::Dimension;
 use crate::dimension::portal::passers::CameThrough;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{OnGround, Position, Rotation, Tags, Velocity};
+use crate::entity::components::{AirSupply, OnGround, Position, Rotation, Tags, Velocity};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::flags::ActorFlags;
@@ -184,6 +184,11 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
             saved.insert(name.to_owned(), value);
         }
         put("properties", NBTTag::Compound(saved.into()));
+    }
+    if let Some(air) = world.get::<AirSupply>(mob) {
+        let (least, most) = (i32::from(i16::MIN), i32::from(i16::MAX));
+        let left = air.current_ticks.clamp(least, most) as i16;
+        put("Air", NBTTag::Short(left.into()));
     }
     if world.get::<Persistent>(mob).is_some() {
         put("Persistent", NBTTag::Byte(1.into()));

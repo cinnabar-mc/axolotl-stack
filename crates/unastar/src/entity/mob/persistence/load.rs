@@ -11,12 +11,16 @@ use zuri_nbt::{NBTTag, tag};
 
 use crate::dimension::Dimension;
 use crate::dimension::portal::passers::{self, CameThrough};
-use crate::entity::components::{Health, OnGround, Projectile, Rotation, Tags, Velocity};
+use crate::entity::components::{
+    AirSupply, Health, OnGround, Projectile, Rotation, Tags, Velocity,
+};
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue, PropertyError};
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
 use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
-use crate::entity::mob::components::{Timer, TransformationConfig, TransformationDue};
+use crate::entity::mob::components::{
+    BreathableConfig, Timer, TransformationConfig, TransformationDue,
+};
 use crate::entity::mob::interaction::naming::show_name;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
@@ -574,6 +578,7 @@ fn restore_state(
     let age = fields.int("Age")?;
     let growth_paused = fields.flag("GrowthPaused")?;
     let on_ground = fields.flag("OnGround")?;
+    let air = fields.short("Air")?;
     let timer = fields
         .int(TIMER_REMAINING)?
         .zip(fields.int(TIMER_SPAN)?)
@@ -652,6 +657,16 @@ fn restore_state(
     }
     if let Some(mut velocity) = entity.get_mut::<Velocity>() {
         velocity.0 = DVec3::from_array(motion.map(f64::from));
+    }
+    // Its groups gave it a full supply.
+    if let Some(air) = air
+        && let Some(hurt_at) = entity
+            .get::<BreathableConfig>()
+            .map(|config| config.hurt_at)
+        && let Some(mut supply) = entity.get_mut::<AirSupply>()
+    {
+        let most = supply.max_ticks.max(hurt_at);
+        supply.current_ticks = i32::from(air).clamp(hurt_at, most);
     }
     if let Some(mut ground) = entity.get_mut::<OnGround>() {
         ground.0 = on_ground;
