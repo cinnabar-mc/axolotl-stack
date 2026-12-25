@@ -449,8 +449,8 @@ fn nobody_respawns_beyond_a_border() {
         .unwrap();
     let ring = |x: i32, z: i32| x.abs().max(z.abs()) == 1;
     let wall = |x: i32, _: i32| x == 1;
-    let walls: [(&str, &dyn Fn(i32, i32) -> bool, i32); 2] =
-        [("wall", &wall, 0), ("ring", &ring, 0)];
+    type Wall<'a> = (&'a str, &'a dyn Fn(i32, i32) -> bool, i32);
+    let walls: [Wall; 2] = [("wall", &wall, 0), ("ring", &ring, 0)];
     for (name, stands, most_x) in walls {
         let mut h = harness(Difficulty::Normal);
         let spawn = IVec3::new(0, 16, 0);
