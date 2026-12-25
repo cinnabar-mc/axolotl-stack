@@ -26,7 +26,7 @@ fn state(name: &str) -> u32 {
 
 /// The items lying around, by name, and the experience in orbs; both are
 /// taken away.
-fn take_drops(world: &mut World) -> (BTreeMap<String, u32>, u32) {
+pub(super) fn take_drops(world: &mut World) -> (BTreeMap<String, u32>, u32) {
     let mut items = BTreeMap::new();
     let mut experience = 0;
     let mut query = world.query::<(Entity, Option<&ItemEntityStack>, Option<&XpOrb>)>();

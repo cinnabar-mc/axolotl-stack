@@ -2,16 +2,19 @@
 //!
 //! BDS 1.26.51 ships no loot tables for most blocks (their drops are built
 //! into the server); unastar expresses them as the `blocks/*` loot tables of
-//! `unastar-data` (see `data/overrides/loot_tables/blocks.json`, authored
-//! from the Java Edition tables until a BDS drop sweep replaces them).
-//! Resolution order for a broken block:
+//! `unastar-data` (`data/overrides/loot_tables/blocks.json`, written by
+//! `tools/block_drop_tables.py` from the BDS drop sweep, for the blocks that
+//! differ from the rules below). Resolution order for a broken block:
 //!
 //! 1. A block that requires the correct tool drops nothing without it
 //!    (`requiresCorrectToolForDrops`, [`super::mining::can_harvest`]).
-//! 2. The upper half of a two-block structure (`upper_block_bit` set: doors,
-//!    tall plants) drops nothing; the lower half carries the drop.
-//! 3. `blocks/<name>` loot table if one exists.
-//! 4. Otherwise the block's own item.
+//! 2. `blocks/<name>` loot table if one exists. It covers both halves of a
+//!    two-block plant: each half of tall grass rolls for itself.
+//! 3. Otherwise the block's own item, and nothing from the upper half of a
+//!    two-block structure (`upper_block_bit` set: doors, tall flowers).
+//!
+//! A block that pops off, or that water, a piston or an explosion breaks,
+//! skips rule 1.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -26,6 +29,7 @@ use super::types::BlockRegistryResource;
 use crate::entity::components::PhysicsBody;
 use crate::entity::{EntityRandom, spawn_item_drop};
 use crate::item::ItemStack;
+use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::StateValue;
 use crate::world::rules::GameRules;
@@ -95,14 +99,16 @@ fn resolve_drops(
     if needs_correct_tool && !can_harvest(block, tool) {
         return Vec::new();
     }
-    if block.state_value(block_runtime_id, "upper_block_bit") == Some(StateValue::Byte(1)) {
-        return Vec::new();
-    }
     let name = block
         .string_id
         .strip_prefix("minecraft:")
         .unwrap_or(&block.string_id);
-    let Some(table) = unastar_data::loot::get(&format!("blocks/{name}")) else {
+    let table = unastar_data::loot::get(&format!("blocks/{name}"));
+    let upper = block.state_value(block_runtime_id, "upper_block_bit") == Some(StateValue::Byte(1));
+    let Some(table) = table else {
+        if upper {
+            return Vec::new();
+        }
         return world_stack(world, &block.string_id, 1)
             .into_iter()
             .collect();
@@ -117,11 +123,43 @@ fn resolve_drops(
         roll(unastar_data::loot::vanilla(), table, &ctx, &mut rng.0)
     };
     match rolled {
-        Ok(drops) => loot_stacks(world, drops),
+        Ok(drops) => loot_stacks(world, drops)
+            .into_iter()
+            .map(|stack| describe_state(&registry, stack))
+            .collect(),
         Err(error) => {
             warn!(table = table.name, %error, "Block loot table cannot be evaluated");
             Vec::new()
         }
+    }
+}
+
+/// A block item's data value in a block table is the state its stack
+/// describes, as the value of the block's only property: a silk-touched
+/// mushroom block (14) describes the cap on every side, sheared glow lichen
+/// (63) every face, where `/give`'s stacks describe the first state. The
+/// stack itself carries data 0, as BDS's block stacks do (`/give`), and so
+/// joins others of its item. Items that are no block items (beds) keep their
+/// data value.
+fn describe_state(registry: &BlockRegistry, stack: ItemStack) -> ItemStack {
+    if stack.damage == 0 {
+        return stack;
+    }
+    let described = unastar_data::item_blocks::item_blocks()
+        .get(stack.item_id())
+        .flatten()
+        .and_then(|item| registry.get_by_name(&item.block))
+        .and_then(|block| {
+            let [property] = block.data.properties else {
+                return None;
+            };
+            let value = StateValue::Int(i32::from(stack.damage));
+            block.with_state_value(block.default_state_id, property.name, value)
+        })
+        .and_then(|state| i32::try_from(state).ok());
+    match described {
+        Some(state) => stack.with_damage(0).with_runtime_id(state),
+        None => stack,
     }
 }
 
@@ -310,6 +348,8 @@ pub(crate) fn drop_block_items(
 mod experience_tests;
 #[cfg(test)]
 mod grass_tests;
+#[cfg(test)]
+mod sweep;
 
 #[cfg(test)]
 mod tests {
@@ -460,118 +500,191 @@ mod tests {
         );
     }
 
-    /// The tool of a drop-sweep tool key (`hand`, `diamond_pickaxe`,
-    /// `shears`, `diamond_pickaxe+silk_touch1`, `..+fortune2`): an item
-    /// name, then `+<enchantment name><level>` parsed as an [`Enchantment`].
-    fn sweep_tool(key: &str) -> Option<ItemStack> {
-        if key == "hand" {
-            return None;
-        }
-        let (item, enchant) = key
-            .split_once('+')
-            .map_or((key, None), |(i, e)| (i, Some(e)));
-        let stack = crate::item::test_support::stack(&format!("minecraft:{item}"), 1);
-        Some(match enchant {
-            None => stack,
-            Some(e) => {
-                let digits = e
-                    .find(|c: char| c.is_ascii_digit())
-                    .unwrap_or_else(|| panic!("{key}: no enchantment level"));
-                let (name, level) = e.split_at(digits);
-                let enchantment: Enchantment = name
-                    .parse()
-                    .unwrap_or_else(|error| panic!("{key}: {error}"));
-                let level: u8 = level.parse().unwrap_or_else(|_| panic!("{key}: level"));
-                with_enchantments(&stack, [(enchantment, level)])
+    /// The upper half of tall grass has drops of its own (BDS 1.26.51 drop
+    /// sweep), and gives them when it pops off too (`halves.json`: seeds
+    /// after only the lower half was removed): one in eight here, as mined.
+    #[test]
+    fn an_upper_half_of_tall_grass_drops_mined_or_popped() {
+        let mut world = world();
+        let grass = BlockRegistry::vanilla()
+            .get_by_name("minecraft:tall_grass")
+            .unwrap();
+        let upper = grass
+            .with_state_value(
+                grass.default_state_id,
+                "upper_block_bit",
+                StateValue::Byte(1),
+            )
+            .unwrap();
+        let shears = crate::item::test_support::stack("minecraft:shears", 1);
+        assert_eq!(
+            ids(&block_drops(&mut world, upper, Some(&shears))),
+            vec![("minecraft:short_grass", 1), ("minecraft:short_grass", 1)]
+        );
+        let mut seeds = 0;
+        for _ in 0..800 {
+            let drops = popped_drops(&mut world, upper);
+            if !drops.is_empty() {
+                assert_eq!(ids(&drops), vec![("minecraft:wheat_seeds", 1)]);
+                seeds += 1;
             }
-        })
+        }
+        assert!((50..=150).contains(&seeds), "{seeds} of 800");
     }
 
-    /// Every exact case of the BDS 1.26.51 drop sweep
-    /// (`crates/unastar-data/data/measured/block_drops/`) for the blocks whose
-    /// loot table is the measured one (`//source` "BDS 1.26.51 drop sweep"):
-    /// every measured state and tool drops exactly what BDS dropped.
+    /// Every block that flowing water breaks drops what BDS 1.26.51 dropped
+    /// (`liquids/blocks.json`, one break each), or can where drops are
+    /// random. Of a two-block plant the capture placed the lower half alone.
+    #[test]
+    fn blocks_water_breaks_drop_like_bds() {
+        use unastar_data::liquids::Reaction;
+        // Gaps of their parity rows: nothing on BDS and their item here, but
+        // for the large fern, whose one half gave two seeds.
+        const GAPS: [&str; 4] = [
+            "minecraft:chorus_flower",
+            "minecraft:large_fern",
+            "minecraft:snow_layer",
+            "minecraft:straw_bed",
+        ];
+        let mut world = world();
+        let broken: std::collections::BTreeMap<_, _> = unastar_data::liquids::blocks()
+            .iter()
+            .filter_map(|(name, facts)| match &facts.water {
+                Reaction::Breaks(items) => Some((name.as_str(), items)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(broken.len(), 169);
+        let mut wrong = Vec::new();
+        for (name, bds) in broken {
+            let block = BlockRegistry::vanilla().get_by_name(name).unwrap();
+            let like_bds = (0..2000).any(|_| {
+                popped_drops(&mut world, block.default_state_id)
+                    .iter()
+                    .map(|stack| stack.item_id().trim_start_matches("minecraft:"))
+                    .eq(bds)
+            });
+            if !like_bds {
+                wrong.push(name);
+            }
+        }
+        assert_eq!(wrong, GAPS);
+    }
+
+    /// Every sampled cell of the BDS 1.26.51 drop sweep whose drops are fixed:
+    /// each measured state with each tool drops exactly that, item, count and
+    /// described block state. The blocks the sweep could not measure are the
+    /// ones `blocks.json` names.
     #[test]
     fn measured_block_tables_reproduce_the_bds_drop_sweep() {
-        let overrides: serde_json::Value = serde_json::from_str(include_str!(
+        let mut world = world();
+        let (mut blocks, mut cells) = (0, 0);
+        let mut wrong = Vec::new();
+        let (mut unsampled, mut refused) = (Vec::new(), Vec::new());
+        for block in sweep::blocks() {
+            if sweep::NOT_COMPARED
+                .iter()
+                .any(|(name, _)| *name == block.name)
+            {
+                continue;
+            }
+            let mut harvested = false;
+            let mut differs = None;
+            for group in &block.cells {
+                for tool in &group.tools {
+                    harvested |= can_harvest(block.entry, tool.stack.as_ref());
+                    let Some(bds) = block.fixed_outcome(group, tool) else {
+                        continue;
+                    };
+                    for &state in &group.states {
+                        let ours =
+                            sweep::outcome(&block_drops(&mut world, state, tool.stack.as_ref()));
+                        cells += 1;
+                        if ours != *bds && differs.is_none() {
+                            let state = crate::server::game::block_update::tests::describe(state);
+                            differs = Some(format!(
+                                "{state} with {}: BDS {bds:?}, ours {ours:?}",
+                                tool.key
+                            ));
+                        }
+                    }
+                }
+            }
+            wrong.extend(differs);
+            blocks += 1;
+            if block.cells.is_empty() {
+                unsampled.push(block.name);
+            } else if !harvested {
+                refused.push(block.name);
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} blocks:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
+        assert_eq!(blocks, 1475);
+        assert!(cells > 280_000, "{cells}");
+        let tables: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../unastar-data/data/overrides/loot_tables/blocks.json"
         ))
         .unwrap();
-        let measured: Vec<String> = overrides
-            .as_object()
-            .unwrap()
-            .iter()
-            .filter(|(_, table)| {
-                table["//source"]
-                    .as_str()
-                    .is_some_and(|s| s.starts_with("BDS 1.26.51 drop sweep"))
-            })
-            .map(|(name, _)| name.strip_prefix("blocks/").unwrap().to_owned())
-            // Double slabs with a shipped vanilla table drop the same way.
-            .chain(
-                crate::registry::BlockRegistry::vanilla()
-                    .iter()
-                    .filter_map(|b| b.string_id.strip_prefix("minecraft:"))
-                    .filter(|name| name.ends_with("_double_slab"))
-                    .map(str::to_owned),
-            )
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        assert!(measured.len() > 120, "{}", measured.len());
+        let expected = serde_json::json!({
+            "BDS stores another block for every state": unsampled,
+            "no swept tool harvests it": refused,
+        });
+        assert_eq!(tables["//unmeasured"], expected);
+    }
+
+    /// The blocks whose drops varied in the sweep. Each cell is broken twice
+    /// as often as BDS sampled it, from a seeded RNG, so any group of cells is
+    /// the same mix on both sides. Within five standard errors must lie:
+    ///
+    /// - the share of every outcome, per block and tool kind and per block
+    ///   and state;
+    /// - the mean count of every item, per block and enchantment, and per
+    ///   enchantment over all blocks, where the chances that many blocks
+    ///   share (sticks, saplings, crop seeds) have the samples to show.
+    #[test]
+    fn random_block_drops_follow_the_bds_drop_sweep() {
         let mut world = world();
-        let mut cells = 0;
-        for block in measured {
-            let path = format!(
-                "{}/../unastar-data/data/measured/block_drops/{block}.json",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let file: serde_json::Value =
-                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-            for case in file["cases"].as_array().unwrap() {
-                if case["fit"] != "exact" {
-                    continue;
-                }
-                let (outcome, _) = case["observed"].as_object().unwrap().iter().next().unwrap();
-                let mut expected: Vec<(String, i16, u32)> = Vec::new();
-                for part in outcome.split(';').filter(|p| !p.is_empty()) {
-                    let (name_data, count) = part.rsplit_once('x').unwrap();
-                    let (name, data) = name_data.rsplit_once('@').unwrap();
-                    let (name, data, count) = (
-                        name.to_owned(),
-                        data.parse().unwrap(),
-                        count.parse::<u32>().unwrap(),
-                    );
-                    match expected
-                        .iter_mut()
-                        .find(|(n, d, _)| *n == name && *d == data)
-                    {
-                        Some(entry) => entry.2 += count,
-                        None => expected.push((name, data, count)),
+        let (mut shares, mut means) = (sweep::Groups::default(), sweep::Groups::default());
+        let mut blocks = 0;
+        for block in sweep::blocks() {
+            let random = block.cells.iter().any(|group| group.outcomes.len() > 1);
+            if !random {
+                continue;
+            }
+            blocks += 1;
+            world.insert_resource(EntityRandom::seeded(blocks));
+            let name = &block.name;
+            for group in &block.cells {
+                let samples: u32 = group.outcomes.values().sum();
+                for tool in &group.tools {
+                    if !can_harvest(block.entry, tool.stack.as_ref()) {
+                        continue;
                     }
-                }
-                for states in case["states"].as_array().unwrap() {
-                    let id = crate::server::game::block_update::tests::state(
-                        &format!("minecraft:{block}"),
-                        states,
-                    );
-                    for tool in case["tools"].as_array().unwrap() {
-                        let tool = sweep_tool(tool.as_str().unwrap());
-                        let mut got: Vec<(String, i16, u32)> = Vec::new();
-                        for stack in block_drops(&mut world, id, tool.as_ref()) {
-                            let (name, data) = (stack.item_id().to_owned(), stack.damage);
-                            match got.iter_mut().find(|(n, d, _)| *n == name && *d == data) {
-                                Some(entry) => entry.2 += u32::from(stack.count),
-                                None => got.push((name, data, u32::from(stack.count))),
-                            }
+                    let (kind, enchantment) = (tool.kind(), tool.enchantment());
+                    for &state in &group.states {
+                        let mut ours = sweep::Histogram::default();
+                        for _ in 0..2 * samples {
+                            let drops = block_drops(&mut world, state, tool.stack.as_ref());
+                            ours.add(&sweep::outcome(&drops), 1);
                         }
-                        assert_eq!(got, expected, "{block} {states} with {tool:?}");
-                        cells += 1;
+                        let bds = &group.outcomes;
+                        shares.record(format!("{name} with {kind}"), bds, &ours);
+                        shares.record(format!("{name} state {state}"), bds, &ours);
+                        means.record(format!("{name} with {enchantment}"), bds, &ours);
+                        means.record(format!("every block with {enchantment}"), bds, &ours);
                     }
                 }
             }
         }
-        assert!(cells > 2_000, "{cells}");
+        assert_eq!(blocks, 59);
+        let mut wrong = shares.different(sweep::Sides::different_shares);
+        wrong.extend(means.different(sweep::Sides::different_means));
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[test]

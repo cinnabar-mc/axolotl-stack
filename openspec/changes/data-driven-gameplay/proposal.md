@@ -5,7 +5,7 @@
 The 2026-10-24 data-driven architecture is implemented in shape, but parts of decisions
 [0014](../../../docs/decisions/0014-measure-built-in-facts-from-bds.md) (measure built-in facts) and
 [0015](../../../docs/decisions/0015-vanilla-scope-with-extensible-registries.md) (extensible
-registries) are not carried out: block drops still come from Java-authored tables (deviation X1),
+registries) are not carried out: block drops came from Java-authored tables (deviation X1, resolved 2026-12-24),
 mining uses unmeasured constants (X2), loot cannot reproduce seeded containers, addon packs are not
 loaded, and some world-ticking and protocol pieces are missing. This change collects that remainder
 in one place instead of the removed plan files.
