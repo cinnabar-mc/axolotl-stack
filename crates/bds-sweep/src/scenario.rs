@@ -1183,6 +1183,18 @@ pub struct ScenarioRun {
     pub ticks: u32,
 }
 
+/// What powder snow does to `body` after an input, which the server and not the
+/// movement works out: a hundred-and-fortieth colder in it, two warmer out of it.
+pub fn freeze(body: &mut Body, world: &World) {
+    let step = if physics::in_powder_snow(world, &body.aabb()) {
+        1.0
+    } else {
+        -2.0
+    };
+    body.cold = (body.cold + step / 140.0).clamp(0.0, 1.0);
+    body.follow_speed();
+}
+
 /// Play `scenario` through `unastar_rules::movement`.
 pub fn simulate(scenario: &Scenario) -> Result<ScenarioTrace> {
     let world = scenario.world()?;
@@ -1199,6 +1211,7 @@ pub fn simulate(scenario: &Scenario) -> Result<ScenarioTrace> {
         }
         body.enchantments = scenario.enchantments(tick);
         let changes = physics::step(&mut body, &input.controls, &world);
+        freeze(&mut body, &world);
         if changes.frozen {
             bail!("tick {tick}: the scenario world is not loaded around the player");
         }

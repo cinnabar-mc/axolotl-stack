@@ -27,8 +27,8 @@ use unastar_rules::movement::{NETWORK_OFFSET, rest, step};
 const KNOWN_GAPS: &[(&str, u32, &str)] = &[
     (
         "powder_snow_walk_into",
-        18,
-        "powder snow's freezing slowdown (a movement modifier growing each tick) is not simulated",
+        19,
+        "the cold of powder snow grows by the server's clock, not by the player's inputs: here two inputs had the same",
     ),
     (
         "random_344",
@@ -240,8 +240,8 @@ fn unastar_moves_like_bds_in_the_measured_scenarios() {
 /// The gear scenarios (`corpus-gear.json`) unastar does not move like BDS in
 /// yet, as [`MEASURED_GAPS`].
 const GEAR_GAPS: &[(&str, &[&str])] = &[(
-    "powder snow's freezing slowdown (as in `powder_snow_walk_into`)",
-    &["wv_powder_snow_"],
+    "the cold of powder snow grows by the server's clock (as in `powder_snow_walk_into`)",
+    &["wv_powder_snow_1"],
 )];
 
 /// So do those of a player in depth strider, soul speed or swift sneak, or under

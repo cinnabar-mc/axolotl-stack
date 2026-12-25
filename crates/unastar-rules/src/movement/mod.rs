@@ -569,15 +569,16 @@ fn water(terrain: &impl Terrain, area: &Aabb) -> bool {
     any_block(terrain, area, Block::water)
 }
 
-/// How a block the body is in scales its move, if it does: powder snow at
-/// the feet, a cobweb or a sweet berry bush anywhere in the box.
+/// Whether a body's box is in powder snow, which slows and chills it from the input
+/// after it got there (BDS 1.26.51, `wv_powder_snow_0`, `powder_snow_walk_into`).
+pub fn in_powder_snow(terrain: &impl Terrain, body: &Aabb) -> bool {
+    any_block_inside(terrain, body, |b| b.kind == BlockKind::PowderSnow)
+}
+
+/// How a block the body is in scales its move, if it does: powder snow, a cobweb or
+/// a sweet berry bush anywhere in the box.
 fn stuck(terrain: &impl Terrain, body: &Aabb, weaving: bool) -> Option<[f32; 3]> {
-    let feet = [
-        ((body.min[0] + body.max[0]) * 0.5).floor() as i32,
-        body.min[1].floor() as i32,
-        ((body.min[2] + body.max[2]) * 0.5).floor() as i32,
-    ];
-    if terrain.block(feet).kind == BlockKind::PowderSnow {
+    if in_powder_snow(terrain, body) {
         return Some([0.9, 1.5, 0.9]);
     }
     // A block the box only touches does not hold it (BDS 1.26.51,
