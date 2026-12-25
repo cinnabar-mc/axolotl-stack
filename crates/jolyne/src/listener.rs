@@ -56,6 +56,8 @@ pub struct BedrockListener<L: RawListener> {
     next_refresh: tokio::time::Instant,
     #[cfg(feature = "discovery")]
     lan: Option<Arc<tokio_nethernet::discovery::DiscoveryListener>>,
+    #[cfg(feature = "endpoint")]
+    endpoint: Option<Arc<tokio_nethernet::endpoint::Handler>>,
 }
 
 impl<L: RawListener> BedrockListener<L> {
@@ -76,6 +78,8 @@ impl<L: RawListener> BedrockListener<L> {
             next_refresh: tokio::time::Instant::now(),
             #[cfg(feature = "discovery")]
             lan: None,
+            #[cfg(feature = "endpoint")]
+            endpoint: None,
         }
     }
 
@@ -104,6 +108,12 @@ impl<L: RawListener> BedrockListener<L> {
         #[cfg(feature = "discovery")]
         if let Some(lan) = &self.lan {
             lan.set_server_data(status.lan_server_data()).await;
+        }
+        #[cfg(feature = "endpoint")]
+        if let Some(endpoint) = &self.endpoint {
+            endpoint
+                .set_status(status.endpoint_status())
+                .map_err(|error| JolyneError::Transport(error.into()))?;
         }
         Ok(())
     }
@@ -277,6 +287,7 @@ enum NetherNetSignaling {
     #[cfg(feature = "discovery")]
     Lan {
         addr: String,
+        config: tokio_nethernet::NetherNetListenerConfig,
     },
     #[cfg(feature = "endpoint")]
     Endpoint {
@@ -297,12 +308,26 @@ impl NetherNetBuilder {
     /// the status provider's server data. Identityless LAN clients are
     /// allowed; Bedrock login still authenticates them.
     #[cfg(feature = "discovery")]
-    pub fn lan(mut self, addr: impl Into<String>) -> Self {
-        self.signaling = NetherNetSignaling::Lan { addr: addr.into() };
+    pub fn lan(self, addr: impl Into<String>) -> Self {
+        self.lan_with(addr, tokio_nethernet::NetherNetListenerConfig::default())
+    }
+
+    /// [`lan`](Self::lan) with the limits and addresses of `config`.
+    #[cfg(feature = "discovery")]
+    pub fn lan_with(
+        mut self,
+        addr: impl Into<String>,
+        config: tokio_nethernet::NetherNetListenerConfig,
+    ) -> Self {
+        self.signaling = NetherNetSignaling::Lan {
+            addr: addr.into(),
+            config,
+        };
         self
     }
 
-    /// HTTP `/v1/join` signaling.
+    /// HTTP `/v1/join` signaling. `handler` answers `GET /v1/join` with the status
+    /// provider's.
     #[cfg(feature = "endpoint")]
     pub fn endpoint(
         mut self,
@@ -359,6 +384,8 @@ impl NetherNetBuilder {
     ) -> Result<BedrockListener<tokio_nethernet::NetherNetListener>, JolyneError> {
         #[cfg(feature = "discovery")]
         let lan: Option<Arc<tokio_nethernet::discovery::DiscoveryListener>>;
+        #[cfg(feature = "endpoint")]
+        let mut endpoint = None;
         let inner = match self.signaling {
             NetherNetSignaling::None => {
                 return Err(JolyneError::Io(std::io::Error::new(
@@ -367,7 +394,7 @@ impl NetherNetBuilder {
                 )));
             }
             #[cfg(feature = "discovery")]
-            NetherNetSignaling::Lan { addr } => {
+            NetherNetSignaling::Lan { addr, config } => {
                 use tokio_nethernet::discovery::{DiscoveryListener, DiscoveryListenerConfig};
                 use tokio_nethernet::{NetherNetListener, NetherNetListenerConfig};
                 let discovery = DiscoveryListener::bind(&addr, DiscoveryListenerConfig::default())
@@ -378,7 +405,7 @@ impl NetherNetBuilder {
                     discovery,
                     NetherNetListenerConfig {
                         allow_identityless_client: true,
-                        ..Default::default()
+                        ..config
                     },
                 )
             }
@@ -395,6 +422,7 @@ impl NetherNetBuilder {
                 if let Some(monitor) = self.signal_monitor_config {
                     config.signal_monitor = Some(SignalMonitor::new_with_cleanup(monitor));
                 }
+                endpoint = Some(handler.clone());
                 NetherNetListener::bind_with_signaling(handler, config)
             }
             #[cfg(feature = "xbox-signaling")]
@@ -424,6 +452,10 @@ impl NetherNetBuilder {
         #[cfg(feature = "discovery")]
         {
             listener.lan = lan;
+        }
+        #[cfg(feature = "endpoint")]
+        {
+            listener.endpoint = endpoint;
         }
         listener.refresh_status().await?;
         Ok(listener)

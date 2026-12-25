@@ -30,7 +30,7 @@ impl StatusGameMode {
         }
     }
 
-    #[cfg(feature = "discovery")]
+    #[cfg(any(feature = "discovery", feature = "endpoint"))]
     fn id(self) -> i32 {
         match self {
             Self::Survival => 0,
@@ -83,6 +83,21 @@ impl ServerStatus {
             port,
             port_v6,
         )
+    }
+
+    /// What the NetherNet endpoint answers to `GET /v1/join`.
+    #[cfg(feature = "endpoint")]
+    pub fn endpoint_status(&self) -> tokio_nethernet::endpoint::Status {
+        let number = |count: usize| i64::try_from(count).unwrap_or(i64::MAX);
+        tokio_nethernet::endpoint::Status {
+            server_name: self.server_name.clone(),
+            protocol: PROTOCOL_VERSION.into(),
+            version: GAME_VERSION.to_string(),
+            level_name: self.sub_name.clone(),
+            player_count: number(self.player_count),
+            max_player_count: number(self.advertised_max()),
+            game_type: self.game_mode.id().into(),
+        }
     }
 
     /// NetherNet LAN discovery data.
