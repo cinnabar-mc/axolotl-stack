@@ -212,6 +212,48 @@ fn mobs_are_made_of_what_bds_says() {
     settle(found, "made with");
 }
 
+/// `scale` of the young: what `minecraft:entity_born` brings is as large as BDS
+/// says of every kind that has young; the grown ones are in the test above.
+#[test]
+fn the_young_are_as_small_as_bds_says() {
+    let mut a = floor(302, Difficulty::Normal, GameMode::Creative);
+    let mut found = Vec::new();
+    let mut compared = 0;
+    for (kind, how) in &census().mobs {
+        let born = how.get("born").and_then(|born| born.get("scale"));
+        let Some(bds) = number(born.and_then(|scale| scale.get("value"))) else {
+            continue;
+        };
+        let world = a.world();
+        let feet = DVec3::new(0.5, SURFACE, 0.5);
+        // `/summon` turns the old names into these.
+        let kind = match kind.as_str() {
+            "villager" => "villager_v2",
+            "zombie_villager" => "zombie_villager_v2",
+            kind => kind,
+        };
+        let mob = spawn_mob(
+            world,
+            &format!("minecraft:{kind}"),
+            feet,
+            0.0,
+            SpawnCause::Born,
+        )
+        .unwrap_or_else(|error| panic!("{kind}: {error}"));
+        apply_pending_definitions(world);
+        let ours = world
+            .get::<ScaleConfig>(mob)
+            .map(|scale| f64::from(scale.value));
+        if ours.is_none_or(|ours| (ours - bds).abs() > 1e-4) {
+            found.push(format!("{kind}: born with scale {ours:?}, BDS {bds}"));
+        }
+        compared += 1;
+        despawn_mobs(&mut a);
+    }
+    assert!(compared >= 36, "{compared} kinds");
+    settle(found, "born with");
+}
+
 /// Gravity and drag: a mob without its AI, let go 20 blocks up, is where BDS's
 /// is on every tick until it lands (`physics`).
 #[test]

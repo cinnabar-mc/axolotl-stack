@@ -1,7 +1,7 @@
 // Villagers: how far away one takes a job site and a bed, along the ground and up or down a stair. By day the
 // villager is held still beside its bed and shows the job by its profession; by night it is free to walk, and the
-// place it ends up at shows the bed. A village needs its player near (`village_player`), and about 100 blocks to
-// the next: four cells, 72 blocks from the player each way.
+// place it ends up at shows the bed. A village needs its player within 128 blocks (`village_player`), and a bed up to
+// 64 blocks outside its bounds joins it (`village_bounds`): four cells, each more than that from the next, its far bed too.
 import { bed, report, stair, villager, villagers } from './village.js';
 import { shared } from './shared.js';
 
@@ -17,7 +17,7 @@ cases.push(DAY ? ['a job, no bed', { far: [3, 0, 0], from: [0, 0, 0], h: 0, alon
 cases.push([DAY ? 'two villagers, one table' : 'two villagers, one bed', { far: [3, 0, 0], from: [0, 0, 0], h: 0, two: true }]);
 
 cases.slice(part * 4, part * 4 + 4).forEach(([name, { far, from, h, two, alone }], i) => {
-  const [dx, dz] = [[72, 0], [-122, 0], [0, 72], [0, -72]][i];
+  const [dx, dz] = [[40, 60], [-110, 60], [40, -60], [-110, -60]][i];
   scenarios[name] = {
     origin: [8 + dx, -60, 8 + dz],
     ticks: DAY ? 700 : Math.max(...far.map(Math.abs)) > 20 ? 1600 : 800,

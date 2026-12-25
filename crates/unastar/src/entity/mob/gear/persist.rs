@@ -210,6 +210,12 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
             let bare = GearSlot::ARMOUR.map(|_| item_nbt(&GearItem::default()));
             out.push(("Armor", list(bare.into_iter().chain([worn]))));
         }
+    } else if let Some(armour) = out.iter_mut().find_map(|(name, tag)| match tag {
+        NBTTag::List(armour) if *name == "Armor" => Some(armour),
+        _ => None,
+    }) {
+        // BDS always lists the body as well.
+        armour.0.push(item_nbt(&GearItem::default()));
     }
     if let Some(CanPickUpLoot(can)) = world.get::<CanPickUpLoot>(mob) {
         out.push(("canPickupItems", byte(*can)));

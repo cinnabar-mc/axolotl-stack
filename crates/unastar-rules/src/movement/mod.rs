@@ -588,10 +588,10 @@ impl<T: Terrain> Terrain for Among<'_, T> {
     }
 }
 
-/// The plate of a piston's head in the block at `pos` and the rod behind it. That a
-/// player stands on the plate, at the block's edge, is measured (BDS 1.26.51,
+/// The plate of a piston's head in the block at `pos` and the rod behind it: what a head
+/// is to everything that moves. That a player stands on the plate, at the block's edge, is measured (BDS 1.26.51,
 /// `up_head_plain` of `corpus-moved.json`); how thick both are is the block's look.
-fn head_boxes(pos: [i32; 3], towards: [i8; 3]) -> [Aabb; 2] {
+pub fn head_boxes(pos: [i32; 3], towards: [i8; 3]) -> [Aabb; 2] {
     let origin = pos.map(|v| v as f32);
     let part = |from: f32, to: f32, wide: [f32; 2]| {
         let along = |axis: usize| match towards[axis] {
