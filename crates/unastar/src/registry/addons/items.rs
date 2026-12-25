@@ -13,6 +13,9 @@ use unastar_data::item_components::{FloatRange, ItemComponents, KineticCondition
 use unastar_data::items::{EMPTY_COMPONENT_NBT, ItemData};
 use unastar_packs::nbt::{Tag, encode_network_fields};
 
+use crate::entity::projectile::MAX_POWER;
+use crate::server::game::placement::described_by_name;
+
 /// The registry version of a component-based item.
 const DATA_DRIVEN: i32 = 1;
 /// That of an item without component data.
@@ -142,6 +145,11 @@ fn row(mut data: ItemData, item: &PackItem) -> Result<Row, String> {
 
 /// Refuses numbers the game cannot count with.
 fn check(c: &ItemComponents) -> Result<(), String> {
+    let throwable = c.throwable.as_ref();
+    let scale = throwable.and_then(|throwable| throwable.launch_power_scale);
+    if scale.is_some_and(|scale| !(0.0..=MAX_POWER as f32).contains(&scale)) {
+        return Err(format!("launch_power_scale is not 0 to {MAX_POWER}"));
+    }
     let in_range = |name: &str, number: i64, least: i64, most: i64| {
         (least..=most)
             .contains(&number)
@@ -302,12 +310,31 @@ fn kinetic_conditions(conditions: &KineticConditions) -> Result<Tag, String> {
 /// nothing with. It throws, shoots and places by the names of vanilla items.
 pub(super) fn ignored(c: &ItemComponents) -> Vec<&'static str> {
     [
-        ("minecraft:block_placer", c.block_placer.is_some()),
+        (
+            "minecraft:block_placer use_on with states or tags",
+            c.block_placer.as_ref().is_some_and(|placer| {
+                let mut blocks = placer.use_on.iter();
+                blocks.any(|block| described_by_name(block).is_none())
+            }),
+        ),
         ("minecraft:camera", c.camera.is_some()),
         ("minecraft:max_damage", c.max_damage.is_some()),
         ("minecraft:piercing_weapon", c.piercing_weapon.is_some()),
-        ("minecraft:projectile", c.projectile.is_some()),
-        ("minecraft:throwable", c.throwable.is_some()),
+        (
+            "minecraft:projectile without minecraft:throwable",
+            c.projectile.is_some() && c.throwable.is_none(),
+        ),
+        (
+            "minecraft:throwable without minecraft:projectile",
+            c.throwable.is_some() && c.projectile.is_none(),
+        ),
+        (
+            "the draw duration of minecraft:throwable",
+            c.throwable.as_ref().is_some_and(|throwable| {
+                let drawn = [throwable.min_draw_duration, throwable.max_draw_duration];
+                drawn.into_iter().flatten().any(|seconds| seconds > 0.0)
+            }),
+        ),
     ]
     .into_iter()
     .filter_map(|(name, there)| there.then_some(name))
