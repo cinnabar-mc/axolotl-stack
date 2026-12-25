@@ -34,9 +34,11 @@ use crate::entity::components::{
     PhysicsBody, PhysicsModel, Player, PlayerSession, Position, Rotation, RuntimeEntityId,
     RuntimeId, Velocity, input_tick_of,
 };
+use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::item_drop::{EntityRandom, PLAYER_EYE_HEIGHT, next_actor_id};
+use crate::entity::mob::MobRegistry;
 use crate::entity::mob::components::BandwidthOptimization;
 use crate::entity::mob::constants;
 use crate::entity::mob::net::network::{MobNetState, quantized_degrees};
@@ -114,6 +116,22 @@ fn orb_bandwidth() -> Option<BandwidthOptimization> {
         .clone()
 }
 
+/// The families of the vanilla orb (`minecraft:type_family`), as filters and
+/// selectors read them.
+fn orb_families(world: &World) -> Option<ActorFamilies> {
+    let registry = world.get_resource::<MobRegistry>()?.families();
+    let definition = unastar_data::actor_definitions::get("minecraft:xp_orb")?;
+    let families = definition.components.get("minecraft:type_family")?;
+    let names: Vec<String> = families["family"]
+        .as_array()?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .filter(|name| registry.resolve(name).is_some())
+        .map(str::to_owned)
+        .collect();
+    Some(ActorFamilies::of(registry, &names))
+}
+
 /// Spawn one orb worth `value` with a random scatter velocity and a random
 /// yaw.
 pub fn spawn_orb(world: &mut World, position: DVec3, value: u32) -> Entity {
@@ -128,6 +146,7 @@ pub fn spawn_orb(world: &mut World, position: DVec3, value: u32) -> Entity {
         (velocity, rng.gen_range(0.0f32..360.0))
     };
     let runtime_id = next_actor_id(world);
+    let families = orb_families(world);
     let rotation = Rotation::new(yaw, 0.0);
     let mut orb = world.spawn((
         XpOrb { value },
@@ -145,6 +164,9 @@ pub fn spawn_orb(world: &mut World, position: DVec3, value: u32) -> Entity {
     ));
     if let Some(bandwidth) = orb_bandwidth() {
         orb.insert(bandwidth);
+    }
+    if let Some(families) = families {
+        orb.insert(families);
     }
     orb.id()
 }

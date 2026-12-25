@@ -13,7 +13,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 19 | 9 | 38 | 67 | 4 | 78.9% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 258 | 761 | 2642 | 375 | 46 | 74.8% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 252 | 711 | 2698 | 375 | 46 | 76.1% |
 | [Blocks](#blocks) | 1477 | 0 | 183 | 672 | 455 | 167 | 86.0% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 44 | 161 | 1178 | 789 | 175 | 90.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
@@ -134,36 +134,36 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| conditional_bandwidth_optimization | 116 | 41 | 3 | 63 | 8 | 1 | 61.7% |
-| pushable_by_block | 117 | 2 | 40 | 74 | 1 | 0 | 64.1% |
-| jump.static | 79 | 0 | 41 | 36 | 2 | 0 | 48.1% |
-| pushable_by_entity | 109 | 0 | 38 | 71 | 0 | 0 | 65.1% |
+| conditional_bandwidth_optimization | 116 | 39 | 3 | 65 | 8 | 1 | 63.5% |
+| jump.static | 79 | 0 | 38 | 39 | 2 | 0 | 51.9% |
+| pushable_by_entity | 109 | 0 | 36 | 73 | 0 | 0 | 67.0% |
+| pushable_by_block | 117 | 1 | 28 | 87 | 1 | 0 | 75.2% |
 | spawn_rules | 59 | 5 | 23 | 31 | 0 | 0 | 52.5% |
 | breathable | 84 | 1 | 23 | 60 | 0 | 0 | 71.4% |
-| nameable | 93 | 0 | 23 | 70 | 0 | 0 | 75.3% |
 | collision_box | 124 | 0 | 22 | 39 | 62 | 1 | 82.1% |
+| nameable | 93 | 0 | 22 | 71 | 0 | 0 | 76.3% |
 | can_climb | 57 | 0 | 20 | 37 | 0 | 0 | 64.9% |
 | physics | 125 | 0 | 19 | 87 | 18 | 1 | 84.7% |
-| type_family | 124 | 1 | 18 | 104 | 0 | 1 | 84.6% |
 | health | 94 | 1 | 17 | 32 | 43 | 1 | 80.6% |
-| follow_range | 27 | 0 | 17 | 10 | 0 | 0 | 37.0% |
+| type_family | 124 | 0 | 18 | 105 | 0 | 1 | 85.4% |
 | navigation.walk | 66 | 0 | 17 | 48 | 1 | 0 | 74.2% |
 | behavior.float | 49 | 0 | 14 | 35 | 0 | 0 | 71.4% |
-| behavior.look_at_player | 69 | 0 | 14 | 55 | 0 | 0 | 79.7% |
+| follow_range | 27 | 0 | 14 | 13 | 0 | 0 | 48.1% |
 | navigation.generic | 14 | 0 | 14 | 0 | 0 | 0 | 0.0% |
-| offspring | 43 | 0 | 14 | 29 | 0 | 0 | 67.4% |
 | is_hidden_when_invisible | 92 | 1 | 12 | 0 | 79 | 0 | 85.9% |
+| behavior.look_at_player | 69 | 0 | 12 | 57 | 0 | 0 | 82.6% |
 | hurt_on_condition | 87 | 0 | 12 | 74 | 0 | 1 | 86.0% |
 | movement | 92 | 0 | 12 | 45 | 35 | 0 | 87.0% |
 | attack | 48 | 0 | 11 | 36 | 1 | 0 | 77.1% |
-| behavior.random_look_around | 55 | 0 | 11 | 44 | 0 | 0 | 80.0% |
 | movement.basic | 65 | 0 | 11 | 52 | 2 | 0 | 83.1% |
-| behavior.avoid_mob_type | 28 | 0 | 10 | 17 | 1 | 0 | 64.3% |
+| behavior.random_look_around | 55 | 0 | 10 | 45 | 0 | 0 | 81.8% |
 | dimension_bound | 10 | 8 | 2 | 0 | 0 | 0 | 0.0% |
 | leashable | 43 | 0 | 10 | 33 | 0 | 0 | 76.7% |
-| rideable | 36 | 8 | 2 | 26 | 0 | 0 | 72.2% |
 | behavior.random_stroll | 64 | 0 | 9 | 55 | 0 | 0 | 85.9% |
+| rideable | 36 | 8 | 1 | 27 | 0 | 0 | 75.0% |
 | ambient_sound_interval | 32 | 0 | 8 | 20 | 4 | 0 | 75.0% |
+| behavior.avoid_mob_type | 28 | 0 | 8 | 19 | 1 | 0 | 71.4% |
+| dweller | 8 | 8 | 0 | 0 | 0 | 0 | 0.0% |
 
 ### Entities gaps
 
@@ -582,6 +582,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - target_distance is measured to a player's eyes (it explains no weakness potion in 18 throws from 3 blocks): `minecraft:witch/shooter`
 - ten random places within 10 blocks sideways and 3 up or down, at most every 20 ticks: the search of behavior.flee_sun: `minecraft:fox/behavior.find_cover`
 - ten ticks of the held key charge a full jump, a tap gives 0.4 of it, and a key held longer keeps it full (Java Edition): `minecraft:donkey/can_power_jump`, `minecraft:horse/can_power_jump`, `minecraft:mule/can_power_jump`, `minecraft:skeleton_horse/can_power_jump`, `minecraft:zombie_horse/can_power_jump`
+- that BDS moves a projectile by the rule it moves mobs, items and armour stands by, instead of breaking it: `minecraft:arrow/pushable_by_block`, `minecraft:egg/pushable_by_block`, `minecraft:ender_pearl/pushable_by_block`, `minecraft:fireball/pushable_by_block`, `minecraft:lingering_potion/pushable_by_block`, `minecraft:llama_spit/pushable_by_block`, `minecraft:small_fireball/pushable_by_block`, `minecraft:snowball/pushable_by_block`, `minecraft:splash_potion/pushable_by_block`, `minecraft:thrown_trident/pushable_by_block`, `minecraft:wind_charge_projectile/pushable_by_block`, `minecraft:xp_bottle/pushable_by_block`
+- that a spawn egg reads the pair a mob has with its own kind, the only use of it for a mob that does not bear young by mating: `minecraft:glow_squid/offspring`, `minecraft:squid/offspring`, `minecraft:dolphin/offspring`, `minecraft:frog/offspring`, `minecraft:mule/offspring`, `minecraft:skeleton_horse/offspring`, `minecraft:sniffer/offspring`, `minecraft:turtle/offspring`, `minecraft:zombie_horse/offspring`
+- that the egg used on a frog makes the tadpole its offspring pair names: `minecraft:frog/spawn_egg_interaction`
 - the 1.2 times its own velocity a leap adds is fitted to one leap: `minecraft:spider/behavior.leap_at_target`
 - the 30 blocks it looks at in a tick go from the nearest columns outwards: `minecraft:strider/behavior.move_to_liquid`
 - the PUFFED_STATE actor data follows the variant; only its 0 beside variant 0 is captured: `minecraft:pufferfish/variant`
@@ -606,6 +609,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the biome test is_snow_covered holds in a biome colder than 0.15: `minecraft:fox/spawn_rules`, `minecraft:rabbit/spawn_rules`
 - the biome's temperature, not cooled by height: `minecraft:snow_golem/hurt_on_condition`, `minecraft:snow_golem/trail`
 - the block goes where its feet are, if that is air, whatever is under it: `minecraft:copper_golem/behavior.place_block`
+- the blocks (a chest nobody looks into, a burning furnace, the foot of a bed), 8 blocks of reach, a search every 200 to 400 ticks and 1,200 to 2,400 ticks on the seat are Java Edition's: `minecraft:cat/behavior.ocelot_sit_on_block`
 - the blocks that snap a horn off (Java Edition's snaps_goat_horn tag): `minecraft:goat/behavior.ram_attack`
 - the bound on a report: 0.04 gained a tick, 0.9 kept on water and in the air, the block's friction on land, 0.05 blocks of slack, 0.25 up or down for waves; on dry ground the server's height counts, and wholly under water the boat sinks no faster than the server's: `minecraft:boat/rideable`
 - the box is not shrunk by entity_bounding_box_scale in flight: `minecraft:breeze/behavior.jump_around_target`

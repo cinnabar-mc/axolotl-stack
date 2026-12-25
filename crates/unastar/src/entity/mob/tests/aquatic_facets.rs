@@ -471,3 +471,96 @@ fn water_mobs_belong_to_their_authored_families() {
         world.despawn(mob);
     }
 }
+
+/// `pushable_by_entity`: two tadpoles in one place push each other apart.
+#[test]
+fn overlapping_tadpoles_push_each_other_apart() {
+    let mut a = floor(120, Difficulty::Easy, GameMode::Creative);
+    let pair = [0.4, 0.6].map(|x| {
+        let mob = a.spawn(TADPOLE, DVec3::new(x, SURFACE, 0.5), true);
+        a.world().entity_mut(mob).remove::<ai::MobBrain>();
+        mob
+    });
+    a.ticks(120);
+    let gap = (a.feet(pair[1]).x - a.feet(pair[0]).x).abs();
+    assert!(gap >= 0.75, "{gap} apart");
+}
+
+/// `behavior.look_at_player`: a tadpole turns its head to a player four blocks
+/// away, and not without the goal.
+#[test]
+fn a_tadpole_looks_at_a_player() {
+    use crate::entity::components::Rotation;
+    use crate::entity::mob::components::LookAtPlayerGoal;
+    let feet = DVec3::new(11.5, 66.0, 0.5);
+    for looks in [true, false] {
+        let mut a = pool(121, GameMode::Creative, false);
+        a.move_player(feet + DVec3::X * 4.0);
+        let mob = a.spawn(TADPOLE, feet, true);
+        drift(&mut a, mob);
+        if !looks {
+            a.world().entity_mut(mob).remove::<LookAtPlayerGoal>();
+        }
+        let looked = (0..3000).any(|_| {
+            a.ticks(1);
+            let yaw = a.world().get::<Rotation>(mob).unwrap().head_yaw;
+            // East is yaw -90.
+            ((yaw + 90.0 + 540.0).rem_euclid(360.0) - 180.0).abs() < 5.0
+        });
+        assert_eq!(looked, looks);
+    }
+}
+
+/// `ageable`: a tadpole is a frog after twenty minutes, a tenth of what is left
+/// sooner for a slime ball.
+#[test]
+fn slime_balls_bring_a_tadpole_on() {
+    let mut a = pool(122, GameMode::Creative, false);
+    let feet = DVec3::new(11.5, 66.0, 0.5);
+    let mob = a.spawn(TADPOLE, feet, true);
+    drift(&mut a, mob);
+    a.move_player(feet - DVec3::X * 2.0);
+    let left = |a: &mut Arena| {
+        let world = a.world();
+        let now = world.resource::<TickCounter>().current;
+        world.get::<BabyAge>(mob).unwrap().remaining(now).unwrap()
+    };
+    assert_eq!(left(&mut a), 24_000);
+    a.hold("minecraft:slime_ball", 1);
+    a.interact(mob);
+    assert_eq!(left(&mut a), 21_600);
+    let world = a.world();
+    let now = world.resource::<TickCounter>().current;
+    world
+        .entity_mut(mob)
+        .insert(BabyAge::Growing { grow_tick: now });
+    a.ticks(3);
+    let world = a.world();
+    let kinds: Vec<String> = world
+        .query::<&MobKind>()
+        .iter(world)
+        .map(|kind| kind.0.identifier.to_string())
+        .collect();
+    assert_eq!(kinds, ["minecraft:frog"]);
+}
+
+/// `nameable`: a renamed name tag names a tadpole.
+#[test]
+fn a_name_tag_names_a_tadpole() {
+    let mut a = pool(123, GameMode::Creative, false);
+    let feet = DVec3::new(11.5, 66.0, 0.5);
+    let mob = a.spawn(TADPOLE, feet, true);
+    a.move_player(feet - DVec3::X * 2.0);
+    a.hold("minecraft:name_tag", 1);
+    let player = a.player;
+    let mut inventory = a
+        .world()
+        .get_mut::<crate::entity::components::MainInventory>(player)
+        .unwrap();
+    let tag = inventory.0.item(0).unwrap().clone();
+    let tag = crate::item::enchant::with_custom_name(&tag, Some("Tad"));
+    inventory.0.set_item(0, tag).unwrap();
+    a.interact(mob);
+    let name = crate::command::context::name_tag(a.world(), mob);
+    assert_eq!(name.as_deref(), Some("Tad"));
+}

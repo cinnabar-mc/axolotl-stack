@@ -196,6 +196,8 @@ Two kinds of rows need **no session**:
 - **Do:** each mob, each projectile at rest, item, orb, boat, minecart, armor stand, painting, crystal and primed TNT in front of a pushing, a sideways and an upward head, and on slime. Then the same actors walked into
   by a cow and by a minecart at 0.4 a tick. A crowd: 23, 24, 25 and 30 cows in one block, 60 s (M3 of the technical list). A cow, an arrow at rest, an item and each minecart on a stone and on a wooden plate and on a button.
 - **Record:** position each tick, damage events.
+- **Also:** the resting projectiles are an arrow and a trident stuck in the block behind the head, and a snowball, egg, potion, small fireball, wind charge and
+  llama spit summoned at rest with their lower edge a quarter block over the floor, in front of the head on the tick it moves: is each moved to half a block and then a block, or does it break?
 - **Settles:** `pushable_by_block`, `pushable_by_entity`, `is_stackable`, `is_collidable`; the 17 plates and 18 projectile rows that are `partial` for it.
 - **Client:** none needed.
 
@@ -315,6 +317,9 @@ Two kinds of rows need **no session**:
 
 - **Do:** wolves, cats and parrots tamed by the player: it walks 5 to 20 blocks away, over a wall, dies, goes to spectator, swims; it hits and is hit by a cow, a creeper, a ghast, another player's pet, with `pvp` off. Rabbits: 200 hops at each speed, carrots with `mobgriefing` on and off. Goats: 20 rams with a
   mob in the way, against each kind of block, 20 jumps, 100 horns. Foxes: pounces on level ground and up a block, berries, sleep in light and shade, a trusted player hurt. Pandas of each gene: sitting, rolling, sneezing, bamboo counts for breeding. Sniffers: 50 digs, the egg. Armadillos: who scares them and from where.
+- **Cats and food:** a tamed cat that stands, with a chest, a trapped chest, a barrel, a furnace, a burning furnace, a bed and a copper chest 3 to 10 blocks away, each alone and with a block on top, 12,000 ticks each:
+  which it sits on, how often it looks, how long it stays, and whether a player can open the chest under it. A wild cat and a strider tempted for 600 ticks: every `tempt` sound with its tick (is `sound_interval`
+  in ticks or seconds?). The spawn egg of a frog used on a frog, of a squid, mule and skeleton horse on theirs: the identifier in each `AddActor`.
 - **Set up, record, client:** as M6. The goat's older sweep is only written down in
   [tadpole-and-vex-bds-1.26.51.md](tadpole-and-vex-bds-1.26.51.md): run it again and commit it.
 - **Settles:** the rows of these animals.

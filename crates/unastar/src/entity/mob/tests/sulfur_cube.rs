@@ -536,3 +536,114 @@ fn a_cube_lives_as_its_definition_says() {
     let experience: u32 = a.take_orbs().iter().sum();
     assert!((1..=2).contains(&experience), "{experience}");
 }
+
+/// `behavior.slime_keep_on_jumping`, `behavior.slime_random_direction` and
+/// `jump.static`: an empty cube hops a block and a quarter high, now this way
+/// and now that; without the first goal it stays on the ground, without the
+/// second it never turns.
+#[test]
+fn an_empty_cube_hops_about_by_itself() {
+    use crate::entity::mob::components::{HopKeepJumpingGoal, HopRandomDirectionGoal};
+    let watch = |a: &mut Arena, cube: Entity, ticks: u32| {
+        let mut highest = SURFACE;
+        let mut ways = std::collections::BTreeSet::new();
+        for _ in 0..ticks {
+            a.ticks(1);
+            highest = highest.max(a.feet(cube).y);
+            let yaw = a.world().get::<Rotation>(cube).unwrap().yaw;
+            ways.insert((yaw / 30.0).round() as i32);
+        }
+        (highest - SURFACE, ways.len())
+    };
+    let mut a = quiet(20, GameMode::Creative, |_| None);
+    let cube = adult_with_variant(&mut a, CUBE, GROUND, GROWN);
+    let (rise, ways) = watch(&mut a, cube, 1200);
+    assert!((1.2..1.3).contains(&rise), "{rise} high");
+    assert!(ways >= 3, "{ways} ways");
+    a.world().despawn(cube);
+
+    let cube = adult_with_variant(&mut a, CUBE, GROUND, GROWN);
+    a.world().entity_mut(cube).remove::<HopKeepJumpingGoal>();
+    assert_eq!(watch(&mut a, cube, 200).0, 0.0);
+    a.world().despawn(cube);
+
+    let cube = adult_with_variant(&mut a, CUBE, GROUND, GROWN);
+    a.world()
+        .entity_mut(cube)
+        .remove::<HopRandomDirectionGoal>();
+    assert_eq!(watch(&mut a, cube, 400).1, 1);
+}
+
+/// `behavior.slime_float`: an empty cube comes up from the floor of a pool, and
+/// stays down there without the goal.
+#[test]
+fn an_empty_cube_comes_up_from_under_water() {
+    use crate::entity::mob::components::HopFloatGoal;
+    let (stone, water) = (block("minecraft:stone"), block("minecraft:water"));
+    for floats in [true, false] {
+        let mut a = quiet(21, GameMode::Creative, |pos| match pos.y {
+            52 => Some(stone),
+            53..=63 => Some(water),
+            _ => None,
+        });
+        let cube = adult_with_variant(&mut a, CUBE, DVec3::new(0.5, 54.0, 0.5), GROWN);
+        if !floats {
+            a.world().entity_mut(cube).remove::<HopFloatGoal>();
+        }
+        a.ticks(280);
+        let feet = a.feet(cube).y;
+        assert_eq!(feet > 61.0, floats, "at {feet}");
+    }
+}
+
+/// `freezing_immune` and `mob_effect_immunity`: poison and powder snow do
+/// nothing to a cube with a block, and do to an empty one.
+#[test]
+fn a_filled_cube_is_immune_to_poison_and_cold() {
+    use crate::entity::components::{ActiveEffect, EffectType, Effects};
+    use crate::entity::mob::environment::exposure::Freezing;
+    for immune in [true, false] {
+        let mut a = quiet(22, GameMode::Creative, |_| None);
+        let cube = if immune {
+            filled(&mut a, GROUND, "minecraft:clay")
+        } else {
+            adult_with_variant(&mut a, CUBE, GROUND, GROWN)
+        };
+        let world = a.world();
+        world.entity_mut(cube).remove::<ai::MobBrain>();
+        let poison = ActiveEffect::new(0, 200);
+        crate::entity::effects::give(world, cube, EffectType::POISON, poison);
+        let poisoned = world
+            .get::<Effects>(cube)
+            .is_some_and(|effects| effects.has(EffectType::POISON));
+        assert_eq!(poisoned, !immune);
+        for y in 64..=66 {
+            a.set_block(IVec3::new(0, y, 0), "minecraft:powder_snow");
+        }
+        for _ in 0..40 {
+            let world = a.world();
+            world.get_mut::<Position>(cube).unwrap().0 = GROUND;
+            world.get_mut::<Velocity>(cube).unwrap().0 = DVec3::ZERO;
+            a.ticks(1);
+        }
+        let freezes = a.world().get::<Freezing>(cube).is_some();
+        assert_eq!(freezes, !immune);
+    }
+}
+
+/// `timer`: a cube whose block was cut out picks up no other for five seconds.
+#[test]
+fn a_shorn_cube_waits_before_it_takes_a_block_again() {
+    use crate::entity::mob::components::PickupItemsGoal;
+    let mut a = quiet(23, GameMode::Survival, |_| None);
+    let cube = filled(&mut a, GROUND, "minecraft:clay");
+    a.move_player(BESIDE);
+    a.hold("minecraft:shears", 1);
+    a.interact(cube);
+    a.ticks(3);
+    assert!(hops(&mut a, cube));
+    let seeks = |a: &mut Arena| a.world().get::<PickupItemsGoal>(cube).is_some();
+    a.ticks(90);
+    assert!(!seeks(&mut a), "too early");
+    wait(&mut a, 15, "it looks for blocks", seeks);
+}

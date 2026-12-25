@@ -170,10 +170,11 @@ pub enum Goal {
     TransportItems,
     TakeFlower,
     OfferFlower,
+    SitOnBlock,
 }
 
 impl Goal {
-    const ALL: [Goal; 111] = [
+    const ALL: [Goal; 112] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -285,6 +286,7 @@ impl Goal {
         Goal::TransportItems,
         Goal::TakeFlower,
         Goal::OfferFlower,
+        Goal::SitOnBlock,
     ];
 
     /// Its number is its place in [`Goal::ALL`] (checked below).
@@ -399,7 +401,8 @@ impl Goal {
             Goal::RiseToLiquidLevel
             | Goal::MoveToLiquid
             | Goal::LookAroundAndSit
-            | Goal::FollowCaravan => GoalControls::NONE,
+            | Goal::FollowCaravan
+            | Goal::SitOnBlock => GoalControls::NONE,
         }
     }
 }
@@ -870,6 +873,7 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
     super::land::goal_specs(entity, out);
     super::liquid::goal_specs(entity, out);
     super::sit::goal_specs(entity, out);
+    super::block_seat::goal_specs(entity, out);
     super::caravan::goal_specs(entity, out);
 }
 
@@ -1084,6 +1088,7 @@ pub struct GoalStates {
     pub(super) air: super::flight::AirState,
     pub(super) glide: super::glide::GlideState,
     pub(super) to_block: super::move_to_block::ToBlockState,
+    pub(super) block_seat: super::block_seat::BlockSeatState,
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
     pub(super) beam: super::guardian::BeamState,
@@ -1736,6 +1741,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::RiseToLiquidLevel => self.rise_can_run(),
             Goal::MoveToLiquid => self.to_liquid_can_start(),
             Goal::LookAroundAndSit => self.sit_can_start(),
+            Goal::SitOnBlock => self.seat_can_start(),
             Goal::FollowCaravan => self.caravan_can_start(),
             Goal::TransportItems => self.transport_can_start(),
             Goal::TakeFlower => self.take_flower_can_start(),
@@ -1836,6 +1842,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::RiseToLiquidLevel => self.rise_can_run(),
             Goal::MoveToLiquid => self.to_liquid_can_continue(),
             Goal::LookAroundAndSit => self.sit_can_continue(),
+            Goal::SitOnBlock => self.seat_can_continue(),
             Goal::FollowCaravan => self.caravan_can_continue(),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
@@ -2075,6 +2082,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::RiseToLiquidLevel => {}
             Goal::MoveToLiquid => self.to_liquid_start(),
             Goal::LookAroundAndSit => self.sit_start(),
+            Goal::SitOnBlock => self.seat_start(),
             Goal::FollowCaravan => self.caravan_start(),
             Goal::TransportItems => self.transport_start(),
             Goal::TakeFlower => self.take_flower_start(),
@@ -2212,6 +2220,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::RiseToLiquidLevel => {}
             Goal::MoveToLiquid => self.to_liquid_stop(),
             Goal::LookAroundAndSit => self.sit_stop(),
+            Goal::SitOnBlock => self.seat_stop(),
             Goal::FollowCaravan => self.caravan_stop(),
         }
     }
@@ -2256,6 +2265,7 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::TeleportToOwner => {}
             Goal::RiseToLiquidLevel => self.rise_tick(),
             Goal::LookAroundAndSit => self.sit_tick(),
+            Goal::SitOnBlock => self.seat_tick(),
             Goal::FollowCaravan => self.caravan_tick(),
             Goal::RaidGarden => self.raid_tick(),
             Goal::RamAttack => self.ram_tick(),

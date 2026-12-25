@@ -32,7 +32,7 @@ const CHICKEN: &str = "minecraft:chicken";
 const PIG: &str = "minecraft:pig";
 
 /// `reference` (an actor, or `actor<event>`) with its feet at `feet`.
-fn spawn(a: &mut Arena, reference: &str, feet: DVec3) -> Entity {
+pub(super) fn spawn(a: &mut Arena, reference: &str, feet: DVec3) -> Entity {
     let world = a.world();
     let reference: ActorReference = reference.parse().unwrap();
     let mob = spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned)
@@ -71,7 +71,7 @@ fn seat(a: &mut Arena, mount: Entity) -> DVec3 {
     a.feet(mount) + DVec3::Y * position.y + ahead * position.z
 }
 
-fn assert_seated(a: &mut Arena, rider: Entity, on: Entity) {
+pub(super) fn assert_seated(a: &mut Arena, rider: Entity, on: Entity) {
     assert_eq!(mount_of(a.world(), rider), Some(on));
     let (at, seat) = (a.feet(rider), seat(a, on));
     assert!(at.distance(seat) < 1e-6, "{at} is not on {seat}");

@@ -264,9 +264,14 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 /// (`super::piston_actors`). Players move themselves (their client is
 /// authoritative) and are left alone, and so is a body that passes through
 /// blocks: BDS 1.26.51 never moves a vex, but a bat like a pig
-/// (`pistons/pistons_fliers.json`).
+/// (`pistons/pistons_fliers.json`). A projectile has no body of its own and is
+/// pushed by its collision box when its definition says so
+/// (`minecraft:pushable_by_block`). Provisional: that BDS moves one by the same
+/// rule as the actors it was measured with.
 pub(crate) fn push_actors(world: &mut World) {
-    use crate::entity::components::{PhysicsBody, Player, Position};
+    use crate::entity::components::{PhysicsBody, Player, Position, Projectile};
+    use crate::entity::definition::components::RawCollisionBox;
+    use crate::entity::mob::components::Pushable;
     use crate::registry::collision::Aabb;
     let Some(pushes) = world
         .get_resource::<Redstone>()
@@ -281,6 +286,21 @@ pub(crate) fn push_actors(world: &mut World) {
             continue;
         }
         let aabb = Aabb::from_feet(position.0, body.width, body.height);
+        let moved = super::piston_actors::moved(&aabb, &pushes);
+        if moved != glam::DVec3::ZERO {
+            position.0 += moved;
+        }
+    }
+    let mut projectiles = world.query_filtered::<
+        (&mut Position, &RawCollisionBox, &Pushable),
+        (With<Projectile>, Without<PhysicsBody>),
+    >();
+    for (mut position, size, pushable) in projectiles.iter_mut(world) {
+        if !pushable.by_block {
+            continue;
+        }
+        let (width, height) = (f64::from(size.width), f64::from(size.height));
+        let aabb = Aabb::from_feet(position.0, width, height);
         let moved = super::piston_actors::moved(&aabb, &pushes);
         if moved != glam::DVec3::ZERO {
             position.0 += moved;

@@ -16,6 +16,7 @@ mod avoid_block;
 pub(crate) mod ball;
 pub(crate) mod barter;
 mod beg;
+mod block_seat;
 mod break_door;
 mod breeze;
 pub(crate) mod caravan;

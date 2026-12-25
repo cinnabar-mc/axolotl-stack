@@ -1077,6 +1077,7 @@ fn mobs_turn_their_heads_toward_a_nearby_player() {
         MULE,
         ZOMBIE_HORSE,
         SKELETON_HORSE,
+        "minecraft:copper_golem",
     ] {
         let mut a = floor(123, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -1111,6 +1112,7 @@ fn idle_mobs_look_around_within_the_angle_range() {
         MULE,
         ZOMBIE_HORSE,
         SKELETON_HORSE,
+        "minecraft:copper_golem",
     ] {
         let mut a = floor(124, Difficulty::Normal, GameMode::Creative);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
@@ -1277,6 +1279,7 @@ fn overlapping_mobs_push_each_other_apart() {
         (MULE, ""),
         (ZOMBIE_HORSE, ""),
         (SKELETON_HORSE, ""),
+        ("minecraft:copper_golem", ""),
         // A kitten: an adult may bring kittens of its own.
         (OCELOT, "minecraft:entity_born"),
     ];
@@ -1327,6 +1330,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
         ZOMBIE_HORSE,
         SKELETON_HORSE,
         PHANTOM,
+        "minecraft:sulfur_cube",
     ] {
         let mut a = floor(131, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -1814,7 +1818,7 @@ fn a_door_breaking_drowned_breaks_an_oak_door_on_hard() {
 
 /// The x position of `actor` before and after each move a piston at
 /// (1, 64, 0) facing east makes it do, once a redstone block powers it.
-fn piston_moves(a: &mut Arena, piston: &str, actor: Entity) -> Vec<f64> {
+pub(super) fn piston_moves(a: &mut Arena, piston: &str, actor: Entity) -> Vec<f64> {
     let entry = BlockRegistry::vanilla().get_by_name(piston).unwrap();
     // `facing_direction` 4 extends east, as in the measured circuits.
     let facing_east = entry
@@ -1839,7 +1843,7 @@ fn piston_moves(a: &mut Arena, piston: &str, actor: Entity) -> Vec<f64> {
     moves
 }
 
-fn assert_moves(name: &str, ours: &[f64], expected: &[f64], tolerance: f64) {
+pub(super) fn assert_moves(name: &str, ours: &[f64], expected: &[f64], tolerance: f64) {
     assert!(
         ours.len() == expected.len()
             && ours
@@ -2133,6 +2137,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (WITHER_SKULL_DANGEROUS, 3),
         (SPLASH_POTION, 2),
         ("minecraft:xp_bottle", 2),
+        ("minecraft:llama_spit", 3),
+        ("minecraft:wind_charge_projectile", 3),
         (TNT, 2),
     ] {
         let mut a = arena_of(145, Difficulty::Normal, GameMode::Creative, 2, |_| None);

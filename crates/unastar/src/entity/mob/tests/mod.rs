@@ -33,7 +33,7 @@
 //! camels and llamas do ([`pack_animals`]), the NPC ([`npc`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
-//! [`pack_facets`]).
+//! [`pack_facets`], [`mob_facets`]).
 
 mod anger;
 mod aquatic;
@@ -66,6 +66,7 @@ mod illagers;
 mod interaction;
 mod items_kept;
 mod leads;
+mod mob_facets;
 mod nautilus;
 mod nether;
 mod npc;
