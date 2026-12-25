@@ -140,6 +140,13 @@ pub(crate) fn is_underground(world: &World, mob: Entity) -> bool {
     })
 }
 
+/// Whether nothing hurts `target` now: only the void and `/kill` reach a
+/// warden in the ground.
+pub(crate) fn shrugs_off(world: &World, target: Entity, cause: ActorDamageCause) -> bool {
+    !matches!(cause, ActorDamageCause::Override | ActorDamageCause::Void)
+        && is_underground(world, target)
+}
+
 /// Whether `actor` can be a nuisance to `mob`: alive, not beyond harm, and
 /// somebody its definition lets it be angry at.
 pub(crate) fn can_suspect(world: &World, mob: Entity, actor: Entity) -> bool {

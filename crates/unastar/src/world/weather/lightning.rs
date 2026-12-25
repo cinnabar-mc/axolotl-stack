@@ -117,9 +117,19 @@ pub(super) fn strike_near(world: &mut World, x: i32, z: i32, rng: &mut impl Rng)
     let target = nearest_rod(world, x, z)
         .or_else(|| someone_near(world, x, z, rng))
         .unwrap_or(IVec3::new(x, y, z));
-    if sky::rains_on(world, target) {
-        strike(world, target.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), rng);
+    if !sky::rains_on(world, target) {
+        return;
     }
+    let at = target.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+    let on_rod = rod_direction(world, target - IVec3::Y).is_some();
+    if on_rod || !crate::entity::mob::mounts::trap::left_by_storm(world, at, rng) {
+        strike(world, at, rng);
+    }
+}
+
+/// A bolt at `at` that is only seen and heard.
+pub fn flash(world: &mut World, at: DVec3) -> Entity {
+    spawn_bolt(world, at)
 }
 
 /// The position on top of the nearest rod around the column at `x`, `z`.

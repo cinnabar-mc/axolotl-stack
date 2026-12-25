@@ -476,7 +476,7 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
     }
     if let Some(plate) = super::plates::PlateKind::of(id).filter(|kind| kind.is_plate()) {
         return Kind::Plate {
-            signal: signal(entry, state),
+            signal: plate.stored(entry, state),
             plate,
         };
     }

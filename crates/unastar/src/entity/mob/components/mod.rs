@@ -21,6 +21,8 @@ pub mod block_trigger;
 pub mod blocks;
 pub mod body;
 pub mod breeding;
+pub mod breeze;
+pub mod buoyant;
 pub mod carry;
 pub mod color;
 pub mod common;
@@ -34,6 +36,7 @@ pub mod entity_sensor;
 pub mod equipment;
 pub mod explode;
 pub mod flight;
+pub mod follow_mob;
 pub mod genetics;
 pub mod glide;
 pub mod goals;
@@ -49,6 +52,7 @@ pub mod leap;
 pub mod leash;
 pub mod looked_at;
 pub mod loot;
+pub mod mount;
 pub mod move_to_block;
 pub mod movement;
 pub mod ocelot;
@@ -67,6 +71,7 @@ pub mod slime;
 pub mod spawn_entity;
 pub mod spell;
 pub mod stats;
+pub mod storage;
 pub mod swim;
 pub mod tame;
 pub mod target_triggers;
@@ -74,9 +79,11 @@ pub mod teleport;
 pub mod timer_flags;
 pub mod transformation;
 pub mod variant;
+pub mod vehicle;
 pub mod vex;
 pub mod vibration;
 pub mod warden;
+pub mod wither;
 
 use std::sync::Arc;
 
@@ -89,14 +96,20 @@ pub use blocks::{
     BlockClimber, FreezingImmune, FreezingVulnerable, NamedBlocks, SlowdownImmunity,
     StandsOnPowderSnow,
 };
-pub use body::{BreathableConfig, CannotBeAttacked, NameableConfig, Pushable};
+pub use body::{
+    BreathableConfig, CannotBeAttacked, NameableConfig, NotPickableFromInside, Pushable,
+};
 pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
+pub use breeze::{
+    FireAtTargetGoal, JumpAroundTargetGoal, MoveAroundTargetGoal, ReflectConfig, ShotPoint,
+};
+pub use buoyant::BuoyantConfig;
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
 pub use crossbow::ChargeHeldItemGoal;
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
-pub use despawn::DespawnConfig;
+pub use despawn::{DespawnConfig, InstantDespawn};
 pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
 pub use equipment::{
     EquipItemConfig, EquipItemGoal, EquipmentConfig, PickupItemsGoal, ShareablesConfig,
@@ -104,6 +117,7 @@ pub use equipment::{
 pub use flight::{
     AirNavigation, FloatNavigation, FloatWanderGoal, FlyingSpeed, RandomFlyGoal, RandomHoverGoal,
 };
+pub use follow_mob::FollowMobGoal;
 pub use genetics::GeneticsConfig;
 pub use glide::{CircleAnchorGoal, GlideMovement, SwoopGoal};
 pub use goals::{
@@ -113,7 +127,7 @@ pub use goals::{
 };
 pub use golem::{MoveTowardsTargetGoal, TargetWhenPushedGoal, TrailConfig};
 pub use group::{GroupSize, GroupSizeConfig};
-pub use home::{GoHomeGoal, Home, HomeRestriction, HomeRestrictionGoal};
+pub use home::{GoHomeGoal, Home, HomeRange, HomeRestrictionGoal};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
     NearestAttackableTargetGoal, SwellGoal,
@@ -128,6 +142,7 @@ pub use leap::LeapAtTargetGoal;
 pub use leash::{LeashRules, LeashableConfig, LeashableToConfig};
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
+pub use mount::{RideTamedGoal, RunAroundGoal, TamemountConfig, WasdControlled};
 pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
 pub use ocelot::{Gait, OcelotAttackGoal};
@@ -152,6 +167,7 @@ pub use slime::{
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
 pub use spell::{SendEventGoal, SummonEntityGoal};
+pub use storage::{EquippableConfig, InventoryConfig};
 pub use tame::{
     BegGoal, FollowOwnerGoal, HealableConfig, OwnerHurtByTargetGoal, OwnerHurtTargetGoal,
     SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,
@@ -163,6 +179,7 @@ pub use teleport::TeleportConfig;
 pub use timer_flags::{TimerFlagConfig, TimerFlagGoal};
 pub use transformation::{TransformationConfig, TransformationDue};
 pub use vex::{ChargeAttackGoal, DamageOverTime};
+pub use wither::{HighestDamageGoal, LookAtTargetGoal, WitherSkullsGoal};
 
 use crate::entity::definition::{ComponentKindsBuilder, DefinitionError};
 use crate::registry::ItemRegistry;
@@ -288,6 +305,7 @@ pub fn register_component_kinds(
     glide::register_component_kinds(builder)?;
     move_to_block::register_component_kinds(builder)?;
     deliver::register_component_kinds(builder)?;
+    follow_mob::register_component_kinds(builder)?;
     movement::register_component_kinds(builder)?;
     body::register_component_kinds(builder)?;
     blocks::register_component_kinds(builder)?;
@@ -343,10 +361,14 @@ pub fn register_component_kinds(
     teleport::register_component_kinds(builder)?;
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
+    vehicle::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
     vibration::register_component_kinds(builder)?;
     warden::register_component_kinds(builder)?;
     skip::register_component_kinds(builder)?;
+    wither::register_component_kinds(builder)?;
+    breeze::register_component_kinds(builder)?;
+    super::boss::bar::register_component_kinds(builder)?;
     raid_garden::register_component_kinds(builder)?;
     ram::register_component_kinds(builder)?;
     jump_to_block::register_component_kinds(builder)?;
@@ -365,5 +387,8 @@ pub fn register_component_kinds(
     home::register_component_kinds(builder)?;
     piglin::register_component_kinds(builder)?;
     prioritized::register_component_kinds(builder)?;
+    storage::register_component_kinds(builder)?;
+    mount::register_component_kinds(builder)?;
+    buoyant::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

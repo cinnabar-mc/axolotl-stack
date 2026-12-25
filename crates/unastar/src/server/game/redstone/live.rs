@@ -187,14 +187,20 @@ pub(crate) fn tick_redstone(world: &mut World) {
 /// players that are not spectating.
 fn pressers(world: &mut World) -> Vec<Presser> {
     use crate::entity::components::{DroppedItem, GameMode, PhysicsBody, Player, Position};
+    use crate::entity::vehicle::{Vehicle, VehicleClass};
     use crate::registry::collision::Aabb;
     let mut out = Vec::new();
-    let mut actors =
-        world.query_filtered::<(&Position, &PhysicsBody, Has<DroppedItem>), Without<Player>>();
-    for (position, body, item) in actors.iter(world) {
+    let mut actors = world.query_filtered::<(
+        &Position,
+        &PhysicsBody,
+        Has<DroppedItem>,
+        Option<&Vehicle>,
+    ), Without<Player>>();
+    for (position, body, item, vehicle) in actors.iter(world) {
         out.push(Presser {
             aabb: Aabb::from_feet(position.0, body.width, body.height),
             item,
+            cart: vehicle.is_some_and(|vehicle| vehicle.class == VehicleClass::Minecart),
         });
     }
     let mut players = world.query_filtered::<(&Position, Option<&GameMode>), With<Player>>();
@@ -210,6 +216,7 @@ fn pressers(world: &mut World) -> Vec<Presser> {
                 crate::entity::mob::constants::PLAYER_BOX_HEIGHT,
             ),
             item: false,
+            cart: false,
         });
     }
     out.retain(|presser| presser.aabb.min.is_finite() && presser.aabb.max.is_finite());

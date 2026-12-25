@@ -29,7 +29,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 
 /// The directions a body may lead away from its head.
-const DIRECTIONS: [IVec3; 6] = [
+pub(super) const DIRECTIONS: [IVec3; 6] = [
     IVec3::NEG_Y,
     IVec3::Y,
     IVec3::X,
@@ -164,13 +164,19 @@ pub(super) fn block_placed(world: &mut World, pos: IVec3) {
             return;
         }
     }
-    for &block in &built.blocks {
+    clear_away(world, &built.blocks);
+}
+
+/// The blocks a mob was built of go without drops, their particles showing.
+pub(super) fn clear_away(world: &mut World, blocks: &[IVec3]) {
+    let air = *crate::world::chunk::blocks::AIR;
+    for &block in blocks {
         if let Some(state) = world.block_at(block) {
             break_particles(world, block, state);
         }
-        write_block(world, block, ids.air, false);
+        write_block(world, block, air, false);
     }
-    for &block in &built.blocks {
+    for &block in blocks {
         super::block_update::world_changed(world, block, false);
     }
 }

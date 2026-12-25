@@ -631,3 +631,90 @@ fn pistons_move_the_new_containers_with_their_items() {
         });
     }
 }
+
+/// A wither skeleton skull goes onto a wither's body in front, and the last one
+/// builds it; anywhere else it stays an item.
+#[test]
+fn a_dispenser_puts_skulls_on_a_withers_body() {
+    use crate::entity::mob::boss::wither::Growing;
+    let skull = "minecraft:wither_skeleton_skull";
+    with_world(GameMode::Survival, move |h| {
+        *h.world().resource_mut::<crate::world::rules::Difficulty>() =
+            crate::world::rules::Difficulty::Easy;
+        loaded(h, "minecraft:dispenser", &[(skull, 3)]);
+        fire(h);
+        assert_eq!(lying(h.world(), skull), 1, "no body: it pops out");
+        assert_eq!(h.block_name(FRONT), "minecraft:air");
+
+        // The body stands across the dispenser's way, one skull short twice.
+        let chest = FRONT - IVec3::Y;
+        for side in [IVec3::ZERO, IVec3::Z, IVec3::NEG_Z] {
+            h.place(chest + side, "minecraft:soul_sand", &[]);
+            h.place(chest + side - IVec3::Y, "minecraft:air", &[]);
+        }
+        h.place(chest - IVec3::Y, "minecraft:soul_sand", &[]);
+        h.place(FRONT + IVec3::Z, skull, &[]);
+        fire(h);
+        assert_eq!(h.block_name(FRONT), skull, "the first skull waits");
+        assert_eq!(count(h, AT, skull), 1);
+
+        h.place(FRONT, "minecraft:air", &[]);
+        h.place(FRONT + IVec3::NEG_Z, skull, &[]);
+        fire(h);
+        assert_eq!(h.block_name(FRONT), "minecraft:air", "it built the wither");
+        assert_eq!(count(h, AT, skull), 0);
+        let world = h.world();
+        let withers = world.query::<&Growing>().iter(world).count();
+        assert_eq!(withers, 1);
+    });
+}
+
+/// Every actor that came from a definition: its type and where it is.
+fn spawned(h: &mut Harness) -> Vec<(String, DVec3)> {
+    let world = h.world();
+    world
+        .query::<(&crate::entity::mob::MobKind, &Position)>()
+        .iter(world)
+        .map(|(kind, position)| (kind.0.identifier.to_string(), position.0))
+        .collect()
+}
+
+/// A minecart goes on a rail and a boat on water; anywhere else they pop out
+/// as the item they are. Either way one is used and one is there.
+#[test]
+fn a_dispenser_sets_vehicles_down_or_drops_them() {
+    let lying_item = |h: &mut Harness, item: &str| lying(h.world(), item);
+    for (item, actor) in [
+        ("minecraft:minecart", "minecraft:minecart"),
+        ("minecraft:spruce_boat", "minecraft:boat"),
+    ] {
+        with_world(GameMode::Survival, move |h| {
+            loaded(h, "minecraft:dispenser", &[(item, 1)]);
+            fire(h);
+            assert!(spawned(h).is_empty(), "{item} on nothing");
+            assert_eq!(lying_item(h, item), 1);
+            assert_eq!(count(h, AT, item), 0);
+        });
+        with_world(GameMode::Survival, move |h| {
+            if actor == "minecraft:boat" {
+                assert!(place_source(
+                    h.world(),
+                    FRONT,
+                    crate::registry::block::LiquidKind::Water
+                ));
+            } else {
+                let east_west = [("rail_direction", StateValue::Int(1))];
+                h.place(FRONT, "minecraft:rail", &east_west);
+            }
+            loaded(h, "minecraft:dispenser", &[(item, 1)]);
+            fire(h);
+            let there = spawned(h);
+            assert_eq!(there.len(), 1, "{item}: {there:?}");
+            assert_eq!(there[0].0, actor);
+            let off = there[0].1 - (FRONT.as_dvec3() + DVec3::splat(0.5));
+            assert!(off.abs().max_element() < 1.0, "{item} at {}", there[0].1);
+            assert_eq!(lying_item(h, item), 0);
+            assert_eq!(count(h, AT, item), 0);
+        });
+    }
+}

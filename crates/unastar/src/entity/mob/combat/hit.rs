@@ -35,12 +35,14 @@ use crate::entity::components::{
 };
 use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
+    NotPickableFromInside,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::suspicion;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
+use crate::entity::vehicle::{self, Vehicle};
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
@@ -129,6 +131,10 @@ pub fn player_attack(
                 .fold(distance_sq(&mob_box), f64::min)
         });
     if nearest_sq > constants::MELEE_REACH * constants::MELEE_REACH {
+        return;
+    }
+    let inside = eye.clamp(mob_box.min, mob_box.max) == eye;
+    if inside && world.get::<NotPickableFromInside>(target).is_some() {
         return;
     }
     let held = held_item(world, player).cloned();
@@ -225,6 +231,11 @@ fn hurt_mob_with(
     if hit.damage < 0.0 || world.get::<Dead>(target).is_some() {
         return 0.0;
     }
+    if world.get::<Vehicle>(target).is_some() {
+        // It has no health to remove, and nothing to hurt.
+        vehicle::damage::hurt(world, target, &hit);
+        return 0.0;
+    }
     if world.get::<Health>(target).is_none_or(Health::is_dead) {
         return 0.0;
     }
@@ -236,12 +247,9 @@ fn hurt_mob_with(
     {
         return 0.0;
     }
-    // Only the void and `/kill` reach a warden in the ground.
-    if suspicion::is_underground(world, target)
-        && !matches!(
-            hit.cause,
-            ActorDamageCause::Override | ActorDamageCause::Void
-        )
+    if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit)
+        || crate::entity::riding::shoulders::keeps_from_harm(world, target, hit.cause)
+        || suspicion::shrugs_off(world, target, hit.cause)
     {
         return 0.0;
     }
@@ -302,6 +310,7 @@ fn hurt_mob_with(
         health.damage(to_health);
         health.is_dead()
     };
+    crate::entity::mob::boss::wither::hurt_by(world, target, hit.attacker, to_health);
     crate::entity::mob::ai::roost::wake_hurt(world, target);
     crate::entity::mob::ai::swim_squid::ink(world, target, hit.attacker);
     crate::entity::mob::life::pets::after_hit(world, target, &hit);
@@ -450,7 +459,8 @@ pub fn hurt_on_condition(
     );
     for (entity, conditions) in due.drain(..) {
         for condition in conditions.iter() {
-            if world.get::<Dead>(entity).is_some() {
+            // A vehicle breaks at once.
+            if world.get_entity(entity).is_err() || world.get::<Dead>(entity).is_some() {
                 break;
             }
             let passes = condition.filter.evaluate(&MobFacts {

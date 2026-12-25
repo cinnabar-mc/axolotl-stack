@@ -15,6 +15,7 @@ mod avoid_block;
 pub(crate) mod barter;
 mod beg;
 mod break_door;
+mod breeze;
 pub(crate) mod carry;
 mod climb;
 mod control;
@@ -25,6 +26,7 @@ mod effect_aura;
 mod flee_sun;
 mod flight;
 pub mod fly;
+mod follow_mob;
 mod glide;
 mod go_home;
 mod goals;
@@ -48,6 +50,7 @@ mod prioritized;
 mod raid_garden;
 mod ram;
 mod ranged;
+mod ride_tamed;
 pub mod roost;
 pub mod sensing;
 pub mod silverfish;
@@ -67,6 +70,7 @@ pub(crate) use targeting::{Candidate, untargetable_player};
 #[cfg(test)]
 mod tests;
 pub mod vex;
+mod wither;
 
 pub(crate) use self::break_door::stop_breaking_doors;
 pub use self::climb::sync_wall_climbing;
@@ -75,6 +79,7 @@ pub(crate) use self::fly::solid;
 pub use self::melee::{StompClock, StompStep, tick_stomp_attacks};
 pub use self::path::PathBlockTable;
 pub use self::vex::tick_charge_hits;
+pub(crate) use self::wither::SkullShot;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -85,6 +90,7 @@ use self::goals::{Effects, Goal, GoalContext, GoalStates, goal_specs};
 use self::nearby::{ItemView, MobView, Nearby, PlayerView};
 use self::path::WalkPolicy;
 use super::MobKind;
+use super::boss::wither::{Growing, Wither};
 use super::components::swim::{FlockingConfig, SwimMovement};
 use super::components::{
     AirNavigation, BasicMovementConfig, DynamicJump, FloatNavigation, GlideMovement, GroupSize,
@@ -110,6 +116,7 @@ use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
 use crate::entity::riding::{self, Riding};
 use crate::entity::systems::physics::contact::{BlockContact, acceleration_friction, jump_scale};
 use crate::entity::systems::physics::{Swimming, living_liquid};
+use crate::entity::vehicle::Vehicle;
 use crate::registry::collision::Aabb;
 
 /// Per-mob AI state: the goal selector over the authored goals, their
@@ -206,10 +213,17 @@ struct Deferred {
     events: Vec<(Entity, SelfEvent)>,
     /// Mobs mounting the mob they walked to `(rider, mount)`.
     mounts: Vec<(Entity, Entity)>,
+    /// Wild mounts that make up their mind about their rider, and driven ones
+    /// that jumped.
+    decided: Vec<Entity>,
+    leapt: Vec<Entity>,
     /// Potions taken in hand and drunk.
     potions: Vec<(Entity, potion::PotionWork)>,
     /// Crossbows being loaded.
     crossbows: Vec<(Entity, crossbow::CrossbowWork)>,
+    /// The skulls of withers and the shots goals aim themselves.
+    skulls: Vec<(Entity, wither::SkullShot)>,
+    aimed: Vec<(Entity, breeze::AimedShot)>,
     /// Spells: poses, sounds, fangs, summoned mobs and events.
     spells: Vec<(Entity, spell::SpellWork)>,
     /// Items admired and traded.
@@ -321,6 +335,12 @@ pub fn tick_mob_ai(
     for (shooter, target) in deferred.shots.drain(..) {
         super::combat::ranged::shoot(world, shooter, target);
     }
+    for (shooter, skull) in deferred.skulls.drain(..) {
+        super::combat::ranged::shoot_skull(world, shooter, &skull);
+    }
+    for (shooter, shot) in deferred.aimed.drain(..) {
+        super::combat::ranged::shoot_from(world, shooter, &shot.projectile, shot.from, shot.at);
+    }
     for (entity, work) in deferred.gear.drain(..) {
         pickup::finish(world, entity, work);
     }
@@ -345,6 +365,15 @@ pub fn tick_mob_ai(
     for (rider, mount) in deferred.mounts.drain(..) {
         // Another mob may have taken the seat in this tick.
         let _ = riding::mount(world, rider, mount, riding::Boarding::Asked);
+    }
+    for mount in deferred.decided.drain(..) {
+        super::mounts::temper::make_up_its_mind(world, mount);
+    }
+    for mount in deferred.leapt.drain(..) {
+        super::mounts::rear(world, mount);
+        if let Some(centre) = super::net::sound::body_centre(world, mount) {
+            super::net::sound::play_level_sound(world, Some(mount), centre, "jump", -1);
+        }
     }
     for (entity, work) in deferred.potions.drain(..) {
         potion::finish(world, entity, work);
@@ -559,6 +588,16 @@ fn think(
             effects,
         });
     }
+    if ctx.config::<Growing>().is_some() {
+        // A growing wither neither thinks nor moves; it only falls.
+        return Some(Output {
+            yaw: rotation.yaw,
+            head_yaw: rotation.head_yaw,
+            velocity: wither::fly(velocity, feet, None, false),
+            swimming: false,
+            effects,
+        });
+    }
     ctx.check_unheld_target();
     ctx.count_group();
     selector.tick(&mut ctx);
@@ -573,6 +612,17 @@ fn think(
             yaw: steer.yaw,
             head_yaw: steer.yaw,
             velocity,
+            swimming: false,
+            effects,
+        });
+    }
+
+    if let Some(drive) = states.mount.drive.take() {
+        effects.pitch = Some(drive.pitch);
+        return Some(Output {
+            yaw: drive.yaw,
+            head_yaw: drive.yaw,
+            velocity: drive.travel(&body, movement, friction, velocity),
             swimming: false,
             effects,
         });
@@ -762,6 +812,15 @@ fn think(
             effects,
         });
     }
+    // A wither pushes itself at what it chases before it moves.
+    let flier = mob.get::<Wither>();
+    let chased = flier
+        .and(states.targets.target)
+        .and_then(|target| targeting::Candidate::of(world, target))
+        .map(|target| target.feet());
+    let velocity = flier.map_or(velocity, |wither| {
+        wither::fly(velocity, feet, chased, wither.armoured)
+    });
     let mut yaw = rotation.yaw;
     let move_jump = movement.tick(&body, &mut yaw, max_turn);
     if mob
@@ -802,6 +861,9 @@ fn think(
             .map(|target| target.eye.y - eye);
         velocity.y = states.hover.lift(class, above, velocity.y, &mut rng.0);
     }
+    if chased.is_some() && velocity.with_y(0.0).length_squared() > WITHER_TURN_SPEED_SQ {
+        yaw = control::yaw_toward(velocity);
+    }
     Some(Output {
         yaw,
         head_yaw,
@@ -810,6 +872,10 @@ fn think(
         effects,
     })
 }
+
+/// A flying wither faces the way it flies when it is faster than this
+/// (squared, blocks a tick; Java Edition's).
+const WITHER_TURN_SPEED_SQ: f64 = 0.05;
 
 /// The mob's movement speed: its movement attribute (`minecraft:movement`
 /// with the speed and slowness effects' modifiers, clamped at 0) when it has
@@ -1004,6 +1070,23 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(target) = effects.shoot {
         deferred.shots.push((entity, target));
     }
+    let skulls = effects.skulls.into_iter().map(|skull| (entity, skull));
+    deferred.skulls.extend(skulls);
+    deferred
+        .aimed
+        .extend(effects.aimed.map(|shot| (entity, shot)));
+    if let Some(heads) = effects.heads {
+        use jolyne::valentine::actor_data_i_ds as ids;
+        let shown = heads.map(|head| head.map_or(-1, |target| wire_actor_id(world, target)));
+        if let Some(mut metadata) = world.get_mut::<EntityMetadata>(entity) {
+            for (id, target) in [ids::TARGET_A, ids::TARGET_B, ids::TARGET_C]
+                .into_iter()
+                .zip(shown)
+            {
+                metadata.set_long(id, target);
+            }
+        }
+    }
     if !effects.gear.is_empty() {
         deferred.gear.push((entity, effects.gear));
     }
@@ -1032,6 +1115,8 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(mount) = effects.mount {
         deferred.mounts.push((entity, mount));
     }
+    deferred.decided.extend(effects.decided.then_some(entity));
+    deferred.leapt.extend(effects.leapt.then_some(entity));
     if effects.flopped
         && let Some(feet) = world.get::<Position>(entity).map(|p| p.0)
     {
@@ -1266,7 +1351,8 @@ pub struct Pusher {
 /// [`ENTITY_PUSH_STRENGTH`]; positions closer than
 /// [`ENTITY_PUSH_MIN_DISTANCE`] on both axes do not push. Only mob
 /// velocities change: players are moved by their own client. Riders take no
-/// part: their own mount would push them, and they it.
+/// part: their own mount would push them, and they it. Vehicles push by
+/// their own presets (`entity::vehicle::push`).
 #[allow(clippy::type_complexity)]
 pub fn push_mobs(
     mut mobs: Query<
@@ -1277,7 +1363,12 @@ pub fn push_mobs(
             Option<&Pushable>,
             &mut Velocity,
         ),
-        (With<MobKind>, Without<Dead>, Without<Riding>),
+        (
+            With<MobKind>,
+            Without<Dead>,
+            Without<Riding>,
+            Without<Vehicle>,
+        ),
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,
     mut pushers: Local<Vec<Pusher>>,

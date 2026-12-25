@@ -186,7 +186,9 @@ pub struct HurtByTargetGoal {
 /// mob from catching fire in daylight.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BurnsInDaylightConfig {
-    pub protection_slot: GearSlot,
+    /// `None` for `slot.armor.body`, a mount's armour
+    /// (`mob::mounts::storage::body_armour`).
+    pub protection_slot: Option<GearSlot>,
 }
 
 /// Register the hostile component kinds.
@@ -224,11 +226,11 @@ pub fn register_component_kinds(
         })
     })?;
     insert(builder, |b: body::BurnsInDaylight| {
-        Ok::<_, HostileError>(BurnsInDaylightConfig {
-            protection_slot: GearSlot::from_body(b.protection_slot)
-                .filter(|slot| !slot.is_hand())
-                .ok_or(HostileError::ProtectionSlot(b.protection_slot))?,
-        })
+        let protection_slot = GearSlot::from_body(b.protection_slot);
+        if protection_slot.is_some_and(GearSlot::is_hand) {
+            return Err(HostileError::ProtectionSlot(b.protection_slot));
+        }
+        Ok(BurnsInDaylightConfig { protection_slot })
     })
 }
 
@@ -398,7 +400,7 @@ fn compile_stomp_attack(b: body::BehaviorStompAttack) -> Result<MeleeAttackGoal,
 /// list is one entry with no filter and no distance limit, leaving only the
 /// goal's own `must_see` (measured: BDS zombie pigmen 12, 24 and 40 blocks
 /// from the player that hit them all took it as their target).
-fn retaliation_entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, HostileError> {
+pub(super) fn retaliation_entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, HostileError> {
     match types {
         EntityTypes::List(list) if list.is_empty() => {
             let any: MobDescriptor = serde_json::from_value(serde_json::json!({}))

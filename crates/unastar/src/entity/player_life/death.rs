@@ -209,7 +209,7 @@ fn cause_key(cause: DeathCause) -> &'static str {
 
 /// How a death message names an actor: a player's name, a mob's name tag,
 /// else the translation key of its type.
-fn actor_name(world: &World, actor: Entity) -> String {
+pub(crate) fn actor_name(world: &World, actor: Entity) -> String {
     if let Some(name) = world.get::<PlayerName>(actor) {
         return name.0.clone();
     }

@@ -4,7 +4,7 @@
 //! Which of the first three an actor makes is its
 //! `minecraft:game_event_movement_tracking`; one without it steps and swims,
 //! as the published description of the component says of every mob, and so does
-//! a player. How often is Java Edition's: once for every [`STRIDE`] it moves,
+//! a player. Boats and minecarts count as mobs here. How often is Java Edition's: once for every [`STRIDE`] it moves,
 //! across the ground or any way through water and air. A landing is heard
 //! after any fall. What an actor stands on as it steps or lands says whether
 //! the wool swallows it.

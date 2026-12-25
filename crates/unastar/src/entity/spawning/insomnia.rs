@@ -12,8 +12,9 @@
 //! Provisional, no capture shows a phantom of BDS appearing: everything but
 //! the days, the game rules and the limit is Java Edition's. The phantom's
 //! spawn rule itself spawns none (`NativeTraits::spawn_class`): it would fill
-//! every night with them. The time awake is not saved: a player who comes back
-//! counts as rested.
+//! every night with them. A creative player is sent phantoms too, which leave
+//! it alone; a spectator is not. The time awake is saved with the player
+//! (`storage::PlayerData`) and counts only while it plays.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -29,6 +30,7 @@ use crate::entity::mob::ai::solid;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::player_life::{Dead, sleep::Sleeping};
 use crate::world::clock::is_daytime;
+use crate::world::ecs::ChunkManager;
 use crate::world::regional_difficulty::regional_difficulty;
 use crate::world::rules::{Difficulty, WorldTime};
 use crate::world::weather::{rule_on, sky::open_to_sky};
@@ -43,7 +45,8 @@ const SIDEWAYS: i32 = 10;
 /// Phantoms this close to the player count towards the limit.
 const CROWD_RANGE: f64 = 128.0;
 
-/// Ticks since the player last slept or died.
+/// Ticks since the player last slept or died. It is the player's, not its
+/// world's: it goes where the player goes.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct TimeSinceRest(pub u32);
@@ -150,7 +153,13 @@ pub fn spawn_phantoms(
         .0
         .gen_range(0..ATTEMPT_SECONDS);
     world.resource_mut::<InsomniaClock>().next += more * 20;
-    if is_daytime(world) || !rule_on(world, "doinsomnia") || !rule_on(world, "domobspawning") {
+    // Only the overworld has nights.
+    let overworld = world.resource::<ChunkManager>().dimension() == 0;
+    if !overworld
+        || is_daytime(world)
+        || !rule_on(world, "doinsomnia")
+        || !rule_on(world, "domobspawning")
+    {
         return;
     }
     for player in awake.iter().filter(sleepless) {

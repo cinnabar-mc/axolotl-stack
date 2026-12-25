@@ -14,6 +14,7 @@ use super::generated::body::{
     ActorDamageCause, ActorDefinitionTrigger, BlockDescriptor, Color255RGBA, EquipmentSlot,
     FloatRange, GoalsControlFlags, ItemDescriptor, LevelSoundEvent, MolangValue, Vec3,
 };
+use super::mounts::{Buoyant, Equippable, HorseJumpStrength};
 use super::provisional as p;
 use super::taming::{Healable, Sittable, Tameable, Trusting};
 use super::{ActorComponent, ComponentBody, FilterJson, decode};
@@ -1974,6 +1975,31 @@ defaults! {
     looked_at_set_target -> LookedAtSetTarget = LookedAtSetTarget::Never;
 }
 
+/// `minecraft:reflect_projectiles`: projectiles that hit the owner bounce off
+/// it (the breeze). Fields after the published form
+/// (`minecraft_reflect_projectiles.form.json`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReflectProjectiles {
+    /// Degrees added to the projectile's heading around the y axis.
+    #[serde(default)]
+    pub azimuth_angle: Option<MolangValue>,
+    /// Degrees added to its pitch.
+    #[serde(default)]
+    pub elevation_angle: Option<MolangValue>,
+    /// The projectile types that bounce, without their namespace.
+    pub reflected_projectiles: Vec<String>,
+    /// Scales the projectile's speed.
+    #[serde(default)]
+    pub reflection_scale: Option<MolangValue>,
+    #[serde(default = "reflection_sound")]
+    pub reflection_sound: String,
+}
+
+defaults! {
+    reflection_sound -> String = "reflect".to_owned();
+}
+
 /// `minecraft:teleport`: random teleports, and teleports toward a target.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2222,6 +2248,73 @@ defaults! {
     mob_effect_time -> MobEffectTime = MobEffectTime::Seconds(p::MOB_EFFECT_TIME);
 }
 
+/// `minecraft:inside_block_notifier`: events as the actor enters and leaves
+/// blocks.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InsideBlockNotifier {
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub block_list: Vec<WatchedBlock>,
+}
+
+/// One `block_list` entry.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchedBlock {
+    pub block: WatchedBlockStates,
+    pub entered_block_event: Option<ActorDefinitionTrigger>,
+    pub exited_block_event: Option<ActorDefinitionTrigger>,
+}
+
+/// A block, and the values some of its states must have.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchedBlockStates {
+    pub name: String,
+    #[serde(default)]
+    pub states: BTreeMap<String, serde_json::Value>,
+}
+
+/// `minecraft:is_collidable`: other actors collide with this one.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IsCollidable {}
+
+/// `minecraft:rail_movement`: the actor runs on rails.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RailMovement {
+    /// Blocks a tick.
+    #[serde(default = "rail_movement_max_speed")]
+    pub max_speed: f32,
+}
+
+/// `minecraft:rail_sensor`: what happens as the actor passes an activator
+/// rail.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RailSensor {
+    #[serde(default)]
+    pub check_block_types: bool,
+    #[serde(default = "rail_sensor_eject_on_activate")]
+    pub eject_on_activate: bool,
+    #[serde(default)]
+    pub eject_on_deactivate: bool,
+    pub on_activate: Option<ActorDefinitionTrigger>,
+    pub on_deactivate: Option<ActorDefinitionTrigger>,
+    #[serde(default = "rail_sensor_tick_command_block_on_activate")]
+    pub tick_command_block_on_activate: bool,
+    #[serde(default)]
+    pub tick_command_block_on_deactivate: bool,
+}
+
+defaults! {
+    rail_movement_max_speed -> f32 = p::RAIL_MOVEMENT_MAX_SPEED;
+    rail_sensor_eject_on_activate -> bool = p::RAIL_SENSOR_EJECT_ON_ACTIVATE;
+    rail_sensor_tick_command_block_on_activate -> bool =
+        p::RAIL_SENSOR_TICK_COMMAND_BLOCK_ON_ACTIVATE;
+}
+
 /// `minecraft:group_size`: how many actors around this one pass a filter.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2341,6 +2434,7 @@ dynamic_bodies!(
     Boostable,
     Breathable,
     Breedable,
+    Buoyant,
     CelebrateHunt,
     Color,
     Color2,
@@ -2353,6 +2447,7 @@ dynamic_bodies!(
     EnvironmentSensor,
     EquipItem,
     Equipment,
+    Equippable,
     Explode,
     FlyingSpeed,
     FollowRange,
@@ -2361,8 +2456,11 @@ dynamic_bodies!(
     Healable,
     Health,
     Heartbeat,
+    HorseJumpStrength,
     HurtOnCondition,
+    InsideBlockNotifier,
     Inventory,
+    IsCollidable,
     IsDyeable,
     ItemControllable,
     KnockbackResistance,
@@ -2392,6 +2490,9 @@ dynamic_bodies!(
     NavigationWalk,
     Offspring,
     PushableByBlock,
+    RailMovement,
+    RailSensor,
+    ReflectProjectiles,
     Rideable,
     Scale,
     Shareables,

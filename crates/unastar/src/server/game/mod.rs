@@ -22,6 +22,7 @@ mod command_tests;
 pub(crate) mod commands;
 mod containers;
 pub(crate) mod copper;
+pub(crate) mod creaking_heart;
 pub mod durability;
 pub mod effects;
 pub mod elytra;
@@ -70,6 +71,7 @@ pub(crate) mod test_support;
 pub mod types;
 pub(crate) mod utility;
 pub(crate) mod vibration;
+mod wither;
 
 use bevy_ecs::prelude::*;
 pub(crate) use block_drops::{block_drops, drop_block_items, loot_stacks, tile_drops};
@@ -78,7 +80,7 @@ pub use commands::ConsoleCommands;
 pub use containers::{command_container_slots, command_set_container_slot};
 pub(crate) use growth::pollinate;
 pub use inventory::RequestIdAssignments;
-pub(crate) use inventory::{send_armour_slot, send_offhand};
+pub(crate) use inventory::{close_block_window, send_armour_slot, send_offhand, send_window};
 pub(crate) use items::{PICKUP_REACH, item_descriptor, player_box};
 pub(crate) use items::{send_slot, world_stack};
 pub(crate) use join::{resend_inventory_contents, send_inventory_contents};
@@ -106,6 +108,7 @@ use crate::entity::components::{
 use crate::entity::mob::persistence::{
     Unsaved, assign_unique_ids, mark_saved, snapshot_chunks, unsaved_chunks,
 };
+use crate::entity::spawning::insomnia::TimeSinceRest;
 use crate::entity::systems::{
     despawn_dead, despawn_out_of_world, merge_item_entities, tick_age, tick_damage_immunity,
     tick_fire, tick_item_despawn, tick_item_pickup_delay, tick_physics, tick_projectile_lifetime,
@@ -288,6 +291,10 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             enchanting_seed: world
                 .get::<PlayerEnchanting>(entity)
                 .map(|enchanting| enchanting.seed),
+            time_since_rest: world
+                .get::<TimeSinceRest>(entity)
+                .filter(|_| !dead)
+                .map_or(0, |rest| rest.0),
             held_slot: world
                 .get::<HeldSlot>(entity)
                 .map(|slot| slot.0)
@@ -545,6 +552,8 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::server::player_view::RelayedMoves>();
         ecs.world_mut()
+            .init_resource::<crate::entity::vehicle::steer::SteerReports>();
+        ecs.world_mut()
             .init_resource::<packet_queues::InventoryEvents>();
         ecs.world_mut().init_resource::<packet_queues::ChatEvents>();
         ecs.world_mut()
@@ -574,6 +583,9 @@ impl GameServer {
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
         vibration::install(ecs.world_mut());
+        creaking_heart::install(ecs.world_mut());
+        ecs.world_mut()
+            .init_resource::<crate::entity::mob::boss::bar::BossBars>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -628,6 +640,15 @@ impl GameServer {
             crate::entity::riding::requests::apply_requests
                 .in_set(PacketApplySet)
                 .after(movement::apply_movement)
+                .before(crate::entity::mob::interaction::actions::apply_mob_actions),
+        );
+        // What the riders' inputs mean for their mounts.
+        ecs.world_mut()
+            .init_resource::<crate::entity::mob::mounts::steer::DriverInputs>();
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::mounts::steer::hear_drivers
+                .in_set(PacketApplySet)
+                .after(crate::entity::riding::requests::apply_requests)
                 .before(crate::entity::mob::interaction::actions::apply_mob_actions),
         );
         // Player attacks/interactions with mobs (exclusive), after inventory
@@ -716,6 +737,22 @@ impl GameServer {
                 .in_set(PhysicsSet)
                 .after(tick_physics)
                 .before(crate::entity::projectile::tick_projectiles),
+            // Boats and minecarts move by their own rules, then seat riders.
+            crate::entity::vehicle::tick_vehicles
+                .in_set(PhysicsSet)
+                .after(tick_physics)
+                .before(crate::entity::riding::seat_riders),
+        ));
+        // Floating mobs are lifted before they move, and a client that
+        // predicts its mount is corrected after it did.
+        ecs.schedule_mut().add_systems((
+            crate::entity::mob::mounts::buoyancy::float_mobs
+                .in_set(PhysicsSet)
+                .after(crate::entity::mob::ai::push_mobs)
+                .before(tick_physics),
+            crate::entity::mob::mounts::steer::correct_predictions
+                .in_set(PhysicsSet)
+                .after(crate::entity::riding::seat_riders),
         ));
         // Wall climbers show whether their move climbed.
         ecs.schedule_mut().add_systems(
@@ -856,6 +893,7 @@ impl GameServer {
             (
                 crate::entity::mob::life::dancing::tick_dances,
                 crate::entity::mob::life::allay::tick_allays,
+                crate::entity::mob::life::imitation::imitate,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1017,6 +1055,22 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
+        // Creaking hearts, before their creakings ask whether they are bound.
+        ecs.schedule_mut().add_systems(
+            creaking_heart::tick_hearts
+                .in_set(EntityLogicSet)
+                .after(crate::world::clock::tick_world_clock)
+                .after(despawn_dead)
+                .before(crate::entity::mob::life::sensors::tick_environment_sensors),
+        );
+        // Withers grow, break out of blocks and take up their armour after this
+        // tick's hurts.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::boss::wither::tick_withers
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::combat::death::tick_dying)
+                .before(tick_block_breaking),
+        );
         // Environment sensors, timers, then anger. Their group changes
         // apply at the next tick's definition barrier (`PhysicsSet`), which
         // is when anger that spread this tick starts on its receivers.
@@ -1044,6 +1098,7 @@ impl GameServer {
             (
                 crate::entity::mob::life::despawn::despawn_mobs,
                 crate::entity::mob::life::despawn::despawn_mobs_by_filters,
+                crate::entity::mob::life::instant_despawn::despawn_instantly,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1065,8 +1120,14 @@ impl GameServer {
         // lightning too), a despawn or a game mode ended.
         ecs.schedule_mut().add_systems(
             (
+                crate::entity::mob::mounts::trap::tick_traps,
                 crate::entity::riding::jockeys::spawn_riders,
+                crate::entity::mob::mounts::buoyancy::dismount_sunk,
+                crate::entity::riding::shoulders::tick_shoulders,
                 crate::entity::riding::end_rides,
+                crate::entity::mob::mounts::steer::show_drivers,
+                crate::entity::mob::mounts::end_rearing,
+                crate::entity::mob::mounts::screen::close_lost,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1127,6 +1188,8 @@ impl GameServer {
                 crate::entity::mob::net::sound::flush_synced_sounds,
                 crate::entity::mob::derive::sync_mob_health,
                 crate::entity::mob::net::network::sync_mob_viewers,
+                crate::entity::mob::boss::bar::sync_boss_bars,
+                crate::entity::mob::mounts::storage::show_body_armour,
                 crate::entity::riding::links::sync_links,
             )
                 .chain()
@@ -1471,6 +1534,7 @@ impl GameServer {
             .as_ref()
             .and_then(|saved| saved.enchanting_seed)
             .unwrap_or_else(|| crate::item::enchanting::new_seed(&mut rand::thread_rng()));
+        let awake = saved_data.as_ref().map_or(0, |saved| saved.time_since_rest);
         let (spawn_point, spawn_bed, tags, unlocked_recipes, unique_id) = saved_data
             .as_mut()
             .map(|saved| {
@@ -1551,11 +1615,11 @@ impl GameServer {
         // The streamed spawn still owes `PlayStatus(PlayerSpawn)`; the chunk
         // systems send it after the player's first view and chunks.
         let (health_sent, hunger_sent) = (health.clone(), hunger.clone());
-        let breath_rules = self
+        let player_rules = self
             .ecs
             .world()
-            .resource::<crate::entity::player_life::PlayerRules>()
-            .breath;
+            .resource::<crate::entity::player_life::PlayerRules>();
+        let (breath_rules, shoulders) = (player_rules.breath, player_rules.shoulders.clone());
         let breath = match air {
             Some(air) => {
                 crate::entity::player_life::breath::PlayerBreath::restored(&breath_rules, air)
@@ -1575,6 +1639,7 @@ impl GameServer {
             crate::entity::player_life::motion::InWater::default(),
             crate::entity::player_life::authority::PlayerMotion::spawned(data.position),
             crate::entity::player_life::pvp::InputStart::default(),
+            shoulders,
         ));
         if explicit_game_mode {
             self.ecs
@@ -1602,8 +1667,10 @@ impl GameServer {
             entity,
             permission_level.into(),
         );
-        // The `/spawnpoint`, `/tag` and `/recipe` state saved with the player.
+        // The `/spawnpoint`, `/tag` and `/recipe` state saved with the player,
+        // and how long it has been awake.
         let mut player = self.ecs.world_mut().entity_mut(entity);
+        player.insert(TimeSinceRest(awake));
         if let Some(point) = spawn_point {
             player.insert(crate::entity::player_life::respawn::PlayerSpawnPoint {
                 position: glam::DVec3::from_array(point),
@@ -3036,8 +3103,9 @@ mod saved_inventory_validation_tests {
             "a refused join never reaches plugins"
         );
     }
-    /// `/spawnpoint`, `/tag` and `/recipe` state goes through the stored
-    /// record (JSON, as the player store writes it) into the next join.
+    /// `/spawnpoint`, `/tag` and `/recipe` state and the time awake go through
+    /// the stored record (JSON, as the player store writes it) into the next
+    /// join; a player who left dead comes back rested.
     #[test]
     fn spawn_point_tags_and_recipes_round_trip_through_the_player_record() {
         use crate::command::exec::UnlockedRecipes;
@@ -3074,14 +3142,25 @@ mod saved_inventory_validation_tests {
             PlayerSpawnPoint::at(glam::DVec3::new(3.5, 71.62, -2.5)),
             Tags(vec!["second".into(), "first".into()]),
             UnlockedRecipes(recipes.clone()),
+            TimeSinceRest(71_000),
         ));
         let (saved_uuid, record) = player_record(world, entity).expect("a player record");
         assert_eq!(saved_uuid, uuid);
         let stored = serde_json::to_vec(&record).unwrap();
         let loaded: PlayerData = serde_json::from_slice(&stored).unwrap();
 
+        world
+            .entity_mut(entity)
+            .insert(crate::entity::player_life::Dead);
+        let (_, dead) = player_record(world, entity).expect("a player record");
+        assert_eq!(dead.time_since_rest, 0);
+
         let (server, entity, _rx) = join(Some(loaded));
         let world = server.ecs.world();
+        assert_eq!(
+            world.get::<TimeSinceRest>(entity),
+            Some(&TimeSinceRest(71_000))
+        );
         assert_eq!(
             world.get::<PlayerSpawnPoint>(entity),
             Some(&PlayerSpawnPoint::at(glam::DVec3::new(3.5, 71.62, -2.5)))

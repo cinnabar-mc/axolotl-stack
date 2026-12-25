@@ -4,7 +4,9 @@
 //!   it there. The mount's own goals go on as usual; this one only runs when
 //!   none of a better priority moves it (a hostile spider's own attack does).
 //! - `minecraft:behavior.find_mount`: a mob (the baby zombie jockeys) looks
-//!   for the nearest mob it may ride, walks to it and mounts.
+//!   for the nearest mob it may ride, walks to it and mounts. A player's
+//!   shoulders are looked for the same way: a pet only wants its owner's
+//!   (provisional), and only while they are steady (`entity::riding::shoulders`).
 //! - `minecraft:behavior.controlled_by_player`: a rider holding a steering
 //!   item turns the mount toward its view, by the authored share and limit,
 //!   and the mount walks ahead at its own speed times the authored
@@ -30,7 +32,7 @@ use crate::entity::mob::events::held_item;
 use crate::entity::mob::state::AttackTarget;
 use crate::entity::riding::place::facing;
 use crate::entity::riding::steer::boost_factor;
-use crate::entity::riding::{can_ride, mount_of, riders_of};
+use crate::entity::riding::{can_ride, mount_of, riders_of, shoulders};
 
 /// Ticks between two paths to a rider's target or to a wanted mount.
 /// Provisional: the interval of the other goals that follow an actor.
@@ -55,6 +57,10 @@ pub struct MountState {
     failed: u32,
     /// How the rider steers this tick.
     pub(super) steer: Option<Steer>,
+    /// The driver's keys this tick (`super::ride_tamed`).
+    pub(super) drive: Option<super::ride_tamed::Drive>,
+    /// The last jump it made: whose, and the tick the key was let go.
+    pub(super) jumped_for: Option<(Entity, u64)>,
 }
 
 /// One tick of steering.
@@ -180,21 +186,36 @@ impl GoalContext<'_> {
             .nearby
             .mobs_in(self.aabb().inflate(DVec3::splat(radius)))
             .map(|mob| (mob.feet.distance(feet), mob.entity, mob.feet))
-            .filter(|(distance, mob, _)| {
-                *distance <= radius && can_ride(self.world, self.entity, *mob).is_ok()
+            .chain(
+                self.nearby
+                    .players_within(feet, radius)
+                    .filter(|player| shoulders::invites(self.world, player.entity, self.entity))
+                    .map(|player| (player.feet.distance(feet), player.entity, player.feet)),
+            )
+            .filter(|(distance, mount, _)| {
+                *distance <= radius && can_ride(self.world, self.entity, *mount).is_ok()
             })
             .collect();
         mounts.sort_by(|a, b| a.0.total_cmp(&b.0));
         self.states.mount.wanted = mounts
             .into_iter()
             .take(MOUNTS_TRIED)
-            .find(|(_, _, at)| self.path_to(*at))
-            .map(|(_, mob, _)| mob);
+            .find(|(_, _, at)| self.path_to_mount(goal, *at))
+            .map(|(_, mount, _)| mount);
         if self.states.mount.wanted.is_none() {
             self.states.mount.failed += 1;
             return false;
         }
         true
+    }
+
+    /// A path to a mount at `feet`, dry when the goal wants it so.
+    fn path_to_mount(&mut self, goal: &FindMountGoal, feet: DVec3) -> bool {
+        let policy = self.policy;
+        self.policy.avoid_water |= goal.avoid_water;
+        let found = self.path_to(feet);
+        self.policy = policy;
+        found
     }
 
     pub(super) fn find_mount_start(&mut self) {
@@ -237,7 +258,7 @@ impl GoalContext<'_> {
         if self.body.feet.distance(mount.feet()) <= reach {
             self.effects.mount = Some(mount.entity);
         } else if (self.nav.is_done() || self.tick >= self.states.mount.next_path)
-            && self.path_to(mount.feet())
+            && self.path_to_mount(goal, mount.feet())
         {
             self.states.mount.next_path = self.tick + REPATH_TICKS;
             self.follow_staged(1.0);

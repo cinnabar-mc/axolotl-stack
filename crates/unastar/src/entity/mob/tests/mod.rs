@@ -13,7 +13,8 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
-//! the golems ([`golems`]), the blaze, the ghast and their fireballs
+//! the wither and the breeze ([`bosses`]), the creaking and its heart
+//! ([`creaking`]), the golems ([`golems`]), the blaze, the ghast and their fireballs
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
@@ -23,8 +24,8 @@
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), the bee and the phantom
-//! ([`flyers`]), the allay ([`allay`]), the sculk blocks ([`sculk`]) and the
-//! warden ([`warden`]), and
+//! ([`flyers`]), the allay ([`allay`]), the horse family ([`horses`]), the
+//! sculk blocks ([`sculk`]), the warden ([`warden`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
@@ -35,8 +36,10 @@ mod aquatic_facets;
 mod armadillo;
 mod bat;
 mod bds_mob;
+mod bosses;
 mod cats;
 mod chicken;
+mod creaking;
 mod creeper;
 mod doors;
 mod drowned;
@@ -47,11 +50,13 @@ mod facets;
 mod flyers;
 mod goat;
 mod golems;
+mod horses;
 mod hostile;
 mod illagers;
 mod interaction;
 mod leads;
 mod nether;
+mod parrot;
 mod passive;
 mod pets;
 mod polar_bear;
@@ -68,6 +73,7 @@ mod spawn;
 mod spawnable_facets;
 mod spider;
 mod storm;
+mod vehicles;
 mod vex;
 mod warden;
 mod wild_facets;

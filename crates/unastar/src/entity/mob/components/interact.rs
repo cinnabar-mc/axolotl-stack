@@ -22,10 +22,12 @@ use crate::server::game::vibration::GameEvent;
 #[derive(Debug, Error)]
 pub enum InteractError {
     #[error(
-        "interaction effects beyond item use/transform/wear, loot, particles and events are not \
-         implemented"
+        "interaction effects beyond item use/transform/wear, inventory slots, loot, particles and \
+         events are not implemented"
     )]
     UnsupportedEffect,
+    #[error("interaction slot {0:?} is no inventory slot")]
+    Slot(String),
     #[error("particle_on_start particle {0:?} has no measured particle id")]
     UnmeasuredParticle(ParticleType),
     #[error("negative hurt_item {0}")]
@@ -56,6 +58,11 @@ pub struct Interaction {
     pub transform_to_item: Option<ItemMatcher>,
     /// Durability the held item loses.
     pub hurt_item: i32,
+    /// The mob's inventory slot one held item goes into.
+    pub equip_slot: Option<usize>,
+    /// The mob's inventory slot emptied onto the ground, and how far above
+    /// the mob's feet.
+    pub drop_slot: Option<(usize, f32)>,
     /// Health the mob gains (the iron golem's repair).
     pub health_amount: f32,
     /// The player gives the mob an item to hold, or takes it back
@@ -172,8 +179,6 @@ const BODY_ARMOUR_SLOT: &str = "slot.armor.body";
 fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, InteractError> {
     if row.barter && !row.admire
         || !row.spawn_entities.is_empty()
-        || row.drop_item_slot.is_some()
-        || row.equip_item_slot.is_some()
         || row.repair_entity_item.slot.is_some()
         || row.particle_on_start.copper_event != CopperEventType::None
     {
@@ -203,6 +208,17 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
             .then(|| ItemMatcher::parse(&row.transform_to_item))
             .transpose()?,
         hurt_item: row.hurt_item,
+        equip_slot: row
+            .equip_item_slot
+            .as_deref()
+            .map(inventory_slot)
+            .transpose()?,
+        drop_slot: row
+            .drop_item_slot
+            .as_deref()
+            .map(inventory_slot)
+            .transpose()?
+            .map(|slot| (slot, row.drop_item_y_offset)),
         health_amount: row.health_amount as f32,
         give_item: row.give_item,
         take_item: row.take_item,
@@ -238,6 +254,12 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
             InteractVibrationType::Shear => Some(GameEvent::Shear),
         },
     })
+}
+
+/// An inventory slot a row names by its number.
+fn inventory_slot(slot: &str) -> Result<usize, InteractError> {
+    slot.parse()
+        .map_err(|_| InteractError::Slot(slot.to_owned()))
 }
 
 /// The known particle ids; any other particle rejects the definition.

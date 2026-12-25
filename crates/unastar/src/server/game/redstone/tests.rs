@@ -997,6 +997,7 @@ fn actors_at(actors: &[Value], read: u64) -> Vec<(i64, super::plates::Presser)> 
                         Presser {
                             aabb: Aabb::from_feet(feet, width, height),
                             item: a[1] == "item",
+                            cart: false,
                         },
                     ))
                 })

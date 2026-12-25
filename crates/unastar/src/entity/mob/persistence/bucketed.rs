@@ -21,14 +21,15 @@ const KEPT: [&str; 6] = [
     "GrowthPaused",
 ];
 
-/// The tags a bee gets back when it leaves its hive.
-const HOUSED: [&str; 10] = [
+/// The tags a bee gets back when it leaves its hive. Its love is over by then.
+const HOUSED: [&str; 11] = [
     "definitions",
     "Attributes",
     "Color",
     "properties",
     "Age",
     "GrowthPaused",
+    "BreedCooldown",
     "CustomName",
     "CustomNameVisible",
     "Persistent",

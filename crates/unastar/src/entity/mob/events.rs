@@ -12,10 +12,9 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use thiserror::Error;
 use unastar_data::actor_components::ActorComponent;
-use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
-use unastar_rules::molang::QueryId;
 use unastar_rules::molang::eval::{MolangContext, Value as MolangValue};
+use unastar_rules::molang::{BuiltinQuery, QueryId};
 
 use super::MobKind;
 use super::archetype::MobArchetype;
@@ -30,11 +29,12 @@ use crate::entity::definition::events::{
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::definition::properties::{ActorProperties, PropertyError, PropertyValue};
+use crate::entity::definition::properties::{
+    ActorProperties, NamedPropertyValue, PropertyError, PropertyValue,
+};
 use crate::entity::definition::{DefinitionState, GroupChange, queue_group_change};
 use crate::entity::riding;
 use crate::entity::systems::BlockSource;
-use crate::server::game::vibration::{GameEvent, by_actor};
 
 /// The dimension id of the nether (`unastar.toml` `[world] dimension`).
 const NETHER_DIMENSION: i32 = 1;
@@ -101,8 +101,29 @@ impl MobFacts<'_> {
         match subject {
             Subject::Self_ => Some(self.entity),
             Subject::Other => self.other,
+            Subject::Target => Some(self.world.get::<super::state::AttackTarget>(self.entity)?.0),
+            Subject::Damager => self.damager(),
+            // The player of an interaction, whom the horse armour's rows ask
+            // for by this name.
+            Subject::Player => self
+                .other
+                .filter(|other| self.world.get::<Player>(*other).is_some()),
             _ => None,
         }
+    }
+
+    /// What deals the hit being judged: the projectile that struck this tick,
+    /// else the attacker.
+    fn damager(&self) -> Option<Entity> {
+        let now = self
+            .world
+            .get_resource::<crate::ecs::TickCounter>()?
+            .current;
+        self.world
+            .get::<super::state::StruckBy>(self.entity)
+            .filter(|struck| struck.tick == now)
+            .map(|struck| struck.projectile)
+            .or(self.other)
     }
 
     /// The biome at the actor's feet.
@@ -365,14 +386,22 @@ pub(crate) fn under_water_at(world: &World, point: DVec3) -> Option<bool> {
 /// Whether `point` is below the surface of the `liquid` that fills its
 /// block, by the rule of [`under_water_at`] (measured for water only).
 pub(crate) fn under_surface(point: DVec3, liquid: crate::registry::block::LiquidState) -> bool {
+    point.y < point.y.floor() + 1.0 - surface_drop(liquid)
+}
+
+/// How high above the bottom of its block `liquid` stands, by the same rule.
+pub(crate) fn liquid_height(liquid: crate::registry::block::LiquidState) -> f64 {
+    1.0 - surface_drop(liquid)
+}
+
+/// How far below the top of its block the surface of `liquid` lies.
+fn surface_drop(liquid: crate::registry::block::LiquidState) -> f64 {
     let level = if liquid.depth < 8 {
         liquid.depth + 1
     } else {
         1
     };
-    let surface =
-        point.y.floor() + 1.0 - f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS;
-    point.y < surface
+    f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS
 }
 
 /// Whether the `has_ability` filter's ability is one [`has_ability`] knows.
@@ -471,8 +500,9 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::IsVariant => self.appearance(entity, ids::VARIANT)?,
             BuiltinTest::IsMarkVariant => self.appearance(entity, ids::MARK_VARIANT)?,
             BuiltinTest::IsSkinId => self.appearance(entity, ids::SKIN_ID)?,
-            // Only players sneak.
-            BuiltinTest::IsSneakHeld => Fact::Bool(
+            // Only players sneak. The client says so with one flag, so that the
+            // key is held and that the player sneaks are the same.
+            BuiltinTest::IsSneakHeld | BuiltinTest::IsSneaking => Fact::Bool(
                 self.world
                     .get::<PlayerState>(entity)
                     .is_some_and(|state| state.sneaking),
@@ -511,8 +541,32 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::HasEquipment => {
                 let want = super::components::ItemMatcher::parse(test.value.as_str()?).ok()?;
                 let domain = test.domain_str().unwrap_or("any");
+                if domain == "inventory"
+                    && super::mounts::storage::carries(self.world, entity, &want)
+                {
+                    return Some(Fact::Matches(true));
+                }
                 let slots = super::gear::domain_slots(domain)?;
                 Fact::Matches(super::gear::has_equipment(self.world, entity, slots, &want))
+            }
+            BuiltinTest::HasEquipmentTag => {
+                let tag = test.value.as_str()?;
+                Fact::Matches(match test.domain_str()? {
+                    "inventory" => super::mounts::storage::carries_tagged(self.world, entity, tag),
+                    "hand" => held_item(self.world, entity)
+                        .or_else(|| super::gear::mainhand(self.world, entity))
+                        .is_some_and(|stack| super::mounts::storage::has_tag(stack, tag)),
+                    _ => return None,
+                })
+            }
+            // The first rider is the one that controls.
+            BuiltinTest::IsControllingPassengerFamily => {
+                let want = test.value.as_str()?;
+                Fact::Matches(
+                    riding::riders_of(self.world, entity)
+                        .first()
+                        .is_some_and(|rider| is_family(self.world, *rider, want)),
+                )
             }
             // A baby born to a pet has its owner before its tamed groups.
             BuiltinTest::IsTamed => Fact::Bool(super::life::pets::is_tamed(self.world, entity)),
@@ -628,15 +682,45 @@ pub fn held_item(world: &World, player: Entity) -> Option<&crate::item::ItemStac
         .filter(|stack| !stack.is_empty())
 }
 
-/// Molang context for property assignments: random numbers only. Queries
-/// evaluate to 0 (the vanilla passive-mob events assign literals).
+/// Molang context for property assignments: random numbers and the mob's own
+/// properties (the creaking counts its swaying ticks up). Other queries
+/// evaluate to 0.
 struct PropertyMolang<'a> {
     rng: &'a mut StdRng,
+    /// The number and bool properties before the assignment.
+    properties: Vec<(String, f32)>,
+}
+
+impl<'a> PropertyMolang<'a> {
+    fn of(world: &World, mob: Entity, rng: &'a mut StdRng) -> Self {
+        let number = |(name, value): (&str, NamedPropertyValue<'_>)| {
+            let value = match value {
+                NamedPropertyValue::Bool(value) => f32::from(u8::from(value)),
+                NamedPropertyValue::Int(value) => value as f32,
+                NamedPropertyValue::Float(value) => value,
+                NamedPropertyValue::Enum(_) => return None,
+            };
+            Some((name.to_owned(), value))
+        };
+        let properties = world
+            .get::<ActorProperties>(mob)
+            .map(|properties| properties.named_values().filter_map(number).collect())
+            .unwrap_or_default();
+        Self { rng, properties }
+    }
 }
 
 impl MolangContext for PropertyMolang<'_> {
-    fn query(&mut self, _: QueryId, _: &[MolangValue]) -> Option<MolangValue> {
-        None
+    fn query(&mut self, id: QueryId, args: &[MolangValue]) -> Option<MolangValue> {
+        let (Some(BuiltinQuery::Property), [MolangValue::Str(wanted)]) =
+            (BuiltinQuery::from_id(id), args)
+        else {
+            return None;
+        };
+        self.properties
+            .iter()
+            .find(|(name, _)| name.as_str() == wanted.as_ref())
+            .map(|&(_, value)| MolangValue::Num(value))
     }
     fn variable(&self, _: &str) -> Option<MolangValue> {
         None
@@ -721,24 +805,14 @@ fn fire_inner(
                     .expect(SAME_DEFINITION);
             }
             EventEffect::SetProperty(assignment) => {
+                let mut molang = PropertyMolang::of(world, entity, rng);
                 world
                     .get_mut::<ActorProperties>(entity)
                     .expect("every mob carries ActorProperties from spawn_mob")
-                    .apply(assignment, &mut PropertyMolang { rng })?;
+                    .apply(assignment, &mut molang)?;
             }
-            EventEffect::Action {
-                kind: EventAction::EmitVibration,
-                binding,
-            } => {
-                if let Some(event) = GameEvent::authored(binding.0) {
-                    by_actor(world, entity, event);
-                }
-            }
-            EventEffect::Action { kind, .. } => {
-                unreachable!(
-                    "event action {} was bound, but mob archetypes do not bind it",
-                    kind.key()
-                );
+            EventEffect::Action { binding, .. } => {
+                archetype.actions[binding.0 as usize].run(world, entity);
             }
         }
     }

@@ -154,7 +154,8 @@ fn step(
     let pierced = enchanted::pierced(world, projectile);
     let candidate = |entity: Entity, actor: ActorType| {
         entity != projectile
-            && Some(entity) != flight.owner
+            && (Some(entity) != flight.owner || flight.bounced_off.is_some())
+            && Some(entity) != flight.bounced_off
             && !rules.ignored.contains(&actor)
             && !pierced.contains(&entity)
     };
@@ -202,6 +203,11 @@ fn step(
         // 1.26.51 sends an xp bottle's splash event, orbs and hit sound at
         // the top of the block it fell on.
         let at = from + velocity * t;
+        if let Target::Actor(actor) = target
+            && super::reflect::bounce(world, projectile, actor, at)
+        {
+            return;
+        }
         let landed = Vibration {
             event: GameEvent::ProjectileLand,
             at,

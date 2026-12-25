@@ -796,6 +796,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
                 super::block_actors::placed(world, *entity, other);
             }
             super::golems::block_placed(world, pos);
+            super::wither::block_placed(world, pos);
             if world.get::<crate::entity::components::GameMode>(*entity)
                 == Some(&crate::entity::components::GameMode::Survival)
             {

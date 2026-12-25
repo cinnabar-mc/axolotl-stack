@@ -98,6 +98,7 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     drop_loot(world, mob);
     crate::entity::mob::gear::drops::drop_equipment(world, mob, killed_by_player);
     crate::entity::mob::gear::inventory::drop_inventory(world, mob, true);
+    crate::entity::mob::mounts::storage::drop_chest(world, mob);
     crate::entity::mob::life::celebrate::hunted(world, mob);
 }
 

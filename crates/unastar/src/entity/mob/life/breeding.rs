@@ -10,16 +10,22 @@
 //! deadlines on `TickCounter::current`; only love expiry has a visible
 //! effect (the hearts flag), so only `InLove` is removed when it runs out.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_data_i_ds as ids;
 use rand::Rng;
+use serde_json::Value;
 use tracing::warn;
 use unastar_data::actor_components::ActorComponent;
+use unastar_data::actor_definitions::ActorDefinition;
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::Position;
+use crate::entity::definition::DefinitionState;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::components::variant::appearance_id;
@@ -27,7 +33,7 @@ use crate::entity::mob::components::{BreedableConfig, ExperienceRewardConfig, Of
 use crate::entity::mob::interaction::interact::set_love_flag;
 use crate::entity::mob::life::{genetics, pets};
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, MateRequest};
-use crate::entity::mob::{Inherited, MobKind, constants, spawn_offspring};
+use crate::entity::mob::{Inherited, MobKind, MobRegistry, constants, spawn_offspring};
 
 /// System (exclusive, `EntityLogicSet`): end expired love mode, then mate
 /// the requested pairs. This is the only reader of [`MateRequest`] and
@@ -92,7 +98,7 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
     let properties = offspring
         .map(|config| std::sync::Arc::clone(&config.property_inheritance))
         .unwrap_or_default();
-    let variant_mutation = offspring.map_or(0.0, |config| config.variant_mutation);
+    let offspring = offspring.cloned();
     let extra_baby_chance = config_a.extra_baby_chance;
     let cooldowns = [config_a.breed_cooldown, config_b.breed_cooldown];
     let Some(position) = world.get::<Position>(a).map(|p| p.0) else {
@@ -102,9 +108,12 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
     let owner = pets::owner_for_baby(world, a, b);
     let extra = world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < extra_baby_chance;
     for _ in 0..1 + usize::from(extra) {
-        let coat = inherited_variant(world, [a, b], variant_mutation);
+        let [coat, marks] =
+            [ActorComponent::Variant, ActorComponent::MarkVariant].map(|component| {
+                inherited_look(world, [a, b], &baby_id, component, offspring.as_ref())
+            });
         let inherited = Inherited {
-            group: coat.as_deref(),
+            groups: [coat.as_deref(), marks.as_deref()],
             owner,
         };
         let baby = match spawn_offspring(world, &baby_id, position, inherited) {
@@ -122,6 +131,7 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
         inherit_properties(world, parent, baby, &properties);
         genetics::inherit(world, [a, b], baby);
         pets::inherit_colour(world, [a, b], baby);
+        crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
     }
     for (parent, cooldown) in [a, b].into_iter().zip(cooldowns) {
         world
@@ -141,40 +151,86 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
     }
 }
 
-/// The component group a baby takes its `minecraft:variant` from: the one a
-/// random parent wears, unless the roll falls below `mutation` and the baby
+/// The component group a baby takes its look (`component`: its
+/// `minecraft:variant` or `minecraft:mark_variant`) from: the one a random
+/// parent wears, unless the roll falls below the mutation chance. A mutated
+/// baby gets any group of the range `mutation_strategy` `random` gives, or
 /// draws its own when it is born. The baby wears it before `entity_born`, as
 /// that event asks whether the rabbit already has a variant.
-fn inherited_variant(
+fn inherited_look(
     world: &mut World,
     parents: [Entity; 2],
-    mutation: f32,
-) -> Option<std::sync::Arc<str>> {
-    let groups = parents.map(|parent| variant_group(world, parent));
+    baby_id: &str,
+    component: ActorComponent,
+    config: Option<&OffspringConfig>,
+) -> Option<Arc<str>> {
+    let (mutation, random) = match (config, component) {
+        (None, _) => (0.0, None),
+        (Some(config), ActorComponent::MarkVariant) => (
+            config.mark_mutation,
+            config.random_variants.map(|[_, marks]| marks),
+        ),
+        (Some(config), _) => (
+            config.variant_mutation,
+            config.random_variants.map(|[coats, _]| coats),
+        ),
+    };
+    let groups = parents.map(|parent| worn_look(world, parent, component));
     if groups.iter().all(Option::is_none) {
         return None;
     }
     let rng = &mut world.resource_mut::<EntityRandom>().0;
     let [a, b] = groups;
     let inherited = if rng.gen_bool(0.5) { a } else { b };
-    inherited.filter(|_| rng.r#gen::<f32>() >= mutation)
+    if rng.r#gen::<f32>() >= mutation {
+        return inherited;
+    }
+    let (first, last) = random.filter(|(first, last)| first < last)?;
+    let value = rng.gen_range(first..last);
+    let baby = world.resource::<MobRegistry>().get(baby_id)?;
+    look_group(&baby.source, component, value)
 }
 
-/// The component group of `mob` that gives nothing but the variant it shows
-/// (`coat_black`).
-fn variant_group(world: &World, mob: Entity) -> Option<std::sync::Arc<str>> {
-    let shown = appearance_id(world.get::<EntityMetadata>(mob)?, ids::VARIANT)?;
-    let groups = &world.get::<MobKind>(mob)?.0.source.component_groups;
-    groups
+/// The component group of `mob` that gives the look it shows: one that gives
+/// nothing else (`coat_black`), or for a coat also one the mob wears that
+/// brings more (the fox's coat comes with what it hunts; that a cub gets both
+/// is provisional). Marks only come alone: the bee's is on the group it dies
+/// by.
+fn worn_look(world: &World, mob: Entity, component: ActorComponent) -> Option<Arc<str>> {
+    let key = match component {
+        ActorComponent::MarkVariant => ids::MARK_VARIANT,
+        _ => ids::VARIANT,
+    };
+    let shown = appearance_id(world.get::<EntityMetadata>(mob)?, key)?;
+    let source = &world.get::<MobKind>(mob)?.0.source;
+    let alone = look_group(source, component, shown);
+    if alone.is_some() || key == ids::MARK_VARIANT {
+        return alone;
+    }
+    let state = world.get::<DefinitionState>(mob)?;
+    let mut worn = state.group_history().filter(|(_, added)| *added);
+    worn.find(|(group, _)| {
+        let body = source.component_groups.get(*group);
+        body.is_some_and(|body| shows(body, component, shown))
+    })
+    .map(|(group, _)| Arc::from(group))
+}
+
+/// Whether the component group `body` sets `component` to `value`.
+fn shows(body: &BTreeMap<String, Value>, component: ActorComponent, value: i32) -> bool {
+    body.get(component.name())
+        .and_then(|look| look.get("value")?.as_i64())
+        == Some(i64::from(value))
+}
+
+/// The component group of `source` that sets `component` to `value` and
+/// nothing else.
+fn look_group(source: &ActorDefinition, component: ActorComponent, value: i32) -> Option<Arc<str>> {
+    source
+        .component_groups
         .iter()
-        .find(|(_, body)| {
-            body.len() == 1
-                && body
-                    .get(ActorComponent::Variant.name())
-                    .and_then(|variant| variant.get("value")?.as_i64())
-                    == Some(i64::from(shown))
-        })
-        .map(|(group, _)| std::sync::Arc::from(group.as_str()))
+        .find(|(_, body)| body.len() == 1 && shows(body, component, value))
+        .map(|(group, _)| Arc::from(group.as_str()))
 }
 
 /// Copy the named properties from `parent` to `baby` (both must declare

@@ -14,8 +14,9 @@
 //!   not describe; [`persistence`]: saving and restoring mobs.
 //! - [`components`]: the behaviour-pack component kinds, one file per family.
 //! - [`ai`], [`combat`], [`life`] (ageing, breeding, egg laying, despawn),
-//!   [`environment`] (air, freezing, thorns), [`interaction`] and [`net`]
-//!   (replication and sounds): the systems.
+//!   [`environment`] (air, freezing, thorns), [`boss`] (boss bars, the
+//!   wither), [`interaction`] and [`net`] (replication and sounds): the
+//!   systems.
 //!
 //! Tick order (see `server::game`): the definition apply barrier, then
 //! [`derive_mob_state`] (re-derives body/flags/metadata/attributes when the
@@ -25,17 +26,20 @@
 pub mod ai;
 pub mod archetype;
 pub mod attributes;
+pub mod boss;
 pub mod combat;
 pub mod components;
 pub mod constants;
 pub mod derive;
 pub mod environment;
+pub mod event_actions;
 pub mod events;
 mod facts;
 pub mod gear;
 pub mod interaction;
 pub mod leash;
 pub mod life;
+pub mod mounts;
 pub mod native;
 pub mod net;
 pub mod persistence;
@@ -68,6 +72,7 @@ use crate::entity::definition::{
     GroupChange, apply_pending_definitions, attach_definition, queue_group_change,
 };
 use crate::entity::item_drop::next_actor_id;
+use crate::entity::vehicle::Vehicle;
 
 /// Why [`spawn_mob`] could not create a mob.
 #[derive(Debug, Error)]
@@ -246,8 +251,9 @@ pub fn spawn_mob(
 /// whose filters see it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Inherited<'a> {
-    /// A component group of the baby's definition, such as a parent's coat.
-    pub group: Option<&'a str>,
+    /// Component groups of the baby's definition: a parent's coat and
+    /// markings.
+    pub groups: [Option<&'a str>; 2],
     /// A pet's baby belongs to the pet's owner, so it is born tame.
     pub owner: Option<life::pets::PetOwner>,
 }
@@ -331,9 +337,11 @@ fn spawn_mob_with(
     }
     attach_definition(world, entity, Arc::clone(&archetype.definition))
         .expect("a freshly spawned mob exists and has no definition stack");
-    if let Some(group) = inherited
-        .group
-        .and_then(|name| archetype.definition.group(name))
+    for group in inherited
+        .groups
+        .into_iter()
+        .flatten()
+        .filter_map(|name| archetype.definition.group(name))
     {
         queue_group_change(world, entity, GroupChange::Add(group))
             .expect("the group comes from the mob's own definition");
@@ -365,6 +373,9 @@ fn spawn_mob_with(
         life::genetics::draw_genes(world, entity);
     }
     apply_pending_definitions(world);
+    if archetype.native.wither {
+        boss::wither::born(world, entity, cause == SpawnCause::Loaded);
+    }
     derive_entity(world, entity);
     // What the mob spawned with is what `UpdateAttributes` reports as the
     // defaults; its viewers get every attribute once more after the
@@ -453,6 +464,8 @@ fn spawn_unattached(
         // Turned invisible once its definition applies
         // (`projectile::derive_projectile`).
         EntityMetadata::actor_base()
+    } else if let Some(class) = archetype.vehicle {
+        class.actor_data(archetype.actor_type)
     } else {
         let mut metadata = EntityMetadata::living_base();
         metadata.set_float(
@@ -484,6 +497,9 @@ fn spawn_unattached(
         if archetype.native.witch.is_some() {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
         }
+        if archetype.native.wither {
+            boss::wither::actor_data(&mut metadata);
+        }
         if archetype.native.slime.is_some() {
             // The slime classes' summons carry it at 0 (nothing yet).
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::CLIENT_EVENT, 0);
@@ -497,8 +513,9 @@ fn spawn_unattached(
         (
             MobKind(Arc::clone(archetype)),
             Position(position),
-            // A projectile's head yaw is 0 (its BDS 1.26.51 `AddActor`).
-            if archetype.projectile {
+            // A projectile's and a vehicle's head yaw is 0 (their BDS
+            // 1.26.51 `AddActor`).
+            if archetype.projectile || archetype.vehicle.is_some() {
                 Rotation::with_head_yaw(yaw, 0.0, 0.0)
             } else {
                 Rotation::new(yaw, 0.0)
@@ -519,10 +536,14 @@ fn spawn_unattached(
             crate::entity::components::Projectile,
             crate::entity::projectile::ProjectileFlight {
                 owner: None,
+                bounced_off: None,
                 launched_tick,
                 critical: false,
             },
         ));
+    } else if let Some(class) = archetype.vehicle {
+        // Its box is derived with the composition (`derive_mob_state`).
+        entity.insert((Vehicle::new(class), class.body(0.0, 0.0)));
     } else {
         entity.insert((
             Mob,
@@ -536,6 +557,9 @@ fn spawn_unattached(
         ));
         if archetype.native.allay {
             entity.insert(life::allay::Allay::default());
+        }
+        if archetype.native.imitates {
+            entity.insert(life::imitation::Imitates);
         }
         if let Some(dance) = archetype.native.dance {
             entity.insert(life::dancing::Dances(dance));

@@ -33,6 +33,10 @@ pub struct MountPlace {
     pub yaw: f32,
     pub width: f64,
     pub height: f64,
+    /// How far above its feet its seats are counted from: a player's from its
+    /// eyes, which are its position to clients. Its shoulders are authored 0.2
+    /// below that.
+    pub seat_rise: f64,
 }
 
 /// Where a rider is put.
@@ -103,6 +107,7 @@ mod tests {
         yaw: 0.0,
         width: 0.9,
         height: 0.9,
+        seat_rise: 0.0,
     };
 
     /// The feet of a player that leaves `mount`.

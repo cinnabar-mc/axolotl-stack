@@ -13,8 +13,10 @@
 //! the mob [`Persistent`]. None of them works on a mob out of the player's
 //! reach ([`within_reach`]). After the name tag and the dye come the items
 //! that tame or heal ([`super::pets`]); when nothing applied, with or without
-//! an item, the owner's pet sits down or stands up, and any other mob is
-//! mounted if the player can (`entity::riding::requests`).
+//! an item, the owner's pet sits down or stands up, a sneaking player opens a
+//! mount's screen, and any other mob is mounted if the player can
+//! (`entity::riding::requests`). A wild mount that takes offence at the held
+//! item ends it before all of that (`mounts::temper`).
 //! [`use_spawn_egg_on_block`] is the block-face spawn egg path.
 
 use bevy_ecs::prelude::*;
@@ -46,7 +48,7 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::persistence::{Exchanged, mark_exchanged};
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
-use crate::entity::mob::{MobKind, SpawnCause, constants, spawn_mob};
+use crate::entity::mob::{MobKind, SpawnCause, constants, mounts, spawn_mob};
 use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
@@ -91,6 +93,13 @@ pub fn player_interact(
     if crate::server::game::item_use::fish_bucket::take(world, player, target) {
         return;
     }
+    // A wild mount leaves what angers it with the player and lets nobody on.
+    if held
+        .as_ref()
+        .is_some_and(|held| mounts::temper::takes_offence(world, target, held))
+    {
+        return;
+    }
     let used = held.is_some_and(|held| {
         super::naming::apply_name_tag(world, player, target, &held)
             || apply_dye(world, player, target, &held)
@@ -102,7 +111,9 @@ pub fn player_interact(
     });
     if used {
         world.entity_mut(target).insert((Persistent, Exchanged));
-    } else if !super::pets::command_pet(world, player, target) {
+    } else if !super::pets::command_pet(world, player, target)
+        && !mounts::screen::open_sneaking(world, player, target)
+    {
         crate::entity::riding::requests::use_on(world, player, target);
     }
 }
@@ -114,7 +125,7 @@ pub fn player_interact(
 /// Provisional, as BDS's reach for interactions is not measured: that of its
 /// hits, [`constants::MELEE_REACH`] on a mob and, for a creative player,
 /// [`CREATIVE_REACH`] on another player. Walls do not count, as for hits.
-pub(super) fn within_reach(world: &World, player: Entity, target: Entity) -> bool {
+pub(in crate::entity::mob) fn within_reach(world: &World, player: Entity, target: Entity) -> bool {
     let (Some(eye), Some(feet)) = (
         world.get::<Position>(player).map(|position| position.0),
         world.get::<Position>(target).map(|position| position.0),
@@ -486,6 +497,17 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         resend_held(world, player);
         return true;
     }
+    // One of the held item goes into the mob's slot; nothing happens when the
+    // slot does not take it.
+    if let Some(slot) = row.equip_slot {
+        let Some(one) = held_item(world, player).map(|held| held.split(1).0) else {
+            return false;
+        };
+        if !mounts::storage::equip(world, target, slot, one.with_net_id(0)) {
+            return false;
+        }
+        use_held_item(world, player, None);
+    }
     world.entity_mut(target).insert(InteractedAt(now));
     let mut results = Vec::new();
     if let Some(matcher) = &row.transform_to_item {
@@ -507,6 +529,12 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     }
     if row.use_item || !results.is_empty() {
         use_held_item_with(world, player, row.use_item, results);
+    }
+    if let Some((slot, y_offset)) = row.drop_slot
+        && let Some(stack) = mounts::storage::take_out(world, target, slot)
+        && let Some(feet) = world.get::<Position>(target).map(|p| p.0)
+    {
+        crate::entity::spawn_item_drop(world, feet + DVec3::Y * f64::from(y_offset), stack, None);
     }
     if row.hurt_item > 0 {
         crate::server::game::durability::wear_held(world, player, row.hurt_item);

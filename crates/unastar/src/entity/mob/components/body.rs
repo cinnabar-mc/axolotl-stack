@@ -12,6 +12,7 @@ use unastar_data::actor_components::body;
 
 use super::blocks::NamedBlocks;
 use super::common::{SelfEvent, SelfEventError, UnknownBlock, insert_infallible, self_event};
+use super::vehicle::{self, PushPresets};
 use crate::entity::components::AirSupply;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
@@ -91,6 +92,11 @@ pub struct Pushable {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CannotBeAttacked;
 
+/// `minecraft:not_pickable_from_inside`: a player whose eyes are inside the
+/// mob's box cannot hit it (`mob::combat::player_attack`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotPickableFromInside;
+
 /// Register the breathing, naming and pushing component kinds.
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
@@ -108,10 +114,21 @@ pub fn register_component_kinds(
         remove_nameable,
     )?;
     insert_infallible(builder, |_: body::CannotBeAttacked| CannotBeAttacked)?;
+    insert_infallible(builder, |_: body::NotPickableFromInside| {
+        NotPickableFromInside
+    })?;
     builder.register(
-        |_: body::PushableByEntity| Ok(()),
-        |_, entity| set_pushable(entity, |p| p.by_entity = true),
-        |entity| set_pushable(entity, |p| p.by_entity = false),
+        |b: body::PushableByEntity| vehicle::push_presets(b).map_err(Into::into),
+        |presets: &PushPresets, entity| {
+            set_pushable(entity, |p| p.by_entity = true);
+            if !presets.0.is_empty() {
+                entity.insert(presets.clone());
+            }
+        },
+        |entity| {
+            set_pushable(entity, |p| p.by_entity = false);
+            entity.remove::<PushPresets>();
+        },
     )?;
     builder.register(
         |_: body::PushableByBlock| Ok(()),

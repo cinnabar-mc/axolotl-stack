@@ -1,7 +1,8 @@
 //! The player's behaviour-pack facts the life systems use, compiled once from
 //! the vanilla `minecraft:player` definition: its collision box, its
 //! `minecraft:hurt_on_condition` rows (lava), its `minecraft:breathable` air
-//! supply and its `minecraft:experience_reward` death payout.
+//! supply, its `minecraft:experience_reward` death payout and the shoulders its
+//! `minecraft:rideable` lets parrots sit on.
 
 use std::sync::Arc;
 
@@ -17,6 +18,7 @@ use crate::entity::mob::components::hurt_on_condition::{
     self, HurtCondition, HurtOnConditionError,
 };
 use crate::entity::mob::components::loot::{self, RewardError};
+use crate::entity::mob::components::riding::{self, RideableConfig, RidingError};
 
 /// Why the player definition cannot drive the life systems.
 #[derive(Debug, Error)]
@@ -34,6 +36,8 @@ pub enum PlayerRulesError {
     HurtOnCondition(#[from] HurtOnConditionError),
     #[error(transparent)]
     Reward(#[from] RewardError),
+    #[error(transparent)]
+    Riding(#[from] RidingError),
     #[error("player filter test {test} on {subject} is not implemented")]
     UnsupportedFilterTest { test: String, subject: &'static str },
     #[error("player experience reward uses unsupported query.{0}")]
@@ -55,6 +59,8 @@ pub struct PlayerRules {
     /// `minecraft:experience_reward` `on_death`: the experience a dying
     /// player drops.
     pub experience_on_death: Option<Arc<Expr>>,
+    /// `minecraft:rideable`, which every player carries as a component.
+    pub shoulders: RideableConfig,
 }
 
 /// The player's air supply in ticks, from its `minecraft:breathable`. The
@@ -141,6 +147,7 @@ impl PlayerRules {
             hurt_conditions: hurt.conditions,
             breath,
             experience_on_death: reward.on_death,
+            shoulders: riding::compile_rideable(component(definition)?)?,
         })
     }
 }
@@ -215,6 +222,11 @@ mod tests {
             }
         );
         assert!(rules.experience_on_death.is_some());
+        // One parrot sits on the left shoulder, a second on the right one.
+        let shoulders = &rules.shoulders;
+        assert_eq!((shoulders.seat_count, shoulders.pulls_in), (2, true));
+        let side = |index, riders| shoulders.seat(index, riders).unwrap().position.x;
+        assert!(side(0, 1) > 0.0 && side(0, 2) > 0.0 && side(1, 2) < 0.0);
         // The air written outside the compiled rules (actor data, saved
         // player records) is the definition's.
         assert_eq!(

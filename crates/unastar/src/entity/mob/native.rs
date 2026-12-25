@@ -8,10 +8,11 @@ use super::constants::{
     BAT_FLIGHT_VERTICAL_FACTOR, BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER,
     CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL,
     GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
-    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_CHARGE_SOUND, MOB_SHOOT_SOUND,
-    MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE,
-    VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG,
-    WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
+    MOB_CHARGE_SOUND, MOB_SHOOT_SOUND, MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE,
+    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
+    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
+    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -28,7 +29,7 @@ pub struct NativeTraits {
     /// `None` when the class's check is not modelled.
     pub spawn_class: Option<SpawnClass>,
     /// The wither effect cannot affect the class (the wither skeleton's
-    /// skeleton variant); such a mob may spawn inside a wither rose.
+    /// skeleton variant, the wither); such a mob may spawn inside a wither rose.
     pub immune_to_wither: bool,
     /// The `AMBIENT_SOUND_INTERVAL` actor data before any
     /// `minecraft:ambient_sound_interval` (seconds).
@@ -80,6 +81,9 @@ pub struct NativeTraits {
     pub hover: Option<HoverClass>,
     /// The sounds the class makes as it attacks.
     pub sounds: AttackSounds,
+    /// The horse classes rear (`mob::mounts::rear`) and walk up a whole block
+    /// while somebody drives them.
+    pub rears: bool,
     /// The class flops about on land (`mob::ai::swim`): BDS 1.26.51 plays
     /// `flop` for each of these once its water is gone (buckets-eggs
     /// capture).
@@ -91,6 +95,8 @@ pub struct NativeTraits {
     /// native summon carries 0 with variant 0. Provisional: that it follows
     /// the variant.
     pub puffs: bool,
+    /// The wither (`mob::boss::wither`, `mob::ai::wither`).
+    pub wither: bool,
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
@@ -101,6 +107,8 @@ pub struct NativeTraits {
     pub allay: bool,
     /// The class dances to jukeboxes (`mob::life::dancing`).
     pub dance: Option<DanceClass>,
+    /// The parrot class imitates mobs near it (`mob::life::imitation`).
+    pub imitates: bool,
 }
 
 /// How a class dances to a jukebox.
@@ -207,7 +215,7 @@ pub enum SpawnClass {
 impl NativeTraits {
     pub const fn of(actor_type: ActorType) -> Self {
         let spawn_class = SpawnClass::of(actor_type);
-        let immune_to_wither = matches!(actor_type, ActorType::WitherSkeleton);
+        let immune_to_wither = matches!(actor_type, ActorType::WitherSkeleton | ActorType::Wither);
         let ambient_sound_interval = ambient_sound_interval(actor_type);
         let aux_value = zombie_kind(actor_type);
         // The zombie classes BDS 1.26.51 saved spawn bonuses for (the
@@ -265,6 +273,7 @@ impl NativeTraits {
         };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
         let allay = matches!(actor_type, ActorType::Allay);
+        let imitates = matches!(actor_type, ActorType::Parrot);
         let dance = match actor_type {
             ActorType::Allay => Some(ALLAY_DANCE),
             ActorType::Parrot => Some(PARROT_DANCE),
@@ -282,8 +291,17 @@ impl NativeTraits {
                 | ActorType::Tadpole
                 | ActorType::Tropicalfish
         );
+        let rears = matches!(
+            actor_type,
+            ActorType::Horse
+                | ActorType::Donkey
+                | ActorType::Mule
+                | ActorType::SkeletonHorse
+                | ActorType::ZombieHorse
+        );
         let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
         let puffs = matches!(actor_type, ActorType::Pufferfish);
+        let wither = matches!(actor_type, ActorType::Wither);
         let slime = match actor_type {
             ActorType::Slime => Some(SlimeClass { jump_per_size: 0.0 }),
             ActorType::MagmaCube => Some(SlimeClass {
@@ -312,13 +330,16 @@ impl NativeTraits {
                 armour,
                 hover,
                 sounds,
+                rears,
                 flops,
                 squid,
                 puffs,
+                wither,
                 witch,
                 throws_target,
                 allay,
                 dance,
+                imitates,
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -328,10 +349,15 @@ impl NativeTraits {
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
+                    // Those of the bee, the breeze, the happy ghast and the
+                    // parrot are measured (their BDS 1.26.51 summons).
                     ActorType::Bee
                     | ActorType::Blaze
+                    | ActorType::Breeze
                     | ActorType::Ghast
+                    | ActorType::HappyGhast
                     | ActorType::IronGolem
+                    | ActorType::Parrot
                     | ActorType::SnowGolem => NO_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Cat | ActorType::Ocelot => CAT_FALL_DAMAGE_MULTIPLIER,
                     _ => 1.0,
@@ -353,13 +379,16 @@ impl NativeTraits {
                 armour,
                 hover,
                 sounds,
+                rears,
                 flops,
                 squid,
                 puffs,
+                wither,
                 witch,
                 throws_target,
                 allay,
                 dance,
+                imitates,
             },
         }
     }
@@ -369,7 +398,11 @@ impl AttackSounds {
     const fn of(class: ActorType) -> Self {
         let shoots = matches!(
             class,
-            ActorType::Blaze | ActorType::Ghast | ActorType::SnowGolem
+            ActorType::Blaze
+                | ActorType::Breeze
+                | ActorType::Ghast
+                | ActorType::SnowGolem
+                | ActorType::Wither
         );
         Self {
             shot: if shoots { Some(MOB_SHOOT_SOUND) } else { None },
@@ -379,6 +412,7 @@ impl AttackSounds {
             },
             melee: match class {
                 ActorType::IronGolem => Some(MOB_THROW_SOUND),
+                ActorType::Creaking => Some(MOB_ATTACK_SOUND),
                 _ => None,
             },
         }
@@ -464,9 +498,10 @@ impl SpawnClass {
             | A::SnowGolem
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's check is not measured: taken to be the
-            // animals' (provisional).
+            // The armadillo's and the parrot's checks are not measured: taken
+            // to be the animals' (provisional).
             | A::Armadillo
+            | A::Parrot
             | A::Cat
             | A::Chicken
             | A::Cow

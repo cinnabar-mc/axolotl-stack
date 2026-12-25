@@ -103,6 +103,10 @@ pub const LIVING_GRAVITY: f64 = 0.08;
 pub const LIVING_VERTICAL_DRAG: f64 = 0.98;
 /// Horizontal multiplier per tick: block friction × this (air: this alone).
 pub const LIVING_FRICTION_FACTOR: f64 = 0.91;
+/// How high a step a driven horse walks up (Minecraft Wiki "Horse": one
+/// block). Mojang's note on `minecraft:input_ground_controlled` says half a
+/// block for ridden mobs in general: provisional.
+pub const HORSE_DRIVEN_STEP: f64 = 1.0;
 /// Block friction used when the sampled support block is air.
 pub const DEFAULT_BLOCK_FRICTION: f64 = 0.6;
 /// Ground acceleration is `speed × (NORMAL_GROUND_FRICTION / friction)³`.
@@ -505,7 +509,7 @@ pub const LEGACY_BUCKET_ITEMS: [(i16, &str); 11] = [
 /// modern item; matched without regard to case, as item names are.
 /// Provisional: pmmp's BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
 /// its own `muttonRaw` furnace recipe input.
-pub const LEGACY_ITEM_NAMES: [(&str, &str); 4] = [
+pub const LEGACY_ITEM_NAMES: [(&str, &str); 5] = [
     // The pig's `item_controllable` and `boostable`.
     ("minecraft:carrotOnAStick", "minecraft:carrot_on_a_stick"),
     ("minecraft:muttonRaw", "minecraft:mutton"),
@@ -514,6 +518,11 @@ pub const LEGACY_ITEM_NAMES: [(&str, &str); 4] = [
     ("minecraft:netherStar", "minecraft:nether_star"),
     // The wolf's `healable` items.
     ("minecraft:clownfish", "minecraft:tropical_fish"),
+    // The horse's `equippable` slot (the item's own description id names it).
+    (
+        "minecraft:horsearmordiamond",
+        "minecraft:diamond_horse_armor",
+    ),
 ];
 /// The legacy loot item name that picks its wool item by data value
 /// (the palette colour): `minecraft:wool` with data 14 is red wool.
@@ -1541,3 +1550,68 @@ pub const PARROT_DANCE: super::native::DanceClass = super::native::DanceClass {
     range: 3.0,
     joins_late: false,
 };
+
+// --- The wither, the breeze and the creaking (`mob::boss`, `mob::ai::{wither, breeze}`,
+// `server::game::creaking_heart`) ------------------------------------------------------
+
+/// Ticks a new wither grows (BDS 1.26.51's wither summon: `INV` and
+/// `SPAWNING_FRAMES` 200, health 1).
+pub const WITHER_GROWING_TICKS: u32 = 200;
+/// What the native wither adds to its definition's box height: the summon
+/// shows 3.5 where the definition says 3.
+pub const WITHER_EXTRA_HEIGHT: f32 = 0.5;
+/// The share of its definition's health a wither has at each difficulty. The
+/// easy half is measured (300 of 600, the wither summon); the others are
+/// provisional, from public references (450 on normal, 600 on hard).
+pub const WITHER_HEALTH_SHARE: [f32; 4] = [0.5, 0.5, 0.75, 1.0];
+/// Everything below about the wither is provisional: Java Edition's, whose
+/// wither also grows, bursts, flies above its target and turns its two side
+/// heads on others. The burst that ends its growth:
+pub const WITHER_BURST_POWER: f32 = 7.0;
+/// Ticks between two steps of its health while it grows, and between two
+/// points it regains later.
+pub const WITHER_GROWTH_STEP: u32 = 10;
+pub const WITHER_REGAIN_TICKS: u64 = 20;
+/// Ticks from a hurt to the breaking of the blocks around it.
+pub const WITHER_BREAK_DELAY: u32 = 20;
+/// How far it keeps a target, blocks: as far as its target goal looks.
+pub const WITHER_FOLLOW_RANGE: f32 = 70.0;
+/// How far above its target it hovers until it is armoured, blocks; how far
+/// off across it stops; and how fast it closes in, blocks a tick.
+pub const WITHER_HOVER_ABOVE: f64 = 5.0;
+pub const WITHER_NEAR: f64 = 3.0;
+pub const WITHER_FLIGHT_SPEED: f64 = 0.3;
+/// The share of its vertical speed it keeps a tick, and of the gap to
+/// [`WITHER_FLIGHT_SPEED`] it leaves.
+pub const WITHER_FLIGHT_DRAG: f64 = 0.6;
+/// Ticks between two skulls of the middle head, and its range.
+pub const WITHER_SKULL_INTERVAL: u32 = 40;
+pub const WITHER_SKULL_RANGE: f64 = 20.0;
+/// The side heads: ticks between two looks for a target (and a draw on top),
+/// the same after a shot, their range and how far around the wither they look.
+pub const WITHER_HEAD_LOOK_TICKS: (u32, u32) = (10, 10);
+pub const WITHER_HEAD_RELOAD_TICKS: (u32, u32) = (40, 20);
+pub const WITHER_HEAD_RANGE: f64 = 30.0;
+pub const WITHER_HEAD_SEARCH: (f64, f64) = (20.0, 8.0);
+/// Looks without a target after which a side head fires a blue skull at a
+/// random point within this of the wither (on normal and hard).
+pub const WITHER_IDLE_LOOKS: u32 = 15;
+pub const WITHER_RANDOM_AIM: (f64, f64) = (10.0, 5.0);
+/// One skull of the middle head in this many is a blue one.
+pub const WITHER_BLUE_CHANCE: f32 = 0.001;
+/// Wither skeletons that come as it falls to half its health on normal and
+/// hard, and how far off (provisional: public references for Bedrock).
+pub const WITHER_GUARDS: (u32, u32) = (3, 4);
+pub const WITHER_GUARD_DISTANCE: f64 = 2.5;
+/// The `creakingcrumble` particle, as the public protocol documentation
+/// numbers it.
+pub const CREAKING_CRUMBLE_PARTICLE: i32 = 94;
+/// Degrees a breeze turns its head a tick while it aims a jump.
+pub const BREEZE_HEAD_TURN: f32 = 30.0;
+/// The breeze's actor sounds; provisional: the vanilla resource pack defines
+/// them, no capture shows them sent.
+pub const BREEZE_INHALE_SOUND: &str = "charge";
+pub const BREEZE_JUMP_SOUND: &str = "jump";
+pub const BREEZE_LAND_SOUND: &str = "land";
+/// The creaking's sound as it hits; provisional like [`MOB_SHOOT_SOUND`].
+pub const MOB_ATTACK_SOUND: &str = "attack";

@@ -100,6 +100,7 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
         id if super::fish_bucket::is_fish_bucket(id) => {
             super::fish_bucket::empty(world, player, slot, &stack, [clicked, ctx.target()])
         }
+        id if crate::entity::vehicle::place::places(world, id) => set_down(world, &ctx, id),
         _ => false,
     }
 }
@@ -215,6 +216,18 @@ fn use_one(world: &mut World, ctx: &Use) {
 fn launch_rocket(world: &mut World, ctx: &Use) -> bool {
     use crate::entity::projectile::firework::launch_from_block;
     if !launch_from_block(world, ctx.stack, ctx.clicked, face_offset(ctx.face)) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    true
+}
+
+/// Minecart and boat items: the vehicle on the clicked rail, water or ground
+/// (`entity::vehicle::place`).
+fn set_down(world: &mut World, ctx: &Use, item: &str) -> bool {
+    use crate::entity::vehicle::place::use_on_block;
+    if !use_on_block(world, ctx.player, item, ctx.clicked, face_offset(ctx.face)) {
         return false;
     }
     use_one(world, ctx);

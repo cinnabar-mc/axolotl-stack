@@ -26,7 +26,10 @@ use crate::entity::definition::components::{
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::effects::EffectModifiers;
-use crate::entity::mob::constants::LIVING_FRICTION_FACTOR;
+use crate::entity::mob::constants::{
+    HORSE_DRIVEN_STEP, LIVING_FRICTION_FACTOR, WITHER_EXTRA_HEIGHT,
+};
+use crate::entity::mob::mounts::steer::Driven;
 
 /// Inputs of the derived state, gathered from the current composition.
 #[allow(clippy::type_complexity)]
@@ -47,7 +50,8 @@ type DeriveInputs<'a> = (
     BlockInputs<'a>,
 );
 
-/// What decides how the mob meets blocks and the air, and its cold.
+/// What decides how the mob meets blocks and the air, its cold, and who drives
+/// it.
 type BlockInputs<'a> = (
     Option<&'a BlockClimber>,
     Option<&'a StandsOnPowderSnow>,
@@ -56,6 +60,7 @@ type BlockInputs<'a> = (
     Option<&'a Freezing>,
     Has<AirNavigation>,
     Has<GlideMovement>,
+    Option<&'a Driven>,
 );
 
 /// Derived state of one mob from its composition.
@@ -94,20 +99,31 @@ fn derive(
         water,
         air,
         modifiers,
-        (climber, light, immunity, gear, cold, flies, glides),
+        (climber, light, immunity, gear, cold, flies, glides, driven),
     ): DeriveInputs<'_>,
     flags: &ActorFlags,
 ) -> Derived {
     let scale = scale.map_or(1.0, |s| s.value);
     // Published rule: negative collision dimensions count as zero.
-    let (width, height) = collision.map_or((0.0, 0.0), |b| (b.width.max(0.0), b.height.max(0.0)));
+    let (width, mut height) =
+        collision.map_or((0.0, 0.0), |b| (b.width.max(0.0), b.height.max(0.0)));
+    if kind.0.native.wither {
+        height += WITHER_EXTRA_HEIGHT;
+    }
     let (gravity, has_collision) =
         physics.map_or((false, false), |p| (p.has_gravity, p.has_collision));
-    let mut body = PhysicsBody::living(f64::from(width * scale), f64::from(height * scale));
+    let (body_width, body_height) = (f64::from(width * scale), f64::from(height * scale));
+    let mut body = PhysicsBody::living(body_width, body_height);
     body.wing_flap_drag = kind.0.native.wing_flap_drag;
     body.wall_climber = walk.is_some_and(|w| w.climbs_walls);
     if let Some(step) = step {
-        body.step_height = f64::from(step.base);
+        body.step_height = f64::from(if driven.is_some() {
+            step.controlled
+        } else {
+            step.base
+        });
+    } else if driven.is_some() && kind.0.native.rears {
+        body.step_height = HORSE_DRIVEN_STEP;
     }
     body.water_drag = water.map(|w| f64::from(w.drag_factor));
     if !gravity {
@@ -132,6 +148,9 @@ fn derive(
         // do too; provisional, none of BDS's is measured moving.
         body.gravity = 0.0;
         body.vertical_drag = LIVING_FRICTION_FACTOR * kind.0.native.flight_vertical_factor;
+    }
+    if let Some(class) = kind.0.vehicle {
+        body = class.body(body_width, body_height);
     }
     Derived {
         body,
@@ -245,6 +264,7 @@ type DeriveTrigger = Or<(
     Changed<AirSupply>,
     Changed<ActorFlags>,
     Changed<MobEquipment>,
+    Changed<Driven>,
 )>;
 
 /// System: re-derive body, flags, metadata and attributes of mobs whose

@@ -1,14 +1,12 @@
 //! What can be heard, and how it reads on a comparator.
 
-use serde_json::Value;
-
 /// Something an actor or a block does that listeners hear.
 ///
 /// The frequencies are the Minecraft Wiki's table for both editions ("Sculk
 /// Sensor"), not measured on BDS. The names of the four a definition can emit
 /// (`emit_vibration`) are the definition's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum GameEvent {
+pub enum GameEvent {
     Step,
     Swim,
     Flap,
@@ -92,17 +90,12 @@ impl GameEvent {
         )
     }
 
-    /// Where the event a definition's `emit_vibration` names is in
-    /// [`AUTHORED`]; `None` for one the runtime does not know.
-    pub(crate) fn authored_index(action: &Value) -> Option<u32> {
-        let name = action.get("vibration")?.as_str()?;
-        let index = AUTHORED.iter().position(|(known, _)| *known == name)?;
-        u32::try_from(index).ok()
-    }
-
-    /// The event at `index` of [`AUTHORED`].
-    pub(crate) fn authored(index: u32) -> Option<Self> {
-        let (_, event) = AUTHORED.get(usize::try_from(index).ok()?)?;
-        Some(*event)
+    /// The event a definition's `emit_vibration` names; `None` for one the
+    /// runtime does not know.
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        AUTHORED
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, event)| *event)
     }
 }
