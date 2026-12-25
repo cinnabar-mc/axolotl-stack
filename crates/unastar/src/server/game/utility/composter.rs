@@ -79,6 +79,11 @@ pub(crate) fn fill_composter(world: &mut World, pos: IVec3, item: &ItemStack) ->
             add(world, pos, level, chance);
             true
         }
+        (Some(COMPOST), _) => {
+            // As a click does: its tick may have been forgotten.
+            schedule(world, pos, READY_TICKS, Due::ComposterReady);
+            false
+        }
         _ => false,
     }
 }

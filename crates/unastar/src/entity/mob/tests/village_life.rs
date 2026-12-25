@@ -8,6 +8,7 @@ use bevy_ecs::system::RunSystemOnce;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
 use unastar_data::actor_components::body::ActorDamageCause;
+use unastar_data::game_rules::GameRuleValue;
 use uuid::Uuid;
 
 use super::drowned::summon;
@@ -34,7 +35,7 @@ use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
 use crate::server::game::farming::{self, FarmWork};
 use crate::server::game::world_stack;
-use crate::world::rules::{GameRuleValue, GameRules};
+use crate::world::rules::GameRules;
 
 const GOLEM: &str = "minecraft:iron_golem";
 const FROM_VILLAGE: &str = "minecraft:from_village";
