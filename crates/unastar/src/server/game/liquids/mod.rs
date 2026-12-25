@@ -49,7 +49,7 @@ use unastar_data::liquids::{Holds, LiquidBlock, Reaction};
 
 use super::block_update::shape::{CORNERABLE_STAIRS, stair_facing};
 use super::block_update::{NEIGHBOURS, Pass, UpdateTarget};
-use super::chunk_work::{Clock, Column, Due, Waits, column_of};
+use super::chunk_work::{ChunkWaits, Clock, Column, Due, column_of};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, MissingBlock, StateValue};
 use crate::registry::collision::Side;
@@ -249,7 +249,7 @@ impl Work {
 #[derive(Resource)]
 pub(crate) struct Liquids {
     clock: Clock,
-    pub(super) waits: Waits,
+    pub(super) waits: ChunkWaits,
     /// Positions with a pending tick.
     pending: HashSet<IVec3>,
     /// The chunk order of a test, which has no world to ask.
@@ -265,7 +265,7 @@ impl Liquids {
     pub(crate) fn new(states: LiquidStates) -> Self {
         Self {
             clock: Clock::default(),
-            waits: Waits::default(),
+            waits: ChunkWaits::default(),
             pending: HashSet::new(),
             #[cfg(test)]
             order: super::chunk_work::ChunkOrder::seeded(0),

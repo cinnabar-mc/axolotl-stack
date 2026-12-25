@@ -5,15 +5,16 @@
 //! when both are willing. A villager is willing after a trade, or once it has
 //! eaten: 12 points of food, a loaf counting 4 and a carrot, potato or
 //! beetroot 1. It eats when it finds a mate, never for nothing. After the
-//! birth neither is willing, and both rest for five minutes.
+//! birth neither is willing until it eats again, which may be at once.
 //!
 //! The beds are those of the last census with room above them
 //! ([`super::census`]). The child counts from its birth on, so a village is
 //! never fuller than its beds.
 //!
-//! BDS keeps `Willing` in a villager's record, and so does this server. The
-//! food, the rest and that trades make villagers willing are the Minecraft
-//! Wiki's; none of it is measured.
+//! BDS keeps `Willing` in a villager's record, and so does this server. The three
+//! loaves, that nobody rests and that a child needs a bed are BDS 1.26.51's
+//! (`measured/technical/village_children.json`). The other food and that trades make
+//! villagers willing are the Minecraft Wiki's, and not measured.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::EnumsActorEvent;
@@ -27,7 +28,7 @@ use crate::entity::mob::components::OffspringConfig;
 use crate::entity::mob::components::village_life::ReceiveLoveGoal;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::interaction::interact::broadcast_actor_event;
-use crate::entity::mob::state::{BreedCooldown, Dead};
+use crate::entity::mob::state::Dead;
 use crate::entity::mob::{Inherited, MobKind, spawn_offspring};
 
 /// What each food is worth, best first.
@@ -39,10 +40,10 @@ const FOOD: [(&str, u32); 4] = [
 ];
 /// What makes a villager willing.
 const MEAL: u32 = 12;
-/// The rest after a birth.
-const COOLDOWN_TICKS: u64 = 6000;
-/// How long a courted villager waits for the other one.
-pub const COURT_TICKS: u64 = 300;
+/// How long two villagers are together before the birth. BDS 1.26.51's have no child
+/// sooner than 320 ticks after they got bread or after the last one, and nothing else
+/// but the food keeps them from the next.
+pub const COURT_TICKS: u64 = 320;
 /// How close the two must be for a child.
 const TOUCH: f64 = 3.0;
 
@@ -82,14 +83,10 @@ pub fn village_with_room(world: &World, mob: Entity) -> Option<&Village> {
 
 /// Whether `mob` can have a child now, if it eats what it carries.
 pub fn is_ready(world: &World, mob: Entity, now: u64) -> bool {
-    let rested = world
-        .get::<BreedCooldown>(mob)
-        .is_none_or(|rest| rest.until_tick <= now);
     let courted = world
         .get::<Courted>(mob)
         .is_some_and(|courted| courted.until > now);
-    rested
-        && !courted
+    !courted
         && world.get::<ReceiveLoveGoal>(mob).is_some()
         && world.get::<Dead>(mob).is_none()
         && !is_child(world, mob)
@@ -212,12 +209,7 @@ fn birth(world: &mut World, mob: Entity, mate: Entity) {
         }),
     );
     for lover in [mob, mate] {
-        world
-            .entity_mut(lover)
-            .remove::<Willing>()
-            .insert(BreedCooldown {
-                until_tick: now + COOLDOWN_TICKS,
-            });
+        world.entity_mut(lover).remove::<Willing>();
     }
 }
 

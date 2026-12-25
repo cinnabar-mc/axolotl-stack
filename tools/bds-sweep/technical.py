@@ -337,12 +337,15 @@ def thin(rows: list) -> list:
     return kept
 
 
-def fixture(group: str, one: Path, two: Path, whole: bool, method: str, leave_out: str = '') -> None:
+def fixture(group: str, one: Path, two: Path, whole: bool, method: str, leave_out: str = '', without: str = '') -> None:
     """Commits two runs of a group and lists them in the manifest of the measured tables."""
     import summarize
     first, second = (json.loads(path.read_text(encoding='utf-8')) for path in (one, two))
     if first.keys() != second.keys():
         raise SystemExit('the runs hold different scenarios')
+    if without:
+        first, second = ({key: case for key, case in run.items() if not re.fullmatch(without, key)} for run in (first, second))
+        method += f' (without the scenarios {without}, which did not play as meant)'
     if broken := [key for run in (first, second) for key, case in run.items() if case.get('errors')]:
         raise SystemExit(f'scenarios with refused commands: {sorted(set(broken))}')
     if leave_out:
@@ -398,6 +401,7 @@ def main() -> None:
     p.add_argument('group')
     p.add_argument('files', nargs='*', type=Path, help='two runs (the last two without it)')
     p.add_argument('--whole', action='store_true', help='keep every tick of moving entities')
+    p.add_argument('--without', default='', help='scenarios of these names (a regular expression) stay out, and the method says so')
     p.add_argument('--leave-out', default='', help='rows of these names (a regular expression) stay out of the fixture')
     p.add_argument('--method', default='', help='what the group plays, for the manifest')
     args = parser.parse_args()
@@ -406,7 +410,7 @@ def main() -> None:
     elif args.action == 'fixture':
         runs = [path for path in (bds_runtime.RUNTIME / 'captures' / 'technical').glob(f'{args.group}-*.json')
                 if re.fullmatch(rf'{args.group}-\d{{8}}T\d{{6}}Z', path.stem)]
-        fixture(args.group, *(args.files or sorted(runs)[-2:]), args.whole, args.method, args.leave_out)
+        fixture(args.group, *(args.files or sorted(runs)[-2:]), args.whole, args.method, args.leave_out, args.without)
     else:
         for group in args.groups:
             files = [play(group, args.timeout, dict(p.split('=', 1) for p in args.property), args.label) for _ in range(args.repeat)]

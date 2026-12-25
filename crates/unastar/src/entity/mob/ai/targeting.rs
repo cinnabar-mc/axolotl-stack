@@ -71,6 +71,10 @@ pub struct TargetStates {
     pub target: Option<Entity>,
     /// The goal that set it.
     source: Option<TargetSource>,
+    /// `behavior.nearest_attackable_target` set it before the goals were rebuilt: the
+    /// new goal still judges it (a vindicator's target turns it angry, which
+    /// rebuilds them).
+    orphaned: bool,
     /// The target `can_start` found, adopted by `start`.
     pub(super) staged: Option<Entity>,
     /// The entry of the nearest-attackable-target goal the target matched.
@@ -216,6 +220,14 @@ impl GoalContext<'_> {
         if self.states.targets.source.is_some() {
             return;
         }
+        let entry = self.states.targets.entry;
+        let judged = self.states.targets.orphaned
+            && self
+                .config::<NearestAttackableTargetGoal>()
+                .is_some_and(|goal| entry.is_some_and(|entry| entry < goal.base.entries.len()));
+        if judged && !self.nearest_target_can_continue() {
+            return;
+        }
         let Some(target) = self.states.targets.target else {
             return;
         };
@@ -229,9 +241,10 @@ impl GoalContext<'_> {
     /// The follow range: the nearest-attackable-target goal's
     /// `within_radius` (or the prioritized one's), else the follow range
     /// attribute's base
-    /// (`minecraft:follow_range`, else the native default). The spawn bonus
-    /// of the zombie classes is kept but not applied: its effect on the AI
-    /// is not measured.
+    /// (`minecraft:follow_range`, else the native default) with the bonus the
+    /// zombie classes roll at spawn. A pigman of BDS 1.26.51 that was hit from
+    /// 24 blocks away kept its target, one 40 away lost it
+    /// (`testdata/bds-1.26.51-pigman-anger.json`).
     pub(super) fn follow_range(&self) -> f64 {
         if let Some(radius) = self
             .config::<NearestAttackableTargetGoal>()
@@ -248,7 +261,7 @@ impl GoalContext<'_> {
         }
         self.config::<FollowRange>()
             .map_or(f64::from(DEFAULT_FOLLOW_RANGE), |range| {
-                f64::from(range.base)
+                f64::from(range.base * (1.0 + range.spawn_bonus.unwrap_or(0.0)))
             })
     }
 
@@ -535,6 +548,7 @@ impl GoalContext<'_> {
         self.start_targeting();
         self.set_target(target);
         self.states.targets.source = Some(source);
+        self.states.targets.orphaned = false;
     }
 
     /// Whether the current target stays valid this tick; drops the target
@@ -789,13 +803,27 @@ impl TargetStates {
         };
     }
 
-    /// Forget everything when the goal composition is rebuilt.
+    /// Forget everything when the goal composition is rebuilt but the target, and
+    /// how the nearest-attackable-target goal judges the one it set.
     pub fn reset(&mut self) {
-        let target = self.target;
+        let orphaned = self.orphaned || self.source == Some(TargetSource::Nearest);
+        let rule = if orphaned {
+            Self {
+                orphaned: self.target.is_some(),
+                entry: self.entry,
+                must_see: self.must_see,
+                forget_ticks: self.forget_ticks,
+                unseen: self.unseen,
+                reevaluate: self.reevaluate,
+                ..Self::default()
+            }
+        } else {
+            Self::default()
+        };
         *self = Self {
-            target,
+            target: self.target,
             retaliated_for: self.retaliated_for,
-            ..Self::default()
+            ..rule
         };
     }
 }

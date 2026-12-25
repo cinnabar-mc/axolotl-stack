@@ -512,6 +512,35 @@ fn beds_blow_up_outside_the_overworld() {
     }
 }
 
+/// Outside the Overworld a bed that blows up shows its other half's particles first
+/// (Q9), and a straw bed is gone without a blast.
+#[test]
+fn a_straw_bed_ends_without_a_blast_outside_the_overworld() {
+    let (foot, head) = (CELL - IVec3::X, CELL);
+    for (straw, dimension) in [(true, Nether), (true, TheEnd), (false, Nether)] {
+        let mut arena = Arena::new(dimension);
+        let (block, facing) = if straw {
+            ("straw_bed", r#""minecraft:cardinal_direction"="east""#)
+        } else {
+            ("bed", r#""direction"=3"#)
+        };
+        arena.set(
+            foot,
+            &format!("{block} [{facing},\"head_piece_bit\"=false]"),
+        );
+        arena.set(head, &format!("{block} [{facing},\"head_piece_bit\"=true]"));
+        arena.player.drain();
+        arena.click(foot);
+        assert_ne!(arena.name(foot), block, "{dimension}");
+        assert_ne!(arena.name(head), block, "{dimension}");
+        let died = health(&arena.server, arena.player.actor) == Some(0.0);
+        assert_eq!(died, !straw, "{dimension}");
+        let particles = |event: &McpePacketData| matches!(event, McpePacketData::LevelEventPacket(event) if event.event_id == 2021);
+        assert_eq!(arena.player.count(particles), usize::from(!straw));
+        assert!(!arena.has::<PlayerSpawnPoint>() && !arena.has::<Sleeping>());
+    }
+}
+
 /// A click on a charged anchor explodes but in the Nether (Q9).
 #[test]
 fn an_anchor_explodes_outside_the_nether() {

@@ -626,3 +626,26 @@ fn slimes_hurt_a_touching_player_like_bds() {
     }
     assert!(checked > 0);
 }
+
+/// `behavior.slime_float`: slimes and magma cubes come up from the floor of a pool,
+/// and stay down there without the goal.
+#[test]
+fn slimes_come_up_from_under_water() {
+    use crate::entity::mob::components::HopFloatGoal;
+    let water = super::facets::block("minecraft:water");
+    for identifier in ["minecraft:slime", "minecraft:magma_cube"] {
+        for floats in [true, false] {
+            let mut a = super::rabbit::field(850, GameMode::Creative, 1, |pos| {
+                (64..=74).contains(&pos.y).then_some(water)
+            });
+            a.move_player(DVec3::new(-14.5, 76.0, -14.5));
+            let mob = a.adult(identifier, DVec3::new(0.5, 65.0, 0.5));
+            if !floats {
+                a.world().entity_mut(mob).remove::<HopFloatGoal>();
+            }
+            a.ticks(280);
+            let feet = a.feet(mob).y;
+            assert_eq!(feet > 71.5, floats, "{identifier} at {feet}");
+        }
+    }
+}

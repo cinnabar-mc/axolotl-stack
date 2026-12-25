@@ -82,15 +82,18 @@ pub struct SwimIdleGoal {
     pub idle_ticks: u32,
 }
 
-/// `minecraft:flocking`: how a swimmer keeps to its school. The minimum and
-/// maximum heights and the low flock limit are not used yet, nor `in_water`:
-/// only the swim control flocks, so the dolphin, which authors `false`,
+/// `minecraft:flocking`: how a swimmer keeps to its school. `in_water` is not
+/// used: only the swim control flocks, so the dolphin, which authors `false`,
 /// flocks in water like the fish.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct FlockingConfig {
     pub influence_radius: f64,
     /// Neighbours looked at, at most.
     pub neighbours: usize,
+    /// The fewest neighbours that make a school.
+    pub fewest: usize,
+    /// How high over the ground under it a school swims, at least and at most.
+    pub heights: (f64, f64),
     pub loner_chance: f32,
     /// Only the same variant, mark variant and colours flock together.
     pub match_variants: bool,
@@ -160,6 +163,10 @@ fn compile_flocking(b: body::Flocking) -> FlockingConfig {
         neighbours: usize::try_from(b.high_flock_limit.saturating_sub(1))
             .unwrap_or(0)
             .min(MAX_FLOCK_NEIGHBOURS),
+        fewest: usize::try_from(b.low_flock_limit.saturating_sub(1))
+            .unwrap_or(0)
+            .min(MAX_FLOCK_NEIGHBOURS),
+        heights: (f64::from(b.min_height), f64::from(b.max_height)),
         loner_chance: b.loner_chance.clamp(0.0, 1.0),
         match_variants: b.match_variants,
         use_center_of_mass: b.use_center_of_mass,

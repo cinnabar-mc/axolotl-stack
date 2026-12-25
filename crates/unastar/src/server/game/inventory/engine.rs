@@ -568,9 +568,12 @@ impl Request<'_, '_> {
         }
         let a = self.stack(&src).clone();
         let b = self.stack(&dst).clone();
+        // BDS 1.26.51 swaps two stacks, never a stack and nothing.
+        if b.is_empty() {
+            return Err(Status::Failedtovalidatedstslot);
+        }
         let fits = |stack: &ItemStack, slot: &Slot| {
-            stack.is_empty()
-                || (self.accepts(slot, stack) && stack.count <= self.set_count(slot, stack))
+            self.accepts(slot, stack) && stack.count <= self.set_count(slot, stack)
         };
         if !fits(&a, &dst) || !fits(&b, &src) || !self.bundles_take_swap(&src, &dst) {
             return Err(Status::Cannotswapitem);
@@ -1304,6 +1307,37 @@ mod regressions {
             ),
             (diamond, original)
         );
+    }
+
+    /// `technical/crafts.json`, `swap, nothing in the first` and the crafts
+    /// that end in a swap: BDS moves nothing and names the empty slot.
+    #[test]
+    fn a_swap_with_an_empty_slot_is_refused_like_on_bds() {
+        let mut h = Harness::new();
+        let original = h.seed(0, 8);
+        for (request, source, destination, refusal) in [
+            (
+                -1,
+                main(0, original),
+                main(3, 0),
+                Status::Failedtovalidatedstslot,
+            ),
+            (
+                -3,
+                main(3, 0),
+                main(0, original),
+                Status::Failedtovalidatesrcslot,
+            ),
+        ] {
+            let swap = Action::SwapActionData(ItemStackRequestCerealSwapActionData {
+                source,
+                destination,
+                ..Default::default()
+            });
+            assert_eq!(status(&h.run(request, vec![swap])), refusal);
+            assert_eq!(h.main.item(0).unwrap().net_id, original);
+            assert!(h.main.item(3).unwrap().is_empty());
+        }
     }
 
     #[test]
@@ -2068,7 +2102,8 @@ mod regressions {
 
         /// A client sees 60 planks and crafts 4 onto them; a pickup has just made it 62,
         /// which keeps the stack's ID. Two would fit and two would be gone: refused, and
-        /// the log is still there. Onto the 60 it is done.
+        /// the log is still there. Onto the 60 it is done: planks that were crafted stack
+        /// with planks from anywhere else.
         #[test]
         fn a_craft_onto_a_stack_that_grew_loses_nothing() {
             for (there, left) in [(60, 0), (62, 1), (64, 1)] {
@@ -2264,10 +2299,7 @@ mod regressions {
             assert_eq!(actual.item().unwrap().network_id(), expected.id);
             assert_eq!(u32::try_from(actual.damage).unwrap(), expected.auxvalue);
             assert_eq!(actual.runtime_id, expected.block_runtime_id);
-            assert_eq!(
-                actual.nbt().map(|b| &b[..]),
-                Some(expected.user_data_buffer.as_ref())
-            );
+            assert_eq!(actual.user_data(), expected.user_data_buffer);
             assert_eq!(u16::from(actual.count), expected.stacksize);
             assert_eq!(actual.damage, 15);
             assert!(!expected.user_data_buffer.is_empty());

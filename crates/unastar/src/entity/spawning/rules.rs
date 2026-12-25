@@ -197,7 +197,7 @@ impl SpawnTarget {
             },
             None => Self::Blocked(format!(
                 "the native spawn check of {name}'s class {} is not modelled",
-                archetype.actor_type.name()
+                archetype.actor_type.map_or("of its own", ActorType::name)
             )),
         }
     }

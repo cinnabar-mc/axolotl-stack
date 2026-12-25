@@ -362,8 +362,8 @@ impl GoalContext<'_> {
             return false;
         };
         // Another player's pet is left alone, unless it is a wolf.
-        !PET_NEVER_ATTACKS.contains(&kind)
-            && (kind == PET_FAIR_GAME || !pets::is_tamed(self.world, target))
+        !kind.is_some_and(|kind| PET_NEVER_ATTACKS.contains(&kind))
+            && (kind == Some(PET_FAIR_GAME) || !pets::is_tamed(self.world, target))
     }
 
     fn recent(&self, tick: u64) -> bool {

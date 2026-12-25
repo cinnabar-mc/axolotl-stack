@@ -26,7 +26,9 @@ pub(crate) mod commands;
 #[cfg(test)]
 mod conservation;
 pub(crate) mod containers;
+mod content;
 pub(crate) mod copper;
+mod crackle;
 pub(crate) mod creaking_heart;
 pub(crate) mod current_structure;
 mod dragon_egg;
@@ -105,10 +107,11 @@ pub(crate) use blocks::{commit_block_event, reject_block_event};
 pub use commands::ConsoleCommands;
 pub(crate) use containers::unpack_carried;
 pub use containers::{command_container_slots, command_set_container_slot};
+use content::Content;
 pub(crate) use growth::pollinate;
 pub use inventory::RequestIdAssignments;
 pub(crate) use inventory::actor_pick::ActorPickItems;
-pub(crate) use inventory::stations::StationRules;
+pub(crate) use inventory::stations::{StationRules, repair::Repairs};
 pub(crate) use inventory::{
     FatalInventoryRequest, close_block_window, close_every_window, send_armour_slot, send_offhand,
     send_window,
@@ -154,7 +157,7 @@ use crate::entity::systems::{
 };
 use crate::network::SessionId;
 use crate::registry::addons::Addons;
-use crate::registry::{BiomeRegistry, BlockRegistry, EntityRegistry, ItemRegistry};
+use crate::registry::{BlockRegistry, ItemRegistry};
 use crate::server::broadcast::{
     EntityGrid, broadcast_block_updates, cleanup_despawned_entities, sync_actor_viewers,
     sync_spatial_chunks, tick_block_breaking,
@@ -166,7 +169,6 @@ use crate::world::ecs::{
     ColumnLoads, LastPublisherState, PlayerDespawnedEvent, PlayerSpawnedEvent, StreamStats,
     on_block_changed, register_chunk_systems,
 };
-use unastar_data::spawn_rules::SpawnRuleFile;
 
 // Re-export public types
 pub use super::config::ServerConfig;
@@ -331,7 +333,11 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
         air: world
             .get::<crate::entity::player_life::breath::PlayerBreath>(entity)
             .filter(|_| !dead)
-            .map_or(crate::storage::default_air(), |breath| breath.air),
+            .map_or(crate::storage::default_air(), |breath| {
+                // A pack's player can have more; the record keeps vanilla's.
+                let (least, most) = (crate::storage::LOWEST_AIR, crate::storage::default_air());
+                breath.air.clamp(least, most)
+            }),
         inventory: inventory
             .map(|inventory| inventory.0.slots().iter().map(Into::into).collect())
             .unwrap_or_default(),
@@ -444,8 +450,8 @@ fn restore_items(
     let mut ui = PlayerUi::default();
     ui.set_cursor(cursor);
     // No window is open now: what a crafting grid or station held goes back to
-    // the inventory. A stack that does not fit waits in its UI slot: a grid's or a
-    // trade's until its screen opens, a station's until any screen closes.
+    // the inventory. A stack that does not fit waits in its UI slot
+    // until its screen opens.
     for (slot, item) in std::mem::take(&mut saved.ui).into_iter().enumerate() {
         let item = item.restore(items)?;
         if slot == crate::entity::components::CURSOR_SLOT || item.is_empty() {
@@ -484,36 +490,7 @@ impl GameServer {
 
     /// A server whose data are the vanilla ones with `addons` laid over them.
     pub fn with_addons(config: ServerConfig, mut addons: Addons) -> Self {
-        let tables = addons.tables();
-        let blocks = addons.blocks(config.block_network_ids, tables);
-        let mut items = addons.items(check_station_rules);
-        let new_blocks: Vec<String> = blocks
-            .iter()
-            .filter(|block| unastar_data::blocks::get(&block.string_id).is_none())
-            .map(|block| block.string_id.clone())
-            .collect();
-        items.set_added_blocks(blocks.added_network_numbers().collect());
-        let items = Arc::new(items);
-        let (definitions, actor_properties, mobs) = addons.mobs(&items, tables);
-        let mut entities = EntityRegistry::new();
-        entities.load_vanilla(&definitions);
-        let new_entities = Addons::list_actors(&mut entities, &definitions);
-        let new_items: Vec<String> = items
-            .iter()
-            .filter(|item| item.is_new())
-            .map(|item| item.identifier().to_owned())
-            .collect();
-        let command_names =
-            crate::command::CommandRegistry::with_names(&new_items, &new_entities, &new_blocks);
-        let mut biomes = BiomeRegistry::new();
-        biomes.load_vanilla();
-        let (recipes, crafting_catalog, crafting_executor) =
-            addons.recipes(&items, &blocks, |catalog| {
-                crate::crafting::unlocks::compile(catalog, &items)
-                    .map(|_| ())
-                    .map_err(|error| error.to_string())
-            });
-        let spawn_rules = addons.spawn_rules();
+        let content = Content::of(&mut addons, config.block_network_ids);
         for problem in addons.problems() {
             warn!("Behaviour pack: {problem}");
         }
@@ -542,20 +519,11 @@ impl GameServer {
             .start_game_template
             .movement_settings
             .server_authoritative_block_breaking = true;
-        world_template.item_registry = Arc::new(items.to_packet());
-        world_template.biome_definitions = Arc::new(biomes.to_packet());
-        world_template.available_entities =
-            Arc::new(entities.to_available_entity_identifiers_packet());
-        let block_ids = config.block_network_ids;
-        let mut creative = Self::build_creative_content(&items, &blocks, block_ids);
-        addons.show(&mut creative, &items, &blocks, block_ids);
-        world_template.creative_content = Arc::new(creative);
-        world_template.start_game_template.block_properties = blocks.to_block_properties();
+        content.advertise(&mut world_template);
         world_template
             .start_game_template
-            .block_network_ids_are_hashes = block_ids.is_hashed();
+            .block_network_ids_are_hashes = config.block_network_ids.is_hashed();
         world_template.jigsaw_structures = Arc::new(join_data::jigsaw_structures());
-        world_template.voxel_shapes = Arc::new(join_data::voxel_shapes());
 
         // Difficulty from the config, Bedrock's default game rules and a
         // fresh clock, until `world::level_data` restores the saved ones.
@@ -573,14 +541,7 @@ impl GameServer {
 
         // What belongs to the server and not to one dimension
         // (`dimension::scope` lists it all).
-        ecs.world_mut().insert_resource(tables);
-        ecs.world_mut().insert_resource(definitions);
-        ecs.world_mut().insert_resource(actor_properties);
-        ecs.world_mut().insert_resource(mobs);
-        ecs.world_mut()
-            .insert_resource(crate::registry::entity::EntityRegistryResource(Arc::new(
-                entities,
-            )));
+        content.install(ecs.world_mut());
         ecs.world_mut()
             .insert_resource(types::ServerWorldTemplate(world_template.clone()));
         ecs.world_mut()
@@ -598,25 +559,15 @@ impl GameServer {
         ecs.world_mut().init_resource::<OnlinePlayers>();
         ecs.world_mut()
             .init_resource::<crate::world::clock::ClockSync>();
-        ecs.world_mut().insert_resource(command_names);
         ecs.world_mut().insert_resource(ItemEntityIdCounter(100000));
-        ecs.world_mut()
-            .insert_resource(types::RecipeRegistryResource(Arc::new(recipes)));
-        ecs.world_mut()
-            .insert_resource(types::CraftingCatalogResource(crafting_catalog));
-        ecs.world_mut()
-            .insert_resource(types::CraftingExecutorResource(Arc::new(crafting_executor)));
         maps::install(ecs.world_mut());
         ecs.world_mut().init_resource::<StreamStats>();
-        ecs.world_mut().init_resource::<hunger::ExhaustionValues>();
         // Player damage, death and respawn; players respawn where the
         // template spawns them until the runtime resolves the world spawn.
         crate::entity::player_life::install(
             ecs.world_mut(),
             crate::server::connect::spawn_to_dvec3(&world_template.start_game_template.position),
-        )
-        .expect("vanilla player definition");
-        Self::install_rules(&mut ecs, items, blocks, &spawn_rules);
+        );
 
         // A server configured to run another dimension runs only that one.
         let rules = if home == Dimension::Overworld {
@@ -660,7 +611,7 @@ impl GameServer {
     /// them by now, but in another dimension's world they arrive only after
     /// it is built ([`dimension::within`]), so that would panic there or bring
     /// a second one. What a system needs of them it reads when it runs, and
-    /// what is compiled from them belongs to [`Self::install_rules`]. The test
+    /// what is compiled from them belongs to [`Content`]. The test
     /// `nested_dimensions_keep_their_own_things_and_share_the_servers` builds
     /// all three.
     fn install_dimension(
@@ -1002,6 +953,7 @@ impl GameServer {
                 crate::entity::projectile::cloud::tick_clouds,
                 crate::entity::projectile::firework::tick_rockets,
                 crate::entity::projectile::eye::tick_eyes,
+                crate::entity::projectile::ominous::tick_item_spawners,
             )
                 .chain()
                 .in_set(PhysicsSet)
@@ -1117,6 +1069,8 @@ impl GameServer {
                 containers::begin_tick,
                 utility::begin_tick,
                 chunk_work::tick_chunks,
+                nature::lift_by_geysers,
+                crackle::crackle,
             )
                 .chain()
                 .after(PacketApplySet)
@@ -1174,8 +1128,11 @@ impl GameServer {
                 .after(containers::end_tick),
         );
         // Jukeboxes: ticks playing and the actor data changed last tick.
-        ecs.schedule_mut()
-            .add_systems(jukebox::tick_jukeboxes.in_set(EntityLogicSet));
+        ecs.schedule_mut().add_systems(
+            jukebox::tick_jukeboxes
+                .in_set(EntityLogicSet)
+                .before(redstone::decide),
+        );
         // Mobs dancing to them, and allays healing.
         ecs.schedule_mut().add_systems(
             (
@@ -1192,7 +1149,11 @@ impl GameServer {
         // the sculk blocks change (exclusive: edits chunks), before the
         // circuit sees what the sensors power.
         ecs.schedule_mut().add_systems(
-            (vibration::emit_movement, vibration::tick)
+            (
+                vibration::emit_movement,
+                vibration::emit_worn,
+                vibration::tick,
+            )
                 .chain()
                 .in_set(EntityLogicSet)
                 .after(utility::end_tick)
@@ -1204,6 +1165,13 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(containers::end_tick)
                 .before(tick_block_breaking),
+        );
+        // Structures that waited for their chunks or are animated (exclusive).
+        ecs.schedule_mut().add_systems(
+            crate::command::exec::structure::tick_builds
+                .in_set(EntityLogicSet)
+                .after(containers::end_tick)
+                .before(block_update::stepped::step_on_blocks),
         );
         // What follows a finished search of the world (exclusive).
         ecs.schedule_mut().add_systems(
@@ -1224,7 +1192,8 @@ impl GameServer {
                 redstone::decide,
                 crate::entity::mob::armor_stand::tick,
                 redstone::push_actors,
-                // Stored commands, after the circuit that sets them off.
+                // Structure blocks, after the circuit that sets them off, and minecarts
+                // with commands. Command blocks run in the turn of their chunk.
                 operator_blocks::tick,
             )
                 .chain()
@@ -1266,9 +1235,13 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
-        // Evocation fangs bite, then sink away.
+        // Evocation fangs bite, then sink away; ghosts rise out of the world.
         ecs.schedule_mut().add_systems(
-            crate::entity::evocation_fang::tick_fangs
+            (
+                crate::entity::evocation_fang::tick_fangs,
+                crate::entity::guardian_ghost::tick_ghosts,
+            )
+                .chain()
                 .in_set(EntityLogicSet)
                 .after(crate::entity::mob::combat::death::tick_dying)
                 .before(tick_block_breaking),
@@ -1438,6 +1411,7 @@ impl GameServer {
                 crate::entity::mob::life::suspicion::tick_suspicion,
                 crate::entity::mob::life::teleport::tick_random_teleports,
                 crate::entity::mob::life::pets::refresh_owners,
+                crate::entity::mob::ai::spell::find_summoners,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1478,6 +1452,11 @@ impl GameServer {
             crate::entity::spawning::wanderer::send_traders
                 .in_set(EntityLogicSet)
                 .after(crate::entity::spawning::insomnia::spawn_phantoms),
+        );
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::net::flair::glitter
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::natural_spawning),
         );
         ecs.schedule_mut().add_systems(
             crate::entity::spawning::spawner::tick_spawners
@@ -1534,7 +1513,6 @@ impl GameServer {
                 dimension::portal::end::close,
                 dimension::portal::end::tick,
                 dimension::portal::gateway::search,
-                fire::tick_fires,
                 growth::sniffer_egg::tick_eggs,
                 crate::world::weather::ground::tick_ground,
                 crate::world::weather::lightning::tick_lightning,
@@ -1600,52 +1578,6 @@ impl GameServer {
             crate::entity::mob::village::poi::forget_unloaded_columns.in_set(CleanupSet),
         );
         crate::crafting::unlocks::register(ecs);
-    }
-
-    /// The item and block registries, and the rules compiled from them.
-    fn install_rules(
-        ecs: &mut UnastarEcs,
-        items: Arc<ItemRegistry>,
-        blocks: BlockRegistry,
-        spawn_rules: &[SpawnRuleFile],
-    ) {
-        ecs.world_mut().insert_resource(
-            books::BookItems::resolve(&items).expect("vanilla book and quill and written book"),
-        );
-        ecs.world_mut().insert_resource(
-            inventory::stations::StationRules::compile(&items)
-                .expect("vanilla repair rules and armour trims name registered items"),
-        );
-        ecs.world_mut().insert_resource(
-            inventory::actor_pick::ActorPickItems::resolve(
-                unastar_data::actor_picks::vanilla(),
-                &items,
-            )
-            .expect("measured actor pick items are registered"),
-        );
-        ecs.world_mut()
-            .insert_resource(types::ItemRegistryResource(items));
-        ecs.world_mut()
-            .insert_resource(crate::entity::mob::ai::PathBlockTable::new(&blocks));
-        ecs.world_mut()
-            .insert_resource(crate::entity::player_life::authority::MotionTable::new(
-                &blocks,
-            ));
-        ecs.world_mut().insert_resource(
-            liquids::LiquidStates::resolve(&blocks)
-                .expect("the vanilla registry has every block the liquids write"),
-        );
-        ecs.world_mut()
-            .insert_resource(redstone::CircuitTable(Arc::new(
-                redstone::kinds::Table::build(&blocks)
-                    .expect("the vanilla registry has every block a circuit writes"),
-            )));
-        ecs.world_mut()
-            .insert_resource(types::BlockRegistryResource(Arc::new(blocks)));
-        crate::entity::spawning::install(ecs.world_mut(), spawn_rules);
-        crate::crafting::unlocks::install(ecs.world_mut());
-        crate::entity::player_life::sleep::install(ecs.world_mut())
-            .expect("vanilla beds and monster family");
     }
 
     /// Runs `f` with `dimension` as the current one: every method of the
@@ -3377,8 +3309,8 @@ mod tests {
 
             let chunk_loader = world.get::<ChunkLoader>(entity).expect("chunk loader");
             assert_eq!(chunk_loader.position(), (0, 0));
-            // The view disk of radius 2: dx² + dz² <= 9.
-            assert_eq!(chunk_loader.queue_len(), 29);
+            // The whole view of radius 2.
+            assert_eq!(chunk_loader.queue_len(), 25);
             assert_eq!(chunk_loader.queue().first(), Some(&(0, 0)));
             assert!(
                 chunk_loader.has_pending(),
@@ -3490,12 +3422,13 @@ mod tests {
             },
             ..ServerConfig::default()
         });
-        // The view disk: dx² + dz² <= (radius + 1)². It is there before the
+        // The view. It is there before the
         // player joins, encoded too: a column waits only three seconds for its
         // request, and a busy machine may take longer to prepare them all.
-        let in_view = |(x, z): (i32, i32)| x * x + z * z <= (radius + 1) * (radius + 1);
-        let view: Vec<_> = (-radius - 1..=radius + 1)
-            .flat_map(|x| (-radius - 1..=radius + 1).map(move |z| (x, z)))
+        let in_view =
+            |(x, z): (i32, i32)| crate::world::ecs::ChunkLoader::is_in_view_range(x, z, radius);
+        let view: Vec<_> = (-radius..=radius)
+            .flat_map(|x| (-radius..=radius).map(move |z| (x, z)))
             .filter(|&c| in_view(c))
             .collect();
         let world = server.ecs.world_mut();

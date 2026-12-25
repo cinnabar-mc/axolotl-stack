@@ -31,7 +31,8 @@ use crate::entity::mob::combat::{self, Hit};
 use crate::entity::mob::components::mount::SkeletonTrap;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{
-    AttackConfig, FloatGoal, KnockbackPower, LeashableConfig, RandomStrollGoal, TamemountConfig,
+    AttackConfig, FloatGoal, KnockbackPower, LeashableConfig, OffspringConfig, RandomStrollGoal,
+    TamemountConfig,
 };
 use crate::entity::mob::events::fire_event;
 use crate::entity::mob::gear::inventory::MobInventory;
@@ -580,6 +581,30 @@ fn a_fed_mooshrooms_calf_is_brown_but_not_fed() {
         let world = a.world();
         let (coat, fed) = look(world, calf);
         assert!(coat == 1 && fed != 7, "{coat} {fed}");
+        world.despawn(calf);
+    }
+}
+
+/// `deny_parents_variant`: now and then (0.00098 of the time, here always) the
+/// calf of two of one colour has the other one; one of two colours takes a
+/// parent's.
+#[test]
+fn a_calf_may_have_neither_parents_colour() {
+    let mut a = field(26, GameMode::Survival);
+    let parents = [HERE, HERE + DVec3::X * 3.0].map(|at| a.adult("minecraft:mooshroom", at));
+    for parent in parents {
+        let mut parent = a.world().entity_mut(parent);
+        let mut config = parent.get_mut::<OffspringConfig>().unwrap();
+        assert_eq!(config.denied, Some((0.00098, 0, 1)));
+        config.denied = Some((1.0, 0, 1));
+    }
+    for (colour, calves) in [("minecraft:become_brown", 0), ("minecraft:become_red", 1)] {
+        for parent in parents {
+            paint(&mut a, parent, colour);
+        }
+        let calf = foal_of(&mut a, parents);
+        let world = a.world();
+        assert_eq!(look(world, calf).0, calves, "{colour}");
         world.despawn(calf);
     }
 }

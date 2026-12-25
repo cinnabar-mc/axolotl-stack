@@ -22,6 +22,7 @@ pub mod inventory;
 pub mod persist;
 pub mod replicate;
 pub mod spawn;
+pub mod wolf_armour;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;

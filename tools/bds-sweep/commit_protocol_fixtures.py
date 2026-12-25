@@ -1,7 +1,7 @@
 """Copy the packets of `protocol_probe.py` runs into the repository.
 
     python tools/bds-sweep/commit_protocol_fixtures.py [--packets P,...] [--no-client-data] [--sent-sizes]
-        NAME=CAPTURE_DIR[:SESSION,...] ...
+        [--answers] NAME=CAPTURE_DIR[:SESSION,...] ...
 
 For the listed session directories of each run (default: every directory
 holding a `packets.jsonl`), writes under
@@ -21,7 +21,8 @@ The run's scripts (`commands.txt`, `<session>-commands.txt`), `console.json` and
 files are copied beside the sessions. `--packets` limits both packet sets to
 the names given, for the runs after it. `--sent-sizes` (the `size` probe)
 writes `sent.json`, `[seq, packet, bytes]` of every client packet of
-`SIZED`, instead of `sent/` and the scripts, whose packets run to 128 KiB. Chunks, actors and payloads of other
+`SIZED`, instead of `sent/` and the scripts, whose packets run to 128 KiB. `--answers` (the `open-rows`
+probe) takes every packet after the join, both ways, but `NOISE`, which nobody asked for. Chunks, actors and payloads of other
 packets stay in the capture directory.
 """
 
@@ -47,8 +48,13 @@ SENT = {
     'PartyDestinationCookieResponsePacket', 'ClientCacheBlobStatusPacket', 'ClientCacheStatusPacket',
     'InventoryTransactionPacket', 'MobEquipmentPacket', 'BlockPickRequestPacket',
 }
+NOISE = {
+    'LevelChunkPacket', 'SubChunkPacket', 'SubChunkRequestPacket', 'NetworkChunkPublisherUpdatePacket',
+    'MoveActorDeltaPacket', 'MoveActorAbsolutePacket', 'MovePlayerPacket', 'SetActorMotionPacket',
+    'SyncWorldClocksPacket', 'PlayerAuthInputPacket', 'NetworkStackLatencyPacket', 'AvailableCommandsPacket',
+}
 SIZED = {'CommandRequestPacket', 'TextPacket', 'BookEditPacket'}
-SCRIPTS = ['commands.txt', 'guest-commands.txt', 'console.json']
+SCRIPTS = ['commands.txt', 'guest-commands.txt', 'console.json', 'websocket.json']
 CLIENT_DATA = ['client-data.json', 'guest-client-data.json', 'floats-client-data.json', 'odd-client-data.json']
 
 
@@ -60,10 +66,12 @@ def join_end(session: Path) -> int:
 
 
 def copy_session(session: Path, target: Path, packets: set[str] | None, client_data: bool,
-                 sent_sizes: bool = False) -> int:
+                 sent_sizes: bool = False, answers: bool = False) -> int:
     target.mkdir(parents=True, exist_ok=True)
     if (session / 'session.json').exists():
         shutil.copyfile(session / 'session.json', target / 'session.json')
+    if answers and (session / 'steps.json').exists():
+        shutil.copyfile(session / 'steps.json', target / 'steps.json')
     if client_data and (session / 'client-data.json').exists():
         shutil.copyfile(session / 'client-data.json', target / 'client-data.json')
     start = join_end(session)
@@ -82,6 +90,9 @@ def copy_session(session: Path, target: Path, packets: set[str] | None, client_d
                 continue
             received = record['dir'] == 's2c' and record['name'] in RECEIVED
             sent = record['dir'] == 'c2s' and record['name'] in SENT and not sent_sizes
+            if answers:
+                asked = record['seq'] >= start and record['name'] not in NOISE
+                received, sent = asked and record['dir'] == 's2c', asked and record['dir'] == 'c2s'
             if not (received or sent):
                 continue
             directory = target if received else target / 'sent'
@@ -101,6 +112,7 @@ def main() -> int:
     packets: set[str] | None = None
     client_data = True
     sent_sizes = False
+    answers = False
     if not args:
         print(__doc__)
         return 2
@@ -114,6 +126,9 @@ def main() -> int:
             continue
         if arg == '--sent-sizes':
             sent_sizes = True
+            continue
+        if arg == '--answers':
+            answers = True
             continue
         if '=' not in arg:
             print(__doc__)
@@ -137,7 +152,8 @@ def main() -> int:
         copied = 0
         for session in sorted(path for path in capture_dir.iterdir() if (path / 'packets.jsonl').exists()
                               and (sessions is None or path.name in sessions)):
-            copied += copy_session(session, target / session.name, packets, client_data, sent_sizes)
+            copied += copy_session(session, target / session.name, packets, client_data, sent_sizes,
+                                   answers)
         print(f'{name}: {copied} packets from {capture_dir}')
     return 0
 

@@ -6,33 +6,38 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::actor_flags;
+use jolyne::valentine::types::EnumsActorEvent;
+use jolyne::valentine::{McpePacketData, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::game_rules::GameRuleValue;
 use uuid::Uuid;
+use zuri_nbt::NBTTag;
 
 use super::drowned::summon;
 use super::facets::{Arena, SURFACE};
-use super::pets::{flag, wait};
+use super::pets::{decode, encode, flag, wait};
 use super::raiders::{GROUND, hit, target, tough_player};
 use super::villager::{
     UNSKILLED, VILLAGER, WORK, claims, family, fire, look, put, put_bed, village, villager,
 };
+use crate::dimension::Dimension;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
-    DroppedItem, GameMode, Health, ItemEntityStack, PlayerUuid, Position,
+    DroppedItem, GameMode, Health, ItemEntityStack, PlayerUuid, Position, RuntimeId,
 };
 use crate::entity::mob::ai::flower::Offers;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::RandomStrollGoal;
 use crate::entity::mob::components::copper_golem::{OfferFlowerGoal, TakeFlowerGoal};
 use crate::entity::mob::gear::inventory::MobInventory;
-use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
-use crate::entity::mob::state::{BreedCooldown, Dead};
+use crate::entity::mob::persistence::{MobUniqueId, encode_for_tests, restore_mob};
+use crate::entity::mob::state::Dead;
 use crate::entity::mob::village::NextLook;
 use crate::entity::mob::village::census::{LastWorked, tick_villages};
+use crate::entity::mob::village::poi::{Claims, set_claims};
+use crate::entity::mob::village::saved;
 use crate::entity::mob::village::settlement::{Member, Role, VillageId, Villages};
-use crate::entity::mob::village::standing::HOSTILE;
+use crate::entity::mob::village::standing::{HOSTILE, Who};
 use crate::entity::mob::*;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -40,8 +45,10 @@ use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
 use crate::server::game::farming::{self, FarmWork};
 use crate::server::game::world_stack;
-use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
+use crate::storage::level::RawRecord;
+use crate::world::ecs::{ChunkData, ChunkManager, PendingActorRestore, world_to_chunk_coords};
 use crate::world::rules::{Difficulty, GameRules};
+use crate::world::scoreboard::PlayerUniqueId;
 
 const GOLEM: &str = "minecraft:iron_golem";
 const FROM_VILLAGE: &str = "minecraft:from_village";
@@ -101,8 +108,7 @@ fn blow(attacker: Entity) -> combat::Hit {
     hit(1.0, ActorDamageCause::EntityAttack, Some(attacker))
 }
 
-/// The first villager to claim a bed founds a village, which earns the players
-/// in it something; the next joins it, a golem of a village standing there too.
+/// The first villager to claim a bed founds a village; the next joins it, a golem of a village standing there too.
 /// With its last claim it is gone and nothing of it is left.
 #[test]
 fn a_village_lives_as_long_as_somebody_claims_a_place_in_it() {
@@ -113,7 +119,9 @@ fn a_village_lives_as_long_as_somebody_claims_a_place_in_it() {
     let founder = villager(&mut a, UNSKILLED, GROUND);
     look(&mut a, founder);
     let id = village_of(&mut a, founder).expect("a village");
-    assert_eq!(standing(&mut a, id), 5, "first_founding_reward");
+    let villages = a.world().resource::<Villages>();
+    let known = villages.get(id).unwrap().standings.iter().count();
+    assert_eq!(known, 0, "founding it earns nobody anything");
     let other = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 3.0);
     look(&mut a, other);
     assert!(claims(&mut a, other).bed.is_some());
@@ -131,7 +139,8 @@ fn a_village_lives_as_long_as_somebody_claims_a_place_in_it() {
 
     a.world().despawn(founder);
     a.ticks(1);
-    assert_eq!(standing(&mut a, id), 5, "it goes on with the other bed");
+    let villages = a.world().resource::<Villages>();
+    assert!(villages.get(id).is_some(), "it goes on with the other bed");
     a.world().despawn(other);
     a.ticks(1);
     assert_eq!(a.world().resource::<Villages>().len(), (0, 0));
@@ -139,6 +148,37 @@ fn a_village_lives_as_long_as_somebody_claims_a_place_in_it() {
     a.world().entity_mut(golem).insert(NextLook(0));
     a.ticks(2);
     assert_eq!(village_of(&mut a, golem), None);
+}
+
+/// A villager by a composter takes the job only while a player is near, also in chunks
+/// that tick without one: as in each of BDS 1.26.51's recorded rooms.
+#[test]
+fn a_villager_takes_a_job_only_near_a_player_as_on_bds() {
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_player.json"
+    ))
+    .unwrap();
+    let mut rooms = [0, 0];
+    for (room, seen) in recorded["cases"].as_object().unwrap() {
+        let away = room.split(' ').nth(1).unwrap().parse::<f64>().unwrap();
+        let took = |entry: &serde_json::Value| {
+            entry[1] == "profession 0" && entry[2].as_i64().is_some_and(|job| job != 0)
+        };
+        let runs = seen["only"].as_array().unwrap();
+        let on_bds = runs
+            .iter()
+            .all(|run| run.as_array().unwrap().iter().any(took));
+        let mut a = village(43, WORK);
+        a.move_player(GROUND + DVec3::X * away);
+        let site = IVec3::new(4, 64, 0);
+        put(&mut a, site, "minecraft:composter");
+        let mob = villager(&mut a, UNSKILLED, GROUND);
+        look(&mut a, mob);
+        let ours = claims(&mut a, mob).job;
+        assert_eq!(ours, on_bds.then_some(site), "{room}");
+        rooms[usize::from(on_bds)] += 1;
+    }
+    assert_eq!(rooms, [5, 7]);
 }
 
 /// Hurting and killing villagers costs a player its standing, which one of the
@@ -187,61 +227,232 @@ fn a_village_remembers_a_player_over_a_reload() {
     assert_eq!(standing(&mut a, id), before - 6);
 }
 
-/// As seen on BDS 1.26.51: a blow at a grown villager costs 1 and one at a child 3,
-/// the deadly one 2 for either and nothing on top; -30 is the least. The death of a
-/// golem that somebody summoned costs nothing.
+/// A villager BDS saved has none of our tags: its bed, its job site, its village and
+/// what that thinks of a player are in the village's records, and so is the golem
+/// that is not loaded. The village is saved under the same name again.
 #[test]
-fn blows_and_deaths_cost_what_they_do_on_bds() {
+fn a_village_bds_saved_goes_on() {
+    let mut a = village(60, WORK);
+    let player = steve(&mut a);
+    a.world().entity_mut(player).insert(PlayerUniqueId(-5));
+    put_bed(&mut a, BED);
+    put(&mut a, BED + IVec3::Z * 2, "minecraft:fletching_table");
+    let mob = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, mob);
+    let golem = summon(&mut a, GOLEM, FROM_VILLAGE, GROUND + DVec3::X * 6.0, 0.0);
+    a.world().entity_mut(golem).insert(NextLook(0));
+    a.ticks(2);
+    let id = village_of(&mut a, mob).unwrap();
+    let places = claims(&mut a, mob);
+    assert!(places.bed.is_some() && places.job.is_some());
+    let bounds = a.world().resource::<Villages>().get(id).unwrap().bounds();
+    {
+        let mut villages = a.world().resource_mut::<Villages>();
+        let village = villages.get_mut(id).unwrap();
+        let met = Who {
+            uuid: Some(STEVE),
+            id: Some(-5),
+        };
+        village.standings.change(met, -4);
+    }
+    let records = saved::save(a.world()).expect("the world has its villages");
+    assert_eq!(records.len(), 4);
+
+    let bds = |a: &mut Arena, mob: Entity| {
+        let mut fields = decode(&encode_for_tests(a.world(), mob));
+        fields.retain(|name, _| !name.starts_with("Unastar"));
+        encode(fields)
+    };
+    let (person, guard) = (bds(&mut a, mob), bds(&mut a, golem));
+    for mob in [mob, golem] {
+        a.world().despawn(mob);
+    }
+    a.ticks(2);
+    assert_eq!(a.world().resource::<Villages>().len(), (0, 0));
+    let gone = saved::save(a.world()).unwrap();
+    assert!(gone.is_empty(), "both died");
+
+    let known = saved::read(&records).remove(&Dimension::Overworld).unwrap();
+    a.world().insert_resource(known);
+    let mob = restore_mob(a.world(), &person).unwrap();
+    // There is no bell.
+    assert_eq!(claims(&mut a, mob), places);
+    let id = village_of(&mut a, mob).expect("its bed founds it again");
+    let villages = a.world().resource::<Villages>();
+    let village = villages.get(id).unwrap();
+    assert_eq!(village.bounds(), bounds);
+    assert_eq!(village.standings.of(Who::by_id(-5)), -4);
+    assert_eq!(village.standings.of(STEVE), 0, "not met yet");
+    assert_eq!(villages.golems(id), 1, "it is somewhere");
+    let known = Who::of(a.world(), player).unwrap();
+    let villages = a.world().resource::<Villages>();
+    assert_eq!(villages.get(id).unwrap().standings.of(known), -4);
+    let golem = restore_mob(a.world(), &guard).unwrap();
+    assert_eq!(village_of(&mut a, golem), Some(id));
+    assert_eq!(a.world().resource::<Villages>().golems(id), 1);
+    look(&mut a, mob);
+    let keys = |records: Vec<RawRecord>| records.into_iter().map(|(key, _)| key);
+    let again = saved::save(a.world()).unwrap();
+    assert!(keys(again).eq(keys(records)));
+}
+
+/// A golem that dies before it ever looked for its village is forgotten too, and so is
+/// one, and a villager with its bed, whose death was saved with their chunk and not in the
+/// village's records: once the chunk is there without them. Until its actors are, they
+/// count.
+#[test]
+fn the_dead_do_not_count_for_ever() {
+    let mut a = village(62, WORK);
+    put_bed(&mut a, BED);
+    let mob = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, mob);
+    let id = village_of(&mut a, mob).unwrap();
+    let bounds = |a: &mut Arena, id| {
+        let villages = a.world().resource::<Villages>();
+        villages.get(id).unwrap().bounds()
+    };
+    let small = bounds(&mut a, id);
+    // Another one whose bed is where no chunk is loaded.
+    let far = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 3.0);
+    let bed = Some(BED + IVec3::X * 60);
+    let away = Claims {
+        bed,
+        ..Claims::default()
+    };
+    set_claims(a.world(), far, away);
+    look(&mut a, far);
+    let wide = bounds(&mut a, id);
+    assert_eq!(wide.max.x, BED.x + 60);
+    let golem = summon(&mut a, GOLEM, FROM_VILLAGE, GROUND + DVec3::X * 6.0, 0.0);
+    a.world().entity_mut(golem).insert(NextLook(0));
+    a.ticks(2);
+    let records = saved::save(a.world()).unwrap();
+    let person = encode_for_tests(a.world(), mob);
+    let guard = encode_for_tests(a.world(), golem);
+    for mob in [mob, far, golem] {
+        a.world().despawn(mob);
+    }
+    a.ticks(2);
+    let golems = |a: &mut Arena, id| a.world().resource::<Villages>().golems(id);
+    for dies_here in [true, false] {
+        let known = saved::read(&records).remove(&Dimension::Overworld).unwrap();
+        a.world().insert_resource(known);
+        if dies_here {
+            let golem = restore_mob(a.world(), &guard).unwrap();
+            assert_eq!(village_of(&mut a, golem), None, "it has not looked yet");
+            a.world().despawn(golem);
+        }
+        // Its chunk still has actors to bring.
+        let (x, z) = world_to_chunk_coords(GROUND.x as i32, GROUND.z as i32);
+        let chunks = a.world().resource::<ChunkManager>();
+        let chunk = chunks.get_by_coords(x, z).unwrap();
+        let mob = restore_mob(a.world(), &person).unwrap();
+        let id = village_of(&mut a, mob).unwrap();
+        assert_eq!(golems(&mut a, id), usize::from(!dies_here));
+        assert_eq!(bounds(&mut a, id), wide);
+        if !dies_here {
+            let world = a.world();
+            world
+                .entity_mut(chunk)
+                .insert(PendingActorRestore(Vec::new()));
+            saved::drop_missing(world, id);
+            assert_eq!(golems(&mut a, id), 1, "it may be among them");
+            a.world().entity_mut(chunk).remove::<PendingActorRestore>();
+        }
+        wait(&mut a, 400, "the village is counted", |a| {
+            let villages = a.world().resource::<Villages>();
+            villages.get(id).unwrap().bounds() == small
+        });
+        assert_eq!(golems(&mut a, id), 0);
+        let left = saved::save(a.world()).unwrap();
+        assert_eq!(left.len(), 4, "the one that lives is still there");
+        a.world().despawn(mob);
+        a.ticks(2);
+        assert!(saved::save(a.world()).unwrap().is_empty());
+    }
+}
+
+/// A cow that a village's records name is no villager for it.
+#[test]
+fn a_records_word_makes_nobody_a_villager() {
+    let mut a = village(61, WORK);
+    put_bed(&mut a, BED);
+    let mob = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, mob);
+    let records = saved::save(a.world()).unwrap();
+    let cow = a.adult("minecraft:cow", GROUND + DVec3::X * 4.0);
+    let named = a.world().get::<MobUniqueId>(mob).unwrap().0;
+    let mut fields = decode(&encode_for_tests(a.world(), cow));
+    fields.insert("UniqueID".into(), NBTTag::Long(named.into()));
+    for mob in [mob, cow] {
+        a.world().despawn(mob);
+    }
+    a.ticks(2);
+    let known = saved::read(&records).remove(&Dimension::Overworld).unwrap();
+    a.world().insert_resource(known);
+    let cow = restore_mob(a.world(), &encode(fields)).unwrap();
+    assert_eq!(village_of(&mut a, cow), None);
+    assert!(a.world().get::<Claims>(cow).is_none());
+}
+
+/// What the village BDS 1.26.51 saved thought of players who each did one thing to a
+/// villager, a child or a summoned golem, or nothing.
+#[test]
+fn a_village_thinks_of_players_as_on_bds() {
+    use serde_json::Value;
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_standings.json"
+    ))
+    .unwrap();
     let mut a = village(59, WORK);
     let player = steve(&mut a);
     put_bed(&mut a, BED);
-    let founder = villager(&mut a, UNSKILLED, GROUND);
+    let founder = villager(&mut a, UNSKILLED, GROUND - DVec3::X * 3.0);
     look(&mut a, founder);
     let id = village_of(&mut a, founder).unwrap();
-    let deadly = combat::Hit {
-        damage: 1000.0,
-        ..blow(player)
-    };
-    for (index, (child, kills, costs)) in [
-        (false, false, 1),
-        (true, false, 3),
-        (false, true, 2),
-        (true, true, 2),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let feet = GROUND + DVec3::new(index as f64 * 2.0, 0.0, 4.0);
-        let mob = a.spawn(VILLAGER, feet, child);
-        look(&mut a, mob);
-        assert_eq!(village_of(&mut a, mob), Some(id));
-        let before = standing(&mut a, id);
-        let hit = if kills { deadly } else { blow(player) };
-        hurt_mob(a.world(), mob, hit);
-        assert_eq!(a.world().get::<Dead>(mob).is_some(), kills);
-        let cost = before - standing(&mut a, id);
-        assert_eq!(cost, costs, "child: {child}, killed: {kills}");
+    let cases = recording["standings"].as_object().unwrap();
+    assert!(cases.len() >= 16);
+    for (number, (deed, seen)) in (100..).zip(cases) {
+        let uuid = Uuid::from_u128(number);
+        a.world().entity_mut(player).insert(PlayerUuid(uuid));
+        if deed != "nothing" {
+            let (blows, whom) = deed.split_once(" at a ").unwrap();
+            let blows: u32 = blows.parse().unwrap();
+            let (whom, last) = whom.split_once(", ").unwrap_or((whom, ""));
+            let feet = GROUND + DVec3::X * 4.0;
+            let victim = match whom {
+                "summoned golem" => summon(&mut a, GOLEM, "minecraft:from_player", feet, 0.0),
+                _ => a.spawn(VILLAGER, feet, whom == "child"),
+            };
+            a.world().entity_mut(victim).insert(NextLook(0));
+            a.ticks(3);
+            for number in 1..=blows {
+                let deadly = number == blows && last == "the last one deadly";
+                let damage = if deadly { 1000.0 } else { 1.0 };
+                let hit = combat::Hit {
+                    damage,
+                    ..blow(player)
+                };
+                hurt_mob(a.world(), victim, hit);
+                assert_eq!(a.world().get::<Dead>(victim).is_some(), deadly);
+                if !deadly {
+                    a.world().get_mut::<Health>(victim).unwrap().current = 20.0;
+                    a.ticks(11);
+                }
+            }
+            a.world().despawn(victim);
+        }
+        let villages = a.world().resource::<Villages>();
+        let mut standings = villages.get(id).unwrap().standings.iter();
+        let ours = standings.find(|one| one.who.uuid == Some(uuid));
+        let ours = ours.map(|one| i64::from(one.value));
+        // The same 40 seconds and more than four minutes later.
+        for later in seen.as_object().unwrap().values() {
+            for value in later.as_array().unwrap() {
+                assert_eq!(ours, value.as_i64(), "{deed}");
+            }
+        }
     }
-    let before = standing(&mut a, id);
-    let golem = summon(
-        &mut a,
-        GOLEM,
-        "minecraft:from_player",
-        GROUND - DVec3::Z * 5.0,
-        0.0,
-    );
-    a.world().entity_mut(golem).insert(NextLook(0));
-    a.ticks(2);
-    assert_eq!(village_of(&mut a, golem), None);
-    hurt_mob(a.world(), golem, deadly);
-    assert!(a.world().get::<Dead>(golem).is_some());
-    assert_eq!(standing(&mut a, id), before);
-    for _ in 0..40 {
-        hurt_mob(a.world(), founder, blow(player));
-        a.world().get_mut::<Health>(founder).unwrap().current = 20.0;
-        a.ticks(11);
-    }
-    assert_eq!(standing(&mut a, id), -30);
 }
 
 /// `behavior.defend_village_target`: the golem a village made turns on who
@@ -256,12 +467,12 @@ fn village_golems_defend_their_village() {
     for (event, hurts, standing_change, (mode, difficulty), attacks) in [
         (FROM_VILLAGE, true, 0, SURVIVAL, true),
         ("minecraft:from_player", true, 0, SURVIVAL, false),
-        (FROM_VILLAGE, false, HOSTILE - 5, SURVIVAL, true),
-        (FROM_VILLAGE, false, HOSTILE - 5 + 1, SURVIVAL, false),
+        (FROM_VILLAGE, false, HOSTILE, SURVIVAL, true),
+        (FROM_VILLAGE, false, HOSTILE + 1, SURVIVAL, false),
         // BDS: a golem nobody's village made goes for no one, not even at -30.
         ("minecraft:from_player", false, -60, SURVIVAL, false),
-        (FROM_VILLAGE, true, HOSTILE - 5, CREATIVE, false),
-        (FROM_VILLAGE, true, HOSTILE - 5, PEACEFUL, false),
+        (FROM_VILLAGE, true, HOSTILE, CREATIVE, false),
+        (FROM_VILLAGE, true, HOSTILE, PEACEFUL, false),
     ] {
         let mut a = village(43, WORK);
         let player = steve(&mut a);
@@ -272,7 +483,6 @@ fn village_golems_defend_their_village() {
         let mob = villager(&mut a, UNSKILLED, GROUND);
         look(&mut a, mob);
         let id = village_of(&mut a, mob).unwrap();
-        // Founding the village earned 5.
         let villages = &mut a.world().resource_mut::<Villages>();
         let standings = &mut villages.get_mut(id).unwrap().standings;
         standings.change(STEVE, standing_change);
@@ -328,12 +538,27 @@ fn a_child_goes_to_the_golems_poppy() {
     a.ticks(1);
     a.world().get_mut::<OfferFlowerGoal>(golem).unwrap().chance = 1.0;
     a.world().get_mut::<TakeFlowerGoal>(child).unwrap().wait = (5, 10);
+    let shown = |a: &mut Arena, event: EnumsActorEvent| {
+        let id = a.world().get::<RuntimeId>(golem).unwrap().0;
+        let packets = a.packets();
+        packets.iter().any(|packet| {
+            matches!(packet, McpePacketData::ActorEventPacket(sent)
+                if sent.event_id == event && sent.target_runtime_id.actor_runtime_id == id as u64)
+        })
+    };
+    a.packets();
     wait(&mut a, 40, "it offers the child one", |a| {
         a.world().get::<Offers>(golem) == Some(&Offers(child))
     });
+    assert!(shown(&mut a, EnumsActorEvent::StartOfferFlower));
+    a.world().get_mut::<OfferFlowerGoal>(golem).unwrap().chance = 0.0;
     wait(&mut a, 600, "the child is there", |a| {
         a.feet(child).distance(a.feet(golem)) < 3.0
     });
+    wait(&mut a, 600, "it takes the flower", |a| {
+        a.world().get::<Offers>(golem).is_none()
+    });
+    assert!(shown(&mut a, EnumsActorEvent::StopOfferFlower));
 }
 
 /// A golem whose chunk is unloaded still counts for its village, and belongs to
@@ -432,46 +657,78 @@ fn a_working_village_makes_one_golem() {
     assert_eq!(count_of(&mut a, GOLEM), 1);
 }
 
-/// `behavior.make_love`, `behavior.receive_love`: two fed villagers eat and
-/// have a child when the village has a bed for it, and rest then. Without a
-/// bed for it they keep their food.
+/// Two villagers have as many children as there are free beds and bread for, no sooner
+/// one after the other than on BDS, and each child costs both three loaves: as many as on BDS
+/// 1.26.51 with the same beds and bread, in every session.
 #[test]
-fn villagers_have_a_child_when_there_is_a_bed_for_it() {
+fn villagers_have_the_children_they_have_on_bds() {
+    #[derive(serde::Deserialize)]
+    struct Recording {
+        scenes: std::collections::BTreeMap<String, Vec<Session>>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Session {
+        #[serde(rename = "children at")]
+        children: Vec<u64>,
+        #[serde(rename = "loaves left")]
+        loaves: Vec<u32>,
+    }
     const BREAD: &str = "minecraft:bread";
-    for beds in [3, 2] {
+    let recording: Recording = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_children.json"
+    ))
+    .unwrap();
+    assert_eq!(recording.scenes.len(), 4);
+    for (scene, sessions) in recording.scenes {
+        let (_, beds) = scene.split_once(", ").unwrap();
+        let beds: i32 = beds.split_once(' ').unwrap().0.parse().unwrap();
         let mut a = village(45, WORK);
         for index in 0..beds {
             put_bed(&mut a, BED - IVec3::X * index * 2);
         }
         let pair = [0.0, 2.0].map(|x| villager(&mut a, UNSKILLED, GROUND + DVec3::X * x));
         for mob in pair {
-            give(&mut a, mob, BREAD, 4);
+            if !scene.ends_with("no bread") {
+                give(&mut a, mob, BREAD, 12);
+            }
             look(&mut a, mob);
         }
-        let born = |a: &mut Arena| count_of(a, VILLAGER) > 2;
-        if beds == 2 {
-            a.ticks(3000);
-            assert!(!born(&mut a), "there is no bed for a child");
-            for mob in pair {
-                assert_eq!(has(&mut a, mob, BREAD), 4, "nobody ate");
-            }
-            continue;
+        let children = sessions[0].children.len();
+        let mut births = Vec::new();
+        for born in 1..=children {
+            wait(&mut a, 6000, "a child", |a| {
+                count_of(a, VILLAGER) == 2 + born
+            });
+            births.push(a.world().resource::<TickCounter>().current);
         }
-        wait(&mut a, 4500, "a child", born);
+        // Never sooner than BDS's, whose birth was seen up to 10 ticks late: a breeder
+        // here is no faster. The bread came at 100.
+        let gaps = |times: &[u64]| times.windows(2).map(|two| two[1] - two[0]).min();
+        let seen = sessions
+            .iter()
+            .filter_map(|session| gaps(&[&[100][..], session.children.as_slice()].concat()));
+        if let (Some(ours), Some(least)) = (gaps(&births), seen.min()) {
+            assert!(ours + 10 >= least, "{scene}: {ours} after {least}");
+        }
+        // There is no bed for another one.
+        a.ticks(1500);
+        assert_eq!(count_of(&mut a, VILLAGER), 2 + children, "{scene}");
+        let left = pair.map(|mob| has(&mut a, mob, BREAD));
+        for session in &sessions {
+            assert_eq!(session.children.len(), children, "{scene}");
+            // The children were born with nothing.
+            let theirs = session.loaves.iter().sum::<u32>() + dropped(&mut a, BREAD);
+            assert_eq!(left.iter().sum::<u32>(), theirs, "{scene}");
+        }
         let world = a.world();
         let mut mobs = world.query_filtered::<Entity, With<MobKind>>();
-        let child = mobs.iter(world).find(|mob| !pair.contains(mob)).unwrap();
-        a.ticks(1);
-        assert!(flag(&mut a, child, actor_flags::BABY));
-        assert!(family(&mut a, child, "villager"));
-        assert_eq!(village_of(&mut a, child), village_of(&mut a, pair[0]));
-        for mob in pair {
-            assert_eq!(has(&mut a, mob, BREAD), 1, "three loaves each");
-            assert!(a.world().get::<BreedCooldown>(mob).is_some());
+        let born: Vec<Entity> = mobs.iter(world).filter(|mob| !pair.contains(mob)).collect();
+        for child in born {
+            assert!(flag(&mut a, child, actor_flags::BABY));
+            assert!(family(&mut a, child, "villager"));
+            assert_eq!(village_of(&mut a, child), village_of(&mut a, pair[0]));
+            assert_eq!(has(&mut a, child, BREAD), 0);
         }
-        // The village is full, and they rest.
-        a.ticks(1500);
-        assert_eq!(count_of(&mut a, VILLAGER), 3);
     }
 }
 

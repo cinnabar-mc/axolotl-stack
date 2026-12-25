@@ -12,6 +12,10 @@
 //! - Anything else, a mob's hit or a fall among it, does nothing.
 //!
 //! What it holds and wears always falls, once.
+//!
+//! BDS 1.26.51 sends `LevelEvent` 1061 at the feet for a player's hit, also for the one
+//! that breaks the stand, and then 2017 (particles, data 1) and 1060 for the break. That
+//! a break by anything else shows the last two is provisional.
 
 use bevy_ecs::prelude::*;
 use unastar_data::actor_components::body::ActorDamageCause as Cause;
@@ -21,6 +25,7 @@ use crate::ecs::resources::TickCounter;
 use crate::entity::components::{GameMode, Health, Position};
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
+use crate::entity::mob::net::sound::level_event;
 use crate::entity::spawn_item_drop;
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::world_stack;
@@ -29,6 +34,10 @@ use crate::world::rules::GameRules;
 /// How many ticks after a hit another still breaks the stand. Provisional:
 /// Java Edition's.
 const QUICK: u64 = 5;
+/// `LevelEvent`s: a hit, a break and its particles.
+const HIT: i32 = 1061;
+const BROKEN: i32 = 1060;
+const SPLINTERS: i32 = 2017;
 
 /// `hit` strikes `stand`. Returns the health it took, 0 when it broke or was
 /// left alone: there is nothing to hurt any more, or was not.
@@ -56,6 +65,9 @@ fn struck(world: &mut World, stand: Entity, hit: &Hit) {
     };
     if !may(world, player, Ability::Mine) {
         return;
+    }
+    if let Some(feet) = world.get::<Position>(stand) {
+        level_event(world, feet.0, HIT, 0);
     }
     if world.get::<GameMode>(player) == Some(&GameMode::Creative) {
         shatter(world, stand, false);
@@ -106,6 +118,8 @@ pub(crate) fn shatter(world: &mut World, stand: Entity, item: bool) {
     let own = item
         .then(|| world_stack(world, super::place::ITEM, 1))
         .flatten();
+    level_event(world, feet, SPLINTERS, 1);
+    level_event(world, feet, BROKEN, 0);
     // Taken off before it falls: no item is there twice.
     let worn = world.entity_mut(stand).take::<MobEquipment>();
     world.despawn(stand);

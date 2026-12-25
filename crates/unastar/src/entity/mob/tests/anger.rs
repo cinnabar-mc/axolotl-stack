@@ -20,6 +20,7 @@ use crate::entity::components::{
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::attributes::FollowRange;
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::state::AttackTarget;
 use crate::entity::mob::*;
@@ -321,14 +322,11 @@ fn hit_pigmen_retaliate_at_any_distance_and_lose_targets_beyond_their_follow_ran
     let fixture = fixture();
     for row in fixture["retaliation"].as_array().unwrap() {
         let name = row["name"].as_str().unwrap();
-        // G (24 blocks) kept its target in BDS: zombie-class mobs spawn with
-        // a random follow range bonus that is not modelled (see the parity
-        // gaps), so only the rows inside and beyond every bonus are replayed.
-        if name == "G" {
-            continue;
-        }
         let mut a = arena(2);
         let mob = a.pinned_pigman(PLAYER_FEET + offset(row));
+        // G (24 blocks) kept its target in BDS: a third of the zombie class
+        // spawn with a follow range two to two and a half times theirs.
+        a.world().get_mut::<FollowRange>(mob).unwrap().spawn_bonus = (name == "G").then_some(1.2);
         a.server.tick();
         a.hit(mob);
         let mobs = [(name.to_owned(), mob)];

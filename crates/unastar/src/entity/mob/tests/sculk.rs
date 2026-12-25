@@ -16,17 +16,22 @@ use super::facets::{Arena, SURFACE, arena, block, floor};
 use super::pets::wait;
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::{
-    EffectType, Effects, GameMode, Health, PlayerInput, PlayerState, Position,
+    ArmourInventory, EffectType, Effects, GameMode, Health, PlayerInput, PlayerState, Position,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::*;
 use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
+use crate::item::ItemStack;
+use crate::item::enchant::with_durability_damage;
+use crate::item::test_support::stack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::{pop_block, set_block};
 use crate::server::game::item_use::on_block::use_on_block;
+use crate::server::game::item_use::{ItemUseQueue, UseRequest};
+use crate::server::game::jukebox::use_jukebox;
 use crate::server::game::vibration::{GameEvent, at_block};
 use crate::server::game::{commit_block_event, sculk};
 use crate::world::rules::Difficulty;
@@ -110,6 +115,48 @@ fn break_by_player(a: &mut Arena, pos: IVec3, name: &str) {
     };
     commit_block_event(a.world(), &event);
     assert_ne!(a.world().block_at(pos), Some(block_id), "{name} broke");
+}
+
+/// What a player puts on and takes off is heard, that it wears is not; so are its
+/// elytra while it glides, a goat horn and a disc that goes in and comes out.
+#[test]
+fn a_sensor_hears_armour_wings_horns_and_discs() {
+    let mut a = with_sensor(340, block("minecraft:sculk_sensor"));
+    let player = a.player;
+    a.world().entity_mut(player).insert(ArmourInventory::new());
+    assert!(!goes_off(&mut a, 10), "what it came with");
+    let wear = |a: &mut Arena, helmet: ItemStack| {
+        let mut armour = a.world().get_mut::<ArmourInventory>(player).unwrap();
+        armour.set_helmet(helmet).unwrap();
+    };
+    let helmet = stack("minecraft:iron_helmet", 1);
+    wear(&mut a, helmet.clone());
+    assert!(goes_off(&mut a, 12), "a helmet goes on");
+    wear(&mut a, with_durability_damage(&helmet, 5));
+    assert!(!goes_off(&mut a, 12), "it only wore");
+    wear(&mut a, ItemStack::empty());
+    assert!(goes_off(&mut a, 12), "the helmet comes off");
+
+    a.hold("minecraft:goat_horn", 1);
+    a.ticks(2);
+    let mut queue = a.world().resource_mut::<ItemUseQueue>();
+    queue.0.push((player, UseRequest::UseAir));
+    assert!(goes_off(&mut a, 12), "a horn");
+
+    let jukebox = IVec3::new(3, 64, 0);
+    put(&mut a, jukebox, block("minecraft:jukebox"));
+    a.ticks(2);
+    a.hold("minecraft:music_disc_cat", 1);
+    for what in ["in", "out"] {
+        assert!(use_jukebox(a.world(), player, jukebox, 1), "{what}");
+        assert!(goes_off(&mut a, 12), "a disc {what}");
+    }
+
+    let mut armour = a.world().get_mut::<ArmourInventory>(player).unwrap();
+    armour.set_chestplate(stack("minecraft:elytra", 1)).unwrap();
+    assert!(goes_off(&mut a, 12), "the elytra goes on");
+    a.world().get_mut::<PlayerState>(player).unwrap().gliding = true;
+    assert!(goes_off(&mut a, 24), "it glides");
 }
 
 /// The trace of the measured circuit `[kind, name, ...]` of `file`.

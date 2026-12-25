@@ -86,7 +86,7 @@ const SHOWN: [u32; 5] = [
 fn is_cart(world: &World, actor: Entity) -> bool {
     world
         .get::<MobKind>(actor)
-        .is_some_and(|kind| kind.0.actor_type == ActorType::CommandBlockMinecart)
+        .is_some_and(|kind| kind.0.actor_type == Some(ActorType::CommandBlockMinecart))
 }
 
 /// `cart` stands on an activator rail that is on, or does no more. The command

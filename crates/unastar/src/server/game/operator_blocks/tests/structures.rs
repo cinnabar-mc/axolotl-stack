@@ -2,8 +2,9 @@
 //! with a command block in it does.
 
 use jolyne::valentine::types::{
-    EnumsMirror, EnumsRotation, EnumsStructureBlockType, EnumsStructureRedstoneSaveMode,
-    EnumsStructureTemplateRequestOperation as Operation, StructureEditorData, StructureSettings,
+    EnumsAnimationMode, EnumsMirror, EnumsRotation, EnumsStructureBlockType,
+    EnumsStructureRedstoneSaveMode, EnumsStructureTemplateRequestOperation as Operation,
+    StructureEditorData, StructureSettings,
 };
 use jolyne::valentine::{StructureBlockUpdatePacket, StructureTemplateDataRequestPacket};
 
@@ -84,6 +85,31 @@ fn the_button_saves_and_loads() {
     // The box now lies along `x`, its far end first.
     assert_eq!(bench.block(beside), "minecraft:stone");
     assert_eq!(bench.block(beside + IVec3::X), "minecraft:gold_block");
+}
+
+/// The editor's animation and its waterlogging hold for what the button loads.
+#[test]
+fn the_button_loads_animated_and_waterlogged() {
+    let mut bench = structure_bench();
+    let beside = HERE + IVec3::X;
+    bench.0.set(beside, "minecraft:oak_fence");
+    bench.0.set(beside + IVec3::Z, "minecraft:stone");
+    bench.send(press(EnumsStructureBlockType::Save, "pier"));
+    bench.0.set(beside, "minecraft:water");
+    bench.0.set(beside + IVec3::Z, "minecraft:air");
+    let mut load = press(EnumsStructureBlockType::Load, "pier");
+    load.is_waterlogged = true;
+    let settings = &mut load.structure_data.structure_settings;
+    settings.animation_mode = EnumsAnimationMode::Blocks;
+    settings.animation_seconds = 2.0;
+    bench.send(load);
+    // Half of its 40 ticks for each block; the water does not spread that far.
+    assert_ne!(bench.block(beside), "minecraft:oak_fence");
+    bench.tick(60);
+    assert_eq!(bench.block(beside), "minecraft:oak_fence");
+    assert_eq!(bench.block(beside + IVec3::Z), "minecraft:stone");
+    let layer = crate::server::game::blocks::layer_at(bench.world(), beside);
+    assert_eq!(layer, Some(*crate::world::chunk::blocks::WATER));
 }
 
 /// The Detect button of the editor sends the server nothing: the client looks for the
@@ -212,7 +238,8 @@ fn bad_edits_are_refused() {
     assert!(structures(&mut bench).is_empty());
     assert_eq!(
         bench.state(HERE, "structure_block_type"),
-        Some(StateValue::Str("data"))
+        Some(StateValue::Str("save")),
+        "as BDS makes a new one"
     );
     bench.mode(GameMode::Creative);
     assert_eq!(answer(&mut bench, &packet), Ok(()));

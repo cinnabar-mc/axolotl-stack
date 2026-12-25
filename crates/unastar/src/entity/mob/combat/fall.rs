@@ -7,25 +7,29 @@
 //! ([`LandingRule`]); a mob landing after more than 3 blocks on a solid
 //! block shows ground dust; the damage is
 //! `ceil((distance - 3 - jump boost) × fall multiplier × block multiplier)`
-//! (a fox falls two blocks farther unhurt), where the fall multiplier is the mob's `FALL_DAMAGE_MULTIPLIER` actor
-//! data. Positive damage plays `fall.big` (above 4) or `fall.small` at the
+//! (horses and llamas fall three blocks farther unhurt and take half), where
+//! the fall multiplier is the mob's `FALL_DAMAGE_MULTIPLIER` actor data. Positive damage plays `fall.big` (above 4) or `fall.small` at the
 //! feet, hurts the mob (its damage sensor may cancel that) and plays the
 //! landing block's `fall` sound.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_data_i_ds as ids;
+use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::{DataItemEntryPayload, EnumsActorEvent};
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::{Hit, hurt_mob, send_actor_event};
 use crate::entity::components::{EffectType, Effects, FallDistance, Position};
+use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::armor_stand::ArmorStand;
 use crate::entity::mob::components::KnockbackPower;
+use crate::entity::mob::components::fox::PounceGoal;
 use crate::entity::mob::constants::{
     FALL_BIG_SOUND_DAMAGE, FALL_DUSTLESS_BLOCKS, FALL_LANDING_DISTANCE_SCALES, FALL_LANDING_PROBE,
-    FALL_SAFE_DISTANCE, STALAGMITE_EXTRA_DISTANCE, STALAGMITE_MULTIPLIER,
+    FALL_SAFE_DISTANCE, POUNCE_SAFE_FALL_BONUS, STALAGMITE_EXTRA_DISTANCE, STALAGMITE_MULTIPLIER,
 };
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::Dead;
@@ -34,6 +38,9 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::StateValue;
+
+/// `LevelEvent` of an armor stand that comes down (BDS 1.26.51, twenty blocks up).
+const STAND_LANDS: i32 = 1062;
 
 /// How a landing block changes a fall.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -127,9 +134,38 @@ pub fn apply_fall_damage(
     for landing in due.drain(..) {
         let (mob, feet) = (landing.mob, landing.feet);
         let fallen = landing.distance;
+        if fallen > 0.0 {
+            touched_down(world, mob, feet);
+        }
         land(world, table, landing);
         crate::server::game::eggs::land(world, mob, feet);
         crate::server::game::nature::farmland::land(world, mob, feet, fallen);
+    }
+}
+
+/// What throws up again who comes down on it. Recorded for beds, which children jump
+/// on; slime is provisional.
+fn throws_up(world: &World, feet: DVec3) -> bool {
+    let probe = (feet - DVec3::Y * FALL_LANDING_PROBE).floor().as_ivec3();
+    world.block_at(probe).is_some_and(|state| {
+        world
+            .registry()
+            .get_by_runtime_id(state)
+            .is_some_and(|block| {
+                matches!(
+                    block.string_id.as_str(),
+                    "minecraft:bed" | "minecraft:slime"
+                )
+            })
+    })
+}
+
+/// `mob` came down from any height at all.
+fn touched_down(world: &World, mob: Entity, feet: DVec3) {
+    if world.get::<ArmorStand>(mob).is_some() {
+        crate::entity::mob::net::sound::level_event(world, feet, STAND_LANDS, 0);
+    } else if throws_up(world, feet) {
+        crate::entity::mob::net::flair::bounced(world, mob);
     }
 }
 
@@ -210,12 +246,18 @@ pub fn resolve_landing(
             _ => None,
         })
         .unwrap_or(1.0);
-    let class_bonus = world
-        .get::<MobKind>(actor)
-        .map_or(0.0, |kind| kind.0.native.safe_fall_bonus);
-    let safe = FALL_SAFE_DISTANCE + jump_boost + class_bonus;
+    let (class_bonus, class_share) = world.get::<MobKind>(actor).map_or((0.0, 1.0), |kind| {
+        let native = &kind.0.native;
+        (native.safe_fall_bonus, native.fall_damage_share)
+    });
+    let pounces = world.get::<PounceGoal>(actor).is_some()
+        && world
+            .get::<ActorFlags>(actor)
+            .is_some_and(|flags| flags.get(actor_flags::INTERESTED).unwrap_or(false));
+    let pounce_bonus = if pounces { POUNCE_SAFE_FALL_BONUS } else { 0.0 };
+    let safe = FALL_SAFE_DISTANCE + jump_boost + class_bonus + pounce_bonus;
     Some(LandingOutcome {
-        damage: ((distance - safe) * actor_multiplier * multiplier).ceil(),
+        damage: ((distance - safe) * class_share * actor_multiplier * multiplier).ceil(),
         cause,
         block,
         dust: dust && distance > FALL_SAFE_DISTANCE,

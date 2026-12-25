@@ -4,8 +4,8 @@
 //!
 //! A station has no storage: its input slots are slots of the player's UI
 //! container ([`super::containers`]), as the BDS 1.26.51 client addresses them,
-//! and closing the window gives them back. The server works every result out
-//! itself from those slots ([`super::engine`]); a request only says that the
+//! and what lies there when the window closes stays for the next one. The server works
+//! every result out itself from those slots ([`super::engine`]); a request only says that the
 //! client wants it and which inputs it takes.
 //!
 //! - [`anvil`], [`grindstone`], [`smithing`], [`loom`], [`crate::item::enchanting`]
@@ -20,6 +20,8 @@
 //! Costs, windows and block names come from `unastar_data::stations`, whose
 //! file names the values no capture settles (decision 0074). The replays in
 //! `tests/replay.rs` run the captures in `testdata/` through the engine.
+
+use std::sync::Arc;
 
 use bevy_ecs::prelude::Resource;
 
@@ -41,10 +43,10 @@ mod tests;
 pub(in crate::server::game) use window::{close_lost_stations, open};
 
 /// Station data compiled against the frozen item registry.
-#[derive(Resource, Debug)]
+#[derive(Resource, Debug, Clone)]
 pub struct StationRules {
-    pub repairs: repair::Repairs,
-    pub trims: smithing::Trims,
+    pub repairs: Arc<repair::Repairs>,
+    pub trims: Arc<smithing::Trims>,
     pub maps: MapItems,
 }
 
@@ -62,8 +64,11 @@ pub enum RuleError {
 impl StationRules {
     pub fn compile(items: &ItemRegistry) -> Result<Self, RuleError> {
         Ok(Self {
-            repairs: repair::Repairs::compile(items)?,
-            trims: smithing::Trims::compile(&super::super::join_data::trim_data(), items)?,
+            repairs: Arc::new(repair::Repairs::compile(items)?),
+            trims: Arc::new(smithing::Trims::compile(
+                &super::super::join_data::trim_data(),
+                items,
+            )?),
             maps: MapItems::resolve(items).map_err(RuleError::MapItem)?,
         })
     }

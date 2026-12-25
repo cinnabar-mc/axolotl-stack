@@ -54,9 +54,12 @@ use Meaning::{Always, Nothing, Port, Seed, Sets};
 
 /// Who may come in, and with which rights: losing one of these is not told in
 /// passing.
-const GUARDS: [&str; 3] = [
+const GUARDS: [&str; 6] = [
     "online-mode",
     "allow-list",
+    "allow-player-joining",
+    "allow-cheats",
+    "chat-restriction",
     "default-player-permission-level",
 ];
 
@@ -64,9 +67,9 @@ const GUARDS: [&str; 3] = [
 const KEYS: &[(&str, Meaning)] = &[
     ("server-name", Sets("server", "motd", text)),
     ("gamemode", Sets("server", "default_gamemode", game_mode)),
-    ("force-gamemode", Always("false")),
+    ("force-gamemode", Sets("server", "force_gamemode", boolean)),
     ("difficulty", Sets("server", "difficulty", difficulty)),
-    ("allow-cheats", Always("true")),
+    ("allow-cheats", Sets("server", "allow_cheats", boolean)),
     ("max-players", Sets("server", "max_players", max_players)),
     ("online-mode", Sets("server", "online_mode", boolean)),
     ("allow-list", Sets("server", "allow_list", boolean)),
@@ -88,7 +91,10 @@ const KEYS: &[(&str, Meaning)] = &[
         "player-idle-timeout",
         Sets("server", "player_idle_timeout", minutes),
     ),
-    ("allow-player-joining", Always("true")),
+    (
+        "allow-player-joining",
+        Sets("server", "allow_player_joining", boolean),
+    ),
     (
         "max-threads",
         Sets("world", "generation_threads", max_threads),
@@ -126,15 +132,28 @@ const KEYS: &[(&str, Meaning)] = &[
         "server-authoritative-block-breaking-pick-range-scalar",
         Nothing,
     ),
-    ("chat-restriction", Always("None")),
-    ("disable-player-interaction", Always("false")),
-    ("client-side-chunk-generation-enabled", Nothing),
+    (
+        "chat-restriction",
+        Sets("server", "chat_restriction", chat_restriction),
+    ),
+    (
+        "disable-player-interaction",
+        Sets("server", "disable_player_interaction", boolean),
+    ),
+    // A client would make the terrain of BDS around ours.
+    ("client-side-chunk-generation-enabled", Always("false")),
     (
         "block-network-ids-are-hashes",
         Sets("server", "block_network_ids", network_ids),
     ),
-    ("disable-persona", Always("false")),
-    ("disable-custom-skins", Always("false")),
+    (
+        "disable-persona",
+        Sets("server", "disable_persona", boolean),
+    ),
+    (
+        "disable-custom-skins",
+        Sets("server", "disable_custom_skins", boolean),
+    ),
     ("server-build-radius-ratio", Nothing),
     ("allow-outbound-script-debugging", Always("false")),
     ("allow-inbound-script-debugging", Always("false")),
@@ -286,6 +305,15 @@ fn threshold(text: &str) -> Result<Taken, &'static str> {
 fn algorithm(text: &str) -> Result<Taken, &'static str> {
     let names = ["zlib", "snappy"].map(|name| (name, name));
     one_of(text, &names, "\"zlib\" or \"snappy\"")
+}
+
+fn chat_restriction(text: &str) -> Result<Taken, &'static str> {
+    let names = [
+        ("None", "none"),
+        ("Dropped", "dropped"),
+        ("Disabled", "disabled"),
+    ];
+    one_of(text, &names, "\"None\", \"Dropped\" or \"Disabled\"")
 }
 
 fn network_ids(text: &str) -> Result<Taken, &'static str> {

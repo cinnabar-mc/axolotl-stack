@@ -65,6 +65,20 @@ fn tables() -> Vec<Table> {
     .collect()
 }
 
+/// A heart the world grew gives experience to an axe, one a player placed none.
+#[test]
+fn only_a_grown_creaking_heart_gives_experience() {
+    let registry = BlockRegistry::vanilla();
+    let heart = registry.get_by_name("minecraft:creaking_heart").unwrap();
+    let placed = heart.default_state_id;
+    let natural = crate::registry::block::StateValue::Byte(1);
+    let grown = heart.with_state_value(placed, "natural", natural).unwrap();
+    let axe = tool("minecraft:iron_axe");
+    assert_eq!(experience_drop(heart, placed, axe.as_ref()), None);
+    let experience = experience_drop(heart, grown, axe.as_ref()).unwrap();
+    assert_eq!((experience.min, experience.max), (20, 24));
+}
+
 #[test]
 fn block_experience_matches_the_bds_breaks() {
     let registry = BlockRegistry::vanilla();
@@ -78,7 +92,7 @@ fn block_experience_matches_the_bds_breaks() {
         let total: u32 = row.orbs.iter().sum();
         let mut orbs = row.orbs.clone();
         orbs.sort_unstable_by(|a, b| b.cmp(a));
-        match experience_drop(block, held.as_ref()) {
+        match experience_drop(block, state, held.as_ref()) {
             None if total == 0 => {}
             None => wrong.push(format!("{} {}: BDS dropped {total}", row.block, row.tool)),
             Some(experience) => {

@@ -37,7 +37,9 @@ use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::registry::collision::block_collision_aabbs;
 use crate::server::game::block_actors;
+use crate::server::game::block_update::support;
 use crate::server::game::blocks::set_block;
+use crate::server::game::vibration::{GameEvent, to_block};
 use crate::world::chunk::blocks::AIR;
 use crate::world::rules::GameRules;
 
@@ -200,6 +202,7 @@ fn take(world: &mut World, mob: Entity, pos: IVec3, state: u32) {
     let Some(stack) = block_stack(world, state) else {
         return;
     };
+    to_block(world, pos, state, GameEvent::BlockDestroy, Some(mob));
     set_block(world, pos, *AIR, false);
     // The carried block always drops with the mob, as a picked-up item.
     let mut entity = world.entity_mut(mob);
@@ -216,7 +219,16 @@ fn place(world: &mut World, mob: Entity, pos: IVec3) {
     let Some(state) = carried(world, mob) else {
         return;
     };
+    // A cactus stays in its hands over stone. What falls may be set anywhere.
+    let stays = world
+        .registry()
+        .get_by_runtime_id(state)
+        .is_some_and(|entry| entry.data.falling || support::stays(&*world, pos, entry, state));
+    if !stays {
+        return;
+    }
     set_block(world, pos, state, false);
+    to_block(world, pos, state, GameEvent::BlockPlace, Some(mob));
     if let Some(mut gear) = world.get_mut::<MobEquipment>(mob) {
         gear.take(GearSlot::Mainhand);
     }
@@ -228,6 +240,7 @@ fn place_new(world: &mut World, mob: Entity, pos: IVec3, state: u32) {
         return;
     }
     set_block(world, pos, state, false);
+    to_block(world, pos, state, GameEvent::BlockPlace, Some(mob));
     block_actors::give_default(world, pos);
     let on_place = world
         .get::<PlaceBlockGoal>(mob)

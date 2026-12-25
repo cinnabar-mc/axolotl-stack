@@ -1,0 +1,5 @@
+{
+  "source": "BDS 1.26.51, tools/bds-sweep/technical.py run census: feet above the floor in each of the 41 ticks from the one of /summon, 20 blocks up; null where there is no actor (the first is read before the summon counts). From the measured mobs/census.json",
+  "evocation_fang": [null, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+  "elder_guardian_ghost": [null, 20.5, 21, 21.5, 22, 22.5, 23, 23.5, 24, 24.5, 25, 25.5, 26, 26.5, 27, 27.5, 28, 28.5, 29, 29.5, 30, 30.5, 31, 31.5, 32, 32.5, 33, 33.5, 34, 34.5, 35, 35.5, 36, 36.5, 37, 37.5, 38, 38.5, 39, 39.5, 40]
+}

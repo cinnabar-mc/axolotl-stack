@@ -19,6 +19,7 @@
 //! ends without effect. The `mobGriefing` rule stops `behavior.send_event`
 //! (the vanilla definition has no such filter).
 
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
@@ -29,9 +30,11 @@ use rand::Rng;
 use tracing::warn;
 use unastar_data::actor_components::body::{SummonShape, SummonTarget};
 use unastar_data::actor_identifiers::ActorType;
+use zuri_nbt::NBTTag;
 
 use super::goals::GoalContext;
 use super::targeting::Candidate;
+use crate::ecs::resources::TickCounter;
 use crate::entity::components::{PhysicsBody, Position};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -41,6 +44,7 @@ use crate::entity::mob::components::{SendEventGoal, SummonEntityGoal};
 use crate::entity::mob::constants::SPELL_HEAD_TURN;
 use crate::entity::mob::events::{MobFacts, fire_event};
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
+use crate::entity::mob::persistence::{ActorDecodeError, MobUniqueId, unique_id};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::systems::physics::collect_block_boxes;
@@ -50,6 +54,84 @@ use crate::world::rules::GameRules;
 /// A mob summoned by a spell and the mob that cast it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SummonedBy(pub Entity);
+
+/// The unique id of the mob that cast it, by which the two find each other again after
+/// a reload.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct Summoner(pub i64);
+
+/// Of ours: how BDS saves whose vex it is is not known.
+const SUMMONER: &str = "UnastarSummoner";
+/// Ticks between two looks for the summoners that are not here.
+const FIND_TICKS: u64 = 20;
+
+pub fn save(world: &World, mob: Entity) -> Option<(&'static str, NBTTag)> {
+    let summoner = world.get::<Summoner>(mob)?;
+    Some((SUMMONER, NBTTag::Long(summoner.0.into())))
+}
+
+pub fn restore(
+    world: &mut World,
+    mob: Entity,
+    fields: &HashMap<String, NBTTag>,
+) -> Result<(), ActorDecodeError> {
+    match fields.get(SUMMONER) {
+        None => {}
+        Some(NBTTag::Long(id)) => {
+            world.entity_mut(mob).insert(Summoner(id.0));
+        }
+        Some(_) => {
+            return Err(ActorDecodeError::WrongType {
+                name: SUMMONER,
+                kind: "a Long",
+            });
+        }
+    }
+    Ok(())
+}
+
+/// System (exclusive, `EntityLogicSet`): summoned mobs whose summoner is loaded again,
+/// or that are themselves, belong to it. Nothing to do while nobody was summoned.
+pub fn find_summoners(
+    world: &mut World,
+    summoned: &mut QueryState<(Entity, &Summoner, Option<&SummonedBy>)>,
+    mobs: &mut QueryState<(Entity, &MobUniqueId), With<MobKind>>,
+) {
+    let now = world.resource::<TickCounter>().current;
+    if !now.is_multiple_of(FIND_TICKS) {
+        return;
+    }
+    let lost: Vec<(Entity, i64)> = summoned
+        .iter(world)
+        .filter(|(_, _, by)| by.is_none_or(|by| world.get_entity(by.0).is_err()))
+        .map(|(mob, summoner, _)| (mob, summoner.0))
+        .collect();
+    if lost.is_empty() {
+        return;
+    }
+    let wanted: HashSet<i64> = lost.iter().map(|(_, id)| *id).collect();
+    let here: HashMap<i64, Entity> = mobs
+        .iter(world)
+        .filter(|(_, id)| wanted.contains(&id.0))
+        .map(|(mob, id)| (id.0, mob))
+        .collect();
+    for (mob, id) in lost {
+        if let Some(&summoner) = here.get(&id) {
+            belong(world, mob, summoner);
+        }
+    }
+}
+
+/// `mob` was summoned by `caster`, which clients see in its `OWNER`.
+fn belong(world: &mut World, mob: Entity, caster: Entity) {
+    let owner = super::wire_actor_id(world, caster);
+    let mut entity = world.entity_mut(mob);
+    entity.insert(SummonedBy(caster));
+    if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
+        metadata.set_long(ids::OWNER, owner);
+    }
+}
 
 /// A spell being cast.
 #[derive(Debug, Clone, Copy)]
@@ -443,7 +525,7 @@ fn due(since: u32, step: &SummonStep) -> std::ops::Range<u32> {
 fn is_actor(world: &World, mob: Entity, actor: ActorType) -> bool {
     world
         .get::<MobKind>(mob)
-        .is_some_and(|kind| kind.0.actor_type == actor)
+        .is_some_and(|kind| kind.0.actor_type == Some(actor))
 }
 
 /// Do a spell goal's `work` for `caster`, after the AI tick that asked for
@@ -526,7 +608,7 @@ fn summon(
             .query_filtered::<(&Position, &MobKind), (With<PhysicsBody>, Without<Dead>)>()
             .iter(world)
             .filter(|(position, kind)| {
-                kind.0.actor_type == actor && position.0.distance(feet) <= radius
+                kind.0.actor_type == Some(actor) && position.0.distance(feet) <= radius
             })
             .take(cap)
             .count();
@@ -544,12 +626,9 @@ fn summon(
             return;
         }
     };
-    let owner = super::wire_actor_id(world, caster);
-    let mut entity = world.entity_mut(mob);
-    entity.insert(SummonedBy(caster));
-    if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
-        metadata.set_long(ids::OWNER, owner);
-    }
+    belong(world, mob, caster);
+    let id = unique_id(world, caster);
+    world.entity_mut(mob).insert(Summoner(id));
     if let Some(event) = event {
         send(world, mob, event, caster);
         apply_pending_definitions(world);

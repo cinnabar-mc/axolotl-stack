@@ -4,14 +4,20 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
+use rand::SeedableRng;
+use rand::rngs::StdRng;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::drowned::pool;
 use super::environment::set_layers;
-use super::facets::{Arena, SURFACE, block, floor};
+use super::facets::{Arena, SURFACE, arena, block, floor};
 use crate::ecs::TickCounter;
 use crate::entity::components::{AirSupply, GameMode, Health, PhysicsBody, Position};
 use crate::entity::definition::flags::ActorFlags;
+use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::ai::control::Body;
+use crate::entity::mob::ai::nearby::{MobView, Nearby};
+use crate::entity::mob::ai::swim_flock::FlockState;
 use crate::entity::mob::components::swim::{
     FlockingConfig, RandomSwimGoal, SquidDiveGoal, SquidIdleGoal, SquidLeaveGroundGoal,
     SquidStrandedGoal, SwimIdleGoal, SwimWanderGoal,
@@ -22,6 +28,7 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{Dead, LastHurt};
 use crate::entity::mob::*;
 use crate::entity::xp_orb::XpOrb;
+use crate::registry::block::LiquidKind;
 use crate::world::rules::Difficulty;
 
 const FISH: [&str; 4] = [
@@ -607,4 +614,135 @@ fn a_name_tag_names_a_tadpole() {
     a.interact(mob);
     let name = crate::command::context::name_tag(a.world(), mob);
     assert_eq!(name.as_deref(), Some("Tad"));
+}
+
+/// A swimmer of `identifier` with its feet at `feet`, as its school sees it.
+fn swimmer(feet: DVec3) -> Body {
+    Body {
+        feet,
+        width: 0.5,
+        height: 0.5,
+        step_height: 0.0,
+        on_ground: false,
+        liquid: Some(LiquidKind::Water),
+        movement: 0.1,
+        underwater: 0.1,
+        lava: 0.02,
+        lava_walker: false,
+        climb_speed: None,
+        jump_scale: 1.0,
+    }
+}
+
+/// `flocking` of every kind that has it, with its own numbers: a school pulls a
+/// swimmer that is too far from it; three are too few for one; and how high over
+/// the ground it swims bends its way.
+#[test]
+fn every_flocking_swimmer_keeps_to_its_school() {
+    let water = block("minecraft:water");
+    for (seed, identifier) in FISH.into_iter().chain(["minecraft:dolphin"]).enumerate() {
+        // 16 deep over the floor at 64.
+        let mut a = arena(
+            810 + seed as u64,
+            Difficulty::Normal,
+            GameMode::Creative,
+            move |pos| {
+                let pool = pos.x.abs() <= 14 && pos.z.abs() <= 14;
+                (pool && (64..80).contains(&pos.y)).then_some(water)
+            },
+        );
+        let own = DVec3::new(0.5, 70.0, 0.5);
+        let fish: Vec<Entity> = (0..4)
+            .map(|k| a.adult(identifier, own + DVec3::X * f64::from(k) * 0.4))
+            .collect();
+        // Tropical fish of one look keep together.
+        let look = a.world().get::<EntityMetadata>(fish[0]).unwrap().clone();
+        for other in &fish[1..] {
+            a.world().entity_mut(*other).insert(look.clone());
+        }
+        let config = *a.world().get::<FlockingConfig>(fish[0]).unwrap();
+        let world = a.world();
+        let views = |count: usize| {
+            fish[..count]
+                .iter()
+                .map(|mob| MobView::of(world, *mob, 0).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let saw = |count: usize, feet: DVec3| {
+            let mut nearby = Nearby::default();
+            nearby.rebuild(std::iter::empty(), views(count).into_iter());
+            let mut state = FlockState::default();
+            state.look(world, &nearby, fish[0], &config, &swimmer(feet));
+            state.seen()
+        };
+        assert!(saw(4, own).0.is_some(), "{identifier}: four are a school");
+        assert_eq!(saw(3, own), (None, None), "{identifier}: three are none");
+        // Six blocks of water under it.
+        let height = saw(4, own).1.unwrap();
+        assert!(
+            height >= config.heights.1.min(6.0),
+            "{identifier}: {height}"
+        );
+
+        let nearby = Nearby::default();
+        let mut rng = StdRng::seed_from_u64(1);
+        let mut way = |school: DVec3, height: f64, goal: DVec3| {
+            FlockState::with_school(school, Some(height)).course(
+                world,
+                &nearby,
+                fish[0],
+                &config,
+                &swimmer(own),
+                goal,
+                0,
+                &mut rng,
+            )
+        };
+        let (least, most) = config.heights;
+        let level = (least + most) / 2.0;
+        let far = own + DVec3::Z * (config.cohesion_threshold + 1.0);
+        assert!(way(far, level, DVec3::X).z > 0.3, "{identifier}: no pull");
+        let near = own + DVec3::Z * (config.inner_cohesion_threshold * 0.5);
+        assert!(
+            way(near, level, DVec3::X).z.abs() < 1.0e-9,
+            "{identifier}: pulled though near"
+        );
+        assert!(way(near, level, DVec3::Y).y > 0.9, "{identifier}");
+        assert!(way(near, most + 1.0, DVec3::Y).y <= 0.0, "{identifier}");
+        assert!(way(near, level, DVec3::NEG_Y).y < -0.9, "{identifier}");
+        assert!(
+            way(near, least - 1.0, DVec3::NEG_Y).y >= 0.0,
+            "{identifier}"
+        );
+    }
+}
+
+/// `swim_idle`: a fish with nowhere to go stays where it is, for the idle time.
+#[test]
+fn fish_idle_when_they_have_nowhere_to_go() {
+    for (seed, identifier) in [
+        "minecraft:cod",
+        "minecraft:salmon",
+        "minecraft:tropicalfish",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut a = pool(820 + seed as u64, GameMode::Creative, false);
+        a.move_player(DVec3::new(-4.5, SURFACE, 12.5));
+        let fish = a.adult(identifier, DVec3::new(11.5, 66.0, 0.5));
+        let mut entity = a.world().entity_mut(fish);
+        entity.remove::<(RandomSwimGoal, SwimWanderGoal)>();
+        let mut goal = entity.get_mut::<SwimIdleGoal>().unwrap();
+        goal.success_rate = 1.0;
+        assert!(goal.idle_ticks > 0, "{identifier}");
+        a.ticks(2);
+        let brain = a.world().get::<ai::MobBrain>(fish).unwrap();
+        assert!(brain.idles_in_water(), "{identifier}");
+        // The push of its spawn, if any, is gone.
+        a.ticks(40);
+        let before = a.feet(fish);
+        a.ticks(20);
+        assert!(a.feet(fish).distance(before) < 0.05, "{identifier} swims");
+    }
 }

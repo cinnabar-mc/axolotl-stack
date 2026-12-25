@@ -403,6 +403,7 @@ fn play_horn(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
     };
     crate::item::cooldown::start(world, player, &cooldown);
     start_using(world, player, slot, entry.id);
+    super::vibration::by_actor(world, player, super::vibration::GameEvent::InstrumentPlay);
     if let Some(eye) = world.get::<Position>(player).map(|p| p.0) {
         crate::entity::mob::net::sound::play_level_sound(
             world,

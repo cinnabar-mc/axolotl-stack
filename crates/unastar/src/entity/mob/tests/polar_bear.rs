@@ -14,7 +14,7 @@ use crate::entity::components::{GameMode, Health, PhysicsBody, Velocity};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::StompClock;
 use crate::entity::mob::components::{MeleeAttackGoal, RandomStrollGoal};
-use crate::entity::mob::constants::PLAYER_BOX_WIDTH;
+use crate::entity::mob::constants::{MOB_EYE_HEIGHT_RATIO, PLAYER_BOX_WIDTH};
 use crate::world::rules::Difficulty;
 
 const POLAR_BEAR: &str = "minecraft:polar_bear";
@@ -289,4 +289,41 @@ fn a_polar_bear_keeps_bds_horizontal_motion_in_water() {
             previous = now;
         }
     }
+}
+
+/// The pitch of BDS's attacking bears, which keep their eyes on the player.
+#[test]
+fn a_polar_bear_nods_at_the_player_like_bds() {
+    let fixture = fixture();
+    let mut turns = Vec::new();
+    let attacks = |item: &&Item| item.key.starts_with("attack");
+    for item in fixture.items.iter().filter(attacks) {
+        for bear in &item.actors {
+            for pair in bear.ticks.windows(2) {
+                let [Some(before), Some(after)] = [pair[0][5], pair[1][5]] else {
+                    continue;
+                };
+                let [Some(t), Some(x), Some(y), Some(z)] = [0, 1, 2, 3].map(|i| pair[0][i]) else {
+                    continue;
+                };
+                let player = item.player_ticks.iter().rev().find(|row| row[0] <= t);
+                let player = player.unwrap_or(&item.player_ticks[0]);
+                if before != 0.0 || after != 0.0 {
+                    turns.push((
+                        DVec3::new(x, y, z),
+                        DVec3::new(player[1], player[2], player[3]),
+                        before as f32,
+                        after as f32,
+                    ));
+                }
+            }
+        }
+    }
+    assert!(turns.len() > 400, "{}", turns.len());
+    let alike = super::vex::nods_like_bds(1.4 * MOB_EYE_HEIGHT_RATIO, &turns);
+    assert!(
+        alike * 100 >= turns.len() * 98,
+        "{alike} of {}",
+        turns.len()
+    );
 }

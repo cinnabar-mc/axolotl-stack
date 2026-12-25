@@ -6,6 +6,7 @@
 use bevy_ecs::prelude::*;
 use unastar_data::actor_components::body;
 
+use super::blocks::{BlockTraitError, ShunnedBlocks};
 use super::common::insert_infallible;
 use crate::entity::definition::{ComponentKindsBuilder, DefinitionError};
 
@@ -87,20 +88,48 @@ pub struct AutoStepConfig {
     pub controlled: f32,
 }
 
+/// How a mob walks, and the blocks it keeps off.
+type Navigation = (WalkNavigationConfig, Option<ShunnedBlocks>);
+
+fn navigation(b: &body::NavigationWalk, climbs_walls: bool) -> Result<Navigation, BlockTraitError> {
+    let walk = WalkNavigationConfig {
+        climbs_walls,
+        ..WalkNavigationConfig::from(b)
+    };
+    Ok((walk, ShunnedBlocks::of(b)?))
+}
+
+fn steer((walk, shunned): &Navigation, entity: &mut EntityWorldMut<'_>) {
+    entity.insert(*walk);
+    match shunned {
+        Some(shunned) => entity.insert(shunned.clone()),
+        None => entity.remove::<ShunnedBlocks>(),
+    };
+}
+
+fn stop_steering(entity: &mut EntityWorldMut<'_>) {
+    entity.remove::<(WalkNavigationConfig, ShunnedBlocks)>();
+}
+
 /// Register the movement and navigation component kinds.
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
 ) -> Result<(), DefinitionError> {
-    insert_infallible(builder, |b: body::NavigationWalk| {
-        WalkNavigationConfig::from(&b)
-    })?;
-    insert_infallible(builder, |b: body::NavigationClimb| WalkNavigationConfig {
-        climbs_walls: true,
-        ..WalkNavigationConfig::from(&b.0)
-    })?;
-    insert_infallible(builder, |b: body::NavigationGeneric| {
-        WalkNavigationConfig::from(&b.0)
-    })?;
+    builder.register(
+        |b: body::NavigationWalk| Ok(navigation(&b, false)?),
+        steer,
+        stop_steering,
+    )?;
+    builder.register(
+        |b: body::NavigationClimb| Ok(navigation(&b.0, true)?),
+        steer,
+        stop_steering,
+    )?;
+    builder.register(
+        |b: body::NavigationGeneric| Ok(navigation(&b.0, false)?),
+        steer,
+        stop_steering,
+    )?;
     // `controlled_value` needs a rider and `jump_prevented_value` a block
     // that prevents jumping (honey); neither exists on the server.
     insert_infallible(builder, |b: body::VariableMaxAutoStep| AutoStepConfig {

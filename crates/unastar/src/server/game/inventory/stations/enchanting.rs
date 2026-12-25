@@ -5,7 +5,9 @@
 //! an item put into the table is answered with `PlayerEnchantOptions` before
 //! the response of the request; taking it out, enchanting it or putting in one
 //! the table does not enchant with empty options, and lapis with nothing. An
-//! empty one also precedes the window. The first offers of a session are
+//! empty one also precedes the window. What was left in the table is offered anew once
+//! the window shows it, which is ours: that BDS keeps the item is recorded, what it
+//! sends then is not. The first offers of a session are
 //! numbered from the network ID after the last recipe, the next ones on from
 //! there, also when they are the same offers again.
 
@@ -176,11 +178,24 @@ pub(in crate::server::game::inventory) fn after_request(
     player: Entity,
     before: &TableBefore,
 ) {
-    let item = input(world, player);
-    if same_stack(&before.item, &item) {
-        return;
+    if !same_stack(&before.item, &input(world, player)) {
+        show_offers(world, player, before.at);
     }
-    let shelves = bookshelves(world, before.at);
+}
+
+/// The window of the table at `at` was opened and its content sent: what was left in
+/// it is offered enchantments anew.
+pub(super) fn after_opening(world: &mut World, player: Entity, at: IVec3) {
+    if !input(world, player).is_empty() {
+        show_offers(world, player, at);
+    }
+}
+
+/// Send `player` the offers for the item in the table at `at`: empty ones when there is
+/// none the table enchants.
+fn show_offers(world: &mut World, player: Entity, at: IVec3) {
+    let item = input(world, player);
+    let shelves = bookshelves(world, at);
     let Some(first_free) = world
         .get_resource::<CraftingExecutorResource>()
         .map(|executor| executor.0.next_free_net_id())

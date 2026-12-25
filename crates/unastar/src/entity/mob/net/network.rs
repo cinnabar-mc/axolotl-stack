@@ -432,6 +432,66 @@ pub fn replicate_movement(
     }
 }
 
+/// Tell the players around `actor` of it now, if nobody was told yet: it is about
+/// to go, in the tick it came. BDS 1.26.51 announces a wind charge thrown at the
+/// thrower's own feet before it bursts.
+pub(crate) fn announce(world: &mut World, actor: Entity) {
+    use crate::entity::send_range::{chunk_of, in_range};
+    let entity = world.entity(actor);
+    let (
+        Some(kind),
+        Some(id),
+        Some(position),
+        Some(velocity),
+        Some(rotation),
+        Some(metadata),
+        Some(properties),
+        Some(attributes),
+        Some(net),
+    ) = (
+        entity.get::<MobKind>(),
+        entity.get::<RuntimeId>(),
+        entity.get::<Position>(),
+        entity.get::<Velocity>(),
+        entity.get::<Rotation>(),
+        entity.get::<EntityMetadata>(),
+        entity.get::<ActorProperties>(),
+        entity.get::<ActorAttributes>(),
+        entity.get::<MobNetState>(),
+    )
+    else {
+        return;
+    };
+    if entity
+        .get::<ActorViewers>()
+        .is_none_or(|viewers| !viewers.viewers.is_empty())
+    {
+        return;
+    }
+    let (at, velocity, rotation) = net.shown(position.0, velocity.0, *rotation);
+    let packet = McpePacket::from(add_actor_packet(
+        &kind.0.identifier,
+        id.0,
+        at,
+        velocity,
+        &rotation,
+        !kind.0.projectile,
+        metadata,
+        properties,
+        attributes,
+    ));
+    let mut players = world.query::<(Entity, &Position, &PlayerSession)>();
+    let told: Vec<Entity> = players
+        .iter(world)
+        .filter(|(_, eye, _)| in_range(chunk_of(eye.0), chunk_of(at)))
+        .filter(|(_, _, session)| session.send(packet.clone()))
+        .map(|(player, ..)| player)
+        .collect();
+    if let Some(mut viewers) = world.get_mut::<ActorViewers>(actor) {
+        viewers.viewers = told;
+    }
+}
+
 /// System: keep every mob spawned on exactly the clients in its send range
 /// and replicate what changed this tick.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -500,7 +560,7 @@ pub fn sync_mob_viewers(
     {
         // Clients are told of a vehicle's middle, not its feet.
         let rise = DVec3::Y * body.map_or(0.0, |body| body.network_y_offset);
-        let desired = if everywhere(kind.0.actor_type) {
+        let desired = if kind.0.actor_type.is_some_and(everywhere) {
             candidates.all()
         } else {
             candidates.in_range_of(position.0, None)

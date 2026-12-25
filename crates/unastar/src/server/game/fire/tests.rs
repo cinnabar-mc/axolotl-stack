@@ -5,6 +5,7 @@ use serde::Deserialize;
 
 use super::*;
 use crate::command::exec::test_support::Harness;
+use crate::ecs::resources::TickCounter;
 use crate::world::chunk::blocks::get_block_id;
 use crate::world::rules::Difficulty;
 use crate::world::weather::{Weather, WeatherState, set_weather};
@@ -84,8 +85,7 @@ fn is(world: &World, pos: IVec3, name: &str) -> bool {
 /// Run the fires for `ticks`, or until `done`; the ticks it took.
 fn burn_until(world: &mut World, ticks: u64, mut done: impl FnMut(&World, u64) -> bool) -> u64 {
     for tick in 1..=ticks {
-        world.resource_mut::<TickCounter>().current += 1;
-        tick_fires(world);
+        chunk_work::tick_alone(world, tick_chunk);
         if done(world, tick) {
             return tick;
         }
@@ -315,6 +315,45 @@ fn the_recorded_fires_spread_by_these_rules() {
     }
 }
 
+/// The packs call the roofed forests humid; of the others those are where it rains most.
+/// Fire lights the air around it half as often there.
+#[test]
+fn fire_spreads_half_as_often_in_humid_biomes() {
+    let lit = |biome: &str| {
+        let mut h = field(9);
+        let world = h.world();
+        let id = unastar_data::biomes::get(biome).unwrap().id;
+        let column = chunk(world);
+        (world.get_mut::<ChunkData>(column).unwrap().inner).set_biome(id);
+        let fire = IVec3::new(8, FLOOR + 1, 8);
+        put(world, fire + IVec3::X, "hay_block");
+        put(world, fire, "fire");
+        let around: Vec<IVec3> = (-1..=1)
+            .flat_map(|x| (-1..=4).flat_map(move |y| (-1..=1).map(move |z| (x, y, z))))
+            .map(|(x, y, z)| fire + IVec3::new(x, y, z))
+            .filter(|at| *at != fire)
+            .collect();
+        let mut rng = StdRng::seed_from_u64(9);
+        let mut lit = 0;
+        for _ in 0..5_000 {
+            spread(world, fire, 0, 2, &mut rng);
+            for &at in &around {
+                if is(world, at, "fire") {
+                    lit += 1;
+                    put(world, at, "air");
+                }
+            }
+        }
+        lit
+    };
+    let dry = lit("minecraft:plains");
+    for biome in ["roofed_forest", "jungle", "swampland"] {
+        let humid = lit(&format!("minecraft:{biome}"));
+        let share = f64::from(humid) / f64::from(dry);
+        assert!((0.4..0.6).contains(&share), "{biome}: {humid} of {dry}");
+    }
+}
+
 /// Nine columns of four planks with a fire beside each: as in the recording
 /// the fires climb, burn planks away without drops and go out in the end.
 #[test]
@@ -509,27 +548,32 @@ fn lava_lights_what_it_ignites_and_nothing_else() {
 
 #[test]
 fn a_burning_forest_is_worked_off_over_several_ticks() {
+    let (chunk, never) = ((0, 0), (u64::MAX, u64::MAX));
     let mut ticks = FireTicks::default();
     for i in 0..1000 {
-        ticks.schedule(IVec3::new(i, 0, 0), 5);
-        ticks.schedule(IVec3::new(i, 0, 0), 2);
+        let pos = IVec3::new(i % 16, i / 16, 0);
+        ticks.schedule(pos, 5);
+        ticks.schedule(pos, 2);
     }
-    assert!(ticks.take(4, MAX_TICKS).is_empty(), "a fire waits once");
+    assert_eq!(ticks.take(chunk, 4, never), None, "a fire waits once");
     let mut order = Vec::new();
     for now in 5.. {
-        let taken = ticks.take(now, MAX_TICKS);
-        assert!(taken.len() <= MAX_TICKS);
-        if taken.is_empty() {
+        let mut taken = 0;
+        while let Some(pos) = ticks.take(chunk, now, never) {
+            order.push(pos.y * 16 + pos.x);
+            taken += 1;
+        }
+        assert!(taken <= MAX_TICKS);
+        if taken == 0 {
             break;
         }
-        order.extend(taken.iter().map(|pos| pos.x));
     }
     assert_eq!(
         order,
         (0..1000).collect::<Vec<_>>(),
         "first come, first run"
     );
-    assert!(ticks.waiting.is_empty() && ticks.due.is_empty());
+    assert!(ticks.waiting.is_empty() && ticks.waits.chunks().is_empty());
 }
 
 /// The space above the build limit reads as air, but nothing burns there.
@@ -545,9 +589,9 @@ fn fire_does_not_leave_the_world() {
     assert!(is(world, top + IVec3::X, "fire"));
 }
 
-/// Outside the simulation distance fire neither ages nor spreads and takes no
-/// room among the fires that burn; it goes on when its chunk ticks again,
-/// without waiting for a random tick.
+/// Outside the simulation distance fire neither ages nor spreads; it goes on when its
+/// chunk ticks again, without waiting for a random tick, and in the first tick after
+/// the chunk was unloaded and is back.
 #[test]
 fn fire_sleeps_while_its_chunk_does_not_tick() {
     let mut h = field(13);
@@ -566,22 +610,26 @@ fn fire_sleeps_while_its_chunk_does_not_tick() {
         assert_eq!(world.block_at(pos).and_then(age_of), Some(0), "{pos}");
     }
     assert!(hut.iter().all(|pos| is(world, *pos, "oak_planks")));
-    let ticks = world.resource::<FireTicks>();
-    assert!(ticks.due.is_empty(), "sleeping fires are in no one's way");
-    assert!(ticks.is_waiting(fire));
+    assert!(world.resource::<FireTicks>().is_waiting(fire));
 
     set_ticking(world, true);
     let ticks = burn_until(world, 5000, |world, _| is(world, lonely, "air"));
     assert!(ticks < 5000, "the fire never woke");
 
-    // Unloaded while asleep: nothing is kept for it.
     put(world, lonely, "fire");
-    set_ticking(world, false);
+    let chunk = chunk(world);
+    let away = world.entity_mut(chunk).take::<ChunkData>().unwrap();
     burn_until(world, 60, |_, _| false);
-    world.resource_mut::<ChunkManager>().remove_by_coords(0, 0);
-    burn_until(world, WAKE_INTERVAL, |_, _| false);
-    let ticks = world.resource::<FireTicks>();
-    assert!(ticks.asleep.is_empty() && !ticks.is_waiting(lonely));
+    assert!(world.resource::<FireTicks>().is_waiting(lonely));
+    world.entity_mut(chunk).insert(away);
+    let due = world.resource::<FireTicks>().waiting[&lonely];
+    assert!(due < chunk_work::time_at(world, lonely), "it is overdue");
+    burn_until(world, 1, |_, _| false);
+    let next = world.resource::<FireTicks>().waiting[&lonely];
+    assert!(
+        next > chunk_work::time_at(world, lonely),
+        "and had its turn"
+    );
 }
 
 /// A fire lit where one went out is saved with its own turn and not with the old one's,
@@ -598,7 +646,7 @@ fn only_the_turn_of_a_fire_that_burns_is_saved() {
         put(world, pos, "air");
     }
     put(world, again, "fire");
-    let now = world.resource::<TickCounter>().current;
+    let now = chunk_work::time_at(world, again);
     world.resource_mut::<FireTicks>().put(again, now + 30);
     assert_eq!(left(world), [(again, 30)]);
     // It takes that turn after a reload, too.

@@ -180,6 +180,8 @@ pub struct Gasp {
     mob: Entity,
     air: Option<i32>,
     breathing: bool,
+    /// It holds its breath under water.
+    bubbles: bool,
     hurt: Option<(f32, ActorDamageCause)>,
 }
 
@@ -215,6 +217,7 @@ pub fn breathe(
                 mob,
                 air: (next != air.current_ticks).then_some(next),
                 breathing: matches!(breath, Breath::Breathe | Breath::Fill),
+                bubbles: breath == Breath::Hold && matches!(medium, Medium::Water),
                 hurt,
             };
             let flagged = flags.get(actor_flags::BREATHING) == Ok(gasp.breathing);
@@ -232,6 +235,9 @@ pub fn breathe(
             if let Some(mut metadata) = mob.get_mut::<EntityMetadata>() {
                 metadata.set_short(ids::AIR_SUPPLY, air as i16);
             }
+        }
+        if gasp.bubbles {
+            crate::entity::mob::net::flair::bubble(world, gasp.mob);
         }
         if let Some((damage, cause)) = gasp.hurt {
             hurt_mob(world, gasp.mob, environment_hit(damage, cause));

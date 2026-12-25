@@ -96,6 +96,8 @@ pub struct Interaction {
     pub drop_slot: Option<(RowSlot, f32)>,
     /// The level event of waxing, unwaxing or scraping copper.
     pub copper_event: Option<i32>,
+    /// The points of wear taken off what the mob wears on its body.
+    pub mends: i32,
     /// Health the mob gains (the iron golem's repair).
     pub health_amount: f32,
     /// The player gives the mob an item to hold, or takes it back
@@ -178,14 +180,9 @@ pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
 ) -> Result<(), DefinitionError> {
     insert(builder, |b: body::Interact| {
-        let wears_out = b
-            .interactions
-            .iter()
-            .any(|row| row.repair_entity_item.slot.as_deref() == Some(BODY_ARMOUR_SLOT));
         let interactions = b
             .interactions
             .iter()
-            .filter(|row| !(wears_out && wears_body_armour(row)))
             .map(compile_interaction)
             .collect::<Result<Vec<_>, _>>()?;
         Ok::<_, InteractError>(InteractConfig {
@@ -203,20 +200,6 @@ pub fn register_component_kinds(
     )
 }
 
-/// A row that puts on, takes off or repairs something on the mob's body. Those
-/// of the wolf, whose armour is repaired and so wears out, are left out: how
-/// much damage it takes for the wolf is not measured.
-fn wears_body_armour(row: &body::InteractionData) -> bool {
-    [
-        &row.equip_item_slot,
-        &row.drop_item_slot,
-        &row.repair_entity_item.slot,
-    ]
-    .into_iter()
-    .flatten()
-    .any(|slot| slot == BODY_ARMOUR_SLOT)
-}
-
 /// The slot horse, llama and wolf armour and harnesses are worn in.
 const BODY_ARMOUR_SLOT: &str = "slot.armor.body";
 
@@ -225,7 +208,11 @@ const BODY_ARMOUR_SLOT: &str = "slot.armor.body";
 fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, InteractError> {
     if row.barter && !row.admire
         || !row.spawn_entities.is_empty()
-        || row.repair_entity_item.slot.is_some()
+        || row
+            .repair_entity_item
+            .slot
+            .as_deref()
+            .is_some_and(|slot| slot != BODY_ARMOUR_SLOT)
     {
         return Err(InteractError::UnsupportedEffect);
     }
@@ -270,6 +257,10 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
             CopperEventType::WaxOn => Some(constants::LEVEL_EVENT_WAX_ON),
             CopperEventType::WaxOff => Some(constants::LEVEL_EVENT_WAX_OFF),
             CopperEventType::Scrape => Some(constants::LEVEL_EVENT_COPPER_SCRAPE),
+        },
+        mends: match &row.repair_entity_item.slot {
+            Some(_) => row.repair_entity_item.amount,
+            None => 0,
         },
         health_amount: row.health_amount as f32,
         give_item: row.give_item,

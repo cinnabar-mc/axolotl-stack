@@ -31,6 +31,7 @@ mod movement;
 mod muffle;
 #[cfg(test)]
 mod tests;
+mod worn;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -40,6 +41,7 @@ use zuri_nbt::{NBTTag, tag};
 
 pub(crate) use event::GameEvent;
 pub(crate) use movement::emit_movement;
+pub(crate) use worn::{Dressed, emit_worn};
 
 use super::sculk::{self, Sculk, SculkKind};
 use super::types::BlockRegistryResource;

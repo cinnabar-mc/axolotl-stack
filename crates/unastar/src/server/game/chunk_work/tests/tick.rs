@@ -488,7 +488,7 @@ fn lit_tnt(world: &mut World) -> usize {
     use crate::server::game::explosion::PRIMED_TNT;
     let mut mobs = world.query::<&MobKind>();
     mobs.iter(world)
-        .filter(|kind| kind.0.actor_type == PRIMED_TNT)
+        .filter(|kind| kind.0.actor_type == Some(PRIMED_TNT))
         .count()
 }
 
@@ -657,4 +657,135 @@ fn powered_tnt_is_lit_as_soon_as_on_bds() {
             assert_eq!(ticks, bds - late, "{case}, {late} late");
         }
     }
+}
+
+/// An observer waits by the clock of its own chunk. Without a player the chunks go by z:
+/// one that watches a lamp in the chunk before its own pulses a tick after the lamp
+/// changes, one that watches the chunk behind its own three (`redstone_observer_timing.json`,
+/// the rows at the border of two chunks).
+#[test]
+fn an_observer_waits_by_the_clock_of_its_chunk() {
+    const NORTH: (&str, StateValue) = ("minecraft:facing_direction", StateValue::Str("north"));
+    const SOUTH: (&str, StateValue) = ("minecraft:facing_direction", StateValue::Str("south"));
+    for (lamp, observer, facing, wait) in [
+        ([5, 0, 15], [5, 0, 16], NORTH, 1),
+        ([5, 0, 16], [5, 0, 15], SOUTH, 3),
+        ([5, 0, 8], [5, 0, 9], NORTH, 3),
+    ] {
+        let mut scene = on_a_floor(1);
+        let world = scene.world();
+        let next = world
+            .spawn(ChunkData::new(crate::world::chunk::Chunk::new(0, 1)))
+            .id();
+        let at = crate::world::ecs::ChunkPosition::new(0, 1);
+        world.resource_mut::<ChunkManager>().insert(at, next);
+        put(world, lamp, state("redstone_lamp", &[]));
+        put(world, observer, state("observer", &[facing]));
+        scene.settle();
+        // Well between two of the ticks with an order of their own.
+        while scene.world().resource::<ChunkOrder>().clock.ticks % ORDER_KEPT > 4 {
+            scene.tick();
+            scene.tick();
+        }
+        put(scene.world(), [4, 0, lamp[2]], state("redstone_block", &[]));
+        let mut seen = [None; 2];
+        for tick in 0..10 {
+            scene.do_blocks();
+            let world = scene.world();
+            let on = Some(("powered_bit", StateValue::Byte(1)));
+            let now = [
+                stands(world, lamp, "lit_redstone_lamp", None),
+                stands(world, observer, "observer", on),
+            ];
+            for (seen, now) in seen.iter_mut().zip(now) {
+                *seen = seen.or(now.then_some(tick));
+            }
+            scene.decide();
+        }
+        let [Some(lit), Some(pulse)] = seen else {
+            panic!("{lamp:?}: {seen:?}");
+        };
+        assert_eq!(pulse - lit, wait, "{lamp:?}");
+    }
+}
+
+/// A fire has its turn in that of its chunk: the next chunk sees what it did in the same
+/// tick, and its own chunk's command blocks, which come before, do not. The first turn is
+/// in the tick it is lit (`technical/order_fire.json`, every age of two sessions).
+#[test]
+fn fire_has_its_turn_in_that_of_its_chunk_as_on_bds() {
+    let cases = cases("order_fire");
+    let case = &cases["fires"];
+    let mut ages = 0;
+    let runs = case["only"].as_array().unwrap().iter();
+    for rows in runs.chain([&case["rows"]]) {
+        let rows = rows.as_array().unwrap();
+        for row in rows {
+            let Some(fire) = row[1].as_str().unwrap().strip_suffix(" script") else {
+                continue;
+            };
+            let seen = |who: &str| {
+                let name = format!("{fire} {who}");
+                let row = rows.iter().find(|row| row[1] == *name);
+                row.map(|row| row[2].as_u64().unwrap())
+            };
+            let made = seen("function").unwrap();
+            assert_eq!(seen("block_east"), Some(made), "{fire}");
+            assert_eq!(seen("block_here"), Some(made + 1), "{fire}");
+            ages += 1;
+        }
+    }
+    assert!(ages >= 3, "{ages}");
+
+    // One in three ages in its first turn: of 30 fires some do.
+    let mut scene = on_a_floor(1);
+    let spots: Vec<Offset> = (0..30).map(|i| [2 * (i % 6), 0, 2 * (i / 6)]).collect();
+    for spot in &spots {
+        put(scene.world(), *spot, state("fire", &[]));
+    }
+    scene.do_blocks();
+    let age = Some(("age", StateValue::Int(1)));
+    let aged = |scene: &mut Scene| {
+        let world = scene.world();
+        let aged = spots
+            .iter()
+            .filter(|spot| stands(world, **spot, "fire", age));
+        aged.count()
+    };
+    let first = aged(&mut scene);
+    assert!((1..30).contains(&first), "{first}");
+    // The next turns are 30 ticks off.
+    for _ in 0..20 {
+        scene.do_blocks();
+        assert_eq!(aged(&mut scene), first);
+    }
+}
+
+/// In a chunk that is loaded and does not tick the circuit goes on, a repeater's delay
+/// with it, and lamps are lit when they would have been (`technical/away.json`, the
+/// player 9 chunks away). Pistons wait: `a_piston_in_a_chunk_that_does_not_tick_waits_once`.
+#[test]
+fn a_circuit_goes_on_in_a_chunk_that_does_not_tick() {
+    let lit = |ticks: bool| {
+        let mut scene = on_a_floor(1);
+        let slow = [WEST, ("repeater_delay", StateValue::Int(3))];
+        put(scene.world(), [6, 0, 5], state("unpowered_repeater", &slow));
+        put(scene.world(), [7, 0, 5], state("redstone_lamp", &[]));
+        scene.settle();
+        let world = scene.world();
+        let chunk = world
+            .resource::<ChunkManager>()
+            .get_by_coords(0, 0)
+            .unwrap();
+        let mut flags = ChunkStateFlags::default();
+        flags.set_ticking(ticks);
+        world.entity_mut(chunk).insert(flags);
+        put(world, [5, 0, 5], state("redstone_block", &[]));
+        (0..40).find(|_| {
+            scene.tick();
+            stands(scene.world(), [7, 0, 5], "lit_redstone_lamp", None)
+        })
+    };
+    assert!(lit(true).is_some());
+    assert_eq!(lit(false), lit(true));
 }

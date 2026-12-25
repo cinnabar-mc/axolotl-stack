@@ -5,6 +5,7 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 
 | Row | BDS | Ours | Fixture (`crates/unastar-data/data/measured/`) |
 |---|---|---|---|
-| `SwapActionData` with an empty slot | refused: `Failedtovalidatedstslot`, or `Failedtovalidatesrcslot` if the first is empty | swapped | `technical/crafts.json` |
-| `world.fire` (`fire/mod.rs`, `TICK_DELAY`) | the first turn in the tick it is lit, then every (30 to 39) / `randomTickSpeed` ticks, rounded up; at speed 0 never | first after 30 to 39 ticks, whatever the speed | `technical/fire_ages_3.json`, `order_fire.json` |
-| frosted ice (#211, `block_update/frosted_ice.rs`) | the first step after 20 to 40 ticks like the others; every wait divided by `randomTickSpeed`, at 0 it never melts | first after 60 to 120 ticks, whatever the speed | `technical/melting_1.json`, `melting_20.json` |
+| squid and glow squid out of water (`entity/systems/physics.rs`) | gravity and drag twice a tick: `v = ((v - 0.08) x 0.98 - 0.08) x 0.98` | once, like every mob | `mobs/census.json` (`falls`) |
+| chicken (`wing_flap_drag`) | the wings brake a tick that began falling; the first tick of a fall goes the whole 0.0784 | from the first tick on (0.047) | `mobs/census.json` (`falls`) |
+| cod, salmon, pufferfish, tropical fish, tadpole, dolphin, guardians let go in the air | hop at once: the fish 0.5 up and then 0.1 less each tick without drag, the dolphin and guardians 0.5, the tadpole 0.8; so a fall costs 1 or 2 more | the test takes their AI away: fish then hang in the air (no gravity), the others fall without a hop | `mobs/census.json` (`falls`, `hurt_by_falls`) |
+| `minecraft:armor_stand` (movement) | has a movement component of 0.7 | none; it does not walk on either | `mobs/census.json` |

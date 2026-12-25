@@ -7,13 +7,14 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::McpePacketData;
+use jolyne::valentine::types::EnumsActorEvent;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, SURFACE};
 use super::hostile::{assert_add_actor_matches, native};
 use super::pets::{held_count, wait};
 use super::rabbit::field;
-use crate::entity::components::{GameMode, Health, Position};
+use crate::entity::components::{GameMode, Health, Position, RuntimeId};
 use crate::entity::definition::properties::{ActorProperties, PropertyValue};
 use crate::entity::mob::ai::transport::ChestVisit;
 use crate::entity::mob::components::RandomStrollGoal;
@@ -352,6 +353,27 @@ fn a_copper_golem_has_a_poppy_from_an_iron_golem() {
         property(a, golem, "has_flower") == "true"
     });
     a.ticks(3);
+    // Its viewers saw the poppy in its hand, and saw it go.
+    let id = a.world().get::<RuntimeId>(giver).unwrap().0 as u64;
+    let shown: Vec<_> = a
+        .packets()
+        .into_iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::ActorEventPacket(event)
+                if event.target_runtime_id.actor_runtime_id == id =>
+            {
+                Some(event.event_id)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            EnumsActorEvent::StartOfferFlower,
+            EnumsActorEvent::StopOfferFlower
+        ]
+    );
     assert!(
         a.world().get::<ai::flower::Offers>(giver).is_none(),
         "one is enough"

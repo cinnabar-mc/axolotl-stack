@@ -1176,12 +1176,11 @@ mod tests {
     #[test]
     fn a_large_view_is_answered_whole_over_several_ticks() {
         let radius = 32;
-        let reach = radius + 1;
         let mut client = Flooded::new(radius);
         let mut view = HashSet::new();
-        for x in -reach..=reach {
+        for x in -radius..=radius {
             let mut row = flood([0, -4, 0], 0);
-            for z in (-reach..=reach).filter(|z| x * x + z * z <= reach * reach) {
+            for z in (-radius..=radius).filter(|z| ChunkLoader::is_in_view_range(x, *z, radius)) {
                 for y in 0..Chunk::SECTIONS as i32 {
                     row.sub_chunk_position_offset_list.push(
                         SubChunkPacketPayloadSubChunkPosOffset {

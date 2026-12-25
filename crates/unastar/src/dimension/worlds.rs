@@ -6,6 +6,7 @@ use jolyne::valentine::McpePacket;
 
 use super::{Dimension, scope};
 use crate::command::exec::TickingAreas;
+use crate::command::exec::structure::Builds;
 use crate::entity::components::{Player, PlayerSession};
 use crate::world::ecs::{ChunkManager, ColumnLoads};
 use crate::world::search::Searches;
@@ -174,6 +175,9 @@ fn stirs(world: &World) -> bool {
         || world
             .get_resource::<Searches>()
             .is_some_and(|searches| !searches.is_idle())
+        || world
+            .get_resource::<Builds>()
+            .is_some_and(|builds| !builds.is_idle())
         || world
             .try_query_filtered::<(), With<Player>>()
             .is_some_and(|mut players| players.iter(world).next().is_some())

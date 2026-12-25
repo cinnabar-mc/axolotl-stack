@@ -12,6 +12,7 @@
 //! closed doors. Everything else meets a door's collision shape as it is:
 //! a closed door is a wall, an open one leaves its doorway free.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use bevy_ecs::prelude::*;
@@ -22,9 +23,10 @@ use rand::rngs::StdRng;
 
 use crate::entity::components::PhysicsBody;
 use crate::entity::mob::components::WalkNavigationConfig;
+use crate::entity::mob::components::blocks::NamedBlocks;
 use crate::entity::mob::components::village_walks::PreferredPath;
 use crate::entity::mob::constants::{
-    DOOR_HINGE_STATE, DOOR_OPEN_STATE, FLY_NODE_BUDGET, GRASS_WALK_TARGET_SCORE, IRON_DOOR_BLOCK,
+    DOOR_HINGE_STATE, DOOR_OPEN_STATE, FLY_NODE_BUDGET, GRASS_WALK_TARGET_SCORE,
     PATH_DAMAGING_BLOCKS, PATH_ESTIMATE_WEIGHT, PATH_MAX_DROP, PATH_MAX_RANGE, RANDOM_POS_ATTEMPTS,
 };
 use crate::entity::navigation::swim::{SwimCell, SwimPathRequest, SwimScratch, find_swim_path};
@@ -66,16 +68,16 @@ const IRON_DOOR: u8 = 16;
 const OPEN: u8 = 32;
 
 /// Navigation facts per block runtime state, built once from the registry.
-#[derive(Resource, Debug, Default)]
+#[derive(Resource, Debug, Clone, Default)]
 pub struct PathBlockTable {
-    flags: Vec<u8>,
+    flags: Arc<[u8]>,
 }
 
 impl PathBlockTable {
     pub fn new(registry: &BlockRegistry) -> Self {
         let mut flags = Vec::new();
         for entry in registry.iter() {
-            let base = if PATH_DAMAGING_BLOCKS.contains(&entry.string_id.as_str()) {
+            let base = if PATH_DAMAGING_BLOCKS.contains(&entry.block_id()) {
                 DAMAGING
             } else if entry.block_id() == BlockId::GRASS_BLOCK {
                 GRASS
@@ -83,7 +85,7 @@ impl PathBlockTable {
                 .state_value(entry.min_state_id, DOOR_HINGE_STATE)
                 .is_some()
             {
-                if entry.string_id == IRON_DOOR_BLOCK {
+                if entry.block_id() == BlockId::IRON_DOOR {
                     DOOR | IRON_DOOR
                 } else {
                     DOOR
@@ -111,7 +113,9 @@ impl PathBlockTable {
                 flags[index] = base | liquid | open;
             }
         }
-        Self { flags }
+        Self {
+            flags: flags.into(),
+        }
     }
 
     fn get(&self, runtime_id: u32) -> u8 {
@@ -145,7 +149,7 @@ impl PathBlockTable {
 /// The walk policy of one search: which states the body may occupy or stand
 /// on.
 #[derive(Debug, Clone, Copy)]
-pub struct WalkPolicy {
+pub struct WalkPolicy<'a> {
     pub avoid_water: bool,
     pub avoid_damage_blocks: bool,
     pub can_jump: bool,
@@ -161,9 +165,11 @@ pub struct WalkPolicy {
     pub can_swim: bool,
     pub can_breach: bool,
     pub can_walk: bool,
+    /// `blocks_to_avoid`: it neither walks through nor onto these.
+    pub shuns: Option<&'a NamedBlocks>,
 }
 
-impl WalkPolicy {
+impl WalkPolicy<'_> {
     pub fn new(
         walk: Option<&WalkNavigationConfig>,
         door_breaker: bool,
@@ -183,6 +189,7 @@ impl WalkPolicy {
             can_swim: walk.is_some_and(|w| w.can_swim),
             can_breach: walk.is_some_and(|w| w.can_breach),
             can_walk: walk.is_some_and(|w| w.can_walk),
+            shuns: None,
         }
     }
 }
@@ -206,7 +213,7 @@ enum Passage {
 /// with `can_open_doors` or as a breaker. Other mobs cross closed doors with
 /// `can_open_doors`, meet them as walls without `can_pass_doors`, and
 /// otherwise as their shape.
-fn door_passage(policy: &WalkPolicy, flags: u8) -> Passage {
+fn door_passage(policy: &WalkPolicy<'_>, flags: u8) -> Passage {
     if flags & DOOR == 0 {
         return Passage::Shape;
     }
@@ -259,7 +266,7 @@ pub fn find_path(
     blocks: &impl BlockSource,
     table: &PathBlockTable,
     body: &PhysicsBody,
-    policy: WalkPolicy,
+    policy: WalkPolicy<'_>,
     preferred: Option<&PreferredPath>,
     in_water: bool,
     start: DVec3,
@@ -292,6 +299,11 @@ pub fn find_path(
     let permitted = |id, role: WalkBlockRole| {
         let flags = table.get(id);
         let passage = door_passage(&policy, flags);
+        let shunned = role != WalkBlockRole::Collides
+            && policy.shuns.is_some_and(|blocks| blocks.contains(id));
+        if shunned {
+            return false;
+        }
         match role {
             WalkBlockRole::Occupied => flags & forbid == 0 && passage != Passage::Wall,
             WalkBlockRole::Support => flags & forbid == 0,
@@ -467,7 +479,7 @@ pub fn find_swim(
     blocks: &impl LayeredBlocks,
     table: &PathBlockTable,
     body: &PhysicsBody,
-    policy: WalkPolicy,
+    policy: WalkPolicy<'_>,
     start: DVec3,
     goal: DVec3,
     starts_dry: bool,
@@ -507,7 +519,7 @@ pub fn find_swim(
 pub(super) fn air_cell(
     blocks: &impl LayeredBlocks,
     table: &PathBlockTable,
-    policy: &WalkPolicy,
+    policy: &WalkPolicy<'_>,
     in_water: bool,
     pos: IVec3,
 ) -> bool {
@@ -721,6 +733,7 @@ pub fn random_targets(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entity::mob::components::blocks::ShunnedBlocks;
     use crate::entity::systems::physics::tests::TestBlocks;
 
     fn policy(
@@ -728,7 +741,7 @@ mod tests {
         can_pass_doors: bool,
         can_open_doors: bool,
         can_open_iron_doors: bool,
-    ) -> WalkPolicy {
+    ) -> WalkPolicy<'static> {
         WalkPolicy {
             avoid_water: false,
             avoid_damage_blocks: false,
@@ -741,6 +754,7 @@ mod tests {
             can_swim: false,
             can_breach: false,
             can_walk: true,
+            shuns: None,
         }
     }
 
@@ -785,7 +799,7 @@ mod tests {
         blocks
     }
 
-    fn crosses(blocks: &TestBlocks, policy: WalkPolicy) -> bool {
+    fn crosses(blocks: &TestBlocks, policy: WalkPolicy<'_>) -> bool {
         let table = PathBlockTable::new(BlockRegistry::vanilla());
         let mut out = WalkNavigation::default();
         find_path(
@@ -800,6 +814,37 @@ mod tests {
             &mut NavigationScratch::default(),
             &mut out,
         )
+    }
+
+    /// `blocks_to_avoid`: a row of trapdoors on the floor is a wall to a breeze
+    /// and powder snow in it one to a goat, whose own navigations say so.
+    #[test]
+    fn blocks_to_avoid_are_neither_walked_on_nor_through() {
+        for (mob, avoided) in [
+            ("minecraft:breeze", "minecraft:trapdoor"),
+            ("minecraft:breeze", "minecraft:copper_trapdoor"),
+            ("minecraft:goat", "minecraft:powder_snow"),
+        ] {
+            let source = unastar_data::actor_definitions::get(mob).unwrap();
+            let walk = &source.components["minecraft:navigation.walk"];
+            let shunned = ShunnedBlocks::of(&serde_json::from_value(walk.clone()).unwrap())
+                .unwrap()
+                .expect(mob);
+            let mut blocks = TestBlocks::floor("minecraft:stone", 0);
+            for z in -4..=4 {
+                for x in 0..=2 {
+                    blocks.set(IVec3::new(x, 0, z), "minecraft:stone");
+                    blocks.set(IVec3::new(x, 1, z), avoided);
+                }
+            }
+            let free = policy(false, true, false, false);
+            let careful = WalkPolicy {
+                shuns: Some(&shunned.0),
+                ..free
+            };
+            assert!(crosses(&blocks, free), "{mob}: {avoided} is a wall anyway");
+            assert!(!crosses(&blocks, careful), "{mob} walks over {avoided}");
+        }
     }
 
     #[test]

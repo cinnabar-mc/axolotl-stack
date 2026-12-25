@@ -840,8 +840,25 @@ fn the_stonecutter_cuts_as_often_as_asked() {
     bench.refuse(Status::Error, &[], cut(2, 3));
     let used = bench.succeed(&[], cut(2, 4));
     assert_eq!(used, Some(StationUse::Crafted));
-    assert_eq!(bench.main.item(0).unwrap().count, 4);
+    let slabs = bench.main.item(0).unwrap().clone();
+    assert_eq!(slabs.count, 4);
     assert_eq!(bench.held(3).count, 3);
+
+    // Onto slabs that were not cut here.
+    let found = stack(slabs.item_id(), 10).with_damage(slabs.damage);
+    let found = bench.carry(1, found);
+    bench.succeed(&[], |id| {
+        vec![
+            craft(slab, 1),
+            consume(Name::Stonecutterinputcontainer, 3, stone, 1),
+            take(
+                2,
+                slot(Name::Createdoutputcontainer, 50, id),
+                slot(Name::Hotbarcontainer, 1, found),
+            ),
+        ]
+    });
+    assert_eq!(bench.main.item(1).unwrap().count, 12);
 }
 
 // ── Enchanting table ────────────────────────────────────────────────────────

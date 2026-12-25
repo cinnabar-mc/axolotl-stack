@@ -12,7 +12,7 @@
 //! as scaffolding does; the queue is as long as the blocks that wait.
 //!
 //! Liquids and falling blocks keep queues of their own, which take turns with this
-//! one ([`chunk_work`]); so do redstone and fire, which run apart.
+//! one ([`chunk_work`]), and so does fire; redstone runs apart.
 
 use std::collections::{HashMap, HashSet};
 
@@ -22,7 +22,7 @@ use glam::IVec3;
 use super::block_update::frosted_ice::LOADED_LOOK;
 use super::block_update::stepped;
 use super::block_use::{button_wait, pop_up_button};
-use super::chunk_work::{self, Column, Due, Waits};
+use super::chunk_work::{self, ChunkWaits, Column, Due};
 use super::redstone::daylight;
 use super::types::BlockRegistryResource;
 use crate::entity::systems::BlockSource;
@@ -36,7 +36,7 @@ const MAX_SCAFFOLD_CHECKS: usize = 256;
 /// [`chunk_work::time_at`]).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct ScheduledBlocks {
-    pub(super) waits: Waits,
+    pub(super) waits: ChunkWaits,
     /// How many ticks each position of `waits` waits for.
     waiting: HashMap<IVec3, u32>,
 }

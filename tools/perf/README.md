@@ -69,8 +69,8 @@ player's RakNet session still holds, plus answers queued in the last 45 ms,
 stay within 512 KiB (half the session's 1 MiB limit, past which RakNet
 disconnects with `QueueTooLong`); the rest of the request waits for the next
 tick, and no new columns are sent while the queue is at the budget. The view
-is the disk `dx² + dz² <= (r + 1)²` around the player's chunk, the column
-count BDS streams. Sealed batches stay under 256 KiB and
+is what BDS streams around the player's chunk: no farther than `r` along
+either axis, with the corners cut off (`dx² + dz² <= (r + 1.25)²`). Sealed batches stay under 256 KiB and
 sub-chunk answers are split between columns at 128 KiB, because a RakNet peer
 drops messages of more than 512 split parts, which stalls the ordered channel
 for good.
@@ -248,3 +248,24 @@ take 1.1-1.3 s. unastar completes them in 0.57-0.62 s. BDS stops answering
 this client's sub-chunk requests at radius 8 and more
 (`2026-10-29-bds-reference-r8-incomplete.json`), so larger BDS views and BDS
 flight are not measured.
+
+## What a fair comparison with BDS still takes
+
+The BDS numbers above stop at radius 6, because BDS leaves the sub-chunk requests of the benchmark's client
+unanswered from radius 8 on. Before views of 8 to 16 or a flight are put beside ours:
+
+1. **A client BDS answers.** Record what the real client asks at radius 8, 12 and 16 (`capture.py` between
+   client and BDS: how many sub-chunks a request, how many requests a tick, how far from its own position) and make
+   `load_bench` ask the same. Until then a missing BDS number is a fault of the client.
+2. **Both servers alone on the machine**, one after the other, in turns, five runs each; median and spread. Nothing
+   built or tested meanwhile (native lock).
+3. **The same terrain:** a stored world of BDS, copied for each run and opened by both, so that neither generates.
+   Fresh worlds are a comparison of generators (`tools/worldgen-perf/README.md`).
+4. **The same settings:** compression algorithm, level and threshold, `max-threads`, tick distance 4,
+   encryption on for both, client-side generation off.
+5. **The same end:** the last sub-chunk of the circle the client draws, from the moment the connection opens, and
+   for a flight the share of that circle that is missing, sampled every client tick.
+6. Joins to a restarted BDS failed now and then: count and report them, and repeat the run.
+
+A respawn and a teleport also have to be looked at once with the real client: the time until the world is drawn
+is not in any packet.

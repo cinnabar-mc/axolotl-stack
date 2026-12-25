@@ -72,6 +72,21 @@ fn a_burst_throws_its_thrower_up_and_hurts_nobody() {
     .unwrap();
     let healthy = h.world().get::<Health>(cow).unwrap().current;
     let sent = burst(&mut h);
+    // Announced, then gone, though it burst in the tick it was thrown.
+    let shown = added(&sent, ACTOR);
+    assert_eq!(shown.len(), 1);
+    let id = shown[0].target_actor_id.actor_unique_id;
+    let removed = sent.iter().any(|packet| {
+        matches!(packet, McpePacketData::RemoveActorPacket(remove)
+            if remove.target_actor_id.actor_unique_id == id)
+    });
+    assert!(
+        removed
+            || h.drain().iter().any(|packet| {
+                matches!(packet, McpePacketData::RemoveActorPacket(remove)
+            if remove.target_actor_id.actor_unique_id == id)
+            })
+    );
     assert!(sent.iter().any(|packet| matches!(packet,
         McpePacketData::LevelEventPacket(e)
             if e.event_id == 3614 && vec3(&e.position).distance(FEET) < 0.1)));

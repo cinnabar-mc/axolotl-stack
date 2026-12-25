@@ -34,7 +34,7 @@ use crate::entity::mob::constants::DYE_ITEMS;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::leash::{Leashed, attach, release};
 use crate::entity::mob::life::pets;
-use crate::entity::mob::mounts::screen::MountSlots;
+use crate::entity::mob::mounts::screen::{MountSlots, contents};
 use crate::entity::mob::mounts::steer::{DriverInput, DriverInputs, driver};
 use crate::entity::mob::mounts::storage::{body_armour, change, equip};
 use crate::entity::mob::mounts::temper::Temper;
@@ -641,8 +641,15 @@ fn a_llama_is_tamed_by_riding_it() {
     }
 }
 
+/// How many slots a client is shown of `mount`.
+fn shown(a: &mut Arena, mount: Entity) -> usize {
+    contents(a.world(), mount).expect("it has slots").size()
+}
+
 /// `strength`, `is_chested` and `inventory`: a chest gives a tame llama 3
-/// slots a point of strength, behind its carpet's.
+/// slots a point of strength, behind its carpet's, and its screen has one more
+/// that takes nothing (`technical/llama_chest.json`, the packets in the note "A
+/// llama's slots").
 #[test]
 fn a_llama_carries_what_its_strength_allows() {
     let mut a = field(69, GameMode::Survival, 1, |_| None);
@@ -664,11 +671,13 @@ fn a_llama_carries_what_its_strength_allows() {
             };
             assert!(takes(&mut a, &stone).is_empty(), "{actor}: no chest yet");
             assert_eq!(takes(&mut a, &carpet), [0]);
+            assert_eq!(shown(&mut a, mob), 2, "{actor}: the carpet's and one more");
             use_on(&mut a, mob, "minecraft:chest");
             assert_eq!(in_hand(&mut a), 0, "the chest is on the {actor}");
             assert!(flag(&mut a, mob, actor_flags::CHESTED));
             let chest: Vec<usize> = (1..=3 * strength as usize).collect();
             assert_eq!(takes(&mut a, &stone), chest, "{actor} of {strength}");
+            assert_eq!(shown(&mut a, mob), 2 + chest.len(), "{actor} of {strength}");
             a.world().despawn(mob);
         }
     }
@@ -767,6 +776,33 @@ fn tame_llamas_breed_on_hay() {
         assert!((1..=most.min(5)).contains(&strength), "{strength}");
         let health = a.world().get::<Health>(cria).unwrap().max;
         assert!((15.0..=30.0).contains(&health), "{health}");
+    }
+}
+
+/// A llama's spawn egg used on it gives a cria with its coat and a strength no
+/// more than one over its own; its born event alone gives neither.
+#[test]
+fn an_egg_used_on_a_llama_gives_its_own_kind_of_cria() {
+    let mut a = field(76, GameMode::Creative, 1, |_| None);
+    let parent = llama(&mut a, GROUND);
+    let kind = a.world().get::<MobKind>(parent).unwrap().0.clone();
+    for (coat, strength) in [(1, 4), (3, 2)] {
+        for (key, value) in [(ids::VARIANT, coat), (ids::STRENGTH, strength)] {
+            let mut metadata = a.world().get_mut::<EntityMetadata>(parent).unwrap();
+            metadata.set_int(key, value);
+        }
+        a.hold("minecraft:llama_spawn_egg", 1);
+        let feet = a.feet(parent);
+        a.move_player(feet + DVec3::X * 2.0);
+        a.interact(parent);
+        let [cria] = others(&mut a, &[parent])[..] else {
+            panic!("no cria from the egg");
+        };
+        assert!(flag(&mut a, cria, actor_flags::BABY), "{}", kind.identifier);
+        assert_eq!(int(&mut a, cria, ids::VARIANT), coat);
+        let theirs = int(&mut a, cria, ids::STRENGTH);
+        assert!((1..=strength + 1).contains(&theirs), "{theirs}");
+        a.world().despawn(cria);
     }
 }
 

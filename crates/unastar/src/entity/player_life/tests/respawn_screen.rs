@@ -255,3 +255,31 @@ fn a_blocked_point_far_away_moves_the_player_up_too() {
     assert_eq!(answer[1].position[0], room.x as f32);
     assert!((answer[1].position[1] - room.y as f32).abs() < 1.0e-3);
 }
+
+/// A player whose bed is gone hears of a search at the bed's point, then of one for
+/// the world spawn.
+#[test]
+fn a_respawn_at_a_lost_bed_searches_there_first() {
+    let point = IVec3::new(5, -60, -4);
+    let mut h = Replay::new();
+    let player = h.player;
+    h.world().entity_mut(player).insert(PlayerSpawnPoint {
+        position: standing_in(point),
+        bed: Some(point + IVec3::X),
+    });
+    crate::entity::player_life::kill_player(h.world(), player);
+    h.tick();
+    h.drain();
+    h.route(client_ready());
+    h.tick();
+    let answer = sent(&h.drain());
+    let search = |position: [f32; 3]| Sent {
+        state: State::Searchingforspawn,
+        position,
+    };
+    assert_eq!(answer.len(), 3, "{answer:?}");
+    assert_eq!(answer[0], search(point.as_vec3().to_array()));
+    assert_eq!(answer[1], search([0.0, 32767.0, 0.0]));
+    assert_eq!(answer[2].state, State::Readytospawn);
+    assert!(h.world().get::<Dead>(player).is_none());
+}

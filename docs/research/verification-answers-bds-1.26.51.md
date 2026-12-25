@@ -118,3 +118,30 @@ What took over 600 ticks was dug under Haste V. Blocks `/setblock` does not know
 | flint, gold nuggets of gilded blackstone | 1 in 10, 1 in 7, 1 in 4, always |
 | poisonous potato | 1 in 50 ripe ones |
 | **decorated pot** | bricks for an axe, a shovel, a hoe and a sword as for a pickaxe; by hand and with shears the pot |
+
+## M2. Every mob: what it is made of, how it falls, what it leaves
+
+Fixture: `crates/unastar-data/data/measured/mobs/census.json` (`technical.py run census falling spoils`, two sessions each, then
+`backlog_tables.py mobs`). Test: `crates/unastar/src/entity/mob/tests/measured_census.rs`; it reads the whole table and was not compiled yet.
+
+- **107 kinds**, each summoned plain, as a young one and with a name: every component a script can read (health, speeds, families, what it can walk on, boxes' heads),
+  kept where both sessions agree.
+- **Falling**: 66 kinds fall alike (0.0784 more each tick, times 0.98). Others: fish hop up half a block as they begin, tadpoles 0.8; guardians rise first
+  as well; the blaze and the chicken sink slowly; squid fall faster; minecarts by 0.04 a tick and arrows by 0.05 without that drag.
+- **What a fall costs** (from 4, 8, 23 and 24 blocks, the damage BDS reports):
+
+| Health | Mobs |
+|---|---|
+| 1, 5, 19, 21 | 45 kinds, the usual rule; the zombie, panda and polar bear too, but for one landing each |
+| 0 | allay, armor stand, bat, bee, blaze, breeze, cat, chicken, copper golem, ghast, happy ghast, iron golem, magma cube, ocelot, parrot, phantom, shulker, snow golem, vex, wither; the enderman teleports away |
+| 0, 1, 8, 9 | horse, donkey, mule, skeleton and zombie horse, llama, trader llama: 3 less than usual, then half |
+| 0, 1, 15, 17 | camel, camel husk: 4 less |
+| 0, 0, 14, 16 | frog: 5 less |
+| 0, 0, 9, 11 | goat: 10 less |
+| 3, 7, 21, 23 | cod, salmon, tropical fish, pufferfish: they hop before they fall; the tadpole 3, 6, 21, 21, the guardians 2, 6, 21, 23 |
+
+- **What they leave**: 24 kills by the player's blow, 4 by a fall and 4 by `/kill` for 112 kinds: items with how many kills gave them, and the experience of each kill.
+  Orbs of one kill can be paid with the next, so single numbers of experience are not exact, their range is.
+
+Ours: the camels, the frog and the goat are spared by the `damage_modifier` of their `minecraft:damage_sensor` (-4, -5 and -10), the seven horses and llamas by a rule of
+their class (`mob/native.rs`). The fox falls like the others; its five safe blocks of the Minecraft Wiki are not BDS's.

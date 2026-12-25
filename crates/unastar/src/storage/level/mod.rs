@@ -337,7 +337,7 @@ mod tests {
                     (b"tickingarea_b".to_vec(), vec![2]),
                     (b"tickingarea_a".to_vec(), vec![3]),
                     (b"structuretemplate_mystructure:s".to_vec(), vec![4]),
-                    (b"schedulerWT".to_vec(), vec![5]),
+                    (b"AutonomousEntities".to_vec(), vec![5]),
                     (b"tickingareb".to_vec(), vec![6]),
                 ],
                 Vec::new(),

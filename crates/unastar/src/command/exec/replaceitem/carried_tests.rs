@@ -69,3 +69,31 @@ fn a_minecarts_chest_is_filled() {
     assert_eq!(carried(&mut h, CART, 26), dirt);
     assert_eq!(carried(&mut h, CART, 0), None);
 }
+
+/// A donkey takes a chest once, and then things in it; a horse takes none.
+#[test]
+fn a_donkey_gets_a_chest() {
+    const DONKEY: &str = "minecraft:donkey";
+    let mut h = Harness::new();
+    let player = h.player("Holder", true);
+    for mob in ["donkey", "horse"] {
+        let summoned = h.run(
+            player,
+            &format!("summon {mob} 8 64 8 0 0 minecraft:on_tame"),
+        );
+        assert!(summoned.is_success(), "{summoned:?}");
+    }
+    let mut replace = |mob: &str, rest: &str| {
+        let line = format!("replaceitem entity @e[type={mob}] {rest}");
+        h.run(player, &line).is_success()
+    };
+    assert!(!replace("horse", "slot.chest 0 chest"));
+    assert!(!replace("donkey", "slot.chest 0 stone"));
+    assert!(!replace("donkey", "slot.chest 1 chest"));
+    assert!(replace("donkey", "slot.chest 0 chest"));
+    assert!(!replace("donkey", "slot.chest 0 chest"));
+    assert!(replace("donkey", "slot.inventory 0 diamond 3"));
+    let slots = 0..20;
+    let mut found = slots.filter_map(|slot| carried(&mut h, DONKEY, slot));
+    assert_eq!(found.next(), Some(("minecraft:diamond".to_owned(), 3)));
+}

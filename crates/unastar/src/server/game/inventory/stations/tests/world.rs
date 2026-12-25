@@ -6,8 +6,8 @@ use bevy_ecs::schedule::Schedule;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{
     ContainerClosePacket, EnumsContainerEnumName as Name, EnumsItemStackNetResult as Status,
-    ItemStackRequestCerealCraftRecipeOptionalActionData, ItemStackRequestPacket, McpePacket,
-    McpePacketData, PlayerEnchantOptionsPacket, TypedServerNetIdstructRecipeNetIdTag,
+    ItemEnchantOption, ItemStackRequestCerealCraftRecipeOptionalActionData, ItemStackRequestPacket,
+    McpePacket, McpePacketData, PlayerEnchantOptionsPacket, TypedServerNetIdstructRecipeNetIdTag,
 };
 use rand::SeedableRng;
 use tokio::sync::mpsc::Receiver;
@@ -255,6 +255,52 @@ impl Harness {
     fn ui_is_empty(&mut self) -> bool {
         self.get::<PlayerUi>().0.is_empty()
     }
+}
+
+/// The table is opened again with an item left in it: the offers come after the content
+/// that shows the item, and one can be bought.
+#[test]
+fn an_item_left_in_the_enchanting_table_is_offered_enchants_again() {
+    with_world(GameMode::Survival, |h| {
+        h.open("minecraft:enchanting_table", StationKind::EnchantingTable);
+        let sword = stack("minecraft:iron_sword", 1);
+        let seed = (0..)
+            .find(|seed| !offers(&sword, 0, *seed).unwrap()[0].enchantments.is_empty())
+            .unwrap();
+        let player = h.player;
+        h.world()
+            .entity_mut(player)
+            .insert(PlayerEnchanting::with_seed(seed));
+        let item = h.put_main(0, sword.clone());
+        let lapis = h.put(15, stack("minecraft:lapis_lazuli", 3));
+        let before = h.request(&[], vec![into_table(0, item)]);
+        let before = options(&before).options.clone();
+        h.run(close());
+
+        let opened = h.open("minecraft:enchanting_table", StationKind::EnchantingTable);
+        let [
+            McpePacketData::PlayerEnchantOptionsPacket(none),
+            McpePacketData::ContainerOpenPacket(_),
+            McpePacketData::InventoryContentPacket(_),
+            McpePacketData::PlayerEnchantOptionsPacket(again),
+        ] = &opened[..]
+        else {
+            panic!("{opened:?}");
+        };
+        assert!(none.options.is_empty());
+        let shown = |options: &[ItemEnchantOption]| -> Vec<(u8, String)> {
+            let shown = options.iter();
+            shown
+                .map(|option| (option.cost, option.enchant_name.to_string()))
+                .collect()
+        };
+        assert_eq!(shown(&again.options), shown(&before));
+
+        let item = h.get::<PlayerUi>().0.item(14).unwrap().net_id;
+        let offer = again.options[0].enchant_net_id.raw_id;
+        h.request(&[], vec![first_offer(offer, item, lapis, 1)]);
+        assert!(!enchantment_list(&h.main(1)).is_empty());
+    });
 }
 
 /// The station packets in order, in words.
@@ -676,42 +722,39 @@ fn close() -> InventoryAction {
     })
 }
 
+/// BDS left a sword in the enchanting table's slot for the 54 windows that followed
+/// (`closed` in `testdata/bds-enchanting-requests.json`), as it leaves items in every
+/// other screen that was measured.
 #[test]
-fn closing_a_station_gives_its_items_back_once() {
+fn a_closed_station_keeps_its_items_for_the_next() {
     with_world(GameMode::Survival, |h| {
-        let plate = || stack("minecraft:iron_chestplate", 1);
-        let shards = || stack("minecraft:amethyst_shard", 3);
-        let expected = [
-            ("minecraft:iron_chestplate".to_owned(), 1),
-            ("minecraft:amethyst_shard".to_owned(), 3),
-        ];
-        h.open("minecraft:smithing_table", StationKind::SmithingTable);
-        h.put(51, plate());
-        h.put(52, shards());
-        h.run(close());
-        assert_eq!(h.carried(), expected);
-        assert!(h.ui_is_empty());
-        assert_eq!(h.screen(), ScreenKind::None);
-        h.run(close());
-        assert_eq!(h.carried(), expected);
-
-        // A full inventory: what does not fit is thrown.
-        for slot in 0..36 {
-            h.put_main(slot, stack("minecraft:stone", 64));
+        let sword = || stack("minecraft:diamond_sword", 1);
+        h.open("minecraft:enchanting_table", StationKind::EnchantingTable);
+        h.put(14, sword());
+        h.put(15, stack("minecraft:lapis_lazuli", 3));
+        for _ in 0..2 {
+            h.run(close());
+            assert_eq!(h.screen(), ScreenKind::None);
+            assert!(h.carried().is_empty());
+            let ui = h.get::<PlayerUi>().0;
+            assert_eq!(ui.item(14).unwrap(), &sword());
+            assert_eq!(ui.item(15).unwrap().count, 3);
+            h.open("minecraft:enchanting_table", StationKind::EnchantingTable);
         }
-        h.open("minecraft:smithing_table", StationKind::SmithingTable);
-        h.put(51, plate());
+        // Another station has slots of its own.
         h.run(close());
-        assert!(h.ui_is_empty());
+        h.open("minecraft:smithing_table", StationKind::SmithingTable);
+        h.put(51, stack("minecraft:iron_chestplate", 1));
+        h.run(close());
+        assert_eq!(h.get::<PlayerUi>().0.items().count(), 3);
         let world = h.world();
         let mut thrown = world.query::<&ItemEntityStack>();
-        let thrown: Vec<_> = thrown.iter(world).map(|item| item.0.clone()).collect();
-        assert_eq!(thrown, [plate()]);
+        assert_eq!(thrown.iter(world).count(), 0);
     });
 }
 
 #[test]
-fn a_station_that_is_gone_closes_and_gives_its_items_back() {
+fn a_station_that_is_gone_closes_and_keeps_its_items() {
     with_world(GameMode::Survival, |h| {
         h.open("minecraft:enchanting_table", StationKind::EnchantingTable);
         h.put(14, stack("minecraft:iron_sword", 1));
@@ -729,14 +772,8 @@ fn a_station_that_is_gone_closes_and_gives_its_items_back() {
             })
             .collect();
         assert_eq!(closed, [(3, true)]);
-        assert_eq!(
-            h.carried(),
-            [
-                ("minecraft:iron_sword".to_owned(), 1),
-                ("minecraft:lapis_lazuli".to_owned(), 7)
-            ]
-        );
-        assert!(h.ui_is_empty());
+        assert!(h.carried().is_empty());
+        assert_eq!(h.get::<PlayerUi>().0.item(15).unwrap().count, 7);
         assert_eq!(h.screen(), ScreenKind::None);
 
         // A dead player's window closes with its block still there.
