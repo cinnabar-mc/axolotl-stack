@@ -123,7 +123,7 @@ The natural spawn rules of a pack SHALL count for its new entities as for vanill
 - **THEN** it spawns there in herds by day and not at night
 
 ### Requirement: Items of a pack act by their components
-An item of a pack SHALL place the block of its `block_placer` on the blocks `use_on` names, and throw the entity of its `projectile` if it is `throwable`. The item MUST be kept when nothing is placed or thrown. No projectile MUST fly more than 32 blocks in a tick.
+An item of a pack SHALL place the block of its `block_placer` on the blocks `use_on` names, and throw the entity of its `projectile` if it is `throwable`. The item MUST be kept when nothing is placed or thrown. A projectile MUST NOT fly more than 32 blocks in a tick.
 
 #### Scenario: A cow is no projectile
 - **WHEN** a player throws an item whose `projectile_entity` is `minecraft:cow`
