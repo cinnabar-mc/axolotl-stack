@@ -1,16 +1,17 @@
 //! The structures of BDS's Overworld that no pack describes: where they start is
 //! [`placement::overworld`]'s, their pieces are `unastar_noise`'s, as in the Nether.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use unastar_noise::features::JavaState;
 use unastar_noise::features::java_blocks::states;
 use unastar_noise::java_biomes::JAVA_BIOMES;
+use unastar_noise::overworld_biome_source::find_bedrock;
 use unastar_noise::structures::locate::ring_around;
 
 use super::super::java_view::{self, JavaView};
-use super::super::placement;
 use super::super::world::BlockWorld;
+use super::super::{locate, placement};
 use super::BedrockGenerator;
 use crate::world::ChunkPos;
 use crate::world::chunk::MIN_Y;
@@ -59,6 +60,30 @@ static VILLAGE_BIOMES: LazyLock<Vec<u16>> = LazyLock::new(|| {
         .collect()
 });
 
+/// The biomes that have outposts beside those with villages. BDS's packs do not say so:
+/// they are those of the 72 places `/locate` named, and stony peaks and the cherry
+/// grove as in Java Edition.
+const OUTPOST_BIOMES: [&str; 6] = [
+    "minecraft:grove",
+    "minecraft:snowy_slopes",
+    "minecraft:jagged_peaks",
+    "minecraft:frozen_peaks",
+    "minecraft:stony_peaks",
+    "minecraft:cherry_grove",
+];
+
+/// Whether the biome in the middle of a chunk has the structure `name`.
+fn suits(core: &JavaGenerator, name: &str, at: ChunkPos) -> bool {
+    // High up there are no caves, whose biomes are not the surface's.
+    let top = MIN_Y + WORLD_HEIGHT;
+    let id = find_bedrock(&core.sample_climate(at.x * 16 + 8, top, at.z * 16 + 8));
+    VILLAGE_BIOMES.contains(&id)
+        || name == "minecraft:pillager_outpost"
+            && unastar_data::biomes::iter().any(|biome| {
+                biome.id == u32::from(id) && OUTPOST_BIOMES.contains(&biome.identifier.as_str())
+            })
+}
+
 /// How many rings of chunks are searched for a structure without a grid.
 const RINGS: i32 = 100;
 
@@ -86,16 +111,13 @@ impl NativeStructureSource for BedrockGenerator {
 impl BedrockGenerator {
     /// With the structures BDS builds in code, which came with version 3.
     pub(super) fn with_structures_built_in_code(mut self) -> Self {
-        let top = MIN_Y + WORLD_HEIGHT;
-        // High up there are no caves, whose biomes are not the surface's.
-        let village = |at: ChunkPos| {
-            VILLAGE_BIOMES.contains(&self.sample_biome(at.x * 16 + 8, top, at.z * 16 + 8))
-        };
+        let village = |at: ChunkPos| suits(&self.core, "minecraft:village", at);
         self.strongholds = placement::strongholds_below_villages(self.core.seed, &village);
-        let below_villages = self.strongholds.clone();
+        let (below_villages, core) = (self.strongholds.clone(), Arc::clone(&self.core));
         let structures = JavaStructures::new(JavaDimension::Overworld)
             .placed_by(move |seed, set, x, z| {
-                placement::overworld(seed, &below_villages, set, x, z)
+                let suits = |name: &str, at: ChunkPos| suits(&core, name, at);
+                placement::overworld(seed, &below_villages, &suits, (set, x, z))
             })
             .drawn_by(placement::chunk_random);
         self.built_in_code = Some(structures);
@@ -123,7 +145,11 @@ impl BedrockGenerator {
         self.built_in_code.is_some()
             && unastar_data::structure_names::java(name)
                 .iter()
-                .any(|name| name == "minecraft:mineshaft" || name == "minecraft:stronghold")
+                .any(|name| {
+                    name == "minecraft:mineshaft"
+                        || name == "minecraft:stronghold"
+                        || placement::overworld_grid(name).is_some()
+                })
     }
 
     /// Where BDS says that one of them is: a mineshaft by the corner of its chunk, a
@@ -139,6 +165,14 @@ impl BedrockGenerator {
         }
         let Conditions { accept, go_on } = conditions;
         let (seed, near) = (self.core.seed, &self.strongholds);
+        let grid = (unastar_data::structure_names::java(name).iter())
+            .find_map(|name| placement::overworld_grid(name));
+        if let Some((grid, name)) = grid {
+            let from = ChunkPos::new(from.0 >> 4, from.1 >> 4);
+            let mut starts = |at: ChunkPos| suits(&self.core, name, at) && accept(at);
+            let at = locate::first(grid, seed, from, false, &mut starts, go_on)?;
+            return Some((at.x * 16 + 8, at.z * 16 + 8));
+        }
         let at = placement::nearest_stronghold(seed, near, from, accept, go_on)?;
         Some((at.x * 16 + 2, at.z * 16 + 2))
     }

@@ -7,6 +7,7 @@ pub mod fortress;
 pub mod jigsaw_place;
 pub mod mineshaft;
 pub mod ocean_monument;
+pub mod outpost;
 pub mod scattered;
 pub mod stronghold;
 pub mod template_structures;
@@ -21,6 +22,12 @@ use crate::features::{FeatureRandom, FeatureWorld};
 /// `Structure.findGenerationPoint` for the structure of `g.def`.
 pub fn find_generation_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStub<'a>> {
     match g.def.kind {
+        // Another edition's outpost has no jigsaws.
+        StructureKind::Jigsaw(_)
+            if g.placed.is_some() && g.def.name == "minecraft:pillager_outpost" =>
+        {
+            outpost::find_generation_point(g)
+        }
         StructureKind::Jigsaw(_) => jigsaw_place::find_generation_point(g),
         StructureKind::BuriedTreasure => scattered::find_buried_treasure_point(g),
         StructureKind::DesertPyramid => scattered::find_desert_pyramid_point(g),

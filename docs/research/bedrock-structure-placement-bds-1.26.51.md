@@ -83,4 +83,16 @@ village. Straight streets around one centre nearly always hang on the same end (
 tried with three shuffles, neither as a shuffle of the rotations nor of the street's own jigsaws. An order of draws that gave 6 of 7 streets at
 two centres was chance: it needs the sixth draw to be the centre's.
 
-An outpost has no jigsaws in BDS: its tower stands alone, with at most one tent, cage, log pile or target per quarter around it.
+## Outposts
+
+An outpost has no jigsaws in BDS. Read from all 72 saved ones (`bds_1_26_51_outposts.json`), with the random of the start chunk read on:
+
+1. The tower's quarter turns, modulo 4. It turns about the corner of the start chunk: 72 of 72.
+2. For the quarters south-east, south-west, north-east, north-west: x and z of a feature's corner, modulo 8 each. East and south of the ground
+   the turned tower stands on (15 blocks from the chunk's corner, to the side it turned to) plus 20, west and north minus 12.
+3. For the same quarters: a fraction under 0.9 puts one there; then its quarter turns, modulo 4, and its kind, modulo 7: cage, cage with a golem,
+   cage with allays, logs, targets, two tents. Kind, turns and corner of 220 of 220.
+
+A feature stands on the ground at its middle (205 of 220), and none on water or ice (20 of the 44 drawn and not there).
+
+**Not found:** why the other 24 are missing on dry land, and what the 28 towers stand on that are not on the ground at their middle.

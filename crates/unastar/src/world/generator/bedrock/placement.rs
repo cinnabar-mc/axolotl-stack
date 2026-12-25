@@ -197,6 +197,20 @@ static VILLAGES: Grid = Grid {
     triangular: true,
 };
 
+/// The outposts' grid. Which of its places have one, their biome says.
+static OUTPOSTS: Grid = Grid {
+    set: "minecraft:pillager_outposts",
+    spacing: 80,
+    range: 56,
+    salt: 165_745_296,
+    triangular: true,
+};
+
+/// The grid of a structure of the Overworld BDS builds in code, and what starts there.
+pub(super) fn overworld_grid(name: &str) -> Option<(&'static Grid, &'static str)> {
+    (name == "minecraft:pillager_outpost").then_some((&OUTPOSTS, "minecraft:pillager_outpost"))
+}
+
 /// Chunks per cell of the strongholds' own grid.
 const STRONGHOLDS: i32 = 200;
 /// How many strongholds lie below the villages around the middle of the world.
@@ -299,13 +313,13 @@ pub(super) fn nearest_stronghold(
 }
 
 /// What starts in a chunk of the Overworld from Java's structure set `set`.
-/// `below_villages` are its [`strongholds_below_villages`].
+/// `below_villages` are its [`strongholds_below_villages`], and `suits` says whether the
+/// biome in the middle of a chunk has a structure.
 pub(super) fn overworld(
     seed: i64,
     below_villages: &[ChunkPos],
-    set: &str,
-    x: i32,
-    z: i32,
+    suits: &dyn Fn(&str, ChunkPos) -> bool,
+    (set, x, z): (&str, i32, i32),
 ) -> Option<Placed> {
     let (structure, random) = match set {
         "minecraft:mineshafts" => ("minecraft:mineshaft", mineshaft(seed, x, z)?),
@@ -320,6 +334,14 @@ pub(super) fn overworld(
             let mut rng = blocks_random(seed, x, z);
             rng.0.skip(1);
             ("minecraft:stronghold", rng.0)
+        }
+        "minecraft:pillager_outposts" => {
+            let rng = OUTPOSTS.starts(seed, x, z)?;
+            let name = "minecraft:pillager_outpost";
+            if !suits(name, ChunkPos::new(x, z)) {
+                return None;
+            }
+            (name, rng)
         }
         _ => return None,
     };
@@ -392,6 +414,41 @@ mod tests {
             }
         }
         assert_eq!(places, 212);
+    }
+
+    /// Rotation of 72 towers; kind, rotation and corner of the 220 features beside them.
+    #[test]
+    fn outposts_are_laid_out_like_those_of_bds() {
+        use unastar_noise::structures::kinds::outpost;
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/bds_1_26_51_outposts.json"
+        )))
+        .unwrap();
+        let (mut towers, mut features) = (0, 0);
+        for saved in fixture["outposts"].as_array().unwrap() {
+            let number = |value: &serde_json::Value| value.as_i64().unwrap();
+            let chunk = |axis: usize| number(&saved["chunk"][axis]) as i32;
+            let rng = OUTPOSTS.starts(number(&saved["seed"]), chunk(0), chunk(1));
+            let (quarter_turns, ours) = outpost::draw(&mut Pieces(rng.unwrap()));
+            assert_eq!(quarter_turns as i64, number(&saved["turns"]), "{saved}");
+            towers += 1;
+            for feature in saved["features"].as_array().unwrap() {
+                let [kind, turns, x, z] = [0, 1, 2, 4].map(|i| number(&feature[i]));
+                let wanted = outpost::Feature {
+                    kind: kind as usize,
+                    quarter_turns: turns as usize,
+                    x: x as i32,
+                    z: z as i32,
+                };
+                assert!(
+                    ours.contains(&wanted),
+                    "{saved}: {wanted:?} is not in {ours:?}"
+                );
+                features += 1;
+            }
+        }
+        assert_eq!((towers, features), (72, 220));
     }
 
     /// All 32 strongholds `/locate` named that do not lie below a village.

@@ -163,3 +163,52 @@ fn the_chests_of_strongholds_are_those_of_bds() {
         assert!(wrong.is_empty(), "{wrong:?}");
     });
 }
+
+/// `bds_1_26_51_outposts.json`.
+#[derive(Deserialize)]
+struct Outposts {
+    outposts: Vec<Outpost>,
+}
+
+#[derive(Deserialize)]
+struct Outpost {
+    seed: i64,
+    chunk: [i32; 2],
+    /// Quarter turns of the tower.
+    turns: usize,
+    /// Its lowest layer.
+    y: i32,
+}
+
+/// Outposts stand in our chunks where BDS has them, most of them at its height: the
+/// tower is 21 blocks high and its roof of dark oak.
+#[test]
+fn outposts_stand_where_bds_has_them() {
+    on_a_big_stack(|| {
+        let text = include_str!("fixtures/bds_1_26_51_outposts.json");
+        let outposts: Outposts = serde_json::from_str(text).unwrap();
+        let (mut standing, mut off) = (0, Vec::new());
+        let some = outposts.outposts.iter().step_by(6);
+        for outpost in some.clone() {
+            let mut world = World::new(outpost.seed);
+            let [x, z] = outpost.chunk.map(|chunk| chunk * 16);
+            let (east, south) = [(1, 1), (-1, 1), (-1, -1), (1, -1)][outpost.turns];
+            let (x, z) = (x + 7 * east, z + 7 * south);
+            // The roof reaches over the middle of the tower.
+            let roof = (outpost.y - 40..outpost.y + 60)
+                .rev()
+                .find(|&y| name(world.block(x, y, z)).starts_with("dark_oak"));
+            if let Some(roof) = roof {
+                standing += 1;
+                off.push(roof - (outpost.y + 20));
+            }
+        }
+        println!(
+            "{standing} of {} towers, heights off by {off:?}",
+            some.len()
+        );
+        assert_eq!(standing, some.len());
+        let near = off.iter().filter(|off| (-2..=2).contains(*off)).count();
+        assert!(near * 2 > off.len(), "{off:?}");
+    });
+}

@@ -304,7 +304,7 @@ fn projection_of(element: &PoolElement) -> Projection {
 const GROUND_LEVEL_DELTA: i32 = 1;
 
 /// `StructurePoolElement.getBoundingBox(manager, pos, rotation)`.
-fn element_box(element: &PoolElement, pos: BlockPos, rotation: Rotation) -> BoundingBox {
+pub(super) fn element_box(element: &PoolElement, pos: BlockPos, rotation: Rotation) -> BoundingBox {
     match *element {
         PoolElement::Single { template, .. } => {
             let (t, _) = template_with_jigsaws(template);

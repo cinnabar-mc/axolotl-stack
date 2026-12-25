@@ -22,6 +22,7 @@ use crate::world::generator::{
 };
 use crate::world::known_structures::KnownStructure;
 use std::ops::Range;
+use std::sync::Arc;
 use unastar_noise::overworld_biome_source::find_bedrock;
 
 mod known;
@@ -30,7 +31,7 @@ mod structures;
 
 /// BDS-data-driven surfaces/carvers/features over the shared noise terrain.
 pub struct BedrockGenerator {
-    core: JavaGenerator,
+    core: Arc<JavaGenerator>,
     surface_noises: SurfaceNoises,
     decorator: Decorator,
     // Height arrays, not full raw chunks: bounded memory while allowing distant
@@ -61,7 +62,7 @@ impl BedrockGenerator {
 
     fn with_level_seed(seed: i64, level_seed: u32) -> Self {
         Self {
-            core: JavaGenerator::for_bedrock_shared_terrain(seed),
+            core: Arc::new(JavaGenerator::for_bedrock_shared_terrain(seed)),
             surface_noises: SurfaceNoises::new(seed),
             decorator: Decorator::with_level_seed(seed, JavaDimension::Overworld, level_seed),
             noise_heights: ChunkCache::new(128),
