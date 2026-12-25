@@ -640,3 +640,22 @@ projectile, nobody). `ActorEvent` `Hurt` comes in the tick of the blast, the hea
   after 202 ticks; 16 ticks later `mob.warning` and `mad` again, `Puke` 40 ticks after those. From one breath to the next 267 ticks (three such landings: 1119, 1386, 1653,
   1920 and so on). Every cloud of a landing is in the same place, on the ground, 8 blocks before the dragon.
 - Landings without anybody near alternated with these; there it shot no arrow back and took off after 102 ticks as above.
+
+## Q22: through a gateway (`gateway`)
+
+In the world of `end`, whose first gateway (91, 75, -29) already had its exit and its partner (992, 71, -315).
+
+- **A player in the gateway's cell** is taken in the tick after: `SetActorMotion` 0, `BlockEvent` (type 1, value 0) at the gateway, then its `UpdateBlock` (flags 19) and `BlockActorData`; the new
+  place by `MovePlayer`, no `ChangeDimension`. The yaw is kept. Standing in the exit does nothing.
+- **The exit moves a little after the first use**, as if it were looked up again:
+
+| Use | `ExitPortal` the gateway then sends | Feet come out at |
+|---|---|---|
+| first gateway, 1st | (992, 62, -315), as saved | (992.5, 62, -314.5) |
+| the same, 2nd and every one after | (993, 61, -314) | (993.5, 62, -313.5) |
+| the partner, back, 1st | (96, 56, -27); saved before was (96, 57, -26) | (96.5, 57, -26.5) |
+
+  So the first use takes the saved cell itself, the later ones stand on the block they name.
+- **A cow** set into it goes the same way, comes out at the same place and keeps its unique actor id.
+- **An ender pearl** (3 of 3): it does **not** go through. It hits the gateway's side like any block, pulls its thrower to that point ((91.0, 75.25, -28.5), with the usual `LevelEvent` 2013 and 1032), and there the
+  gateway takes the thrower a tick later. A pearl a little higher hits the bedrock above the gateway and only pulls.
