@@ -16,7 +16,7 @@ const FENCE = [0, 0, 3];
 const scenes = [];
 const scene = (name, build, acts) => scenes.push({ name, build, acts });
 // The player is put so far from a mob it leads, once, and stands there.
-for (const kind of ['cow', 'wolf', 'camel', 'happy_ghast', 'cod'])
+for (const kind of ['cow', 'wolf', 'camel', 'happy_ghast'])
   for (const far of kind === 'cow' ? [4, 6, 7, 8, 10, 10.5, 11, 11.5, 12, 12.5, 13, 14, 16] : [6, 8, 10, 12, 14, 16])
     scene(`${kind}, holder ${far} away`, (c, p) => (hold(c, p), (c.one = spawn(c, kind, 0.5, 3.5, false)), lead(c, p, c.one)), {
       10: (c, p) => c.run(`tp ${p} ${c.at([0, 0, 0]).x + 0.5} ${c.origin.y} ${c.origin.z + 3.5 - far}`),

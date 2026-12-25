@@ -59,6 +59,9 @@
 //! * `bds-sweep:request ACTION ; ACTION ; | ACTION ;`: item stack requests
 //!   spelled out ([`requests`]), against whatever window is open;
 //! * `bds-sweep:open-inventory`: open the own inventory window;
+//! * `bds-sweep:old-swap A B` / `old-claim A B`: an old inventory transaction
+//!   that swaps two of the 36 main slots, or only claims that B got what A
+//!   holds, with the stacks as last sent whole (`resync` first);
 //! * `bds-sweep:ride ...`: what the inputs report of the vehicle the client
 //!   sits in ([`vehicle`]); `bds-sweep:dismount`: get off;
 //! * `bds-sweep:command /LINE ;`: a slash command of the player's own
@@ -162,16 +165,17 @@ use jolyne::{
         EnumsItemUseOnActorInventoryTransactionActionType, EnumsMobEffectPacketPayloadEvent,
         EnumsNewInteractionModel, EnumsPlayerActionType,
         EnumsPlayerAuthInputPacketPayloadInputData, EnumsPlayerRespawnState, FullContainerName,
-        InteractPacket, InventorySlotPacket, InventoryTransactionPacket,
-        InventoryTransactionPacketTransaction, ItemReleaseInventoryTransaction,
-        ItemStackRequestCerealConsumeActionData, ItemStackRequestCerealCraftRecipeActionData,
-        ItemStackRequestCerealDropActionData, ItemStackRequestCerealPlaceActionData,
-        ItemStackRequestCerealSlotInfoData, ItemStackRequestPacket,
-        ItemStackRequestPacketDataRequestData, ItemStackRequestPacketDataRequestDataActionsItem,
-        ItemUseInventoryTransaction, ItemUseOnActorInventoryTransaction, McpePacket,
-        McpePacketData, McpePacketName, MobEquipmentPacket,
-        PackedItemUseLegacyInventoryTransaction, PlayerActionPacket, PlayerAuthInputPacket,
-        PlayerBlockActionData, PlayerInputTick, RequestPermissionsPacket, RespawnPacket,
+        InteractPacket, InventoryAction, InventorySlotPacket, InventorySource,
+        InventoryTransaction, InventoryTransactionPacket, InventoryTransactionPacketTransaction,
+        ItemReleaseInventoryTransaction, ItemStackRequestCerealConsumeActionData,
+        ItemStackRequestCerealCraftRecipeActionData, ItemStackRequestCerealDropActionData,
+        ItemStackRequestCerealPlaceActionData, ItemStackRequestCerealSlotInfoData,
+        ItemStackRequestPacket, ItemStackRequestPacketDataRequestData,
+        ItemStackRequestPacketDataRequestDataActionsItem, ItemUseInventoryTransaction,
+        ItemUseOnActorInventoryTransaction, McpePacket, McpePacketData, McpePacketName,
+        MobEquipmentPacket, NormalTransactionData, PackedItemUseLegacyInventoryTransaction,
+        PlayerActionPacket, PlayerAuthInputPacket, PlayerBlockActionData, PlayerInputTick,
+        RequestPermissionsPacket, RespawnPacket,
         TypedClientNetIdstructItemStackRequestIdTagint32T0, TypedServerNetIdstructRecipeNetIdTag,
         Vec2, Vec3, actor_flags,
     },
@@ -312,6 +316,13 @@ enum Order {
     Command(String),
     /// Ask for the own inventory window.
     OpenInventory,
+    /// The transaction clients sent before stack requests: two slots of the main
+    /// inventory change places, or (not honest) the second is only claimed to
+    /// have got what the first holds.
+    OldSwap {
+        slots: [usize; 2],
+        honest: bool,
+    },
     /// What the inputs say about the vehicle the client sits in ([`vehicle`]).
     Ride(vehicle::RideOrder),
     /// `Interact` `StopRiding`: get off, as the client's button does.
@@ -889,6 +900,14 @@ fn parse_order(text: &str) -> Option<Order> {
                 .then(|| Order::Command(text.replace("\\\"", "\"")));
         }
         "open-inventory" => return Some(Order::OpenInventory),
+        "old-swap" | "old-claim" => {
+            let slots = numbers(words, 2)?;
+            let slot = |at: usize| usize::try_from(slots[at]).ok().filter(|slot| *slot < 36);
+            return Some(Order::OldSwap {
+                slots: [slot(0)?, slot(1)?],
+                honest: first == "old-swap",
+            });
+        }
         "ride" => return vehicle::RideOrder::parse(words).map(Order::Ride),
         "dismount" => return Some(Order::Dismount),
         "pick" => {
@@ -1753,14 +1772,15 @@ impl Player {
                     Ok(id)
                 })?;
                 self.next_request_id = next;
-                info!(ids = ?built.iter().map(|(id, _)| *id).collect::<Vec<_>>(), "stack requests");
+                info!(ids = ?built.iter().map(|it| it.id).collect::<Vec<_>>(), "stack requests");
                 let requests = built
                     .into_iter()
-                    .map(|(id, actions)| ItemStackRequestPacketDataRequestData {
+                    .map(|built| ItemStackRequestPacketDataRequestData {
                         client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 {
-                            id,
+                            id: built.id,
                         },
-                        actions,
+                        actions: built.actions,
+                        strings_to_filter: built.names.into_iter().map(Into::into).collect(),
                         ..Default::default()
                     })
                     .collect();
@@ -1768,6 +1788,9 @@ impl Player {
             }
             Order::Command(command) => return Ok(vec![command_request(&command)]),
             Order::OpenInventory => return Ok(vec![self.open_inventory()]),
+            Order::OldSwap { slots, honest } => {
+                return Ok(vec![McpePacket::from(self.old_swap(slots, honest))]);
+            }
             Order::Ride(order) => self.riding.order(order),
             Order::Pick([x, y, z], with_data) => {
                 return Ok(vec![McpePacket::from(BlockPickRequestPacket {
@@ -2344,6 +2367,32 @@ impl Player {
                 ..Default::default()
             }],
         }))
+    }
+
+    fn old_swap(&self, [a, b]: [usize; 2], honest: bool) -> InventoryTransactionPacket {
+        let [in_a, in_b] = [a, b].map(|slot| self.inventory[slot].clone().unwrap_or_default());
+        let change = |slot: usize, from: &_, to: &_| InventoryAction {
+            source: InventorySource {
+                source_type: EnumsInventorySourceType::Containerinventory,
+                container_id: Some(0),
+                ..Default::default()
+            },
+            slot: slot as u32,
+            from_item: Clone::clone(from),
+            to_item: Clone::clone(to),
+        };
+        let mut actions = vec![change(b, &in_b, &in_a)];
+        if honest {
+            actions.push(change(a, &in_a, &in_b));
+        }
+        InventoryTransactionPacket {
+            transaction: InventoryTransactionPacketTransaction::NormalTransactionData(
+                NormalTransactionData {
+                    actions: InventoryTransaction { actions },
+                },
+            ),
+            ..Default::default()
+        }
     }
 
     /// The client opens its own inventory.
@@ -3202,6 +3251,8 @@ impl Player {
                     .iter()
                     .map(|offer| (offer.cost, offer.enchant_net_id.raw_id))
                     .collect();
+                self.stacks
+                    .enchanting(self.offers.iter().map(|(_, recipe)| *recipe));
                 info!(offers = ?self.offers, "enchanting offers");
             }
             // A trade screen has no ContainerOpen.
