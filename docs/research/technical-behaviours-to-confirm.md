@@ -114,7 +114,7 @@ What BDS 1.26.51 really duplicates, so that each one can be left out knowingly o
 | D23 | A thrown trident that hits a mob standing right before a wall: where it is in the ticks after the hit, and where it comes to rest | open |
 | D24 | A wandering trader that appears in a boat or minecart, and a chicken that lays in one: where the llamas and the egg appear | open |
 | D25 | A player sent by `/tp` to a mob that sits in a boat or minecart: at which height it stands | open |
-| D26 | Items on the ground beside TNT, a creeper and a TNT minecart that explode: which are gone, at which distance, and whether the drops of the same explosion are spared. Our server spares all | open |
+| D26 | Items on the ground beside TNT, a creeper and a TNT minecart that explode: which are gone, at which distance, and whether the drops of the same explosion are spared. Our server destroys what takes 5 damage and spares the drops of the same explosion | open |
 
 ## Finding and placing generated things
 

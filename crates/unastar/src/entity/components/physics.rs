@@ -22,6 +22,9 @@ pub enum PhysicsModel {
     Generic,
     /// Liquid motion and the measured low-speed four-tick cadence.
     Item,
+    /// Experience orbs: water carries them as it does items; they lack the
+    /// cadence.
+    Orb,
     /// Falling blocks stop all motion on the landing tick.
     FallingBlock,
     /// Living mobs: liquid drag/gravity and support friction sampled just

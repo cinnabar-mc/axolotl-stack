@@ -79,6 +79,7 @@ mod illagers;
 mod interaction;
 mod items_kept;
 mod leads;
+mod loose;
 mod mob_facets;
 mod nautilus;
 mod nether;

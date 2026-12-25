@@ -51,6 +51,7 @@ use super::client_packets::permissions::may_hurt;
 use super::containers;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Velocity};
+use crate::entity::loose_harm::{self, Harm, Loose};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::attributes::worn_knockback_resistance;
 use crate::entity::mob::combat::enchant_armour::blast_push;
@@ -436,6 +437,8 @@ pub(crate) struct Target {
     width: f64,
     pub(crate) aabb: Aabb,
     player: bool,
+    /// A dropped item or an orb.
+    loose: bool,
 }
 
 impl Target {
@@ -449,6 +452,7 @@ impl Target {
             width: PLAYER_BOX_WIDTH,
             aabb: Aabb::from_feet(feet, PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT),
             player: true,
+            loose: false,
         }
     }
 
@@ -463,6 +467,7 @@ impl Target {
             width: SLEEPER_BOX,
             aabb: Aabb::from_feet(feet, SLEEPER_BOX, SLEEPER_BOX),
             player: true,
+            loose: false,
         }
     }
 
@@ -475,6 +480,16 @@ impl Target {
             width: body.width,
             aabb: Aabb::from_feet(feet, body.width, body.height),
             player: false,
+            loose: false,
+        }
+    }
+
+    /// The dropped item or orb `entity`, hit as a mob of its size would be (not
+    /// measured on BDS).
+    fn loose(entity: Entity, feet: DVec3, body: &PhysicsBody) -> Self {
+        Self {
+            loose: true,
+            ..Self::mob(entity, feet, body)
         }
     }
 
@@ -489,8 +504,8 @@ impl Target {
     }
 }
 
-/// Players that take damage and living mobs in reach of `blast`, but for the
-/// actor that explodes.
+/// Players that take damage, living mobs, dropped items and orbs in reach of
+/// `blast`, but for the actor that explodes.
 fn targets(world: &mut World, blast: &Blast) -> Vec<Target> {
     let mut out = Vec::new();
     let mut players = world
@@ -509,6 +524,10 @@ fn targets(world: &mut World, blast: &Blast) -> Vec<Target> {
         world.query_filtered::<(Entity, &Position, &PhysicsBody), (With<MobKind>, Without<Dead>)>();
     for (entity, position, body) in mobs.iter(world) {
         out.push(Target::mob(entity, position.0, body));
+    }
+    let mut loose = world.query_filtered::<(Entity, &Position, &PhysicsBody), Loose>();
+    for (entity, position, body) in loose.iter(world) {
+        out.push(Target::loose(entity, position.0, body));
     }
     // Actors are only looked for in a cube around the blast (one block over its
     // reach: Java Edition's). A dragon is so wide that its feet less half its width
@@ -661,6 +680,14 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
         // It spares whom the player who lit it may not hurt.
         let lit = hit.attacker.filter(|_| hit.by_player);
         if lit.is_some_and(|igniter| !may_hurt(world, igniter, target.entity)) {
+            continue;
+        }
+        if target.loose {
+            if !loose_harm::hurt(world, target.entity, hit.damage, Harm::Blast)
+                && let Some(mut velocity) = world.get_mut::<Velocity>(target.entity)
+            {
+                velocity.0 += push(blast.centre, target.eyes, impact, 0.0);
+            }
             continue;
         }
         let resistance = if target.player {
