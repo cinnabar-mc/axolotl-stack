@@ -682,7 +682,7 @@ class PlayerScript(unittest.TestCase):
 
     def test_every_committed_player_script_parses(self):
         scripts = sorted((Path(player_script.__file__).parent / 'scripts').glob('packs-*.txt'))
-        self.assertEqual(len(scripts), 7)
+        self.assertGreaterEqual(len(scripts), 8)
         for script in scripts:
             text = script.read_text(encoding='utf-8')
             _, steps = player_script.parse(text)

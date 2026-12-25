@@ -283,7 +283,8 @@ ask = ["^entities:minecraft:(bee|phantom|allay|parrot|bat)(/| \\|)", "bee_nest|b
 id = "M13"
 title = "Villages and their villagers"
 work = 3
-ask = ["villager", "wandering_trader", "iron_golem", "^systems:(mobs\\.(villages|raids)|crafting\\.trading)", "gossip", "UpdateTrade"]
+ask = ["villager", "wandering_trader", "iron_golem", "^systems:(mobs\\.(villages|raids)|crafting\\.trading)", "gossip", "UpdateTrade",
+  "^systems:world\\.flat_world \\|"]
 
 [[session]]
 id = "M14"
@@ -395,7 +396,7 @@ ask = [
 id = "X1"
 title = "Redstone, and the order of a tick"
 work = 2
-ask = ["^systems:world\\.chunk_ticking \\| (with players and ticking areas at once|the moves of pistons that end|what the circuit decided|a view cuts its corners)", "^systems:world\\.redstone \\|", "^blocks:minecraft:\\w*command_block \\| (an impulse block runs in the turn|a chain runs at once behind|of the blocks of a chunk that are due)"]
+ask = ["^systems:world\\.chunk_ticking \\| (with players and ticking areas at once|the moves of pistons that end|what the circuit decided|a view cuts its corners)", "^systems:world\\.redstone \\|", "^blocks:minecraft:\\w*command_block \\| blocks of a chunk that are due"]
 
 [[session]]
 id = "X2"

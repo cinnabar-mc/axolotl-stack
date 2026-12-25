@@ -78,7 +78,7 @@ struct Prediction {
 
 impl DriverInput {
     /// Read the input of a riding player. Its values are finite
-    /// (`server::game::movement`).
+    /// (`server::game::packets`).
     pub fn of(input: &PlayerAuthInputPacket) -> Self {
         Self {
             jump: [Flag::Jumpdown, Flag::Jumping, Flag::Startjumping]

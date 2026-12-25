@@ -37,6 +37,7 @@ pub mod player_life;
 pub mod projectile;
 pub mod riding;
 pub mod send_range;
+pub(crate) mod solid;
 pub mod spawning;
 pub mod systems;
 pub mod vehicle;

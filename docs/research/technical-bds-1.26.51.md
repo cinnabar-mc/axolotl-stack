@@ -69,7 +69,7 @@ keeps it. When one leaves the area by `/tp`, the order changes to one grouped by
 new entity brings the first order back. Both runs agree tick by tick, but no rule was found that covers all of it.
 
 Ours: the same order (`server/game/chunk_work.rs`, decision 0151); impulse and chain
-command blocks run where repeating ones do, which was not measured. The order of the entities is our own.
+command blocks run where repeating ones do (`order_commands_power.json`). The order of the entities is our own.
 
 ## L2. The edge of the simulation distance
 

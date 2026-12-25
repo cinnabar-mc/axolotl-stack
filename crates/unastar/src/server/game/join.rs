@@ -6,6 +6,7 @@ use super::GameServer;
 use super::client_packets::permissions::{Access, access_of};
 use super::client_packets::screens::ScreenOptions;
 use super::roster;
+use crate::command::exec::PermissionLevel;
 use crate::dimension::ActorRef;
 use crate::dimension::Dimension;
 use crate::entity::components::{
@@ -27,7 +28,7 @@ use jolyne::valentine::types::{
 use jolyne::valentine::types::{BlockPos, DimensionType, EnumsSpawnPositionType};
 use jolyne::valentine::{
     GameRulesChangedPacket, InventoryContentPacket, McpePacket, PlayerFogPacket,
-    SetCommandsEnabledPacket, SetDifficultyPacket, SetSpawnPositionPacket,
+    SetCommandsEnabledPacket, SetDifficultyPacket, SetSpawnPositionPacket, StartGamePacket,
 };
 use jolyne::valentine::{SetActorDataPacket, UpdateAbilitiesPacket, UpdateAttributesPacket};
 use tracing::debug;
@@ -405,6 +406,34 @@ pub(crate) fn own_game_mode(stored: u8) -> Option<GameMode> {
         6 => Some(GameMode::Spectator),
         _ => None,
     }
+}
+
+/// What BDS 1.26.51 says in every one of 1,377 recorded StartGames, whatever the world and
+/// the player: that it broadcasts to the LAN, with `enable-lan-visibility` off too.
+pub(crate) fn as_bds(start: &mut StartGamePacket) {
+    let settings = &mut start.settings;
+    settings.lan_broadcast_intent = true;
+    settings.use_msa_gamertags_only = true;
+    settings.base_game_version = "*".into();
+    settings.limited_world_width = 16;
+    settings.limited_world_depth = 16;
+    settings.nether_type = false;
+    start.template_content_identity = uuid::Uuid::nil().to_string().into();
+    start.movement_settings.rewind_history_size = 40;
+    start.server_configuration_join_info = Some(Default::default());
+}
+
+/// What StartGame says of the player who joins: its `own` game mode, or that it follows the
+/// world's, which is named beside it; and its permission level, as `UpdateAbilities` will.
+pub(crate) fn announce_player(
+    start: &mut StartGamePacket,
+    own: Option<GameMode>,
+    of_world: GameMode,
+    level: PermissionLevel,
+) {
+    start.game_type = own.map_or(EnumsGameType::Default, game_type);
+    start.settings.game_type = game_type(of_world);
+    start.settings.player_permissions = level.into();
 }
 
 /// A game mode as the wire names it.
