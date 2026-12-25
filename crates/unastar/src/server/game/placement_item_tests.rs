@@ -51,6 +51,9 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::world::rules::{Difficulty, GameRules};
 
+mod clicked;
+mod surroundings;
+
 /// Items named like a crop that place nothing: the harvested wheat and
 /// beetroot. The crops are planted from their seeds (captured), and BDS
 /// describes these two stacks with no block; no click with them is captured.
@@ -92,7 +95,6 @@ const UNMEASURED: &[(&[&str], &[&str])] = &[
             "poplar_fence_gate",
             "spruce_fence_gate",
             "stonecutter_block",
-            "vault",
             "warped_fence_gate",
         ],
     ),
@@ -108,6 +110,20 @@ const UNMEASURED: &[(&[&str], &[&str])] = &[
         ],
     ),
     (&["facing_direction", "rotation"], &["jigsaw"]),
+    // No click turns them (`clicked`).
+    (
+        &["pillar_axis"],
+        &[
+            "chiseled_quartz_block",
+            "purpur_block",
+            "quartz_block",
+            "smooth_quartz",
+        ],
+    ),
+    // It reads the sky at once (`clicked`).
+    (&["redstone_signal"], &["daylight_detector"]),
+    // It wakes for the player who placed it (`clicked`).
+    (&["minecraft:cardinal_direction", "vault_state"], &["vault"]),
     // The stack describes the upper half.
     (
         &["minecraft:cardinal_direction", "upper_block_bit"],
@@ -301,7 +317,14 @@ const KINDS: &[Kind] = &[
     // Every block with an axis.
     Kind {
         captured: "oak_log",
-        member: |name| property(entry(&full(name)), "pillar_axis"),
+        // Plain quartz and purpur keep their axis (`clicked`).
+        member: |name| {
+            property(entry(&full(name)), "pillar_axis")
+                && !matches!(
+                    name,
+                    "quartz_block" | "chiseled_quartz_block" | "smooth_quartz" | "purpur_block"
+                )
+        },
     },
 ];
 
@@ -1033,6 +1056,10 @@ fn placed_blocks(item: &str, clicks: &[Click]) -> BTreeSet<&'static str> {
 /// other clicks, `known`, put down; not where one of those places it on stone
 /// (a door, swept a half at a time).
 fn refused_by_the_sweep(item: &str, known: &[Click]) -> Vec<Click> {
+    // Clicked on BDS it goes up over air all the same, and falls (`clicked`).
+    if item == "minecraft:scaffolding" {
+        return Vec::new();
+    }
     let stone = state("minecraft:stone", &json!({}));
     let air = state("minecraft:air", &json!({}));
     let above = IVec3::new(0, 2, 0);
@@ -1246,6 +1273,20 @@ fn reached() -> impl Iterator<Item = IVec3> {
 /// A server with a survival player, used for many clicks.
 struct Arena(Replay);
 
+/// Set a click's blocks. The script of the sweeps set a lever where nothing holds
+/// it, and it stayed; set any other way it goes at once (`surfaces.json`).
+fn set_up(world: &mut World, setup: &[(IVec3, u32)]) {
+    for &(at, block) in setup {
+        super::blocks::set_block(world, ORIGIN + at, block, false);
+    }
+    let lever = entry("minecraft:lever");
+    for &(at, block) in setup {
+        if (lever.min_state_id..=lever.max_state_id).contains(&block) {
+            super::blocks::write_block(world, ORIGIN + at, block, false);
+        }
+    }
+}
+
 impl Arena {
     fn new() -> Self {
         let mut arena = Self(Replay::with_difficulty(Difficulty::Peaceful));
@@ -1256,6 +1297,11 @@ impl Arena {
         rules
             .set_value("randomtickspeed", GameRuleValue::Int(0))
             .expect("randomtickspeed is a game rule");
+        // Noon, as the sweeps of `technical.py` keep it.
+        arena
+            .0
+            .world()
+            .insert_resource(crate::world::rules::WorldTime { ticks: 6000 });
         arena.open_the_sky();
         arena.clear();
         arena
@@ -1314,25 +1360,36 @@ impl Arena {
 
     /// Click with `item` and say what differs from the evidence.
     fn click(&mut self, item: &str, click: &Click) -> Option<String> {
+        // Only an operator in creative may place these, and creative uses up
+        // nothing.
+        let creative = BlockRegistry::vanilla()
+            .get_by_name(item)
+            .is_some_and(|block| is_for_operators(block.block_id()));
+        let left = self.act(item, click, creative);
+        let mut problems = self.compare(item, click);
+        let want = click.count - u8::from(click.used && !creative);
+        if left != want {
+            problems.push(format!("{left} left in the hand, want {want}"));
+        }
+        (!problems.is_empty())
+            .then(|| format!("{} {}: {}", bare(item), click.name, problems.join("; ")))
+    }
+
+    /// Set the click's blocks up, send it and let [`TICKS`] pass; how many of
+    /// the stack are left in the hand.
+    fn act(&mut self, item: &str, click: &Click, creative: bool) -> u8 {
         self.clear();
         let player = self.0.player;
         let spot = click.spot;
         let eye = ORIGIN.as_dvec3() + spot.feet + DVec3::Y * PLAYER_EYE_HEIGHT;
         let world = self.0.world();
-        for &(at, block) in &click.setup {
-            super::blocks::set_block(world, ORIGIN + at, block, false);
-        }
+        set_up(world, &click.setup);
         let stack = super::world_stack(world, item, click.count).expect("vanilla item");
         let stack = stack.into_slot();
         let wire = super::inventory::wire_item(&stack, super::types::block_network_ids(world));
         *world.get_mut::<Position>(player).unwrap() = Position(eye);
         *world.get_mut::<Rotation>(player).unwrap() = Rotation::new(spot.yaw, spot.pitch);
         *world.get_mut::<HeldSlot>(player).unwrap() = HeldSlot(0);
-        // Only an operator in creative may place these, and creative uses up
-        // nothing.
-        let creative = BlockRegistry::vanilla()
-            .get_by_name(item)
-            .is_some_and(|block| is_for_operators(block.block_id()));
         *world.get_mut::<GameMode>(player).unwrap() = if creative {
             GameMode::Creative
         } else {
@@ -1370,21 +1427,13 @@ impl Arena {
         }
         self.0.drain();
 
-        let mut problems = self.compare(item, click);
-        let left = self
-            .0
+        self.0
             .world()
             .get::<MainInventory>(player)
             .unwrap()
             .0
             .item(0)
-            .map_or(0, |stack| stack.count);
-        let want = click.count - u8::from(click.used && !creative);
-        if left != want {
-            problems.push(format!("{left} left in the hand, want {want}"));
-        }
-        (!problems.is_empty())
-            .then(|| format!("{} {}: {}", bare(item), click.name, problems.join("; ")))
+            .map_or(0, |stack| stack.count)
     }
 
     fn compare(&mut self, item: &str, click: &Click) -> Vec<String> {

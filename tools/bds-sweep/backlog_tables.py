@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | surroundings | mobs | pushed | handled
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | holders | creative | living | surroundings | mobs | pushed | handled
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -9,17 +9,24 @@ the rows that differ from ours.
 
 from __future__ import annotations
 
+import ast
+import functools
 import hashlib
 import json
 import re
+import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bds_runtime  # noqa: E402
+import native  # noqa: E402
 import summarize  # noqa: E402
 
-REPO = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+DUMP = REPO / 'target' / 'debug' / 'bds-sweep-dump.exe'
 
 
 def runs(name: str, count: int = 2) -> list[Path]:
@@ -96,10 +103,69 @@ def both(name: str) -> tuple[dict, dict, list[Path]]:
             {key: [value, second[key]] for key, value in first.items() if second[key] != value}, sources)
 
 
+def ours_alone(value):
+    """Block texts with the states of our palette, sorted: the script API also shows states of old names (`color`, `direction`),
+    and `minecraft:facing_direction` beside `facing_direction`. An age BDS draws at random is `any`."""
+    if isinstance(value, dict):
+        return {key: ours_alone(one) for key, one in value.items()}
+    match = re.fullmatch(r'(\w+)\[(.*)\](.*)', value) if isinstance(value, str) else None
+    if not match:
+        return value
+    name, states, rest = match.groups()
+    known = palette()[name]
+    kept = []
+    for state in states.split(','):
+        key, text = state.split('=')
+        if text in known.get(key, ()):
+            kept.append(f'{key}=any' if key in ('growing_plant_age', 'twisting_vines_age', 'weeping_vines_age') else state)
+    return name + (f'[{",".join(sorted(kept))}]' if kept else '') + rest
+
+
+@functools.cache
+def palette() -> dict[str, dict[str, set[str]]]:
+    """Per block its states and the texts of their values, as the scripts write them."""
+    out: dict[str, dict[str, set[str]]] = {}
+    for entry in native.block_states(typed=True):
+        name, states = entry['name'], entry['states']
+        block = out.setdefault(name.removeprefix('minecraft:'), {})
+        for key, value in states.items():
+            block.setdefault(key.removeprefix('minecraft:'), set()).add(str(value).lower() if isinstance(value, bool) else str(value))
+    return out
+
+
+def settled(name: str, again: str) -> tuple[dict, list[Path]]:
+    """What every run of `name` says; where its two runs differ, what most of them and of the runs of `again` say, which hold those
+    trials only (a click of a crowded server comes a tick late now and then)."""
+    sources = runs(name) + (runs(again, 3) if any((bds_runtime.RUNTIME / 'captures' / 'technical').glob(f'{again}-*.json')) else [])
+    found = [ours_alone(all_rows(path)) for path in sources]
+    if found[0].keys() != found[1].keys():
+        raise SystemExit(f'{name}: the runs hold different trials')
+    out, open_ = {}, {}
+    for key, tries in found[0].items():
+        # A trial of `placing` holds its 17 clicks, any other is one.
+        split = name == 'placing'
+        out[key] = {}
+        for part in tries if split else [None]:
+            said = [json.dumps(run[key][part] if split else run[key], sort_keys=True) for run in found if key in run]
+            most = max(set(said), key=said.count)
+            # A trial played again counts by those runs alone: it is played again because the first ones went wrong.
+            if not split and len(said) == 5:
+                most = max(set(said[2:]), key=said[2:].count)
+                if said[2:].count(most) < 2:
+                    open_[key] = said
+            elif said[0] != said[1] and (len(said) < 5 or said.count(most) < 3):
+                open_[f'{key} {part or ""}'] = said
+            if split:
+                out[key][part] = json.loads(most)
+            else:
+                out[key] = json.loads(most)
+    if open_:
+        raise SystemExit(f'{name}: no answer most runs give: {json.dumps(open_)[:3000]}')
+    return out, sources
+
+
 def clicks() -> None:
-    placing, differ, sources = both('placing')
-    if differ:
-        print('placing differs between the runs:', json.dumps(differ)[:3000])
+    placing, sources = settled('placing', 'again')
     # Most items place alike: one class for all whose clicks give the same, their own name written {}.
     classes: list[str] = []
     of_item = {}
@@ -110,26 +176,123 @@ def clicks() -> None:
             classes.append(text)
         of_item[item] = classes.index(text)
     parts = [lines('placing', of_item), ' "placing_classes": [\n  ' + ',\n  '.join(classes) + '\n ]']
-    entries = len(of_item)
-    for part in ('scenes', 'holders', 'hangers', 'dark'):
-        same, other, more = both(part)
+    text = '{\n' + ',\n'.join(parts) + '\n}\n'
+    commit('block_clicks', 'block_clicks.json', text, len(of_item), sources,
+           'what a survival player places: every block item clicked seventeen ways on stone, by cell from the one at the clicked face. Where two runs '
+           'differ, what most of five say')
+    print(f'{len(classes)} classes of {len(of_item)} items, {len(text) // 1024} KB')
+
+
+def set_block(text: str) -> list:
+    """`name ["state"=value]` of a `/setblock` as [name, {state: value}]."""
+    name, _, states = text.partition(' ')
+    return [name, {key: json.loads(value) for key, value in re.findall(r'"([^"]+)"=("?[\w]+"?)', states)}]
+
+
+def block_surroundings() -> None:
+    sys.path.insert(0, str(HERE / 'technical' / 'scenarios'))
+    import situations
+    supports = {name: set_block(situations.FLOORS.get(name, name)) for name in dict.fromkeys([*situations.FLOORS, *situations.WET, *situations.SIDES])}
+    parts, entries, sources = [lines('supports', supports)], 0, []
+    for part, trials in (('scenes', situations.scenes()), ('facing', situations.facing()), ('holders', None), ('hangers', None), ('dark', None)):
+        same, more = settled(part, f'{part}_again')
         sources += more
-        if other:
-            print(f'{part}: {len(other)} differ between the runs:', json.dumps(other)[:3000])
-        if part in ('holders', 'hangers', 'dark'):
-            # By item and answer: the supports that gave it.
+        # The scripted client's clicks on scaffolding do nothing, not even with scaffolding, which players build with: no answer.
+        same = {name: found for name, found in same.items() if not re.search(r'(clicked )?on (the \w+ of )?scaffolding\b', name)}
+        entries += len(same)
+        if trials is None:
+            # By item and answer: the supports that gave it. `on NAME`, `in water on NAME`, `under NAME`, `beside NAME`, `on NAME, light N`.
             table: dict[str, dict] = {}
             for name, found in same.items():
                 item, where = re.match(r'(\S+) (.*)', name).groups()
                 table.setdefault(item, {}).setdefault(json.dumps(found, sort_keys=True), []).append(where)
-            same = {item: [{'gives': json.loads(answer), 'on': where} for answer, where in answers.items()] for item, answers in table.items()}
+            same = {item: [{'gives': json.loads(answer), 'where': where} for answer, where in answers.items()] for item, answers in table.items()}
+        else:
+            by_name = {trial['name']: trial for trial in trials}
+            if part == 'facing':
+                # By item, pitch and the way it faces: the cells.
+                faces: dict[str, dict] = {}
+                for name, found in same.items():
+                    item, cell, pitch = re.fullmatch(r'(\S+) at (.*), pitch (.*)', name).groups()
+                    way = re.search(r'facing_direction=(\w+)', found.get(cell, ''))
+                    faces.setdefault(f'{item}, pitch {pitch}', {}).setdefault(way[1] if way else 'refused', []).append(cell)
+                same = faces
+            else:
+                keep = ('item', 'on', 'face', 'yaw', 'pitch', 'point', 'sneak')
+                same = {name: {**{key: by_name[name][key] for key in keep if by_name[name].get(key)}, 'set': [[*at, *set_block(block)] for *at, block in by_name[name]['set']],
+                               'gives': found} for name, found in same.items()}
         parts.append(lines(part, same))
-        entries += len(same)
     text = '{\n' + ',\n'.join(parts) + '\n}\n'
-    commit('block_clicks', 'block_clicks.json', text, entries, sources,
-           'what a survival player places: every block item clicked seventeen ways on stone (placing), and block items on, under, in and beside '
-           'other blocks (scenes, holders, hangers, dark). Cells are offsets from the clicked cell (placing) or from the player, who looks along +z.')
-    print(f'{entries} entries, {len(classes)} classes of {len(of_item)} items, {len(text) // 1024} KB')
+    commit('block_surroundings', 'block_surroundings.json', text, entries, sources,
+           'what a survival player places on, under, in and beside other blocks (scenes, holders, hangers, dark, facing). Cells are offsets from the player, who '
+           'stands at 0 0 0 on stone and looks along +z. Clicks on scaffolding are left out: the scripted client gets no answer to them')
+    print(f'{entries} entries, {len(text) // 1024} KB')
+
+
+def holders() -> None:
+    """Puts right what `block_updates/surfaces.json` has from one slipped stretch of its sweep: blocks that hold what is clicked
+    onto them in both runs of `odd`, and derives `support_holders.json` from it again."""
+    sources = runs('odd')
+    one, two = map(all_rows, sources)
+    path = summarize.MEASURED / 'block_updates' / 'surfaces.json'
+    table = json.loads(path.read_text(encoding='utf-8'))
+    side = {'torch': ('torch', 'east'), 'dead_brain_coral_fan': ('dead_brain_coral_wall_fan', 'east'), 'spore_blossom': ('spore_blossom', 'up')}
+    mended = []
+    for name, found in one.items():
+        item, holder = re.match(r'(\S+) (?:beside|under) (\S+)', name).groups()
+        block, where = side[item]
+        if two[name] != found or not str(found.get('0 1 3', '')).startswith(block):
+            continue
+        for row in table['rows']:
+            if row[0] == f'minecraft:{block}' and row[2] == where:
+                for case in row[3]:
+                    if case[0] == f'minecraft:{holder}' and not case[2]:
+                        case[2] = True
+                        mended.append(name)
+    note = '; slips of the sweep put right by clicks (`technical.py run situations`, SITUATIONS=odd): '
+    table['method'] = table['method'].split(note)[0] + note + ', '.join(sorted(set(mended) | set(filter(None, table['method'].partition(note)[2].split(', ')))))
+    files = [summarize.write_rows('block_updates/surfaces.json', {key: table[key] for key in ('family', 'method', 'row')}, table['rows']),
+             summarize.write('block_updates/support_holders.json', summarize.support_holders(table['rows']))]
+    manifest = summarize.MEASURED / 'manifest.json'
+    listed = json.loads(manifest.read_text(encoding='utf-8'))
+    for family in listed['families'].values():
+        family['files'] = [next(({**old, **new} for new in files if new['path'] == old['path']), old) for old in family.get('files', [])]
+    manifest.write_text(json.dumps(listed, indent=1, sort_keys=True) + '\n', encoding='utf-8', newline='\n')
+    print(f'{len(mended)} put right: {mended}')
+
+
+def breaks() -> None:
+    """Break ticks and wear: what both runs say, a tick apart at most (the first is kept), and which breaks no run finished."""
+    sources = runs('breaking')
+    one, two = map(all_rows, sources)
+    if one.keys() != two.keys():
+        raise SystemExit(f'the runs hold different breaks: {sorted(one.keys() ^ two.keys())[:5]}')
+    table: dict[str, dict] = {}
+    stands, other, open_ = set(), {}, {}
+    for key, first in one.items():
+        second = two[key]
+        block, held, *haste = key.split(' ')
+        level = int(haste[0].removeprefix('haste')) if haste else 0
+        if isinstance(first, str) or isinstance(second, str):
+            if str(first).startswith('stands') and str(second).startswith('stands'):
+                stands.add(block)
+            elif first == second:
+                other[f'{block} {held}'] = first
+            else:
+                open_[key] = [first, second]
+        elif first[0] is None or second[0] is None or abs(first[0] - second[0]) > 2 or first[1:] != second[1:]:
+            open_[key] = [first, second]
+        else:
+            table.setdefault(block, {})[held] = [first[0], first[1], level] if level else first[:2]
+            if len(first) > 2:
+                other[f'{block} {held}'] = f'broken as {first[2]}'
+    if both_ := stands & table.keys():
+        print('stands with one tool and breaks with another:', sorted(both_))
+    text = '{\n' + ',\n'.join([lines('breaks', table), ' "stands": ' + json.dumps(sorted(stands)), lines('other', other)]) + '\n}\n'
+    commit('block_breaks', 'block_breaks.json', text, sum(map(len, table.values())), sources,
+           'how long a survival player takes to break every block by hand and with the diamond tool of its kind (soft ones also with shears and a sword): '
+           '[ticks from the hit to the break, wear, Haste level if any]; stands: not broken in the time its hardness gives; other: what did not stand or went another way')
+    print(f'{sum(map(len, table.values()))} breaks of {len(table)} blocks, {len(stands)} stand, {len(other)} other, {len(open_)} open: {json.dumps(open_)[:1500]}, {len(text) // 1024} KB')
 
 
 def picks() -> None:
@@ -176,6 +339,55 @@ def picks() -> None:
     print({why: sum(1 for one in not_placed.values() if one == why) for why in set(not_placed.values())}, [name for name, why in not_placed.items() if not why.startswith('refused')])
     print(f'refused items a pick gives after all: {sorted(refused & given)}')
     print('data makes a difference for', [name for name, entry in blocks.items() if 'with_data' in entry][:40])
+
+
+def creative() -> None:
+    """The creative inventory BDS sends at login, out of the captures of the last two `picks` runs, and what ours has otherwise."""
+    sources = runs('picks')
+    found = []
+    for path in sources:
+        out = subprocess.run([str(DUMP), str(path.with_suffix('') / 'BDSSweep' / 'packets.jsonl'), '--name', 'CreativeContent', '--to', '60000'],
+                             capture_output=True, encoding='utf-8', check=True).stdout
+        found.append(out[out.index('CreativeContentPacket {'):])
+    if found[0] != found[1]:
+        raise SystemExit('the two logins differ')
+    names = {row['network_id']: row['identifier'] for row in json.loads((REPO / 'crates/unastar-data/src/items.json').read_text(encoding='utf-8'))}
+    stack = r'\w+ \{ id: (-?\d+), stacksize: (\d+), auxvalue: (\d+), block_runtime_id: (-?\d+), user_data_buffer: b"((?:[^"\\]|\\.)*)" \}'
+    head, entries = found[0].split('], entries: [')
+    # The network hash names the state of the block, as an unsigned number.
+    states = {}
+    block = None
+    for line in (REPO / 'crates/unastar-data/output/blocks.kdl').read_text(encoding='utf-8').splitlines():
+        if named := re.match(r'block "?(\S+?)"? ', line):
+            block = named[1]
+        elif state := re.match(r'\s+state \d+ network_hash=(\d+) properties_json="((?:[^"\\]|\\.)*)"', line):
+            values = json.loads(json.loads(f'"{state[2]}"'))
+            states[int(state[1])] = [block, {key: bool(value['byte']) if 'byte' in value else next(iter(value.values())) for key, value in values.items()}]
+
+    def item(match: tuple) -> dict:
+        number, size, aux, hashed, data = match
+        text = ast.literal_eval(f'b"{data}"').hex()
+        placed = states[int(hashed) % 2**32] if hashed != '0' else None
+        if size not in '01':
+            raise SystemExit(f'a stack of {size}: {match}')
+        return {'item': names[int(number)] if number != '0' else None, **({'aux': int(aux)} if aux != '0' else {}), **({'block': placed} if placed else {}),
+                **({'user_data': text} if text.strip('0') else {})}
+
+    def icon(rest: tuple) -> dict:
+        shown = item(rest)
+        return {'icon': shown['item'], **({'icon_data': shown['user_data']} if 'user_data' in shown else {})}
+
+    groups = [{'category': category, 'name': name, **icon(rest)} for category, name, *rest in re.findall(r'creative_category: (\w+), name: "([^"]*)", group_icon_item: ' + stack, head)]
+    items = [{'group': int(group), **item(rest)} for *rest, group in re.findall(r'item_instance: ' + stack + r', group_index: (\d+)', entries)]
+    if (len(groups), len(items)) != (head.count('creative_category'), entries.count('item_instance')):
+        raise SystemExit('not every group and item was read')
+    body = lambda rows: ',\n  '.join(json.dumps(row, separators=(', ', ': ')) for row in rows)
+    text = f'{{\n "groups": [\n  {body(groups)}\n ],\n "items": [\n  {body(items)}\n ]\n}}\n'
+    commit('creative_inventory', 'creative_inventory.json', text, len(items), sources,
+           'the CreativeContent packet BDS sends a joining player: its groups and its items in order, with the data value, the block state and the user data (hex) where there are any; `icon_data` is the user data of an icon')
+    ours = Counter(re.findall(r'^\s+item (\S+)', (REPO / 'crates/unastar-data/output/creative.kdl').read_text(encoding='utf-8'), re.M))
+    theirs = Counter(row['item'] for row in items)
+    print(f'{len(items)} items in {len(groups)} groups, {len(text) // 1024} KB; ours lacks {sum((theirs - ours).values())} and has {sum((ours - theirs).values())} more')
 
 
 def walks(rows: list) -> dict | str:
@@ -498,4 +710,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
