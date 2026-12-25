@@ -219,6 +219,8 @@ impl GoalContext<'_> {
             return false;
         };
         if place.distance(feet) > SNACK_REACH && !self.path_toward(place) {
+            // One it cannot get to is forgotten for as long as one it ate.
+            self.states.panda.snack_ready = Some(self.tick + goal.cooldown.draw(self.rng));
             return false;
         }
         self.states.panda.snack = Snack::Fetching(item);

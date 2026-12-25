@@ -4,16 +4,19 @@
 //! An egg waits in [`EggTicks`] for its next crack: a third of the time plus up
 //! to [`SPREAD`] ticks, drawn anew at every crack. What is under it counts when
 //! the wait begins. The cracks are in the block's state, which the chunk keeps;
-//! the wait is not saved, so an egg whose chunk was unloaded waits its crack
-//! out again from its first random tick on ([`random_tick`]).
+//! the wait is not saved. It goes on while the chunk is not loaded, and an egg
+//! whose time came then cracks once it is back; only after a restart does an
+//! egg wait its crack out again, from the load of its chunk ([`note_loaded`]).
 //!
 //! The times are the Minecraft Wiki's, which gives them for Java Edition; the
 //! wiki and the packs give no time for Bedrock Edition. The thirds and the
 //! spread are Java Edition's.
 //!
-//! **Cost.** Each egg waits once; a server tick runs at most [`MAX_TICKS`].
+//! **Cost.** Each egg waits once; a server tick runs at most [`MAX_TICKS`]. A
+//! chunk that loads is searched only in the sections whose palette lists an
+//! egg.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 
@@ -29,7 +32,9 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::blocks::set_block;
-use crate::world::ecs::{BlockChanged, ChunkManager, ChunkStateFlags, world_to_chunk_coords};
+use crate::world::ecs::{
+    BlockChanged, ChunkData, ChunkManager, ChunkStateFlags, world_to_chunk_coords,
+};
 
 /// Ticks of one of the three cracks, off and on moss.
 const CRACK_TICKS: u64 = 8000;
@@ -64,8 +69,10 @@ pub(crate) struct EggTicks {
     /// When each waiting egg cracks; an entry of `due` that says otherwise is
     /// of an egg that is gone.
     waiting: HashMap<IVec3, u64>,
-    /// Eggs placed or cracked since the last tick: their wait begins with the
-    /// next one.
+    /// Eggs whose time came while their chunk was not loaded.
+    overdue: HashSet<IVec3>,
+    /// Eggs placed, cracked or loaded since the last tick: their wait begins
+    /// or goes on with the next one.
     fresh: Vec<IVec3>,
 }
 
@@ -114,6 +121,33 @@ pub(crate) fn note_egg(changed: On<BlockChanged>, mut ticks: ResMut<EggTicks>) {
     }
 }
 
+/// Observer: the eggs of a chunk that loads wait for their next crack.
+pub(crate) fn note_loaded(
+    add: On<Add, ChunkData>,
+    chunks: Query<&ChunkData>,
+    mut ticks: ResMut<EggTicks>,
+) {
+    let Ok(chunk) = chunks.get(add.entity).map(|chunk| &chunk.inner) else {
+        return;
+    };
+    let is_egg = |state: u32| states().contains(&state);
+    for section in chunk.section_y_indices().map(i32::from) {
+        if !chunk.section_may_hold(section, is_egg) {
+            continue;
+        }
+        for y in section * 16..section * 16 + 16 {
+            for (x, z) in (0u8..16).flat_map(|x| (0u8..16).map(move |z| (x, z))) {
+                if is_egg(chunk.get_block(x, y as i16, z)) {
+                    let corner = IVec3::new(chunk.x * 16, y, chunk.z * 16);
+                    ticks
+                        .fresh
+                        .push(corner + IVec3::new(i32::from(x), 0, i32::from(z)));
+                }
+            }
+        }
+    }
+}
+
 /// Have the egg at `pos` wait a full crack.
 fn wait(world: &mut World, pos: IVec3) {
     let below = world
@@ -133,13 +167,21 @@ fn wait(world: &mut World, pos: IVec3) {
         .schedule(pos, now + ticks + spread);
 }
 
-/// Have the egg at `pos` wait, unless it does or is gone. A random tick finds
-/// the eggs that lost their wait this way: those of a loaded chunk.
-pub(crate) fn random_tick(world: &mut World, pos: IVec3) {
+/// Have the egg at `pos` wait, unless it does or is gone. One whose time came
+/// while it was away has waited enough.
+fn resume(world: &mut World, pos: IVec3) {
     let is_egg = world
         .block_at(pos)
         .is_some_and(|state| states().contains(&state));
-    if is_egg && !world.resource::<EggTicks>().waiting.contains_key(&pos) {
+    let now = world.resource::<TickCounter>().current;
+    let mut ticks = world.resource_mut::<EggTicks>();
+    let overdue = ticks.overdue.remove(&pos);
+    if !is_egg || ticks.waiting.contains_key(&pos) {
+        return;
+    }
+    if overdue {
+        ticks.schedule(pos, now);
+    } else {
         wait(world, pos);
     }
 }
@@ -149,12 +191,16 @@ pub(crate) fn random_tick(world: &mut World, pos: IVec3) {
 pub(crate) fn tick_eggs(world: &mut World) {
     let now = world.resource::<TickCounter>().current;
     for pos in std::mem::take(&mut world.resource_mut::<EggTicks>().fresh) {
-        random_tick(world, pos);
+        resume(world, pos);
     }
     for pos in world.resource_mut::<EggTicks>().take(now, MAX_TICKS) {
-        let Some(state) = world.block_at(pos).filter(|state| states().contains(state)) else {
+        let Some(state) = world.block_at(pos) else {
+            world.resource_mut::<EggTicks>().overdue.insert(pos);
             continue;
         };
+        if !states().contains(&state) {
+            continue;
+        }
         let (x, z) = world_to_chunk_coords(pos.x, pos.z);
         let ticks = world
             .get_resource::<ChunkManager>()

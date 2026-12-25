@@ -259,6 +259,31 @@ fn a_fox_stalks_and_pounces_on_a_chicken() {
     assert_eq!(health.current, health.max, "it lands unhurt");
 }
 
+/// Prey on ground a fox cannot get to costs it a search for a way every ten
+/// ticks, not every tick.
+#[test]
+fn a_fox_rests_between_searches_for_prey_out_of_reach() {
+    // The chicken's island: nothing under the three blocks around it.
+    let mut a = quiet(6, |pos| {
+        let off = (pos.x - 9).abs().max(pos.z.abs());
+        (pos.y == 63 && (2..=4).contains(&off)).then(|| block("minecraft:air"))
+    });
+    let fox = fox(&mut a, GROUND);
+    // Its melee goal searches too.
+    a.world().entity_mut(fox).remove::<MeleeAttackGoal>();
+    let chicken = a.adult(CHICKEN, GROUND + DVec3::X * 9.0);
+    a.world().entity_mut(chicken).remove::<ai::MobBrain>();
+    wait(&mut a, 400, "a fox after the chicken", |a| {
+        target(a, fox) == Some(chicken)
+    });
+    let searches = |a: &mut Arena| a.world().get::<ai::MobBrain>(fox).unwrap().searches();
+    let before = searches(&mut a);
+    a.ticks(100);
+    assert_eq!(target(&mut a, fox), Some(chicken));
+    let made = searches(&mut a) - before;
+    assert!((5..=20).contains(&made), "{made} searches in 100 ticks");
+}
+
 /// `stuck_blocks`: a fox whose prey got away lands head down in the snow and
 /// is stuck for `stuck_time`; on grass it is not.
 #[test]

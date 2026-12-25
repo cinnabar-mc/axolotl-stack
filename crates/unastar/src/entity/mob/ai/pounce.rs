@@ -47,6 +47,9 @@ enum Phase {
 pub struct PounceState {
     phase: Phase,
     repath: u32,
+    /// No search for a way to far prey before this tick: the last one found
+    /// none.
+    retry: u64,
 }
 
 /// The velocity of a leap from `from` that comes down at `to`: `up` at the
@@ -87,8 +90,18 @@ impl GoalContext<'_> {
         let Some(prey) = self.stalked(goal) else {
             return false;
         };
-        prey.feet().distance(self.body.feet) <= goal.pounce_max_dist
-            || self.path_toward(prey.feet())
+        if prey.feet().distance(self.body.feet) <= goal.pounce_max_dist {
+            return true;
+        }
+        if self.tick < self.states.pounce.retry {
+            return false;
+        }
+        // A search that fails has looked at everything the mob can reach.
+        let found = self.path_toward(prey.feet());
+        if !found {
+            self.states.pounce.retry = self.tick + u64::from(POUNCE_REPATH_TICKS);
+        }
+        found
     }
 
     pub(super) fn pounce_start(&mut self) {
@@ -98,6 +111,7 @@ impl GoalContext<'_> {
         self.states.pounce = PounceState {
             phase: Phase::Stalking,
             repath: POUNCE_REPATH_TICKS,
+            retry: 0,
         };
         self.effects.flags.push((actor_flags::STALKING, true));
         let prey = self.stalked(goal);

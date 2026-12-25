@@ -3,6 +3,7 @@
 use bevy_ecs::prelude::{Entity, With};
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{McpePacketData, actor_flags};
+use unastar_data::game_rules::GameRuleValue;
 
 use super::{name, value};
 use crate::ecs::TickCounter;
@@ -11,7 +12,9 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::MobKind;
 use crate::registry::block::StateValue;
 use crate::server::game::capture_replay::Replay;
-use crate::server::game::growth::sniffer_egg::{EggTicks, random_tick};
+use crate::server::game::growth::sniffer_egg::{EggTicks, tick_eggs};
+use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, world_to_chunk_coords};
+use crate::world::rules::GameRules;
 
 /// On the replay's stone floor, in reach of the player.
 const SPOT: IVec3 = IVec3::new(2, -60, 0);
@@ -92,8 +95,7 @@ fn a_sniffer_egg_cracks_twice_and_hatches() {
     }
 }
 
-/// An egg that is broken and set again waits its full time, and one that lost
-/// its wait gets it back from a random tick.
+/// An egg that is broken and set again waits its full time.
 #[test]
 fn a_new_egg_waits_from_the_start() {
     let mut h = Replay::new();
@@ -111,11 +113,60 @@ fn a_new_egg_waits_from_the_start() {
     h.world().resource_mut::<TickCounter>().current = first;
     h.tick();
     assert_eq!(cracks(&mut h), StateValue::Str("no_cracks"));
+}
 
-    // What a reload leaves: the egg without its wait.
+/// The egg's chunk unloads and is back `away` ticks later.
+fn reload(h: &mut Replay, away: u64) {
+    let (x, z) = world_to_chunk_coords(SPOT.x, SPOT.z);
+    let world = h.world();
+    let chunk = world
+        .resource_mut::<ChunkManager>()
+        .remove_by_coords(x, z)
+        .expect("a loaded chunk");
+    let data = world
+        .entity_mut(chunk)
+        .take::<ChunkData>()
+        .expect("the chunk's blocks");
+    world.resource_mut::<TickCounter>().current += away;
+    tick_eggs(world);
+    world.entity_mut(chunk).insert(data);
+    world
+        .resource_mut::<ChunkManager>()
+        .insert(ChunkPosition::new(x, z), chunk);
+}
+
+/// An egg hatches however often its chunk unloads, without any random tick:
+/// its wait goes on, a crack that came meanwhile shows once it is back, and
+/// after a restart it waits that one crack again.
+#[test]
+fn an_egg_hatches_although_its_chunk_unloads() {
+    let mut h = Replay::new();
+    h.world()
+        .resource_mut::<GameRules>()
+        .set_value("randomtickspeed", GameRuleValue::Int(0))
+        .expect("randomtickspeed is a game rule");
+    h.set(SPOT, "minecraft:sniffer_egg");
+    h.tick();
+    let first = due(&mut h).expect("it waits");
+    reload(&mut h, 3000);
+    h.tick();
+    assert_eq!(due(&mut h), Some(first), "one wait an egg");
+    assert_eq!(cracks(&mut h), StateValue::Str("no_cracks"));
+
+    reload(&mut h, 8000);
+    assert_eq!(due(&mut h), None);
+    h.tick();
+    assert_eq!(cracks(&mut h), StateValue::Str("cracked"));
+
+    // A restarted server knows of no egg until the chunk loads.
+    h.tick();
     h.world().insert_resource(EggTicks::default());
-    random_tick(h.world(), SPOT);
-    let again = due(&mut h).expect("it waits again");
-    random_tick(h.world(), SPOT);
-    assert_eq!(due(&mut h), Some(again), "one wait an egg");
+    reload(&mut h, 0);
+    h.tick();
+    let wait = due(&mut h).expect("it waits again") - now(&mut h);
+    assert!((8000 - 5..8300).contains(&wait), "{wait}");
+    sleep(&mut h);
+    assert_eq!(cracks(&mut h), StateValue::Str("max_cracked"));
+    sleep(&mut h);
+    assert_eq!(name(h.world(), SPOT), "air");
 }

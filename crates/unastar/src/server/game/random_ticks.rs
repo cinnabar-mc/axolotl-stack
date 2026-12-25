@@ -23,8 +23,7 @@
 //!   no log near them decay; with a log near they stop waiting.
 //! - Farmland the rain falls on is moist too.
 //! - Ice and snow layers melt by block light (`world::weather::ground`); lava
-//!   sets fires and fire that lost its tick gets a new one ([`super::fire`]),
-//!   as does a sniffer egg ([`super::growth::sniffer_egg`]).
+//!   sets fires and fire that lost its tick gets a new one ([`super::fire`]).
 //! - Copper oxidises one stage with chance 0.0569 x (the share of nearby
 //!   copper that is not younger)^2 (x 0.75 for fresh copper); copper
 //!   younger nearby holds it back.
@@ -113,8 +112,7 @@ enum Rule {
     },
     /// Oxidised copper: counts as age 3 for its neighbours.
     Oxidised,
-    /// Ice, snow layers, fire, lava and sniffer eggs
-    /// ([`LitTarget::world_tick`]).
+    /// Ice, snow layers, fire and lava ([`LitTarget::world_tick`]).
     World,
     /// Lit redstone ore and the dark ore it goes back to.
     LitOre {
@@ -156,8 +154,7 @@ impl Rules {
                         | "minecraft:snow_layer"
                         | "minecraft:fire"
                         | "minecraft:lava"
-                        | "minecraft:flowing_lava"
-                        | "minecraft:sniffer_egg" => Rule::World,
+                        | "minecraft:flowing_lava" => Rule::World,
                         "minecraft:lit_redstone_ore" | "minecraft:lit_deepslate_redstone_ore" => {
                             registry
                                 .default_state_id_by_name(&id.replacen("lit_", "", 1))
@@ -622,7 +619,6 @@ impl LitTarget for Live<'_> {
     fn world_tick(&mut self, pos: IVec3, state: u32, rng: &mut impl Rng) {
         match self.0.registry().block_id(state) {
             Some(BlockId::FIRE) => super::fire::random_tick(self.0, pos),
-            Some(BlockId::SNIFFER_EGG) => super::growth::sniffer_egg::random_tick(self.0, pos),
             Some(BlockId::LAVA | BlockId::FLOWING_LAVA) => {
                 super::fire::lava_random_tick(self.0, pos, rng);
             }

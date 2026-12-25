@@ -11,7 +11,7 @@ use super::hostile::{assert_add_actor_matches, native};
 use super::pets::{flag, held_count, target, wait};
 use super::rabbit::{adult_with_variant, field, variant};
 use crate::ecs::TickCounter;
-use crate::entity::components::{GameMode, Health};
+use crate::entity::components::{GameMode, Health, Velocity};
 use crate::entity::definition::components::MovementConfig;
 use crate::entity::mob::components::panda::{
     LayDownGoal, RandomSittingGoal, RollGoal, SnackingGoal, SneezeGoal,
@@ -198,6 +198,26 @@ fn a_panda_fetches_a_snack_and_eats_it() {
     lasts(&mut a, panda, actor_flags::EATING, 1000);
     assert!(mainhand(a.world(), panda).is_none(), "eaten");
     assert_eq!(a.take_drops(), [(BAMBOO.to_owned(), 2)]);
+}
+
+/// A snack it sees but cannot get to costs a panda one search for a way each
+/// `snacking_cooldown`.
+#[test]
+fn a_panda_gives_up_on_a_snack_out_of_reach() {
+    // The snack's island: nothing under the three blocks around it.
+    let mut a = field(12, GameMode::Creative, 2, |pos| {
+        let off = (pos.x - 4).abs().max(pos.z.abs());
+        (pos.y == 63 && (2..=4).contains(&off)).then(|| super::facets::block("minecraft:air"))
+    });
+    a.move_player(FAR);
+    let panda = panda(&mut a, DVec3::new(-1.0, SURFACE, 0.5), NORMAL);
+    let stack = world_stack(a.world(), BAMBOO, 1).unwrap();
+    let snack = spawn_item_drop(a.world(), DVec3::new(4.5, SURFACE, 0.5), stack, None).unwrap();
+    a.world().get_mut::<Velocity>(snack).unwrap().0 = DVec3::ZERO;
+    a.ticks(1500);
+    let made = a.world().get::<ai::MobBrain>(panda).unwrap().searches();
+    assert!((1..=10).contains(&made), "{made} searches in 1500 ticks");
+    assert_eq!(a.take_drops(), [(BAMBOO.to_owned(), 1)]);
 }
 
 #[test]

@@ -135,6 +135,12 @@ impl MobBrain {
         self.selector.is_running(Goal::Panic.id())
     }
 
+    /// The path searches its goals have made (tests).
+    #[cfg(test)]
+    pub fn searches(&self) -> u32 {
+        self.states.searches
+    }
+
     /// The float control's state (tests).
     #[cfg(test)]
     pub fn fly(&self) -> &fly::FlyState {

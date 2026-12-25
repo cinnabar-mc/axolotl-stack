@@ -561,6 +561,8 @@ impl GameServer {
             .init_resource::<growth::sniffer_egg::EggTicks>();
         ecs.world_mut().add_observer(growth::sniffer_egg::note_egg);
         ecs.world_mut()
+            .add_observer(growth::sniffer_egg::note_loaded);
+        ecs.world_mut()
             .add_observer(crate::entity::mob::leash::knot::break_with_fence);
         register_chunk_systems(ecs.schedule_mut());
 

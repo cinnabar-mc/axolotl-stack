@@ -797,6 +797,9 @@ pub struct GoalStates {
     eat_ticks: u32,
     /// A path prepared by `can_start`, installed by `start`.
     pub(super) staging: WalkNavigation,
+    /// Path searches made (tests).
+    #[cfg(test)]
+    pub(super) searches: u32,
     scratch: NavigationScratch,
     swim: crate::entity::navigation::swim::SwimScratch,
     candidates: Vec<(f32, DVec3)>,
@@ -901,6 +904,10 @@ impl<'a> GoalContext<'a> {
         if crate::entity::riding::mount_of(self.world, self.entity).is_some() {
             self.stage_straight(goal);
             return true;
+        }
+        #[cfg(test)]
+        {
+            self.states.searches += 1;
         }
         if self.swims_only() && !self.swimming() {
             return false;
