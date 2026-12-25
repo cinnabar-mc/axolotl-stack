@@ -678,7 +678,7 @@ mod tests {
     #[test]
     fn locate_answers_later_in_generated_terrain() {
         use crate::command::exec::test_support::Harness;
-        use crate::server::game::commands::{PendingCommands, run_commands};
+        use crate::server::game::commands::{PendingCommands, run_player_commands};
         use crate::world::search::{finish, tests::with_java_chunks};
         use jolyne::valentine::types::CommandOriginDatajson;
         use jolyne::valentine::{CommandRequestPacket, McpePacketData};
@@ -697,7 +697,7 @@ mod tests {
                 };
                 let mut pending = h.world().resource_mut::<PendingCommands>();
                 pending.0.push((player, request));
-                run_commands(h.world());
+                run_player_commands(h.world());
             };
             // The request id, the key and the parameters of each answer.
             let answers = |h: &mut Harness| -> Vec<(String, String, Vec<String>)> {

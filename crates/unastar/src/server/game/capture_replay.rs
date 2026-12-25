@@ -202,6 +202,7 @@ impl Replay {
     /// One server tick, then the plugin manager's default for the tick's
     /// events when no plugin cancels them: block changes commit.
     pub fn tick(&mut self) {
+        crate::server::game::test_support::end_turns(&mut self.server);
         self.server.tick();
         let events = self
             .world()

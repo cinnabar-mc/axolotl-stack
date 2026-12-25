@@ -95,6 +95,20 @@ fn creative_to_hotbar(id: i32, creative: u32, hotbar: u8) -> ItemStackRequestPac
     )
 }
 
+/// Clicks a block and sends the input a client sends next: the click waits for it.
+async fn click(client: &mut ClientPlay, click: InventoryTransactionPacket) {
+    send(client, click).await;
+    let standing = PlayerAuthInputPacket {
+        position: Vec3 {
+            x: 0.5,
+            y: 16.0 + unastar::entity::item_drop::PLAYER_REPORTED_EYE_HEIGHT as f32,
+            z: 0.5,
+        },
+        ..Default::default()
+    };
+    send(client, standing).await;
+}
+
 fn click_block(
     position: BlockPos,
     hotbar: i32,
@@ -279,7 +293,7 @@ fn chest_open_move_close_over_loopback() {
         let chest_pos = BlockPos { x: 2, y: 16, z: 0 };
         let mut placed = false;
         for _ in 0..40 {
-            send(&mut client, click_block(platform.clone(), 0, held.clone())).await;
+            click(&mut client, click_block(platform.clone(), 0, held.clone())).await;
             placed = tokio::time::timeout(Duration::from_millis(500), async {
                 loop {
                     // The chest faces the player, so its state is not the
@@ -304,7 +318,7 @@ fn chest_open_move_close_over_loopback() {
         }
         assert!(placed, "the chest was placed (spawn chunk loaded)");
 
-        send(&mut client, click_block(chest_pos.clone(), 0, held.clone())).await;
+        click(&mut client, click_block(chest_pos.clone(), 0, held.clone())).await;
         let open = recv_until(&mut client, "ContainerOpen", |data| match data {
             McpePacketData::ContainerOpenPacket(open) => Some(open),
             _ => None,
@@ -395,7 +409,7 @@ fn chest_open_move_close_over_loopback() {
         .await;
 
         // Reopening shows the moved stack in slot 13.
-        send(&mut client, click_block(chest_pos, 0, held)).await;
+        click(&mut client, click_block(chest_pos, 0, held)).await;
         let open = recv_until(&mut client, "second ContainerOpen", |data| match data {
             McpePacketData::ContainerOpenPacket(open) => Some(open),
             _ => None,

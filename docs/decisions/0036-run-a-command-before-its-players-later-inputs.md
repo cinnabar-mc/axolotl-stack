@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by 0045
 date: 2026-11-10
 decision-makers: [project owner]
 ---

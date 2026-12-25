@@ -29,10 +29,8 @@ pub fn mob_by_runtime_id(world: &mut World, runtime_id: u64) -> Option<Entity> {
         .map(|(entity, _)| entity)
 }
 
-/// System (exclusive, `PacketApplySet`): apply queued player-on-mob actions.
+/// Apply queued player-on-mob actions, when it is their turn (`packet_apply`).
 pub fn apply_mob_actions(world: &mut World) {
-    // Last tick's player hits are heard now, before this tick's.
-    pvp::play_hit_sounds(world);
     let Some(mut queue) = world.get_resource_mut::<MobActionQueue>() else {
         return;
     };
@@ -55,12 +53,9 @@ pub fn apply_mob_actions(world: &mut World) {
                 continue;
             }
             if transaction.action_type == ActionType::Attack
-                && let Some(swing) = pvp::Swing::for_attack(world, player)
+                && let Some(swing) = pvp::Swing::now(world, player)
             {
-                let arrived = world
-                    .resource::<crate::ecs::resources::TickCounter>()
-                    .current;
-                let _ = pvp::resolve_held_attack(world, player, &transaction, swing, arrived);
+                let _ = pvp::attack(world, player, &transaction, swing);
             }
             continue;
         };
@@ -72,8 +67,12 @@ pub fn apply_mob_actions(world: &mut World) {
             {
                 crate::entity::projectile::reflect::struck_by_player(world, player, target);
             }
+            // As for a hit on a player, one that names another slot or item than the held
+            // one does nothing (BDS 1.26.51, `pvp-race-switch-attack-cow`).
             ActionType::Attack => {
-                crate::entity::mob::combat::player_attack(world, player, target, &transaction)
+                if pvp::holds_claimed_item(world, player, &transaction) {
+                    crate::entity::mob::combat::player_attack(world, player, target, &transaction);
+                }
             }
             ActionType::Interact => crate::entity::mob::interaction::interact::player_interact(
                 world,

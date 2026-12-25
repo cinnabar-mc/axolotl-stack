@@ -10,10 +10,12 @@ use tracing::{debug, trace};
 
 use super::client_packets::permissions::{Ability, may};
 use super::nature::zones;
+use super::packet_apply::{NamedSlot, with_slot};
 use super::packet_queues::{BlockAction, BlockPacketQueue};
 use super::vibration::{GameEvent, caused_by, to_block};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{BreakingState, PlayerSession, PlayerUuid};
+use crate::entity::mob::state::Dead;
 use crate::item::ItemStack;
 use crate::protection::{Exploit, Protection, report};
 use crate::registry::block::BlockId;
@@ -38,66 +40,162 @@ const BLOCK_UPDATE_NETWORK: u32 = 1 << 1;
 
 /// Maximum block actions per PlayerAuthInput packet.
 const MAX_BLOCK_ACTIONS: usize = 64;
-/// Block actions one player may have waiting for the commit of a break
+/// Block actions one player may have waiting for the commit of a break or a placement
 /// (see [`apply_block_actions`]); the inbound cap per session and tick.
 const MAX_WAITING_BLOCK_ACTIONS: usize = 64;
 
-/// ECS exclusive system: drain block packet queue and apply block changes.
+/// The players that broke or placed a block in this tick, and what they did since: it
+/// waits for the next tick (see [`apply_block_actions`]).
+#[derive(Resource, Default)]
+pub struct WaitingBlockActions {
+    committing: Vec<Entity>,
+    actions: Vec<Waiting>,
+}
+
+struct Waiting {
+    player: Entity,
+    /// The slot that was selected when its turn came: the tool of a break.
+    slot: Option<u8>,
+    action: BlockAction,
+}
+
+/// The slots this tick's placements were clicked with. A placement is carried out once
+/// the plugins have seen it, when its player may have another slot selected.
+#[derive(Resource, Default)]
+pub struct PlacementSlots(Vec<(Entity, (i32, i32, i32), u8)>);
+
+/// A new tick: what waited in the last one is due before anything else.
+pub fn resume_block_actions(world: &mut World) {
+    world.get_resource_or_init::<PlacementSlots>().0.clear();
+    let waited = std::mem::take(&mut *world.get_resource_or_init::<WaitingBlockActions>());
+    let there = |waiting: &Waiting| {
+        world
+            .get::<crate::command::exec::Kicked>(waiting.player)
+            .is_none()
+            && world.get_entity(waiting.player).is_ok()
+    };
+    let due: Vec<Waiting> = waited.actions.into_iter().filter(there).collect();
+    carry_out_actions(world, due);
+}
+
+/// Drain the block packet queue and apply block changes.
 ///
-/// Runs in `PacketApplySet` after `apply_movement` (which forwards every
-/// accepted PlayerAuthInput, with or without block actions). Exclusive
-/// because it fires observers (`BlockChanged`) and writes messages
+/// `packet_apply` calls it after the inputs whose turn it is (the movement system
+/// forwards every accepted PlayerAuthInput, with or without block actions) and for each
+/// click. Exclusive because it fires observers (`BlockChanged`) and writes messages
 /// (`BlockBroadcastEvent`).
 ///
 /// Inputs that arrive together are applied together, as BDS does, except
-/// that a player's actions after an input that completed a survival break
-/// wait for the next tick: plugin dispatch commits the break after this
-/// tick, and BDS breaks the block at once, so those inputs must see it gone
-/// (in a burst of 16 inputs the 15th broke dirt and the 16th found air).
+/// that a player's actions after an input that completed a survival break, or after a
+/// click that placed a block, wait for the next tick: plugin dispatch commits both after
+/// this tick, and BDS does them at once, so what follows must see it done. In a burst of
+/// 16 inputs the 15th broke dirt and the 16th found air; who bridges after a hitch
+/// clicks on the block of the click before, with one item less.
 pub fn apply_block_actions(world: &mut World) {
-    let actions: Vec<_> = {
-        let Some(mut queue) = world.get_resource_mut::<BlockPacketQueue>() else {
-            return;
-        };
-        queue.0.drain(..).collect()
+    let Some(mut queue) = world.get_resource_mut::<BlockPacketQueue>() else {
+        return;
     };
+    if queue.0.is_empty() {
+        return;
+    }
+    let due = std::mem::take(&mut queue.0).into_iter();
+    let due = due.map(|(player, action)| Waiting {
+        player,
+        slot: None,
+        action,
+    });
+    let due = due.collect();
+    carry_out_actions(world, due);
+}
 
-    let _span = tracing::info_span!("apply_block_actions", count = actions.len()).entered();
-    let mut breaking = Vec::new();
-    let mut waiting = Vec::new();
-    for (entity, action) in actions {
-        if breaking.contains(&entity) {
-            if waiting
-                .iter()
-                .filter(|(waiter, _)| *waiter == entity)
-                .count()
-                < MAX_WAITING_BLOCK_ACTIONS
-            {
-                waiting.push((entity, action));
+fn carry_out_actions(world: &mut World, due: Vec<Waiting>) {
+    if due.is_empty() {
+        return;
+    }
+    let _span = tracing::info_span!("apply_block_actions", count = due.len()).entered();
+    let WaitingBlockActions {
+        mut committing,
+        actions: mut waiting,
+    } = std::mem::take(&mut *world.get_resource_or_init::<WaitingBlockActions>());
+    for mut next in due {
+        let player = next.player;
+        if committing.contains(&player) {
+            let held = world.get::<crate::entity::components::HeldSlot>(player);
+            next.slot = next.slot.or(held.map(|held| held.0));
+            let so_far = waiting.iter().filter(|waiter| waiter.player == player);
+            if so_far.count() < MAX_WAITING_BLOCK_ACTIONS {
+                waiting.push(next);
             } else {
-                debug!(player = ?entity, "Dropped a block action over the waiting limit");
+                debug!(?player, "Dropped a block action over the waiting limit");
+                drop_action(world, player, &next.action);
             }
             continue;
         }
-        match action {
-            BlockAction::AuthInputActions(block_actions) => {
-                if process_auth_input_block_actions(world, entity, &block_actions) {
-                    breaking.push(entity);
+        let mut commits = false;
+        with_slot(world, player, next.slot, |world| {
+            commits = carry_out_action(world, player, &next.action);
+        });
+        if commits {
+            committing.push(player);
+        }
+    }
+    *world.resource_mut::<WaitingBlockActions>() = WaitingBlockActions {
+        committing,
+        actions: waiting,
+    };
+}
+
+/// One of `player`'s actions. Whether it is done only once the plugins have seen it.
+fn carry_out_action(world: &mut World, player: Entity, action: &BlockAction) -> bool {
+    match action {
+        BlockAction::AuthInputActions(actions) => {
+            process_auth_input_block_actions(world, player, actions)
+        }
+        BlockAction::HeldInputActions(actions) => {
+            apply_input_block_actions(world, player, actions, false);
+            false
+        }
+        BlockAction::BlockClick(click) => {
+            if world.get::<Dead>(player).is_some() {
+                refuse_click(world, player, click);
+                return false;
+            }
+            // Its own slot, and whether the item it names is there, as it is now.
+            let slot = NamedSlot::of_click(click).and_then(|slot| slot.held_by(world, player));
+            let mut placed = false;
+            with_slot(world, player, slot, |world| {
+                placed = handle_block_click(world, player, click);
+            });
+            placed
+        }
+    }
+}
+
+/// The action never happens: its client, which may show otherwise, is told what is there.
+fn drop_action(world: &World, player: Entity, action: &BlockAction) {
+    match action {
+        BlockAction::BlockClick(click) => refuse_click(world, player, click),
+        BlockAction::AuthInputActions(actions) | BlockAction::HeldInputActions(actions) => {
+            for action in actions.iter().take(MAX_BLOCK_ACTIONS) {
+                if action.player_action_type == EnumsPlayerActionType::Predictdestroyblock {
+                    let at = &action.position;
+                    correct_block(world, player, (at.x, at.y, at.z));
                 }
-            }
-            BlockAction::HeldInputActions(block_actions) => {
-                apply_input_block_actions(world, entity, &block_actions, false);
-            }
-            BlockAction::BlockClick(use_item) => {
-                handle_block_click(world, entity, &use_item);
             }
         }
     }
-    if !waiting.is_empty()
-        && let Some(mut queue) = world.get_resource_mut::<BlockPacketQueue>()
-    {
-        queue.0.splice(0..0, waiting);
-    }
+}
+
+/// The click does nothing: its client, which may show otherwise, is told what is there and
+/// what it has.
+fn refuse_click(
+    world: &World,
+    player: Entity,
+    click: &jolyne::valentine::types::ItemUseInventoryTransaction,
+) {
+    let at = IVec3::new(click.position.x, click.position.y, click.position.z);
+    click_corrections(world, player, at, click.face);
+    super::inventory::resync_inventory(world, player);
 }
 
 /// One PlayerAuthInput's block actions, then one input of progress for the
@@ -610,7 +708,7 @@ pub(crate) fn block_at(world: &World, position: (i32, i32, i32)) -> Option<u32> 
 }
 
 /// Whether a player may act on the block at `position`. Missing or non-finite
-/// player state and spectators fail closed; so does a block out of reach,
+/// player state, the dead and spectators fail closed; so does a block out of reach,
 /// unless [`Exploit::DistantBlocks`] is open.
 pub(super) fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> bool {
     use crate::entity::components::{GameMode, Position};
@@ -620,7 +718,11 @@ pub(super) fn can_interact(world: &World, entity: Entity, position: (i32, i32, i
     let Some(origin) = world.get::<Position>(entity).map(|position| position.0) else {
         return false;
     };
-    if !mode.uses_blocks() || !origin.is_finite() || block_at(world, position).is_none() {
+    if world.get::<Dead>(entity).is_some()
+        || !mode.uses_blocks()
+        || !origin.is_finite()
+        || block_at(world, position).is_none()
+    {
         return false;
     }
     in_reach(*mode, origin, position) || Protection::of(world).allows(Exploit::DistantBlocks)
@@ -791,6 +893,34 @@ pub(crate) fn correct_block(world: &World, entity: Entity, position: (i32, i32, 
 /// Called only after the plugin manager has accepted this queued intent.
 /// Revalidation closes races between packet processing and plugin dispatch.
 pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
+    let slot = take_placement_slot(world, event);
+    match slot {
+        Some((player, slot)) => {
+            with_slot(world, player, Some(slot), |world| {
+                carry_out(world, event);
+            });
+        }
+        None => carry_out(world, event),
+    }
+}
+
+/// The player of a placement and the slot it was clicked with, once.
+fn take_placement_slot(world: &mut World, event: &ServerEvent) -> Option<(Entity, u8)> {
+    let ServerEvent::BlockPlace {
+        entity, position, ..
+    } = event
+    else {
+        return None;
+    };
+    let slots = &mut world.get_resource_or_init::<PlacementSlots>().0;
+    let clicked = slots
+        .iter()
+        .position(|(player, at, _)| (player, at) == (entity, position))?;
+    Some((*entity, slots.remove(clicked).2))
+}
+
+/// [`commit_block_event`], with the slot selected that a placement was clicked with.
+fn carry_out(world: &mut World, event: &ServerEvent) {
     match event {
         ServerEvent::BlockBreak {
             entity,
@@ -1035,6 +1165,7 @@ fn level_sound(world: &World, pos: IVec3, name: &str, block: u32, at: glam::Vec3
 }
 
 pub(crate) fn reject_block_event(world: &mut World, event: &ServerEvent) {
+    take_placement_slot(world, event);
     match event {
         ServerEvent::BlockBreak {
             entity, position, ..
@@ -1373,7 +1504,7 @@ fn handle_block_click(
     world: &mut World,
     entity: Entity,
     data: &jolyne::valentine::types::ItemUseInventoryTransaction,
-) {
+) -> bool {
     let clicked = (data.position.x, data.position.y, data.position.z);
     let offset = match data.face {
         0 => (0, -1, 0),
@@ -1384,7 +1515,7 @@ fn handle_block_click(
         5 => (1, 0, 0),
         _ => {
             correct_block(world, entity, clicked);
-            return;
+            return false;
         }
     };
     let Some(position) = clicked
@@ -1394,7 +1525,7 @@ fn handle_block_click(
         .zip(clicked.2.checked_add(offset.2))
         .map(|((x, y), z)| (x, y, z))
     else {
-        return;
+        return false;
     };
     let clicked_pos = IVec3::new(clicked.0, clicked.1, clicked.2);
     if !can_interact(world, entity, clicked) {
@@ -1404,7 +1535,7 @@ fn handle_block_click(
         report_reach(world, entity, clicked);
         click_corrections(world, entity, clicked_pos, data.face);
         super::inventory::resync_inventory(world, entity);
-        return;
+        return false;
     }
     // A valid placement follows this interaction immediately in EventBuffer.
     // PluginManager carries interaction cancellation to the paired placement.
@@ -1423,20 +1554,21 @@ fn handle_block_click(
     };
     let used = block_use(world, entity, clicked);
     if used.is_some() && !may(world, entity, Ability::OpenContainers) {
-        return refuse(world);
+        refuse(world);
+        return false;
     }
     match used {
         Some(BlockUse::Workbench) => {
             super::inventory::open_workbench(world, entity, clicked);
-            return;
+            return false;
         }
         Some(BlockUse::Container) => {
             super::containers::open(world, entity, IVec3::new(clicked.0, clicked.1, clicked.2));
-            return;
+            return false;
         }
         Some(BlockUse::Station(kind)) => {
             super::inventory::stations::open(world, entity, clicked_pos, kind);
-            return;
+            return false;
         }
         None => {}
     }
@@ -1456,18 +1588,19 @@ fn handle_block_click(
         if changed {
             click_corrections(world, entity, clicked_pos, data.face);
         }
-        return;
+        return false;
     }
     let in_zone = |pos: (i32, i32, i32)| zones::may_change(world, entity, pos.into());
     if !may(world, entity, Ability::Build) || !in_zone(clicked) || !in_zone(position) {
-        return refuse(world);
+        refuse(world);
+        return false;
     }
     if !adventure::may_use_item_on(world, entity, clicked) {
         // A jukebox takes its disc and gives it back in adventure too.
         if !super::jukebox::use_jukebox(world, entity, clicked_pos, data.face) {
             refuse(world);
         }
-        return;
+        return false;
     }
     // Spawn eggs spawn their mob on the clicked face instead of placing.
     let main_hand_selected = data.hand == jolyne::valentine::EnumsHandSlot::Mainhand
@@ -1484,7 +1617,7 @@ fn handle_block_click(
             data.face,
         )
     {
-        return;
+        return false;
     }
     if main_hand_selected
         && crate::entity::mob::interaction::interact::use_spawn_egg_on_spawner(
@@ -1493,7 +1626,7 @@ fn handle_block_click(
             clicked_pos,
         )
     {
-        return;
+        return false;
     }
     if main_hand_selected
         && block_at(world, clicked).is_some_and(|block| block != *blocks::AIR)
@@ -1503,11 +1636,14 @@ fn handle_block_click(
             IVec3::new(position.0, position.1, position.2),
         )
     {
-        return;
+        return false;
     }
     let held = held_block(world, entity);
     let names_held_stack = click_names_held_stack(world, entity, data);
-    let matches_held = held.is_some() && names_held_stack;
+    // BDS refuses a placement that names another block than the one that is there: the
+    // client has not heard of a change (a sheep ate the grass it clicked).
+    let matches_held =
+        held.is_some() && names_held_stack && names_clicked_block(world, clicked, data);
     let placement = held
         .as_ref()
         .filter(|_| matches_held)
@@ -1563,7 +1699,7 @@ fn handle_block_click(
         if !names_held_stack {
             super::inventory::resync_inventory(world, entity);
         }
-        return;
+        return false;
     };
     let placement = super::placement::with_random_state(world, placement);
     let target = (
@@ -1574,12 +1710,17 @@ fn handle_block_click(
     if placement_upper(world, entity, target, placement.state).is_none() {
         super::operator_blocks::tell_refused(world, entity, placement.state);
         click_corrections(world, entity, clicked_pos, data.face);
-        return;
+        return false;
     }
     let player_id = world
         .get::<PlayerUuid>(entity)
         .map(|id| id.0.to_string())
         .unwrap_or_default();
+    if let Some(slot) = world.get::<crate::entity::components::HeldSlot>(entity) {
+        let slot = slot.0;
+        let mut slots = world.get_resource_or_init::<PlacementSlots>();
+        slots.0.push((entity, target, slot));
+    }
     if let Some(mut events) = world.get_resource_mut::<EventBuffer>() {
         events.push(ServerEvent::BlockPlace {
             entity,
@@ -1590,6 +1731,7 @@ fn handle_block_click(
             face: data.face,
         });
     }
+    true
 }
 
 /// A click acting on the clicked block itself (round 2 of the blocks lane:
@@ -1656,6 +1798,29 @@ fn takes_no_block(world: &mut World, entity: Entity, clicked: IVec3) -> Option<b
     );
     // A jukebox gives its disc back first, whatever the hand holds.
     (answers && !super::jukebox::holds_disc(world, clicked)).then_some(false)
+}
+
+/// Whether the click names the kind of block that is at `clicked`, by either of the
+/// numbers a client may know it by. One that names none we know does, and so does one
+/// that names another state of it: what BDS makes of that is not measured.
+fn names_clicked_block(
+    world: &World,
+    clicked: (i32, i32, i32),
+    data: &jolyne::valentine::types::ItemUseInventoryTransaction,
+) -> bool {
+    use crate::registry::block::{BlockNetworkIds, BlockRegistry};
+    let kind = |state| {
+        let block = BlockRegistry::vanilla().get_by_runtime_id(state)?;
+        Some(block.string_id.as_str())
+    };
+    let there = block_at(world, clicked).and_then(kind);
+    let mut named = [BlockNetworkIds::Hashed, BlockNetworkIds::Sequential]
+        .into_iter()
+        .filter(|_| data.target_block_id != 0)
+        .filter_map(|ids| ids.from_wire(data.target_block_id))
+        .filter_map(kind)
+        .peekable();
+    there.is_none() || named.peek().is_none() || named.any(|named| Some(named) == there)
 }
 
 /// Whether the click's item is the stack in the player's selected hotbar

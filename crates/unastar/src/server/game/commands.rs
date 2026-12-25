@@ -1,15 +1,12 @@
 //! Chat and command domain systems.
 //!
 //! `apply_chat_and_commands` turns Text packets into chat events and queues
-//! CommandRequest packets; `run_commands` (exclusive, executors need the whole
-//! world) runs queued player requests and server-console lines through
-//! [`crate::command::execute`] and answers each player request with a
-//! `CommandOutputPacket` whose origin echoes the request's. Requests that
-//! arrived ahead of their player's inputs run earlier, in
-//! `run_early_commands` ([`CommandOrder`]).
+//! CommandRequest packets; `run_player_commands` and, for the server console,
+//! `run_commands` (exclusive, executors need the whole world) run them through
+//! [`crate::command::execute`]. Each player request is answered with a
+//! `CommandOutputPacket` whose origin echoes the request's.
 
 use bevy_ecs::prelude::*;
-use std::collections::HashSet;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender};
 use tracing::{debug, error, info, trace, warn};
@@ -24,45 +21,9 @@ use jolyne::valentine::types::{
 };
 use jolyne::valentine::{CommandRequestPacket, McpePacket, SettingsCommandPacket, TextPacket};
 
-/// Player command requests waiting for `run_commands`.
+/// Player command requests waiting for `run_player_commands`.
 #[derive(Resource, Default)]
 pub struct PendingCommands(pub Vec<(Entity, CommandRequestPacket)>);
-
-/// Keeps a player's command requests in place among that player's inputs.
-///
-/// BDS handles a client's packets in the order they arrive: a `/setblock`
-/// sent just before an input that starts breaking the block is in place for
-/// that input. Here inputs go to per-domain queues, and `run_commands` runs
-/// after the systems that apply them. So routing records which players sent
-/// an input this tick, and a request from a player with none yet runs in
-/// `run_early_commands`, before every input system. A request after an input
-/// still runs after all of the tick's inputs.
-#[derive(Resource, Default)]
-pub struct CommandOrder {
-    early: Vec<(Entity, CommandRequestPacket)>,
-    sent_input: HashSet<Entity>,
-}
-
-impl CommandOrder {
-    /// `entity` sent a packet that a system before `run_commands` applies.
-    pub(super) fn input(&mut self, entity: Entity) {
-        self.sent_input.insert(entity);
-    }
-
-    /// Keeps `request` for `run_early_commands` when `entity` sent no input
-    /// yet this tick, else hands it back for `run_commands`.
-    pub(super) fn request(
-        &mut self,
-        entity: Entity,
-        request: CommandRequestPacket,
-    ) -> Option<CommandRequestPacket> {
-        if self.sent_input.contains(&entity) {
-            return Some(request);
-        }
-        self.early.push((entity, request));
-        None
-    }
-}
 
 /// Lines typed on the server console (stdin), run with server permission.
 #[derive(Resource)]
@@ -120,7 +81,7 @@ impl ConsoleCommands {
 /// ECS system: drain the chat/command packet queue.
 ///
 /// Runs in `PacketApplySet`; chat becomes `PlayerChat` events, command
-/// requests wait in [`PendingCommands`] for the exclusive `run_commands`.
+/// requests wait in [`PendingCommands`] for the exclusive `run_player_commands`.
 pub fn apply_chat_and_commands(
     mut queue: ResMut<ChatPacketQueue>,
     mut events: ResMut<ChatEvents>,
@@ -136,28 +97,20 @@ pub fn apply_chat_and_commands(
     }
 }
 
-/// Exclusive ECS system, before every input system of `PacketApplySet`:
-/// runs the requests that arrived ahead of their player's inputs
-/// ([`CommandOrder`]). The routing of this tick is over, so it also starts
-/// the next tick's record.
-pub fn run_early_commands(world: &mut World) {
-    let Some(mut order) = world.get_resource_mut::<CommandOrder>() else {
-        return;
-    };
-    order.sent_input.clear();
-    let requests = std::mem::take(&mut order.early);
+/// Exclusive ECS system, before what the players did (`packet_apply`): a command takes
+/// effect on arrival, so it is in place for everything of its tick, also for an input its
+/// player sent before it (BDS 1.26.51: `/setblock` and the input that breaks the block,
+/// in either order; `docs/research/technical-bds-1.26.51.md`).
+pub fn run_player_commands(world: &mut World) {
+    let requests = std::mem::take(&mut world.resource_mut::<PendingCommands>().0);
     for (entity, request) in requests {
         run_player_request(world, entity, request);
     }
 }
 
-/// Exclusive ECS system: runs queued player commands, then console lines.
-/// Those and the scheduled functions are the home dimension's to run.
+/// Exclusive ECS system, after what the players did: console lines and scheduled
+/// functions, which are the home dimension's to run.
 pub fn run_commands(world: &mut World) {
-    let requests = std::mem::take(&mut world.resource_mut::<PendingCommands>().0);
-    for (entity, request) in requests {
-        run_player_request(world, entity, request);
-    }
     if !crate::dimension::is_home(world) {
         return;
     }
