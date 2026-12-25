@@ -13,10 +13,10 @@ use crate::world::ecs::ChunkPosition;
 use crate::world::ecs::manager::chunk_entity_components;
 use crate::world::rules::WorldTime;
 
-type Chunks = HashMap<(i32, i32), ChunkData>;
+pub(super) type Chunks = HashMap<(i32, i32), ChunkData>;
 
 const TORCH: u8 = 14;
-const FACES: [IVec3; 6] = [
+pub(super) const FACES: [IVec3; 6] = [
     IVec3::X,
     IVec3::NEG_X,
     IVec3::Y,
@@ -25,7 +25,7 @@ const FACES: [IVec3; 6] = [
     IVec3::NEG_Z,
 ];
 
-fn id(name: &str) -> u32 {
+pub(super) fn id(name: &str) -> u32 {
     BlockRegistry::vanilla()
         .default_state_id_by_name(name)
         .expect(name)
@@ -40,14 +40,14 @@ fn with(state: u32, property: &str, value: StateValue) -> u32 {
 }
 
 /// Empty columns `-1..=1` on both axes.
-fn nine_columns() -> Chunks {
+pub(super) fn nine_columns() -> Chunks {
     (-1..=1)
         .flat_map(|x| (-1..=1).map(move |z| (x, z)))
         .map(|(x, z)| ((x, z), ChunkData::new(Chunk::new(x, z))))
         .collect()
 }
 
-fn put(chunks: &mut Chunks, pos: IVec3, state: u32) {
+pub(super) fn put(chunks: &mut Chunks, pos: IVec3, state: u32) {
     put_layers(chunks, pos, state, None);
 }
 

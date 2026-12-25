@@ -219,17 +219,17 @@ fn touches_block(world: &World, aabb: Aabb, block: u32) -> bool {
 fn sees_daylight(world: &World, aabb: Aabb, darken: u8) -> bool {
     let feet = aabb.min.with_x((aabb.min.x + aabb.max.x) / 2.0);
     let feet = feet.with_z((aabb.min.z + aabb.max.z) / 2.0);
+    let top = aabb.max.y.round() as i32;
+    let column = feet.floor().as_ivec3();
+    if column_height(world, column.x, column.z).is_some_and(|height| top < height) {
+        return false;
+    }
     let height = aabb.max.y - aabb.min.y;
     let light_pos = (feet + glam::DVec3::Y * height * DAYLIGHT_BURN_LIGHT_HEIGHT)
         .floor()
         .as_ivec3();
     let light = light::brightness_with_darken(world, light_pos, darken);
-    if OVERWORLD_BRIGHTNESS_RAMP[usize::from(light.min(15))] <= DAYLIGHT_BURN_MIN_BRIGHTNESS {
-        return false;
-    }
-    let top = aabb.max.y.round() as i32;
-    let column = feet.floor().as_ivec3();
-    column_height(world, column.x, column.z).is_none_or(|height| top >= height)
+    OVERWORLD_BRIGHTNESS_RAMP[usize::from(light.min(15))] > DAYLIGHT_BURN_MIN_BRIGHTNESS
 }
 
 /// The height map of the column at `x`, `z` (the lowest y with open sky);

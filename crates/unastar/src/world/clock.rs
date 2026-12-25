@@ -206,8 +206,9 @@ pub fn is_daytime(world: &World) -> bool {
     sky_darken(world) < DAYTIME_DARKEN_LIMIT
 }
 
-/// Sky light at `pos` after the time of day darkened it, without block light
-/// ([`super::light::brightness`] has both). Below the world it is 0; above it
+/// Sky light at `pos` from straight above after the time of day darkened it,
+/// without block light and what comes in from the side
+/// ([`super::light::brightness`] has all). Below the world it is 0; above it
 /// and in unloaded chunks it is full sky light, as BDS reads it.
 pub fn sky_brightness(world: &World, pos: IVec3) -> u8 {
     sky_brightness_with_darken(world, pos, sky_darken(world))
@@ -231,17 +232,7 @@ pub fn sky_brightness_with_darken(world: &World, pos: IVec3, darken: u8) -> u8 {
         return SKY_LIGHT_MAX;
     };
     let (lx, _, lz) = world_to_local_coords(pos.x, pos.y, pos.z);
-    let height = i32::from(chunk.inner.height_map().at(lx, lz));
-    let mut sky = SKY_LIGHT_MAX;
-    for y in (pos.y..height).rev() {
-        let (x, ly, z) = world_to_local_coords(pos.x, y, pos.z);
-        let block = unastar_data::light::of(chunk.inner.get_block(x, ly, z));
-        sky = sky.saturating_sub(block.dampening);
-        if sky == 0 {
-            return 0;
-        }
-    }
-    sky.saturating_sub(darken)
+    super::light::sky::column_light(&chunk.inner, lx, pos.y, lz).saturating_sub(darken)
 }
 
 /// The daylight of a clear sky for a clock value, `0..=1`. `cycle` is

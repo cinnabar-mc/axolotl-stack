@@ -287,12 +287,18 @@ impl MobFacts<'_> {
     }
 
     /// `is_brightness`: the overworld brightness ramp at the light of the
-    /// feet block (sky light after the time of day darkened it; the block
-    /// light of `world::light` is not read yet: no capture has a light
-    /// source), as the spider's day and night sensors read it.
+    /// feet block, as the spider's day and night sensors read it. That lamps
+    /// count is not measured: no capture has a light source.
     fn brightness(&self, entity: Entity) -> Option<f32> {
         let feet = self.feet(entity)?.floor().as_ivec3();
-        let light = crate::world::clock::sky_brightness(self.world, feet);
+        let light = if self
+            .world
+            .contains_resource::<crate::world::light::WorldLight>()
+        {
+            crate::world::light::brightness(self.world, feet)
+        } else {
+            crate::world::clock::sky_brightness(self.world, feet)
+        };
         Some(super::constants::OVERWORLD_BRIGHTNESS_RAMP[usize::from(light.min(15))])
     }
 
