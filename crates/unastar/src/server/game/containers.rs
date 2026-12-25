@@ -97,6 +97,8 @@ pub struct BlockContainers {
     live: HashMap<IVec3, BlockContainer>,
     /// Viewers per lid position (a double chest's lead).
     viewers: HashMap<IVec3, Vec<Viewer>>,
+    /// The trapped chests the circuit was told of, by lid, and their other half.
+    trapped: HashMap<IVec3, Option<IVec3>>,
     /// Mobs that look in, likewise ([`golem`]).
     lookers: HashMap<IVec3, Vec<Entity>>,
     /// Furnaces, hoppers and brewing stands to tick, in a stable order.
@@ -765,19 +767,25 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
 
 /// Tell the circuit how many players look into the trapped chest whose lid is at
 /// `lid`: both halves of a double one give that much power, up to 15 (public
-/// reference; not measured on BDS).
+/// reference; not measured on BDS). A chest whose last viewer goes stops, also when
+/// its chunk was unloaded meanwhile.
 fn tell_circuit(world: &mut World, lid: IVec3) {
-    if kind_at(world, lid).map(|(kind, _)| kind) != Some(ContainerKind::TrappedChest) {
-        return;
-    }
-    let players = world
-        .resource::<BlockContainers>()
-        .viewers
-        .get(&lid)
-        .map_or(0, Vec::len);
+    let is_trapped = kind_at(world, lid).map(|(kind, _)| kind) == Some(ContainerKind::TrappedChest);
     let other = container(world, lid).and_then(pair_pos);
-    for half in [Some(lid), other].into_iter().flatten() {
-        super::redstone::give_out(world, half, players.min(15) as u8);
+    let mut containers = world.resource_mut::<BlockContainers>();
+    let players = containers.viewers.get(&lid).map_or(0, Vec::len);
+    let halves = if is_trapped && players > 0 {
+        containers.trapped.insert(lid, other);
+        other
+    } else {
+        let Some(told) = containers.trapped.remove(&lid) else {
+            return;
+        };
+        told
+    };
+    let power = if is_trapped { players.min(15) as u8 } else { 0 };
+    for half in [Some(lid), halves].into_iter().flatten() {
+        super::redstone::give_out(world, half, power);
     }
 }
 

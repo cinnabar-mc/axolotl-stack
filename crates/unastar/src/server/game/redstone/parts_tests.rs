@@ -125,6 +125,37 @@ fn a_trapped_chest_gives_power_while_it_is_open() {
     assert!(lamp_turns(&mut h, lamp, false, 16));
 }
 
+/// A trapped chest whose chunk goes while a player looks in gives no power when
+/// it is back.
+#[test]
+fn a_trapped_chest_closed_while_it_is_away_gives_no_power() {
+    use crate::world::ecs::{ChunkData, ChunkManager};
+    let mut h = server();
+    let lamp = CELL + IVec3::Z;
+    set_block(h.world(), CELL, plain("minecraft:trapped_chest"), false);
+    set_block(h.world(), lamp, plain("minecraft:redstone_lamp"), false);
+    let player = h.player;
+    assert!(crate::server::game::containers::open(
+        h.world(),
+        player,
+        CELL
+    ));
+    assert!(lamp_turns(&mut h, lamp, true, 8));
+    let world = h.world();
+    let chunk = world
+        .resource::<ChunkManager>()
+        .get_by_coords(0, 0)
+        .unwrap();
+    let away = world.entity_mut(chunk).take::<ChunkData>().unwrap();
+    let mut windows = world.get_mut::<ContainerWindows>(player).unwrap();
+    assert!(windows.close().is_some());
+    crate::server::game::containers::tick_block_containers(world);
+    world.entity_mut(chunk).insert(away);
+    assert!(lamp_turns(&mut h, lamp, false, 16));
+    ticks(&mut h, 8);
+    assert!(!is(&mut h, lamp, LIT));
+}
+
 /// A detector follows the sun, and a click turns it over.
 #[test]
 fn a_daylight_detector_reads_the_sun() {

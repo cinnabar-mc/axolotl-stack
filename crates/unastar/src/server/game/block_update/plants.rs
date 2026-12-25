@@ -1,5 +1,5 @@
 //! Blocks with a rule of their own for what keeps them where they are: kelp,
-//! seagrass, vines, chorus, dripleaf, mushrooms, cocoa, moss and spikes.
+//! seagrass, sugar cane, vines, chorus, dripleaf, mushrooms, cocoa, moss and spikes.
 //!
 //! Evidence, BDS 1.26.51 (`crates/unastar-data/data/measured/`):
 //! `block_updates/support.json` gives the side each needs and which changes
@@ -54,6 +54,8 @@ pub(crate) enum Rule {
     Cocoa {
         face: Face,
     },
+    /// Sugar cane: more of it below, or its ground with water beside that.
+    Cane,
     /// Any block below.
     Anything,
     /// The upper part of a pale moss carpet: the carpet below, and a side left.
@@ -90,6 +92,7 @@ fn bit(entry: &BlockEntry, state: u32, property: &str) -> bool {
 pub(crate) fn rule(entry: &BlockEntry, state: u32) -> Option<Rule> {
     Some(match entry.block_id() {
         BlockId::KELP => Rule::WaterPlant,
+        BlockId::REEDS => Rule::Cane,
         BlockId::TWISTING_VINES => Rule::FullFace {
             face: Face::Down,
             or_itself: true,
@@ -214,6 +217,27 @@ impl Rule {
                 pos + face.offset(),
                 &[BlockId::JUNGLE_LOG, BlockId::JUNGLE_WOOD],
             ),
+            // BDS 1.26.51: cane on stone, grass and dust without water goes at the
+            // next change on any side (`support.json`, `redstone_dust_*.json`),
+            // on sand beside water it grows (`random_cane.json`). The other
+            // grounds are a public reference.
+            Self::Cane => {
+                let ground = |below: u32| {
+                    blocks
+                        .registry()
+                        .get_by_runtime_id(below)
+                        .is_some_and(|soil| {
+                            (soil.has_tag("dirt") || soil.has_tag("sand"))
+                                && soil.block_id() != BlockId::FARMLAND
+                        })
+                };
+                let water = [BlockId::WATER, BlockId::FLOWING_WATER];
+                is_one_of(blocks, below, &[BlockId::REEDS])
+                    || blocks.block_at(below).is_none_or(ground)
+                        && SIDES
+                            .iter()
+                            .any(|side| is_one_of(blocks, below + side.offset(), &water))
+            }
             Self::WaterPlant => water_plant_stands(blocks, below),
             Self::Anything | Self::Coral => blocks
                 .block_at(below)
