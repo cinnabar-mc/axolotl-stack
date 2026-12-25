@@ -584,8 +584,31 @@ fn fire_sleeps_while_its_chunk_does_not_tick() {
     assert!(ticks.asleep.is_empty() && !ticks.is_waiting(lonely));
 }
 
-/// A fire that was in an unloaded chunk when its tick came, or was loaded
-/// from disk, burns on after a random tick.
+/// A fire lit where one went out is saved with its own turn and not with the old one's,
+/// and one that went out with none.
+#[test]
+fn only_the_turn_of_a_fire_that_burns_is_saved() {
+    let mut h = field(11);
+    let world = h.world();
+    let [again, out] = [5, 9].map(|x| IVec3::new(x, FLOOR + 1, 5));
+    *world.resource_mut::<FireTicks>() = FireTicks::default();
+    for pos in [again, out] {
+        put(world, pos, "fire");
+        world.resource_mut::<FireTicks>().put(pos, 7);
+        put(world, pos, "air");
+    }
+    put(world, again, "fire");
+    let now = world.resource::<TickCounter>().current;
+    world.resource_mut::<FireTicks>().put(again, now + 30);
+    assert_eq!(left(world), [(again, 30)]);
+    // It takes that turn after a reload, too.
+    *world.resource_mut::<FireTicks>() = FireTicks::default();
+    resume(world, &[(again, 30)]);
+    assert_eq!(left(world), [(again, 30)]);
+}
+
+/// A fire that was loaded from a world that did not save its wait burns on after a
+/// random tick.
 #[test]
 fn a_random_tick_wakes_a_fire_without_a_tick() {
     let mut h = field(10);
