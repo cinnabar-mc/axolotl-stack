@@ -311,6 +311,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a mob gives one interaction a tick, whoever clicks: `minecraft:nautilus/interact`, `minecraft:zombie_nautilus/interact`, `minecraft:donkey/interact`, `minecraft:horse/interact`, `minecraft:mule/interact`, `minecraft:pig/interact`, `minecraft:zombie_horse/interact`
 - a mob is outnumbered when the other group is larger, not when it is as large: `minecraft:hoglin/behavior.avoid_mob_type`
 - a mob keeps its name, its tags and that it never despawns when it transforms; no capture has such a mob transform: `minecraft:piglin/transformation`, `minecraft:piglin_brute/transformation`, `minecraft:hoglin/transformation`, `minecraft:pig/transformation`, `minecraft:villager_v2/transformation`
+- a mob on a quad_dampened lead past the hard distance turns a tenth of the way to where its holder faces a tick, plus rotation_adjustment: `minecraft:boat/leashable`, `minecraft:chest_boat/leashable`
 - a mob that touches it gets in at once, water mobs do not, and not within 60 ticks of getting out: `minecraft:boat/rideable`, `minecraft:chest_boat/rideable`, `minecraft:minecart/rideable`
 - a mob with it that is inside the village's bounds while a wave fights is of the raid once a raider was within 23 blocks for 100 ticks (looked at once a second, 32 raiders at most) and gets minecraft:spawn_for_raid: fits the recording, but what makes BDS count it is not known: `minecraft:evocation_illager/can_join_raid`, `minecraft:pillager/can_join_raid`, `minecraft:ravager/can_join_raid`, `minecraft:vindicator/can_join_raid`, `minecraft:witch/can_join_raid`
 - a mount more than half a block and three ticks of its speed from where its driver predicts it is corrected: `minecraft:camel/behavior.player_ride_tamed`, `minecraft:camel/input_ground_controlled`, `minecraft:camel_husk/behavior.player_ride_tamed`, `minecraft:camel_husk/input_ground_controlled`
@@ -1193,6 +1194,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a mob in it takes the same, one that is immune to fire too: /damage with this cause hurts BDS's fire-immune mobs (bds-1.26.51-fire-immune-causes.json); the block itself is not measured on a mob: `minecraft:campfire`, `minecraft:soul_campfire`
 - a mob is withered the same way, by its immunities: `minecraft:wither_rose`
 - a mob on it takes the same, unless it is immune to fire: `minecraft:magma`
+- a mob over 47 blocks away is no longer one of its own (Java Edition): `minecraft:trial_spawner`
 - a mob takes the same: `minecraft:cactus`
 - a mob that falls faster than 0.08 a tick goes back up as fast as it came, as measured on players: `minecraft:slime`
 - a mob walking into a wall behind it climbs it at 0.2 a tick, by the rule measured on the player: `minecraft:cave_vines`, `minecraft:twisting_vines`, `minecraft:vine`, `minecraft:weeping_vines`
@@ -1354,7 +1356,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it turns at a random tick when the time is not its own, at the hours of the creaking heart; the others within 3 blocks, 2 up or down, follow after 5 to 10 ticks a block (Java Edition): `minecraft:closed_eyeblossom`, `minecraft:open_eyeblossom`
 - it wakes for a player within 4 blocks and sleeps beyond 4.5, looking once a second (Java Edition); BDS is only seen active beside a survival player: `minecraft:vault`
 - its actor keeps `items_to_eject`, `rewarded_players` and `state_updating_resumes_at`: `minecraft:vault`
-- its actor keeps its mob under EntityIdentifier, as an ordinary spawner, and the rest under names of ours: `minecraft:trial_spawner`
 - its block actor is that of the clean statue, the only one recorded: `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - its block actor, command included, is sent to every player who sees it: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - its light: a level of 9 at its own block, counting the sky as the time of day darkens it (measured for wheat only): `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`
@@ -1400,6 +1401,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - rain on it makes farmland fully moist at its random tick: `minecraft:farmland`
 - rain puts fire out with a chance of 0.2 + 0.03 per age at each of its ticks (Java Edition): `minecraft:fire`
 - refused where the clicked face does not hold it: that BDS tries no other face is measured for the underside of a block only: `minecraft:copper_torch`, `minecraft:soul_torch`
+- set between two chests that face its way it joins the one clockwise of where it faces: measured on BDS for north and the plain chest, the rest is Java Edition's: `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`, `minecraft:weathered_copper_chest`
 - set between two chests that face its way it joins the one clockwise of where it faces: measured on BDS for north, the other three are Java Edition's: `minecraft:chest`, `minecraft:trapped_chest`
 - set on the floor, a wall or the ceiling by the clicked face, like the measured bell (BDS is clicked on a floor only): `minecraft:grindstone`
 - shakes 10 ticks, tilts 10, lies flat 100 (Java Edition): `minecraft:big_dripleaf`
@@ -1510,7 +1512,6 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 
 - a command of up to 32767 bytes and a name of up to 256 characters are taken: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - a dropped box carries at most 256 KiB of contents, the rest falls beside it (decision 0089): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
-- a mob whose chunk is unloaded or that is over 47 blocks away counts as gone: `minecraft:trial_spawner`
 - a new lodestone gets a random number above 2^30 where BDS counts up: `minecraft:lodestone`
 - a player gets 128 answers a tick about lodestones: `minecraft:lodestone`
 - a reload takes the stay of a bee indoors back by less than 30 seconds: `minecraft:bee_nest`, `minecraft:beehive`
@@ -1523,6 +1524,8 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - in a world BDS saved, a lodestone is known once its chunk was loaded here: the list of BDS has a layout nobody recorded, ours is a record of our own: `minecraft:lodestone`
 - it remembers 16 players at most: `minecraft:trial_spawner`
 - one new portal is built per tick on the whole server: `minecraft:portal`
+- what it is at is kept in a compound of ours in its actor (`unastar:trial`), which BDS does not know: `minecraft:trial_spawner`
+- while a mob of it is not to be seen, it waits until all chunks within 47 blocks are loaded with their actors, and asks for them; one that cannot be read holds nobody: `minecraft:trial_spawner`
 
 ## Items
 
@@ -2106,7 +2109,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **platform**
 
-- `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities and items, add blocks, and replace spawn rules (docs/guides/packs.md); no `minecraft:player` of packs, no entities without a vanilla `runtime_identifier`, no spawn rules for new entities, no blocks of packs with sequential network numbers, no camera presets or splines, no scripts; of a new item clients are told of block_placer, camera, max_damage, piercing_weapon, projectile and throwable, but the server does nothing with them (the log says so)
+- `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities and items, add blocks, and replace spawn rules (docs/guides/packs.md); no `minecraft:player` of packs, no entities without a vanilla `runtime_identifier`, no spawn rules for new entities, no blocks of packs with sequential network numbers, no camera presets or splines, no scripts; of a new item clients are told of block_placer, camera, max_damage, piercing_weapon, projectile and throwable, but the server does nothing with them (the log says so); of a new block the server does nothing with chest_obstruction, connection_rule, instrument_sound, liquid_detection, precipitation_interactions, redstone_conductivity, replaceable, support, sticky and item_specific_speeds (the log says so)
 - `platform.server_config`: server.properties is read, but these keys have no effect: force-gamemode, allow-cheats (operators always have commands), transport (RakNet only), server-portv6, enable-lan-visibility, content-log-*, chat-restriction, disable-player-interaction, disable-persona, disable-custom-skins, client-side-chunk-generation-enabled, server-build-radius-ratio, the strict and threshold settings of the authority, and those of scripts and diagnostics (docs/guides/server-properties.md); max-threads bounds only the threads that make terrain; server-port changes only the port, the address stays 127.0.0.1 until unastar.toml names another (BDS listens on every address)
 
 **player**
@@ -2150,6 +2153,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a body whose centre is past the edge of the block it rests on starts from the nearest ground under it: `mobs.pathfinding`
 - a brew ends without a result when its ingredient is taken out or replaced: `crafting.brewing`
 - a broken stand drops whole stacks, not random parts: `crafting.brewing`
+- a bubble column is water to a rule without disallow_spawns_in_bubble, and to one that wants no water: `mobs.natural_spawning`
 - a cat for every four beds villagers own, at most 5, every cat in the village counted (Minecraft Wiki); it is tried as often as a golem: `mobs.villages`
 - a chest in the way of the portal or of a tower that comes back drops what it holds, not itself: not measured: `mobs.end_fight`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
@@ -2202,6 +2206,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a percentage that gives no whole number of players is rounded up: `player.sleeping`
 - a photo name over 256 characters and a player id over 64 are refused; BDS's limits are not measured: `player.books`
 - a piston pushes an actor no farther than the blocks in its way let it: `world.pistons`
+- a piston pushes and pulls a block without minecraft:movable: `platform.addons`
 - a player is a white arrow, a white dot at the edge up to 320 pixels off, then gone; marks change every 5 ticks: `player.maps`
 - a player joining a thunder without rain is sent 3002, as one joining a thunderstorm is, though nobody online was told of it: `world.weather`
 - a player mounts from as far as it can hit, when it sees some point of the mount: `mobs.riding`
@@ -2375,6 +2380,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the map recipes of the cartography table (UUIDs and what each makes: public reference): an empty map copies, paper zooms out, a glass pane locks, a compass marks players: `crafting.stonecutter_loom_cartography`
 - the map requests BDS refused in the capture (an empty map as the input) are refused too; what a real client sends for a filled map is not captured: `crafting.stonecutter_loom_cartography`
 - the map_<id> record follows minecraft.wiki; an item whose id has no map stays blank: `player.maps`
+- the moves of pistons that end come before all block actors of their chunk, not in the random order: `world.chunk_ticking`
 - the night skip ends the weather also with doWeatherCycle on: `player.sleeping`
 - the odds of a neighbour burning (its burn odds in 300 sideways, 250 up and down), of leaving fire, and of spreading are the wiki's formulas over BDS's measured odds: `world.fire`
 - the omen sounds were recorded once; a player that rejoins with Raid Omen hears its sound again: `interface.sounds_particles`
@@ -2411,6 +2417,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - what a player sets off from afar (a projectile, a potion, its death by Weaving, lightning it calls) changes a block where it could place or break there itself, in survival or creative; a player that has left the server changes nothing, what a mob shot follows mobGriefing also when the mob is gone: `player.abilities_permissions`
 - what keeps a player from player-idle-timeout: turning, its own movement keys, jumping, sneaking; the message of that kick: `platform.server_config`
 - what shapes, glowstone dust, diamonds, more gunpowder and fade dyes do to fireworks follows minecraft.wiki; a star of several dyes takes the mean of their colours and the data value of the first: `crafting.crafting_grid`
+- what the circuit decided about a block that another took the place of before the next tick is dropped: `world.chunk_ticking`
 - what water unlocks comes after what an item unlocks in the same tick: `crafting.recipe_book`
 - where villages overlap a claimed bed counts for its owner's, a free one for the village with the nearer middle: `mobs.villages`
 - whether BDS stops a client that goes on sending more than 20 inputs a second is not measured: unastar plays 20 a second, and up to 100 at once after a silence: `player.movement`
@@ -2439,8 +2446,9 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 
 - 20,000 documents of all packs, 4 MiB for one and 128 MiB for a pack: `platform.addons`
 - 4,096 rolls in one evaluation of a loot table, and 4,096 items for one roll: `platform.addons`
-- 43,000 block states of all packs, 4,096 of a block, 16 values of a state, 1,024 permutations: `platform.addons`
+- 43,000 block states of all packs and 100,000 saved ones that stand for some, 4,096 of a block, 16 values of a state, 200 bytes of a state name or text, 1,024 permutations: `platform.addons`
 - 512 KiB of packs on their way to a client unconfirmed; 5 minutes and six times the transfer at full pace for all of them: `platform.resource_packs`
+- 64 levels and 512 operators of a Molang expression: `platform.addons`
 - 64 packs and 512 MiB for a world; 65,534 files, 256 MiB packed and 1 GiB unpacked for a pack: `platform.resource_packs`
 - `server.default_player_permission_level` takes member and visitor, but not BDS's operator: operators are named: `player.abilities_permissions`
 - a chunk in which something changed hands unloads only after the next save, and more than 256 such chunks or players who left start one at once: ours: `world.persistence`

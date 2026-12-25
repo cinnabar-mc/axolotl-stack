@@ -1126,6 +1126,41 @@ fn furnaces_in_a_chunk_that_loads_later_keep_smelting() {
     });
 }
 
+/// A hopper of a chunk that was loaded and never ticked waits for no turn once the
+/// chunk is gone; the others do.
+#[test]
+fn hoppers_of_an_unloaded_chunk_wait_for_no_turn() {
+    with_world(GameMode::Survival, |h| {
+        let here = IVec3::new(3, 64, 3);
+        h.place(here, "minecraft:hopper", &[]);
+        let there = IVec3::new(20, 64, 3);
+        let hopper = BlockContainer::new(ContainerKind::Hopper, there);
+        let mut chunk = Chunk::new(1, 0);
+        chunk.set_block(4, 64, 3, h.state("minecraft:hopper", &[]));
+        let hopper = BlockEntity::from_bedrock_compound(hopper.encode()).unwrap();
+        assert!(chunk.set_block_entity(hopper));
+        let world = h.world();
+        let entity = world
+            .spawn((ChunkData::new(chunk), ChunkStateFlags::default()))
+            .id();
+        world
+            .resource_mut::<ChunkManager>()
+            .insert(ChunkPosition::new(1, 0), entity);
+        let waiting = |world: &World| {
+            let ticking = &world.resource::<BlockContainers>().ticking;
+            [here, there].map(|pos| ticking.contains(&pos.to_array()))
+        };
+        evict_unloaded(world);
+        assert_eq!(waiting(world), [true, true], "both chunks are loaded");
+        world
+            .resource_mut::<ChunkManager>()
+            .remove(&ChunkPosition::new(1, 0));
+        world.despawn(entity);
+        evict_unloaded(world);
+        assert_eq!(waiting(world), [true, false]);
+    });
+}
+
 #[test]
 fn generated_loot_unpacks_once_on_first_open() {
     use crate::world::block_entity::LootTable;

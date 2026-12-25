@@ -199,9 +199,9 @@ fn compile_nameable(b: &body::Nameable) -> Result<NameableConfig, BodyError> {
 }
 
 fn apply_nameable(value: &NameableConfig, entity: &mut EntityWorldMut<'_>) {
-    if value.always_show {
-        show_name_always(entity, true);
-    }
+    // Also a 0: actors that do not live have -1 there, but BDS 1.26.51's cushion,
+    // the one of them with this component, has 0.
+    show_name_always(entity, value.always_show);
     entity.insert(value.clone());
 }
 

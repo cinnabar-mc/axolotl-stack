@@ -416,13 +416,18 @@ impl WalkBudget {
         }
     }
 
-    /// Whether another search fits into `tick`. If not, `mob` is remembered.
-    pub(super) fn allows(&self, tick: u64, mob: Entity) -> bool {
+    /// Whether another search fits into `tick`. If not, `mob` is remembered, unless
+    /// it searched in this tick already: one that asks for several places has had
+    /// its turn then, and would hold all others up if it began the next tick.
+    pub(super) fn allows(&self, tick: u64, mob: Entity, turn: &mut SearchTurn) -> bool {
         if self.tick.swap(tick, Ordering::Relaxed) != tick {
             self.kept.store(0, Ordering::Relaxed);
         }
         let allows = self.kept.load(Ordering::Relaxed) < self.nodes;
-        if !allows {
+        if allows {
+            turn.searched = Some(tick);
+        } else if turn.searched != Some(tick) {
+            turn.refused = Some(tick);
             self.first_refused.lock().get_or_insert(mob);
         }
         allows
@@ -439,6 +444,20 @@ impl WalkBudget {
         if let Some(at) = first.and_then(|first| mobs.iter().position(|mob| entity(mob) == first)) {
             mobs.rotate_left(at);
         }
+    }
+}
+
+/// When a mob last searched, and when it last got no search at all.
+#[derive(Debug, Default)]
+pub struct SearchTurn {
+    searched: Option<u64>,
+    refused: Option<u64>,
+}
+
+impl SearchTurn {
+    /// Whether the mob asked in `tick` and got no search.
+    pub(super) fn refused_in(&self, tick: u64) -> bool {
+        self.refused == Some(tick)
     }
 }
 
@@ -1008,7 +1027,7 @@ mod tests {
                 if mob == rare && asks_since.is_none() {
                     continue;
                 }
-                if budget.allows(tick, mob) {
+                if budget.allows(tick, mob, &mut SearchTurn::default()) {
                     budget.keep(PATH_NODE_BUDGET);
                     searches += 1;
                     *served.entry(mob).or_insert(0) += 1;
@@ -1023,5 +1042,45 @@ mod tests {
         let (least, most) = (served.values().min(), served.values().max());
         assert_eq!(served.len(), 300);
         assert!(most.unwrap() - least.unwrap() <= 1, "{least:?} to {most:?}");
+    }
+
+    /// A mob that asks for five places, none of which it can reach, uses up a tick.
+    /// It has had its turn: it rests like one that knows there is no way, and
+    /// neither then nor when it asks on every tick does it keep the others waiting.
+    #[test]
+    fn a_mob_with_many_goals_does_not_hold_the_others_up() {
+        const REST: u64 = 40;
+        for rests in [true, false] {
+            let budget = WalkBudget::default();
+            let mobs: Vec<Entity> = (1..=21)
+                .map(|index| Entity::from_raw_u32(index).unwrap())
+                .collect();
+            let greedy = mobs[0];
+            let mut turns: Vec<SearchTurn> = mobs.iter().map(|_| SearchTurn::default()).collect();
+            let mut served = [0; 21];
+            let mut asks_at = 0;
+            for tick in 0..400 {
+                let mut order: Vec<usize> = (0..mobs.len()).collect();
+                budget.order(&mut order, |index| mobs[*index]);
+                for index in order {
+                    let is_greedy = mobs[index] == greedy;
+                    if is_greedy && tick < asks_at {
+                        continue;
+                    }
+                    let turn = &mut turns[index];
+                    for _ in 0..if is_greedy { 5 } else { 1 } {
+                        if budget.allows(tick, mobs[index], turn) {
+                            budget.keep(PATH_NODE_BUDGET);
+                            served[index] += 1;
+                        }
+                    }
+                    if is_greedy && rests && !turn.refused_in(tick) {
+                        asks_at = tick + REST;
+                    }
+                }
+            }
+            let least = served[1..].iter().min().unwrap();
+            assert!(*least >= 60, "rests: {rests}: {served:?}");
+        }
     }
 }

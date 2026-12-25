@@ -258,14 +258,13 @@ fn of_two_waits_that_end_in_one_tick_the_older_comes_first_as_on_bds() {
         };
         // As in `tools/bds-sweep/technical/scenarios/order_rest.js`.
         let mut events: Vec<(u64, [i32; 3], &str)> = Vec::new();
-        let watched: [(&str, [i32; 3]); 2];
-        if coral {
+        let watched: [(&str, [i32; 3]); 2] = if coral {
             fill(world, [-2, -1, -1], [3, 1, 1]);
             set(world, [-1, 0, 0], "water");
             set(world, [1, 0, 0], "air");
             events.push((10, [2, 0, 0], "tube_coral_block"));
             events.push((when, [0, 0, 0], "air"));
-            watched = [("coral", [2, 0, 0]), ("cell", [1, 0, 0])];
+            [("coral", [2, 0, 0]), ("cell", [1, 0, 0])]
         } else {
             fill(world, [-1, -1, -1], [3, 1, 1]);
             set(world, [0, 0, 0], "water");
@@ -275,8 +274,8 @@ fn of_two_waits_that_end_in_one_tick_the_older_comes_first_as_on_bds() {
             set(world, [1, 0, 0], "sand");
             events.push((20, [1, -1, 0], "air"));
             events.push((when, [0, 1, 0], "stone"));
-            watched = [("cell", [1, 0, 0]), ("ground", [1, -1, 0])];
-        }
+            [("cell", [1, 0, 0]), ("ground", [1, -1, 0])]
+        };
         for _ in 0..30 {
             tick_chunks(world);
         }

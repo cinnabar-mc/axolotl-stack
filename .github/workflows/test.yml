@@ -136,7 +136,8 @@ jobs:
             test: --lib -- --skip entity::mob
           - part: programs
             cache: test-unastar
-            test: --bins --test '*'
+            # All of them, also after one that fails.
+            test: --bins --test '*' --no-fail-fast
     runs-on: ${{ matrix.os }}
     env:
       # World generation dominates these tests and is many times slower unoptimised. Overflow
