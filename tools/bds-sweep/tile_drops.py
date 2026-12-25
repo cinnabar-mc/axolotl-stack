@@ -2,8 +2,8 @@
 case with the rule on (the control) and off, three times.
 
 - `tile_drops` (circuit layout): a torch whose support goes, a torch washed
-  away, sand that comes down on a torch, a filled chest broken by `/setblock
-  ... destroy`; by the scripted survival player: coal ore, a filled chest, snow
+  away, sand that comes down on a torch, stone, coal ore and a filled chest broken by
+  `/setblock ... destroy`; by the scripted survival player: coal ore, a filled chest, snow
   with a shovel; and whether a hurt silverfish wakes infested blocks around it.
 - `tile_drops_blast` (TNT layout): dirt, coal ore, a torch and a filled chest
   round a TNT.
@@ -60,6 +60,8 @@ def tile_drops() -> list[dict]:
                      ['build', [[at(1), 'minecraft:water', {'liquid_depth': 0}, False],
                                 [at(1, 1), STONE, {}, True]]]),
                     ('sand_on_torch', built((at(x), TORCH)), put(at(x, 3), 'minecraft:sand')),
+                    ('ore_destroy', built((at(x), ('minecraft:coal_ore', {}))),
+                     ['setblock', at(x), 'minecraft:air', {}, 'destroy']),
                     ('control_break', built((at(x), stone)), ['setblock', at(x), 'minecraft:air', {}, 'destroy'])):
                 items.append(row(fam, name, on, n, [scene, idle, idle], 60, [[4, event]], [at(x), at(x, 1)], BOX))
             items.append(row(fam, 'chest_destroy', on, n, [built((at(x), CHEST)), filled(at(x)), idle], 60,

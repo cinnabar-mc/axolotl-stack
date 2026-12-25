@@ -34,6 +34,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import armor  # noqa: E402
 import bds_runtime  # noqa: E402
 import circuits  # noqa: E402
 import coral  # noqa: E402
@@ -1911,6 +1912,8 @@ def build_job(args, out: Path) -> dict:
         job['items'] = [{'key': name, 'item': name} for name in item_names(args.items, SLICE_ITEMS)]
     elif args.kind == 'armor-values':
         job.update(max_health=2000, damage=ARMOR_DAMAGE, items=armor_value_items(args))
+    elif args.kind == 'armor-causes':
+        job.update(max_health=2000, items=armor.cause_items(args.items))
     elif args.kind == 'armor-wear':
         job.update(max_health=2000, amounts=ARMOR_WEAR_AMOUNTS, items=armor_wear_items(args))
     elif args.kind == 'attack':
@@ -1944,7 +1947,7 @@ def build_job(args, out: Path) -> dict:
         job['items'] = effect_items(args)
     elif args.kind in ('ranged', 'mooshroom', 'melee-effects', 'silverfish', 'creeper', 'spider', 'enderman',
                        'slime', 'drowned', 'witch', 'bat', 'polar-bear', 'tadpole', 'ghast', 'vex', 'goat', 'melee-sight',
-                       'door-halves', 'recipes', 'enderman-more', 'drowned-ambient'):
+                       'door-halves', 'recipes', 'enderman-more', 'drowned-ambient', 'equip-sounds'):
         # The generic per-tick job of `effects`; hostile mobs need a
         # difficulty above peaceful and skeletons burn in daylight.
         job['kind'] = 'effects'
@@ -1961,6 +1964,7 @@ def build_job(args, out: Path) -> dict:
                         'recipes': lambda args: pick('recipes', recipes.recipe_items(f'"{PLAYER}"'), args.items),
                         'enderman-more': lambda args: pick('enderman', hazards.enderman_more(
                             f'"{PLAYER}"', json.loads(args.climates)), args.items),
+                        'equip-sounds': lambda args: armor.equip_items(f'"{PLAYER}"'),
                         'drowned-ambient': lambda args: pick('drowned', hazards.drowned_ambient(f'"{PLAYER}"'),
                                                              args.items),
                         }[args.kind](args)
@@ -2001,7 +2005,8 @@ def main() -> int:
                                          'ranged', 'mooshroom', 'melee-effects', 'pvp', 'silverfish', 'creeper',
                                          'spider', 'enderman', 'slime', 'slime-spawn', 'drowned', 'witch', 'bat',
                                          'polar-bear', 'tadpole', 'ghast', 'vex', 'goat', 'melee-sight', 'door-halves',
-                                         'recipes', 'light-spawn', 'enderman-more', 'drowned-ambient'])
+                                         'recipes', 'light-spawn', 'enderman-more', 'drowned-ambient',
+                                         'armor-causes', 'equip-sounds'])
     parser.add_argument('--out', type=Path)
     parser.add_argument('--blocks', default='slice', help="'slice', 'all' or comma-separated identifiers")
     parser.add_argument('--states', default='first', choices=['first', 'all'])

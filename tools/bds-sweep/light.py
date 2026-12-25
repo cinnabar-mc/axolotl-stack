@@ -9,6 +9,7 @@ For the `scenarios` job on the 6-block grid (up to 64 cells a wave):
   nothing between them, the light at the wheat is k - 1.
 - `light_grass`: a sealed tunnel two cells long over one grass block and one
   dirt block, the light block over either.
+- `light_ice`: ice between the light block and a covered grass block.
 - `light_open`: wheat and grass under the open sky, by day and at midnight,
   with and without a light block.
 
@@ -103,6 +104,22 @@ def light_grass() -> list[dict]:
     return items
 
 
+def light_ice() -> list[dict]:
+    """Ice between the light block and a covered grass block: the grass turns
+    to dirt below a light the empty tunnel gives (`air`), so the level where it
+    lasts behind ice tells what ice takes, at levels too low to melt it. And
+    the level ice melts at, with the light block beside it."""
+    fam = 'light_ice'
+    items = []
+    for name, block in (('air', AIR), ('ice', ('minecraft:ice', {})), ('hopper', HOPPER)):
+        for level in range(3, 13):
+            for n in range(REPLICAS):
+                cells = [[at(0), *light(level), False], [at(1), *block, False], [at(2), *AIR, False],
+                         [at(2, -1), 'minecraft:grass_block', {}, False]]
+                items.append(run(fam, [name, level, n], [box(3), ['build', cells]], [at(2, -1), at(1)]))
+    return items
+
+
 def light_open() -> list[dict]:
     """Open cells: wheat on farmland and, beside a dirt square, one grass
     block under glass-free sky; `lit` adds a light block of 15 over them."""
@@ -125,7 +142,7 @@ def light_open() -> list[dict]:
     return items
 
 
-FAMILIES = {'light_crops': light_crops, 'light_grass': light_grass, 'light_open': light_open}
+FAMILIES = {'light_crops': light_crops, 'light_grass': light_grass, 'light_ice': light_ice, 'light_open': light_open}
 
 MONSTERS = ['zombie', 'zombie_villager', 'husk', 'skeleton', 'stray', 'bogged', 'creeper', 'spider', 'cave_spider',
             'enderman', 'witch', 'slime', 'phantom', 'drowned', 'parched']

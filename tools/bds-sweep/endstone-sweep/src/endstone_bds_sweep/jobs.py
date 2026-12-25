@@ -398,6 +398,38 @@ def armor_values(ctx: Context, job: dict):
     ctx.must(f'gamemode creative "{name}"')
 
 
+def armor_causes(ctx: Context, job: dict):
+    """What worn armour takes from each damage cause: per item the survival
+    player (raised max health, no regeneration) wears `worn` ({slot: item
+    spec}) and takes `hits` x `/damage <player> `amount` `cause``, 12 ticks
+    apart; the health lost (whole points) and what the damage events said."""
+    name = job['player']
+    inventory = ctx.player.inventory
+    for line in ('gamerule naturalregeneration false', 'difficulty normal', f'gamemode survival "{name}"'):
+        ctx.must(line)
+    ctx.player.max_health = int(job['max_health'])
+    for item in job['items']:
+        if item['key'] in ctx.done:
+            continue
+        for slot, attribute in ARMOR_ATTRIBUTES.items():
+            setattr(inventory, attribute, ctx.stack(item['worn'].get(slot)))
+        ctx.player.health = ctx.player.max_health
+        yield 12
+        ctx.plugin.damage.clear()
+        before, refused = ctx.player.health, 0
+        for _ in range(int(item['hits'])):
+            refused += not ctx.cmd(f'damage "{name}" {item["amount"]} {item["cause"]}')
+            yield 12
+        ctx.record({'key': item['key'], 'cause': item['cause'], 'amount': item['amount'], 'hits': item['hits'],
+                    'health_lost': before - ctx.player.health, 'refused': refused,
+                    'event_damage': [[round(d, 4), cause] for _, kind, d, cause in ctx.plugin.damage
+                                     if kind == 'minecraft:player']})
+    for attribute in ARMOR_ATTRIBUTES.values():
+        setattr(inventory, attribute, None)
+    ctx.player.health = ctx.player.max_health
+    ctx.must(f'gamemode creative "{name}"')
+
+
 def armor_wear(ctx: Context, job: dict):
     """Durability a hit costs worn armour: the sweep player (survival, raised
     max health, no natural regeneration) wears one breakable piece and takes
@@ -1721,7 +1753,7 @@ def item_blocks(ctx: Context, job: dict):
 
 
 JOBS = {'drops': drops, 'armor_slots': armor_slots, 'armor_values': armor_values, 'armor_wear': armor_wear,
-        'attack': attack, 'fuel': fuel, 'mining': mining, 'scenarios': scenarios, 'placements': placements,
+        'armor_causes': armor_causes, 'attack': attack, 'fuel': fuel, 'mining': mining, 'scenarios': scenarios, 'placements': placements,
         'item_blocks': item_blocks, 'knockback': knockback, 'knockback_reload': knockback_reload,
         'send_range': send_range, 'spawn_bonus': spawn_bonus, 'walk': walk, 'effects': effects,
         'entity_loot': entity_loot, 'pvp': pvp, 'spawn_watch': spawn_watch}

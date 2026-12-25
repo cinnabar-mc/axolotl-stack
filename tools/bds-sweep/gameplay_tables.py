@@ -4,6 +4,9 @@
     python tools/bds-sweep/gameplay_tables.py powder SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py sight SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py doors SWEEP_DIR...
+    python tools/bds-sweep/gameplay_tables.py light SWEEP_DIR...
+    python tools/bds-sweep/gameplay_tables.py tile-drops SWEEP_DIR...
+    python tools/bds-sweep/gameplay_tables.py causes SWEEP_DIR...
 
 - `infested`: `infested_creative`, `infested_destroy` and `infested_blast`
   (`infested.py`) to `measured/infested/infested_release.json`: per way of
@@ -19,6 +22,12 @@
   while they did not.
 - `doors`: `door-halves` sweeps to `bds-1.26.51-door-halves.json` beside it:
   per run the stored halves and when, if ever, the body came through.
+- `light`: the `light_*` families and `light-spawn` sweeps (`light.py`) to
+  `measured/light/crops.json`, `grass.json`, `open.json` and `spawns.json`.
+- `tile-drops`: `tile_drops` and `tile_drops_blast` (`tile_drops.py`) to
+  `measured/block_updates/tile_drops.json`.
+- `causes`: `armor-causes` sweeps (`armor.py`) to
+  `measured/armor_causes.json`: what each set takes from each damage cause.
 """
 
 from __future__ import annotations
@@ -166,7 +175,7 @@ def write_fixture(name: str, method: str, sweeps: list[Path], rows: list[dict]) 
 SIGHT_METHOD = (
     'sweep.py melee-sight (tools/bds-sweep/sight.py): a frozen mob (Slowness 255) at `mob_feet` and the survival '
     'player at `player_feet` less than 0.8 blocks apart, put back every 5 and 10 ticks; `put` places the blocks on '
-    'ticks 50, 140 and 230 and `take` removes them 60 ticks later. `hits` are the ticks the mob hit the player, '
+    'the ticks of `placed` and `take` removes them `held` ticks later. `hits` are the ticks the mob hit the player, '
     'counted from the placing, one list per placing; `open_hits` is the number of hits in the four spells '
     'without the blocks. In `crawl` and `swim` the player lies in a tunnel one block high and the blocks are its '
     'ceiling (BDS makes the body 0.6 tall 5 ticks after they are placed).'
@@ -174,7 +183,6 @@ SIGHT_METHOD = (
 
 
 def sight(sweeps: list[Path]) -> None:
-    from sight import HELD, PLACED
     rows = {}
     for sweep in sweeps:
         items = jobs(sweep)
@@ -182,14 +190,17 @@ def sight(sweeps: list[Path]) -> None:
             mob, case = row['key'].split('|')
             spec = items[row['key']]
             first = row['first_tick']
+            # The first zombie sweep had longer spells and did not name them.
+            placed, held = spec.get('placed', (50, 140, 230)), spec.get('held', 60)
             hits = [d[0] - first for d in row['damage'] if d[1] == 'minecraft:player' and d[3] == 'entity_attack']
-            inside = [[t - placed for t in hits if placed < t < placed + HELD] for placed in PLACED]
+            inside = [[t - start for t in hits if start < t < start + held] for start in placed]
             commands = {action['t']: action['commands'] for action in spec['actions']}
             teleport = ('tp ',)
-            put = [c for c in commands[PLACED[0]] if not c.startswith(teleport)]
-            take = [c for c in commands[PLACED[0] + HELD] if not c.startswith(teleport)]
+            put = [c for c in commands[placed[0]] if not c.startswith(teleport)]
+            take = [c for c in commands[placed[0] + held] if not c.startswith(teleport)]
             out = {'mob': mob, 'case': case, 'mob_feet': [round(v, 4) for v in spec['at'][:3]],
-                   'player_feet': spec['player'][:3], 'put': put, 'take': take, 'hits': inside,
+                   'player_feet': spec['player'][:3], 'put': put, 'take': take, 'placed': list(placed),
+                   'held': held, 'hits': inside,
                    'open_hits': len(hits) - sum(map(len, inside))}
             if out['open_hits'] < 3:
                 raise SystemExit(f'{row["key"]}: the mob did not fight without the blocks either: {out}')
@@ -223,7 +234,129 @@ def doors(sweeps: list[Path]) -> None:
     write_fixture('bds-1.26.51-door-halves.json', DOORS_METHOD, sweeps, rows)
 
 
-TABLES = {'infested': infested, 'powder': powder, 'sight': sight, 'doors': doors}
+# ------------------------------------------------------------------- light
+
+LIGHT_METHOD = (
+    'sweep.py scenarios --family {family} (tools/bds-sweep/light.py) at midnight, `randomtickspeed` 128 for 1200 '
+    'ticks, every cell sealed in stone (`open`: under the sky), four cells a case (`open`: eight)'
+)
+SPAWN_METHOD = (
+    'sweep.py light-spawn (tools/bds-sweep/light.py): the creative player stands still at the origin of the '
+    'superflat world at midnight on normal; a layer of light blocks three blocks over the floor, 145 blocks wide, '
+    'gives every floor cell the block light `feet` (null: no light blocks; 0: the layer at level 3, its light ending '
+    'above the floor), `roof` covers it all with stone seven blocks up; every monster is recorded and removed the '
+    'moment it appears.'
+)
+
+
+def light(sweeps: list[Path]) -> None:
+    crops, grass, open_, spawns = defaultdict(list), defaultdict(list), defaultdict(list), []
+    families = {'light_crops': crops, 'light_grass': grass, 'light_open': open_}
+    for sweep in sweeps:
+        items = jobs(sweep)
+        for row in summarize.results(sweep):
+            family, [name] = names(row)
+            if family == 'light':
+                cover, feet = name.split('-')
+                kinds = defaultdict(int)
+                for spawn in row['spawns']:
+                    kinds[short(spawn['type'])] += 1
+                spawns.append({'roof': cover == 'roof', 'feet': None if feet == 'none' else int(feet),
+                               'ticks': items[row['key']]['ticks'], 'monsters': sum(kinds.values()),
+                               'kinds': dict(sorted(kinds.items()))})
+                continue
+            families[family][tuple(name[:2])].append([[short(b), s] for b, s in row['reads']['r4']])
+    files = []
+
+    def put(file: str, family: str, row: str, rows: list) -> None:
+        if rows:
+            files.append(summarize.write_rows(f'light/{file}.json', {
+                'method': LIGHT_METHOD.format(family=family) + '.', 'row': row}, rows))
+
+    put('crops', 'light_crops',
+        '[between the light block and the wheat, its level, growth of each wheat at the end (or the block there '
+        'instead), the block beside the light block at the end]. `nothing`: they touch; `above`: the light block is '
+        'over the wheat, stone beside it; `water` and `leaves_in_water` stand between two glass blocks',
+        [[*case, [cells[0][1].get('growth') if cells[0][0] == 'wheat' else cells[0][0] for cells in runs],
+          sorted({cells[1][0] for cells in runs})] for case, runs in sorted(crops.items())])
+    put('grass', 'light_grass',
+        '[which of the two cells holds the light block, its level (the other cell has one less), the grass block at '
+        'the end in each cell, the dirt block beside it at the end]',
+        [[*case, [cells[0][0] for cells in runs], [cells[1][0] for cells in runs]]
+         for case, runs in sorted(grass.items())])
+    put('open', 'light_open',
+        '[time of day, a light block of 15 near or not, growth of each wheat at the end, how many of the three dirt '
+        'blocks beside a grass block turned to grass]',
+        [[time, lit, [cells[0][1].get('growth') if cells[0][0] == 'wheat' else cells[0][0] for cells in runs],
+          [sum(cell[0] == 'grass_block' for cell in cells[1:]) for cells in runs]]
+         for (time, lit), runs in sorted(open_.items())])
+    if spawns:
+        spawns.sort(key=lambda s: (s['roof'], -1 if s['feet'] is None else s['feet']))
+        files.append(summarize.write_rows('light/spawns.json', {
+            'method': SPAWN_METHOD, 'row': '{roof, feet, ticks, monsters, kinds}'}, spawns))
+    commit('light', sweeps, files, LIGHT_METHOD.format(family='light_*') + '; ' + SPAWN_METHOD)
+
+
+# -------------------------------------------------------------- tile drops
+
+DROPS_METHOD = (
+    'sweep.py scenarios --family tile_drops and --family tile_drops_blast (tools/bds-sweep/tile_drops.py): each '
+    'case with `doTileDrops` on and off, three times. `items` that lay in the cell at the end, `orbs` whether an '
+    'experience orb was seen in it, `silverfish` how many were there at the end, `gone` how many of the watched '
+    'blocks had changed.'
+)
+
+
+def tile_drops(sweeps: list[Path]) -> None:
+    found: dict[str, list] = {}
+    for sweep in sweeps:
+        items = jobs(sweep)
+        for row in summarize.results(sweep):
+            family, [name] = names(row)
+            if row['command_failures']:
+                raise SystemExit(f'{row["key"]}: {row["command_failures"]}')
+            traces = row.get('actor_traces', [])
+            last = traces[-1][1] if traces else []
+            stacks: dict[str, int] = defaultdict(int)
+            for item, _, count in row['items']:
+                stacks[short(item)] += count
+            changed = {k for t, k, *_ in row['traces']['trace'] if t}
+            out = {'case': name[0] if family == 'tile_drops' else 'blast', 'tile_drops': name[1] == 'on',
+                   'items': dict(sorted(stacks.items())),
+                   'orbs': any(actor[1] == 'minecraft:xp_orb' for _, seen in traces for actor in seen),
+                   'silverfish': sum(actor[1] == 'minecraft:silverfish' for actor in last), 'gone': len(changed)}
+            found.setdefault(json.dumps(out, sort_keys=True), [out, 0])[1] += 1
+    rows = sorted(({**out, 'runs': runs} for out, runs in found.values()),
+                  key=lambda r: (r['case'], not r['tile_drops'], json.dumps(r['items'])))
+    header = {'method': DROPS_METHOD, 'row': '{case, tile_drops, items, orbs, silverfish, gone, runs}'}
+    commit('block_updates', sweeps, [summarize.write_rows('block_updates/tile_drops.json', header, rows)],
+           DROPS_METHOD)
+
+
+# ----------------------------------------------------------- damage causes
+
+CAUSES_METHOD = (
+    'sweep.py armor-causes (tools/bds-sweep/armor.py): the survival player (2000 health, no regeneration, normal '
+    'difficulty) takes `/damage <player> 40 <cause>` twice per set worn: nothing, four unbreakable diamond pieces, '
+    'and the same with a level 4 enchantment on each piece (feather falling on the boots only). `lost` is the '
+    'health one hit cost (whole points over both hits, halved).'
+)
+
+
+def causes(sweeps: list[Path]) -> None:
+    table: dict[str, dict] = defaultdict(dict)
+    for sweep in sweeps:
+        for row in summarize.results(sweep):
+            _, worn = row['key'].split('|')
+            table[row['cause']][worn] = 'refused' if row['refused'] else row['health_lost'] / row['hits']
+    rows = [[cause, lost] for cause, lost in sorted(table.items())]
+    header = {'method': CAUSES_METHOD, 'row': '[cause, {set: lost}]'}
+    entry = summarize.write_rows('armor_causes.json', header, rows)
+    commit('armor_causes', sweeps, [entry], CAUSES_METHOD)
+
+
+TABLES = {'infested': infested, 'powder': powder, 'sight': sight, 'doors': doors, 'light': light,
+          'tile-drops': tile_drops, 'causes': causes}
 
 
 def main() -> int:

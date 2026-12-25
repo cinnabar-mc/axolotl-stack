@@ -3,8 +3,8 @@ a body meets (`sweep.py door-halves`), for the per-tick `effects` job.
 
 **melee-sight.** A frozen mob (Slowness 255: it still attacks) and the
 survival player stand still less than 0.8 blocks apart, so the mob hits once
-a second. The blocks under test are put between them on ticks 50, 140 and 230
-for 60 ticks and taken away again: every trial holds its own control, and a
+a second. The blocks under test are put between them on the ticks of `PLACED`
+for `HELD` ticks and taken away again: every trial holds its own control, and a
 mob that hits again right after the block goes had not lost its target. The
 mob is put back every 5 ticks, the player every 10 (a hit knocks it out of
 reach), behind barriers so that it cannot fly further.
@@ -32,9 +32,9 @@ GROUND = -60
 WIDTHS = {'zombie': 0.6, 'husk': 0.6, 'spider': 1.4, 'cave_spider': 0.7, 'silverfish': 0.4, 'endermite': 0.4,
           'wither_skeleton': 0.72}
 MOBS = ('zombie', 'spider', 'silverfish', 'wither_skeleton')
-PLACED = (50, 140, 230)
-HELD = 60
-TICKS = 320
+PLACED = (45, 110, 175)
+HELD = 41
+TICKS = 240
 OPEN_TRAPDOOR = 'trapdoor ["direction"=0,"open_bit"=true,"upside_down_bit"=false]'
 
 
@@ -86,7 +86,7 @@ def item(player: str, mob: str, key: str, spot, stand, put: list[str], take: lis
         by_tick.setdefault(t + HELD, []).extend(take)
     for t, commands in actions:
         by_tick.setdefault(t, []).extend(commands)
-    return {'key': f'{mob}|{key}', 'mob': f'minecraft:{mob}', 'at': [spot[0], GROUND, spot[1], -90],
+    return {'key': f'{mob}|{key}', 'placed': PLACED, 'held': HELD, 'mob': f'minecraft:{mob}', 'at': [spot[0], GROUND, spot[1], -90],
             'player': [stand[0], GROUND, stand[1], 90], 'frozen': True, 'ticks': TICKS,
             'setup': ['time set 18000', *pen, *protect(player)],
             'cleanup': [f'effect {player} clear', f'gamemode creative {player}', f'kill @e[type={mob}]',
