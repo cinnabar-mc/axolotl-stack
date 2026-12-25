@@ -48,7 +48,9 @@ ticks, so whether water crosses a border a tick early is the same for a whole se
 
 ## L2. The edge of the simulation distance
 
-SHAPE_PLACEHOLDER
+**The chunks that tick around a player are a diamond with cut tips**, not a disk and not a square: with simulation distance
+`r`, chunk (dx, dz) from the player's own ticks when |dx| + |dz| ≤ r + 1 and neither is above `r`. That is 57 chunks at 4, 109
+at 6, 361 at 12 [`shape`, distances 4, 5, 6, 8, 10 and 12, no exception]. Where in its chunk the player stands does not matter.
 
 **Nothing goes on halfway.** In a chunk that ticks everything goes on, out to the last one: random ticks, command blocks, falling
 sand, redstone, pistons, hoppers, furnaces, water, items, mobs, TNT [`distance`, all of them the same at every distance].
@@ -64,7 +66,7 @@ What happens to work in progress when the player leaves for 200 ticks and comes 
 | Hopper cooldown, furnace | stop; go on with what was left; nothing is caught up | the same (saved) |
 | Items, minecarts, falling sand, TNT | stop in the air; go on with their speed and fuse | a minecart keeps its speed; falling sand and TNT start again from rest, TNT 0.49 higher; the fuse goes on |
 
-Ours: a square of chunks ticks (`update_chunk_ticking`); redstone in chunks that do not tick was not compared.
+Ours: the square of chunks up to the distance ticks (`update_chunk_ticking`), 81 at distance 4; redstone in chunks that do not tick was not compared.
 
 ## L3. Across the border
 
@@ -140,3 +142,26 @@ a    0  1  2  3 ...        row u=1 is S S Q O at a = 0..3, row u=0 is O P S S at
 A block set behind the lower observer starts it. It moves one block every 12 ticks in all six directions, alike with slime and
 honey and from both phases of the clock [`flyers`]: 4 ticks after the input the front half is pushed (2 ticks), its observer
 lands powered and fires the sticky piston, whose return 8 ticks after the push pulls the rear half (2 ticks), and so on.
+
+## A block closes on a player (for #131)
+
+Thirty scenarios in the movement harness's format (`tools/movement-diff/corpus-blocks-on-a-player.json`): a door shut on a
+standing player, two stones or slabs set on or beside it, two falling sand, each under a roof 2.0 over the floor and in the
+open, with the jump key held and with no keys. Traces:
+`crates/bds-sweep/testdata/bds-1.26.51-movement-blocks-on-a-player.json` (positions, velocities, harm, poses), a second session
+in `...-checks.json`; both played with the harness of `parity/measure-movement`.
+
+**The player never crawls.** Its box stays 1.8 high in all thirty. The harness does record a crawl: the control played in the same
+sessions, one stone at eye height over a standing player (`crawl_block_overhead`), crawls from the first input after the block and
+stands up when it goes.
+
+| What | BDS |
+|---|---|
+| a door shut over the player's edge | nothing moves it; it jumps as before (0.2 under the roof, 1.25 in the open), and in the open it can jump out of the south-facing door onto its top (`door_closes_south_west_open_jump` ends 2.0 up) |
+| two stones, or a bottom and a top slab, beside it, overlapping by 0.18 | pushed out sideways by 0.1 an input, from the first input after the block, until it is free |
+| two stones on it | pushed out diagonally, 0.0707 an input on both axes, until it is free (0.93 on each); one suffocation hit of 2 on the way, except when it jumps in the open |
+| two sand falling onto it | the same from the input the second one lands |
+| jump held while it is pushed | the jumps go on and the push with them |
+
+So one block at head height makes the player crawl, two that fill its whole height push it out. The sessions differ only in the
+input a block arrives at (4 of 31 scenarios, one input).

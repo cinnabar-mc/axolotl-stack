@@ -46,7 +46,7 @@ How to measure: `tools/bds-sweep`, one scenario per question, twice, as in
 | # | Question | Used by | Status |
 |---|---|---|---|
 | L1 | Order of a tick: block ticks, redstone, block actors, mobs, players' inputs | everything timed | measured: [L1](technical-bds-1.26.51.md#l1-the-order-of-a-tick), `technical/order*.json`, `chunks*.json`, `entities.json` |
-| L2 | What freezes at the edge of the simulation distance and what does not | farms at a distance | measured: [L2](technical-bds-1.26.51.md#l2-the-edge-of-the-simulation-distance), `technical/distance.json`, `shape_*.json`, `away.json` |
+| L2 | What freezes at the edge of the simulation distance and what does not | farms at a distance | measured: [L2](technical-bds-1.26.51.md#l2-the-edge-of-the-simulation-distance), `technical/distance.json`, `shape.json`, `away.json` |
 | L3 | A hopper line, a minecart or a flying machine crossing into chunks that do not tick, or unload | transport lines | measured: [L3](technical-bds-1.26.51.md#l3-across-the-border), `technical/border.json` |
 | L4 | A clock, a pushed piston and a scheduled tick across save and load | redstone after a restart | measured: [L4](technical-bds-1.26.51.md#l4-saving-and-loading), `technical/restart.json` |
 | L5 | What a ticking area keeps alive in each dimension without players | chunk loaders | measured: [L5](technical-bds-1.26.51.md#l5-ticking-areas-without-players), `technical/areas.json` |
