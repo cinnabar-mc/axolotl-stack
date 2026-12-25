@@ -219,9 +219,9 @@ impl GoalContext<'_> {
         self.config::<HopFloatGoal>().is_some()
             && match self.body.liquid {
                 Some(LiquidKind::Water) => true,
-                Some(LiquidKind::Lava) => !self
+                Some(LiquidKind::Lava) => self
                     .config::<MobKind>()
-                    .is_some_and(|kind| &*kind.0.identifier == "minecraft:magma_cube"),
+                    .is_none_or(|kind| &*kind.0.identifier != "minecraft:magma_cube"),
                 None => false,
             }
     }
