@@ -474,7 +474,7 @@ Air use (eating, drinking, bows, throwables) SHALL use the item the server holds
 Evidence: crates/unastar/src/server/game/item_use/mod.rs, crates/unastar/src/server/game/item_use/tests.rs (`the_server_finishes_eating_after_the_use_duration`, `an_early_consume_finishes_at_once`, `switching_slots_or_releasing_cancels_eating`, `creative_players_eat_when_full_without_using_up_the_item`), [docs/quirks/bds.md](../../../docs/quirks/bds.md) (Items / eating)
 
 ### Requirement: Command permission is decided by the server
-Player commands SHALL run with permission `any`, or `gamedirectors` when the player is an operator; console lines MUST run as `owner`, and commands stored in the world (command blocks, their minecarts, NPCs) as `gamedirectors`, whoever wrote them. A command whose captured permission level is above the source's MUST answer `commands.generic.error.permissions` and MUST NOT run. A player SHALL be an operator only when `permissions.json` or `server.operators` list the XUID its login proved, or by the console's `/op`. Chat MUST carry the server's name for the sender. See the Commands quirks.
+Player commands SHALL run with permission `any`, or `gamedirectors` when the player is an operator; console lines MUST run as `owner`. A command whose captured permission level is above the source's MUST answer `commands.generic.error.permissions` and MUST NOT run. A player SHALL be an operator only when `permissions.json` or `server.operators` list the XUID its login proved, or by the console's `/op`. Chat MUST carry the server's name for the sender. See the Commands quirks.
 
 #### Scenario: Member runs an operator command
 - **WHEN** a non-operator player runs `/summon minecraft:cow 6 70 9`
@@ -487,6 +487,10 @@ Player commands SHALL run with permission `any`, or `gamedirectors` when the pla
 #### Scenario: Every overload
 - **WHEN** a member, a visitor or a custom player sends any overload of any command above `any`, by its name or an alias
 - **THEN** each answer is `commands.generic.error.permissions` and nothing changes
+
+#### Scenario: A command block runs a command
+- **WHEN** a command block, a minecart with one or an NPC runs a command, whoever wrote it
+- **THEN** it runs with permission `gamedirectors`: `/kick` works, `/op` and `/stop` answer `commands.generic.error.permissions`
 
 Evidence: crates/unastar/src/command/mod.rs (`prepare`), crates/unastar/src/command/context.rs (`player_permission`, `CommandSource::server`), crates/unastar/src/command/exec/op.rs (`OperatorList::level`, test `operators_cannot_op_like_bds`), crates/unastar/src/server/game/commands.rs (`handle_text`, tests `members_get_the_bds_permission_error_for_operator_commands`, `console_lines_run_with_server_permission`), crates/unastar/src/server/game/privilege_tests.rs (`players_run_no_overload_above_their_level`), crates/unastar/src/server/game/operator_blocks/tests/hostile.rs (`a_stored_command_may_run_these_commands_only`, `stored_commands_have_no_console_rights`), crates/unastar/src/server/game/mod.rs (test `configured_operators_are_granted_on_join_by_proven_xuid`), [docs/parity/commands.toml](../../../docs/parity/commands.toml) (`teleport`), [docs/quirks/bds.md](../../../docs/quirks/bds.md) (Commands / permission)
 
