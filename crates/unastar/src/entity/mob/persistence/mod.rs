@@ -32,6 +32,8 @@
 //! | `CustomNameVisible` | Byte | the name shows from afar (`minecraft:nameable` `always_show`), with `CustomName` |
 //! | `LeasherID` | Long | the `UniqueID` of the holder of the lead it is on ([`super::leash`]), when leashed |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
+//! | `Offers`, `TradeTier`, `TradeExperience`, ... | | a trader's offers and level ([`crate::entity::mob::trade::record`]) |
+//! | `UnastarBed`, `UnastarJobSite`, `UnastarBell` | List of Int | a villager's claims ([`crate::entity::mob::village::record`]) |
 //!
 //! Restoring spawns the mob without its lifecycle event, replays the saved
 //! groups (so a baby stays a baby and an adult keeps its adult components)

@@ -240,6 +240,10 @@ fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
 pub const ANVIL_INPUT_SLOT: u8 = 1;
 pub const ANVIL_MATERIAL_SLOT: u8 = 2;
 pub const STONECUTTER_INPUT_SLOT: u8 = 3;
+/// The two items a trade takes: public servers' numbers (PocketMine, Geyser);
+/// no capture has a trade.
+pub const TRADE_FIRST_SLOT: u8 = 4;
+pub const TRADE_SECOND_SLOT: u8 = 5;
 pub const LOOM_BANNER_SLOT: u8 = 9;
 pub const LOOM_DYE_SLOT: u8 = 10;
 pub const LOOM_PATTERN_SLOT: u8 = 11;
@@ -347,6 +351,17 @@ fn station_rule(kind: StationKind, name: Name) -> Option<ContainerRule> {
         .map(|&(_, slot, accepts)| rule(Store::Ui, slot, 1, accepts))
 }
 
+/// The trade screen's own containers: the two slots and the created output.
+fn trade_rule(name: Name) -> Option<ContainerRule> {
+    let slot = match name {
+        Name::Createdoutputcontainer => return player_rule(name),
+        Name::Trade2Ingredient1Container => TRADE_FIRST_SLOT,
+        Name::Trade2Ingredient2Container => TRADE_SECOND_SLOT,
+        _ => return None,
+    };
+    Some(rule(Store::Ui, slot, 1, SlotKind::Plain))
+}
+
 /// The rule of one of the player's own containers.
 fn player_rule(name: Name) -> Option<ContainerRule> {
     VALIDATORS
@@ -364,14 +379,13 @@ impl ScreenKind {
     }
 
     pub fn rule(self, name: Name) -> Option<ContainerRule> {
-        if matches!(self, ScreenKind::Block(_) | ScreenKind::Station(_))
-            && BLOCK_SCREEN_STANDARD.contains(&name)
-        {
+        if self.has_own_slots() && BLOCK_SCREEN_STANDARD.contains(&name) {
             return player_rule(name);
         }
         match self {
             ScreenKind::Block(screen) => return block_rule(screen, name),
             ScreenKind::Station(screen) => return station_rule(screen.kind, name),
+            ScreenKind::Trade(_) => return trade_rule(name),
             ScreenKind::None | ScreenKind::Inventory | ScreenKind::Workbench => {}
         }
         let screen = self.policy();
@@ -386,9 +400,17 @@ impl ScreenKind {
         Some(rule)
     }
 
+    /// The screen of a block or a trader, with slots of its own.
+    fn has_own_slots(self) -> bool {
+        matches!(
+            self,
+            ScreenKind::Block(_) | ScreenKind::Station(_) | ScreenKind::Trade(_)
+        )
+    }
+
     /// Destroy is only legal on the inventory and crafting-table screens.
     pub fn allows_destroy(self) -> bool {
-        !matches!(self, ScreenKind::Block(_) | ScreenKind::Station(_)) && self.policy().destroy
+        !self.has_own_slots() && self.policy().destroy
     }
 }
 

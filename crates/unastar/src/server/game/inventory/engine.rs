@@ -45,6 +45,7 @@ use unastar_rules::ids::Enchantment;
 
 mod copying;
 mod stations;
+mod trade;
 
 pub use stations::StationContext;
 
@@ -279,6 +280,8 @@ struct Request<'s, 'a> {
     /// The request's text fields (an anvil's new name).
     strings: &'s [BedrockString],
     station_use: Option<StationUse>,
+    /// What the trade of the request still takes.
+    owed: Vec<trade::Owed>,
 }
 
 /// Resolved slot address.
@@ -536,6 +539,9 @@ impl Request<'_, '_> {
     }
 
     fn craft_recipe(&mut self, net_id: u32, num_crafts: u32) -> Result<(), Status> {
+        if self.is_trading() {
+            return self.craft_trade(net_id, num_crafts);
+        }
         if self.ctx.locked_recipes.contains(&net_id) {
             // [INFERENCE] BDS's status for a locked recipe is not measured.
             return Err(Status::Actionrequestnotallowed);
@@ -610,6 +616,9 @@ impl Request<'_, '_> {
         amount: u8,
         source: &ItemStackRequestCerealSlotInfoData,
     ) -> Result<(), Status> {
+        if self.is_trading() {
+            return self.pay(amount, source);
+        }
         let slot = self
             .resolve(source)
             .ok_or(Status::Consumeditemoutofallowedslotrange)?;
@@ -661,6 +670,7 @@ impl Request<'_, '_> {
             .iter()
             .flatten()
             .any(|expected| expected.remaining != 0 && !expected.optional)
+            || self.owes()
         {
             return Err(Status::Expecteditemslotnotfullyconsumed);
         }
@@ -702,6 +712,13 @@ impl Request<'_, '_> {
             Action::CraftRecipeActionData(craft) => {
                 self.crafted = true;
                 self.craft_recipe(
+                    craft.recipe_net_id.raw_id,
+                    u32::from(craft.numberofrequestedcrafts),
+                )
+            }
+            Action::CraftRecipeAutoActionData(craft) if self.is_trading() => {
+                self.crafted = true;
+                self.craft_trade(
                     craft.recipe_net_id.raw_id,
                     u32::from(craft.numberofrequestedcrafts),
                 )
@@ -801,6 +818,7 @@ pub fn process(
         drops: Vec::new(),
         strings: &request.strings_to_filter,
         station_use: None,
+        owed: Vec::new(),
     };
     for action in &request.actions {
         if let Err(status) = req.action(action) {

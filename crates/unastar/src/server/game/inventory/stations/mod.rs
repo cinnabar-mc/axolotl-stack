@@ -74,6 +74,8 @@ pub enum StationUse {
     Enchant { levels: i32 },
     /// A stonecutter, cartography-table or loom craft.
     Crafted,
+    /// The offer at `index` of the open trade screen, used `times` times.
+    Trade { index: usize, times: u32 },
 }
 
 impl StationUse {
@@ -81,7 +83,7 @@ impl StationUse {
     pub fn levels(self) -> i32 {
         match self {
             Self::Anvil { levels } | Self::Enchant { levels } => levels,
-            Self::Grindstone { .. } | Self::Smithing | Self::Crafted => 0,
+            Self::Grindstone { .. } | Self::Smithing | Self::Crafted | Self::Trade { .. } => 0,
         }
     }
 }

@@ -70,6 +70,7 @@ pub mod timer_flags;
 pub mod transformation;
 pub mod variant;
 pub mod vex;
+pub mod village;
 
 use std::sync::Arc;
 
@@ -167,10 +168,8 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     ),
     (
         ActorComponent::Transformation,
-        "a transformation with added component groups, a delay nearby blocks \
-         shorten (zombie villager curing), a starting sound, dropped equipment \
-         or a kept owner has no behaviour: what BDS keeps across those is \
-         not measured",
+        "a transformation with added component groups or a kept owner has no \
+         behaviour: what BDS keeps across those is not measured",
     ),
     (
         ActorComponent::BehaviorStompTurtleEgg,
@@ -208,16 +207,9 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "villages are not implemented: there is none to walk through",
     ),
     (
-        ActorComponent::BehaviorMoveTowardsDwellingRestriction,
-        "villages are not implemented: no mob has a dwelling to return to",
-    ),
-    (
         ActorComponent::BehaviorOfferFlower,
-        "offers a poppy to a village child, and villagers cannot spawn",
-    ),
-    (
-        ActorComponent::Dweller,
-        "makes the mob part of a village, and villages are not implemented",
+        "offers a poppy to a village child, which takes none yet \
+         (behavior.take_flower)",
     ),
     (
         ActorComponent::PreferredPath,
@@ -268,6 +260,70 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         ActorComponent::CanJoinRaid,
         "raids are not implemented; there is none to join",
     ),
+    (
+        ActorComponent::BehaviorHide,
+        "villagers do not hide in a house when a bell rings: raids are not \
+         implemented",
+    ),
+    (
+        ActorComponent::Hide,
+        "marks a mob that hides (behavior.hide)",
+    ),
+    (
+        ActorComponent::BehaviorCelebrateSurvive,
+        "villagers celebrate a raid they survived, and raids are not implemented",
+    ),
+    (
+        ActorComponent::BehaviorMoveOutdoors,
+        "only a villager celebrating a survived raid gets the goal",
+    ),
+    (
+        ActorComponent::BehaviorMoveIndoors,
+        "a villager does not look for a roof in the evening; it goes to its bed \
+         at night",
+    ),
+    (
+        ActorComponent::BehaviorExploreOutskirts,
+        "a villager without work strolls instead of walking to the edge of its \
+         village: villages have no bounds",
+    ),
+    (
+        ActorComponent::BehaviorTradeInterest,
+        "a villager does not show what it would trade for the item a player \
+         holds",
+    ),
+    (
+        ActorComponent::BehaviorShareItems,
+        "villagers do not throw each other food",
+    ),
+    (
+        ActorComponent::BehaviorHarvestFarmBlock,
+        "farmers do not reap or sow",
+    ),
+    (
+        ActorComponent::BehaviorFertilizeFarmBlock,
+        "farmers do not use bone meal",
+    ),
+    (
+        ActorComponent::BehaviorInspectBookshelf,
+        "librarians do not walk to bookshelves",
+    ),
+    (
+        ActorComponent::BehaviorMakeLove,
+        "villagers do not breed: willingness and free beds are not implemented",
+    ),
+    (
+        ActorComponent::BehaviorReceiveLove,
+        "villagers do not breed (behavior.make_love)",
+    ),
+    (
+        ActorComponent::BehaviorPlay,
+        "village children do not play tag",
+    ),
+    (
+        ActorComponent::BehaviorTakeFlower,
+        "no iron golem offers a village child a poppy (behavior.offer_flower)",
+    ),
 ];
 
 /// Register every mob component kind (besides the core kinds of
@@ -300,9 +356,7 @@ pub fn register_component_kinds(
     inert::<bodies::Transient>(builder)?;
     inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
-    inert::<bodies::BehaviorMoveTowardsDwellingRestriction>(builder)?;
     inert::<bodies::BehaviorOfferFlower>(builder)?;
-    inert::<bodies::Dweller>(builder)?;
     inert::<bodies::PreferredPath>(builder)?;
     golem::register_component_kinds(builder)?;
     inert::<bodies::BehaviorPetSleepWithOwner>(builder)?;
@@ -315,6 +369,22 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorMoveToRandomBlock>(builder)?;
     inert::<bodies::BehaviorMoveToVillage>(builder)?;
     inert::<bodies::CanJoinRaid>(builder)?;
+    inert::<bodies::BehaviorHide>(builder)?;
+    inert::<bodies::Hide>(builder)?;
+    inert::<bodies::BehaviorCelebrateSurvive>(builder)?;
+    inert::<bodies::BehaviorMoveOutdoors>(builder)?;
+    inert::<bodies::BehaviorMoveIndoors>(builder)?;
+    inert::<bodies::BehaviorExploreOutskirts>(builder)?;
+    inert::<bodies::BehaviorTradeInterest>(builder)?;
+    inert::<bodies::BehaviorShareItems>(builder)?;
+    inert::<bodies::BehaviorHarvestFarmBlock>(builder)?;
+    inert::<bodies::BehaviorFertilizeFarmBlock>(builder)?;
+    inert::<bodies::BehaviorInspectBookshelf>(builder)?;
+    inert::<bodies::BehaviorMakeLove>(builder)?;
+    inert::<bodies::BehaviorReceiveLove>(builder)?;
+    inert::<bodies::BehaviorPlay>(builder)?;
+    inert::<bodies::BehaviorTakeFlower>(builder)?;
+    village::register_component_kinds(builder)?;
     ranged::register_component_kinds(builder)?;
     riding::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;

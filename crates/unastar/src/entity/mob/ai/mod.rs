@@ -36,6 +36,7 @@ mod melee;
 mod mount;
 pub(crate) mod nearby;
 mod ocelot_attack;
+mod open_door;
 mod owner;
 mod path;
 mod pickup;
@@ -55,6 +56,7 @@ pub(crate) mod swim_squid;
 mod targeting;
 mod timer_flags;
 mod turns;
+mod villager;
 
 pub(crate) use raid_garden::Appetite;
 pub(crate) use targeting::{Candidate, untargetable_player};
@@ -207,6 +209,8 @@ struct Deferred {
     spells: Vec<(Entity, spell::SpellWork)>,
     /// Items admired and traded.
     hands: Vec<(Entity, HandWork)>,
+    /// Villagers lying down and getting up.
+    beds: Vec<(Entity, super::village::bed::BedWork)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -348,10 +352,23 @@ pub fn tick_mob_ai(
             HandWork::Trade => barter::trade(world, entity),
         }
     }
+    for (entity, work) in deferred.beds.drain(..) {
+        super::village::bed::finish(world, entity, work);
+    }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
     }
     effect_aura::tick_effect_auras(world, &scratch.mobs, &scratch.nearby, tick);
+    open_door::tick_door_openers(
+        world,
+        scratch
+            .mobs
+            .iter()
+            .filter(|(_, turn)| *turn != Turn::Die)
+            .map(|&(entity, _)| entity),
+        &scratch.nearby,
+        tick,
+    );
     break_door::tick_door_breakers(
         world,
         scratch
@@ -421,13 +438,14 @@ fn think(
         jump_power,
         physics.gravity,
     );
-    // Door openers (`minecraft:annotation.open_door`) do not open doors
-    // yet, so a closed one is a wall to them.
-    if mob
-        .get::<ActorFlags>()
-        .is_some_and(|f| f.get(actor_flags::DOOR_OPENER).unwrap_or(false))
+    // Door openers (`minecraft:annotation.open_door`, `open_door`) tell
+    // doors apart as breakers do: they cross the wooden ones.
+    if policy.can_open_doors
+        && mob
+            .get::<ActorFlags>()
+            .is_some_and(|f| f.get(actor_flags::DOOR_OPENER).unwrap_or(false))
     {
-        policy.can_open_doors = false;
+        policy.door_breaker = true;
     }
 
     let MobBrain {
@@ -993,6 +1011,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     }
     if let Some(work) = effects.hand {
         deferred.hands.push((entity, work));
+    }
+    if let Some(work) = effects.bed {
+        deferred.beds.push((entity, work));
     }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)

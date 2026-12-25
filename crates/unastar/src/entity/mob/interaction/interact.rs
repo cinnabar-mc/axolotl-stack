@@ -95,7 +95,9 @@ pub fn player_interact(
     });
     if used {
         world.entity_mut(target).insert(Persistent);
-    } else if !super::pets::command_pet(world, player, target) {
+    } else if !super::pets::command_pet(world, player, target)
+        && !crate::server::game::trading::open(world, player, target)
+    {
         crate::entity::riding::requests::use_on(world, player, target);
     }
 }

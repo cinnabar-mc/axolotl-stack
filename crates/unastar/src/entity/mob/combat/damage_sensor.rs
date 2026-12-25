@@ -16,11 +16,54 @@
 use bevy_ecs::prelude::*;
 use tracing::warn;
 use unastar_data::actor_components::body::ActorDamageCause;
+use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
 
 use super::Hit;
+use super::hit::HurtTimer;
+use crate::ecs::resources::TickCounter;
+use crate::entity::components::Health;
+use crate::entity::effects;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::components::damage_sensor::HAS_DAMAGE_FATAL;
 use crate::entity::mob::components::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
 use crate::entity::mob::events::{MobFacts, fire_event};
+
+/// The facts of a mob that is being hurt: `has_damage` asks about the hit,
+/// `fatal` whether it kills.
+struct HitFacts<'w> {
+    mob: MobFacts<'w>,
+    hit: Hit,
+}
+
+impl HitFacts<'_> {
+    /// Whether the hit takes what health the mob has left, by the hurt timer,
+    /// Resistance and absorption. What it wears is not counted.
+    fn fatal(&self) -> bool {
+        let (world, mob) = (self.mob.world, self.mob.entity);
+        let Some(health) = world.get::<Health>(mob) else {
+            return false;
+        };
+        let now = world.resource::<TickCounter>().current;
+        let absorbed = world
+            .get::<HurtTimer>(mob)
+            .filter(|timer| now < timer.until_tick)
+            .map_or(0.0, |timer| timer.last_damage);
+        let damage = effects::resisted(world, mob, self.hit.damage - absorbed);
+        damage >= health.current + effects::absorption(world, mob)
+    }
+}
+
+impl FilterContext for HitFacts<'_> {
+    fn fact(&self, subject: Subject, test: &FilterTest) -> Option<Fact> {
+        if test.builtin() != Some(BuiltinTest::HasDamage) {
+            return self.mob.fact(subject, test);
+        }
+        // The component refuses every other value.
+        Some(Fact::Matches(
+            test.value.as_str()? == HAS_DAMAGE_FATAL && self.fatal(),
+        ))
+    }
+}
 
 /// The sensor's verdict on one hit.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,10 +85,13 @@ pub fn sense(world: &mut World, target: Entity, hit: Hit) -> Sensed {
     let Some(index) = config.triggers.iter().position(|trigger| {
         trigger.cause.is_none_or(|cause| cause == hit.cause)
             && trigger.filter.as_ref().is_none_or(|filter| {
-                filter.evaluate(&MobFacts {
-                    world,
-                    entity: target,
-                    other: hit.attacker,
+                filter.evaluate(&HitFacts {
+                    mob: MobFacts {
+                        world,
+                        entity: target,
+                        other: hit.attacker,
+                    },
+                    hit,
                 })
             })
     }) else {

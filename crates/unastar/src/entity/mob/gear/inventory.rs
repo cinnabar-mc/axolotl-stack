@@ -28,6 +28,11 @@ impl MobInventory {
         }
     }
 
+    /// The items stay with the mob when it dies.
+    pub fn is_private(&self) -> bool {
+        self.private
+    }
+
     pub fn size(&self) -> usize {
         self.slots.len()
     }

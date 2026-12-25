@@ -689,7 +689,7 @@ fn update_flag(world: &mut World, entity: Entity, flag: u32, on: bool) {
 }
 
 /// The absorption an actor has (players and mobs alike).
-fn absorption(world: &World, entity: Entity) -> f32 {
+pub(crate) fn absorption(world: &World, entity: Entity) -> f32 {
     world.get::<Absorption>(entity).map_or(0.0, |a| a.0)
 }
 

@@ -64,6 +64,7 @@ pub(crate) mod roster;
 pub(crate) mod signs;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub(crate) mod trading;
 pub mod types;
 pub(crate) mod utility;
 
@@ -559,6 +560,12 @@ impl GameServer {
         ecs.world_mut().add_observer(fire::note_fire);
         ecs.world_mut()
             .add_observer(crate::entity::mob::leash::knot::break_with_fence);
+        ecs.world_mut()
+            .insert_resource(crate::entity::mob::village::poi::PointsOfInterest::new(
+                &blocks,
+            ));
+        ecs.world_mut()
+            .add_observer(crate::entity::mob::village::poi::note_change);
         register_chunk_systems(ecs.schedule_mut());
 
         // Domain systems in PacketApplySet (movement, inventory, chunks run parallel)
@@ -820,6 +827,33 @@ impl GameServer {
             containers::tick_block_containers
                 .in_set(EntityLogicSet)
                 .after(falling::process_gravity_checks)
+                .before(tick_block_breaking),
+        );
+        // Trades that cannot go on, and traders that earned their next tier
+        // (exclusive: moves the items of a trade screen).
+        ecs.schedule_mut().add_systems(
+            (
+                trading::close_ended_trades,
+                crate::entity::mob::trade::tick_level_ups,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::combat::death::tick_dying)
+                .after(crate::entity::mob::life::transformation::tick_transformations)
+                .before(tick_block_breaking),
+        );
+        // Villagers: disturbed sleepers, the hour, then beds, job sites and
+        // bells (exclusive: a freed bed edits its chunk).
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::village::bed::tick_asleep,
+                crate::entity::mob::village::tick_schedulers,
+                crate::entity::mob::village::tick_dwellers,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(crate::world::clock::tick_world_clock)
+                .after(crate::entity::mob::combat::death::tick_dying)
                 .before(tick_block_breaking),
         );
         // Station windows whose block is gone (exclusive: moves their items).
@@ -1088,6 +1122,9 @@ impl GameServer {
             .add_systems(cleanup_despawned_entities.in_set(CleanupSet));
         ecs.schedule_mut()
             .add_systems(crate::world::light::forget_unloaded_columns.in_set(CleanupSet));
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::village::poi::forget_unloaded_columns.in_set(CleanupSet),
+        );
 
         ecs.world_mut().insert_resource(
             books::BookItems::resolve(&items).expect("vanilla book and quill and written book"),

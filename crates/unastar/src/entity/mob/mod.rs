@@ -40,6 +40,8 @@ pub mod native;
 pub mod net;
 pub mod persistence;
 pub mod state;
+pub mod trade;
+pub mod village;
 
 #[cfg(test)]
 mod tests;

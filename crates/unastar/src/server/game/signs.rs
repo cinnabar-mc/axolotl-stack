@@ -200,7 +200,7 @@ fn sign_use(held: &str) -> Option<SignUse> {
 }
 
 /// Text colour (ARGB) a dye gives sign text, as BDS 1.26.51 stores it.
-fn dye_color(item: &str) -> Option<i32> {
+pub(crate) fn dye_color(item: &str) -> Option<i32> {
     // Measured on BDS 1.26.51 (`testdata/bds-placements-followup.json`,
     // one sign per dye).
     let rgb: u32 = match item.strip_prefix("minecraft:")?.strip_suffix("_dye")? {

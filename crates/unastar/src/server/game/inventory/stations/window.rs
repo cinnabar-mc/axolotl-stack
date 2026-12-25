@@ -176,6 +176,10 @@ pub(in crate::server::game::inventory) fn before_response(
     let levels = if creative { 0 } else { used.levels() };
     match used {
         StationUse::Smithing | StationUse::Crafted => AfterResponse::Nothing,
+        StationUse::Trade { index, times } => {
+            crate::server::game::trading::sold(world, player, index, times);
+            AfterResponse::Nothing
+        }
         StationUse::Grindstone { value } => {
             let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
             AfterResponse::Orbs {

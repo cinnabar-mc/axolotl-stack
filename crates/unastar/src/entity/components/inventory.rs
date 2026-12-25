@@ -499,6 +499,8 @@ pub enum ScreenKind {
     Block(BlockScreen),
     /// A station's window (anvil, grindstone, enchanting table, ...).
     Station(StationScreen),
+    /// The trade screen of this mob (`server::game::trading`).
+    Trade(Entity),
 }
 
 /// The container block a window shows: the clicked block, its kind and the

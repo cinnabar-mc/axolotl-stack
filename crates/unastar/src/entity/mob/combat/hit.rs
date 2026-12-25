@@ -329,7 +329,10 @@ fn hurt_mob_with(
             crate::server::game::hunger::exhaust_player(world, target, |values| values.damage);
         }
     }
-    if dead {
+    let rises = dead
+        && sensor_trigger.is_some()
+        && crate::entity::mob::life::transformation::rises(world, target);
+    if dead && !rises {
         death::begin_death(world, target);
     } else if applied > 0.0 {
         enchant_armour::thorns(world, target, &hit);

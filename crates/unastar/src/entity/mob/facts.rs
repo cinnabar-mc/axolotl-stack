@@ -19,19 +19,29 @@ use super::ai::Candidate;
 use super::components::color::color_of;
 use super::constants::{DYE_ITEMS, FIRE_IMMUNE_CAUSES, HURT_TICKS, MAGMA_BLOCK};
 use super::state::{AttackTarget, LastHurt};
+use super::village::bed::Asleep;
 use crate::entity::components::{EffectType, Effects, Health, Player, Position};
 use crate::entity::systems::BlockSource;
+use crate::world::ecs::ChunkManager;
+use crate::world::rules::WorldTime;
+
+const OVERWORLD_DIMENSION: i32 = 0;
 
 /// The tests [`fact`] answers.
 pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
     match test {
-        BuiltinTest::HasNametag | BuiltinTest::TargetDistance => subject == Subject::Self_,
+        BuiltinTest::HasNametag | BuiltinTest::InOverworld | BuiltinTest::TargetDistance => {
+            subject == Subject::Self_
+        }
+        // The world's clock: the same for every subject.
+        BuiltinTest::HourlyClockTime => true,
         BuiltinTest::ActorHealth
         | BuiltinTest::HasMobEffect
         | BuiltinTest::HasTarget
         | BuiltinTest::IsColor
         | BuiltinTest::IsMissingHealth
         | BuiltinTest::IsRaider
+        | BuiltinTest::IsSleeping
         | BuiltinTest::OnFire
         | BuiltinTest::OnHotBlock
         | BuiltinTest::TakingFireDamage => matches!(subject, Subject::Self_ | Subject::Other),
@@ -76,6 +86,21 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
                     == Some(want),
             )
         }
+        BuiltinTest::HourlyClockTime => {
+            Fact::Number(world.get_resource::<WorldTime>()?.time_of_day() as f64)
+        }
+        // A server runs one dimension, the configured one.
+        BuiltinTest::InOverworld => Fact::Bool(
+            world
+                .get_resource::<ChunkManager>()
+                .is_none_or(|chunks| chunks.dimension() == OVERWORLD_DIMENSION),
+        ),
+        BuiltinTest::IsSleeping => Fact::Bool(
+            world.get::<Asleep>(entity).is_some()
+                || world
+                    .get::<crate::entity::player_life::sleep::Sleeping>(entity)
+                    .is_some(),
+        ),
         // Raids are not implemented: no actor is ever part of one.
         BuiltinTest::IsRaider => Fact::Bool(false),
         _ => return None,

@@ -31,6 +31,8 @@ pub struct StationContext<'a> {
     pub levels: i32,
     /// The enchanting offers the player was last shown.
     pub offered: Option<&'a Offered>,
+    /// The offers of the trader whose screen is open.
+    pub offers: Option<&'a [crate::server::game::trading::OpenOffer]>,
 }
 
 /// Inputs that make nothing, and anvil work the player cannot pay for.

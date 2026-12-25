@@ -236,14 +236,11 @@ fn compile_shareables(
         .items
         .iter()
         .map(|item| {
-            for (set, feature) in [
-                (item.barter && !item.admire, "barter without admire"),
-                (item.pickup_only, "pickup_only"),
-                (item.craft_into.is_some(), "craft_into"),
-            ] {
-                if set {
-                    return Err(EquipmentError::ShareableFeature(feature));
-                }
+            // `pickup_only` items are not shared and `craft_into` ones are
+            // crafted before they are: nothing shares items yet
+            // (`behavior.share_items`).
+            if item.barter && !item.admire {
+                return Err(EquipmentError::ShareableFeature("barter without admire"));
             }
             Ok(ShareableEntry {
                 item: modern(ItemMatcher::parse(&item.item)?, &item.item, items),

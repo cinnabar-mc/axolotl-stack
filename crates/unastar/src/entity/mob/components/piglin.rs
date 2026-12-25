@@ -162,6 +162,12 @@ pub fn register_component_kinds(
                 metadata.set_byte(ids::CONTAINER_TYPE, CONTAINER_TYPE_NONE);
                 metadata.set_int(ids::CONTAINER_SIZE, empty.size() as i32);
             }
+            // BDS 1.26.51's villager summon carries it, the piglin's does not.
+            crate::entity::mob::ai::set_flag(
+                entity,
+                actor_flags::CONTAINER_IS_PRIVATE,
+                empty.is_private(),
+            );
         },
         |entity| {
             entity.remove::<MobInventory>();

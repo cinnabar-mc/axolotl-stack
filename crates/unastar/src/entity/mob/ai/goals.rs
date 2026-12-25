@@ -116,10 +116,16 @@ pub enum Goal {
     Barter,
     GoHome,
     NearestPrioritizedTarget,
+    TradeWithPlayer,
+    LookAtTradingPlayer,
+    Sleep,
+    Work,
+    Mingle,
+    ReturnToDwelling,
 }
 
 impl Goal {
-    const ALL: [Goal; 66] = [
+    const ALL: [Goal; 72] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -186,6 +192,12 @@ impl Goal {
         Goal::Barter,
         Goal::GoHome,
         Goal::NearestPrioritizedTarget,
+        Goal::TradeWithPlayer,
+        Goal::LookAtTradingPlayer,
+        Goal::Sleep,
+        Goal::Work,
+        Goal::Mingle,
+        Goal::ReturnToDwelling,
     ];
 
     /// Its number is its place in [`Goal::ALL`] (checked below).
@@ -221,7 +233,14 @@ impl Goal {
             Goal::MoveTowardsTarget | Goal::AvoidBlock | Goal::GoHome => GoalControls::MOVE,
             Goal::AdmireItem => GoalControls::MOVE | GoalControls::LOOK,
             Goal::Barter => GoalControls::NONE,
-            // The pet and cat goals carry their controls (`owner::goal_specs`).
+            // The pet, cat and villager goals carry their controls
+            // (`owner::goal_specs`, `villager::goal_specs`).
+            Goal::TradeWithPlayer
+            | Goal::LookAtTradingPlayer
+            | Goal::Sleep
+            | Goal::Work
+            | Goal::Mingle
+            | Goal::ReturnToDwelling => GoalControls::NONE,
             Goal::StayWhileSitting
             | Goal::FollowOwner
             | Goal::TeleportToOwner
@@ -277,6 +296,7 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
     out.clear();
     let entity = world.entity(entity);
     super::owner::goal_specs(entity, out);
+    super::villager::goal_specs(entity, out);
     let priorities = [
         (Goal::Float, entity.get::<FloatGoal>().map(|g| g.priority)),
         (
@@ -716,6 +736,8 @@ pub struct Effects {
     pub group_size: Option<GroupSize>,
     /// What the mob does with an item it admires.
     pub hand: Option<super::HandWork>,
+    /// The mob lies down in its bed or gets up.
+    pub bed: Option<crate::entity::mob::village::bed::BedWork>,
 }
 
 #[derive(Debug, Default)]
@@ -775,6 +797,7 @@ pub struct GoalStates {
     pub(super) send_event: super::spell::SpellState,
     pub(super) leash: super::leash::LeashWalk,
     pub(super) owner: super::owner::OwnerState,
+    pub(super) villager: super::villager::VillagerState,
     pub(super) beg: super::beg::BegState,
     pub(super) ocelot: super::ocelot_attack::OcelotAttackState,
     /// Ticks the swell goal has run.
@@ -1349,6 +1372,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Barter => self.barter_can_start(),
             Goal::GoHome => self.go_home_can_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
+            Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => self.trading(),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_can_start(goal),
+            Goal::ReturnToDwelling => self.return_can_start(),
         }
     }
 
@@ -1363,6 +1389,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::AdmireItem => self.admire_can_start(),
             Goal::GoHome => self.go_home_can_continue(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_continue(),
+            Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => self.trading(),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_can_continue(goal),
+            Goal::ReturnToDwelling => !self.nav.is_done(),
             Goal::WakeUpFriends => self.config::<WakeUpFriendsGoal>().is_some(),
             Goal::Swell => self.lit(),
             Goal::HopFloat => self.hop_float_can_start(),
@@ -1589,6 +1618,10 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Barter => self.effects.hand = Some(super::HandWork::Trade),
             Goal::GoHome => self.go_home_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
+            Goal::TradeWithPlayer => self.nav.stop(self.movement),
+            Goal::LookAtTradingPlayer => {}
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_start(goal),
+            Goal::ReturnToDwelling => self.return_start(),
         }
     }
 
@@ -1629,6 +1662,9 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::ControlledByPlayer => {}
             Goal::AvoidBlock => self.avoid_block_stop(),
             Goal::GoHome => self.go_home_stop(),
+            Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => {}
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_stop(goal),
+            Goal::ReturnToDwelling => self.nav.stop(self.movement),
             Goal::NearestPrioritizedTarget => {
                 self.target_stop(super::targeting::TargetSource::Prioritized)
             }
@@ -1729,6 +1765,10 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FollowOwner => self.follow_owner_tick(),
             Goal::Beg => self.beg_tick(),
             Goal::OcelotAttack => self.ocelot_attack_tick(),
+            Goal::TradeWithPlayer => self.nav.stop(self.movement),
+            Goal::LookAtTradingPlayer => self.look_at_customer(),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_tick(goal),
+            Goal::ReturnToDwelling => {}
             Goal::WakeUpFriends => self.wake_tick(),
             Goal::Leash => self.leash_tick(),
             Goal::Swell => {
