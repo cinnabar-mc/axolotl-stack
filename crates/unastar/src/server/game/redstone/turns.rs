@@ -76,6 +76,12 @@ pub(super) struct Decided {
     written: Vec<IVec3>,
     /// What had power before the update.
     powered: HashMap<IVec3, bool>,
+    /// The power last acted on by what the update found with another, and the strength
+    /// comparators gave until it. A chunk that is saved before the next tick has to
+    /// say so ([`Redstone::left`]): nothing of the update is in its blocks yet, and a
+    /// circuit that loads decides it again.
+    pub(super) acted_on: HashMap<IVec3, bool>,
+    pub(super) gave: HashMap<IVec3, u8>,
 }
 
 impl Decided {
@@ -85,6 +91,8 @@ impl Decided {
         self.acts.retain(|act| stays(&act.pos()));
         self.written.retain(&stays);
         self.powered.retain(|pos, _| stays(pos));
+        self.acted_on.retain(|pos, _| stays(pos));
+        self.gave.retain(|pos, _| stays(pos));
     }
 }
 
@@ -459,6 +467,8 @@ impl Redstone {
     /// The end of a tick: decide what the update of the next one does, if it has one.
     pub(crate) fn decide(&mut self, registry: &BlockRegistry, world: &(impl Circuit + ?Sized)) {
         self.decided.powered.clone_from(&self.powered);
+        self.decided.acted_on.clear();
+        self.decided.gave.clear();
         let Some(table) = self.table.clone() else {
             return;
         };

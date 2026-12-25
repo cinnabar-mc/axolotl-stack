@@ -690,8 +690,11 @@ impl Redstone {
         // One that is to ring in the next tick has not heard of its power yet.
         let bells = self.bells.values().flatten();
         out.extend(bells.map(|pos| (*pos, Wait::Power, 0)));
-        let given = self.comparators.iter().filter(|(_, given)| **given > 0);
-        out.extend(given.map(|(pos, given)| (*pos, Wait::Output, u64::from(*given))));
+        let given = self.comparators.iter().map(|(pos, given)| {
+            let shown = self.decided.gave.get(pos).unwrap_or(given);
+            (*pos, Wait::Output, u64::from(*shown))
+        });
+        out.extend(given.filter(|(.., given)| *given > 0));
         out
     }
 
@@ -741,7 +744,8 @@ impl Redstone {
             if !shows_nothing {
                 continue;
             }
-            let acted_on = match self.powered.get(&pos) {
+            let last = self.decided.acted_on.get(&pos);
+            let acted_on = match last.or_else(|| self.powered.get(&pos)) {
                 Some(acted_on) => *acted_on,
                 // It loaded and still waits for its first update.
                 None if self.unseen.contains(&pos) => match self.was.get(&pos) {
@@ -1096,7 +1100,8 @@ impl Redstone {
                     }
                 }
                 Change::Comparator(pos, out) => {
-                    self.comparators.insert(pos, out);
+                    let gave = self.comparators.insert(pos, out).unwrap_or(0);
+                    self.decided.gave.insert(pos, gave);
                     let name = if out > 0 {
                         table.blocks.powered_comparator
                     } else {
@@ -1143,6 +1148,9 @@ impl Redstone {
                 });
             }
             let was = before.unwrap_or(false);
+            if was != powered {
+                self.decided.acted_on.insert(pos, was);
+            }
             let Some(state) = world.block_at(pos) else {
                 continue;
             };
