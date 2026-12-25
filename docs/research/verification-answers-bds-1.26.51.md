@@ -199,3 +199,56 @@ instrument and under heads. Both worlds say the same. Fixture: `note_blocks.json
 - A note block set on a block of redstone or a redstone torch is powered from the start and makes no sound then; struck by hand it plays the harp
   (`HAND=redstone_block,redstone_torch ... --label note_blocks_hand`).
 - **Not measured** (no note block stands on them): bubble columns, chalkboards, flowing water and lava, moving blocks, powered repeaters, unlit redstone torches.
+
+## Structures that spawn mobs
+
+`TIME=midnight|noon [KEEP=1] technical.py run structure_spawns --label structures_midnight...`, `backlog_tables.py structure-spawns`: seed 12345, ten minutes a run, each twice; a still player some 30 blocks
+from the middle of each structure and one out of its reach. Fixture: `structure_spawns.json`.
+
+- **Swamp hut:** witches, one at a time, in the middle column of its box (1107, -3868), on the floor at 66, in light 0 or 1: 39 and 46 in ten minutes at midnight, none at noon. The other witches near it
+  come everywhere else too. **The cat comes once:** taken away after a minute, none came again in any of the nine runs.
+- **Ocean monument:** guardians, day and night, 843 to 922 in ten minutes when each is taken away, most in twos and threes, never outside; in some 16 columns, 7 heights and 11 chunks, not in one middle column.
+  An elder guardian never came; three are there from the start and stay.
+- **Pillager outpost:** pillagers, day and night, one or two at a time, always at (552, 120) on the floor at 159, the top of the tower: the middle column of that chunk's piece. 55 to 81 in ten minutes.
+- **Left alone** at most 17 to 29 guardians, 11 to 14 pillagers and 2 to 5 witches were there at once. They despawn: guardians from some 270 ticks on, most between 600 and 800.
+
+## T2. What stays loaded without ticking
+
+Reported by the Helix project's public issues for another version, measured here on 1.26.51. Fixture: `loaded_chunks.json`.
+
+**How it is seen.** Neither commands nor scripts reach a chunk that does not tick, an actor in it shows only once it has ticked, and the files hold only chunks that changed. So a scout comes to the place
+(`arrivals`): in natural terrain a chunk that is loaded ticks within one tick, one that has to be made takes 10 and more. The home of the other players, where chunks are loaded that do not tick,
+is the control. For places that have ticked, an armor stand tells when they go (`kept_time`).
+
+| Place, its player 5,000 blocks away | Loaded |
+|---|---|
+| the own spawn point (`/spawnpoint`), its player was never there | **3 x 5 chunks**: 1 to the east and west, 2 to the north and south |
+| the own spawn point, its player was there | everything that was loaded around the player stays, two minutes at least |
+| the own spawn point by a respawn anchor in the Nether | stays |
+| the own spawn point by a bed | stays, watched for ten seconds |
+| the world's spawn, for a player without a spawn point | stays while that player is online |
+| the world's spawn, set by command, nobody's spawn point | no |
+| a place left behind, with nothing, a chest, a hopper, a clock, a mob, an item | gone after 3 ticks |
+| a map taken along; a map in a frame | gone after 3 ticks |
+
+- **None of it ticks**: a hopper at the world's spawn moved nothing while its player was away. With nobody online nothing is loaded, five minutes after the last one left and from the first tick after a
+  restart: BDS has no spawn chunks as Java had.
+- What is kept goes when its player leaves the game.
+- No 15 x 15 or 17 x 17 chunks appear anywhere. In three early runs places of players who had just hung or been given a map stayed 25 seconds and more, those of players without one too; four later runs
+  made for it, two of them with the same timing, show nothing of it. What held them is not known.
+- Scripts are no use for what is in a bundle: BDS stops when a script reads it from a player's slot.
+- Redstone in such chunks runs on and commands do not reach them: `technical-bds-1.26.51.md`, L2.
+
+## T2. Contraptions
+
+Fixture: `contraptions.json`.
+
+- **Within a tick the newest moves first**, arrows and lit TNT alike, whatever their chunks, beside a player as in a ticking area. What is made next takes the place in that order of the last that went, so
+  after eight went the next eight move oldest first. After a restart the order goes chunk by chunk, in each the newest first.
+- **An actor that a piston takes out of a chunk that does not tick** hangs where it is put. It goes on 1 to 3 ticks after any actor is made, here or in the Nether, after a teleport, and when its old chunk ticks.
+- **Hopper:** it takes an item up to 9/16 of a block from its middle, within a tick, not one at 10/16. In the first column of a chunk it leaves the item whose middle is over the line in the chunk before;
+  in the last column it takes the one over the line in the chunk after. Measured along x.
+- **What a dispenser or dropper drops into stairs** leaves them by the low side, upright and upside down.
+- **TNT in a block** stays there; its first tick there lifts it to the next whole block, no more.
+- **A full composter over a full hopper** stays full; over one with room it is empty a tick later. Nothing is lost.
+- **Not measured:** hanging blocks (structures tell what they load, two ways by a terrain feature placed nothing) and the trident beside a pushed block.

@@ -329,6 +329,11 @@ recheck = ["^commands:"]
 gaps = ["^commands:.*not (measured|captured)"]
 
 [[session]]
+id = "T2"
+title = "What contraptions rest on, and what stays loaded: asked by no row"
+work = 2
+
+[[session]]
 id = "N1"
 title = "Packets nobody has triggered"
 work = 3

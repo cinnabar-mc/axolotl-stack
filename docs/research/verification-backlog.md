@@ -68,6 +68,7 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | | [B5a](#b5a-blocks-that-act-on-their-own) blocks that act on their own | 31 | 0 | 44 | 2 | yes |
 | | [X2, X5, X7](#sessions-that-settle-contraptions-and-glitches) portals, stops, the End's doors | 4 | 0 | 25 | 2 to 3 | mostly |
 | 35 | [M16](#m16-pistons-with-a-block-in-the-way) pistons with a block in the way | 1 | 0 | 1 | 1 | yes |
+| 36 | [T2](#t2-what-contraptions-rest-on-and-what-stays-loaded) contraptions, loaded chunks | 0 | 0 | 0 | 2 | yes |
 
 Sessions 1 to 10 close 4,651 rows now and 5,927 with the open branches: about nine in ten of the rows that wait for BDS alone. They are mostly breadth,
 "does what we do for one hold for all", and cheap. Sessions 11 to 29 hold most of the texts: guessed numbers and rules, few rows
@@ -641,6 +642,31 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Record:** position and motion of the actor and the item each tick, damage, `on_ground`, and where each ends when the head goes back.
 - **Settles:** the provisional text and the unmeasured directions of `systems:world.pistons`.
 - **Client:** none needed.
+
+### T2. What contraptions rest on, and what stays loaded
+
+Reported by the Helix project's public issues for another version; each line is a question to BDS 1.26.51. How a chunk queues its scheduled ticks, and the lava that follows from it,
+belong to another session.
+
+- **Set up:** script pack; players far from every watched place; an armor stand in each chunk of 19 x 19 around it: a script finds it by its id as long as the chunk is loaded.
+- **Do, what stays loaded without ticking:**
+  1. `/spawnpoint` at one place, then another; a second player's; the owner leaves, comes back, dies; `/clearspawnpoint`; `/setworldspawn`; a bed, a respawn anchor.
+  2. A map drawn at a place, its holder then 5,000 blocks away: the map in the inventory, in a bundle, in a chest, in a frame, on the ground, not drawn yet; taken out of the bundle there; its holder gone.
+  3. A pearl over a bubble column in such a place, its thrower far away, when the place unloads.
+  4. A clock of repeaters and a counter in such a place, and what they show when it ticks again. `/setblock` there.
+- **Do, side by side in cells:**
+  1. A block of sand, gravel, concrete powder, suspicious sand and gravel, an anvil, a dragon egg, a snow layer and a pointed dripstone hung without support by script; an arrow, a trident, a fishing hook, a snowball,
+     an egg, a potion and a wind charge into each: the tick it falls.
+  2. A hopper at a chunk's border, items over it on both sides, the middle of each in steps of 1/16 across.
+  3. Arrows and wind charges that would meet, made in either order, in one chunk and across two; again after a save.
+  4. A piston in a chunk that ticks pulls and pushes an actor out of one that does not; then an actor is made elsewhere, in this dimension and another; `/tp`.
+  5. A trident stuck 1/16 to 8/16 from each edge of a block that a piston pushes in each direction, the new block a slab, a fence or air.
+  6. A dispenser facing down into stairs of each direction and half: where the item goes.
+  7. TNT made in a block, and teleported into one at each tick of its fuse.
+  8. A full composter over an empty and over a full hopper.
+- **Record:** the loaded chunks each tick with their shape; positions each tick; blocks.
+- **Settles:** gaps of ours that no row asks about: what keeps chunks loaded beside players and ticking areas.
+- **Client:** can do it.
 
 ### N1. Packets nobody has triggered
 

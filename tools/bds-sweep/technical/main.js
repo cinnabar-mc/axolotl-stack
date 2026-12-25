@@ -265,8 +265,8 @@ function* session() {
       } catch (error) {
         cell.errors.push(`t=${cell.t} ${error} ${error.stack ?? ''}`);
       }
-      // Whatever the server's stop cuts off is printed by then.
-      if (shared.session) flush(cell);
+      // Whatever the server's stop cuts off is printed by then; `live` prints as it goes.
+      if (shared.session || options.live) flush(cell);
     }
     if (shared.session === 1) print({ tick: t, stop: t === options.stop });
     // Scenarios that know when they are done need not fill their time.

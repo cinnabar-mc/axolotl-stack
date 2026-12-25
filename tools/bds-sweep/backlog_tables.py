@@ -1,6 +1,7 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
     python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | living | surroundings | mobs | pushed | handled | growth | bone-meal | poplars | borders | settling | note-blocks
+        | structure-spawns | loaded-chunks | contraptions
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -997,5 +998,163 @@ def note_blocks() -> None:
     print(len(first), 'blocks,', {kind: len(names) for kind, names in sorted(table.items())}, heads, 'lost', sorted({name for name, _ in lost if name not in first}))
 
 
+def cases(path: Path) -> dict:
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def shut(value: object) -> str:
+    return json.dumps(value, separators=(',', ':'))
+
+
+def structure_spawns() -> None:
+    """What a swamp hut, an ocean monument and a pillager outpost spawn, and the same beside them."""
+    wanted = {'swamp hut': ('witch', 'cat'), 'ocean monument': ('guardian', 'elder_guardian'), 'pillager outpost': ('pillager',)}
+    sources, out = [], []
+    for label in ('midnight', 'noon', 'midnight_kept', 'noon_kept'):
+        for path in runs(f'structures_{label}'):
+            sources.append(path)
+            (case,) = cases(path).values()
+            said: dict = {'run': label.replace('_', ', ')}
+            for place, kinds in wanted.items():
+                here = [(tick, *value) for tick, what, value in case['rows'] if what == place and value[0] in kinds]
+                spots: dict = {}
+                for tick, kind, _, x, y, z, away, light, sky, below, at, _ in here:
+                    spot = spots.setdefault(f'{kind} {x:.0f} {y:.0f} {z:.0f}', [0, away, Counter(), below, at])
+                    spot[0] += 1
+                    spot[2][light] += 1
+                said[place] = {
+                    'groups': {kind: {str(n): k for n, k in sorted(Counter(Counter(row[0] for row in here if row[1] == kind).values()).items())} for kind in kinds},
+                    'outside': {kind: sum(what == f'{place}, outside' and value[0] == kind for _, what, value in case['rows']) for kind in kinds},
+                    'spots': {spot: [n, away, {str(light): k for light, k in sorted(lights.items())}, below, at] for spot, (n, away, lights, below, at) in sorted(spots.items(), key=lambda row: -row[1][0])},
+                }
+                if 'kept' in label:
+                    live = [value for _, what, value in case['rows'] if what == f'there are, {place}']
+                    said[place]['most at once'] = {kind: max((one.get(kind, 0) for one in live), default=0) for kind in kinds}
+                    said[place]['gone after'] = {kind: sorted(value[2] for _, what, value in case['rows'] if what == 'gone' and value[:2] == [place, kind]) for kind in kinds}
+            said['at the start'] = Counter(f'{value[0]}: {value[1]}' for _, what, value in case['rows'] if what == 'at the start' and value[1] in sum(wanted.values(), ()))
+            said['cats taken away'] = sum(what == 'taken away' for _, what, _ in case['rows'])
+            out.append(said)
+    text = '[\n' + ',\n'.join(f' {shut(said)}' for said in out) + '\n]\n'
+    commit('structure_spawns', 'structure_spawns.json', text, len(out), sources,
+           'seed 12345, ten minutes a run, a still player some 30 blocks from the middle of each structure and one out of its reach (`outside`). `groups`: how many came in one tick: how often; '
+           '`spots`: "kind x y z": [times, blocks from the player, {light: times}, block under it, block at it]. New mobs are taken away at once; in the runs that say kept they stay: '
+           '`most at once`, and the age in ticks at which each went. Where the cat was taken away after a minute, none came again')
+    print(len(out), 'runs,', len(text) // 1024, 'KB')
+
+
+def loaded_chunks() -> None:
+    """T2, C15 and C16: what stays or gets loaded without ticking."""
+    sources, times = [], {}
+    for label, off in (('near', 4), ('far', 8), ('middle', 0)):
+        for n, path in enumerate(runs(f'arrivals_{label}')):
+            sources.append(path)
+            for _, place, first in cases(path)['arrivals']['rows']:
+                if isinstance(first, dict):
+                    for at, tick in first.items():
+                        times.setdefault(place, {}).setdefault(at, []).append(tick)
+    lines_ = []
+    for place, chunks in times.items():
+        ready = sorted((tuple(map(int, at.split())) for at, ticks in chunks.items() if max(ticks) <= 5))
+        slow = sorted(tick for ticks in chunks.values() for tick in ticks if tick > 5)
+        mixed = sorted(at for at, ticks in chunks.items() if min(ticks) <= 5 < max(ticks))
+        lines_.append(f'  {json.dumps(place)}: {{"ready": {shut(ready)}, "others": {shut([len(slow), slow[0], slow[len(slow) // 2], slow[-1]] if slow else [])}, "mixed": {shut(mixed)}}}')
+    kept = []
+    for label in ('kept_time', 'kept_time_frame', 'kept_time_without', 'kept_time_soon', 'kept_time_bed'):
+        pair = runs(label)
+        sources += pair
+        said = [{what: value for _, what, value in case['rows']} for path in pair for case in cases(path).values()]
+        if said[0] != said[1]:
+            raise SystemExit(f'{label}: the worlds disagree: {said}')
+        kept.append(f'  {json.dumps(label)}: {shut(said[0])}')
+    pair = runs('world_spawn')
+    sources += pair
+    stories = []
+    for path in pair:
+        step, story = '', {}
+        for _, what, value in (row for name, case in cases(path).items() if name != 'last tick' for row in case['rows']):
+            if what == 'step':
+                step = value
+            elif step and what in ('loaded', 'moved'):
+                story.setdefault(step, {})[what] = value[0] if isinstance(value, list) else value
+        stories.append(story)
+    # The hopper starts a tick or two apart: both worlds' counts are kept.
+    story = {name: {what: [one[name].get(what) for one in stories] for what in ('loaded', 'moved') if any(what in one[name] for one in stories)} for name in stories[0]}
+    text = ('{\n "arrivals": {\n' + ',\n'.join(lines_) + '\n },\n "kept": {\n' + ',\n'.join(kept) + '\n },\n "world spawn": {\n'
+            + ',\n'.join(f'  {json.dumps(name)}: {shut(said)}' for name, said in story.items()) + '\n }\n}\n')
+    commit('loaded_chunks', 'loaded_chunks.json', text, len(lines_) + len(kept) + len(story), sources,
+           'arrivals: a scout comes to a place of natural terrain; `ready`: the chunks [x, z] from the middle that ticked within 5 ticks in every world (loaded before), `others`: [times, least, middle, most] '
+           'ticks the rest took. kept: ticks a chunk stays after its player left. world spawn: a fresh flat world, step by step: chunks that ticked and are still loaded, and the items a hopper has moved')
+    print(len(text) // 1024, 'KB')
+
+
+def contraptions() -> None:
+    """T2, B: order within a tick, frozen actors, hoppers at a chunk's border, stairs, TNT in blocks, composters."""
+    sources, parts = [], []
+
+    def add(name: str, table: dict) -> None:
+        parts.append(f' {json.dumps(name)}: {{\n' + ',\n'.join(f'  {json.dumps(key)}: {shut(value)}' for key, value in table.items()) + '\n }')
+
+    for label, name in (('leads_order', 'order, in a ticking area'), ('leads_order_near', 'order, beside a player')):
+        pair = runs(label)
+        sources += pair
+        worlds: list[dict] = []
+        for path in pair:
+            table: dict = {}
+            for _, kind, hits in cases(path)['order']['rows']:
+                table.setdefault(kind, []).append(hits[0][1] if len(hits) == 1 else hits)
+            worlds.append(table)
+        add(name, {kind: rounds if rounds == worlds[1][kind] else {'worlds': [rounds, worlds[1][kind]]} for kind, rounds in worlds[0].items()})
+    pair = runs('leads_reload')
+    sources += pair
+    first, second = ({what: value for _, what, value in cases(path)['reload@2']['rows']} for path in pair)
+    assert first == second
+    add('order, after a restart in the air', first)
+    pair = runs('leads_frozen')
+    sources += pair
+    frozen: dict = {}
+    for path in pair:
+        for tick, what, value in cases(path)['frozen']['rows']:
+            if what != 'teleport' and value[0] != 'before':
+                frozen.setdefault(what, {}).setdefault(path, []).append([tick % 260 - 60, *value[:2]])
+    table = {}
+    for what, worlds_ in frozen.items():
+        if 'minecart' in what:
+            continue
+        falls = [next((tick for tick, _, y in rows_ if 0 < tick and y < 1), None) for rows_ in worlds_.values()]
+        pulled = [round(rows_[2][1], 1) if len(rows_) > 2 else None for rows_ in worlds_.values()]
+        table[what] = {'pulled to': pulled, 'falls at': falls}
+    add('pulled out of a chunk that does not tick', table)
+    pair = runs('leads_cells')
+    sources += pair
+    first, second = map(cases, pair)
+    hoppers, stairs, tnt, composters = {}, {}, {}, {}
+    for name, case in first.items():
+        both_ = [case['rows'], second[name]['rows']]
+        if name.startswith('hopper in'):
+            taken = [next((tick - 5 for tick, what, value in rows_ if what == 'in hopper' and value), None) for rows_ in both_]
+            assert taken[0] == taken[1], name
+            hoppers[name] = taken[0]
+        elif 'over stairs' in name:
+            ends = [[value[:3] for _, what, value in rows_ if what.startswith('item#') and value][-1] for rows_ in both_]
+            assert ends[0] == ends[1], name
+            stairs[name] = ends[0]
+        elif name.startswith('TNT'):
+            tnt[name] = [[round(v, 1) for v in [value for _, what, value in rows_ if what == 'tnt'][-1]] for rows_ in both_]
+        elif 'composter' in name:
+            seen = [[[tick, what, value] for tick, what, value in rows_ if what in ('composter', 'in hopper') and tick] for rows_ in both_]
+            assert seen[0] == seen[1], name
+            composters[name] = seen[0]
+    add('hopper: ticks until it has the item', hoppers)
+    add('where a dropped item ends', stairs)
+    add('TNT ends at', tnt)
+    add('composter', composters)
+    text = '{\n' + ',\n'.join(parts) + '\n}\n'
+    commit('contraption_leads', 'contraptions.json', text, text.count('\n') - len(parts) * 2, sources,
+           'order: eight things made one after the other (0 to 7) that hit the ground or blow up in one tick, by the order they did, round by round. pulled out: an actor that a piston takes from a loaded '
+           'chunk that does not tick at tick 5, the ground under it gone at 20, what the name says at 90: the tick it falls. hopper: the item lies so many sixteenths of a block from the middle of the hopper along x; '
+           'null is never in 55 ticks. where an item ends, TNT ends at: x, y, z from the cell of the stairs or the cube. composter: [tick, what, value], set at tick 5')
+    print(len(text) // 1024, 'KB')
+
+
 if __name__ == '__main__':
-    {'note-blocks': note_blocks, 'settling': settling, 'borders': borders, 'growth': growth, 'bone-meal': bone_meal, 'poplars': poplars, 'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
+    {'structure-spawns': structure_spawns, 'loaded-chunks': loaded_chunks, 'contraptions': contraptions, 'note-blocks': note_blocks, 'settling': settling, 'borders': borders, 'growth': growth, 'bone-meal': bone_meal, 'poplars': poplars, 'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()

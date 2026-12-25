@@ -112,8 +112,8 @@ def command_cart(line: str) -> list:
 def extras(plan: Path) -> dict:
     """What a group brings besides its scenarios (`extras()` of the Python file beside it): `functions`,
     `tick` (functions run every tick), `blocks` and `carts` (structures of command blocks, bottom up, and of
-    a command block minecart), `shared` (data for the scenarios), `console` (lines typed some seconds after
-    the cells loaded), `players` (names of scripted clients the scenarios wait for), `properties` and `restart` (the server is
+    a command block minecart), `chunks` (which chunks the world saved, as the scenario `saved chunks`), `shared` (data for the scenarios), `console` (lines typed some seconds after
+    the cells loaded), `players` (names of scripted clients the scenarios wait for), `api` (another version of the script API), `properties` and `restart` (the server is
     stopped at the group's `options.stop` tick, and a second session reads on from its first; with `back` its players join again, with `kill` the server is
     killed there instead of stopped)."""
     source = plan.with_suffix('.py')
@@ -156,7 +156,7 @@ def install(world: Path, plan: Path, more: dict) -> None:
                    'min_engine_version': [1, 21, 0]},
         'modules': [{'type': 'script', 'language': 'javascript', 'uuid': ids[1], 'version': [1, 0, 0],
                      'entry': 'scripts/main.js'}],
-        'dependencies': [{'module_name': '@minecraft/server', 'version': API}],
+        'dependencies': [{'module_name': '@minecraft/server', 'version': more.get('api', API)}],
     }
     (pack / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
     (world / 'world_behavior_packs.json').write_text(
@@ -265,6 +265,15 @@ def gather(cases: dict, log: Path, suffix: str = '') -> None:
             cases.setdefault('last tick', {'rows': [[0, 'tick', 0]]})['rows'][0][2] = row['tick']
 
 
+def saved_chunks(world: Path) -> list[list[int]]:
+    """The Overworld's chunks the stopped server left in its files: what it had loaded at some time, ticking or not."""
+    import struct
+    import level_data
+    import leveldb_read
+    keys = leveldb_read.read_db(world / 'db')
+    return sorted({struct.unpack('<ii', key[:8]) for key in keys if len(key) in (9, 10) and level_data.is_chunk_key(key)})
+
+
 def play(group: str, timeout: float, overrides: dict | None = None, label: str = '') -> Path:
     """One session of one group on a fresh world; its files are called after `label` or the group."""
     wait_for_memory()
@@ -297,6 +306,8 @@ def play(group: str, timeout: float, overrides: dict | None = None, label: str =
         else:
             serve(properties, log, more, r'"(done|failed)":', timeout, name, stamp)
             gather(cases, log)
+        if more.get('chunks'):
+            cases['saved chunks'] = {'rows': [[0, 'chunks', saved_chunks(world)]]}
     finally:
         shutil.rmtree(world, ignore_errors=True)
     file = out / f'{name}-{stamp}.json'

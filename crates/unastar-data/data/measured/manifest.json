@@ -6688,6 +6688,61 @@
     }
    ]
   },
+  "contraption_leads": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "contraptions.json",
+     "rows": 105,
+     "sha256": "4c7d54af7575a9a4a21ba4669ac039756f880c1f91f36faba117ebf8d762b39c"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 62f42c1308b7a1d166104d50699451532fd1f4ed",
+   "method": "order: eight things made one after the other (0 to 7) that hit the ground or blow up in one tick, by the order they did, round by round. pulled out: an actor that a piston takes from a loaded chunk that does not tick at tick 5, the ground under it gone at 20, what the name says at 90: the tick it falls. hopper: the item lies so many sixteenths of a block from the middle of the hopper along x; null is never in 55 ticks. where an item ends, TNT ends at: x, y, z from the cell of the stairs or the cube. composter: [tick, what, value], set at tick 5",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "leads_order-20261225T213804Z",
+     "items": 105
+    },
+    {
+     "dir": "leads_order-20261225T214020Z",
+     "items": 105
+    },
+    {
+     "dir": "leads_order_near-20261225T214832Z",
+     "items": 105
+    },
+    {
+     "dir": "leads_order_near-20261225T215127Z",
+     "items": 105
+    },
+    {
+     "dir": "leads_reload-20261225T214623Z",
+     "items": 105
+    },
+    {
+     "dir": "leads_reload-20261225T214801Z",
+     "items": 105
+    },
+    {
+     "dir": "leads_frozen-20261225T220818Z",
+     "items": 105
+    },
+    {
+     "dir": "leads_frozen-20261225T220941Z",
+     "items": 105
+    },
+    {
+     "dir": "leads_cells-20261225T221809Z",
+     "items": 105
+    },
+    {
+     "dir": "leads_cells-20261225T221819Z",
+     "items": 105
+    }
+   ]
+  },
   "creative_inventory": {
    "bds_version": "1.26.51",
    "files": [
@@ -7485,6 +7540,93 @@
     }
    ]
   },
+  "loaded_chunks": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "loaded_chunks.json",
+     "rows": 22,
+     "sha256": "ea3433861ed2244d5c49cd744eed87530ca07268995827e5676850b3a8315411"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 62f42c1308b7a1d166104d50699451532fd1f4ed",
+   "method": "arrivals: a scout comes to a place of natural terrain; `ready`: the chunks [x, z] from the middle that ticked within 5 ticks in every world (loaded before), `others`: [times, least, middle, most] ticks the rest took. kept: ticks a chunk stays after its player left. world spawn: a fresh flat world, step by step: chunks that ticked and are still loaded, and the items a hopper has moved",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "arrivals_near-20261225T222844Z",
+     "items": 22
+    },
+    {
+     "dir": "arrivals_near-20261225T223102Z",
+     "items": 22
+    },
+    {
+     "dir": "arrivals_far-20261225T223321Z",
+     "items": 22
+    },
+    {
+     "dir": "arrivals_far-20261225T223538Z",
+     "items": 22
+    },
+    {
+     "dir": "arrivals_middle-20261225T225739Z",
+     "items": 22
+    },
+    {
+     "dir": "arrivals_middle-20261225T225956Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_time-20261225T224903Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_time-20261225T225143Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_time_frame-20261225T225408Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_time_frame-20261225T225434Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_time_without-20261225T225649Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_time_without-20261225T225715Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_time_soon-20261225T232459Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_time_soon-20261225T232520Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_time_bed-20261225T232539Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_time_bed-20261225T232805Z",
+     "items": 22
+    },
+    {
+     "dir": "world_spawn-20261225T211427Z",
+     "items": 22
+    },
+    {
+     "dir": "world_spawn-20261225T215810Z",
+     "items": 22
+    }
+   ]
+  },
   "mining_ticks": {
    "bds_version": "1.26.51",
    "files": [
@@ -8150,6 +8292,53 @@
     {
      "dir": "stack_sizes-20261225T062830Z",
      "items": 1660
+    }
+   ]
+  },
+  "structure_spawns": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "structure_spawns.json",
+     "rows": 8,
+     "sha256": "287125e794d1a6dd72caa0c7c33fbb901c98216b1bb37a5448bbff05fb35bb9a"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 62f42c1308b7a1d166104d50699451532fd1f4ed",
+   "method": "seed 12345, ten minutes a run, a still player some 30 blocks from the middle of each structure and one out of its reach (`outside`). `groups`: how many came in one tick: how often; `spots`: \"kind x y z\": [times, blocks from the player, {light: times}, block under it, block at it]. New mobs are taken away at once; in the runs that say kept they stay: `most at once`, and the age in ticks at which each went. Where the cat was taken away after a minute, none came again",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "structures_midnight-20261225T191645Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_midnight-20261225T200814Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_noon-20261225T192716Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_noon-20261225T202039Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_midnight_kept-20261225T223832Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_midnight_kept-20261225T230217Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_noon_kept-20261225T195637Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_noon_kept-20261225T231316Z",
+     "items": 8
     }
    ]
   },

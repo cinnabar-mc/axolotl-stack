@@ -3,11 +3,12 @@
 //! No capture shows BDS with a filled bundle; the rules are the packs'.
 
 use super::*;
-use crate::entity::components::HeldSlot;
+use crate::entity::components::{HeldSlot, Position};
 use crate::item::bundle::{contents, with_contents};
 use crate::server::game::RequestIdAssignments;
 use crate::server::game::inventory::bundles::show_bundles;
 use crate::server::game::item_use::{ItemUseQueue, UseRequest, apply_item_use};
+use crate::server::game::maps::items::{shown as shown_map, with_map};
 use jolyne::valentine::{
     ItemStackRequestCerealDropActionData, ItemStackRequestCerealSwapActionData,
     ItemStackResponseInfo,
@@ -201,6 +202,30 @@ fn a_stack_goes_into_a_bundle_and_comes_out_again() {
         let lying: Vec<ItemStack> = lying.iter(h.world()).map(|item| item.0.clone()).collect();
         assert_eq!(lying.len(), 1);
         assert_eq!(held(&lying[0]), [stone(0, 15)]);
+    });
+}
+
+/// A map in a bundle is the same map when it comes out, however far its holder
+/// went meanwhile.
+#[test]
+fn a_map_comes_out_of_a_bundle_far_away_as_it_went_in() {
+    with_world(GameMode::Survival, |h| {
+        let bundle = h.give(0, "minecraft:bundle", 1);
+        let map = with_map(&stack("minecraft:filled_map", 1), 77);
+        let map = h.put(1, map);
+        h.open_inventory();
+        h.show();
+        h.does(vec![take(1, main(1, map), inside(bundle, 0, 0))]);
+        assert!(h.main_slot(1).is_empty());
+
+        let player = h.player;
+        *h.world().get_mut::<Position>(player).unwrap() = Position::new(-3000.5, 64.0, -3000.5);
+        h.show();
+        h.does(vec![take(1, inside(bundle, 0, map), main(2, 0))]);
+        assert_eq!(held(&h.main_slot(0)), []);
+        let out = h.main_slot(2);
+        assert_eq!((out.item_id(), out.count), ("minecraft:filled_map", 1));
+        assert_eq!(shown_map(&out).map(|map| map.id), Some(77));
     });
 }
 
