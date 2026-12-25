@@ -293,7 +293,8 @@ pub fn find_path(
 
 /// Search a swim path from `start` to the target's feet `goal` into `out`
 /// (`navigation::swim`): lava and damaging blocks count as solid, and water
-/// that a block keeps (kelp, seagrass) as water.
+/// that a block keeps (kelp, seagrass) as water. A mob that `starts_dry` may
+/// step down banks on its way.
 #[allow(clippy::too_many_arguments)]
 pub fn find_swim(
     blocks: &impl LayeredBlocks,
@@ -302,12 +303,14 @@ pub fn find_swim(
     policy: WalkPolicy,
     start: DVec3,
     goal: DVec3,
+    starts_dry: bool,
     scratch: &mut SwimScratch,
     out: &mut WalkNavigation,
 ) -> bool {
     let request = SwimPathRequest {
         start,
         goal,
+        starts_dry,
         width: body.width,
         height: body.height,
         max_range: PATH_MAX_RANGE as i32,
@@ -366,6 +369,7 @@ pub(super) fn find_flight(
     let request = SwimPathRequest {
         start: ends.0,
         goal: ends.1,
+        starts_dry: false,
         width: body.width,
         height: body.height,
         max_range: PATH_MAX_RANGE as i32,
@@ -386,7 +390,7 @@ pub(super) fn find_flight(
     !out.waypoints.is_empty()
 }
 
-fn solid(blocks: &impl BlockSource, pos: IVec3) -> bool {
+pub(super) fn solid(blocks: &impl BlockSource, pos: IVec3) -> bool {
     let min = pos.as_dvec3();
     collides_with_blocks(blocks, Aabb::new(min, min + DVec3::ONE))
 }

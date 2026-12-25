@@ -828,6 +828,16 @@ carrot are provisional. Their parts are shared: the skip control (`mob::ai::skip
 Horns, alleles, coats and a full rabbit's appetite are saved in the tags of BDS's records
 (`mob::life::wild_records`).
 
+The fox, the panda and the sniffer (`src/entity/mob/tests/{fox,panda,sniffer,wild_facets}.rs`) equal
+their native summons; nothing else of them is captured, so the parity rows list much of what they do
+as provisional. A fox carries one item in its main hand and trusts the players who fed its parents,
+saved by UUID (`mob::life::trust`); a panda's food is in its hand too. A sniffer lays its egg as an
+item, and the placed egg keeps its cracks in the block and its time in memory
+(`server::game::growth::sniffer_egg`): one whose chunk was unloaded waits its current crack out again.
+Shared parts for later mobs: `giveable`, `scheduler`, `is_pregnant` with `breedable`'s
+`causes_pregnancy` and `environment_requirements`, `raid_garden` on plants with berries, and filters
+that ask about a block (`components::block_filter`).
+
 The wolf, the cat and the ocelot follow their definitions; only their summons are
 compared with BDS (`src/entity/mob/tests/{pets,cats}.rs`), as no capture has a
 tamed mob. A tamed mob carries `PetOwner` (`mob::life::pets`), which names the
@@ -878,6 +888,17 @@ poisons through `minecraft:mob_effect` (`mob::ai::effect_aura`). A water bucket
 used on a fish keeps its saved record in the item and gives the same fish back
 (`item_use::fish_bucket`). Schools, squids and flopping are not measured on BDS;
 `docs/research/mob-runtime-constants.md` lists the provisional values.
+
+The dolphin, axolotl, turtle and frog live on both sides of the shore. With
+`minecraft:movement.amphibious` a mob's paths lead over land and through water;
+the goals that look for water, land or a nest (`mob::ai::shore`) read a bounded
+number of blocks a tick. Out of water and rain `minecraft:drying_out_timer`
+(`mob::life::drying`) runs down. A turtle or frog that mates gets pregnant and
+lays eggs or spawn; `server::game::eggs` cracks, hatches and tramples them, and
+zombies seek turtle eggs out. The axolotl plays dead (`mob::ai::play_dead`), the
+frog eats small slimes and magma cubes (`mob::ai::frog`), the dolphin comes up
+for air, leaps and swims with players (`mob::ai::dolphin`). Their summons match
+BDS; none of what they do was swept, so their parity rows list it as provisional.
 
 Flyers with a path carry `minecraft:navigation.hover` (they stay up) or
 `minecraft:navigation.fly` (they come down when they have nowhere to go). Every

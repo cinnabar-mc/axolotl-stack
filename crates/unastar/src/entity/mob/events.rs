@@ -185,6 +185,19 @@ impl MobFacts<'_> {
         )
     }
 
+    /// `in_water_or_rain`: the actor's feet are in water, also water that a
+    /// block keeps (an axolotl in seagrass does not dry out), or rain falls on
+    /// it.
+    pub(crate) fn soaked(&self, entity: Entity) -> Option<bool> {
+        use crate::registry::block::LiquidKind;
+        let feet = self.feet(entity)?.floor().as_ivec3();
+        let liquid = crate::entity::systems::physics::cell_liquid(self.world, feet);
+        Some(
+            liquid.is_some_and(|liquid| liquid.kind == LiquidKind::Water)
+                || self.rained_on(entity).unwrap_or(false),
+        )
+    }
+
     /// Whether rain falls on the actor's head.
     fn rained_on(&self, entity: Entity) -> Option<bool> {
         let head = self.feet(entity)?.with_y(self.body_box(entity)?.max.y);
@@ -442,6 +455,7 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::InWater => Fact::Bool(self.in_liquid(entity, false)?),
             BuiltinTest::IsUnderwater => Fact::Bool(self.under_water(entity)?),
             BuiltinTest::InContactWithWater => Fact::Bool(self.touches_water(entity)?),
+            BuiltinTest::InWaterOrRain => Fact::Bool(self.soaked(entity)?),
             BuiltinTest::IsVehicleFamily => {
                 let want = test.value.as_str()?;
                 Fact::Matches(
@@ -539,6 +553,9 @@ impl FilterContext for MobFacts<'_> {
             ),
             BuiltinTest::IsOwner => {
                 Fact::Bool(super::life::pets::owns(self.world, entity, self.entity))
+            }
+            BuiltinTest::Trusts => {
+                Fact::Bool(super::life::trust::trusts(self.world, self.entity, entity))
             }
             // Unanswered (false) while the owner is offline or dead.
             BuiltinTest::OwnerDistance => {

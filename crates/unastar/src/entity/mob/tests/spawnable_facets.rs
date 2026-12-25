@@ -24,7 +24,6 @@ use crate::entity::components::{
     MainInventory, OnGround, PhysicsBody, Position, Rotation, RuntimeId, Velocity,
 };
 use crate::entity::definition::apply_pending_definitions;
-use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
@@ -673,8 +672,7 @@ fn a_vex_and_a_polar_bear_cub_target_only_survival_players() {
 }
 
 /// `behavior.nearest_attackable_target` of the adult polar bear: a fox
-/// within 16 blocks, even behind a wall (`must_see: false`). Foxes cannot
-/// spawn yet, so a motionless cow in the `fox` family stands in.
+/// within 16 blocks, even behind a wall (`must_see: false`), and no cow.
 #[test]
 fn an_adult_polar_bear_hunts_foxes_it_cannot_see() {
     let stone = block("minecraft:stone");
@@ -684,18 +682,12 @@ fn an_adult_polar_bear_hunts_foxes_it_cannot_see() {
         });
         let bear = a.adult(POLAR_BEAR, GROUND);
         settle(&mut a, bear);
-        let cow = still(&mut a, COW, GROUND + DVec3::X * distance);
-        if fox {
-            let world = a.world();
-            let registry = world.resource::<MobRegistry>().families().clone();
-            world
-                .entity_mut(cow)
-                .insert(ActorFamilies::of(&registry, &["fox".to_owned()]));
-        }
+        let prey = if fox { "minecraft:fox" } else { COW };
+        let prey = still(&mut a, prey, GROUND + DVec3::X * distance);
         a.ticks(40);
         assert_eq!(
             target(a.world(), bear),
-            hunted.then_some(cow),
+            hunted.then_some(prey),
             "fox {fox} at {distance}"
         );
     }
@@ -1763,6 +1755,9 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:rabbit",
         "minecraft:goat",
         "minecraft:armadillo",
+        "minecraft:fox",
+        "minecraft:panda",
+        "minecraft:sniffer",
         "minecraft:cod",
         "minecraft:salmon",
         "minecraft:tropicalfish",
@@ -1770,6 +1765,10 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:tadpole",
         "minecraft:squid",
         "minecraft:glow_squid",
+        "minecraft:dolphin",
+        "minecraft:axolotl",
+        "minecraft:turtle",
+        "minecraft:frog",
         WOLF,
         CAT,
         "minecraft:witch",
@@ -1915,6 +1914,9 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (WOLF, 5),
         (CAT, 5),
         (OCELOT, 5),
+        ("minecraft:fox", 5),
+        ("minecraft:panda", 5),
+        ("minecraft:sniffer", 5),
         (DROWNED, 5),
         (SKELETON, 5),
         (STRAY, 5),
@@ -1934,6 +1936,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         ("minecraft:wither", 5),
         (BREEZE, 5),
         (BREEZE_WIND_CHARGE, 3),
+        ("minecraft:dolphin", 5),
+        ("minecraft:turtle", 5),
         (THROWN_TRIDENT, 3),
         (SMALL_FIREBALL, 3),
         (FIREBALL, 3),
