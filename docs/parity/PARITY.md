@@ -213,6 +213,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a block that stops rain (native blocksPrecipitation) over a mob keeps it off: `minecraft:enderman/hurt_on_condition`
 - a bolt leaves after 10 ticks and hits everything once, when it strikes: `minecraft:lightning_bolt`
 - a creeper's damage falls off from its middle, as TNT's does; only where it explodes was captured: `minecraft:creeper/explode`
+- a mob keeps its name and that it never despawns when it transforms; no capture has a named mob transform: `minecraft:pig/transformation`
 - a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
 - an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
 - every projectile is dodged like an arrow: `minecraft:enderman/teleport`
@@ -855,6 +856,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a fire's tick comes 30 to 39 ticks after the last, the first one too (Minecraft Wiki; eight recorded lifetimes agree): `world.fire`
 - a look fills a cauldron by one of its six levels with chance 0.05 in rain and 0.1 in snow: `world.weather`
 - a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
+- a player joining a thunder without rain is sent 3002, as one joining a thunderstorm is, though nobody online was told of it: `world.weather`
 - a recipe taken with /recipe returns when the main inventory gets more of its item, not while the item is only held or moves between the slots, the cursor, the crafting grid, the armour and the off hand; the chest recipe also returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
 - a strike deals 5 damage and sets alight for 8 seconds within 3 blocks and 9 up, and starts up to five fires on normal and hard: `world.weather`
@@ -880,6 +882,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - doLimitedCrafting also refuses locked stonecutter and cartography table recipes; smithing recipes have no unlock condition: `crafting.recipe_book`
 - doLimitedCrafting applies in every game mode, and recipes without an unlock condition stay craftable under it: `crafting.recipe_book`
 - experience is half the removed enchantments' lowest enchanting costs plus a draw below that half; two captured grinds of Sharpness III paid 16 and 18: `crafting.grindstone`
+- fire in a chunk that does not tick sleeps and goes on 30 to 39 ticks after the chunk ticks again, looked for every 20 ticks: `world.fire`
 - in creative an enchant needs neither levels nor lapis, and lapis a request pays anyway is taken: `crafting.enchanting`
 - items that arrive while recipesUnlock is off unlock nothing when it is turned on; at the next join everything held counts as arriving: `crafting.recipe_book`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `world.fire`
@@ -888,6 +891,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
 - rain and thunder darken the sky for every daylight check as they do for beds, the only ones measured: `world.lighting`
 - rain and thunder end with a night slept through while doWeatherCycle is on: `world.weather`
+- rain fading out is saved with rainLevel 0 and rain that just began with 0.01, so a restart keeps the weather that was set; what BDS saves mid-fade is not measured: `world.weather`
 - rain puts fire out with a chance of 0.2 + 0.03 per age at each of its ticks (Java Edition): `world.fire`
 - rain stops at a block with the native blocksPrecipitation flag, snow falls instead below a temperature of 0.15, which drops by 0.00125 a block above y 80: `world.weather`
 - rain that starts by itself sends 3001 and thunder that starts in rain 3002, both with data 65535, thunder that ends 3004 with 0; /weather rain in a thunderstorm also sends 3004: `world.weather`

@@ -130,7 +130,10 @@ fn vcpkg_zlib(library: &Path) -> String {
         .unwrap_or_else(|error| panic!("{}: {error}: is zlib installed?", file.display()));
     text.lines()
         .find_map(|line| line.strip_prefix("Libs:"))
-        .and_then(|libs| libs.split_whitespace().find_map(|word| word.strip_prefix("-l")))
+        .and_then(|libs| {
+            libs.split_whitespace()
+                .find_map(|word| word.strip_prefix("-l"))
+        })
         .unwrap_or_else(|| panic!("{} names no library", file.display()))
         .to_owned()
 }
