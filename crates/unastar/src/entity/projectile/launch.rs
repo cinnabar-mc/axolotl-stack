@@ -27,6 +27,7 @@ use crate::entity::mob::persistence::Exchanged;
 use crate::entity::mob::{MobSpawnError, SpawnCause, spawn_mob};
 use crate::entity::systems::physics::fly_aabb;
 use crate::registry::collision::Aabb;
+use crate::registry::item::ItemEntry;
 use crate::server::game::send_slot;
 use crate::world::scoreboard::PlayerUniqueId;
 
@@ -38,7 +39,7 @@ pub enum LaunchError {
     #[error("spawning the projectile: {0}")]
     Spawn(#[source] MobSpawnError),
     #[error("{0} has no minecraft:projectile component")]
-    NotProjectile(&'static str),
+    NotProjectile(String),
     #[error("climate variant: {0}")]
     Climate(#[from] PropertyError),
 }
@@ -133,6 +134,7 @@ fn throw_held(world: &mut World, player: Entity) {
         return;
     };
     let Some((actor, climate)) = thrown_by(stack.item_id()) else {
+        throw_pack_item(world, player, &stack);
         return;
     };
     let mode = world.get::<GameMode>(player).copied().unwrap_or_default();
@@ -165,20 +167,7 @@ fn throw_held(world: &mut World, player: Entity) {
         }
         crate::item::cooldown::start(world, player, cooldown);
     }
-    if mode != GameMode::Creative
-        && let Some(slot) = world.get::<HeldSlot>(player).map(|s| usize::from(s.0))
-    {
-        let used = world
-            .get_mut::<MainInventory>(player)
-            .and_then(|mut inventory| {
-                let held = inventory.0.item_mut(slot)?;
-                *held = held.grow(-1);
-                Some(held.clone())
-            });
-        if let Some(stack) = used {
-            send_slot(world, player, slot, &stack);
-        }
-    }
+    use_one_up(world, player, mode);
     let potion = matches!(actor, ActorType::SplashPotion | ActorType::LingeringPotion)
         .then_some(stack.damage);
     match launch(world, player, actor, climate) {
@@ -199,6 +188,82 @@ fn throw_held(world: &mut World, player: Entity) {
             }
         }
         Err(error) => warn!(%error, actor = actor.name(), "Throwing a projectile failed"),
+    }
+}
+
+/// One of the held items is gone, but in creative.
+fn use_one_up(world: &mut World, player: Entity, mode: GameMode) {
+    if mode == GameMode::Creative {
+        return;
+    }
+    let Some(slot) = world.get::<HeldSlot>(player).map(|s| usize::from(s.0)) else {
+        return;
+    };
+    let used = world
+        .get_mut::<MainInventory>(player)
+        .and_then(|mut inventory| {
+            let held = inventory.0.item_mut(slot)?;
+            *held = held.grow(-1);
+            Some(held.clone())
+        });
+    if let Some(stack) = used {
+        send_slot(world, player, slot, &stack);
+    }
+}
+
+/// The entity an item of a pack throws: that of its `minecraft:projectile`, if it has
+/// `minecraft:throwable` too.
+pub fn thrown_by_pack_item(item: &ItemEntry) -> Option<&str> {
+    let components = item.components();
+    components.throwable.as_ref()?;
+    let projectile = components.projectile.as_ref()?;
+    item.is_new().then_some(&*projectile.projectile_entity)
+}
+
+/// [`throw_held`] for an item of a pack. It flies as the wind charge does, the one
+/// measured item that is thrown by its components (provisional). The item is kept when
+/// nothing comes of it.
+fn throw_pack_item(world: &mut World, player: Entity, stack: &crate::item::ItemStack) {
+    let Some(item) = stack.item() else { return };
+    let Some(reference) = thrown_by_pack_item(item)
+        .and_then(|name| name.parse::<crate::entity::mob::ActorReference>().ok())
+    else {
+        return;
+    };
+    let flies = world
+        .get_resource::<crate::entity::mob::MobRegistry>()
+        .and_then(|registry| registry.get(&reference.identifier))
+        .is_some_and(|archetype| archetype.projectile);
+    // It may be a pearl by its definition.
+    if !flies || super::pearl::has_enough(world, player) {
+        return;
+    }
+    let mode = world.get::<GameMode>(player).copied().unwrap_or_default();
+    if mode == GameMode::Spectator || world.get::<Health>(player).is_some_and(Health::is_dead) {
+        return;
+    }
+    let cooldown = crate::item::cooldown::cooldown(item).filter(|cooldown| !cooldown.attack);
+    if let Some(cooldown) = &cooldown
+        && crate::item::cooldown::cooling(world, player, &cooldown.category)
+    {
+        return;
+    }
+    let spec = LaunchSpec::default();
+    let projectile = match launch_named(world, player, &reference.identifier, None, spec) {
+        Ok(projectile) => projectile,
+        Err(error) => {
+            // A client may ask for this every tick.
+            tracing::debug!(%error, item = stack.item_id(), "Throwing an item of a pack failed");
+            return;
+        }
+    };
+    if let Some(cooldown) = &cooldown {
+        crate::item::cooldown::start(world, player, cooldown);
+    }
+    use_one_up(world, player, mode);
+    if let Some(throwable) = &item.components().throwable {
+        super::wind::throw(world, projectile, throwable, super::wind::HAND_DROP);
+        name_thrower(world, projectile, player);
     }
 }
 
@@ -328,7 +393,7 @@ pub(crate) fn launch_dispensed(
         .map(|config| config.0.power)
     else {
         world.despawn(projectile);
-        return Err(LaunchError::NotProjectile(actor.name()));
+        return Err(LaunchError::NotProjectile(actor.name().into()));
     };
     if let Some(climate) = climate
         && let Some(mut properties) = world.get_mut::<ActorProperties>(projectile)
@@ -405,20 +470,31 @@ pub fn launch_with(
     climate: Option<&str>,
     spec: LaunchSpec,
 ) -> Result<Entity, LaunchError> {
+    launch_named(world, thrower, actor.name(), climate, spec)
+}
+
+/// [`launch_with`] for an actor of any name.
+fn launch_named(
+    world: &mut World,
+    thrower: Entity,
+    actor: &str,
+    climate: Option<&str>,
+    spec: LaunchSpec,
+) -> Result<Entity, LaunchError> {
     let (Some(eye), Some(look)) = (
         world.get::<Position>(thrower).map(|p| p.0),
         world.get::<Rotation>(thrower).copied(),
     ) else {
         return Err(LaunchError::NoThrowerPosition);
     };
-    let projectile = spawn_mob(world, actor.name(), eye, look.yaw, SpawnCause::Spawned)
-        .map_err(LaunchError::Spawn)?;
+    let projectile =
+        spawn_mob(world, actor, eye, look.yaw, SpawnCause::Spawned).map_err(LaunchError::Spawn)?;
     let Some(rules) = world
         .get::<ProjectileConfig>(projectile)
         .map(|c| Arc::clone(&c.0))
     else {
         world.despawn(projectile);
-        return Err(LaunchError::NotProjectile(actor.name()));
+        return Err(LaunchError::NotProjectile(actor.into()));
     };
     if let Some(climate) = climate
         && let Some(mut properties) = world.get_mut::<ActorProperties>(projectile)

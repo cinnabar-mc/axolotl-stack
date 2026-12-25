@@ -43,11 +43,13 @@ use glam::{DVec3, IVec3};
 
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{DroppedItem, PhysicsBody, Player, Position};
+use crate::entity::projectile::config::namespaced;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::{BlockEntry, LiquidKind, LiquidState, StateValue};
 use crate::registry::collision::{Aabb, block_collision_boxes};
+use crate::registry::item::ItemEntry;
 use crate::server::game::block_update::support::{Face, face_covered};
 use crate::server::game::block_update::{plants, scaffold, spikes};
 
@@ -364,8 +366,48 @@ pub fn is_replaceable(entry: &BlockEntry, state: u32) -> bool {
         | "minecraft:short_dry_grass"
         | "minecraft:tall_dry_grass"
         | "minecraft:bush" => true,
-        _ => false,
+        _ => unastar_data::added::of(state).is_some_and(|added| added.facts(state).replaceable),
     }
+}
+
+/// The block a pack's item places (`minecraft:block_placer`).
+pub fn placed_by_pack_item<'a>(
+    registry: &'a BlockRegistry,
+    item: &ItemEntry,
+) -> Option<&'a BlockEntry> {
+    let placer = item.components().block_placer.as_ref()?;
+    let block = item.is_new().then(|| namespaced(&placer.block))?;
+    registry.get_by_name(&block)
+}
+
+/// Whether a pack's item may be placed against a block of the name `clicked`: one its
+/// `use_on` names, any without that list. An entry with states or tags matches none.
+pub fn may_be_used_on(item: &ItemEntry, clicked: Option<&str>) -> bool {
+    let placer = item.components().block_placer.as_ref();
+    placer.is_none_or(|placer| {
+        placer.use_on.is_empty()
+            || !item.is_new()
+            || placer
+                .use_on
+                .iter()
+                .filter_map(described_by_name)
+                .any(|name| Some(&*namespaced(name)) == clicked)
+    })
+}
+
+/// The name of a block descriptor that asks for nothing else.
+pub(crate) fn described_by_name(descriptor: &serde_json::Value) -> Option<&str> {
+    let is_empty = |name: &str| {
+        descriptor.get(name).is_none_or(|value| {
+            value.as_object().is_some_and(serde_json::Map::is_empty) || value.as_str() == Some("")
+        })
+    };
+    let name = descriptor.as_str().or_else(|| {
+        (is_empty("states") && is_empty("tags"))
+            .then(|| descriptor.get("name")?.as_str())
+            .flatten()
+    });
+    name.filter(|name| !name.is_empty())
 }
 
 /// Whether a click with `held` builds over `state`. BDS 1.26.51 builds beside hanging

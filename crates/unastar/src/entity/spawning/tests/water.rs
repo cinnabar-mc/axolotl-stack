@@ -326,7 +326,7 @@ fn a_zombie_nautilus_counts_as_a_monster() {
         (ActorType::Nautilus, Some(Category::Animal)),
         (ActorType::IronGolem, None),
     ] {
-        assert_eq!(rules.category(mob), category, "{mob:?}");
+        assert_eq!(rules.category(mob.name()), category, "{mob:?}");
     }
 }
 

@@ -186,28 +186,33 @@ fn protection_points(stack: &ItemStack, by: Reductions) -> u32 {
     general + special
 }
 
-/// What the highest level of `enchantment` that `actor` wears leaves of a fire's
-/// time or a blast's push.
-fn left_by(world: &World, actor: Entity, enchantment: Enchantment) -> f64 {
-    let level = worn(world, actor)
-        .into_iter()
-        .flatten()
-        .map(|piece| piece.enchantment_level(enchantment))
-        .max()
-        .unwrap_or(0);
-    (1.0 - SPARED_PER_LEVEL * f64::from(level)).max(0.0)
+/// The levels of `enchantment` on what `actor` wears.
+fn levels(world: &World, actor: Entity, enchantment: Enchantment) -> impl Iterator<Item = u32> {
+    let pieces = worn(world, actor).into_iter().flatten();
+    pieces.map(move |piece| u32::from(piece.enchantment_level(enchantment)))
 }
 
-/// How long a fire of `ticks` burns `actor`, which Fire Protection shortens.
+/// What `levels` of Fire or Blast Protection leave of a fire's time or a blast's push.
+fn left_by(levels: u32) -> f64 {
+    (1.0 - SPARED_PER_LEVEL * f64::from(levels)).max(0.0)
+}
+
+/// How long a fire of `ticks` burns `actor`, which the Fire Protection of all it wears
+/// shortens together (BDS 1.26.51: 160 ticks become 136 at I, 112 at II, 64 at IV and 40
+/// at IV on one piece and I on another).
 pub fn burn_time(world: &World, actor: Entity, ticks: u64) -> u64 {
-    let left = left_by(world, actor, Enchantment::FireProtection);
+    let left = left_by(levels(world, actor, Enchantment::FireProtection).sum());
     (ticks as f64 * left).round() as u64
 }
 
-/// The share of an explosion's push that moves `actor`, which Blast Protection
-/// lowers.
+/// The share of an explosion's push that moves `actor`, which the highest level of Blast
+/// Protection it wears lowers.
 pub fn blast_push(world: &World, actor: Entity) -> f64 {
-    left_by(world, actor, Enchantment::BlastProtection)
+    left_by(
+        levels(world, actor, Enchantment::BlastProtection)
+            .max()
+            .unwrap_or(0),
+    )
 }
 
 /// `hit` hurt `victim`, which is still alive: every worn piece with Thorns

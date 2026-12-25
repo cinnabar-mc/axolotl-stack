@@ -1,0 +1,29 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "cameras",
+    "description": "Cameras, aim assist, splines and what new items, blocks and entities do",
+    "uuid": "6252ae38-623b-5f83-8fbb-4cbaf421cc6e",
+    "version": [
+      1,
+      0,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      26,
+      0
+    ]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "ba69395f-68b5-529c-a68c-ece9820915c4",
+      "version": [
+        1,
+        0,
+        0
+      ]
+    }
+  ]
+}
