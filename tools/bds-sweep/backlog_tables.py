@@ -1,6 +1,7 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
     python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children
+    python tools/bds-sweep/backlog_tables.py lead-pull FILE FILE
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -432,6 +434,52 @@ def village_children() -> None:
     print(text)
 
 
+# Width, height and `hard_distance` of the mobs in the scenes of `leads`.
+LED = {'cow': (0.9, 1.3, 7), 'wolf': (0.6, 0.8, 7), 'camel': (1.7, 2.375, 7)}
+
+
+def lead_pull() -> None:
+    """The first pull of a lead on a mob that stands: BDS's velocity a tick after its holder was put so far away, and what the rule of the note gives.
+
+    `lead-pull FILE FILE`: the two sessions of the `leads` group."""
+    sources = [Path(name) for name in sys.argv[2:]]
+    table: dict[str, list] = {}
+    worst = 0.0
+    for path in sources:
+        for scene in json.loads(path.read_text(encoding='utf-8')).values():
+            for _, title, *rest in scene['rows']:
+                title, rows = (title, rest[0]) if 'holder' in title else (rest[0][0], rest[0][-1]) if isinstance(rest[0], list) and rest[0] else ('', [])
+                found = re.match(r'(\w+), holder ([\d.]+) away(?: and ([\d.]+) up)?$', str(title))
+                if not found or found[1] not in LED or not isinstance(rows, list):
+                    continue
+                at: dict[str, dict] = {}
+                for tick, what, value in rows:
+                    at.setdefault(what.replace(f'{found[1]} 0', 'mob'), {})[tick] = value
+                last = lambda what, tick: at[what][max(t for t in at[what] if t <= tick)]  # noqa: E731, B023
+                if last('mob is held by', 12) != 'player' or any(abs(v) > 0.001 for v in last('mob speed', 11)):
+                    continue
+                far, up = float(found[2]), float(found[3] or 0)
+                # `/tp` takes a whole number for the middle of the block.
+                far -= 0.5 * float(far + 0.5).is_integer()
+                x, y, z, yaw = last('mob', 11)
+                width, height, hard = LED[found[1]]
+                turn = math.radians(yaw)
+                way = [0.5 - (x - math.sin(turn) * width / 2), up + 0.9 - (y + height / 2), 3.5 - far - (z + math.cos(turn) * width / 2)]
+                length = math.hypot(*way)
+                if length <= hard:
+                    continue
+                share = 0.3 if way[1] < 0 else 1
+                pull = [share * k * (length - hard) * part / length for k, part in zip((0.8, 0.2, 0.8), way)]
+                told = last('mob speed', 12)
+                # On the ground the speed is gravity's, of which the drag takes a part unless the holder falls as fast.
+                worst = max(worst, abs(pull[0] - told[0]), abs(pull[2] - told[2]), min(abs(max(pull[1] - 0.0784 + drag, 0) - told[1]) for drag in (0, 0.0784 * 0.11)))
+                table.setdefault(f'{found[1]}, {far:g} away, {up:g} up', []).append(told)
+    text = '{\n' + lines('speed a tick later', table) + '\n}\n'
+    commit('technical_lead_pull', 'technical/lead_pull.json', text, len(table), sources,
+           'a mob that stands at yaw 0 (+z), its holder put so many blocks to -z of it, feet to feet, and so many up; the speed of the mob in the next tick, blocks a tick on x, y and z, one entry a session in which it still stood')
+    print(text, f'the rule is off by {worst:.4f} at most, {sum(map(len, table.values()))} pulls')
+
+
 def met(path: list, told: list) -> dict:
     """What one mob did beside a player: how far off it was, how fast, its blows."""
     at = lambda tick: next(place for place in reversed(path) if place[0] <= tick)  # noqa: E731
@@ -702,4 +750,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'lead-pull': lead_pull}[sys.argv[1]]()
