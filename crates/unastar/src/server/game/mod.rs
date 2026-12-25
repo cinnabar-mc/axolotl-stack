@@ -40,6 +40,7 @@ pub(crate) mod join;
 mod join_data;
 pub mod jukebox;
 pub(crate) mod liquids;
+pub(crate) mod locator;
 mod loot;
 pub(crate) mod mending;
 mod mining;
@@ -559,8 +560,6 @@ impl GameServer {
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
         creaking_heart::install(ecs.world_mut());
-        ecs.world_mut()
-            .init_resource::<crate::entity::mob::boss::bar::BossBars>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -1097,6 +1096,7 @@ impl GameServer {
                 appearance::equipment::sync_player_equipment,
                 appearance::equipment::show_reported_hands,
                 crate::server::player_view::sync_player_viewers,
+                locator::sync_locator_bars,
                 broadcast_block_updates,
                 sync_actor_viewers,
                 crate::entity::mob::leash::knot::sync_knot_viewers,
