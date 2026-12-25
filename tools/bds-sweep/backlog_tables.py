@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -319,6 +319,36 @@ def natural() -> None:
         print(label, {kind: one['spawned'] for kind, one in entry['mobs'].items()})
 
 
+def structures() -> None:
+    """Whether a fortress's mobs come by the record BDS saved with the chunk (tag 119)."""
+    sources, table = [], {}
+    for edit in ('none', 'swap', 'floor', 'fortress', 'seed', 'seed-fortress', 'quarters'):
+        path = runs(f'record_{edit}', 1)[-1]
+        sources.append(path)
+        run = json.loads(path.read_text(encoding='utf-8'))
+        came: dict[str, dict] = {'floor': {}, 'fortress': {}}
+        for _, what, value in run['mobs@2']['rows']:
+            if ': ' not in what:
+                continue
+            place, kind = what.split(': ')
+            _, _, on, *at = value
+            if kind in ('wither_skeleton', 'blaze'):
+                counts = came[place].setdefault(kind, {})
+                if edit == 'quarters' and place == 'floor':
+                    on = f"{on}, {'a piece' if at[0] < 0 else 'only the box'}"
+                counts[on] = counts.get(on, 0) + 1
+            else:
+                came[place]['others'] = came[place].get('others', 0) + 1
+        world = {what: value for name in ('world@1', 'world@2') for _, what, value in run[name]['rows'] if what != 'edit'}
+        table[edit] = {'ticks': max(tick for tick, *_ in run['mobs@2']['rows']) - 199, **came, **world}
+        print(edit, {place: {kind: sum(on.values()) if isinstance(on, dict) else on for kind, on in mobs.items()} for place, mobs in came.items()})
+    text = '{\n' + lines('edits', table) + '\n}\n'
+    commit('mob_structure_record', 'mobs/structure_record.json', text, len(table), sources,
+           'a plain floor of nether brick far from any fortress and a real fortress of seed 12345, a creative player at each; the records of tag 119 changed while the server was down '
+           '(tools/bds-sweep/technical/scenarios/structure_record.py says how); then everything that came by itself within the ticks, by the block under it, taken away as it came. '
+           'records: [chunks near the player that have one, those that name a fortress]')
+
+
 def met(path: list, told: list) -> dict:
     """What one mob did beside a player: how far off it was, how fast, its blows."""
     at = lambda tick: next(place for place in reversed(path) if place[0] <= tick)  # noqa: E731
@@ -589,4 +619,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures}[sys.argv[1]]()
