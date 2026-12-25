@@ -19,6 +19,7 @@ use crate::entity::components::{ArmourInventory, Hunger, PlayerState};
 use crate::entity::player_life::authority::{Judgement, PlayerMotion};
 use crate::entity::player_life::environment::PlayerFall;
 use crate::item::test_support::stack;
+use unastar_rules::movement::authority::Verdict;
 
 /// BDS's floor top is y -60, the platform's 16.
 const DY: f64 = GROUND + 60.0;
@@ -109,9 +110,17 @@ fn map(dx: f64, dz: f64) -> Map {
 }
 
 /// Put the player (and the server's copy of it) where `input` says, at
-/// rest and not falling: the start of a phase.
+/// rest and not falling: the start of a phase. In the water it sinks already (`swim`), as
+/// fast before the input as after it.
 fn place(h: &mut Harness, input: &PlayerAuthInputPacket, map: Map) {
-    put(h, map.eyes(input), false);
+    let sinks = Some(input.pos_delta.y).filter(|sink| (-0.03..-0.01).contains(sink));
+    let sink = sinks.unwrap_or_default();
+    put(h, map.eyes(input) - DVec3::Y * f64::from(sink), false);
+    let player = h.player;
+    if let (Some(_), Some(mut motion)) = (sinks, h.world().get_mut::<PlayerMotion>(player)) {
+        motion.body.velocity[1] = sink;
+        motion.body.on_ground = false;
+    }
 }
 
 /// BDS's teleports in `phase`: the input tick each followed and the eyes
@@ -260,6 +269,7 @@ fn replay_with(
 ) -> (Vec<McpePacketData>, Vec<McpePacketData>) {
     let inputs = inputs(phase);
     let teleports = teleports(phase);
+    let corrections = bds_corrections(phase);
     place(h, &inputs[0], map);
     h.tick();
     h.drain();
@@ -285,6 +295,17 @@ fn replay_with(
             Some(Judgement::Trusted(_))
         ) {
             trusted.push(tick);
+        }
+        // The recorded client went on from where BDS put it. So does the copy, or the
+        // rounding would add up from one correction to the next.
+        if let Some((_, to, velocity)) = corrections.iter().find(|(at, ..)| *at == tick) {
+            let mut motion = h.world().get_mut::<PlayerMotion>(player).unwrap();
+            if motion.last == Some(Judgement::Judged(Verdict::Correct)) {
+                let feet =
+                    *to + map.0 - DVec3::Y * f64::from(unastar_rules::movement::NETWORK_OFFSET);
+                motion.body.feet = feet.as_vec3().to_array();
+                motion.body.velocity = velocity.as_vec3().to_array();
+            }
         }
         // BDS's teleports after this input (the inputs the client had sent
         // before it saw one rest at the destination).
@@ -648,12 +669,11 @@ fn a_swim_starts_in_water_and_ends_in_two_steps() {
         updates(&bds, BDS_SUBJECT, &keys),
     );
     assert_eq!(without_moving(&ours), without_moving(&theirs));
-    // `MOVING`: the same edges, but the last off comes a tick late: the
-    // client's move at 861 is 0.001022, just over the limit, where BDS's own
-    // simulation of it (which it nudges toward the client) was under it.
+    // `MOVING` goes by the copy: the client's own move at 861 is 0.001022, just over the
+    // limit.
     let (ours, theirs) = (moving_edges(&ours), moving_edges(&theirs));
     assert_eq!(theirs, [(814, true), (861, false)]);
-    assert_eq!(ours, [(814, true), (862, false)]);
+    assert_eq!(ours, theirs);
     let values = |packets: &[McpePacketData], runtime_id| -> Vec<(u64, f32)> {
         movement(packets, runtime_id)
             .into_iter()

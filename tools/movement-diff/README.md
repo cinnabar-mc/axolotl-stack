@@ -64,8 +64,7 @@ holding jump or sneak, currents beside dry cells, the surface, falls onto spring
 [docs/research/player-movement-measurements-bds-1.26.51.md](../../docs/research/player-movement-measurements-bds-1.26.51.md).
 Its traces are `crates/bds-sweep/testdata/bds-1.26.51-movement-measure.json` and a second session's
 digests `…-movement-measure-checks.json`; `crates/bds-sweep/tests/movement_measure.rs` checks that
-both sessions agree. unastar is not held to these scenarios: one it should match moves to
-`corpus.json` with its trace. To play it, pass
+both sessions agree. unastar matches all of them bit for bit. To play it, pass
 `--corpus tools/movement-diff/corpus-measure.json` to `bds_run.py`, with `--no-regeneration` for the
 falls, and with `--offset=-5,-5,-4` for the fast launches (`column_launch_*`,
 `fall_slime_under_water_*`), where BDS would otherwise take the reported height. Play bubble columns
@@ -323,7 +322,6 @@ reports exactly BDS's positions, and fails on any correction. Movement the simul
 far wrong, or whose rule it does not follow yet, is marked `Changes::unconfirmed`, with the range of
 heights and velocities the rules in question allow: the server's copy follows its client inside it.
 Every such range needs a test with a client that lies for 400 inputs
-(`crates/unastar-rules/src/movement/tests.rs`). `only_swimmers_at_the_surface_are_unconfirmed` keeps that
-to the scenarios that need it. `a_player_moving_as_bds_measured_is_corrected_only_where_listed` does the
-same for the measured scenarios, also those the simulation is known to get wrong, and names the ones it
-still corrects by the rule that is missing.
+(`crates/unastar-rules/src/movement/tests.rs`); `no_movement_of_the_corpus_is_unconfirmed` says that
+no trace needs one. The measured scenarios (`corpus-measure.json`) are held to the same: all of them
+match bit for bit (`unastar_moves_like_bds_in_the_measured_scenarios`).

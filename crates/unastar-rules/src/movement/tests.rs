@@ -1,4 +1,4 @@
-use super::authority::{self, Authority, Reported, Verdict};
+use super::authority::{self, Authority, Ground, Reported, Verdict};
 use super::*;
 
 /// A flat floor whose top is at `top`, of one block kind, and water from
@@ -467,7 +467,7 @@ fn judge_standing(claims: &[f32]) -> Vec<(f32, Verdict)> {
                 *velocity += pull;
             }
             step(&mut copy, &Controls::default(), &terrain);
-            let verdict = authority.judge(&mut copy, [0.5, 0.0, z], true, |_| true);
+            let verdict = authority.judge(&mut copy, [0.5, 0.0, z], Ground::Near, |_| true);
             (copy.feet[2], verdict)
         })
         .collect()
@@ -549,7 +549,7 @@ fn the_input_after_a_teleport_rests_and_is_judged_against_the_destination() {
     assert!((pull[2] + 0.005).abs() < 1e-7);
     copy.feet[2] += pull[2];
     assert_eq!(
-        authority.judge(&mut copy, [0.5, 0.0, 0.55], true, |_| true),
+        authority.judge(&mut copy, [0.5, 0.0, 0.55], Ground::Near, |_| true),
         Verdict::Pulled,
         "a teleported client's position is not taken"
     );
@@ -565,7 +565,7 @@ fn a_synced_input_clears_the_pull_and_the_count() {
     for _ in 0..10 {
         copy.feet = [0.0, 0.0, 0.5];
         assert_eq!(
-            authority.judge(&mut copy, [0.0, 0.0, 0.7], false, |_| true),
+            authority.judge(&mut copy, [0.0, 0.0, 0.7], Ground::Near, |_| true),
             Verdict::Pulled
         );
     }
@@ -573,7 +573,7 @@ fn a_synced_input_clears_the_pull_and_the_count() {
     assert_eq!(authority.take_pull(), [0.0; 3]);
     copy.feet = [0.0, 0.0, 0.5];
     assert_eq!(
-        authority.judge(&mut copy, [0.0, 0.0, 0.7], false, |_| true),
+        authority.judge(&mut copy, [0.0, 0.0, 0.7], Ground::Near, |_| true),
         Verdict::Pulled,
         "the count started again"
     );
@@ -593,7 +593,7 @@ fn a_far_height_still_takes_a_close_horizontal_position() {
     ] {
         let mut authority = Authority::default();
         let mut copy = Body::at([0.5, 0.0, 0.5]);
-        let verdict = authority.judge(&mut copy, claim, false, |_| fits);
+        let verdict = authority.judge(&mut copy, claim, Ground::Claimed, |_| fits);
         assert_eq!(verdict, Verdict::Correct, "{claim:?}");
         let expected = if taken {
             [claim[0], 0.0, claim[2]]
@@ -753,7 +753,7 @@ fn serve(
     authority::follow(copy, controls, &reported, terrain);
     let height = copy.pose().height();
     let free = |feet| !authority::inside_blocks(terrain, feet, height);
-    authority.judge(copy, claim, true, free)
+    authority.judge(copy, claim, Ground::Near, free)
 }
 
 /// The jump key lifts a swimmer instead of steering it, wherever it looks: each input

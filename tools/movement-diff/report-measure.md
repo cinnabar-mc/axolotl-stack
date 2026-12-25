@@ -36,14 +36,14 @@
 | columns_up_and_down | 50 | equal |
 | crawl_block_overhead | 45 | equal |
 | crawl_claimed_in_the_open | 40 | equal |
-| crawl_exit_slow | 53 | differs t9 position.z |
+| crawl_exit_slow | 53 | equal |
 | crawl_idle | 30 | equal |
-| crawl_jump | 68 | differs t9 position.y |
+| crawl_jump | 68 | equal |
 | crawl_sneak_out | 73 | equal |
-| crawl_sprint_out | 63 | differs t9 position.z |
-| crawl_under_slab | 103 | differs t9 position.z |
+| crawl_sprint_out | 63 | equal |
+| crawl_under_slab | 103 | equal |
 | crawl_walk_in | 28 | equal |
-| crawl_walk_out | 63 | differs t9 position.z |
+| crawl_walk_out | 63 | equal |
 | current_drop_air | 30 | equal |
 | current_drop_air_dry | 30 | equal |
 | current_drop_air_flowing | 30 | equal |
@@ -135,45 +135,45 @@
 | falling_water_jump | 50 | equal |
 | falling_water_open | 50 | equal |
 | falling_water_sink | 60 | equal |
-| key_left_no_analog | 28 | differs t9 position.x |
+| key_left_no_analog | 28 | equal |
 | key_left_with_analog | 28 | equal |
-| key_up_down_no_analog | 28 | differs t9 position.z |
-| key_up_left_no_vector | 28 | differs t9 position.x |
-| key_up_no_vector | 28 | differs t9 position.z |
+| key_up_down_no_analog | 28 | equal |
+| key_up_left_no_vector | 28 | equal |
+| key_up_no_vector | 28 | equal |
 | lava_current_stand | 40 | equal |
 | mixed_bed_stonecutter_off | 35 | equal |
 | mixed_bed_stonecutter_on | 35 | equal |
 | mixed_slime_stone_off | 35 | equal |
 | mixed_slime_stone_on | 35 | equal |
-| move_diagonal_no_analog_slant | 28 | differs t9 position.x |
+| move_diagonal_no_analog_slant | 28 | equal |
 | pitch_120_swim | 45 | equal |
 | pitch_m120_swim | 45 | equal |
 | share_jump_keep | 96 | equal |
 | share_keep_all_0 | 104 | equal |
 | share_keep_all_1 | 104 | equal |
-| share_keep_analog_0 | 104 | differs t17 position.z |
-| share_keep_analog_1 | 104 | differs t17 position.z |
-| share_keep_move_1 | 104 | differs t17 position.z |
-| share_keep_move_no_analog_0 | 104 | differs t17 position.z |
-| share_keep_move_no_analog_1 | 104 | differs t17 position.z |
+| share_keep_analog_0 | 104 | equal |
+| share_keep_analog_1 | 104 | equal |
+| share_keep_move_1 | 104 | equal |
+| share_keep_move_no_analog_0 | 104 | equal |
+| share_keep_move_no_analog_1 | 104 | equal |
 | share_keep_raw_1 | 104 | equal |
 | share_keep_slant | 86 | equal |
 | share_start_claimed_all_0 | 128 | equal |
 | share_start_claimed_all_1 | 128 | equal |
-| share_start_claimed_analog_0 | 128 | differs t9 position.z |
-| share_start_claimed_analog_1 | 128 | differs t9 position.z |
-| share_start_claimed_move_1 | 128 | differs t9 position.z |
-| share_start_claimed_move_no_analog_0 | 128 | differs t9 position.z |
-| share_start_claimed_move_no_analog_1 | 128 | differs t9 position.z |
+| share_start_claimed_analog_0 | 128 | equal |
+| share_start_claimed_analog_1 | 128 | equal |
+| share_start_claimed_move_1 | 128 | equal |
+| share_start_claimed_move_no_analog_0 | 128 | equal |
+| share_start_claimed_move_no_analog_1 | 128 | equal |
 | share_start_claimed_raw_1 | 128 | equal |
 | share_start_claimed_slant | 128 | equal |
 | share_start_key_only_all_0 | 128 | equal |
 | share_start_key_only_all_1 | 128 | equal |
-| share_start_key_only_analog_0 | 128 | differs t9 position.z |
-| share_start_key_only_analog_1 | 128 | differs t9 position.z |
-| share_start_key_only_move_1 | 128 | differs t9 position.z |
-| share_start_key_only_move_no_analog_0 | 128 | differs t9 position.z |
-| share_start_key_only_move_no_analog_1 | 128 | differs t9 position.z |
+| share_start_key_only_analog_0 | 128 | equal |
+| share_start_key_only_analog_1 | 128 | equal |
+| share_start_key_only_move_1 | 128 | equal |
+| share_start_key_only_move_no_analog_0 | 128 | equal |
+| share_start_key_only_move_no_analog_1 | 128 | equal |
 | share_start_key_only_raw_1 | 128 | equal |
 | share_start_key_only_slant | 128 | equal |
 | share_swim_keep | 85 | equal |
@@ -269,50 +269,16 @@
 | swim_sneak_p75 | 60 | equal |
 | swim_sneak_pm45 | 60 | equal |
 | swim_sneak_pm75 | 60 | equal |
-| tunnel_swim_keys_let_go | 137 | differs t49 velocity.y |
-| tunnel_swim_sprint_let_go | 114 | differs t99 position.z |
-| tunnel_swim_through | 75 | differs t66 velocity.y |
-| vector_analog_sideways | 28 | differs t9 position.x |
-| vector_only_analog | 28 | differs t9 position.z |
-| vector_only_analog_claimed | 28 | differs t9 position.z |
+| tunnel_swim_keys_let_go | 137 | equal |
+| tunnel_swim_sprint_let_go | 114 | equal |
+| tunnel_swim_through | 75 | equal |
+| vector_analog_sideways | 28 | equal |
+| vector_only_analog | 28 | equal |
+| vector_only_analog_claimed | 28 | equal |
 | vector_only_move | 28 | equal |
 | vector_only_move_analog | 28 | equal |
 | vector_only_move_raw | 28 | equal |
 | vector_only_raw | 28 | equal |
 | water_jump_held | 50 | equal |
 | water_sneak_held | 50 | equal |
-| **equal** | 276 | 245 |
-
-## Divergences
-
-- `crawl_exit_slow` unastar vs bds: first tick 9 position.z: 13.2098 vs 13.20294 (diff 0.00686, 7193 ULP); 45 of 53 ticks differ; largest tick 41 position.z: 13.88637 vs 13.625893 (diff 0.26, 273130 ULP)
-- `crawl_jump` unastar vs bds: first tick 9 position.y: 102.02001 vs 101.62001 (diff 0.4, 52429 ULP); 54 of 68 ticks differ; largest tick 63 position.z: 19.379353 vs 14.538382 (diff 4.84, 3304372 ULP)
-- `crawl_sprint_out` unastar vs bds: first tick 9 position.z: 11.3274 vs 11.2294 (diff 0.098, 102761 ULP); 55 of 63 ticks differ; largest tick 62 position.z: 25.200848 vs 17.645775 (diff 7.56, 3961034 ULP)
-- `crawl_under_slab` unastar vs bds: first tick 9 position.z: 7.298 vs 7.2293997 (diff 0.0686, 143865 ULP); 95 of 103 ticks differ; largest tick 103 position.z: 17.850826 vs 14.375524 (diff 3.48, 2673753 ULP)
-- `crawl_walk_out` unastar vs bds: first tick 9 position.z: 11.297999 vs 11.2294 (diff 0.0686, 71932 ULP); 55 of 63 ticks differ; largest tick 63 position.z: 21.98034 vs 16.691805 (diff 5.29, 2772715 ULP)
-- `key_left_no_analog` unastar vs bds: first tick 9 position.x: -0.5 vs -0.4099146 (diff 0.0901, 3022764 ULP); 20 of 28 ticks differ; largest tick 28 position.x: -0.5 vs 3.2298863 (diff 3.73, 2135864949 ULP)
-- `key_up_down_no_analog` unastar vs bds: first tick 9 position.z: -7.3726 vs -7.5 (diff 0.127, 267177 ULP); 20 of 28 ticks differ; largest tick 28 position.z: -2.2251441 vs -7.5 (diff 5.27, 14784317 ULP)
-- `key_up_left_no_vector` unastar vs bds: first tick 9 position.x: -0.5 vs -0.4099146 (diff 0.0901, 3022764 ULP); 20 of 28 ticks differ; largest tick 28 position.z: -7.5 vs -3.7701132 (diff 3.73, 8304247 ULP)
-- `key_up_no_vector` unastar vs bds: first tick 9 position.z: -7.5 vs -7.3726 (diff 0.127, 267177 ULP); 20 of 28 ticks differ; largest tick 28 position.z: -7.5 vs -2.2251441 (diff 5.27, 14784317 ULP)
-- `move_diagonal_no_analog_slant` unastar vs bds: first tick 9 position.x: -0.4750148 vs -0.4099146 (diff 0.0651, 2184400 ULP); 20 of 28 ticks differ; largest tick 28 position.x: 0.53448427 vs 3.2298863 (diff 2.7, 21357183 ULP)
-- `share_keep_analog_0` unastar vs bds: first tick 17 position.z: -5.3104753 vs -5.3232155 (diff 0.0127, 26718 ULP); 88 of 104 ticks differ; largest tick 104 position.z: 19.101727 vs 15.687312 (diff 3.41, 1954075 ULP)
-- `share_keep_analog_1` unastar vs bds: first tick 17 position.z: -5.3104753 vs -5.3685894 (diff 0.0581, 121874 ULP); 88 of 104 ticks differ; largest tick 104 position.z: 19.101727 vs 11.3152275 (diff 7.79, 6538538 ULP)
-- `share_keep_move_1` unastar vs bds: first tick 17 position.z: -5.3685894 vs -5.3104753 (diff 0.0581, 121874 ULP); 88 of 104 ticks differ; largest tick 104 position.z: 11.3152275 vs 19.101727 (diff 7.79, 6538538 ULP)
-- `share_keep_move_no_analog_0` unastar vs bds: first tick 17 position.z: -5.3232155 vs -5.3104753 (diff 0.0127, 26718 ULP); 88 of 104 ticks differ; largest tick 104 position.z: 15.687312 vs 19.101727 (diff 3.41, 1954075 ULP)
-- `share_keep_move_no_analog_1` unastar vs bds: first tick 17 position.z: -5.3685894 vs -5.3104753 (diff 0.0581, 121874 ULP); 88 of 104 ticks differ; largest tick 104 position.z: 11.3152275 vs 19.101727 (diff 7.79, 6538538 ULP)
-- `share_start_claimed_analog_0` unastar vs bds: first tick 9 position.z: -7.3726 vs -7.38534 (diff 0.0127, 26718 ULP); 120 of 128 ticks differ; largest tick 128 position.z: 5.969371 vs 3.3877542 (diff 2.58, 6698015 ULP)
-- `share_start_claimed_analog_1` unastar vs bds: first tick 9 position.z: -7.3726 vs -7.4099145 (diff 0.0373, 78254 ULP); 120 of 128 ticks differ; largest tick 128 position.z: 5.969371 vs -1.7558435 (diff 7.73, 2157954193 ULP)
-- `share_start_claimed_move_1` unastar vs bds: first tick 9 position.z: -7.4099145 vs -7.3726 (diff 0.0373, 78254 ULP); 120 of 128 ticks differ; largest tick 128 position.z: -1.7558435 vs 5.969371 (diff 7.73, 2157954193 ULP)
-- `share_start_claimed_move_no_analog_0` unastar vs bds: first tick 9 position.z: -7.38534 vs -7.3726 (diff 0.0127, 26718 ULP); 120 of 128 ticks differ; largest tick 128 position.z: 3.3877542 vs 5.969371 (diff 2.58, 6698015 ULP)
-- `share_start_claimed_move_no_analog_1` unastar vs bds: first tick 9 position.z: -7.4099145 vs -7.3726 (diff 0.0373, 78254 ULP); 120 of 128 ticks differ; largest tick 128 position.z: -1.7558435 vs 5.969371 (diff 7.73, 2157954193 ULP)
-- `share_start_key_only_analog_0` unastar vs bds: first tick 9 position.z: -7.402 vs -7.4118 (diff 0.0098, 20552 ULP); 120 of 128 ticks differ; largest tick 128 position.z: 2.8610556 vs 0.87519723 (diff 1.99, 14093980 ULP)
-- `share_start_key_only_analog_1` unastar vs bds: first tick 9 position.z: -7.402 vs -7.4307036 (diff 0.0287, 60196 ULP); 120 of 128 ticks differ; largest tick 128 position.z: 2.8610556 vs -2.1221685 (diff 4.98, 2151607589 ULP)
-- `share_start_key_only_move_1` unastar vs bds: first tick 9 position.z: -7.4307036 vs -7.402 (diff 0.0287, 60196 ULP); 120 of 128 ticks differ; largest tick 128 position.z: -2.1221685 vs 2.8610556 (diff 4.98, 2151607589 ULP)
-- `share_start_key_only_move_no_analog_0` unastar vs bds: first tick 9 position.z: -7.4118 vs -7.402 (diff 0.0098, 20552 ULP); 120 of 128 ticks differ; largest tick 128 position.z: 0.87519723 vs 2.8610556 (diff 1.99, 14093980 ULP)
-- `share_start_key_only_move_no_analog_1` unastar vs bds: first tick 9 position.z: -7.4307036 vs -7.402 (diff 0.0287, 60196 ULP); 120 of 128 ticks differ; largest tick 128 position.z: -2.1221685 vs 2.8610556 (diff 4.98, 2151607589 ULP)
-- `tunnel_swim_keys_let_go` unastar vs bds: first tick 49 velocity.y: -0.005 vs 0 (diff 0.005, 1000593162 ULP); 89 of 137 ticks differ; largest tick 117 position.z: 14.4557085 vs 18.699999 (diff 4.24, 3034884 ULP)
-- `tunnel_swim_sprint_let_go` unastar vs bds: first tick 99 position.z: 18.7 vs 18.699999 (diff 1.91e-06, 1 ULP); 16 of 114 ticks differ; largest tick 102 velocity.y: -0.005 vs 0 (diff 0.005, 1000593162 ULP)
-- `tunnel_swim_through` unastar vs bds: first tick 66 velocity.y: -0.005 vs 0 (diff 0.005, 1000593162 ULP); 9 of 75 ticks differ; largest tick 75 position.z: 13.361276 vs 13.623298 (diff 0.262, 274750 ULP)
-- `vector_analog_sideways` unastar vs bds: first tick 9 position.x: -0.5 vs -0.402 (diff 0.098, 3288334 ULP); 20 of 28 ticks differ; largest tick 28 position.z: -2.2251441 vs -7.5 (diff 5.27, 14784317 ULP)
-- `vector_only_analog` unastar vs bds: first tick 9 position.z: -7.5 vs -7.402 (diff 0.098, 205521 ULP); 20 of 28 ticks differ; largest tick 28 position.z: -7.5 vs -3.4424179 (diff 4.06, 9678701 ULP)
-- `vector_only_analog_claimed` unastar vs bds: first tick 9 position.z: -7.5 vs -7.3726 (diff 0.127, 267177 ULP); 20 of 28 ticks differ; largest tick 28 position.z: -7.5 vs -2.2251441 (diff 5.27, 14784317 ULP)
+| **equal** | 276 | 276 |

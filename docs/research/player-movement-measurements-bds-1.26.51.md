@@ -59,7 +59,8 @@ Only a double tap starts without it.
 **Ours:** a sprint starts and lasts from a diagonal's forward (0.7071) on, as on BDS. It used to need 0.8, which
 came from our own scripted client: it claimed a sprint only from there on, and `random_14` and `random_a30`, which
 the rule was fitted on, have half a forward vector. Since #274 the server goes by `Sprinting` as BDS does, and by nothing
-else a client says of its sprint (`controls` in `entity/player_life/authority.rs`); it reads `move_vector`.
+else a client says of its sprint (`controls` in `entity/player_life/authority.rs`); it moves the player by
+`analog_move_vector` or the direction keys, as BDS (`Controls::vector`).
 
 **What the game client sends is not proven.** No capture in this repository has a real client's
 `PlayerAuthInput` with two keys held. All 15,736 committed ones come from scripted clients and none has both
@@ -197,7 +198,9 @@ bounces the player, as here.
   forward alone, no sprint key, it swims on past the gap at up to 0.196 a tick (`tunnel_swim_keys_let_go`,
   `tunnel_swim_sprint_let_go`, where it ends with the first input without forward).
 
-Ours does not crawl; the server trusts a player in such a gap.
+Ours does all of this, bit for bit in every scenario, and judges a player in such a gap. The jump key held while a
+crawler stands up waits ten inputs, as after a jump (`crawl_jump`: up at input 57, off the ground at 67). In `tunnel_swim_sprint_let_go` the
+swimmer sprints on against the wall at the end until forward is let go.
 
 ## Pitches out of range
 

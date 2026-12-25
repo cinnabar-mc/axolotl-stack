@@ -34,7 +34,7 @@ mod attack;
 #[cfg(test)]
 mod tests;
 
-use super::authority::{self, Authority, Reported, TINY, Verdict};
+use super::authority::{self, Authority, Ground, Reported, TINY, Verdict};
 use super::impulse::{self, Impulse};
 use super::{
     Aabb, BASE_GROUND_FRICTION, BlockKind, Body, CLIMB_SPEED, Changes, Controls, Enchantments,
@@ -942,7 +942,10 @@ impl Motion {
                 }
                 self.hears(heard, input, terrain);
                 let late_push = late_push || matches!(heard, Heard::Now(_));
-                let outcome = self.trusted(way.after, Trust::Slowed, &way.changes);
+                // Fewer keys, and still the sprint it says it is in.
+                let mut body = way.after;
+                carry_on(&mut body, input);
+                let outcome = self.trusted(body, Trust::Slowed, &way.changes);
                 return self.told(outcome, &way.before, late_push);
             }
             if let Some((part, _)) = self.less {
@@ -1150,15 +1153,18 @@ impl Motion {
             !authority::inside_blocks(terrain, feet, height) && !enters(terrain, &copy, feet)
         };
         let claim = self.caught_up(input.feet, self.body.feet);
-        // With no ground near under it, its word would let it jump in the air.
         let below = [claim[0], claim[1] - authority::MOST, claim[2]];
         let under = Aabb::from_feet(below, WIDTH, authority::MOST).inflate([
             -slack(claim[0]),
             0.0,
             -slack(claim[2]),
         ]);
-        let stands = input.flags.vertical_collision && super::collides(terrain, &under);
-        let verdict = self.authority.judge(&mut self.body, claim, stands, free);
+        let ground = match input.flags.vertical_collision {
+            false => Ground::None,
+            true if super::collides(terrain, &under) => Ground::Near,
+            true => Ground::Claimed,
+        };
+        let verdict = self.authority.judge(&mut self.body, claim, ground, free);
         Outcome {
             feet: self.body.feet,
             on_ground: self.body.on_ground,

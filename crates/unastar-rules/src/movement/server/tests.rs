@@ -948,9 +948,9 @@ fn a_client_may_follow_a_push_late() {
 }
 
 /// A player teleported 1.5 up into the air that says it hangs there: BDS 1.26.51 corrects
-/// the input still on its way from the old place, takes none of the next claims, though
-/// the first is only 0.0784 over its copy, and corrects again six inputs later, 1.1451
-/// down at 0.4475 a tick (`pvp-race-crit`, ticks 305 and 311).
+/// the input still on its way from the old place, takes none of the next claims, as the
+/// client does not stand, though the first is only 0.0784 over its copy, and corrects again
+/// six inputs later, 1.1451 down at 0.4475 a tick (`pvp-race-crit`, ticks 305 and 311).
 #[test]
 fn a_copy_falls_after_a_teleport_whatever_the_client_says() {
     let mut motion = at_rest([0.5, 0.0, 0.5]);

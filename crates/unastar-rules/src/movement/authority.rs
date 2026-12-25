@@ -9,13 +9,13 @@
 //!   `CorrectPlayerMovePrediction` with BDS's state after that input. At most
 //!   one correction every [`COOLDOWN`] inputs; the copy is not pulled towards
 //!   such a position.
-//! - **Taken:** where x and z are each within [`ACCEPT`] of the copy, it goes to
-//!   the client's place on every axis that is more than [`LEAST`] off, and keeps
-//!   its velocity: on x and z however far off the height is, on y up to the
-//!   threshold. Not into a block, and only as far as its allowance goes: that is
-//!   at most [`MOST`], grows by [`GROWS`] an input and pays for the ways taken,
-//!   those along the axes added up. A teleport leaves nothing of it, a correction
-//!   all.
+//! - **Taken:** from a client that says it stands ([`Ground`]), where x and z are each
+//!   within [`ACCEPT`] of the copy. The copy goes to the client's place on every axis
+//!   that is more than [`LEAST`] off, and keeps its velocity: on x and z however far off
+//!   the height is, on y up to the threshold and only while the copy itself does not
+//!   fall; there it stands. Not into a block, and only as far as its allowance goes: that
+//!   is at most [`MOST`], grows by [`GROWS`] an input and pays for the ways taken, those
+//!   along the axes added up. What a client in the air says of its place moves nothing.
 //! - **What is left of a difference** pulls the copy towards the
 //!   client: the difference, at most [`PULL`] long, is added to its velocity
 //!   before the next input's move. A disagreement of more than [`TINY`]
@@ -39,8 +39,8 @@ pub const ACCEPT: f32 = 0.1;
 /// 0.05000001 an input and leaves one of 0.04999996 (`drift_z_0_05`).
 pub const LEAST: f32 = 0.05;
 /// The farthest a client's word moves the copy at once, and how much of that comes
-/// back with every input. These are the round numbers in the narrow range that gives
-/// every take of `offset_y_0_09`, `split_x_up_0_3` and `drift_z_0_095`.
+/// back with every input: of 0.497 to 0.5 and 0.03495 to 0.035, which give every take of
+/// `offset_y_0_09`, `split_x_up_0_3` and `drift_z_0_095`, the round numbers.
 pub const MOST: f32 = 0.5;
 pub const GROWS: f32 = 0.035;
 /// Differences up to this are only pulled and never counted.
@@ -59,6 +59,18 @@ pub const COOLDOWN: u8 = 6;
 /// for an input, with a little for the rounding.
 const RESTING: f32 = -GRAVITY * VERTICAL_DRAG;
 const ONE_FALL: f32 = (RESTING - GRAVITY) * VERTICAL_DRAG - 1.0e-4;
+
+/// What there is to a client's word that it stands (`VerticalCollision`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ground {
+    /// It does not say so.
+    None,
+    /// It does, with no ground near under it.
+    Claimed,
+    /// It does, less than [`MOST`] over some. Only then its height is taken: BDS was
+    /// only recorded there, and a word in mid-air would let it jump again.
+    Near,
+}
 
 /// BDS's default `player-position-acceptance-threshold`, compared with the
 /// squared distance.
@@ -113,12 +125,9 @@ impl Authority {
     }
 
     /// The server moved the player (a teleport): the next input rests at
-    /// the destination, and what the client says moves the copy no farther than
-    /// the inputs from there on allow (BDS lets the copy of one that hangs where it was
-    /// put into the air fall from the second input on).
+    /// the destination.
     pub fn teleported(&mut self) {
         self.pull = [0.0; 3];
-        self.allowance = 0.0;
         self.rest = true;
     }
 
@@ -170,14 +179,14 @@ impl Authority {
     }
 
     /// Judge `claim` (the client's feet) against `copy`, BDS's body after
-    /// simulating the input; `stands` is whether the client says it met the ground,
-    /// `free(feet)` whether a box standing at `feet` is clear of blocks. What is taken
-    /// of the position is written to `copy`.
+    /// simulating the input; `ground` is what there is to the client's word that it
+    /// stands, `free(feet)` whether a box standing at `feet` is clear of blocks. What is
+    /// taken of the position is written to `copy`.
     pub fn judge(
         &mut self,
         copy: &mut Body,
         claim: [f32; 3],
-        stands: bool,
+        ground: Ground,
         free: impl Fn([f32; 3]) -> bool,
     ) -> Verdict {
         self.cooldown = self.cooldown.saturating_sub(1);
@@ -188,7 +197,7 @@ impl Authority {
             return Verdict::InSync;
         }
         let far = length_sq(d) > self.threshold;
-        let taken = self.take(copy, claim, stands, far, free);
+        let taken = self.take(copy, claim, ground, far, free);
         if far {
             self.count = 0;
             if self.cooldown == 0 {
@@ -203,7 +212,9 @@ impl Authority {
             return Verdict::Accepted;
         }
         self.schedule(d);
-        if distance > TINY && self.quiet == 0 {
+        if distance <= TINY {
+            self.count = 0;
+        } else if self.quiet == 0 {
             self.count += 1;
             if self.count >= CORRECT_AFTER {
                 return self.correct();
@@ -219,28 +230,29 @@ impl Authority {
         &mut self,
         copy: &mut Body,
         claim: [f32; 3],
-        stands: bool,
+        ground: Ground,
         far: bool,
         free: impl Fn([f32; 3]) -> bool,
     ) -> bool {
         let d = sub(claim, copy.feet);
-        if d[0].abs() >= ACCEPT || d[2].abs() >= ACCEPT {
+        if ground == Ground::None || d[0].abs() >= ACCEPT || d[2].abs() >= ACCEPT {
             return false;
         }
+        // Nor a height while the copy falls: from the second input on (`bed_10`, 832).
+        let height = ground == Ground::Near && !far && copy.velocity[1] >= ONE_FALL;
         let mut taken = [false; 3];
         for axis in [0, 2, 1] {
             let way = d[axis].abs();
             let mut to = copy.feet;
             to[axis] = claim[axis];
-            if way > LEAST && way <= self.allowance && !(axis == 1 && far) && free(to) {
+            if way > LEAST && way <= self.allowance && (axis != 1 || height) && free(to) {
                 self.allowance -= way;
                 copy.feet = to;
                 taken[axis] = true;
             }
         }
-        // One that says it stands there stands to BDS. Here only one that fell for no
-        // more than this input: a word just over the ground would undo any fall.
-        if taken[1] && stands && copy.velocity[1] >= ONE_FALL {
+        if taken[1] {
+            // It stands there.
             copy.velocity[1] = RESTING;
             copy.on_ground = true;
         }
