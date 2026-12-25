@@ -265,7 +265,8 @@ pub fn move_aabb(
     move_aabb_with(blocks, aabb, delta, step_height, was_on_ground, |_, _| {})
 }
 
-/// [`move_aabb`] of something thrown or shot, which flies over border blocks.
+/// [`move_aabb`] of what border blocks let through above and below them: something
+/// thrown or shot, an operator in creative mode.
 pub(crate) fn fly_aabb(blocks: &impl BlockSource, aabb: Aabb, delta: DVec3) -> MoveResult {
     let mut boxes = Vec::new();
     collect_block_boxes(blocks, aabb.expand_towards(delta), &mut boxes);

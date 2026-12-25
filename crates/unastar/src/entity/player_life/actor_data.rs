@@ -379,30 +379,38 @@ fn player_flags2(data: &PlayerActorData, sneaking: bool, crawling: bool, transit
     flags
 }
 
-/// Whether `player` crawls (`None` while the blocks there are not loaded):
-/// the movement simulation's crawl test at its feet.
-fn crawls(world: &World, player: Entity) -> Option<bool> {
+/// The highest pose `player` has room for (`None` while the blocks there are not
+/// loaded): the movement simulation's test at its feet.
+fn room(world: &World, player: Entity) -> Option<Pose> {
     let feet = world.get::<Position>(player)?.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
     let terrain = WorldTerrain {
         blocks: world,
         table: world.get_resource::<MotionTable>()?,
     };
-    terrain.crawl_space(feet.as_vec3().to_array())
+    terrain.room_at(feet.as_vec3().to_array())
 }
 
 /// The current values of `player`'s changing keys.
 fn current(world: &World, player: Entity, data: &PlayerActorData) -> Synced {
     let using = world.get::<ItemUsing>(player).is_some();
-    let flags = player_flags(world, player, using);
+    let mut flags = player_flags(world, player, using);
     let dead = world.get::<Dead>(player).is_some();
     let state = world
         .get::<PlayerState>(player)
         .copied()
         .unwrap_or_default();
-    let sneaking = state.sneaking;
-    let sent_crawling = data.sent.flags2 & flag2(actor_flags::CRAWLING) != 0;
-    let crawling = !dead && crawls(world, player).unwrap_or(sent_crawling);
     let sleeping = world.get::<super::sleep::Sleeping>(player).is_some();
+    let sent_crawling = data.sent.flags2 & flag2(actor_flags::CRAWLING) != 0;
+    let room = room(world, player);
+    let crawling = !dead && room.map_or(sent_crawling, |pose| pose == Pose::Low);
+    // One that has no room to stand sneaks, whatever its keys (BDS 1.26.51,
+    // `top_slab_at_head` of `tools/movement-diff/corpus-closing.json`).
+    let ducks =
+        room == Some(Pose::Sneaking) && !(dead || sleeping || state.swimming || state.gliding);
+    let sneaking = state.sneaking || ducks;
+    if ducks {
+        flags |= 1 << actor_flags::SNEAKING;
+    }
     let (width, height) = if dead || sleeping {
         (DEAD_SIZE, DEAD_SIZE)
     } else if crawling || state.swimming || state.gliding {

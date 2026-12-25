@@ -52,14 +52,18 @@ use std::sync::Arc;
 use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{self, Flags, Input, Motion};
 use unastar_rules::movement::{
-    Aabb, Block, Body, Controls, Enchantments, NETWORK_OFFSET, Terrain, WIDTH,
+    Aabb, Block, Body, Controls, Enchantments, NETWORK_OFFSET, Pose, Terrain,
 };
 
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{ArmourInventory, EffectType, Effects};
+use crate::entity::components::{ArmourInventory, EffectType, Effects, GameMode, Position};
 use crate::entity::mob::environment::exposure::Freezing;
+use crate::entity::mob::state::Dead;
+use crate::entity::player_life::sleep::Sleeping;
 use crate::entity::projectile::riptide::Riptide;
-use crate::entity::systems::physics::{border, collect_block_boxes};
+use crate::entity::riding::Riding;
+use crate::entity::solid::way_out;
+use crate::entity::systems::physics::{border, collect_block_boxes, fly_aabb, move_aabb};
 use crate::entity::systems::{BlockSource, LayeredBlocks, chunk_layer};
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
@@ -155,10 +159,10 @@ pub struct WorldTerrain<'a, B: LayeredBlocks> {
 }
 
 impl<B: LayeredBlocks> WorldTerrain<'_, B> {
-    /// Whether a player at `feet` crawls ([`server::crawl_space`]). `None`
+    /// The highest pose there is room for at `feet` ([`server::room_at`]). `None`
     /// while the blocks there are not loaded.
-    pub fn crawl_space(&self, feet: [f32; 3]) -> Option<bool> {
-        server::crawl_space(self, feet)
+    pub fn room_at(&self, feet: [f32; 3]) -> Option<Pose> {
+        server::room_at(self, feet)
     }
 }
 
@@ -199,7 +203,13 @@ impl<B: LayeredBlocks> Terrain for Walled<'_, B> {
         if let Some(body) = &self.body {
             let area = collision_box(area);
             border::walls(self.terrain.blocks, body, &area, |wall| {
-                out.push(simulated(wall));
+                // A block on every level, as the simulation asks which one a box is
+                // (`Body::pushed_out`).
+                let levels = wall.min.y.floor() as i32..=wall.max.y.floor() as i32;
+                out.extend(levels.map(|level| {
+                    let min = wall.min.with_y(f64::from(level));
+                    simulated(collision::Aabb::new(min, min + DVec3::ONE))
+                }));
             });
         }
     }
@@ -463,6 +473,58 @@ fn read(input: &PlayerAuthInputPacket) -> Input {
     }
 }
 
+/// The players something else than their own inputs can move, with the box of each: not
+/// one that rides, sleeps, is dead or passes through blocks.
+pub(crate) fn movable_players(world: &mut World) -> Vec<(Entity, collision::Aabb)> {
+    let mut players = world.query_filtered::<
+        (Entity, &PlayerMotion, Option<&GameMode>),
+        (Without<Riding>, Without<Sleeping>, Without<Dead>),
+    >();
+    players
+        .iter(world)
+        .filter(|(.., mode)| *mode != Some(&GameMode::Spectator))
+        .map(|(player, motion, _)| (player, collision_box(&motion.body.aabb())))
+        .collect()
+}
+
+/// Something moves `player` by `by` in the server's own tick, as far as there is room for
+/// it, and throws it at the speeds of `thrown` that are not zero: a piston, or the lid of
+/// a shulker or of its box. BDS 1.26.51 moves its own copy of the player as any other
+/// actor, whatever the client says ([`Motion::moved`]).
+pub(crate) fn move_player(world: &mut World, player: Entity, by: DVec3, thrown: DVec3) {
+    let Some((aabb, crosses)) = world.get::<PlayerMotion>(player).map(|motion| {
+        let aabb = collision_box(&motion.body.aabb());
+        (aabb, motion.crosses_borders)
+    }) else {
+        return;
+    };
+    let room = if crosses {
+        fly_aabb(&*world, aabb, by).moved
+    } else {
+        move_aabb(&*world, aabb, by, 0.0, false).moved
+    };
+    let Some(mut motion) = world.get_mut::<PlayerMotion>(player) else {
+        return;
+    };
+    motion.moved(room.as_vec3().to_array(), thrown.as_vec3().to_array());
+    let eye = eyes(motion.body.feet);
+    if let Some(mut position) = world.get_mut::<Position>(player) {
+        position.0 = eye;
+    }
+}
+
+/// Pushes the players in `filled`, which a lid just filled along `step`, out of it that
+/// way.
+pub(crate) fn push_players_out(world: &mut World, filled: &Aabb, step: DVec3) {
+    let filled = collision_box(filled);
+    for (player, body) in movable_players(world) {
+        if filled.intersects(&body) {
+            let way = way_out(&body, &filled, step);
+            move_player(world, player, way, DVec3::ZERO);
+        }
+    }
+}
+
 impl PlayerMotion {
     /// A player that joined at `eye`, at rest.
     pub fn spawned(eye: DVec3) -> Self {
@@ -533,17 +595,16 @@ impl PlayerMotion {
     pub fn input(
         &mut self,
         input: &PlayerAuthInputPacket,
-        terrain: &WorldTerrain<'_, impl LayeredBlocks>,
+        terrain: &impl Terrain,
         situation: &Situation,
     ) -> Option<Outcome> {
         let tick = input.client_tick.inputtick;
         self.start_spin(input);
         let before = self.body;
         let read = read(input);
-        let body = Aabb::from_feet(before.feet, WIDTH, before.pose().height());
         let terrain = Walled {
             terrain,
-            body: (!self.crosses_borders).then(|| collision_box(&body)),
+            body: (!self.crosses_borders).then(|| collision_box(&before.aabb())),
         };
         // Flight is not simulated: it is stopped where it would go through.
         let by = DVec3::from_array(offset(before.feet, read.feet).map(f64::from));

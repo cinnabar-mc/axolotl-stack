@@ -51,6 +51,7 @@ use crate::entity::player_life::environment::{FallStep, PlayerFall};
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles};
 use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::Riding;
+use crate::entity::solid::{self, Solids};
 use crate::entity::vehicle::steer::{SteerReport, SteerReports};
 use crate::protection::settling::{Moment, Nearby};
 use crate::protection::{Exploit, Guard};
@@ -62,7 +63,7 @@ use crate::world::ecs::ChunkData;
 use jolyne::valentine::types::{EnumsPlayerActionType, EnumsPlayerAuthInputPacketPayloadInputData};
 use jolyne::valentine::{CorrectPlayerMovePredictionPacket, McpePacket};
 use unastar_rules::movement::pace::{Pace, TICK};
-use unastar_rules::movement::{pitch_in_range, yaw_in_range};
+use unastar_rules::movement::{Among, Solid, pitch_in_range, yaw_in_range};
 
 /// The movement inputs a player may still send ([`Pace`]). Apart from its
 /// [`PlayerMotion`], which starts anew when it gets off a mount.
@@ -124,6 +125,8 @@ pub(crate) struct MovementWorld<'a, 'w, 's> {
     table: Option<&'a MotionTable>,
     /// Players that ride: their mount moves them, whatever they report.
     riders: &'a Query<'w, 's, (), With<Riding>>,
+    /// The actors and moving pistons players stand on and run into.
+    solids: &'a [Solid],
     /// Clients say where they are ([`Exploit::FalsePosition`] is open).
     trusted: bool,
 }
@@ -173,12 +176,18 @@ pub fn apply_movement(
     mut starts: Query<&mut InputStart>,
     tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
-    (mut riding, mut pacing): (RidingInputs, Pacing),
+    (mut riding, mut pacing, solids): (RidingInputs, Pacing, Solids),
     mut guard: Guard,
 ) {
     let now = tick.map_or(0, |tick| tick.current);
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
+    let solids = if queue.0.is_empty() {
+        Vec::new()
+    } else {
+        solids.all()
+    };
     let world = MovementWorld {
+        solids: &solids,
         chunks: chunks.as_deref(),
         chunk_data: &chunk_data,
         registry: registry.as_deref(),
@@ -515,10 +524,7 @@ fn process_auth_input(
         // A slow-falling body counts no fall, as a mob's does not (BDS
         // 1.26.51: a cow slow falling 20 blocks lands unhurt).
         if situation.effects.slow_falling {
-            *fall = PlayerFall {
-                spared: fall.spared,
-                ..PlayerFall::default()
-            };
+            *fall = PlayerFall::default();
         }
         if fall.fall.landed.is_some() {
             fall.landed_from = Some(old_pos - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT);
@@ -605,7 +611,12 @@ fn judge_position(
                 blocks: &blocks,
                 table,
             };
-            motion.input(pk, &terrain, situation)
+            let near = solid::near(world.solids, old_pos);
+            let among = Among {
+                terrain: &terrain,
+                solids: &near,
+            };
+            motion.input(pk, &among, situation)
         }
         _ => (old_pos.distance(reported) <= MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK)
             .then(|| Outcome::reported(pk)),
