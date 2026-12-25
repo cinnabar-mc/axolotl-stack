@@ -7,14 +7,15 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-fn read<K: Ord + serde::de::DeserializeOwned>(path: &Path) -> BTreeMap<K, Value> {
+fn read(path: &Path) -> Vec<u8> {
     println!("cargo:rerun-if-changed={}", path.display());
-    let data = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    serde_json::from_slice(&data).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
 pub fn write(native: &Path, out: &Path) {
-    let states: BTreeMap<u32, Value> = read(&native.join("block_state_data.json"));
+    let states: BTreeMap<u32, Value> =
+        serde_json::from_slice(&read(&native.join("block_state_data.json")))
+            .expect("native block states");
     let mut table = Vec::with_capacity(states.len() * 3);
     for (index, (state, measured)) in states.iter().enumerate() {
         assert_eq!(
@@ -34,7 +35,9 @@ pub fn write(native: &Path, out: &Path) {
     }
     std::fs::write(out.join("block_fire.bin"), table).expect("block fire table");
 
-    let blocks: BTreeMap<String, Value> = read(&native.join("block_properties_table.json"));
+    let blocks: BTreeMap<String, Value> =
+        serde_json::from_slice(&read(&native.join("block_properties_table.json")))
+            .expect("native block properties");
     let covers: Vec<&str> = blocks
         .iter()
         .filter(|(name, block)| {
