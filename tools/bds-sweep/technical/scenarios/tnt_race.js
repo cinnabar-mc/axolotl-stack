@@ -6,9 +6,10 @@ export const options = {
   rules: ['tntexplodes true', 'dotiledrops true', 'mobgriefing false'],
 };
 const WAYS = ['redstone_block', 'lever'];
-const OFFSETS = [-1, 0, 1, 2, 3, 4, 5, 6];
+// `undefined`: nobody breaks it, to see when it lights by itself.
+const OFFSETS = [undefined, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const TRIES = 6;
-const EACH = 34;
+const EACH = 44;
 export const scenarios = {};
 for (const [who, x] of [['Survivor', 8], ['Creator', 40]]) {
   const plan = [];
@@ -23,14 +24,13 @@ for (const [who, x] of [['Survivor', 8], ['Creator', 40]]) {
       const at = t % EACH;
       const near = () => c.entities([[-3, -1, -3], [3, 4, 3]]);
       if (at === 0) {
-        near().forEach((e) => e.typeId !== 'minecraft:player' && e.remove());
         c.run(`tp ${who} ${c.text([0, 0, 0]).split(' ')[0]}.5 -60 6.5 0 30`, false);
         c.set([1, 0, 0], 'air').set([0, 0, 0], 'tnt');
         if (by === 'lever') c.set([1, 0, 0], 'lever', { lever_direction: 'up_north_south', open_bit: false });
         c.try = { power: undefined, gone: undefined, lit: undefined, item: undefined };
       }
       // The power comes at 12; the order goes out `offset` ticks before that, less what a chat line takes.
-      if (at === 12 - 6 + offset) c.order(who, `mine ${c.text([0, 0, 0])} 2 1`);
+      if (offset !== undefined && at === 12 - 6 + offset) c.order(who, `mine ${c.text([0, 0, 0])} 2 1`);
       const seen = near();
       const tnt = seen.some((e) => e.typeId === 'minecraft:tnt');
       const item = seen.some((e) => e.typeId === 'minecraft:item' && c.stackOf(e).startsWith('tnt'));
@@ -40,10 +40,13 @@ for (const [who, x] of [['Survivor', 8], ['Creator', 40]]) {
         if (c.try.item === undefined && item) c.try.item = at - 12;
       }
       if (at === 12) by === 'lever' ? c.set([1, 0, 0], 'lever', { lever_direction: 'up_north_south', open_bit: true }) : c.set([1, 0, 0], 'redstone_block');
-      // Long before it goes off.
-      if (at === EACH - 2) {
-        c.order(who, 'stop');
-        c.note('try', [by, offset, c.try.gone ?? null, c.try.lit ?? null, c.try.item ?? null]);
+      // The key is up long before the next one stands there.
+      if (at === EACH - 14) c.order(who, 'stop');
+      // And it is taken away long before it goes off.
+      if (at === EACH - 6) {
+        c.note('try', [by, offset ?? 'nobody', c.try.gone ?? null, c.try.lit ?? null, c.try.item ?? null]);
+        near().forEach((e) => e.typeId !== 'minecraft:player' && e.remove());
+        c.set([1, 0, 0], 'air').set([0, 0, 0], 'air');
       }
     },
   };

@@ -219,6 +219,14 @@ had counted (absorption takes 16 of it beside the 20 of health).
 - **A worn elytra**: with 1 use left (431 of 432) it does not open. With 2, 3, 4 and 12 left it closes after 19, 39, 59 and 219 inputs of gliding, with the point of wear that leaves one use, and the player falls from there (`worn_*`). Every point is told by
   `PlayerArmorDamage`. The wear counts the server's ticks, 20 a point: while BDS stalled, the same 11 points took 319 inputs.
 
+More of the elytra: `tools/movement-diff/corpus-elytra.json`, traces `crates/bds-sweep/testdata/bds-1.26.51-movement-elytra.json`; `wear_*` and most of `fly_*` were played in two sessions and are the same bit for bit.
+
+- **Closing it sets the count to the next point of wear back.** Ten batches of 15 inputs with the elytra closed for 3 or for 2 inputs in between (`wear_15_*`) cost nothing in 150 inputs of gliding; eight batches of 19 (`wear_19_2`) one
+  point each, on the 19th input after the opening. So whoever closes it in time glides for free. Viewers are told of every opening and closing, on its input.
+- **A press 2 to 10 inputs after the opening does not close it, one 11 after does** (`close_after_*`). Opening it again works 2 inputs after a close.
+- **Out of creative flight**: the double tap of the jump key that ends the flight opens the elytra with its second press, in the same input, with `StopFlying` claimed or not (`fly_stop_double`, `fly_double_unclaimed`: the
+  same path). `StopFlying` without the key, or with a single tap, does not end the flight (`fly_stop_claimed`, `fly_stop_tap`).
+
 unastar's count is the same (`entity/player_life/environment.rs`, `PlayerFall::after_move`). #274 made its simulation go by the jump key too, and explained the last millionth of a block of the circles: **BDS does not wrap
 the yaw for the one input that crosses half a turn** (from 180 to 225 it goes by 225), only from the next one on.
 

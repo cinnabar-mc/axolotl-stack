@@ -183,6 +183,10 @@ for glides, closed, times in ((15, 3, 10), (15, 2, 10), (19, 2, 8), (5, 2, 20)):
     batches = [[{'ticks': 1, 'glide': True, 'yaw': 90 * (n % 4), 'pitch': 0}, {'ticks': glides - 1, 'turn': 45}, {'ticks': 1, 'jump': True}, {'ticks': closed - 1}] for n in range(times)]
     add(f'wear_{glides}_{closed}', f'Glide {glides} inputs, close the elytra for {closed}, {times} times over.', 75, [idle(5), *(one for batch in batches for one in batch), idle(10)], damage=0)
 
+# How soon after it opened a press closes it again: in batches of 5 the presses 5 and 7 inputs after did nothing.
+for after in range(2, 13):
+    add(f'close_after_{after}', f'Open the elytra and press jump again {after} inputs later.', 20, [idle(5), {'ticks': 1, 'glide': True}, idle(after - 1), JUMP, idle(12)])
+
 # --- Out of creative flight with an elytra on ------------------------------------------------------------
 FLY = [idle(5), JUMP, idle(2), JUMP, idle(12)]
 for name, description, keys, presses, worn in (
@@ -191,6 +195,7 @@ for name, description, keys, presses, worn in (
     ('fly_stop_held', 'does the same and holds the second press for 6 inputs', [JUMP, idle(2), {'ticks': 6, 'jump': True}, idle(20)], {24: 'stopflying'}, True),
     ('fly_stop_then_tap', 'does the same and taps jump once more 5 inputs later', [JUMP, idle(2), JUMP, idle(5), JUMP, idle(20)], {24: 'stopflying'}, True),
     ('fly_stop_claimed', 'claims StopFlying without the jump key', [idle(30)], {21: 'stopflying'}, True),
+    ('fly_stop_tap', 'taps jump once and claims StopFlying with it', [JUMP, idle(28)], {21: 'stopflying'}, True),
     ('fly_double_unclaimed', 'taps jump twice and claims nothing', [JUMP, idle(2), JUMP, idle(25)], {}, True),
 ):
     add(name, f'A creative player starts flying, hovers, then {description}.', 30, [*FLY, *keys], elytra=worn,
@@ -199,7 +204,7 @@ for name, description, keys, presses, worn in (
 
 names = [s['name'] for s in SCENARIOS]
 assert len(names) == len(set(names)), sorted(n for n in names if names.count(n) > 1)
-OWN = {'nan': lambda name: '_nan_' in name, 'elytra': lambda name: name.startswith(('wear_', 'fly_'))}
+OWN = {'nan': lambda name: '_nan_' in name, 'elytra': lambda name: name.startswith(('wear_', 'fly_', 'close_'))}
 for corpus in ('nan', 'elytra', 'glide'):
     some = [s for s in SCENARIOS if (OWN[corpus](s['name']) if corpus in OWN else not any(own(s['name']) for own in OWN.values()))]
     lines = ',\n'.join('  ' + json.dumps(s) for s in some)
