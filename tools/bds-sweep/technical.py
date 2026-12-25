@@ -294,6 +294,9 @@ def play(group: str, timeout: float, overrides: dict | None = None, label: str =
                 part = log.with_name(f'{name}-{stamp}-{session}.log')
                 serve(properties, part, more if session == 1 or more.get('back') else {}, until, timeout, f'{name}@{session}' if more.get('back') else name, stamp)
                 gather(cases, part, f'@{session}')
+                # What a group does to the world while the server is down, and what it reads out of it in the end.
+                if hook := more.get({1: 'between', 2: 'after'}[session]):
+                    cases[f'world@{session}'] = {'rows': [[0, what, value] for what, value in hook(world).items()]}
         else:
             serve(properties, log, more, r'"(done|failed)":', timeout, name, stamp)
             gather(cases, log)

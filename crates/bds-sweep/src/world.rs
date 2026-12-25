@@ -323,6 +323,11 @@ impl World {
         packet: &LevelChunkPacket,
         player: [f32; 3],
     ) -> Result<Vec<SubChunkRequestPacket>> {
+        // Only the Overworld is kept: elsewhere the client asks for nothing and
+        // stands where the server put it.
+        if packet.dimension_id != Default::default() {
+            return Ok(Vec::new());
+        }
         let column = [packet.chunk_position.x, packet.chunk_position.z];
         let Some(limit) = packet.client_request_sub_chunk_limit else {
             bail!(
@@ -383,6 +388,9 @@ impl World {
     /// A `SubChunk` answer.
     pub fn sub_chunk(&mut self, packet: &SubChunkPacket) -> Result<()> {
         ensure!(!packet.cache_enabled, "SubChunk with the blob cache");
+        if packet.dimension_type != Default::default() {
+            return Ok(());
+        }
         let center = &packet.center_pos;
         for entry in &packet.sub_chunk_data {
             let offset = &entry.sub_chunk_pos_offset;
@@ -401,6 +409,8 @@ impl World {
                 .with_context(|| format!("sub-chunk {key:?}"))?,
                 SubChunkResult::Successallair => SubChunk::air(),
                 _ if self.refusals_expected => continue,
+                // Asked for before the player left the Overworld.
+                SubChunkResult::Wrongdimension => continue,
                 other => bail!("SubChunk {key:?} answered {other:?}"),
             };
             self.sub_chunks.insert(key, sub);
