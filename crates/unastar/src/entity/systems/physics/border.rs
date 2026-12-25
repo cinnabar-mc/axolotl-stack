@@ -88,10 +88,10 @@ fn depth(body: &Aabb, wall: &Aabb) -> f64 {
 fn over(body: &Aabb, wall: &Aabb) -> [Option<f64>; 4] {
     let middle = (body.min + body.max) / 2.0;
     [
-        (middle.x <= wall.min.x).then(|| body.max.x - wall.min.x),
-        (middle.x >= wall.max.x).then(|| wall.max.x - body.min.x),
-        (middle.z <= wall.min.z).then(|| body.max.z - wall.min.z),
-        (middle.z >= wall.max.z).then(|| wall.max.z - body.min.z),
+        (middle.x <= wall.min.x).then_some(body.max.x - wall.min.x),
+        (middle.x >= wall.max.x).then_some(wall.max.x - body.min.x),
+        (middle.z <= wall.min.z).then_some(body.max.z - wall.min.z),
+        (middle.z >= wall.max.z).then_some(wall.max.z - body.min.z),
     ]
 }
 
