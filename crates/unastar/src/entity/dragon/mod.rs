@@ -15,8 +15,8 @@
 //! The definition's groups follow the phases: `on_start_landing` fires as it
 //! comes down, `on_start_takeoff` as it leaves its perch, `on_death` as it dies.
 //! The phase itself is not saved. A loaded dragon goes on by its groups: one that
-//! was down lands again, any other flies on, around where it was. One that is dying
-//! goes on dying ([`record`]).
+//! was down lands again, any other flies on. One that is dying goes on dying
+//! ([`record`]).
 //!
 //! Its deaths are BDS 1.26.51's (`mob/testdata/bds-1.26.51-dragon-death.json`). The
 //! numbers of its goals are the published ones; they fit Java Edition's dragon

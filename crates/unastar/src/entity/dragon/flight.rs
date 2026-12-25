@@ -1,10 +1,11 @@
 //! How the dragon flies: always forward, turning towards the point it aims at,
 //! along ways through three rings of points around its centre.
 //!
-//! The rings, the thrust and the drag are Java Edition's, whose dragon the
-//! published fields of the Bedrock goals describe number for number (turn speed
-//! 0.7, zones of 10 to 150 blocks, one round in eight the other way, charging
-//! at 3); on BDS they are not measured.
+//! The rings and the turning are Java Edition's, whose dragon the published
+//! fields of the Bedrock goals describe number for number (turn speed 0.7, zones
+//! of 10 to 150 blocks, one round in eight the other way, charging at 3). How a
+//! push becomes speed is fitted to the flight of a dying dragon on BDS 1.26.51:
+//! over its 50 ticks these numbers stay within three blocks of it.
 //!
 //! The dragon's yaw runs against every other actor's: at yaw 0 it looks north.
 //! Provisional: Java Edition's does, and bridges between the editions pass it on
@@ -25,11 +26,11 @@ const FLIGHT: f64 = 31.5;
 
 /// The push forward each tick, and the share of its climb that lifts it.
 const THRUST: f64 = 0.06;
-const LIFT: f64 = 0.01;
-/// The motion kept a tick: across, between these by how well it flies along its
-/// nose, and up and down.
+const LIFT: f64 = 0.1;
+/// The motion the air leaves it a tick, and of that across, between these by how
+/// well it flies along its nose.
+const AIR: f64 = 0.91;
 const DRAG: (f64, f64) = (0.8, 0.95);
-const VERTICAL_DRAG: f64 = 0.91;
 /// The most degrees of a turn that count, the share of its turning it keeps,
 /// and the share of that its yaw follows a tick.
 const MAX_TURN: f64 = 50.0;
@@ -235,15 +236,13 @@ impl Flight {
         // Close to its aim it slows down until it faces it.
         let close = 2.0 / (to.length_squared() + 1.0);
         self.motion += heading(self.yaw) * (THRUST * (facing * close + (1.0 - close)));
-        let step = if braked {
-            self.motion * BRAKED
-        } else {
-            self.motion
-        };
         let along = (self.motion.normalize_or_zero().dot(nose) + 1.0) / 2.0;
-        let kept = DRAG.0 + (DRAG.1 - DRAG.0) * along;
-        self.motion *= DVec3::new(kept, VERTICAL_DRAG, kept);
-        step
+        let level = AIR * (DRAG.0 + (DRAG.1 - DRAG.0) * along);
+        let kept = self.motion * DVec3::new(level, AIR, level);
+        // BDS moves it twice a tick: by its motion, and by what is left of it.
+        let step = self.motion + kept;
+        self.motion = kept;
+        if braked { step * BRAKED } else { step }
     }
 }
 
@@ -311,7 +310,7 @@ mod tests {
                 aim: Some(DVec3::ZERO),
                 ..Flight::default()
             };
-            flight.motion = heading(flight.yaw) * 0.9;
+            flight.motion = heading(flight.yaw) * 0.4;
             let landed = (0..300).any(|_| {
                 feet += flight.steer(feet, LANDING, false);
                 feet.length() < 1.0

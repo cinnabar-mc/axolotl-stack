@@ -222,8 +222,9 @@ pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet:
         Phase::TakingOff { charge } => take_off(world, dragon, state, stage, (feet, charge)),
         Phase::Charging { past } => charge(world, dragon, state, feet, past),
         Phase::Dying(ticks) => {
-            let far = perch(world, stage.centre).distance(feet);
-            if (ZONE.0..=ZONE.1).contains(&far) && ticks < LOST {
+            let perch = perch(world, stage.centre);
+            state.flight.straight_to(perch);
+            if (ZONE.0..=ZONE.1).contains(&perch.distance(feet)) && ticks < LOST {
                 state.phase = Phase::Dying(ticks + 1);
             } else {
                 set_health(world, dragon, 0.0);
@@ -683,9 +684,6 @@ fn die(world: &mut World, dragon: Entity, state: &mut Dragon) {
         // BDS tells it twice.
         send_actor_event(world, dragon, EnumsActorEvent::Death, 0);
         set_health(world, dragon, LAST_HEALTH);
-        if let Some(stage) = state.stage {
-            state.flight.straight_to(perch(world, stage.centre));
-        }
         Phase::Dying(0)
     };
     let death = world.get::<OnDeath>(dragon).map(|on| on.0.clone());
