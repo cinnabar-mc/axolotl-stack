@@ -24,6 +24,7 @@
 //! [`Pose::network_offset`].
 
 pub mod authority;
+pub mod server;
 #[cfg(test)]
 mod tests;
 
@@ -464,6 +465,11 @@ pub trait Terrain {
     /// What the block at `pos` is to movement ([`Block::AIR`] when not
     /// loaded).
     fn block(&self, pos: [i32; 3]) -> Block;
+    /// Whether BDS runs confirmed how everything in the block at `pos` moves a
+    /// player ([`Block::confirmed`]).
+    fn confirmed(&self, pos: [i32; 3]) -> bool {
+        self.block(pos).confirmed()
+    }
 }
 
 /// The collision boxes that can touch `area`.
