@@ -104,6 +104,7 @@ fn random_ticks_change_plants_as_often_as_on_bds() {
                 let planted = named(head);
                 let above = if plant == "kelp" { "water" } else { "air" };
                 let mut rng = Mix(41);
+                let mut grew = 0.0;
                 let mut field = Field::new();
                 field.light = light;
                 for _ in 0..TRIES {
@@ -115,17 +116,19 @@ fn random_ticks_change_plants_as_often_as_on_bds() {
                     };
                     let before = around(&field);
                     random_tick(&mut field, spot, planted, &mut rng);
-                    ours += f64::from(u8::from(around(&field) != before));
+                    grew += f64::from(u8::from(around(&field) != before));
                     tried += 1.0;
                 }
+                // As often as BDS had the plant in this state.
+                ours += seen * grew / f64::from(TRIES);
             }
             if ticks == 0.0 {
                 continue;
             }
-            if !fits(ours, tried, changes / ticks, ticks) {
+            if !fits(tried * ours / ticks, tried, changes / ticks, ticks) {
                 wrong.insert(
                     format!("{plant}, {time}"),
-                    format!("BDS {:.4}, ours {:.4}", changes / ticks, ours / tried),
+                    format!("BDS {:.4}, ours {:.4}", changes / ticks, ours / ticks),
                 );
             }
         }

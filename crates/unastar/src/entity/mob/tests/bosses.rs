@@ -24,7 +24,7 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::boss::bar::BEAT_TICKS;
-use crate::entity::mob::boss::wither::{Growing, Wither};
+use crate::entity::mob::boss::wither::{FADING_TICKS, Growing, Wither};
 use crate::entity::mob::components::{
     JumpConfig, KnockbackPower, LookAtPlayerGoal, RandomLookAroundGoal, RandomStrollGoal,
     WitherSkullsGoal,
@@ -918,12 +918,16 @@ fn bosses_and_the_creaking_leave_their_loot_and_experience() {
         world.get_mut::<Health>(mob).unwrap().current = 0.1;
         combat::player_attack(world, player, mob, &Default::default());
         assert!(world.get::<Dead>(mob).is_some(), "{identifier}");
+        // Out of the reach of the orbs and of the wither's last burst.
+        a.move_player(feet + DVec3::X * 20.0);
+        if identifier == WITHER {
+            // The tick it dies in, and those it fades for.
+            a.ticks(1 + u64::from(FADING_TICKS));
+        }
         let drops = a.take_drops();
         assert!(drops.iter().all(|(name, _)| name == item), "{drops:?}");
         let count: u32 = drops.iter().map(|(_, count)| count).sum();
         assert!(counts.contains(&count), "{identifier}: {drops:?}");
-        // Out of the orbs' reach.
-        a.move_player(feet + DVec3::X * 20.0);
         a.ticks(21);
         let world = a.world();
         let orbs: u32 = world.query::<&XpOrb>().iter(world).map(|o| o.value).sum();

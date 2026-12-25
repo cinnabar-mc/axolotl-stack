@@ -1,7 +1,8 @@
-//! Inputs with a number that is none. BDS 1.26.51 throws one whose pitch is NaN away whole
-//! (`tools/movement-diff/corpus-nan.json`, two sessions): the player hangs where it is and
-//! goes on with its old speed with the next good one. The other numbers and infinity are
-//! not measured.
+//! Inputs with a number that is none. BDS 1.26.51 throws one away whole that has a NaN or
+//! infinite number anywhere but in the rotation of a vehicle (two sessions, `corpus-nan.json`
+//! of `tools/movement-diff` and `technical/odd_numbers.json`): the player hangs where it is
+//! and goes on with its old speed with the next good one. Not measured is infinity in the
+//! direction it uses, the sticks and the camera.
 
 use jolyne::valentine::PlayerBlockActionData;
 use jolyne::valentine::types::{BlockPos, EnumsPlayerActionType, PlayerInputTick, Vec2};
@@ -10,14 +11,13 @@ use super::*;
 use crate::entity::components::{BreakingState, PlayerInput, PlayerState, Rotation};
 use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::player_life::environment::PlayerFall;
-use crate::entity::player_life::pvp::InputStart;
 use unastar_rules::movement::Controls;
 
 /// A number of an input, and how to put another there.
 type Number = (&'static str, fn(&mut PlayerAuthInputPacket, f32));
 
-/// Those the server goes by.
-const READ: [Number; 11] = [
+/// The numbers of an input that all have to be numbers.
+const NEEDED: [Number; 20] = [
     ("the pitch", |input, to| input.player_rotation.x = to),
     ("the yaw", |input, to| input.player_rotation.y = to),
     ("the head's yaw", |input, to| {
@@ -31,10 +31,6 @@ const READ: [Number; 11] = [
     ("the speed on z", |input, to| input.pos_delta.z = to),
     ("the strafe key", |input, to| input.move_vector.x = to),
     ("the forward key", |input, to| input.move_vector.y = to),
-];
-
-/// Those nothing reads.
-const UNREAD: [Number; 11] = [
     ("the pitch it uses at", |input, to| {
         input.interact_rotation.x = to
     }),
@@ -62,6 +58,10 @@ const UNREAD: [Number; 11] = [
     ("the camera's z", |input, to| {
         input.camera_orientation.z = to
     }),
+];
+
+/// Those that may be anything.
+const FREE: [Number; 2] = [
     ("the vehicle's pitch", |input, to| {
         input.vehicle_rotation = Some(Vec2 { x: to, y: 0.0 });
     }),
@@ -94,15 +94,15 @@ impl Harness {
                 (of.get::<Position>(), of.get::<Rotation>()),
                 (of.get::<PlayerState>(), of.get::<PlayerInput>()),
                 (of.get::<PlayerMotion>(), of.get::<PlayerFall>()),
-                (of.get::<InputStart>(), of.get::<BreakingState>()),
+                of.get::<BreakingState>(),
             )
         )
     }
 }
 
 /// An input with such a number advances nothing: a falling player hangs in the air, its
-/// break does not go on, a break it would start does not begin, its attacks go by the
-/// input before, and nobody answers. The next good one goes on from there.
+/// break neither goes on nor ends, and nobody answers. The next good one goes on from
+/// there.
 #[test]
 fn an_input_with_a_number_that_is_none_advances_nothing() {
     let mut h = harness(Difficulty::Peaceful);
@@ -133,7 +133,7 @@ fn an_input_with_a_number_that_is_none_advances_nothing() {
     assert!(broken > 1, "the break goes on with good inputs");
     h.drain();
     let before = h.told();
-    for (number, put) in READ {
+    for (number, put) in NEEDED {
         for none in NONE {
             let mut input = h.next_input(90.0);
             input.client_tick = PlayerInputTick { inputtick: 77 };
@@ -170,13 +170,13 @@ fn inputs_with_a_number_that_is_none_cost_no_time() {
     assert!(h.feet().y < from, "the good input after them is played");
 }
 
-/// What nothing reads costs nobody an input: the player turns with it.
+/// The rotation of a vehicle nobody rides costs no input: the player turns with it.
 #[test]
-fn a_number_nobody_reads_drops_no_input() {
+fn a_vehicles_rotation_drops_no_input() {
     let mut h = harness(Difficulty::Peaceful);
     let player = h.player;
     let mut yaw = 0.0;
-    for (number, put) in UNREAD {
+    for (number, put) in FREE {
         for none in NONE {
             yaw += 5.0;
             let mut input = h.next_input(yaw);

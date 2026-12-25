@@ -7598,6 +7598,61 @@
     }
    ]
   },
+  "mob_pushes": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/pushed.json",
+     "rows": 288,
+     "sha256": "de7f3a6848f74967875b509d0f11abb3f09eb829ee6170c456f22e6fdca775c9"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d0cad0fd5981cd64e757a3df76f37cbdb50ba7f2",
+   "method": "pistons: x (y from below) on the ticks 15 to 17 of each actor beside a head that is half out at 16 and out at 17, 16 to 21 with slime on the head; `aside` is z. shoves: x on each tick of the actor at 0.5 and of the cow at 0 from their first on, and of a chest minecart that runs at it, every third tick. A track ends where the two runs part: from there the actor goes its own way. seats: whom an empty vehicle takes in. rests: how high a thing dropped on another comes to lie. crowds: how many of a kind were left of so many in one block after a minute, and hurt at most. plates: [tick, power] from the coming at tick 4 to the going at 40, and who does so",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "pushing-20261225T171523Z",
+     "items": 288
+    },
+    {
+     "dir": "pushing-20261225T171531Z",
+     "items": 288
+    },
+    {
+     "dir": "bumping-20261225T171709Z",
+     "items": 288
+    },
+    {
+     "dir": "bumping-20261225T171716Z",
+     "items": 288
+    },
+    {
+     "dir": "resting-20261225T171323Z",
+     "items": 288
+    },
+    {
+     "dir": "resting-20261225T171332Z",
+     "items": 288
+    },
+    {
+     "dir": "crowds-20261225T172320Z",
+     "items": 288
+    },
+    {
+     "dir": "crowds-20261225T172428Z",
+     "items": 288
+    },
+    {
+     "dir": "plates-20261225T172830Z",
+     "items": 288
+    },
+    {
+     "dir": "plates-20261225T172859Z",
+     "items": 288
+    }
+   ]
+  },
   "pick_names": {
    "bds_version": "1.26.51",
    "files": [

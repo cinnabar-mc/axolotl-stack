@@ -8,7 +8,6 @@
 //! ghast carries one and stops none; a minecart does neither.
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use glam::DVec3;
 use unastar_rules::movement::{Aabb, Among, Body, Solid, beside_blocks};
 
@@ -34,24 +33,33 @@ type SolidActor = (
 );
 type SolidFilter = (With<Collidable>, Without<Dead>, Without<PlayerState>);
 
-/// What is solid in a world beside its blocks, for a system.
-#[derive(SystemParam)]
-pub(crate) struct Solids<'w, 's> {
-    actors: Query<'w, 's, SolidActor, SolidFilter>,
-    redstone: Option<Res<'w, Redstone>>,
-    containers: Option<Res<'w, BlockContainers>>,
-}
+/// What is solid in a world beside its blocks, as the tick began: the players' inputs of
+/// one tick all meet the same, however often they are applied in it. Actors, pistons and
+/// lids move after them.
+#[derive(Resource, Default)]
+pub(crate) struct Solids(Vec<Solid>);
 
-impl Solids<'_, '_> {
-    pub(crate) fn all(&self) -> Vec<Solid> {
-        let mut all: Vec<Solid> = self.actors.iter().map(solid).collect();
-        all.extend(moving(self.redstone.as_deref()));
-        all.extend(lids(self.containers.as_deref()));
-        all
+impl Solids {
+    pub(crate) fn all(&self) -> &[Solid] {
+        &self.0
     }
 }
 
-/// [`Solids::all`] of `world`.
+/// System, before the first input of a tick: fills [`Solids`].
+pub(crate) fn collect(
+    mut solids: ResMut<Solids>,
+    actors: Query<SolidActor, SolidFilter>,
+    redstone: Option<Res<Redstone>>,
+    containers: Option<Res<BlockContainers>>,
+) {
+    let all = &mut solids.0;
+    all.clear();
+    all.extend(actors.iter().map(solid));
+    all.extend(moving(redstone.as_deref()));
+    all.extend(lids(containers.as_deref()));
+}
+
+/// What is solid in `world` beside its blocks right now.
 pub(crate) fn all(world: &World) -> Vec<Solid> {
     let mut all = still(world);
     all.extend(moving(world.get_resource::<Redstone>()));
