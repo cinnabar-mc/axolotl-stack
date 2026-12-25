@@ -1098,6 +1098,8 @@ fn a_polar_bear_strolls_at_its_authored_speed() {
     let mut a = floor(122, Difficulty::Normal, GameMode::Creative);
     a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
     let bear = a.adult(POLAR_BEAR, GROUND);
+    // It may stroll more than 32 blocks away from the player.
+    a.world().entity_mut(bear).insert(Persistent);
     let (mut fastest, mut before) = (0.0f64, GROUND);
     for _ in 0..2400 {
         a.ticks(1);

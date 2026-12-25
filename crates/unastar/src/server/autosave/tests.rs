@@ -1178,7 +1178,7 @@ fn what_changed_hands_is_copied_right_before_the_players() {
         live.begin_pass().await;
         let pass = live.autosave();
         let queued = pass.pass.as_ref().and_then(|pass| pass.queue.back());
-        let queued = *queued.expect("a chunk with a cow waits");
+        let queued = queued.expect("a chunk with a cow waits").entity();
         drop(pass);
         live.touch(queued);
         let queued = live
@@ -1216,7 +1216,7 @@ fn a_chunk_a_mob_left_waits_for_the_one_it_went_into() {
         live.autosave().wait = Some(0);
         tick(live.world());
         let later = live.autosave().pass.as_ref().unwrap().later.clone();
-        assert_eq!(later, [from]);
+        assert_eq!(later, [ActorRef::of(live.world(), from)]);
         assert_eq!(live.autosave().writes, 0);
         finish_only_autosave(&mut live);
         assert!(store.actors((0, 0)).is_empty());

@@ -57,6 +57,10 @@ impl View for Settled<'_> {
     fn observer(&self, pos: IVec3) -> bool {
         self.redstone.observers.get(&pos).copied().unwrap_or(false)
     }
+
+    fn sensor(&self, pos: IVec3) -> u8 {
+        crate::server::game::sculk::power(self.world, pos)
+    }
 }
 
 /// The redstone strength at `pos` between two updates (the
@@ -225,6 +229,20 @@ pub(crate) fn signal_into(world: &mut World, pos: IVec3, from: Face) -> u8 {
     })
 }
 
+/// Give the world its circuit, if it has none yet. Whether it has one now: a
+/// world without a circuit table (no server loaded it) gets none.
+fn wire_up(world: &mut World) -> bool {
+    if world.contains_resource::<Redstone>() {
+        return true;
+    }
+    let Some(table) = world.get_resource::<super::CircuitTable>() else {
+        return false;
+    };
+    let redstone = Redstone::new(table.0.clone());
+    world.insert_resource(redstone);
+    true
+}
+
 /// Step the circuit one game tick (exclusive: edits chunks).
 pub(crate) fn tick_redstone(world: &mut World) {
     in_order(world, step_circuit);
@@ -237,13 +255,8 @@ fn step_circuit(world: &mut World) {
     else {
         return;
     };
-    if !world.contains_resource::<Redstone>() {
-        // A world without a circuit table (no server loaded it) has no circuit.
-        let Some(table) = world.get_resource::<super::CircuitTable>() else {
-            return;
-        };
-        let redstone = Redstone::new(table.0.clone());
-        world.insert_resource(redstone);
+    if !wire_up(world) {
+        return;
     }
     // The block updates of the circuit's changes of the last tick run now,
     // as outside changes (a dust on a trapdoor the circuit opened pops).
@@ -396,6 +409,9 @@ pub(crate) fn push_actors(world: &mut World) {
 /// Press and release the pressure plates actors touch (`super::plates`),
 /// before the circuit steps: a plate's change is an outside change.
 pub(crate) fn press_plates(world: &mut World) {
+    // In the first tick the circuit has not stepped yet, and would never hear
+    // of a plate that is pressed in it.
+    wire_up(world);
     let now = world
         .get_resource::<crate::ecs::resources::TickCounter>()
         .map_or(0, |ticks| ticks.current);

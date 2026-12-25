@@ -98,7 +98,7 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
 }
 
 impl GoalContext<'_> {
-    fn own_facts(&self, other: Option<Entity>) -> MobFacts<'_> {
+    fn facts_with(&self, other: Option<Entity>) -> MobFacts<'_> {
         MobFacts {
             world: self.world,
             entity: self.entity,
@@ -132,7 +132,7 @@ impl GoalContext<'_> {
             .any(|other| {
                 goal.ignores
                     .as_ref()
-                    .is_none_or(|filter| !filter.evaluate(&self.own_facts(Some(other.entity))))
+                    .is_none_or(|filter| !filter.evaluate(&self.facts_with(Some(other.entity))))
             })
     }
 
@@ -142,7 +142,7 @@ impl GoalContext<'_> {
     fn may_nap(&mut self, goal: &NapGoal) -> bool {
         if next_turn(self.world, self.entity, self.tick, NAP_LOOK_TICKS) == self.tick {
             self.states.fox.restless =
-                !goal.can_nap.evaluate(&self.own_facts(None)) || self.disturbed(goal);
+                !goal.can_nap.evaluate(&self.facts_with(None)) || self.disturbed(goal);
         }
         self.states.targets.target.is_none() && !self.states.fox.restless
     }
@@ -277,7 +277,7 @@ impl GoalContext<'_> {
 
     // ----- behavior.defend_trusted_target -----
 
-    fn defend_can_start(&mut self) -> bool {
+    fn defend_trusted_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<DefendTrustedGoal>() else {
             return false;
         };
@@ -304,7 +304,7 @@ impl GoalContext<'_> {
         true
     }
 
-    fn defend_start(&mut self) {
+    fn defend_trusted_start(&mut self) {
         let Some(goal) = self.config::<DefendTrustedGoal>() else {
             return;
         };
@@ -313,7 +313,7 @@ impl GoalContext<'_> {
         self.effects.events.extend(goal.on_start.clone());
     }
 
-    fn defend_can_continue(&mut self) -> bool {
+    fn defend_trusted_can_continue(&mut self) -> bool {
         let Some(goal) = self.config::<DefendTrustedGoal>() else {
             return false;
         };
@@ -328,7 +328,7 @@ impl GoalContext<'_> {
             Goal::FindCover => self.cover_can_start(),
             Goal::Pounce => self.pounce_can_start(),
             Goal::EatCarriedItem => self.eat_carried_can_start(),
-            Goal::DefendTrusted => self.defend_can_start(),
+            Goal::DefendTrusted => self.defend_trusted_can_start(),
             _ => false,
         }
     }
@@ -339,7 +339,7 @@ impl GoalContext<'_> {
             Goal::FindCover => !self.nav.is_done(),
             Goal::Pounce => self.pounce_can_continue(),
             Goal::EatCarriedItem => self.eat_carried_can_continue(),
-            Goal::DefendTrusted => self.defend_can_continue(),
+            Goal::DefendTrusted => self.defend_trusted_can_continue(),
             _ => false,
         }
     }
@@ -350,7 +350,7 @@ impl GoalContext<'_> {
             Goal::FindCover => self.cover_start(),
             Goal::Pounce => self.pounce_start(),
             Goal::EatCarriedItem => self.states.fox.chew_until = self.tick + CHEW_TICKS,
-            Goal::DefendTrusted => self.defend_start(),
+            Goal::DefendTrusted => self.defend_trusted_start(),
             _ => {}
         }
     }

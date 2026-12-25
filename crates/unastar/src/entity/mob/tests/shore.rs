@@ -589,7 +589,14 @@ fn an_axolotl_leaves_the_water_of_a_fish_bucket() {
     for baby in [false, true] {
         let mut a = beach(24);
         survival(&mut a);
-        let axolotl = a.spawn(AXOLOTL, ASHORE, baby);
+        // The spawn event makes adults only; babies are born.
+        let age = if baby {
+            "axolotl_baby"
+        } else {
+            "axolotl_adult"
+        };
+        let axolotl = with_groups(&mut a, AXOLOTL, ASHORE, &[age, "axolotl_in_water"]);
+        assert_eq!(flag(&mut a, axolotl, actor_flags::BABY), baby);
         a.move_player(ASHORE - DVec3::X * 2.0);
         a.hold("minecraft:tropical_fish_bucket", 1);
         a.interact(axolotl);
@@ -652,7 +659,9 @@ fn a_dolphin_comes_up_for_air() {
         a.ticks(2);
         let mut air = a.world().get_mut::<AirSupply>(dolphin).unwrap();
         air.current_ticks = constants::BREATH_ALARM_TICKS;
-        a.ticks(400);
+        // Out of air after 140 ticks, one that stays down is dead of five hits
+        // 80 ticks later.
+        a.ticks(if comes_up { 400 } else { 180 });
         let world = a.world();
         let refilled = world.get::<AirSupply>(dolphin).unwrap().current_ticks > full - 400;
         let hurt = world.get::<LastHurt>(dolphin).is_some();
@@ -896,10 +905,13 @@ fn a_frog_leaps_onto_lily_pads() {
 #[test]
 fn a_frog_leaps_onto_a_ledge_it_cannot_walk_to() {
     let stone = block("minecraft:stone");
+    // All around a floor of three by three: one on open ground leaps about on
+    // it, out of reach of the ledge.
+    let floor = |pos: IVec3| (1..=3).contains(&pos.x) && (-1..=1).contains(&pos.z);
     let mut a = field(45, GameMode::Creative, 1, move |pos| {
-        (pos.x >= 4 && (64..=65).contains(&pos.y)).then_some(stone)
+        (!floor(pos) && (64..=65).contains(&pos.y)).then_some(stone)
     });
-    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+    a.move_player(DVec3::new(-14.5, SURFACE + 2.0, -14.5));
     let frog = a.adult(FROG, DVec3::new(2.5, SURFACE, 0.5));
     a.world()
         .entity_mut(frog)

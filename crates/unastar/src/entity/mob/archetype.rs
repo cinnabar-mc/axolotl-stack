@@ -125,7 +125,6 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsAvoidingMobs
         | BuiltinTest::IsPersistent
         | BuiltinTest::IsLeashed
-        | BuiltinTest::IsControllingPassengerFamily
         | BuiltinTest::DistanceToNearestPlayer
         | BuiltinTest::HomeDistance
         | BuiltinTest::IsBoundToCreakingHeart
@@ -169,6 +168,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::InLava
         | BuiltinTest::InWater
         | BuiltinTest::IsUnderwater
+        // Of who pushes a filled sulfur cube, too.
+        | BuiltinTest::IsControllingPassengerFamily
         | BuiltinTest::IsVehicleFamily
         | BuiltinTest::IsRiding
         | BuiltinTest::IsVariant
@@ -359,7 +360,6 @@ impl MobArchetype {
         let projectile_name = ActorComponent::Projectile.name();
         let projectile =
             source.components.contains_key(projectile_name) || FREE_ACTORS.contains(&actor_type);
-        let vehicle = VehicleClass::of(actor_type);
         // Before its components: no component that is still missing (the
         // cushion's dismount mode) is what keeps such an actor out.
         let vehicle = VehicleClass::of(actor_type);

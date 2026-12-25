@@ -540,7 +540,7 @@ pub fn chunks_with_exchanges(world: &mut World, chunks: &[Entity]) -> Vec<Entity
 }
 
 /// The chunk `position` is in.
-fn chunk_at(position: &Position) -> (i32, i32) {
+pub(crate) fn chunk_at(position: &Position) -> (i32, i32) {
     (
         (position.0.x.floor() as i32) >> 4,
         (position.0.z.floor() as i32) >> 4,

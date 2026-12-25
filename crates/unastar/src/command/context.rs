@@ -46,7 +46,7 @@ impl SourceKind {
     pub const fn actor(self) -> Option<ActorRef> {
         match self {
             Self::Player(actor) | Self::Actor(actor) => Some(actor),
-            Self::Server => None,
+            Self::CommandBlock | Self::Server => None,
         }
     }
 }

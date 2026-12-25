@@ -9,7 +9,6 @@
 //! from both. A block it finds no way to is left alone for [`SHUN_TICKS`], and
 //! it soon looks for another one.
 
-use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use rand::Rng;
 

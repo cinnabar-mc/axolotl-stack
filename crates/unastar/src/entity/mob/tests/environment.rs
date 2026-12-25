@@ -12,8 +12,8 @@ use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, SURFACE, arena, block, floor};
 use crate::entity::components::{
-    ActiveEffect, AirSupply, EffectType, GameMode, Health, OnGround, PhysicsBody, Position,
-    RuntimeId, Velocity,
+    ActiveEffect, AirSupply, EffectType, Effects, GameMode, Health, OnGround, PhysicsBody,
+    Position, RuntimeId, Velocity,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::effects;

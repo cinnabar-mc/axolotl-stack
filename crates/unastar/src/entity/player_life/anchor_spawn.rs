@@ -24,8 +24,8 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use jolyne::valentine::SetSpawnPositionPacket;
 use jolyne::valentine::types::{DimensionType, EnumsSpawnPositionType};
-use jolyne::valentine::{McpePacket, SetSpawnPositionPacket};
 
 use super::Dead;
 use super::respawn::{

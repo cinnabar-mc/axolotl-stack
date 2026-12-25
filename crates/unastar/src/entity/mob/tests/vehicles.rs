@@ -31,7 +31,7 @@ use crate::entity::mob::combat::fire::ignite;
 use crate::entity::mob::combat::{Hit, hurt_mob, kill_mob, player_attack};
 use crate::entity::mob::components::explode::Fuse;
 use crate::entity::mob::components::variant::appearance_id;
-use crate::entity::mob::components::vehicle::OutOfControl;
+use crate::entity::mob::components::vehicle::{OutOfControl, RailMovement};
 use crate::entity::mob::components::{
     ItemHopper, KnockbackPower, RandomLookAroundGoal, RandomStrollGoal, RideableConfig,
 };
@@ -1417,10 +1417,13 @@ fn a_ridden_cart_stops_at_a_brake_rail() {
     let pig = still(&mut a, "minecraft:pig", DVec3::new(-10.5, SURFACE, 4.5));
     mount(a.world(), pig, cart, Boarding::Placed).unwrap();
     set_velocity(&mut a, cart, DVec3::X * 0.3);
+    // The definition's 0.4, as the 32-bit number it is read as.
+    let top = a.world().get::<RailMovement>(cart).unwrap().max_speed;
+    assert_eq!(top, f64::from(0.4f32));
     for tick in 0..100 {
         a.ticks(1);
         let speed = velocity(&mut a, cart).length();
-        assert!(speed <= 0.4 + 1e-9, "tick {tick}: {speed}");
+        assert!(speed <= top + 1e-9, "tick {tick}: {speed}");
     }
     assert_eq!(riders_of(a.world(), cart), [pig]);
     assert_eq!(velocity(&mut a, cart), DVec3::ZERO);

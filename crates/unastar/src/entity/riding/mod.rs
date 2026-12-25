@@ -130,8 +130,13 @@ const SAVED_GROUND_REACH: f64 = 64.0;
 pub enum Boarding {
     /// The rider itself (a player using the mount, a mob's goal).
     Asked,
-    /// The server (`addrider`, `/ride`, a loaded chunk).
+    /// The server (`/ride`, a mount that pulls in who touches it).
     Placed,
+    /// The rider belongs to the mount: it came with it (`addrider`) or sat on
+    /// it when both were saved. The seats' `family_types` are not asked: the
+    /// zombified piglin of a strider jockey has no family at all, as the event
+    /// it spawns with adds none, and the strider's seat lists `zombie_pigman`.
+    Belongs,
 }
 
 /// Why a ride ends; it decides where the rider goes.
@@ -187,6 +192,16 @@ fn place_of(world: &World, mount: Entity) -> Option<MountPlace> {
 
 /// Whether `rider` may take a seat on `mount` now.
 pub fn can_ride(world: &World, rider: Entity, mount: Entity) -> Result<(), Refusal> {
+    may_board(world, rider, mount, Boarding::Asked)
+}
+
+/// [`can_ride`] for a rider that boards as `boarding` says.
+fn may_board(
+    world: &World,
+    rider: Entity,
+    mount: Entity,
+    boarding: Boarding,
+) -> Result<(), Refusal> {
     let config = world
         .get::<RideableConfig>(mount)
         .ok_or(Refusal::NotRideable)?;
@@ -197,7 +212,10 @@ pub fn can_ride(world: &World, rider: Entity, mount: Entity) -> Result<(), Refus
     {
         return Err(Refusal::Unfit);
     }
-    if !config.families.is_empty() && !config.families.iter().any(|f| is_family(world, rider, f)) {
+    if boarding != Boarding::Belongs
+        && !config.families.is_empty()
+        && !config.families.iter().any(|f| is_family(world, rider, f))
+    {
         return Err(Refusal::Family);
     }
     if config.passenger_max_width.is_some_and(|max| width > max) {
@@ -228,7 +246,7 @@ pub fn mount(
     mount: Entity,
     boarding: Boarding,
 ) -> Result<(), Refusal> {
-    can_ride(world, rider, mount)?;
+    may_board(world, rider, mount, boarding)?;
     let place = place_of(world, mount).ok_or(Refusal::Unfit)?;
     let announced = world.get::<Position>(rider).ok_or(Refusal::Unfit)?.0;
     let ground = world

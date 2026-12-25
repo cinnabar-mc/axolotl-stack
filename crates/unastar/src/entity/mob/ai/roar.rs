@@ -23,16 +23,16 @@ pub struct RoarState {
 }
 
 impl GoalContext<'_> {
-    pub(super) fn roar_can_start(&self) -> bool {
+    pub(super) fn knockback_roar_can_start(&self) -> bool {
         self.config::<KnockbackRoarGoal>().is_some() && self.tick >= self.states.roar.next
     }
 
-    pub(super) fn roar_can_continue(&self) -> bool {
+    pub(super) fn knockback_roar_can_continue(&self) -> bool {
         self.config::<KnockbackRoarGoal>()
             .is_some_and(|goal| self.tick < self.states.roar.began + goal.duration_ticks)
     }
 
-    pub(super) fn roar_start(&mut self) {
+    pub(super) fn knockback_roar_start(&mut self) {
         self.nav.stop(self.movement);
         self.states.roar.began = self.tick;
         self.states.roar.blown = false;
@@ -40,7 +40,7 @@ impl GoalContext<'_> {
         self.effects.sounds.push(Arc::from(ROAR));
     }
 
-    pub(super) fn roar_tick(&mut self) {
+    pub(super) fn knockback_roar_tick(&mut self) {
         let due = self
             .config::<KnockbackRoarGoal>()
             .is_some_and(|goal| self.tick >= self.states.roar.began + goal.blow_ticks);
@@ -50,7 +50,7 @@ impl GoalContext<'_> {
         }
     }
 
-    pub(super) fn roar_stop(&mut self) {
+    pub(super) fn knockback_roar_stop(&mut self) {
         self.effects.flags.push((actor_flags::ROARING, false));
         if let Some(goal) = self.config::<KnockbackRoarGoal>() {
             let state = &mut self.states.roar;
