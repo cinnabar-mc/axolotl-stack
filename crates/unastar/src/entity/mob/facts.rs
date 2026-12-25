@@ -18,6 +18,7 @@ use unastar_rules::filter::{BuiltinTest, Fact, FilterTest, Subject};
 use bevy_ecs::prelude::*;
 
 use super::ai::Candidate;
+use super::components::Home;
 use super::components::color::color_of;
 use super::constants::{DYE_ITEMS, FIRE_IMMUNE_CAUSES, HURT_TICKS, MAGMA_BLOCK};
 use super::state::{AttackTarget, LastHurt};
@@ -40,8 +41,10 @@ pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::WeatherAtPosition => subject == Subject::Self_,
         // The world's clock: the same for every subject.
         BuiltinTest::HourlyClockTime => true,
-        BuiltinTest::ActorHealth
-        | BuiltinTest::HasMobEffect
+        BuiltinTest::ActorHealth => {
+            matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
+        }
+        BuiltinTest::HasMobEffect
         | BuiltinTest::HasTarget
         | BuiltinTest::IsColor
         | BuiltinTest::IsMissingHealth
@@ -99,6 +102,13 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
         BuiltinTest::TargetDistance => {
             let target = Candidate::of(world, world.get::<AttackTarget>(entity)?.0)?;
             Fact::Number(world.get::<Position>(entity)?.0.distance(target.pos))
+        }
+        BuiltinTest::HomeDistance => {
+            let home = world.get::<Home>(entity)?.0;
+            Fact::Number(world.get::<Position>(entity)?.0.distance(home))
+        }
+        BuiltinTest::IsBoundToCreakingHeart => {
+            Fact::Bool(crate::server::game::creaking_heart::is_bound(world, entity))
         }
         BuiltinTest::HasNametag => {
             Fact::Bool(crate::command::context::name_tag(world, entity).is_some())

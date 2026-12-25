@@ -20,6 +20,7 @@ use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Filter, Subject};
 use unastar_rules::molang::QueryRegistry;
 
+use super::event_actions::{ActionError, MobAction};
 use super::native::NativeTraits;
 use crate::entity::definition::attributes::{
     AttributeError, AttributeId, AttributeLayout, AttributeValue,
@@ -50,8 +51,8 @@ pub struct UnsupportedFilterTest {
 pub enum BindingError {
     #[error(transparent)]
     Filter(#[from] UnsupportedFilterTest),
-    #[error("event action {0} is not implemented")]
-    Action(&'static str),
+    #[error(transparent)]
+    Action(#[from] ActionError),
     #[error("event {event} targeting {target} is not implemented")]
     ExternalEvent { event: String, target: &'static str },
 }
@@ -129,6 +130,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsLeashed
         | BuiltinTest::IsControllingPassengerFamily
         | BuiltinTest::DistanceToNearestPlayer
+        | BuiltinTest::HomeDistance
+        | BuiltinTest::IsBoundToCreakingHeart
         | BuiltinTest::InactivityTimer
         | BuiltinTest::InBlock
         | BuiltinTest::IsUnderground
@@ -150,8 +153,13 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::Trusts => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
         BuiltinTest::IsDaytime | BuiltinTest::IsGameRule => true,
-        // Also asked of a mob's target (the llamas and their wolf).
-        BuiltinTest::IsFamily | BuiltinTest::HasComponent => {
+        // Also asked of what hit the mob, and of its target (the llamas and
+        // their wolf).
+        BuiltinTest::IsFamily => matches!(
+            subject,
+            Subject::Self_ | Subject::Other | Subject::Target | Subject::Damager
+        ),
+        BuiltinTest::HasComponent => {
             matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
         }
         BuiltinTest::HasEquipment
@@ -176,12 +184,11 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
     }
 }
 
-/// The frozen filter table an archetype's events and components reference.
+/// The frozen filter and action tables an archetype's events reference.
 #[derive(Default)]
 struct MobBindings {
     filters: Vec<Filter>,
-    /// The sounds `play_sound` actions play.
-    sounds: Vec<Arc<str>>,
+    actions: Vec<MobAction>,
 }
 
 impl EventBindings for MobBindings {
@@ -193,21 +200,13 @@ impl EventBindings for MobBindings {
         Ok(FilterBinding((self.filters.len() - 1) as u32))
     }
 
-    fn action(&mut self, action: EventAction, body: &Value) -> Result<ActionBinding, BindingError> {
-        match action {
-            EventAction::PlaySound => {
-                let sound = body
-                    .get("sound")
-                    .and_then(Value::as_str)
-                    .ok_or(BindingError::Action(action.key()))?;
-                self.sounds.push(Arc::from(sound));
-                Ok(ActionBinding((self.sounds.len() - 1) as u32))
-            }
-            // Nothing listens for vibrations (sculk sensors, wardens and
-            // allays are not implemented), so emitting one does nothing.
-            EventAction::EmitVibration => Ok(ActionBinding(0)),
-            _ => Err(BindingError::Action(action.key())),
-        }
+    fn action(
+        &mut self,
+        action: EventAction,
+        value: &Value,
+    ) -> Result<ActionBinding, BindingError> {
+        self.actions.push(MobAction::compile(action, value)?);
+        Ok(ActionBinding((self.actions.len() - 1) as u32))
     }
 
     fn external_event(
@@ -303,8 +302,8 @@ pub struct MobArchetype {
     pub lava_attribute: Option<(AttributeId, f32)>,
     /// Indexed by [`FilterBinding`].
     pub filters: Box<[Filter]>,
-    /// The sounds of `play_sound` actions, indexed by their [`ActionBinding`].
-    pub event_sounds: Box<[Arc<str>]>,
+    /// Indexed by [`ActionBinding`].
+    pub actions: Box<[MobAction]>,
     /// The definition predates the 1.26.20 friction change; BDS marks such
     /// actors with `USES_LEGACY_FRICTION` (observed on the native cow summon,
     /// whose 1.26.10 definition does not declare the component).
@@ -419,7 +418,7 @@ impl MobArchetype {
             attributes,
             attribute_seed,
             filters: bindings.filters.into_boxed_slice(),
-            event_sounds: bindings.sounds.into_boxed_slice(),
+            actions: bindings.actions.into_boxed_slice(),
             legacy_friction: format_before(&source.format_version, [1, 26, 20]),
             projectile,
             base_height: source

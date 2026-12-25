@@ -1,3 +1,6 @@
+//! Projectiles turned back: by a player who hits one (`reflect_on_hurt`), and
+//! by a mob they bounce off (`minecraft:reflect_projectiles`, [`bounce`]).
+//!
 //! `reflect_on_hurt`: a player hits a fireball back.
 //!
 //! The projectile keeps its speed and flies where the player looks, and the
@@ -6,14 +9,26 @@
 //! asked; the direction is Java Edition's (the published description only
 //! says it flies back towards the attacker).
 
+use std::sync::Arc;
+
 use bevy_ecs::prelude::*;
+use glam::DVec3;
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
+use unastar_rules::molang::Expr;
+use unastar_rules::molang::eval::evaluate_num;
 
 use super::launch::view_direction;
 use super::{ProjectileConfig, ProjectileFlight, Stuck, heading};
 use crate::ecs::resources::TickCounter;
+use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Health, Player, Position, Rotation, Velocity};
 use crate::entity::definition::components::RawCollisionBox;
+use crate::entity::mob::MobKind;
+use crate::entity::mob::combat::death::RewardMolang;
+use crate::entity::mob::components::ReflectConfig;
 use crate::entity::mob::constants::MELEE_REACH;
+use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
 
@@ -63,8 +78,91 @@ pub fn struck_by_player(world: &mut World, player: Entity, projectile: Entity) -
         Rotation::with_head_yaw(yaw, pitch, 0.0),
         ProjectileFlight {
             owner: Some(player),
+            bounced_off: None,
             ..flight
         },
     ));
     true
+}
+
+/// Turn `velocity` by `azimuth` degrees around the y axis and `elevation`
+/// degrees up, and scale it.
+fn turned(velocity: DVec3, azimuth: f32, elevation: f32, scale: f32) -> DVec3 {
+    let turn = velocity.z.atan2(velocity.x) + f64::from(azimuth).to_radians();
+    let rise = velocity.y.atan2(velocity.with_y(0.0).length()) + f64::from(elevation).to_radians();
+    let direction = DVec3::new(rise.cos() * turn.cos(), rise.sin(), rise.cos() * turn.sin());
+    direction * velocity.length() * f64::from(scale)
+}
+
+/// `minecraft:reflect_projectiles`: `projectile`, which met `mob` at `at`,
+/// bounces off it instead of hitting it, if the mob names its type. Whether it
+/// did. It stays its owner's, so a pearl still takes its thrower along and a
+/// kill is the shooter's, but from then on it can hit its owner too, and not the
+/// mob again. Provisional: what BDS makes of the owner is not measured.
+pub(super) fn bounce(world: &mut World, projectile: Entity, mob: Entity, at: DVec3) -> bool {
+    let Some(config) = world.get::<ReflectConfig>(mob) else {
+        return false;
+    };
+    let named = world
+        .get::<MobKind>(projectile)
+        .is_some_and(|kind| config.projectiles.contains(&kind.0.actor_type));
+    if !named {
+        return false;
+    }
+    let config = config.clone();
+    let seed = world
+        .get_resource_or_init::<EntityRandom>()
+        .0
+        .r#gen::<u64>();
+    let mut molang = RewardMolang {
+        world,
+        mob,
+        last_hit_by_player: false,
+        rng: StdRng::seed_from_u64(seed),
+    };
+    let mut value = |expression: &Option<Arc<Expr>>, default: f32| {
+        expression
+            .as_ref()
+            .and_then(|expression| evaluate_num(expression, &mut molang).ok())
+            .filter(|value| value.is_finite())
+            .unwrap_or(default)
+    };
+    let (azimuth, elevation) = (value(&config.azimuth, 0.0), value(&config.elevation, 0.0));
+    let scale = value(&config.scale, 1.0);
+    let (Some(velocity), Some(flight)) = (
+        world.get::<Velocity>(projectile).map(|v| v.0),
+        world.get::<ProjectileFlight>(projectile).copied(),
+    ) else {
+        return false;
+    };
+    let velocity = turned(velocity, azimuth, elevation, scale);
+    let (yaw, pitch) = heading(velocity);
+    world.entity_mut(projectile).insert((
+        Position(at),
+        Velocity(velocity),
+        Rotation::with_head_yaw(yaw, pitch, 0.0),
+        ProjectileFlight {
+            bounced_off: Some(mob),
+            ..flight
+        },
+    ));
+    if let Some(centre) = body_centre(world, mob) {
+        play_level_sound(world, Some(mob), centre, &config.sound, -1);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_half_turn_sends_a_projectile_back_the_way_it_came() {
+        let velocity = DVec3::new(1.2, -0.3, 0.9);
+        let back = turned(velocity, 180.0, 0.0, 0.5);
+        let expected = DVec3::new(-0.6, -0.15, -0.45);
+        assert!(back.distance(expected) < 1.0e-6, "{back}");
+        let up = turned(DVec3::X, 0.0, 90.0, 2.0);
+        assert!(up.distance(DVec3::Y * 2.0) < 1.0e-6, "{up}");
+    }
 }

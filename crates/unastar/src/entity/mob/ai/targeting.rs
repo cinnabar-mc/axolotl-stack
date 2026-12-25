@@ -50,6 +50,8 @@ pub enum TargetSource {
     Nearest,
     /// `behavior.target_when_pushed` (`super::golem`).
     Pushed,
+    /// `behavior.wither_target_highest_damage` (`super::wither`).
+    HighestDamage,
     OwnerHurtBy,
     OwnerHurt,
     /// `behavior.nearest_prioritized_attackable_target`

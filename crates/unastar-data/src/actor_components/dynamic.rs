@@ -2056,6 +2056,31 @@ defaults! {
     looked_at_set_target -> LookedAtSetTarget = LookedAtSetTarget::Never;
 }
 
+/// `minecraft:reflect_projectiles`: projectiles that hit the owner bounce off
+/// it (the breeze). Fields after the published form
+/// (`minecraft_reflect_projectiles.form.json`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReflectProjectiles {
+    /// Degrees added to the projectile's heading around the y axis.
+    #[serde(default)]
+    pub azimuth_angle: Option<MolangValue>,
+    /// Degrees added to its pitch.
+    #[serde(default)]
+    pub elevation_angle: Option<MolangValue>,
+    /// The projectile types that bounce, without their namespace.
+    pub reflected_projectiles: Vec<String>,
+    /// Scales the projectile's speed.
+    #[serde(default)]
+    pub reflection_scale: Option<MolangValue>,
+    #[serde(default = "reflection_sound")]
+    pub reflection_sound: String,
+}
+
+defaults! {
+    reflection_sound -> String = "reflect".to_owned();
+}
+
 /// `minecraft:teleport`: random teleports, and teleports toward a target.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2474,6 +2499,7 @@ dynamic_bodies!(
     NavigationWalk,
     Offspring,
     PushableByBlock,
+    ReflectProjectiles,
     Rideable,
     Scale,
     Scheduler,
