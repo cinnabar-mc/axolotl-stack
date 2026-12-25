@@ -71,6 +71,18 @@ a pig, minecart, a ridden saddled pig, a cow on a lead, a sitting and a followin
 stand, an ender dragon. For each: does it go, after how many ticks, does it come back by itself, and which of unique id,
 health, age, effects, name, item count, velocity, target and owner it keeps. Two actors in the same tick: order and place.
 
+**Q7b. Projectiles and their throwers.** Each with the thrower's packets and the saved records.
+- Thrown into a lit Nether portal, an End portal and a gateway: ender pearl, snowball, splash potion, wind charge, arrow,
+  trident with Loyalty, fishing hook. Does it come out, where, how fast, and does it still know its thrower?
+- A pearl lands in the Nether while its thrower stands in the Overworld, and the other way round: is the thrower pulled
+  across (which packets, in which order, fall damage, cooldown), does it stay, does the pearl vanish?
+- A pearl held up by a bubble column (soul sand, water, a trapdoor above): how it floats and for how long. The trapdoor
+  closes (a) with the thrower 20 blocks away, (b) 300 blocks away with a second player at the pearl, (c) after the
+  pearl's chunk was unloaded and loaded again, (d) after the thrower left and joined, (e) after a server restart, (f)
+  after the thrower died and respawned, (g) with the thrower in the Nether, (h) after the thrower went there and came back.
+- The pearl's saved record: its thrower's field, and whether the pearl is saved at all.
+- Goes to `entity/projectile/pearl.rs` and `dimension/travel/actor.rs`.
+
 ## Rules of the dimensions (lane 11)
 
 **Q8. Water.** In the Nether: bucket on stone, dispenser with a bucket, breaking ice with and without Silk Touch, a

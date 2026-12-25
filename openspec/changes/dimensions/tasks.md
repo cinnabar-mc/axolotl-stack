@@ -113,13 +113,14 @@ Files: `dimension/portal/{end,gateway}.rs` (new), `server/game/block_use.rs` (on
 ## 6. Mobs and items across
 
 Files: `dimension/travel/actor.rs` (new), `entity/mob/components/{mod,bodies}.rs` (`DimensionBound`),
-`entity/mob/persistence/` (two functions made visible). Depends on: 1 and `travel/mod.rs` of 2; contact from 4. Needs: Q7.
+`entity/mob/persistence/` (two functions made visible). Depends on: 1 and `travel/mod.rs` of 2; contact from 4. Needs: Q7, Q7b.
 
 - [ ] 6.1 Claims for the lane's rows
 - [ ] 6.2 A mob crosses by its record with the same unique id; test: a named, hurt, tamed, armed mob is the same afterwards, scores included, and its old target forgot it
 - [ ] 6.3 An item crosses with count, NBT, age and pickup delay; test: 1,000 items in a portal leave at most 64 per tick and none is lost or doubled
 - [ ] 6.4 Riders, leads and passengers as Q7 says; until then the ride ends first
 - [ ] 6.5 `dimension_bound` keeps its actors here; a test per component source in the packs
+- [ ] 6.6 Projectiles: throwers as ids, pearls and the other unbound ones across, a pearl that lands with its thrower elsewhere, pearls that wait in a bubble column through an unload, a rejoin and a restart, all as Q7b says
 
 ## 7. The Nether in play
 

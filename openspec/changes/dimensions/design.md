@@ -270,6 +270,20 @@ Mobs and items (lane 6): a mob travels as its saved record, `encode_mob`, despaw
 position and the same unique id. Saving already covers a mob completely, and what it drops (targets, paths) should not
 travel. An item moves as its bundle. Other actors stay until measured (Q7).
 
+Projectiles (lane 6, task 6.6): the packs bind arrows, tridents, fireballs, wither skulls and fishing hooks to their
+dimension (`dimension_bound`). A pearl, a snowball, a potion and a wind charge are not bound, so they may cross, as their
+bundle with their velocity.
+
+- **A thrower is an id, not an `Entity`.** A player's `Entity` changes when it travels or joins again, so today a pearl
+  forgets its thrower at both. `Projectile` and `ProjectileFlight` keep the thrower's unique id and find the actor when
+  they need it, through `OnlinePlayers` for a player.
+- **A pearl that lands while its thrower is in another dimension** calls `travel::begin(thrower, here, Arrival::At)`, the
+  call `/tp` across uses, or does nothing: whichever BDS does (Q7b). Nothing else in the design depends on the answer.
+- **Pearls that wait** (held up by a bubble column until a trapdoor closes) need three things the server lacks: bubble
+  columns that lift projectiles, a pearl that is saved with its chunk instead of dropped when the chunk unloads (today's
+  rule is ours, provisional), and the thrower as an id. What BDS does after an unload, a rejoin and a death is Q7b.
+- Limits: one pull per player and tick; a pearl never starts a second travel; `Arriving` protects as in every travel.
+
 ### 7. When something goes wrong
 
 | Moment | Where the actor is | What is saved, what happens at the next join |
