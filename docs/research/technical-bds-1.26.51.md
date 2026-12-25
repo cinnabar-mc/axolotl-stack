@@ -17,7 +17,7 @@ the first tick in which each saw a change; a change lies between the last that m
 3. **The chunks, one after the other.** Each chunk does all of its own work before the next one starts
    [`order`, `order_redstone`, `order_ticks`]:
    1. random ticks;
-   2. repeating command blocks;
+   2. command blocks, impulse and repeating ones [`order_commands_power`, below];
    3. scheduled ticks: sand looking down, water, coral, fire;
    4. block actors: hoppers, furnaces, campfires, pistons starting and landing;
    5. what the last circuit update decided: dust, repeaters, comparators, lamps, rails, trapdoors, dispensers, lit TNT.
@@ -73,6 +73,20 @@ whole world (`server/game/mod.rs`). Three things a machine notices: a chunk's bl
 chunk's; scheduled ticks and liquids come before containers and pistons; random ticks come first. The liquids draw a new
 chunk order every tick ([0051](../decisions/0051-tick-liquids-per-chunk-in-a-random-chunk-order.md)); BDS keeps one for 20
 ticks, so whether water crosses a border a tick early is the same for a whole second at a time.
+
+### Command blocks in the turn of their chunk (X1)
+
+[`order_commands_*`, two sessions each]
+
+- **An impulse block runs where a repeating one does**: after the random ticks of its chunk and before everything else there. In the very tick in which wheat grew it saw the new wheat; water that flowed, coral that died, a block a piston carried off
+  and an item a hopper took in that tick it did not see.
+- **It runs a tick after the circuit gave it power**, so 2 or 3 ticks after the block, lever or repeater that powers it was set, by the phase of the circuit; all three ways alike.
+- **A delay counts from that power on, and only without "execute on first tick"**: with delay 4 it runs 4 ticks after the circuit's update, 3 later than without one. With "execute on first tick" on, an impulse block runs as if it had no delay.
+- **A repeating block with delay 4 runs every 4th tick.**
+- **A chain block runs at once behind the one before it**, whatever chunk it is in: a chain over a chunk border ran whole, eastwards and westwards, in every tick, also in those in which the chunks changed their order. A chain block with
+  delay 4 waits 4 ticks and then runs in the turn of its chunk, whatever its "execute on first tick" says.
+- **Blocks due in the same tick have no fixed order, but no random one either**: eight repeating blocks ran in another order every tick, and in both worlds in the same one, 163 ticks long and 239 more after a restart. Not by place and not by the order they were set in; but
+  **the one set first ran first in every tick**, also after the restart. The order looks like that of a queue sorted by the due tick alone; which one is open.
 
 ## L2. The edge of the simulation distance
 
