@@ -24,7 +24,8 @@ const JOBS = ['fletching_table', 'cartography_table', 'smithing_table', 'stonecu
 const spawned = [];
 world.afterEvents.entitySpawn.subscribe(({ entity, cause }) => spawned.push([entity, cause]));
 const people = (c, box = [[-45, 0, -45], [45, 20, 45]]) => c.entities(box).filter((e) => e.typeId === 'minecraft:villager_v2');
-const NEAR = [[72, 0], [-72, 0], [0, 72], [0, -72]];
+// A bed up to 64 blocks outside a village's bounds joins it: 140 apart they stay four villages, all within 128 blocks of the player.
+const NEAR = [[70, 70], [-70, 70], [70, -70], [-70, -70]];
 // Rows of beds in the west, villagers beside them, their work in the east.
 const settle = (c, beds, count, jobs) => {
   for (let n = 0; n < beds; n++) bed(c, [-14 + 3 * (n % 5), 0, -9 + 2 * Math.floor(n / 5)]);
