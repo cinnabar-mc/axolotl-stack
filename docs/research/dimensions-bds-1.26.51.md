@@ -508,3 +508,45 @@ key `TheEnd` (six ASCII bytes): one little-endian NBT compound without a name, h
 - While it respawns, `DragonKilled` stays 1, the exit portal's blocks are gone, and the egg stays.
 
 Fixture, the record's bytes and its values at each stage: `crates/unastar/tests/fixtures/bds_1_26_51_dragon_record.json`.
+
+## Q21: crystals, damage and the dragon's death (`crystals`)
+
+- **The crystals come with the island**, one on each pillar, at pillar top + 2 in the middle of the block ((42.5, 92, 0.5) ...), with a random yaw. **With
+  `doMobSpawning` off while the island generates there are none** at all, and none come later. (That is why the runs above had none.) The dragon comes either way.
+- **Damage.** `/damage` of 60, 100, 5, 10 and 7 (`entity_attack`, source a player) cost it 16, 26, 2.25, 3.5 and 2.75: a **quarter, plus 1**. Three full-draw arrows not
+  at the head cost 2.955, 2.523 and 2.666, which fits the same rule. `/damage` without a player as its source is refused for every cause tried
+  (`entity_attack`, `fall`, `magic`, `void`, `override`, `entity_explosion`): `Could not apply damage to Ender Dragon`.
+- **Healing.** 1 point every 10 ticks while a crystal is near: none on the perch, where the nearest was 40 blocks away; it had stopped at 34 to 37 blocks and
+  went on at 24 to 33. Nothing about the healing is sent but the health itself (no beam target).
+- **A crystal** hit for 1 blows up: `LevelEvent` 2025 with data 6 at its position, sound `explode`, the blocks round it broken, `RemoveActor`.
+  TNT near it does the same a tick after its own blast. One taken with `/kill` just goes.
+- **The death**, ticks from the last blow:
+
+| tick | |
+|---|---|
+| 0 | `ActorEvent` `Death` (twice), then health **1.0**, not 0: the bar shows 0.005. It targets the player, `mob.warning`, and flies to the middle |
+| 53 | near the middle, (-9, 68, 1) here: `ActorEvent` `DragonStartDeathAnim`, sound `death`; from here on the bar shows 0.0 |
+| 206, then every 5 ticks to 252 | experience, 960 each time, ten times: orbs of 617, 307, 17, 17, 1 and 1 |
+| 252 | 2400 more, `RemoveActor` of the dragon, the exit portal's blocks and the egg in the same tick; no more `BossEvent` |
+| 265 | the first gateway with its block data |
+
+  That is **12000 points** for the first dragon. The tick of `DragonStartDeathAnim` depends on how far it has to fly; the rest is counted from it (153 and 199 ticks).
+
+## Q9: beds and respawn anchors (`beds`)
+
+Clicked with an empty hand, night, easy difficulty; the player 3 blocks away.
+
+| | `respawnBlocksExplode` on | off |
+|---|---|---|
+| bed, Nether and End | explodes | nothing: no text, no spawn point |
+| anchor with 1 charge, End | explodes | nothing |
+
+- **The explosion** is the same for both and in both dimensions: first a bed goes (`LevelEvent` 2021 at the half that was not clicked, both blocks), then `LevelEvent` 2025 with data 5 at the middle of the
+  clicked block, sound `explode` a tick later, air and **fire** in one change, stone dropped as items. The player beside it died, an
+  observer 8.5 blocks away was only hurt. The death text is **`death.attack.explosion.by.bed` for the anchor too**, with the player's name as its only parameter.
+- **An anchor in the Nether** with 1 charge: `SetSpawnPosition` (player respawn, dimension 1, block position the cell the player will stand in, (8, 71, 5), and as the spawn
+  block the anchor, (8, 71, 8)), a grey `tile.respawn_anchor.respawnSet` as a raw text, sound `respawn_anchor.set_spawn`. Clicked again: nothing but the usual block
+  updates; the same for the same anchor with 2, 3 or 4 charges later on. With 0 charges: nothing.
+- **Glowstone** adds a charge at each click up to 4: `UpdateBlock` (flags 2) and `respawn_anchor.charge`. At 4 charges the click does nothing, not
+  even set the spawn point again (it was set already).
+- The player who died in the End came back at the anchor in the Nether, `ChangeDimension` straight to dimension 1, which used one charge (4 to 3).

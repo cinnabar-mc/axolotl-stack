@@ -1689,6 +1689,34 @@ def crystals(args: argparse.Namespace) -> None:
         s.mark('end')
 
 
+def crystal_loss(args: argparse.Namespace) -> None:
+    """What the dragon loses when a crystal it is near is destroyed (Q21): by a
+    player's blow, by an arrow's damage, and by one that nobody sent."""
+    causes = [f'1 entity_attack entity {PLAYER}', f'1 projectile entity {PLAYER}', '1 entity_attack']
+    with Session('crystal-loss', args.out, difficulty='normal') as s:
+        s.cmd('gamerule commandblockoutput false', 'gamerule randomtickspeed 0', 'gamerule naturalregeneration false')
+        s.load('the_end', 0, 0, 4)
+        s.join(PLAYER)
+        s.order(PLAYER, 'loading-screen off')
+        s.cmd(f'effect {PLAYER} resistance 100000 4 true', f'execute as {PLAYER} in the_end run tp @s 0.5 110 30.5 180 0',
+              f'gamemode spectator {PLAYER}', 'gamerule domobspawning false', 'kill @e[type=enderman]')
+        time.sleep(5)
+        s.cmd(f'damage {BOSS} 300 entity_attack entity {PLAYER}')
+        near = f'execute as {BOSS} at @s run '
+        for number in range(9):
+            # Until a crystal is within 20 blocks of it.
+            for _ in range(200):
+                if s.ask(f'{near}testfor @e[type=ender_crystal,r=20]', r'Found|No targets').string.count('Found'):
+                    break
+                time.sleep(0.1)
+            time.sleep(0.6)
+            s.mark(f'loss-{number}-{causes[number % 3].split()[1]}{"" if PLAYER in causes[number % 3] else "-nobody"}')
+            s.cmd(f'{near}damage @e[type=ender_crystal,c=1] {causes[number % 3]}')
+            time.sleep(3)
+        s.mark('end')
+        time.sleep(1)
+
+
 def dragon_far(args: argparse.Namespace) -> None:
     """What a dragon summoned away from 0, 0 flies around: in the End and in
     the Overworld, a minute each, from the packets of a player below it."""
@@ -1809,6 +1837,13 @@ def respawn(args: argparse.Namespace) -> None:
         time.sleep(40)
         print('dragon', pose(s, BOSS), 'crystals', where(s, '@e[type=ender_crystal]'), flush=True)
         print('portal', block_at(s, 'the_end', 1, 66, 0), flush=True)
+        # The second death, for its experience and what it leaves.
+        s.cmd(f'effect {BOSS} clear', 'execute in the_end run setblock 0 70 0 air', f'{here} 20.5 90 20.5 135 0')
+        time.sleep(1)
+        s.mark('dies-again')
+        s.cmd(f'damage {BOSS} 2000 entity_attack entity {PLAYER}')
+        time.sleep(30)
+        print('egg', block_at(s, 'the_end', 0, 70, 0), 'portal', block_at(s, 'the_end', 1, 66, 0), flush=True)
     with Session('respawn-cut', None, world_from=args.world, snapshot=True, difficulty='easy') as s:
         s.join(PLAYER)
         four_crystals(s)
@@ -2277,7 +2312,7 @@ def forced(args: argparse.Namespace) -> None:
         s.cmd(*QUIET, 'gamerule dofiretick true')
         s.join(PLAYER)
         for i, (name, (height, fill)) in enumerate(FORCED.items()):
-            x, z = 1000 + 100 * i, 1000
+            x, z = 1000 + 300 * i, 1000  # further apart than BDS looks for a portal
             s.load('nether', x, z, 3)
             for block, low, high in fill:
                 for y in range(low, high + 1, 16):
@@ -2459,7 +2494,7 @@ def main() -> int:
                       'links': links, 'kept': kept, 'builds': builds, 'forced': forced, 'places': places,
                       'waits': waits, 'bubbles': bubbles, 'stasis': stasis, 'pearl-chunk': pearl_chunk, 'pearl': pearl,
                       'rules': rules, 'water': water,
-                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'dragon': dragon, 'perch': perch, 'crystals': crystals, 'dragon-far': dragon_far, 'egg': egg, 'breeze': breeze,
+                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'dragon': dragon, 'perch': perch, 'crystals': crystals, 'crystal-loss': crystal_loss, 'dragon-far': dragon_far, 'egg': egg, 'breeze': breeze,
                       'fight-record': fight_record, 'respawn': respawn, 'gateway': gateway, 'shulker': shulker,
                       'compass': compass, 'lights': lights, 'buckets': buckets, 'piglins': piglins, 'locate': locate, 'beds': beds, 'deaths': deaths, 'idle': idle}.items():
         command = commands.add_parser(name, help=run.__doc__)
