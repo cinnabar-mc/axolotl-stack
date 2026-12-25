@@ -802,8 +802,11 @@ fn the_copy_glides_only_while_the_player_does() {
         .unwrap();
     let start = h.feet();
     h.put(start + DVec3::Y * 12.0);
+    // Put there at rest, it falls from the second input on.
+    h.idle();
     h.idle();
     let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+    assert!(!client.on_ground);
     let mut send = |h: &mut Harness, flags: Vec<Flag>| {
         let mut input = h.predict(&mut client, &Controls::default(), 1);
         input.input_data.extend(flags);
