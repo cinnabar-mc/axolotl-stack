@@ -41,6 +41,7 @@ use crate::registry::BlockRegistry;
 use crate::server::config::BlockBreaking;
 use crate::server::game::test_support::tick_until_loaded;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
+use crate::world::rules::{GameRule, GameRules};
 
 const BDS: &str = include_str!("testdata/bds-breaking.jsonl");
 /// The BDS drop sweep's outcomes for short grass, per held item.
@@ -964,14 +965,28 @@ const LEVEL_EVENT_DESTROY: i32 = 2001;
 
 /// `testdata/bds-breaking-3.jsonl`: whether progress built over the air
 /// breaks a block put there afterwards (BDS counts the inputs over the air
-/// at that block's speed), replayed in the `bds` breaking mode. Tile drops
-/// were off on BDS, so drops are not compared; nor is the update of the put
-/// block, which BDS does not send when the block breaks in the tick it was
-/// put (the harness puts it before the tick, the script's command ran in it).
+/// at that block's speed), replayed in the `bds` breaking mode. `doTileDrops`
+/// was off on BDS and is here: none of the 13 breaks drops anything. The
+/// update of the put block is not compared: BDS does not send it when the
+/// block breaks in the tick it was put (the harness puts it before the tick,
+/// the script's command ran in it).
 #[test]
 fn blocks_put_on_a_break_answer_like_bds() {
     let records = records_of(BDS_3);
+    let sent = |wanted: fn(&McpePacketData) -> bool| {
+        let from_bds = records.iter().filter(|record| !record.from_client);
+        from_bds.filter(|record| wanted(&record.packet)).count()
+    };
+    let breaks = sent(|packet| {
+        matches!(packet, McpePacketData::LevelEventPacket(event)
+            if event.event_id == LEVEL_EVENT_DESTROY)
+    });
+    let drops = sent(|packet| matches!(packet, McpePacketData::AddItemActorPacket(_)));
+    assert_eq!((breaks, drops), (13, 0));
     let mut h = Harness::new();
+    h.world()
+        .resource_mut::<GameRules>()
+        .set(GameRule::DoTileDrops, false);
     let tool = crate::item::test_support::stack("minecraft:diamond_pickaxe", 1)
         .item()
         .unwrap()
@@ -1024,7 +1039,6 @@ fn blocks_put_on_a_break_answer_like_bds() {
                 events
                     .into_iter()
                     .filter(|event| match event {
-                        Event::Drop(..) => false,
                         Event::Block(at, block, _) => !(*at == mined && *block == put),
                         _ => true,
                     })
@@ -1034,7 +1048,7 @@ fn blocks_put_on_a_break_answer_like_bds() {
         let (bds_rest, our_rest) = (compared(bds_rest), compared(our_rest));
         if bds_rest != our_rest {
             failures.push(format!(
-                "{}: block updates and wear\n  BDS  {bds_rest:?}\n  ours {our_rest:?}",
+                "{}: block updates, drops and wear\n  BDS  {bds_rest:?}\n  ours {our_rest:?}",
                 scenario.name
             ));
         }

@@ -14,7 +14,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 850 | 2354 | 663 | 169 | 46 | 20.6% |
-| [Blocks](#blocks) | 1477 | 0 | 322 | 563 | 425 | 167 | 75.4% |
+| [Blocks](#blocks) | 1477 | 0 | 296 | 579 | 435 | 167 | 77.4% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 97 | 789 | 640 | 644 | 177 | 59.2% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
@@ -45,18 +45,18 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 38 |
 
-**Blocks**: 205 open rows free, 117 claimed.
+**Blocks**: 179 open rows free, 117 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | functional (part claimed) | 56 | 0 | 56 |
-| surface_dynamic (part claimed) | 47 | 0 | 47 |
+| surface_dynamic (part claimed) | 31 | 0 | 31 |
 | building_blocks | 27 | 0 | 27 |
 | coral | 20 | 0 | 20 |
 | plants | 17 | 0 | 17 |
-| ores | 14 | 0 | 14 |
 | saplings | 10 | 0 | 10 |
 | technical | 8 | 0 | 8 |
+| ores | 4 | 0 | 4 |
 | 3 more families | 6 | 0 | 6 |
 
 | Claimed area | Claimed by | Since | Open |
@@ -249,7 +249,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | leaves | 14 | 0 | 3 | 8 | 3 | 0 | 78.6% |
 | liquids | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% |
-| ores | 19 | 0 | 14 | 5 | 0 | 0 | 26.3% |
+| ores | 19 | 0 | 4 | 5 | 10 | 0 | 78.9% |
 | panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% |
 | plants | 54 | 0 | 17 | 19 | 18 | 0 | 68.5% |
 | pressure_plates | 17 | 0 | 17 | 0 | 0 | 0 | 0.0% |
@@ -259,7 +259,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% |
 | slabs | 202 | 0 | 0 | 136 | 66 | 0 | 100.0% |
 | stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% |
-| surface_dynamic | 62 | 0 | 51 | 10 | 1 | 0 | 17.7% |
+| surface_dynamic | 62 | 0 | 35 | 26 | 1 | 0 | 43.5% |
 | technical | 31 | 0 | 8 | 22 | 0 | 1 | 73.3% |
 | trapdoors | 22 | 0 | 0 | 4 | 18 | 0 | 100.0% |
 | walls | 32 | 0 | 0 | 0 | 32 | 0 | 100.0% |
@@ -283,7 +283,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 **building_blocks**
 
 - `minecraft:exposed_lightning_rod`, `minecraft:oxidized_lightning_rod`, `minecraft:waxed_exposed_lightning_rod`, `minecraft:waxed_lightning_rod`, `minecraft:waxed_oxidized_lightning_rod`, `minecraft:waxed_weathered_lightning_rod`, `minecraft:weathered_lightning_rod`: no lightning attraction or redstone output
-- `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`: breaking does not release a silverfish: measured in crates/unastar-data/data/measured/infested/infested_break.json (a survival player breaking it without silk touch, with doTileDrops on and off peaceful lets out one silverfish at the block's corner 0.2 along -x in the tick it breaks); waits for the silverfish release of the entities lane (PR #109)
+- `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`: with Silk Touch it drops itself; BDS drops the plain block (measured in crates/unastar-data/data/measured/block_drops/infested_*.json)
 - `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`: placing it does not build snow or iron golems
 - `minecraft:deprecated_purpur_block_1`, `minecraft:deprecated_purpur_block_2`: legacy block; drops and load upgrade not checked against BDS
 - `minecraft:creaking_heart`: no activation or creaking spawning; drops itself instead of resin clumps
@@ -346,9 +346,8 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **ores**
 
-- `minecraft:coal_ore`, `minecraft:deepslate_coal_ore`, `minecraft:deepslate_diamond_ore`, `minecraft:deepslate_emerald_ore`, `minecraft:deepslate_lapis_ore`, `minecraft:diamond_ore`, `minecraft:emerald_ore`, `minecraft:lapis_ore`, `minecraft:nether_gold_ore`, `minecraft:quartz_ore`: no experience orbs on break
-- `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`: no experience orbs on break; does not light up when touched or stepped on
-- `minecraft:lit_deepslate_redstone_ore`, `minecraft:lit_redstone_ore`: no experience orbs on break; does not go dark again
+- `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`: does not light up when touched or stepped on
+- `minecraft:lit_deepslate_redstone_ore`, `minecraft:lit_redstone_ore`: does not go dark again
 
 **plants**
 
@@ -385,12 +384,12 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **surface_dynamic**
 
-- `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more: does not harden into concrete next to water
 - `minecraft:crimson_nylium`, `minecraft:warped_nylium`: bone meal does not grow nether vegetation; does not turn to netherrack under blocks
 - `minecraft:cake`: eating in creative and a click with flint and steel or a fire charge (which eats a slice here) are not measured
 - `minecraft:coarse_dirt`: hoe turning it into dirt is not covered by a test
 - `minecraft:dragon_egg`: does not teleport when used or attacked
-- 30 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:end_gateway`: no gateway teleporting; no block actor
+- 29 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **technical**
 
@@ -405,7 +404,12 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - grows only with a light of 9 at its own block: the brighter of the undarkened sky light and the block light: `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`
+- no silverfish comes out when a creative player, an explosion or a command's destroy mode breaks an infested block: `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`
+- powder placed or landing with water above or beside it hardens in that tick: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
+- powder that takes the place of the only water there stays powder: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
 - spreads only with a light of 9 above it: the brighter of the undarkened sky light and the block light: `minecraft:grass_block`
+- water arriving above or beside powder, also inside a waterlogged block, hardens it in that tick: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
+- water below powder does not harden it: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
 - which bookshelf positions count beyond the four captured layouts: `minecraft:enchanting_table`
 
 ## Items
@@ -832,5 +836,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the boat and raft recipes (their data names only being in water) unlock when the player gets into water, that is when a block its 0.6 x 1.8 box touches holds water, listed before the recipes of that tick's items; one taken with /recipe returns with the next time in; no capture has a player unlock them: `crafting.recipe_book`
 - the payment slot takes only lapis lazuli: `crafting.enchanting`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
+- with doTileDrops off a block drops no items either when it pops, is washed away, is broken by an explosion or by a mob, or is snow dug with a shovel (BDS: only a survival player's breaks and the destroy mode of /setblock and /fill are measured): `world.game_rules`
+- with doTileDrops off a container that is mined, destroyed, popped or exploded still drops what it holds (BDS: only a chest replaced by /setblock or /fill with air is measured, and nothing falls out of it): `world.game_rules`
+- with doTileDrops off a falling block that cannot land still drops as an item: `world.game_rules`
+- with doTileDrops off a mined ore drops no experience: `world.game_rules`
 - work is free and wears nothing in creative: `crafting.anvil`
 

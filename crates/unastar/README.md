@@ -706,6 +706,10 @@ they become (the measured table `unastar-data/data/measured/infested_blocks.json
 decision 0059), which faces and how soon by distribution over seeded runs,
 and the wake-up scan's order, range, cadence and stopping coin, the released
 silverfish's position and mobGriefing turning woken blocks back into stone.
+A survival player who breaks an infested block lets a silverfish out too, but
+not with Silk Touch, with doTileDrops off or on peaceful
+(`server/game/blocks/infested_tests.rs` replays
+`unastar-data/data/measured/infested/infested_break.json`).
 The creeper (`sweep.py creeper`, distilled by
 `tools/bds-sweep/creeper_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-creeper.json`) is replayed by
@@ -1151,7 +1155,8 @@ still until a block beside it changes or a bucket places it (`liquids::place_sou
 `liquids::take_source`); water then ticks every 5 game ticks, lava every 30 (10 in the
 nether). Flow, falling, the drop search, sources between two sources, obsidian, cobblestone,
 stone and basalt follow the measured rules; per block, a liquid breaks it, fills its liquid
-layer or stays out (`unastar_data::liquids`). A block that holds water keeps the water it is set
+layer or stays out (`unastar_data::liquids`). Concrete powder with water above or beside it
+hardens (measured for a source beside it, lava does nothing). A block that holds water keeps the water it is set
 into, and air set over it leaves the water as a source. Ticks crossing into another chunk land
 early by BDS's random chunk order; changes are sent once per tick, batched per subchunk. Not
 modelled: BDS's order for ticks due in the same game tick, lava fire spread, nether water
@@ -1221,7 +1226,8 @@ blast furnaces, smokers and hoppers have block actors
   existing chest leading its 54-slot window; lids open for the first viewer
   and close for the last (barrels flip `open_bit`).
 - Breaking drops the contents (random 10..30 item chunks, furnaces whole
-  stacks), unpairs the partner and closes viewers with a server-initiated close.
+  stacks; also with `doTileDrops` off, when the block itself and every other
+  broken block drop nothing), unpairs the partner and closes viewers with a server-initiated close.
 - Furnaces tick per BDS (cook 200 or 100 ticks, measured fuel times scaled by
   the cook interval, progress decay, lit/unlit swap, `ContainerSetData` 0..3);
   every measured fuel burns a furnace for its BDS time (`containers/tests/fuel.rs`)
