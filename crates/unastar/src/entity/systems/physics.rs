@@ -615,7 +615,8 @@ fn apply_living_drag(
             _ => drag,
         }
     } else {
-        let fell = velocity.y < 0.0;
+        // More than the 1e-5 a body spawned in mid-air starts with.
+        let fell = velocity.y < -1.0e-4;
         velocity.y = match effects.levitation {
             Some(speed) => velocity.y + (speed - velocity.y) * LEVITATION_ACCELERATION,
             None if effects.slow_falling && body.gravity > 0.0 && velocity.y <= 0.0 => {
