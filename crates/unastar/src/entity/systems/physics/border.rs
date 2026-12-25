@@ -28,17 +28,24 @@ use super::clip_sequence;
 use crate::registry::collision::Aabb;
 use crate::world::chunk::Borders;
 
-/// A body that reaches into a column by no more than this only touches it.
-const TOUCH: f64 = 1.0e-3;
+/// How deep a body may be in `wall` and still only touch it: more than positions round
+/// at that distance from the middle of the world, theirs in 32 bits (a step is 0.002 at
+/// 16,384) and what the simulation of players lets pass on top. Nobody gets deeper by
+/// creeping, as this is not for each move but for where it ends.
+fn touch(wall: &Aabb) -> f64 {
+    let far = [wall.min.x, wall.max.x, wall.min.z, wall.max.z]
+        .into_iter()
+        .fold(0.0, |far: f64, face| far.max(face.abs()));
+    (4.0 * far * f64::from(f32::EPSILON)).max(1.0e-4)
+}
 
-/// Give `add` the wall of every column with a border block that `area` reaches into, by
-/// what `borders` says of each chunk. A column `body` is in already does not hold it: it
-/// can always walk out.
-pub(crate) fn walls<'a>(
+/// Calls `each` with the full column, as high as `area` and a block more both ways, of
+/// every border block `area` reaches into. Without a top to stand on or an underside
+/// within `area`.
+fn columns<'a>(
     borders: impl Fn((i32, i32)) -> Option<&'a Borders>,
-    body: &Aabb,
     area: &Aabb,
-    mut add: impl FnMut(Aabb),
+    mut each: impl FnMut(Aabb),
 ) {
     let (min, max) = (area.min.floor().as_ivec3(), area.max.floor().as_ivec3());
     for cx in min.x >> 4..=max.x >> 4 {
@@ -48,21 +55,12 @@ pub(crate) fn walls<'a>(
             };
             for z in min.z.max(cz * 16)..=max.z.min(cz * 16 + 15) {
                 for x in min.x.max(cx * 16)..=max.x.min(cx * 16 + 15) {
-                    if columns[(z & 15) as usize] & (1 << (x & 15)) == 0 {
-                        continue;
-                    }
-                    // Without a top to stand on or an underside within `area`.
-                    let (x, z) = (f64::from(x), f64::from(z));
-                    let wall = Aabb::new(
-                        DVec3::new(x, area.min.y - 1.0, z),
-                        DVec3::new(x + 1.0, area.max.y + 1.0, z + 1.0),
-                    );
-                    let inside = body.min.x + TOUCH < wall.max.x
-                        && body.max.x - TOUCH > wall.min.x
-                        && body.min.z + TOUCH < wall.max.z
-                        && body.max.z - TOUCH > wall.min.z;
-                    if !inside && wall.intersects(area) {
-                        add(wall);
+                    if columns[(z & 15) as usize] & (1 << (x & 15)) != 0 {
+                        let (x, z) = (f64::from(x), f64::from(z));
+                        each(Aabb::new(
+                            DVec3::new(x, area.min.y - 1.0, z),
+                            DVec3::new(x + 1.0, area.max.y + 1.0, z + 1.0),
+                        ));
                     }
                 }
             }
@@ -70,17 +68,151 @@ pub(crate) fn walls<'a>(
     }
 }
 
-/// Whether a wall stops `body` on its way `by`, whatever else is there.
+/// Whether the middle of `body` is in `wall`.
+fn within(body: &Aabb, wall: &Aabb) -> bool {
+    let middle = (body.min + body.max) / 2.0;
+    (wall.min.x < middle.x && middle.x < wall.max.x)
+        && (wall.min.z < middle.z && middle.z < wall.max.z)
+}
+
+/// How deep `body` is in `wall`: the shortest way out along an axis, none or less for one
+/// that is not in it.
+fn depth(body: &Aabb, wall: &Aabb) -> f64 {
+    let x = (body.max.x - wall.min.x).min(wall.max.x - body.min.x);
+    let z = (body.max.z - wall.min.z).min(wall.max.z - body.min.z);
+    x.min(z)
+}
+
+/// How far `body` is over the west, east, north and south face of `wall`, of those faces
+/// its middle is not behind.
+fn over(body: &Aabb, wall: &Aabb) -> [Option<f64>; 4] {
+    let middle = (body.min + body.max) / 2.0;
+    [
+        (middle.x <= wall.min.x).then(|| body.max.x - wall.min.x),
+        (middle.x >= wall.max.x).then(|| wall.max.x - body.min.x),
+        (middle.z <= wall.min.z).then(|| body.max.z - wall.min.z),
+        (middle.z >= wall.max.z).then(|| wall.max.z - body.min.z),
+    ]
+}
+
+/// How deep `body` is in the walls it reaches into without its middle, over the faces of
+/// each side: the nearest one of every wall.
+fn reaches<'a>(borders: impl Fn((i32, i32)) -> Option<&'a Borders>, body: &Aabb) -> [f64; 4] {
+    let mut reaches = [0.0_f64; 4];
+    columns(borders, body, |wall| {
+        let nearest = over(body, &wall)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(side, over)| Some((side, over?)))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((side, over)) = nearest.filter(|_| depth(body, &wall) > 0.0) {
+            reaches[side] = reaches[side].max(over);
+        }
+    });
+    reaches
+}
+
+/// `wall` as it is to a `body` whose middle is not in it, and that `reaches` into walls:
+/// so much is taken away on the sides it stands, so that it gets no deeper but can go
+/// back, and along to the next block of the wall.
+fn held_off(body: &Aabb, reaches: &[f64; 4], mut wall: Aabb) -> Aabb {
+    /// What is left of a wall at least that a wide body covers.
+    const THICK: f64 = 0.5;
+    let over = over(body, &wall);
+    let is_in = |side: usize| over[side].is_some_and(|over| over > 0.0 && over <= reaches[side]);
+    if is_in(0) {
+        wall.min.x = body.max.x;
+        wall.max.x = wall.max.x.max(wall.min.x + THICK);
+    }
+    if is_in(1) {
+        wall.max.x = body.min.x;
+        wall.min.x = wall.min.x.min(wall.max.x - THICK);
+    }
+    if is_in(2) {
+        wall.min.z = body.max.z;
+        wall.max.z = wall.max.z.max(wall.min.z + THICK);
+    }
+    if is_in(3) {
+        wall.max.z = body.min.z;
+        wall.min.z = wall.min.z.min(wall.max.z - THICK);
+    }
+    wall
+}
+
+/// Give `add` the wall of every column with a border block that `area` reaches into, by
+/// what `borders` says of each chunk. A column that the middle of `body` is in does not
+/// hold it: it can always walk out. One it only reaches into lets it no deeper
+/// ([`held_off`]).
+pub(crate) fn walls<'a>(
+    borders: impl Fn((i32, i32)) -> Option<&'a Borders>,
+    body: &Aabb,
+    area: &Aabb,
+    mut add: impl FnMut(Aabb),
+) {
+    let mut found = Vec::new();
+    columns(&borders, area, |wall| {
+        if !within(body, &wall) {
+            found.push(wall);
+        }
+    });
+    if found.is_empty() {
+        return;
+    }
+    let reaches = reaches(&borders, body);
+    for wall in found {
+        let wall = held_off(body, &reaches, wall);
+        if wall.intersects(area) {
+            add(wall);
+        }
+    }
+}
+
+/// Whether a chunk that `area` reaches into has a border block at all.
+pub(crate) fn near<'a>(borders: impl Fn((i32, i32)) -> Option<&'a Borders>, area: &Aabb) -> bool {
+    let (min, max) = (area.min.floor().as_ivec3(), area.max.floor().as_ivec3());
+    (min.x >> 4..=max.x >> 4)
+        .any(|cx| (min.z >> 4..=max.z >> 4).any(|cz| borders((cx, cz)).is_some()))
+}
+
+/// Whether a wall stops `body` on its way `by`, whatever else is there: it gets round
+/// none, neither first along one axis nor first along the other, or it ends deeper in one
+/// than it was and than [`touch`] allows.
 pub(crate) fn stops<'a>(
     borders: impl Fn((i32, i32)) -> Option<&'a Borders>,
     body: Aabb,
     by: DVec3,
 ) -> bool {
+    let by = by.with_y(0.0);
+    let end = body.offset(by);
     let mut boxes = Vec::new();
-    walls(borders, &body, &body.expand_towards(by), |wall| {
-        boxes.push(wall);
+    columns(&borders, &body.expand_towards(by), |wall| {
+        if !within(&body, &wall) {
+            boxes.push(wall);
+        }
     });
-    !boxes.is_empty() && clip_sequence(&boxes, body, by).1.distance(by) > TOUCH
+    if boxes.is_empty() {
+        return false;
+    }
+    let reaches = reaches(&borders, &body);
+    let deepest = reaches.into_iter().fold(0.0, f64::max);
+    let most = boxes.iter().map(touch).fold(0.0, f64::max);
+    if boxes
+        .iter()
+        .any(|wall| depth(&end, wall) > deepest.max(most))
+    {
+        return true;
+    }
+    for wall in &mut boxes {
+        *wall = held_off(&body, &reaches, *wall);
+    }
+    let blocked = |first: DVec3| {
+        let (there, a) = clip_sequence(&boxes, body, first);
+        a.distance(first) > most || {
+            let then = by - first;
+            clip_sequence(&boxes, there, then).1.distance(then) > most
+        }
+    };
+    blocked(by.with_z(0.0)) && blocked(by.with_x(0.0))
 }
 
 #[cfg(test)]
@@ -182,6 +314,45 @@ mod tests {
         let past = cow(4.0, 20.0, 8.5);
         assert_eq!(move_aabb(&world, past, EAST, 0.0, false).moved, EAST);
         assert!(!stops(|chunk| world.borders(chunk), past, EAST));
+    }
+
+    /// One that is in a wall by less than half of itself gets no deeper, however small its
+    /// steps, along it or not, but back; a wide one that covers the wall neither.
+    #[test]
+    fn nobody_creeps_into_a_wall() {
+        let world = row();
+        let borders = |chunk| world.borders(chunk);
+        let stops = |body, by| super::stops(borders, body, by);
+        for deep in [0.0, 5.0e-5, 9.0e-4, 0.1, 0.29] {
+            let body = Aabb::from_feet(DVec3::new(5.7 + deep, 20.0, 5.5), 0.6, 1.8);
+            for by in [9.0e-4, 0.05, 0.5, 4.0] {
+                let by = DVec3::X * by;
+                assert!(stops(body, by), "{deep} {by}");
+                let moved = move_aabb(&world, body, by, 0.0, false).moved;
+                assert!(moved.x.abs() < 1.0e-9, "{deep} {by}: {moved}");
+                assert!(!stops(body, -by), "{deep} {by}");
+                assert_eq!(move_aabb(&world, body, -by, 0.0, false).moved, -by);
+            }
+            let along = DVec3::Z * 0.5;
+            assert!(!stops(body, along), "{deep}");
+            assert_eq!(move_aabb(&world, body, along, 0.0, false).moved, along);
+        }
+        let mut at = 5.7;
+        for _ in 0..1000 {
+            let body = Aabb::from_feet(DVec3::new(at, 20.0, 5.5), 0.6, 1.8);
+            if !stops(body, DVec3::X * 3.0e-5) {
+                at += 3.0e-5;
+            }
+        }
+        assert!(at <= 5.7 + 1.0e-4 + 1.0e-9, "{at}");
+        let wide = Aabb::from_feet(DVec3::new(5.5, 20.0, 5.5), 4.0, 4.0);
+        assert!(stops(wide, EAST));
+        assert_eq!(move_aabb(&world, wide, EAST, 0.0, false).moved.x, 0.0);
+        // Round the end of the row is no way through it.
+        let corner = Aabb::from_feet(DVec3::new(5.5, 20.0, 7.4), 0.6, 1.8);
+        assert!(!stops(corner, DVec3::new(0.6, 0.0, 0.6)));
+        assert!(!stops(corner, DVec3::new(0.6, 0.0, -0.05)));
+        assert!(stops(corner, DVec3::new(0.6, 0.0, -0.6)));
     }
 
     /// Without a border block a chunk has no walls, and with the last one its wall goes.

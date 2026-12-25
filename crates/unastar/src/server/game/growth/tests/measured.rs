@@ -244,3 +244,85 @@ fn bone_meal_does_to_plants_what_it_does_on_bds() {
     }
     check(&wrong);
 }
+
+/// A new bush comes up north, south and east of the old one alike, never west of it.
+#[test]
+fn a_bush_spreads_to_the_sides_it_does_on_bds() {
+    const TRIES: u32 = 1_000;
+    const SIDES: [IVec3; 4] = [IVec3::NEG_X, IVec3::X, IVec3::NEG_Z, IVec3::Z];
+    let table: Value = serde_json::from_str(BONE_MEAL).expect("bone_meal.json");
+    for plant in ["bush", "firefly_bush"] {
+        let row = &table[plant];
+        let clicks = row["used"].as_f64().expect("clicks");
+        let (planted, air) = (named(plant), state("air", &[]));
+        let kind = registry().get_by_runtime_id(planted).and_then(kind);
+        let mut rng = Mix(47);
+        let mut field = Field::new();
+        let mut came = [0.0; 4];
+        for _ in 0..TRIES {
+            for side in SIDES {
+                field.write(SPOT + side, air);
+            }
+            field.write(SPOT, planted);
+            let kind = kind.expect("a plant that grows");
+            assert_eq!(feed(&mut field, SPOT, planted, kind, &mut rng), Some(true));
+            for (side, came) in SIDES.into_iter().zip(&mut came) {
+                *came += f64::from(u8::from(field.block_at(SPOT + side) == Some(planted)));
+            }
+        }
+        for (side, came) in SIDES.into_iter().zip(came) {
+            let key = format!("{} {} {} {plant}", side.x, side.y, side.z);
+            let seen = row["around"][&key][0].as_f64().unwrap_or(0.0);
+            if side == IVec3::NEG_X {
+                assert_eq!((seen, came), (0.0, 0.0), "{plant}: none to the west");
+            } else {
+                let share = seen / clicks;
+                assert!(
+                    fits(came, f64::from(TRIES), share, clicks),
+                    "{key}: BDS {share:.3}, ours {came} of {TRIES}"
+                );
+            }
+        }
+    }
+}
+
+/// Four ready saplings in a square. BDS made the giant spruce in 14 of 231 clicks and the
+/// giant jungle tree in 11 of 237: 25 of 468 together, so that the chance is between 3.6
+/// and 7.8 in 100 (19 times of 20). Of the oaks' it is within 5 in 100.
+#[test]
+fn four_saplings_grow_by_bone_meal_as_often_as_on_bds() {
+    const TRIES: u32 = 600;
+    let table: Value = serde_json::from_str(BONE_MEAL).expect("bone_meal.json");
+    let square = [IVec3::ZERO, IVec3::X, IVec3::Z, IVec3::new(1, 0, 1)].map(|o| SPOT + o);
+    let mut wrong = BTreeMap::new();
+    for wood in ["spruce", "jungle", "dark_oak", "pale_oak"] {
+        let row = &table[format!("four {wood}_sapling, ready")];
+        let clicks = row["used"].as_f64().expect("clicks");
+        let share = row["changed"].as_f64().expect("trees") / clicks;
+        let sapling = named(&format!("{wood}_sapling[age_bit=true]"));
+        let kind = registry().get_by_runtime_id(sapling).and_then(kind);
+        let kind = kind.expect("a plant that grows");
+        let mut rng = Mix(53);
+        let mut grown = 0.0;
+        let mut field = Field::new();
+        for at in square {
+            field.write(at, sapling);
+        }
+        for _ in 0..TRIES {
+            let fed = feed(&mut field, SPOT, sapling, kind, &mut rng);
+            assert_eq!(fed, Some(true), "{wood}: used up either way");
+            if field.block_at(SPOT) != Some(sapling) {
+                grown += 1.0;
+                field = Field::new();
+                for at in square {
+                    field.write(at, sapling);
+                }
+            }
+        }
+        if !fits(grown, f64::from(TRIES), share, clicks) {
+            let ours = grown / f64::from(TRIES);
+            wrong.insert(wood.to_owned(), format!("BDS {share:.3}, ours {ours:.3}"));
+        }
+    }
+    check(&wrong);
+}

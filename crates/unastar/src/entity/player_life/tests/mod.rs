@@ -399,7 +399,6 @@ impl Harness {
         tick: u64,
     ) -> PlayerAuthInputPacket {
         use crate::entity::player_life::authority::{MotionTable, WorldTerrain};
-        use EnumsPlayerAuthInputPacketPayloadInputData as Flag;
         let world = self.world();
         let terrain = WorldTerrain {
             blocks: &*world,
@@ -411,6 +410,17 @@ impl Harness {
             solids: &solids,
         };
         let changes = unastar_rules::movement::step(body, controls, &among);
+        Self::reports(body, controls, &changes, tick)
+    }
+
+    /// The input of a client whose body is `body` after `controls` did `changes`.
+    fn reports(
+        body: &unastar_rules::movement::Body,
+        controls: &unastar_rules::movement::Controls,
+        changes: &unastar_rules::movement::Changes,
+        tick: u64,
+    ) -> PlayerAuthInputPacket {
+        use EnumsPlayerAuthInputPacketPayloadInputData as Flag;
         let flags = [
             (controls.forward > 0.0, Flag::Up),
             (controls.jump, Flag::Jumping),

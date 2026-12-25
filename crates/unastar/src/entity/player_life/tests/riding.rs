@@ -43,7 +43,7 @@ pub(super) fn adult_pig(h: &mut Harness, feet: DVec3) -> Entity {
     pig
 }
 
-fn saddled_pig(h: &mut Harness, feet: DVec3) -> Entity {
+pub(super) fn saddled_pig(h: &mut Harness, feet: DVec3) -> Entity {
     let pig = adult_pig(h, feet);
     let world = h.world();
     let saddle = world

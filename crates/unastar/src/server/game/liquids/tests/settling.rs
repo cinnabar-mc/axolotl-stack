@@ -140,7 +140,8 @@ fn feed(grid: &mut Grid, table: &HashSet<IVec3>, pos: IVec3) {
                     || run.contains(&beside)
                     || !table.contains(&beside) && seen_at(grid, beside).is_none()
             };
-            alone(cell) && ways.into_iter().all(|side| alone(cell + side))
+            let free = !table.contains(&cell) && seen_at(grid, cell).is_none();
+            free && ways.into_iter().all(|side| alone(cell + side))
         });
         if clear {
             for (cell, i) in run.into_iter().zip(1..) {

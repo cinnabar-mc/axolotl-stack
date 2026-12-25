@@ -645,16 +645,11 @@ fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
     }
 }
 
-/// Whether border blocks let a player through: an operator in creative mode, as BDS
-/// does, and a spectator, whom no block stops.
+/// Whether border blocks let the player of `condition` through.
 fn crosses_borders(condition: &ConditionItem<'_, '_>) -> bool {
-    match condition.mode {
-        GameMode::Spectator => true,
-        GameMode::Creative => {
-            access(condition.given, condition.operator).has(Ability::OperatorCommands)
-        }
-        _ => false,
-    }
+    super::nature::zones::passes_borders(*condition.mode, || {
+        access(condition.given, condition.operator).has(Ability::OperatorCommands)
+    })
 }
 
 /// Turn a pitch and yaws no head can have into ones it can ([`pitch_in_range`],

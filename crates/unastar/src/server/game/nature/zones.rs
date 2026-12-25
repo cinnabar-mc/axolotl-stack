@@ -10,7 +10,7 @@
 //! anywhere, which the server does not know yet.
 
 use bevy_ecs::prelude::{Entity, World};
-use glam::IVec3;
+use glam::{DVec3, IVec3};
 
 use crate::entity::components::{GameMode, Player};
 use crate::registry::block::BlockId;
@@ -107,6 +107,33 @@ fn denied(world: &World, pos: IVec3) -> bool {
         .map(|y| Some(at(y)))
         .find(|&state| state == allow || state == deny)
         .is_some_and(|state| state == deny)
+}
+
+/// Whether border blocks let a player in `mode` through: an operator in creative mode, as
+/// BDS does, and a spectator, whom no block stops. `operator` says whether it may run
+/// commands ([`Ability::OperatorCommands`]).
+pub(crate) fn passes_borders(mode: GameMode, operator: impl FnOnce() -> bool) -> bool {
+    match mode {
+        GameMode::Spectator => true,
+        GameMode::Creative => operator(),
+        _ => false,
+    }
+}
+
+/// Whether border blocks let `actor` through ([`passes_borders`]); no mob, as far as
+/// something else than its own flight puts it somewhere.
+pub(crate) fn crosses_borders(world: &World, actor: Entity) -> bool {
+    world.get::<Player>(actor).is_some()
+        && world.get::<GameMode>(actor).is_some_and(|mode| {
+            passes_borders(*mode, || may(world, actor, Ability::OperatorCommands))
+        })
+}
+
+/// Whether the server may not put `player`, which is at `from`, at `to`: a border block
+/// is between, or there, and it holds the player.
+pub(crate) fn walled_off(world: &World, player: Entity, from: DVec3, to: DVec3) -> bool {
+    let column = |at: DVec3| (at.x.floor() as i32, at.z.floor() as i32);
+    border_between(world, column(from), column(to)) && !crosses_borders(world, player)
 }
 
 /// Whether a border block stands anywhere in the column at `x`, `z`; no when it is not

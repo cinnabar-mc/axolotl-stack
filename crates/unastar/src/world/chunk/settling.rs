@@ -148,11 +148,11 @@ mod tests {
 
     /// What new chunks wait for: most of them nothing, none much. The numbers are printed
     /// for whoever asks what new terrain costs.
-    fn costs(generator: crate::world::WorldGenerator) {
+    fn costs(generator: std::sync::Arc<dyn crate::world::generator::Generator>) {
         use crate::world::ChunkPos;
         use crate::world::generator::ChunkPipeline;
         use std::io::Write;
-        let pipeline = ChunkPipeline::new(generator.build());
+        let pipeline = ChunkPipeline::new(generator);
         const SIDE: i32 = 6;
         let (mut still, mut kinds) = (0, [0; 3]);
         let mut most = 0;
@@ -186,13 +186,22 @@ mod tests {
 
     #[test]
     fn new_java_terrain_waits_for_little() {
-        costs(crate::world::WorldGenerator::Java { seed: 12_345 });
+        use crate::world::generator::{JavaGenerationOptions, JavaGenerator};
+        use unastar_noise::structures::template_data::TEMPLATES_EMBEDDED;
+        let options = JavaGenerationOptions {
+            // A build without the server jar has none.
+            generate_structures: TEMPLATES_EMBEDDED,
+            ..Default::default()
+        };
+        costs(std::sync::Arc::new(JavaGenerator::with_options(
+            12_345, options,
+        )));
     }
 
     #[cfg(feature = "bedrock-worldgen")]
     #[test]
     fn new_bedrock_terrain_waits_for_little() {
-        costs(crate::world::WorldGenerator::Bedrock { seed: 12_345 });
+        costs(crate::world::WorldGenerator::bedrock(12_345).build());
     }
 
     /// Nobody knows what is beside the chunk: a spring at its edge is asked.

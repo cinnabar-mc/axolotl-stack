@@ -58,6 +58,7 @@ use crate::entity::player_life::environment::land_fall;
 use crate::entity::player_life::motion::PlayerMoves;
 use crate::entity::player_life::sleep;
 use crate::entity::solid;
+use crate::server::game::nature::zones;
 use crate::server::game::vibration::{GameEvent, by_actor};
 
 /// Most seats a mob may have (vanilla's happy ghast has four).
@@ -125,6 +126,8 @@ pub enum Refusal {
     Stack,
     #[error("the lead of the rider is too short")]
     Leashed,
+    #[error("a border block is between the rider and the mount")]
+    WalledOff,
 }
 
 /// How far from a rider the ground it mounted on may be for it to be saved
@@ -251,6 +254,14 @@ fn may_board(
             .is_some_and(|at| crate::entity::mob::leash::holds_back(world, rider, at.0))
     {
         return Err(Refusal::Leashed);
+    }
+    // Else the seat would carry a player over the wall. Of a mob it is not asked.
+    if boarding == Boarding::Asked
+        && world.get::<Player>(rider).is_some()
+        && let (Some(from), Some(to)) = (world.get::<Position>(rider), place_of(world, mount))
+        && zones::walled_off(world, rider, from.0, to.feet)
+    {
+        return Err(Refusal::WalledOff);
     }
     let mut below = mount;
     for _ in 0..MAX_STACK {
@@ -408,7 +419,8 @@ fn stand_beside(world: &mut World, rider: Entity, place: &MountPlace, mut fallin
     let Some((width, height)) = box_of(world, rider) else {
         return;
     };
-    let spot = place::beside(&*world, place, width, height);
+    let crosses = zones::crosses_borders(world, rider);
+    let spot = place::beside(&*world, place, width, height, crosses);
     falling.distance += (place.feet.y - spot.feet.y).max(0.0);
     if world.get::<Player>(rider).is_none() {
         if let Some(mut position) = world.get_mut::<Position>(rider) {
@@ -469,7 +481,8 @@ pub fn saved_eye(world: &World, player: Entity) -> Option<DVec3> {
         })
         .flatten();
     Some(eye(ground.unwrap_or_else(|| {
-        place::beside(world, &place, width, height).feet
+        let crosses = zones::crosses_borders(world, player);
+        place::beside(world, &place, width, height, crosses).feet
     })))
 }
 
