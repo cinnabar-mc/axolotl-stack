@@ -1417,7 +1417,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - no ContainerOpen is sent: the client opens the reading screen from the block actor: `minecraft:lectern`
 - nobody comes in on a border block, or beyond a border block in a straight line from the spawn: `minecraft:border_block`
 - of several recipes it takes the one that goes first by the documented priority: `minecraft:crafter`
-- of the blocks of a chunk that are due in one tick the one due earlier runs first, then the one of the lower position: BDS has another order in every tick, by a rule that is not known: `minecraft:command_block`, `minecraft:repeating_command_block`
 - of the pages a player asks for in one tick only the last is turned: `minecraft:lectern`
 - on a side face it stands on the floor whatever the pitch, if there is one (one BDS pilot), and hangs from a block clicked from below: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
 - one a player places climbs each wall two blocks high beside it with even chance (Java Edition): `minecraft:pale_moss_carpet`
@@ -1580,6 +1579,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - at most 10,000 blocks start in a tick; the rest go first in the next: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - at most 128 fires tick in one server tick (our safety limit): `minecraft:fire`
 - at most 256 blocks of it are checked in a tick: `minecraft:scaffolding`
+- blocks of a chunk that are due in one tick run in the order they became due, then were set, as up to four do on BDS; from five on BDS reorders them in every tick. Not copied: the step is measured, the rule is not known: `minecraft:command_block`, `minecraft:repeating_command_block`
 - broken while it pays, it drops the rest: the key is spent: `minecraft:vault`
 - in a world BDS saved, a lodestone is known once its chunk was loaded here: the list of BDS has a layout nobody recorded, ours is a record of our own: `minecraft:lodestone`
 - it remembers 16 players at most: `minecraft:trial_spawner`

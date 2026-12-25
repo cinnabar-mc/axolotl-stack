@@ -8,8 +8,8 @@ use jolyne::valentine::McpePacketData;
 
 use super::machines::{Offset, Scene, cases};
 use super::*;
-use crate::command::Operator;
 use crate::command::exec::{Kicked, ServerSettings, StopRequested};
+use crate::command::{CommandSource, Operator, execute};
 use crate::entity::components::{PlayerSession, Position};
 use crate::entity::player_life::Dead;
 use crate::entity::systems::BlockSource;
@@ -566,4 +566,61 @@ fn a_chain_crosses_a_chunk_border_at_once_as_on_bds() {
         "{fourths:?}"
     );
     assert_eq!(fourths.len(), 11 + usize::from(fourths[0] == 0));
+}
+
+/// Repeating blocks alone in a chunk run in the order they were set in, wherever they
+/// stand: up to four do so on BDS. More of them do here too; BDS reorders those in every
+/// tick, by a rule that is not known.
+#[test]
+fn a_few_repeating_blocks_run_in_the_order_they_were_set_as_on_bds() {
+    let path = format!(
+        "{}/../unastar-data/data/measured/technical/order_commands_few.json",
+        env!("CARGO_MANIFEST_DIR"),
+    );
+    let recorded: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for count in 2..=9_usize {
+        let set: Vec<usize> = (0..count).collect();
+        let bds = &recorded["order"][format!("{count} blocks")];
+        // The order of a tick, by the places of the tick before.
+        let keeps = bds["next"] == serde_json::json!(set);
+        assert_eq!(keeps, count <= 4, "{count} blocks on BDS");
+        let mut scene = Scene::new(1);
+        let world = scene.world();
+        let run = |world: &mut World, line: &str| {
+            let output = execute(world, CommandSource::server(), line);
+            assert!(output.is_success(), "{line}: {output:?}");
+        };
+        run(world, "scoreboard objectives add t dummy");
+        run(world, "scoreboard players set turn t 0");
+        let up = [("facing_direction", StateValue::Int(1))];
+        for n in &set {
+            // From the far corner on, so that no order by place is this one.
+            let (x, z) = (13 - 4 * (*n as i32 % 4), 13 - 4 * (*n as i32 / 4));
+            for (y, kind, command) in [
+                (0, "repeating", "scoreboard players add turn t 1".to_owned()),
+                (
+                    1,
+                    "chain",
+                    format!("scoreboard players operation b{n} t = turn t"),
+                ),
+            ] {
+                let block = state(&format!("{kind}_command_block"), &up);
+                stored_in(world, at([x, y, z]), block, &command, (true, 0, true));
+            }
+        }
+        scene.settle();
+        for tick in 0..12 {
+            run(scene.world(), "scoreboard players set turn t 0");
+            scene.tick();
+            for n in &set {
+                let turn = n + 1;
+                let line = format!("scoreboard players test b{n} t {turn} {turn}");
+                let output = execute(scene.world(), CommandSource::server(), &line);
+                assert!(
+                    output.is_success(),
+                    "{count} blocks, tick {tick}, {n}: {output:?}"
+                );
+            }
+        }
+    }
 }
