@@ -17,6 +17,9 @@ const all = (c, types) => c.dimension.getEntities().filter((e) => types.includes
 const tell = (c, t) => {
   const who = c.player(P);
   if (!who) return;
+  // Slimes of the flat world knock a player that nothing hurts farther and farther off.
+  for (const slime of c.dimension.getEntities({ type: 'minecraft:slime' })) slime.remove();
+  if (!c.gone && t > 5 && Math.hypot(who.location.x - 12.5, who.location.z - 8.5) > 3) c.run(`tp ${P} 12.5 -60 8.5`, false);
   c.change('effects', who.getEffects().map((e) => `${e.typeId.replace('minecraft:', '')} ${e.amplifier}`).filter((e) => !/health_boost|resistance/.test(e)).sort());
   c.seen ??= new Map();
   const raiders = all(c, RAIDERS);
@@ -87,8 +90,8 @@ export const scenarios = {
         c.guests.forEach((e) => (c.seen.set(e.id, 'guest'), e.addEffect('slowness', 20000, { amplifier: 255, showParticles: false })));
         c.note('event', 'guests: vindicator, pillager, ravager, witch, zombie; a vindicator 70 away');
       }
-      if (mode === 'away' && c.wave === 2 && since === 60) (c.run(`tp ${P} ${c.text([600, 0, 0])}`), c.note('event', 'away'));
-      if (mode === 'away' && c.wave === 2 && since === 1260) (c.run(`tp ${P} ${c.text([4, 0, 0])}`), c.note('event', 'back'));
+      if (mode === 'away' && c.wave === 2 && since === 60) ((c.gone = true), c.run(`tp ${P} ${c.text([600, 0, 0])}`), c.note('event', 'away'));
+      if (mode === 'away' && c.wave === 2 && since === 1260) ((c.gone = false), c.run(`tp ${P} ${c.text([4, 0, 0])}`), c.note('event', 'back'));
       const guests = new Set((c.guests ?? []).map((e) => e.id));
       const own = raiders.filter((e) => !guests.has(e.id));
       if (since === c.fight) killed(c, own.slice(0, Math.ceil(own.length / 2)));

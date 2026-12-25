@@ -209,7 +209,8 @@ export const scenarios = {
         tally[0] += 1;
         if (attempt(() => c.player(who)) || word === 'join') tally[1] += Number(!!ACTIONS[word]?.(c, who, rest));
       }
-      for (const [at, who, action] of STEPS.slice(c.next, c.next + 40)) if (at === t + 6 && /^(swap|claim)-old/.test(action) && attempt(() => c.player(who))) c.order(who, 'resync');
+      // A request names stacks by the ids the client was told last, an old swap by the stacks it was sent whole.
+      for (const [at, who, action] of STEPS.slice(c.next, c.next + 60)) if (at === t + 3 && /^(request|(swap|claim)-old)/.test(action) && attempt(() => c.player(who))) c.order(who, 'resync');
       if (t % 100 === 20 && t < LAST) NAMES.forEach((name) => c.run(`effect ${name} haste 10 255 true`, false));
       for (const name of NAMES) {
         if (attempt(() => c.player(name))) c.missing[name] = undefined;
