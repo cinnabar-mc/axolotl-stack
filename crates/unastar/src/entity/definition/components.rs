@@ -4,20 +4,26 @@
 //! attribute defaults. In particular, collision dimensions remain raw and
 //! unscaled; no gravity, drag, step height, or attribute bounds are chosen here.
 //! Bodies arrive as the generated typed structs (unknown fields already
-//! rejected). The prototype API has no per-instance RNG yet, so randomised
-//! `{range_min, range_max}` values and authored attribute bounds are rejected.
+//! rejected). A `{range_min, range_max}` health or movement is drawn when the
+//! component is applied, and [`StatRanges`] remembers the range; a range with
+//! an authored bound is rejected.
 
 use bevy_ecs::prelude::*;
+use rand::Rng;
+use rand::rngs::StdRng;
 use unastar_data::actor_components::body::{self, ValueOrRange};
 
 use super::{ComponentCompileError, ComponentError, ComponentKindsBuilder, DefinitionError};
+use crate::entity::EntityRandom;
 use crate::entity::components::Health;
 
 /// Why a core component body cannot be compiled.
 #[derive(Debug, thiserror::Error)]
 pub enum CoreComponentError {
-    #[error("randomised `{0}` needs per-instance evaluation, which is not implemented")]
+    #[error("a randomised `{0}` with an authored bound is not implemented")]
     Randomised(&'static str),
+    #[error("the range of `{0}` is empty")]
+    EmptyRange(&'static str),
     #[error("authored movement `max` bound is not implemented")]
     MovementMax,
     #[error("movement requires `value`")]
@@ -71,6 +77,52 @@ pub struct PhysicsConfig {
     pub push_towards_closest_space: bool,
 }
 
+/// The ranges (lowest and highest value) a mob drew its own stats from: what
+/// it drew is saved with it, and a foal's stats stay inside them
+/// (`mob::mounts::stats`). A stat its definition fixes has none.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
+#[component(storage = "SparseSet")]
+pub struct StatRanges {
+    pub health: Option<(f32, f32)>,
+    pub movement: Option<(f32, f32)>,
+    pub jump: Option<(f32, f32)>,
+}
+
+/// An authored number: fixed, or a range each actor draws its own from,
+/// evenly.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Drawn<T> {
+    Fixed(T),
+    Range(T, T),
+}
+
+impl<T: Copy + PartialOrd> Drawn<T> {
+    pub fn compile(
+        value: &ValueOrRange<T>,
+        field: &'static str,
+    ) -> Result<Self, CoreComponentError> {
+        match value {
+            ValueOrRange::Value(value) => Ok(Self::Fixed(*value)),
+            ValueOrRange::Range(range) if range.range_min <= range.range_max => {
+                Ok(Self::Range(range.range_min, range.range_max))
+            }
+            ValueOrRange::Range(_) => Err(CoreComponentError::EmptyRange(field)),
+        }
+    }
+}
+
+/// Draw from the shared gameplay randomness while a component is applied.
+pub fn draw<T>(entity: &mut EntityWorldMut<'_>, pick: impl FnOnce(&mut StdRng) -> T) -> T {
+    entity.world_scope(|world| pick(&mut world.get_resource_or_init::<EntityRandom>().0))
+}
+
+/// Remember the range a stat was drawn from.
+pub fn note_range(entity: &mut EntityWorldMut<'_>, note: impl FnOnce(&mut StatRanges)) {
+    let mut ranges = entity.get::<StatRanges>().copied().unwrap_or_default();
+    note(&mut ranges);
+    entity.insert(ranges);
+}
+
 /// Register before freezing the shared factory registry. Apply/remove uses typed
 /// prototypes only and preserves the definition stack's replacement policy.
 /// Marker/flag registrations belong to `flags::register_component_kinds`.
@@ -81,12 +133,8 @@ pub struct PhysicsConfig {
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
 ) -> Result<(), DefinitionError> {
-    builder.register(compile_health, apply::<Health>, remove::<Health>)?;
-    builder.register(
-        compile_movement,
-        apply::<MovementConfig>,
-        remove::<MovementConfig>,
-    )?;
+    builder.register(compile_health, apply_health, remove::<Health>)?;
+    builder.register(compile_movement, apply_movement, remove::<MovementConfig>)?;
     builder.register(
         |b: body::UnderwaterMovement| Ok(UnderwaterMovementConfig { value: b.value }),
         apply::<UnderwaterMovementConfig>,
@@ -137,29 +185,56 @@ fn remove<T: Component>(entity: &mut EntityWorldMut<'_>) {
     entity.remove::<T>();
 }
 
-fn fixed<T: Copy>(value: &ValueOrRange<T>, field: &'static str) -> Result<T, CoreComponentError> {
-    match value {
-        ValueOrRange::Value(value) => Ok(*value),
-        ValueOrRange::Range(_) => Err(CoreComponentError::Randomised(field)),
-    }
+/// Compiled `minecraft:health`: the starting value and the authored maximum.
+struct HealthSpec {
+    value: Drawn<i32>,
+    max: Option<f32>,
 }
 
-fn compile_health(b: body::Health) -> Result<Health, ComponentCompileError> {
-    let current = fixed(&b.value, "value")? as f32;
-    Ok(Health {
-        current,
-        max: b.max.map_or(current, |max| max as f32),
+fn compile_health(b: body::Health) -> Result<HealthSpec, ComponentCompileError> {
+    let value = Drawn::compile(&b.value, "value")?;
+    if b.max.is_some() && matches!(value, Drawn::Range(..)) {
+        return Err(CoreComponentError::Randomised("value").into());
+    }
+    Ok(HealthSpec {
+        value,
+        max: b.max.map(|max| max as f32),
     })
 }
 
-fn compile_movement(b: body::Movement) -> Result<MovementConfig, ComponentCompileError> {
+fn apply_health(spec: &HealthSpec, entity: &mut EntityWorldMut<'_>) {
+    let current = match spec.value {
+        Drawn::Fixed(value) => value as f32,
+        Drawn::Range(min, max) => {
+            note_range(entity, |ranges| {
+                ranges.health = Some((min as f32, max as f32));
+            });
+            draw(entity, |rng| rng.gen_range(min..=max)) as f32
+        }
+    };
+    entity.insert(Health {
+        current,
+        max: spec.max.unwrap_or(current),
+    });
+}
+
+fn compile_movement(b: body::Movement) -> Result<Drawn<f32>, ComponentCompileError> {
     if b.max.is_some() {
         return Err(CoreComponentError::MovementMax.into());
     }
     let value = b.value.as_ref().ok_or(CoreComponentError::MovementValue)?;
-    Ok(MovementConfig {
-        value: fixed(value, "value")?,
-    })
+    Ok(Drawn::compile(value, "value")?)
+}
+
+fn apply_movement(speed: &Drawn<f32>, entity: &mut EntityWorldMut<'_>) {
+    let value = match *speed {
+        Drawn::Fixed(value) => value,
+        Drawn::Range(min, max) => {
+            note_range(entity, |ranges| ranges.movement = Some((min, max)));
+            draw(entity, |rng| rng.gen_range(min..=max))
+        }
+    };
+    entity.insert(MovementConfig { value });
 }
 #[cfg(test)]
 mod tests {

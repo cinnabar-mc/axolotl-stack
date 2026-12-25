@@ -68,7 +68,7 @@ impl SlowingBlocks {
 
 /// How a living body meets the blocks that carry, hold or slow it
 /// (`entity::systems::physics::contact`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct BlockTraits {
     /// `minecraft:can_climb`: it climbs ladders and vines.
     pub climbs: bool,
@@ -79,6 +79,10 @@ pub struct BlockTraits {
     pub stands_on_powder_snow: bool,
     /// `minecraft:block_movement_slowdown_immunity`.
     pub slowdown_immunity: SlowingBlocks,
+    /// Lava carries it with its feet this far below the surface: a mob whose
+    /// navigation walks in lava and whose `behavior.rise_to_liquid_level`
+    /// keeps it there (the strider).
+    pub lava_depth: Option<f64>,
 }
 
 impl BlockTraits {
@@ -87,6 +91,7 @@ impl BlockTraits {
         climbs_scaffolding: false,
         stands_on_powder_snow: false,
         slowdown_immunity: SlowingBlocks(0),
+        lava_depth: None,
     };
 }
 

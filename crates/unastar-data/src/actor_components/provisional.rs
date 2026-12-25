@@ -365,6 +365,28 @@ pub const MOVEMENT_GLIDE_SPEED_WHEN_TURNING: f32 = 0.2;
 /// `value` 0.02 blocks per tick.
 pub const FLYING_SPEED: f32 = 0.02;
 
+// minecraft:dash_action (Mojang form `minecraft_dash_action.form.json`)
+
+/// `can_dash_underwater` false.
+pub const DASH_CAN_DASH_UNDERWATER: bool = false;
+/// `cooldown_time` 1 second.
+pub const DASH_COOLDOWN_TIME: f32 = 1.0;
+/// `horizontal_momentum` and `vertical_momentum` 1.
+pub const DASH_MOMENTUM: f32 = 1.0;
+
+// minecraft:strength (Mojang form `minecraft_strength.form.json`)
+
+/// `max` 5.
+pub const STRENGTH_MAX: i32 = 5;
+/// `value` 1.
+pub const STRENGTH_VALUE: i32 = 1;
+
+// minecraft:movement_sound_distance_offset
+
+/// Mojang form `minecraft_movement_sound_distance_offset.form.json`: `value`
+/// 1, which every other mob's native summon carries too.
+pub const MOVEMENT_SOUND_DISTANCE_OFFSET: f32 = 1.0;
+
 // minecraft:water_movement
 
 /// ML `minecraftcomponent_water_movement`: `drag_factor` 0.8.
@@ -694,6 +716,7 @@ pub const TAMEABLE_PROBABILITY: f32 = 1.0;
 
 /// `heal_amount` 1.
 pub const HEALABLE_HEAL_AMOUNT: f32 = 1.0;
+
 // minecraft:bribeable (Mojang form `minecraft_bribeable.form.json`)
 
 /// `bribe_cooldown` 2 seconds.
@@ -714,3 +737,12 @@ pub const GIVEABLE_COOLDOWN: f32 = 0.0;
 
 /// `min_delay_secs` and `max_delay_secs` 0.
 pub const SCHEDULER_DELAY_SECS: f32 = 0.0;
+
+// minecraft:buoyant (Mojang form `minecraft_buoyant.form.json`)
+
+/// `base_buoyancy` 1.
+pub const BUOYANT_BASE_BUOYANCY: f32 = 1.0;
+/// `big_wave_probability` 0.03.
+pub const BUOYANT_BIG_WAVE_PROBABILITY: f32 = 0.03;
+/// `big_wave_speed` 10.
+pub const BUOYANT_BIG_WAVE_SPEED: f32 = 10.0;

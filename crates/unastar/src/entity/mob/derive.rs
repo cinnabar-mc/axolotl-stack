@@ -11,8 +11,9 @@ use jolyne::valentine::actor_flags;
 use super::MobKind;
 use super::archetype::MobArchetype;
 use super::components::{
-    AirNavigation, AutoStepConfig, BlockClimber, FloatNavigation, GlideMovement, SlowdownImmunity,
-    StandsOnPowderSnow, WalkNavigationConfig,
+    AirNavigation, AutoStepConfig, BlockClimber, FloatNavigation, GlideMovement,
+    LavaMovementConfig, RiseToLiquidLevelGoal, SlowdownImmunity, StandsOnPowderSnow,
+    WalkNavigationConfig,
 };
 use super::environment::exposure::{Freezing, walks_on_powder_snow};
 use super::gear::MobEquipment;
@@ -26,7 +27,10 @@ use crate::entity::definition::components::{
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::effects::EffectModifiers;
-use crate::entity::mob::constants::{LIVING_FRICTION_FACTOR, WITHER_EXTRA_HEIGHT};
+use crate::entity::mob::constants::{
+    HORSE_DRIVEN_STEP, LIVING_FRICTION_FACTOR, WITHER_EXTRA_HEIGHT,
+};
+use crate::entity::mob::mounts::steer::Driven;
 
 /// Inputs of the derived state, gathered from the current composition.
 #[allow(clippy::type_complexity)]
@@ -47,7 +51,8 @@ type DeriveInputs<'a> = (
     BlockInputs<'a>,
 );
 
-/// What decides how the mob meets blocks and the air, and its cold.
+/// What decides how the mob meets blocks and the air, its cold, and who drives
+/// it.
 type BlockInputs<'a> = (
     Option<&'a BlockClimber>,
     Option<&'a StandsOnPowderSnow>,
@@ -56,6 +61,9 @@ type BlockInputs<'a> = (
     Option<&'a Freezing>,
     Has<AirNavigation>,
     Has<GlideMovement>,
+    Option<&'a RiseToLiquidLevelGoal>,
+    Option<&'a LavaMovementConfig>,
+    Option<&'a Driven>,
 );
 
 /// Derived state of one mob from its composition.
@@ -74,6 +82,8 @@ struct Derived {
     movement: Option<f32>,
     /// The authored underwater speed; `None` keeps the native one.
     underwater: Option<f32>,
+    /// The authored speed in lava, likewise.
+    lava: Option<f32>,
     air: Option<(i16, i16)>,
     /// What the active effects do to the movement and health attributes.
     modifiers: EffectModifiers,
@@ -94,7 +104,7 @@ fn derive(
         water,
         air,
         modifiers,
-        (climber, light, immunity, gear, cold, flies, glides),
+        (climber, light, immunity, gear, cold, flies, glides, rises, lava, driven),
     ): DeriveInputs<'_>,
     flags: &ActorFlags,
 ) -> Derived {
@@ -111,7 +121,13 @@ fn derive(
     body.wing_flap_drag = kind.0.native.wing_flap_drag;
     body.wall_climber = walk.is_some_and(|w| w.climbs_walls);
     if let Some(step) = step {
-        body.step_height = f64::from(step.base);
+        body.step_height = f64::from(if driven.is_some() {
+            step.controlled
+        } else {
+            step.base
+        });
+    } else if driven.is_some() && kind.0.native.rears {
+        body.step_height = HORSE_DRIVEN_STEP;
     }
     body.water_drag = water.map(|w| f64::from(w.drag_factor));
     if !gravity {
@@ -122,6 +138,9 @@ fn derive(
         climbs_scaffolding: climber.is_some(),
         stands_on_powder_snow: light.is_some() || walks_on_powder_snow(gear),
         slowdown_immunity: immunity.map_or_else(Default::default, |immunity| immunity.0),
+        lava_depth: rises
+            .filter(|_| walk.is_some_and(|w| w.can_walk_in_lava))
+            .map(|goal| goal.depth),
     };
     // The `HAS_COLLISION` flag and the body agree: no collision lets the
     // body through blocks.
@@ -150,6 +169,7 @@ fn derive(
         health: health.map(|h| (h.current, h.max)),
         movement: movement.map(|m| m.value),
         underwater: underwater.map(|u| u.value),
+        lava: lava.map(|l| l.value),
         air: air.map(|a| (a.current_ticks as i16, a.max_ticks as i16)),
         modifiers: modifiers
             .cloned()
@@ -204,13 +224,19 @@ fn store(
             .set_modifiers(id, &derived.modifiers.health_modifiers())
             .expect("archetype attribute layout");
     }
-    if let Some((id, native)) = &archetype.underwater_attribute {
+    for (row, authored) in [
+        (&archetype.underwater_attribute, derived.underwater),
+        (&archetype.lava_attribute, derived.lava),
+    ] {
+        let Some((id, native)) = row else {
+            continue;
+        };
         let value = attributes.get(id).expect("archetype attribute layout");
         attributes
             .update(
                 id,
                 AttributeValue {
-                    current: derived.underwater.unwrap_or(*native),
+                    current: authored.unwrap_or(*native),
                     ..value
                 },
             )
@@ -249,6 +275,7 @@ type DeriveTrigger = Or<(
     Changed<AirSupply>,
     Changed<ActorFlags>,
     Changed<MobEquipment>,
+    Changed<Driven>,
 )>;
 
 /// System: re-derive body, flags, metadata and attributes of mobs whose

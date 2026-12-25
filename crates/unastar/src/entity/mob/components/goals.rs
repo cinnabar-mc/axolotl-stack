@@ -48,6 +48,9 @@ pub struct GoalBase {
 pub struct FloatGoal {
     pub priority: i32,
     pub chance_per_tick: f32,
+    /// Ticks the mob's head is under water before its riders get off
+    /// (`mob::mounts::buoyancy`).
+    pub dismount_ticks: Option<u32>,
 }
 
 /// `minecraft:behavior.panic`: run from recent damage.
@@ -59,6 +62,15 @@ pub struct PanicGoal {
     pub prefer_water: bool,
     /// Causes that trigger the goal; `None` means any cause.
     pub damage_sources: Option<Arc<[ActorDamageCause]>>,
+    pub cry: Option<Cry>,
+}
+
+/// A sound a goal's mob makes again and again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cry {
+    pub sound: Arc<str>,
+    /// Ticks between two, drawn from this range each time.
+    pub ticks: (i32, i32),
 }
 
 /// `minecraft:behavior.breed`.
@@ -165,6 +177,9 @@ pub fn register_component_kinds(
     insert_infallible(builder, |b: body::BehaviorFloat| FloatGoal {
         priority: b.priority,
         chance_per_tick: b.chance_per_tick_to_float,
+        dismount_ticks: (b.time_under_water_to_dismount_passengers > 0.0).then(|| {
+            (b.time_under_water_to_dismount_passengers * constants::TICKS_PER_SECOND) as u32
+        }),
     })?;
     insert_infallible(builder, |b: body::BehaviorPanic| PanicGoal {
         base: GoalBase {
@@ -177,6 +192,13 @@ pub fn register_component_kinds(
         damage_sources: (!b.damage_sources.is_empty()
             && !b.damage_sources.contains(&ActorDamageCause::All))
         .then(|| b.damage_sources.into()),
+        cry: b.panic_sound.sound_name().map(|sound| Cry {
+            sound: Arc::from(sound),
+            ticks: (
+                (b.sound_interval.min * constants::TICKS_PER_SECOND) as i32,
+                (b.sound_interval.max * constants::TICKS_PER_SECOND) as i32,
+            ),
+        }),
     })?;
     insert_infallible(builder, |b: body::BehaviorBreed| BreedGoal {
         base: GoalBase {

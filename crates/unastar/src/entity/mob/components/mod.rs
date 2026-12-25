@@ -23,11 +23,14 @@ pub mod blocks;
 pub mod body;
 pub mod breeding;
 pub mod breeze;
+pub mod buoyant;
+pub mod caravan;
 pub mod carry;
 pub mod color;
 pub mod common;
 pub mod crossbow;
 pub mod damage_sensor;
+pub mod dash;
 pub mod despawn;
 pub mod dig;
 pub mod dolphin;
@@ -52,8 +55,10 @@ pub mod jump_to_block;
 pub mod knockback;
 pub mod leap;
 pub mod leash;
+pub mod liquid;
 pub mod looked_at;
 pub mod loot;
+pub mod mount;
 pub mod move_to_block;
 pub mod movement;
 pub mod ocelot;
@@ -70,11 +75,13 @@ pub mod sensors;
 pub mod shearing;
 pub mod shore;
 pub mod silverfish;
+pub mod sit;
 pub mod skip;
 pub mod slime;
 pub mod spawn_entity;
 pub mod spell;
 pub mod stats;
+pub mod storage;
 pub mod swim;
 pub mod tame;
 pub mod target_triggers;
@@ -106,11 +113,14 @@ pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
 pub use breeze::{
     FireAtTargetGoal, JumpAroundTargetGoal, MoveAroundTargetGoal, ReflectConfig, ShotPoint,
 };
+pub use buoyant::BuoyantConfig;
+pub use caravan::FollowCaravanGoal;
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
 pub use crossbow::ChargeHeldItemGoal;
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
+pub use dash::DashConfig;
 pub use despawn::{DespawnConfig, InstantDespawn};
 pub use dolphin::{BribeableConfig, RandomBreachGoal, SwimUpForBreathGoal, SwimWithEntityGoal};
 pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
@@ -143,8 +153,10 @@ pub use jump_to_block::JumpToBlockGoal;
 pub use knockback::{KnockbackPower, KnockbackRules};
 pub use leap::LeapAtTargetGoal;
 pub use leash::{LeashRules, LeashableConfig, LeashableToConfig};
+pub use liquid::{LavaMovementConfig, MoveToLiquidGoal, RiseToLiquidLevelGoal};
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
+pub use mount::{RideTamedGoal, RunAroundGoal, TamemountConfig, WasdControlled};
 pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
 pub use ocelot::{Gait, OcelotAttackGoal};
@@ -166,6 +178,7 @@ pub use shore::{
     MoveToWaterGoal, StompTurtleEggGoal,
 };
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
+pub use sit::LookAroundAndSitGoal;
 pub use skip::{DynamicJump, SkipMovement};
 pub use slime::{
     AreaAttackConfig, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopMovementConfig,
@@ -173,6 +186,7 @@ pub use slime::{
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
 pub use spell::{SendEventGoal, SummonEntityGoal};
+pub use storage::{EquippableConfig, InventoryConfig};
 pub use tame::{
     BegGoal, FollowOwnerGoal, HealableConfig, OwnerHurtByTargetGoal, OwnerHurtTargetGoal,
     SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,
@@ -412,6 +426,10 @@ pub fn register_component_kinds(
     equipment::register_component_kinds(builder, items)?;
     knockback::register_component_kinds(builder)?;
     leap::register_component_kinds(builder)?;
+    liquid::register_component_kinds(builder)?;
+    sit::register_component_kinds(builder)?;
+    caravan::register_component_kinds(builder)?;
+    dash::register_component_kinds(builder)?;
     variant::register_component_kinds(builder)?;
     target_triggers::register_component_kinds(builder)?;
     stats::register_component_kinds(builder)?;
@@ -445,5 +463,8 @@ pub fn register_component_kinds(
     dolphin::register_component_kinds(builder)?;
     axolotl::register_component_kinds(builder)?;
     frog::register_component_kinds(builder)?;
+    storage::register_component_kinds(builder)?;
+    mount::register_component_kinds(builder)?;
+    buoyant::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

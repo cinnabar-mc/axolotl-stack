@@ -148,8 +148,9 @@ BDS sends no light levels; wheat, grass and monsters are the sensors. Data:
   8, except slimes (5), which ignore light, and two endermen, which teleport in their spawn tick and
   may have come down from the roof. The unlit top of the roof made 65 to 87 each time (`on_roof` in the table, not among its `monsters`). In the open 86 and 72 on
   dark ground; on lit ground (1, 4 and 7, twice each) only slimes and, four times, a zombie 0.6 up (in
-  the two that recorded it, on a zombie horse), whose own spawn rule takes light up to 7 and brings the rider. Same rule as ours, slimes included; our
-  zombie horse does not spawn yet, and must not ask for block light 0 when it does.
+  the two that recorded it, on a zombie horse), whose own spawn rule takes light up to 7 and brings the rider. Same rule as ours, slimes included, and
+  the zombie horse, which asks for no block light of 0 (`entity/spawning/tests/horses.rs`). Our zombie
+  sits on the seat, 1.1 up, not 0.6.
 
 ## What a mob hits through
 
