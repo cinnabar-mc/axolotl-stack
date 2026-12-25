@@ -294,8 +294,8 @@ fn add(world: &mut World, actor: Entity, by: DVec3) {
 }
 
 /// Two carts in line share their speed and part; side by side they pass. What
-/// one gains the other loses, and neither gets faster than carts run, so that
-/// carts pushed together come to rest. Provisional: BDS was not measured, and
+/// one gains the other loses, and neither gets faster than carts run or one
+/// of the two was, so that carts pushed together come to rest. Provisional: BDS was not measured, and
 /// public descriptions of Java's carts let both keep a fifth of their speed
 /// on top of the shared one, which grows without a bound in a crowd.
 fn meet(world: &mut World, cart: Entity, other: Entity, toward: DVec3, force: DVec3) {
@@ -314,12 +314,13 @@ fn meet(world: &mut World, cart: Entity, other: Entity, toward: DVec3, force: DV
         return;
     };
     let shared = ((own + theirs) / 2.0).with_y(0.0);
+    let fastest = own.with_y(0.0).length().max(theirs.with_y(0.0).length());
     for (cart, before, part) in [(cart, own, -force), (other, theirs, force)] {
         let kept = (before.with_y(0.0) - shared) * KEPT_IN_LINE;
         let top = world
             .get::<RailMovement>(cart)
             .map_or(MOST_PUSHED, |rails| rails.max_speed);
-        let after = (shared + kept + part).clamp_length_max(top);
+        let after = (shared + kept + part).clamp_length_max(top.max(fastest));
         if let Some(mut velocity) = world.get_mut::<Velocity>(cart) {
             velocity.0 = after.with_y(before.y);
         }

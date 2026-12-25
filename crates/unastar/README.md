@@ -1001,7 +1001,7 @@ physics.
   opened as a plain container. Hoppers, droppers and comparators reach it, and a hopper minecart fills itself
   (`src/server/game/containers/actors.rs`).
 
-BDS 1.26.51 was measured for their spawn packets and for how they fall
+BDS 1.26.51 was measured for their spawn packets, how they fall and how a minecart runs on straight rails
 (`src/entity/mob/tests/vehicles.rs`). The other numbers are provisional and listed in the parity rows.
 
 ### Armor stands

@@ -66,7 +66,7 @@ const ACTIVATOR: &str = "minecraft:activator_rail";
 const BOATS: [&str; 2] = [BOAT, CHEST_BOAT];
 const CARTS: [&str; 5] = [CART, TNT_CART, COMMAND_CART, CHEST_CART, HOPPER_CART];
 /// The height of a cart on a flat rail on the floor.
-const ON_RAIL: f64 = SURFACE + 1.0 / 16.0;
+const ON_RAIL: f64 = SURFACE + 0.15;
 
 // `rail_direction`s.
 const NORTH_SOUTH: i32 = 0;
@@ -1356,4 +1356,62 @@ fn an_enderman_teleports_only_while_it_rides_nothing() {
     dismount(a.world(), enderman, Leave::Unseated);
     a.ticks(3);
     assert!(teleports(&mut a));
+}
+
+/// Minecarts on powered and plain rails and off their end, every ten ticks as
+/// BDS 1.26.51 had them (`testdata/bds-1.26.51-minecart.json`).
+#[test]
+fn a_minecart_runs_as_on_bds() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-minecart.json")).unwrap();
+    let number = |value: &serde_json::Value| value.as_f64().unwrap();
+    // The track of BDS starts here.
+    const AT: i32 = -15;
+    let mut compared = 0;
+    for run in fixture["runs"].as_array().unwrap() {
+        let name = run["name"].as_str().unwrap();
+        let powered: Vec<i64> = run["powered"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_i64().unwrap())
+            .collect();
+        let mut a = world_of(48);
+        for x in 0..run["length"].as_i64().unwrap() {
+            let on = powered.contains(&x);
+            let kind = if on { POWERED } else { RAIL };
+            let pos = IVec3::new(AT + x as i32, 64, 8);
+            rail(&mut a, pos, kind, EAST_WEST, on);
+        }
+        let (start, speed) = (number(&run["start"]), number(&run["speed"]));
+        if speed == 0.0 {
+            let before = AT + start.floor() as i32 - 1;
+            a.set_block(IVec3::new(before, 64, 8), "minecraft:stone");
+        }
+        let start = DVec3::new(f64::from(AT) + start, ON_RAIL, 8.5);
+        let cart = a.adult(CART, start);
+        set_velocity(&mut a, cart, DVec3::X * speed);
+        let mut tick = 0;
+        for sample in run["samples"].as_array().unwrap() {
+            let mut moved = 0.0;
+            while tick < sample[0].as_u64().unwrap() {
+                let before = a.feet(cart).x;
+                a.ticks(1);
+                moved = a.feet(cart).x - before;
+                tick += 1;
+            }
+            let feet = a.feet(cart);
+            let x = feet.x - f64::from(AT);
+            let height = feet.y - SURFACE;
+            let bds = [1, 2, 3].map(|column| number(&sample[column]));
+            for (ours, bds) in [x, height, moved].into_iter().zip(bds) {
+                assert!(
+                    (ours - bds).abs() < 5e-4,
+                    "{name}, tick {tick}: {ours}, {bds}"
+                );
+            }
+            compared += 1;
+        }
+    }
+    assert!(compared > 40, "{compared}");
 }

@@ -25,14 +25,15 @@ use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
 use crate::server::game::block_update::rails::{connections, direction, rail_kind};
 
-/// How far above a rail's block floor a cart stands on it.
-const RAIL_TOP: f64 = 1.0 / 16.0;
+/// How far above a rail's block floor a cart stands on it (BDS 1.26.51, as
+/// everything called measured here: `mob/testdata/bds-1.26.51-minecart.json`).
+const RAIL_TOP: f64 = 0.15;
 /// Blocks a tick a slope adds.
 const SLOPE: f64 = 0.007_812_5;
 /// Speed gained for each block a tick took the cart down.
 const DROP_GAIN: f64 = 0.05;
 /// What a powered rail adds a tick, and the speed it starts a cart at that
-/// stands against a block.
+/// stands against a block (measured).
 const BOOST: f64 = 0.06;
 const START: f64 = 0.02;
 /// Below this a powered rail starts a cart rather than speeding it up.
@@ -41,13 +42,13 @@ const STANDING: f64 = 0.01;
 /// it below.
 const BRAKE: f64 = 0.5;
 const BRAKED_TO_REST: f64 = 0.03;
-/// The share of its speed a ridden and an empty cart keep.
+/// The share of its speed a ridden and an empty (measured) cart keep.
 const RIDDEN_GLIDE: f64 = 0.997;
 const EMPTY_GLIDE: f64 = 0.96;
 /// A rider pushes a cart slower than this, by so much a tick.
 const RIDER_PUSHES_BELOW: f64 = 0.1;
 const RIDER_PUSH: f64 = 0.01;
-/// Shares kept off rails, on the ground and in the air.
+/// Shares kept off rails, on the ground (measured) and in the air.
 const GROUND_SLIDE: f64 = 0.5;
 const AIR_SLIDE: f64 = 0.95;
 /// The box that goes round a bend: a whole cart would catch on the block in
@@ -137,7 +138,7 @@ impl Track {
     }
 
     /// The rail a cart gets to over the end that leads `step` away, and the
-    /// height it leaves this one at.
+    /// height it leaves the rails at if there is none: the floor (measured).
     fn next(&self, blocks: &impl BlockSource, step: IVec3) -> (Option<Self>, f64) {
         let rise = self
             .ends
@@ -146,7 +147,7 @@ impl Track {
             .map_or(0, |end| end.y);
         let pos = self.pos + step + IVec3::Y * rise;
         let next = Self::at(blocks, pos).or_else(|| Self::at(blocks, pos - IVec3::Y));
-        (next, f64::from(pos.y) + RAIL_TOP)
+        (next, f64::from(pos.y))
     }
 
     /// A cart at rest on a powered rail that ends at a block is sent away
@@ -190,14 +191,17 @@ pub(super) struct Motion {
 }
 
 impl Cart<'_> {
-    /// One tick on `track`.
+    /// One tick on `track`, in the measured order: it moves, no farther than
+    /// its top speed; a powered rail pushes it; it is slowed. The speed it
+    /// has may be more than it moves by: many powered rails in a row carry it
+    /// far.
     pub fn run(&self, blocks: &impl BlockSource, track: &Track, from: Motion) -> Motion {
         let start = track.point(from.feet);
         let line = track.line();
         let velocity = from.velocity.with_y(0.0) + track.downhill() * SLOPE;
         let along = |v: DVec3| if v.dot(line) < 0.0 { -line } else { line };
         let mut ahead = along(velocity);
-        let mut speed = velocity.length().min(self.max_speed);
+        let mut speed = velocity.length();
         if let Some(push) = self.push.filter(|_| speed < RIDER_PUSHES_BELOW) {
             let pushed = ahead * speed + push * RIDER_PUSH;
             ahead = along(pushed);
@@ -222,7 +226,7 @@ impl Cart<'_> {
         } else {
             self.width
         };
-        let way = ahead * speed;
+        let way = ahead * speed.min(self.max_speed);
         let aabb = Aabb::from_feet(start + DVec3::Y * lift, width, self.height);
         let moved = move_aabb_among(blocks, aabb, way, self.others).moved;
         // A wall takes its speed; another cart shares it (`super::push`).
@@ -230,11 +234,6 @@ impl Cart<'_> {
         if (free - way).length_squared() > 1.0e-12 {
             speed = 0.0;
         }
-        speed *= if self.ridden {
-            RIDDEN_GLIDE
-        } else {
-            EMPTY_GLIDE
-        };
 
         let at = start + moved;
         let step = at.floor().as_ivec3().with_y(0) - track.pos.with_y(0);
@@ -246,7 +245,7 @@ impl Cart<'_> {
             feet = next.map_or(at.with_y(height), |next| next.point(at));
             ahead = step.as_dvec3().normalize();
         }
-        if speed > 0.0 {
+        if on.is_some() && speed > 0.0 {
             speed = (speed + (start.y - feet.y) * DROP_GAIN).max(0.0);
         }
         if track.kind == (RailKind::Powered { on: true }) {
@@ -257,14 +256,19 @@ impl Cart<'_> {
                 speed = START;
             }
         }
-        // The track turns what it carries.
+        // The track slows and turns what it still carries.
         if let Some(on) = on {
+            speed *= if self.ridden {
+                RIDDEN_GLIDE
+            } else {
+                EMPTY_GLIDE
+            };
             let line = on.line();
             ahead = if ahead.dot(line) < 0.0 { -line } else { line };
         }
         Motion {
             feet,
-            velocity: ahead * speed.min(self.max_speed),
+            velocity: ahead * speed,
             on_ground: on.is_some(),
         }
     }

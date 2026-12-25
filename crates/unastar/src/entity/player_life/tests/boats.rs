@@ -432,7 +432,7 @@ fn a_player_rides_a_minecart() {
     for z in -12..=12 {
         h.set_block(IVec3::new(2, 16, z), along_z);
     }
-    let on_rail = DVec3::new(2.5, GROUND + 1.0 / 16.0, 4.5);
+    let on_rail = DVec3::new(2.5, GROUND + 0.15, 4.5);
     let world = h.world();
     let cart = spawn_mob(
         world,
