@@ -183,9 +183,11 @@ fn item(name: &str, count: i8, slot: i8) -> Tag {
 }
 
 fn put(fields: &mut Compound, list: &str, at: usize, value: Tag) {
-    let Some(Tag::List(_, items)) = fields.get_mut(list) else {
+    let Some(Tag::List(element, items)) = fields.get_mut(list) else {
         panic!("{list} is a list");
     };
+    // An empty list names no type.
+    *element = value.id();
     if at < items.len() {
         items[at] = value;
     } else {
