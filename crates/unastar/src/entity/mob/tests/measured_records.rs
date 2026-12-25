@@ -417,7 +417,7 @@ fn summons_are_as_large_as_on_bds() {
     for path in &files {
         let bytes = std::fs::read(path).expect("a summon");
         let summon = native(&bytes);
-        let identifier = summon.actor_type.as_str();
+        let identifier = &*summon.actor_type;
         let size = [ids::RESERVED_038, ids::RESERVED_053, ids::RESERVED_054];
         let bds: Vec<_> = size
             .iter()
