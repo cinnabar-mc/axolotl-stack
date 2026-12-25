@@ -37,13 +37,7 @@ use crate::world::rules::{Difficulty, GameRules};
 
 /// `<actor>: <what>` of every difference that waits for its lane; each is told
 /// in `docs/research/differences-found.md`.
-const OPEN: &[&str] = &[
-    // The head only brushes them, which squeezes them out sideways.
-    "bat: moved at its edge",
-    "npc: moved at its edge",
-    // It jumps a whole block, and through the floor of the head.
-    "shulker: moved",
-];
+const OPEN: &[&str] = &[];
 
 /// Not made by a definition: tested where they are
 /// (`pistons_entities.json`, `shared_facets::a_piston_pushes_an_experience_orb`).
@@ -285,6 +279,10 @@ fn slime_flings_every_actor_as_on_bds() {
             .into_iter()
             .map(|at| at - 2.0)
             .collect();
+        // A shulker stays.
+        if ours.len() == 1 && bds.iter().all(|at| (at - start).abs() < 1e-3) {
+            continue;
+        }
         let after = &ours[2.min(ours.len())..];
         let mut expected = vec![first];
         for at in [second, third] {

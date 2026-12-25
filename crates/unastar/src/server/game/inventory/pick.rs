@@ -167,20 +167,24 @@ fn block_data(world: &World, at: IVec3, shows: Option<bool>) -> Option<HashMap<S
     Some(tags)
 }
 
-/// The `GuiDataPickItem` name of a picked block's `item`. A block item has
+/// The `GuiDataPickItem` name of a picked block's `item`: the measured one of what BDS
+/// was asked for (`unastar_data::pick_names`). Of the others a block item has
 /// the measured translation key of its block (`tile.log.oak.name`; seven
 /// blocks of the `pick` and `pick-data` runs, stone among them). An item of
 /// its own has its native name key (`item.flower_pot.name`, `item.sign.name`,
 /// and the minecarts and the end crystal of the actor picks) when the vanilla
-/// language file knows it, and a bed that of its colour (`item.bed.red.name`).
+/// language file knows it, and a bed or banner that of its colour (`item.bed.red.name`).
 /// `None` when there is none: no name is sent then.
 pub(super) fn item_name(item: &ItemStack) -> Option<String> {
     let entry = item.item()?;
+    if let Some(coloured) = super::super::utility::bed::name(item) {
+        return Some(coloured);
+    }
+    if let Some(name) = unastar_data::pick_names::vanilla().get(entry.identifier()) {
+        return Some(name.clone());
+    }
     if let Some(Some(block)) = unastar_data::item_blocks::item_blocks().get(entry.identifier()) {
         return unastar_data::block_names::name_key(&block.block).map(str::to_owned);
-    }
-    if let Some(bed) = super::super::utility::bed::name(item) {
-        return Some(bed);
     }
     let key = format!("{}.name", entry.data().description_id);
     unastar_data::lang::en_us().get(&key).map(|_| key)
@@ -622,6 +626,17 @@ mod tests {
         named_like_bds(&pick.block(at, false), 12452, 12454);
         let at = pick.place("minecraft:oak_log");
         assert!(pick.block(at, false).is_empty());
+    }
+
+    /// What a pick of each block BDS was asked for gives has the name BDS sent.
+    #[test]
+    fn picked_items_are_named_like_bds() {
+        for (item, name) in unastar_data::pick_names::vanilla() {
+            assert_eq!(item_name(&stack(item, 1)).as_ref(), Some(name), "{item}");
+        }
+        let banner = |colour| item_name(&stack("minecraft:banner", 1).with_damage(colour));
+        let names: std::collections::BTreeSet<_> = (0..16).map(banner).collect();
+        assert!(names.len() == 16 && !names.contains(&None), "{names:?}");
     }
 
     /// Every colour of bed has a name the client knows.
