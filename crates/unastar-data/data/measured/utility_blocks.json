@@ -1,7 +1,6 @@
 {
   "source": {
     "composter": "Chances in percent of the items without a `minecraft:compostable` component: public reference (minecraft.wiki 'Composter', Bedrock). Wheat seeds are captured to be used up whether or not the level rises (crates/unastar/src/server/game/utility/testdata/bds-1.26.51-utility.json).",
-    "note_block": "Instrument of a note block by the block under it, first matching rule; numbered as the `BlockEvent` type and the upper bits of the `note` sound's data carry them. Dirt (0) is captured (same file); the others are public reference (minecraft.wiki 'Note Block'). `material` is the block's native material number.",
     "banner": "Pattern ids (the `Pattern` string of a banner's `Patterns`) and the item the loom needs for each, the limit of patterns, and the dyes' colour numbers (a banner's aux value, `Base` and pattern `Color`): public reference (minecraft.wiki 'Banner' and 'Loom', Bedrock). `bo` and `flo` with their items and colours are captured (crates/unastar/src/server/game/inventory/stations/testdata/bds-stations.jsonl)."
   },
   "composter": {
@@ -51,23 +50,6 @@
       "minecraft:cake", "minecraft:pumpkin_pie"
     ]
   },
-  "note_block": [
-    {"instrument": 5, "blocks": ["minecraft:gold_block"]},
-    {"instrument": 6, "blocks": ["minecraft:clay"]},
-    {"instrument": 7, "blocks": ["minecraft:packed_ice"]},
-    {"instrument": 8, "suffixes": ["_wool"]},
-    {"instrument": 9, "blocks": ["minecraft:bone_block"]},
-    {"instrument": 10, "blocks": ["minecraft:iron_block"]},
-    {"instrument": 11, "blocks": ["minecraft:soul_sand"]},
-    {"instrument": 12, "blocks": ["minecraft:pumpkin"]},
-    {"instrument": 13, "blocks": ["minecraft:emerald_block"]},
-    {"instrument": 14, "blocks": ["minecraft:hay_block"]},
-    {"instrument": 15, "blocks": ["minecraft:glowstone"]},
-    {"instrument": 3, "blocks": ["minecraft:sea_lantern", "minecraft:beacon"], "material": 11},
-    {"instrument": 2, "suffixes": ["_concrete_powder"], "tags": ["sand", "gravel"]},
-    {"instrument": 4, "tags": ["wood", "log"], "material": 2},
-    {"instrument": 1, "tags": ["stone", "minecraft:is_pickaxe_item_destructible"]}
-  ],
   "banner": {
     "max_patterns": 6,
     "patterns": {
