@@ -33,7 +33,7 @@ use crate::entity::player_life::{Dead, sleep::Sleeping};
 use crate::world::clock::is_daytime;
 use crate::world::ecs::ChunkManager;
 use crate::world::regional_difficulty::regional_difficulty;
-use crate::world::rules::{Difficulty, WorldTime};
+use crate::world::rules::Difficulty;
 use crate::world::weather::{rule_on, sky::open_to_sky};
 
 const PHANTOM: &str = "minecraft:phantom";
