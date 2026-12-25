@@ -820,11 +820,14 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - a block and the liquid in its cell give off and dampen light by the larger of their two values: `world.lighting`
+- a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so past the speeds the runs show the copy follows its client between a limit just above them and none at all, or 1.8 up: `player.movement`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a craft doLimitedCrafting refuses answers status 3 (action request not allowed); BDS's status is not measured: `crafting.recipe_book`
+- a current next to a cell without water that would not stop a body follows the water under that cell: no BDS run shows it for a player, and it is judged: `player.movement`
 - a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
 - a recipe taken with /recipe returns when the main inventory gets more of its item, not while the item is only held or moves between the slots, the cursor, the crafting grid, the armour and the off hand; the chest recipe also returns when a tenth slot fills again: `crafting.recipe_book`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
+- a swimmer holding the jump key steers and rises 0.04 more: no BDS run has one, so the copy follows its client with or without the steering: `player.movement`
 - an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
 - an emitter that lets no light in (glowstone, lava) is as bright inside as it emits: `world.lighting`
 - an enchanted book becomes a plain book that keeps its name: `crafting.grindstone`
@@ -834,6 +837,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an offer without enchantments is refused: `crafting.enchanting`
 - bodies pass a door whose lower half alone is stored open, at head height too: read from the halves BDS stores and its shape table, no capture has a body crossing one: `mobs.pathfinding`
 - bookshelves count two blocks out on the table's level and the one above unless a block stands between; four layouts are captured, other positions and blockers are not: `crafting.enchanting`
+- bubble columns side by side each push, and one under another block pushes as below its top: no BDS run has either, so the copy follows its client between one push and all of them: `player.movement`
 - combining adds 5 % durability, as in the captured crafting-grid repair: `crafting.grindstone`
 - combining two items adds 5 % durability, as in the captured crafting-grid repair; the anvil captures repair to full either way: `crafting.anvil`
 - crops grow at a light of 9 at their block and grass spreads at 9 above it, both counting the undarkened sky (BDS's fields were measured under the open sky only): `world.random_ticks`

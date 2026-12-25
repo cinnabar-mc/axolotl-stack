@@ -268,6 +268,9 @@ fn blocks_liquid_flow(blocks: &impl BlockSource, pos: IVec3) -> bool {
 
 /// Flow is applied before item flotation. The native controls distinguish an
 /// open falling liquid from one beside a wall, and cardinal/diagonal currents.
+/// A player's current has its own copy of the horizontal rule, in the
+/// Bevy-free movement simulation (`unastar_rules::movement`, `water_flow`,
+/// which says where the two differ and why).
 fn liquid_flow(blocks: &impl BlockSource, pos: IVec3, state: LiquidState) -> DVec3 {
     let effective_depth = |depth: u8| if depth >= 8 { 0 } else { i32::from(depth) };
     let depth = effective_depth(state.depth);

@@ -124,11 +124,11 @@ A client can seek these out, so they cover about one tick of movement (1.5
 blocks horizontally, 4 vertically) and never pass through a block the
 simulation reproduces; beyond that the copy judges the input:
 - inputs near blocks with movement rules the simulation does not reproduce
-  yet: flowing water and lava, bubble columns, beds and powder snow
-  (`MotionTable`, both block layers; `Block::confirmed`). Ladders, vines and
-  the climbing plants, scaffolding, sweet berry bushes, honey, soul sand,
-  slime, cobwebs, ice and lava sources are judged: the movement differential
-  (`tools/movement-diff`) matches BDS on them bit for bit;
+  yet: falling water, flowing lava, beds and powder snow (`MotionTable`, both
+  block layers; `Block::confirmed`). Water sources and flowing water, bubble
+  columns, ladders, vines and the climbing plants, scaffolding, sweet berry
+  bushes, honey, soul sand, slime, cobwebs, ice and lava sources are judged:
+  the movement differential (`tools/movement-diff`) matches BDS on them;
 - depth strider near water, swift sneak while sneaking, soul speed near soul
   sand or soil;
 - a riptide trident's spin started in water, for at most 20 inputs (up to 4
@@ -142,6 +142,19 @@ Two more cases are covered:
   out, so refusing knockback is still corrected.
 - The first input after joining or respawning is trusted when it is within 2
   blocks of the spawn point.
+
+Where the simulation moves the copy by a rule no BDS run confirms
+(`Changes::unconfirmed`), the input is judged all the same, but the copy first
+follows the client's height and vertical speed as far as the rules in question
+can take them (`movement::authority::follow`). A client gains nothing by
+repeating a false one: `a_dishonest_swimmer_gains_nothing_by_repeating` and its
+neighbours in `unastar-rules` try 400 inputs each. The cases:
+- a swimmer holding the jump key;
+- a swimmer in the water at the surface, from the input its head leaves it
+  until it sprints no more, stands or dives;
+- a body in a bubble column faster than the BDS runs show (0.638 a tick up,
+  0.674 in the top block, 0.3 down, 0.275 in the top block), in two columns
+  side by side, or in one with neither a column nor air above it.
 
 A situation leaves the trusted list only with a BDS run of the sweep client that
 covers it without corrections. The movement replays in `entity/player_life/tests/` assert
