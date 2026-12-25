@@ -1464,7 +1464,8 @@ returns the cursor, crafting-grid and station items to the inventory and throws 
 does not fit (dragonfly's `MoveItemsToInventory`).
 
 Anvils, grindstones, smithing tables, enchanting tables, stonecutters and
-cartography tables open the same way (`server/game/inventory/stations/`); the loom
+cartography tables open the same way (`server/game/inventory/stations/`; maps in
+`server/game/maps/`); the loom
 does not open yet. Their inputs are slots of the player's UI container. The server
 works every result, price and offer out from those slots and refuses a request that
 does not take exactly them. Rules come from the BDS captures and the packs
@@ -1606,6 +1607,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Goat horns (`horn_call<data>`, 140-tick cooldown, using flag) and the spyglass (using flag) | done | BDS item-use capture |
 | Jukeboxes: music discs in and out, popup, actor data, drops, breaking a playing jukebox | done | BDS jukebox capture (`server/game/jukebox/tests.rs`); no redstone signal |
 | Blocks used in place: campfires, composters, cauldrons (buckets and water bottles), bells, note blocks, hives; lecterns, item frames, banners | done, with gaps | BDS utility capture for the first six (`server/game/utility/tests.rs`); lecterns and frames follow public reference; gaps per block in `docs/parity/blocks.toml` |
+| Maps: started from empty and locator maps, drawn while held, saved with the world, sent to players who hold or see them, in item frames; copied, zoomed out, locked and marked at the cartography table | partial | The item an empty map becomes and `/give` follow BDS captures, block colours the native table; how BDS shades, sends and crafts them is not captured (`server/game/maps/`) |
 | Elytra: a glide needs one with more than 1 durability left, wears it every 20 ticks, ends at 1 left | done | BDS elytra captures (`server/game/elytra/tests.rs`); the glide's movement is the client's |
 | Experience from breaking ores, sculk blocks and the spawner (ranges, orb sizes, Silk Touch, harvesting tool, hoe for sculk) | done | BDS ore captures (`server/game/block_drops/experience_tests.rs`) |
 | Player death from starvation or arrows | not done | entity lane (player death and respawn) |

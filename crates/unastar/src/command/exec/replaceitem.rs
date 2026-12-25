@@ -29,7 +29,7 @@
 //! the player-only slots; the other player-only slots (`slot.saddle`,
 //! `slot.armor`, `slot.chest`, `slot.equippable`) answer like `slot.armor.body`.
 
-use super::give::{given_stack, with_components};
+use super::give::{given_stack, start_map, with_components};
 use crate::command::names;
 use crate::command::prelude::*;
 use crate::entity::components::{
@@ -129,7 +129,7 @@ struct Item {
 }
 
 fn item(
-    ctx: &CommandContext<'_>,
+    ctx: &mut CommandContext<'_>,
     name: &str,
     amount: Option<i32>,
     data: Option<i32>,
@@ -148,6 +148,7 @@ fn item(
     if amount > max {
         return failure!("commands.generic.num.tooBig", amount, max);
     }
+    start_map(ctx, &stack)?;
     Ok(Item {
         name: names::item_name(&stack),
         stack: stack.with_count(amount as u8),

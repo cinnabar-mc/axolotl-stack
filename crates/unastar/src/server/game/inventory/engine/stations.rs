@@ -6,10 +6,10 @@
 //! ours.
 
 use super::super::containers::{
-    ANVIL_INPUT_SLOT, ANVIL_MATERIAL_SLOT, ENCHANTING_INPUT_SLOT, ENCHANTING_MATERIAL_SLOT,
-    GRINDSTONE_ADDITIONAL_SLOT, GRINDSTONE_INPUT_SLOT, LOOM_BANNER_SLOT, LOOM_DYE_SLOT,
-    LOOM_PATTERN_SLOT, SMITHING_INPUT_SLOT, SMITHING_MATERIAL_SLOT, SMITHING_TEMPLATE_SLOT,
-    station_inputs,
+    ANVIL_INPUT_SLOT, ANVIL_MATERIAL_SLOT, CARTOGRAPHY_ADDITIONAL_SLOT, CARTOGRAPHY_INPUT_SLOT,
+    ENCHANTING_INPUT_SLOT, ENCHANTING_MATERIAL_SLOT, GRINDSTONE_ADDITIONAL_SLOT,
+    GRINDSTONE_INPUT_SLOT, LOOM_BANNER_SLOT, LOOM_DYE_SLOT, LOOM_PATTERN_SLOT, SMITHING_INPUT_SLOT,
+    SMITHING_MATERIAL_SLOT, SMITHING_TEMPLATE_SLOT, station_inputs,
 };
 use super::super::stations::enchanting::Offered;
 use super::super::stations::{StationRules, StationUse, anvil, grindstone, loom, smithing};
@@ -21,6 +21,7 @@ use crate::crafting::execution::SmithingPlan;
 use crate::entity::components::StationKind;
 use crate::item::enchanting::enchanted;
 use crate::registry::ItemRegistry;
+use crate::server::game::maps::Maps;
 
 /// What station crafts depend on besides the slots.
 #[derive(Clone, Copy)]
@@ -31,6 +32,10 @@ pub struct StationContext<'a> {
     pub levels: i32,
     /// The enchanting offers the player was last shown.
     pub offered: Option<&'a Offered>,
+    /// The maps in use, for the cartography table.
+    pub maps: Option<&'a Maps>,
+    /// New maps the player may make.
+    pub new_maps: u32,
 }
 
 /// Inputs that make nothing, and anvil work the player cannot pay for.
@@ -245,23 +250,59 @@ impl Request<'_, '_> {
         Ok(())
     }
 
+    /// Cartography table: what the map and the material in it make, `num_crafts`
+    /// times. Which of the map recipes the client names does not matter: the
+    /// table's slots say which work it is.
+    fn craft_map(&mut self, num_crafts: u32) -> Result<(), Status> {
+        let station = self.ctx.station;
+        let map = self.ui_stack(CARTOGRAPHY_INPUT_SLOT);
+        let material = self.ui_stack(CARTOGRAPHY_ADDITIONAL_SLOT);
+        let crafts = u8::try_from(num_crafts)
+            .ok()
+            .filter(|crafts| *crafts != 0)
+            .ok_or(Status::Invalidnumcrafts)?;
+        if map.count < crafts || material.count < crafts {
+            return Err(MAKES_NOTHING);
+        }
+        let (output, new) = station
+            .maps
+            .and_then(|maps| station.rules.maps.worked(map, material, maps))
+            .filter(|(_, new)| new.is_none() || station.new_maps > 0)
+            .ok_or(MAKES_NOTHING)?;
+        let count = output
+            .count
+            .checked_mul(crafts)
+            .filter(|count| *count <= output.max_stack_size())
+            .ok_or(MAKES_NOTHING)?;
+        self.make(
+            output.with_count(count),
+            &[
+                (CARTOGRAPHY_INPUT_SLOT, crafts),
+                (CARTOGRAPHY_ADDITIONAL_SLOT, crafts),
+            ],
+            StationUse::Map(new),
+        );
+        Ok(())
+    }
+
     /// Stonecutter and cartography table: a recipe advertised for `kind`,
     /// matched against its input slots.
-    fn craft_tagged(
+    pub(super) fn craft_tagged(
         &mut self,
         kind: StationKind,
         net_id: u32,
         num_crafts: u32,
     ) -> Result<(), Status> {
         let executor = self.ctx.crafting;
+        if kind == StationKind::CartographyTable && executor.is_map_recipe(net_id) {
+            return self.craft_map(num_crafts);
+        }
         match executor.station(net_id) {
             Ok(Some(station)) if station == kind => {}
             Ok(_) => return Err(Status::Mismatchedrecipeforinputgriditems),
             Err(ValidationError::UnknownRecipe(_)) => {
                 return Err(Status::Failedtofindrecipebynetid);
             }
-            // The cartography table's map recipes: BDS made nothing of them in
-            // the capture either.
             Err(_) => return Err(MAKES_NOTHING),
         }
         let slots = station_inputs(kind);

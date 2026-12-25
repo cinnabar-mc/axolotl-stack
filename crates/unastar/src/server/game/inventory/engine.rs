@@ -778,6 +778,14 @@ impl Request<'_, '_> {
                 self.crafted = true;
                 self.craft_anvil(craft.filtered_string_index)
             }
+            // Public reference: a client crafts with this action at the
+            // cartography table too. The name it may give is not used.
+            Action::CraftRecipeOptionalActionData(craft)
+                if self.station() == Some(StationKind::CartographyTable) =>
+            {
+                self.crafted = true;
+                self.craft_tagged(StationKind::CartographyTable, craft.recipe_net_id.raw_id, 1)
+            }
             Action::CraftRepairAndDisenchantActionData(craft)
                 if self.station() == Some(StationKind::Grindstone) =>
             {

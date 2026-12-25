@@ -272,6 +272,7 @@ const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
     ("server/game/item_use/fishing.rs", "PLAYER_REACH", None),
     ("server/game/item_use/fishing.rs", "SPLASH_DISTANCE", None),
     ("server/game/items.rs", "PICKUP_REACH", None),
+    ("server/game/maps/draw.rs", "REACH", None),
     ("server/game/utility/beehive.rs", "SMOKE_REACH", None),
     (
         "server/game/utility/mod.rs",
