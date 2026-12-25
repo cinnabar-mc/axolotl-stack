@@ -22,7 +22,7 @@ use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::{
-    EnvironmentSensorConfig, RandomLookAroundGoal, RandomStrollGoal,
+    EnvironmentSensorConfig, RandomLookAroundGoal, RandomStrollGoal, TeleportConfig,
 };
 use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment, equipment_count};
 use crate::entity::mob::state::{AttackTarget, Dead, Persistent};
@@ -399,6 +399,9 @@ fn listed_mobs_stroll_within_their_range_around_obstacles() {
         HOGLIN,
         PIGLIN,
         BRUTE,
+        SPIDER,
+        CAVE_SPIDER,
+        ENDERMAN,
     ] {
         let mut a = arena(3, Difficulty::Normal, GameMode::Creative, move |pos| {
             let pillar = matches!((pos.x, pos.z), (3, 1) | (-2, 4) | (1, -3));
@@ -406,6 +409,7 @@ fn listed_mobs_stroll_within_their_range_around_obstacles() {
         });
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
         a.keep_living(mob);
+        a.without::<TeleportConfig>(mob);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
         let range = f64::from(a.world().get::<RandomStrollGoal>(mob).unwrap().xz_dist);
         let mut start = None;
@@ -437,8 +441,9 @@ fn listed_mobs_stroll_within_their_range_around_obstacles() {
     }
 }
 
-/// `jump.static`: in a one-block-deep pit three blocks wide, each mob
-/// jumps out to reach a stroll target on the raised ground around it.
+/// `jump.static`: in a one-block-deep pit three blocks wide, each mob, also
+/// one 1.4 blocks wide, jumps out to reach a stroll target on the raised ground
+/// around it.
 #[test]
 fn listed_mobs_jump_a_block_to_reach_a_stroll_target() {
     let grass = block("minecraft:grass_block");
@@ -455,6 +460,19 @@ fn listed_mobs_jump_a_block_to_reach_a_stroll_target() {
         ZOMBIE_VILLAGER,
         PIGLIN,
         BRUTE,
+        ZOGLIN,
+        HOGLIN,
+        "minecraft:polar_bear",
+        "minecraft:iron_golem",
+        "minecraft:snow_golem",
+        "minecraft:blaze",
+        "minecraft:cat",
+        "minecraft:ocelot",
+        "minecraft:wolf",
+        "minecraft:witch",
+        "minecraft:pillager",
+        "minecraft:vindicator",
+        "minecraft:evocation_illager",
     ] {
         let mut a = arena(5, Difficulty::Normal, GameMode::Creative, move |pos| {
             let pit = (-1..=1).contains(&pos.x) && (-1..=1).contains(&pos.z);
@@ -498,6 +516,7 @@ fn overlapping_listed_mobs_push_each_other_apart() {
         HOGLIN,
         PIGLIN,
         BRUTE,
+        ENDERMAN,
     ] {
         let mut a = floor(7, Difficulty::Normal, GameMode::Creative);
         let first = a.adult(identifier, DVec3::new(0.4, SURFACE, 0.5));
@@ -505,6 +524,7 @@ fn overlapping_listed_mobs_push_each_other_apart() {
         for mob in [first, second] {
             a.without::<RandomStrollGoal>(mob);
             a.without::<RandomLookAroundGoal>(mob);
+            a.without::<TeleportConfig>(mob);
         }
         let width = a.world().get::<PhysicsBody>(first).unwrap().width;
         a.ticks(80);
@@ -517,7 +537,7 @@ fn overlapping_listed_mobs_push_each_other_apart() {
 }
 
 /// Mobs with `behavior.float` (the cow's own test is in `ai::tests`).
-const FLOATERS: &[&str] = &[ENDERMITE, CREEPER];
+const FLOATERS: &[&str] = &[ENDERMITE, CREEPER, SPIDER, CAVE_SPIDER];
 
 /// `behavior.float`: a mob sunk in deep water swims up to the surface.
 #[test]
@@ -562,12 +582,16 @@ fn listed_mobs_turn_their_heads_toward_a_nearby_player() {
         HOGLIN,
         PIGLIN,
         BRUTE,
+        SPIDER,
+        CAVE_SPIDER,
+        ENDERMAN,
     ] {
         let mut a = floor(11, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
         a.without::<RandomStrollGoal>(mob);
         a.without::<RandomLookAroundGoal>(mob);
         a.keep_living(mob);
+        a.without::<TeleportConfig>(mob);
         // East of the mob: yaw -90.
         a.move_player(DVec3::new(4.5, SURFACE, 0.5));
         let mut turned = false;
@@ -602,12 +626,18 @@ fn idle_listed_mobs_look_around_within_the_angle_range() {
         HOGLIN,
         PIGLIN,
         BRUTE,
+        SPIDER,
+        CAVE_SPIDER,
+        ENDERMAN,
+        "minecraft:pillager",
+        "minecraft:witch",
     ] {
         let mut a = floor(13, Difficulty::Normal, GameMode::Creative);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
         a.without::<RandomStrollGoal>(mob);
         a.keep_living(mob);
+        a.without::<TeleportConfig>(mob);
         let goal = a
             .world()
             .get::<RandomLookAroundGoal>(mob)
