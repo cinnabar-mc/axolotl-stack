@@ -22,6 +22,7 @@ mod command_tests;
 pub(crate) mod commands;
 mod containers;
 pub(crate) mod copper;
+pub(crate) mod creaking_heart;
 pub mod durability;
 pub mod effects;
 pub mod elytra;
@@ -66,6 +67,7 @@ pub(crate) mod signs;
 pub(crate) mod test_support;
 pub mod types;
 pub(crate) mod utility;
+mod wither;
 
 use bevy_ecs::prelude::*;
 pub(crate) use block_drops::{block_drops, drop_block_items, loot_stacks, tile_drops};
@@ -560,6 +562,9 @@ impl GameServer {
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
+        creaking_heart::install(ecs.world_mut());
+        ecs.world_mut()
+            .init_resource::<crate::entity::mob::boss::bar::BossBars>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -983,6 +988,22 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
+        // Creaking hearts, before their creakings ask whether they are bound.
+        ecs.schedule_mut().add_systems(
+            creaking_heart::tick_hearts
+                .in_set(EntityLogicSet)
+                .after(crate::world::clock::tick_world_clock)
+                .after(despawn_dead)
+                .before(crate::entity::mob::life::sensors::tick_environment_sensors),
+        );
+        // Withers grow, break out of blocks and take up their armour after this
+        // tick's hurts.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::boss::wither::tick_withers
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::combat::death::tick_dying)
+                .before(tick_block_breaking),
+        );
         // Environment sensors, timers, then anger. Their group changes
         // apply at the next tick's definition barrier (`PhysicsSet`), which
         // is when anger that spread this tick starts on its receivers.
@@ -1009,6 +1030,7 @@ impl GameServer {
             (
                 crate::entity::mob::life::despawn::despawn_mobs,
                 crate::entity::mob::life::despawn::despawn_mobs_by_filters,
+                crate::entity::mob::life::instant_despawn::despawn_instantly,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1092,6 +1114,7 @@ impl GameServer {
                 crate::entity::mob::net::sound::flush_synced_sounds,
                 crate::entity::mob::derive::sync_mob_health,
                 crate::entity::mob::net::network::sync_mob_viewers,
+                crate::entity::mob::boss::bar::sync_boss_bars,
                 crate::entity::riding::links::sync_links,
             )
                 .chain()

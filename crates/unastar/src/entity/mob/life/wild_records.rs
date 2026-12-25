@@ -7,8 +7,6 @@
 //! | `Variant` | Int | the `minecraft:variant` a mob shows, also one no component group of it sets |
 //! | `CarrotsEaten` | Int | the bites a crop eater has had since it was last full |
 //! | `MoreCarrotTicks` | Int | ticks until it looks for a crop again |
-//! | `HomePos` | List of 3 Float | where the home of a mob with `minecraft:home` is |
-//! | `HomeDimensionId` | Int | the dimension it is in: 0, the only one here |
 //!
 //! Names and types are those the public description of Bedrock's level format
 //! gives BDS's records; no goat or rabbit record of BDS is committed to
@@ -20,7 +18,6 @@
 use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
 use jolyne::valentine::actor_data_i_ds as ids;
 use unastar_data::actor_components::ActorComponent;
 use zuri_nbt::{NBTTag, tag};
@@ -32,7 +29,7 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::{Appetite, MobBrain};
 use crate::entity::mob::components::variant::appearance_id;
-use crate::entity::mob::components::{GeneticsConfig, Home, RaidGardenGoal};
+use crate::entity::mob::components::{GeneticsConfig, RaidGardenGoal};
 use crate::entity::mob::persistence::ActorDecodeError;
 
 const HORNS: &str = "GoatHornCount";
@@ -42,8 +39,6 @@ const HIDDEN: &str = "HiddenAllele";
 const VARIANT: &str = "Variant";
 const BITES: &str = "CarrotsEaten";
 const HUNGRY_IN: &str = "MoreCarrotTicks";
-const HOME: &str = "HomePos";
-const HOME_DIMENSION: &str = "HomeDimensionId";
 
 fn now(world: &World) -> u64 {
     world
@@ -93,12 +88,6 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
         out.push((BITES, saved(u64::from(appetite.bites))));
         out.push((HUNGRY_IN, saved(appetite.wait)));
     }
-    if let Some(home) = world.get::<Home>(mob) {
-        let axes = home.0.to_array();
-        let axes = axes.map(|axis| NBTTag::Float(tag::Float(axis as f32)));
-        out.push((HOME, NBTTag::List(tag::List(axes.to_vec()))));
-        out.push((HOME_DIMENSION, int(0)));
-    }
     out
 }
 
@@ -115,12 +104,6 @@ pub fn restore(
     let genes = genes(fields)?;
     let bites = int(fields, BITES)?;
     let hungry_in = int(fields, HUNGRY_IN)?;
-    let home = home(fields)?;
-    if let Some(home) = home
-        && world.get::<Home>(mob).is_some()
-    {
-        world.entity_mut(mob).insert(home);
-    }
 
     let native_horns = world
         .get::<MobKind>(mob)
@@ -201,21 +184,4 @@ fn genes(fields: &HashMap<String, NBTTag>) -> Result<Option<Vec<Alleles>>, Actor
         })
         .collect::<Result<Vec<_>, _>>()
         .map(Some)
-}
-
-fn home(fields: &HashMap<String, NBTTag>) -> Result<Option<Home>, ActorDecodeError> {
-    let wrong = || ActorDecodeError::WrongFloatList { name: HOME, len: 3 };
-    match fields.get(HOME) {
-        None => Ok(None),
-        Some(NBTTag::List(axes)) => match &axes.0[..] {
-            [NBTTag::Float(x), NBTTag::Float(y), NBTTag::Float(z)] => {
-                let home = DVec3::new(f64::from(x.0), f64::from(y.0), f64::from(z.0));
-                home.is_finite()
-                    .then_some(Some(Home(home)))
-                    .ok_or_else(wrong)
-            }
-            _ => Err(wrong()),
-        },
-        Some(_) => Err(wrong()),
-    }
 }

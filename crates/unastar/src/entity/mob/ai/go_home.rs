@@ -1,6 +1,7 @@
 //! `minecraft:behavior.go_home`: walk (or fly) back to where the mob spawned
 //! ([`Home`]), and `minecraft:behavior.move_towards_home_restriction`: come
-//! back within the [`HomeRestriction`] around it.
+//! back within the [`HomeRange`] around it. [`GoalContext::within_home`] holds
+//! the mob's other ways to that range.
 //!
 //! One tick in `interval` a mob farther than `goal_radius` from its home
 //! sets off. A path reaches 16 blocks, so a longer way home is walked in
@@ -18,7 +19,7 @@ use rand::Rng;
 
 use super::goals::GoalContext;
 use crate::entity::mob::components::block_trigger::{BlockEvent, BlockTrigger};
-use crate::entity::mob::components::{GoHomeGoal, Home, HomeRestriction, HomeRestrictionGoal};
+use crate::entity::mob::components::{GoHomeGoal, Home, HomeRange, HomeRestrictionGoal};
 use crate::entity::mob::constants::GO_HOME_LEG;
 use crate::entity::systems::BlockSource;
 
@@ -85,22 +86,40 @@ impl GoalContext<'_> {
         }
     }
 
-    /// The middle of the restriction, `None` while it does not hold.
-    pub(super) fn home_centre(&self, restriction: &HomeRestriction) -> Option<DVec3> {
-        let home = self.config::<Home>()?.0;
-        let Some(blocks) = &restriction.blocks else {
-            return Some(home);
-        };
-        let state = self.world.block_at(home.floor().as_ivec3())?;
-        let there = |&(first, last): &(u32, u32)| (first..=last).contains(&state);
-        blocks.iter().any(there).then_some(home)
+    /// The mob's home and how far from it the mob goes; `None` for one that is
+    /// held to none, as while the block that makes the place a home
+    /// (`home_block_list`) is not there. An unloaded one counts as there.
+    fn home_range(&self) -> Option<(DVec3, &HomeRange)> {
+        let (home, range) = (self.config::<Home>()?.0, self.config::<HomeRange>()?);
+        let homeless = range.blocks.as_ref().is_some_and(|blocks| {
+            let state = self.world.block_at(home.floor().as_ivec3());
+            state.is_some_and(|state| {
+                !blocks
+                    .iter()
+                    .any(|&(first, last)| (first..=last).contains(&state))
+            })
+        });
+        (!homeless).then_some((home, range))
     }
 
-    /// The way back into the restriction for a mob outside of it.
+    /// Whether `minecraft:home` lets the mob go to `goal`: within its radius, or
+    /// nearer home than the mob is. `any_walk` asks for a way that is not a
+    /// random one, which only `all_movement` holds.
+    pub(super) fn within_home(&self, goal: DVec3, any_walk: bool) -> bool {
+        let Some((home, range)) = self.home_range() else {
+            return true;
+        };
+        let far = goal.distance(home);
+        (any_walk && !range.every_walk)
+            || far <= range.radius
+            || far < self.body.feet.distance(home)
+    }
+
+    /// The way back into its range for a mob outside of it.
     fn way_back(&self) -> Option<DVec3> {
-        let restriction = self.config::<HomeRestriction>()?;
-        let way = self.home_centre(restriction)? - self.body.feet;
-        (way.length() > restriction.radius).then_some(way)
+        let (home, range) = self.home_range()?;
+        let way = home - self.body.feet;
+        (way.length() > range.radius).then_some(way)
     }
 
     pub(super) fn restriction_can_start(&mut self) -> bool {

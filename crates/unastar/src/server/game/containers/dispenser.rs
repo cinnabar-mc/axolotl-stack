@@ -15,8 +15,9 @@
 //! Not recorded, after public references: which slot fires (any filled one,
 //! equally likely), the clicks of a block that has nothing to fire or whose
 //! item cannot act here, and what TNT, flint and steel, bone meal, armour,
-//! firework rockets, lava and powder snow buckets, and shears and glass bottles
-//! at a hive do.
+//! firework rockets, wither skeleton skulls (placed on a wither's body, worn
+//! elsewhere), lava and powder snow buckets, and shears and glass bottles at a
+//! hive do.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -325,6 +326,11 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
         }
         "minecraft:flint_and_steel" => light(world, shot, stack),
         "minecraft:shears" | "minecraft:glass_bottle" => harvest(world, shot, stack),
+        "minecraft:wither_skeleton_skull"
+            if super::super::wither::skull_dispensed(world, shot.front) =>
+        {
+            Used::one_of(stack).into()
+        }
         "minecraft:tnt" => {
             let primed = in_world(world, shot.front)
                 && explosion::tnt_explodes(world)
