@@ -748,6 +748,81 @@ fn sending_more_inputs_moves_nobody_faster() {
     assert!((caught_up - honest).abs() < 1.0e-3, "{caught_up}, {honest}");
 }
 
+/// A fall hurts as much however many inputs a client sends in it: one past what its
+/// time allows is no landing, and no fall begins anew after it.
+#[test]
+fn more_inputs_make_no_fall_shorter() {
+    use unastar_rules::movement::Controls;
+    use unastar_rules::movement::pace::BURST;
+    let still = Controls::default();
+    let run = |each: usize| {
+        let mut h = harness(Difficulty::Easy);
+        h.rules().natural_regeneration = false;
+        let player = h.player;
+        let start = h.feet();
+        h.put(start);
+        h.idle();
+        h.idle();
+        // What it may send at once is used up.
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        let used = 4 * BURST as u64;
+        for tick in 0..used {
+            let input = h.predict(&mut client, &still, tick);
+            h.route(input);
+        }
+        h.tick();
+        h.put(start + DVec3::Y * 12.0);
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        for tick in used..used + 60 {
+            let input = h.predict(&mut client, &still, tick);
+            for _ in 0..each {
+                h.route(input.clone());
+            }
+            h.tick();
+        }
+        assert!(client.on_ground);
+        20.0 - h.health()
+    };
+    let honest = run(1);
+    assert!(honest > 5.0, "{honest}");
+    assert_eq!(run(2), honest);
+}
+
+/// The copy glides no longer than the player: when the server ends the glide, with
+/// the elytra or for any other reason, the copy falls.
+#[test]
+fn the_copy_glides_only_while_the_player_does() {
+    use crate::entity::components::ArmourInventory;
+    use crate::item::test_support::stack;
+    use unastar_rules::movement::Controls;
+    let mut h = harness(Difficulty::Easy);
+    let player = h.player;
+    h.world()
+        .get_mut::<ArmourInventory>(player)
+        .unwrap()
+        .set_chestplate(stack("minecraft:elytra", 1))
+        .unwrap();
+    let start = h.feet();
+    h.put(start + DVec3::Y * 12.0);
+    h.idle();
+    let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+    let mut send = |h: &mut Harness, flags: Vec<Flag>| {
+        let mut input = h.predict(&mut client, &Controls::default(), 1);
+        input.input_data.extend(flags);
+        h.route(input);
+        h.tick();
+        let copy = h.world().get::<PlayerMotion>(player).unwrap().body.gliding;
+        let state = h.world().get::<PlayerState>(player).unwrap().gliding;
+        (state, copy)
+    };
+    assert_eq!(send(&mut h, vec![Flag::Startgliding]), (true, true));
+    assert_eq!(send(&mut h, Vec::new()), (true, true));
+    h.world().get_mut::<PlayerState>(player).unwrap().gliding = false;
+    assert_eq!(send(&mut h, Vec::new()), (false, false));
+    assert_eq!(send(&mut h, vec![Flag::Startgliding]), (true, true));
+    assert_eq!(send(&mut h, vec![Flag::Stopgliding]), (false, false));
+}
+
 /// Inputs the simulation does not reproduce are trusted, each for its
 /// reason, and only where it applies: swift sneak sneaking, depth strider
 /// next to water, soul speed on soul soil, a block at eye height (a crawl

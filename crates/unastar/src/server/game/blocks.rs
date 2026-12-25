@@ -76,9 +76,12 @@ pub fn apply_block_actions(world: &mut World) {
         }
         match action {
             BlockAction::AuthInputActions(block_actions) => {
-                if process_auth_input_block_actions(world, entity, &block_actions) {
+                if process_auth_input_block_actions(world, entity, &block_actions, true) {
                     breaking.push(entity);
                 }
+            }
+            BlockAction::HeldInputActions(block_actions) => {
+                process_auth_input_block_actions(world, entity, &block_actions, false);
             }
             BlockAction::BlockClick(use_item) => {
                 handle_block_click(world, entity, &use_item);
@@ -94,13 +97,17 @@ pub fn apply_block_actions(world: &mut World) {
 
 /// One PlayerAuthInput's block actions, then one input of progress for the
 /// player's break (survival breaking as BDS 1.26.51 does it; see
-/// [`advance_breaking`]). Whether that input completed the break.
+/// [`advance_breaking`]). One that is not `played` (`movement::InputPace`) adds no
+/// progress, so what it predicts is refused. Whether that input completed the break.
 fn process_auth_input_block_actions(
     world: &mut World,
     player_entity: Entity,
     block_actions: &[jolyne::valentine::PlayerBlockActionData],
+    played: bool,
 ) -> bool {
-    breaking_hit_sound(world, player_entity);
+    if played {
+        breaking_hit_sound(world, player_entity);
+    }
     let mut predicted = None;
     // A creative start breaks at once; a prediction in the same input is
     // the client's own prediction of that break.
@@ -213,7 +220,13 @@ fn process_auth_input_block_actions(
     {
         state.completing = Some(position);
     }
-    advance_breaking(world, player_entity, predicted)
+    if played {
+        return advance_breaking(world, player_entity, predicted);
+    }
+    if let Some((position, face)) = predicted {
+        refuse_prediction(world, player_entity, position, face);
+    }
+    false
 }
 
 /// Items with which a creative player breaks nothing: the start breaks

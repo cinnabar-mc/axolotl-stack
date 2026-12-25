@@ -68,10 +68,14 @@ else. The client being judged cannot see most of what BDS does.
   reported a position a rounding error inside a block, always took the hits that switch the trust off,
   and had no way to repeat a rhythm of two or three inputs. Give it offsets of every size the
   code compares with, runs without each event, and its own last inputs to play again. Two tests for the
-  same thing that forgive differently (one the wire's rounding, one not) are where to look.
+  same thing that forgive differently (one the wire's rounding, one not) are where to look. Compare a lie
+  with the same keys told truthfully, not with no keys: that found a hit turned around where the
+  reported place agreed to the bit and the check was skipped.
 - **Bound the number of inputs too.** Each one is a tick of movement, so whatever bounds one input
   leaves speed open to a client that sends more of them. Count them against the server's time, by the
-  clock *and* the ticks: a slow server must not hold honest clients, nor a test that ticks fast.
+  clock *and* the ticks: a slow server must not hold honest clients, nor a test that ticks fast. An
+  input that is not played must skip everything a played one decides: a move of nothing still ended a
+  fall, so a client that sent two inputs a tick landed 60 blocks down unhurt.
 - **Replay through the server's own code.** A replay with its own copy of the judging passed while
   the server corrected 15 BDS traces: its trusts forgot that a player was held crouching.
 - **Trust only what the server can check, and bound each trust by who brings it about.** A

@@ -43,16 +43,18 @@ allowance is taken; what is left over is judged as usual.
 What a client has not heard of yet is part of what it can be: near a trust the copy also tries the input
 without the last knockback, with it now, with the effects of before, without the sprint it does not
 report, and with the keys let go, and takes the one that fits. A knockback it does not show within 20
-inputs is played on the copy after all and judged, and while one plays out a client is near the copy's
-way or corrected.
+inputs is played on the copy after all and judged. While one plays out, a client's position and
+reported velocity count only as far as other keys, or none, and its gear could have brought them.
 
 **What the server does to a player is no trust.** A riptide trident's throw used to be one: the client
 said it spun, and the copy followed. The server throws and releases tridents itself, so it gives the
-copy the velocity (`PlayerMotion::give`), as for a knockback, and judges the client against it.
+copy the velocity (`PlayerMotion::give`), as for a knockback, and judges the client against it. Nothing
+given is faster than 4 blocks a tick, or a throw every ten inputs of a glide adds up to 600 a second.
 
 **A player gets the inputs of the time that went by** (`movement::pace`): 20 a second, and up to 100 at
-once for one that was silent, which is as long as a silent connection lives. An input past that leaves
-the copy where it is and is answered with a correction. BDS answers a burst of 15 at once; whether it
+once for one that was silent, which is as long as a silent connection lives. An input past that is not
+played, in anything a played one decides (falls, food, breaks, jumps), and is answered with a
+correction. BDS answers a burst of 15 at once; whether it
 stops a client that goes on so is not measured. This is a limit on what a client may send, which
 [0114](0114-choose-rules-and-protection-not-single-switches.md) keeps closed in every tier.
 Alternatives were to drop such inputs unseen (an honest client after a long lag would then never learn
@@ -60,10 +62,10 @@ where it is), to disconnect, and one input a server tick (corrects everybody who
 
 ### Consequences
 
-- Good, because in a search over 26 places the best mix of lies, hits, teleports, rockets and throws gets
+- Good, because in a search over 49 places the best mix of lies, hits, teleports, rockets and throws gets
   no farther with a trust than an honest player gets there or a client gets without one.
 - Good, because honest players are corrected no earlier than before in any of 1,300 runs in random worlds,
-  and less often in made-up play in the 21 places both rules know: 116,509 corrections against 132,526 in
+  and less often in made-up play in the 21 places both rules know: 117,729 corrections against 132,526 in
   12 million inputs, most of them knockbacks heard of late.
 - Good, because the decision left `unastar` for `unastar-rules`, where the attacks and honest players run in
   seconds.

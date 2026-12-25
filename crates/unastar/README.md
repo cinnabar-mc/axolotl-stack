@@ -163,22 +163,26 @@ player enchanted gear. Near a trust the copy also allows for what a client has n
 heard of yet: a knockback or a change of effects up to 20 inputs ago. A knockback
 it does not show by then is played on the copy and judged, with nothing trusted for
 20 inputs, and each knockback of the ten seconds after counts at once. While a
-knockback plays out nobody is "slower": wherever the client is, it must be as near to
-the copy's way as its keys and the thing it is trusted for can bring it.
+knockback plays out nobody is "slower": the client's position, and the velocity it
+reports, must be as near to the copy's as its keys (other ones, or none) and the thing
+it is trusted for can bring them in one input.
 
 What the server does to a player is no trust. It works the velocity out itself and
 gives it to the copy (`PlayerMotion::give`: a knockback, a burst, a rocket, the throw
-of a riptide trident); what the client says of it is judged. One that says it spins
-goes nowhere.
+of a riptide trident), at most 4 blocks a tick on each axis; what the client says of it
+is judged. One that says it spins goes nowhere. The copy glides only while the player
+does: until the client stops, or the server ends the glide with the elytra.
 
 Each player may send as many inputs as the time that went by has ticks
 (`unastar_rules::movement::pace`, `server/game/movement.rs` `InputPace`): 20 a second,
 by the clock or by the server's ticks, whichever is ahead. One that was silent for a
 while (a lag spike) catches up on up to 100, the five seconds after which RakNet gives
-the connection up, and what the server itself was too slow for counts in full. An input
-past that leaves the copy where it is: its client is corrected, never disconnected, and
-the rest of the input (its rotation, block actions) counts. BDS 1.26.51 answers a burst
-of 15 inputs at once; the limit is ours. Breaking has one of its own (`block_breaking`).
+the connection up. If the server itself stood still for longer, the inputs of that time
+count in the next ten ticks. An input past that is not played: the copy stays, the
+client is corrected, never disconnected, and only what it sends once counts (rotation,
+sneak, sprint, swim and glide toggles, block actions). It moves nobody, begins no fall
+anew, costs no food, advances no break and is not relayed. BDS 1.26.51 answers a burst
+of 15 inputs at once; the limit is ours.
 
 `unastar_rules::movement::server` has a search for the inputs that carry a
 hostile client the farthest or highest (`attack.rs`), with hits, teleports,

@@ -207,6 +207,22 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **WHEN** a client in swift sneak leggings, soul speed boots, powder snow, falling water or a crawl space is hit 20 times in 200 inputs and stands still, or shows only the height of each knockback
 - **THEN** it is corrected, and its copy moves most of the way an honest player's does
 
+#### Scenario: A knockback turned around by the reported velocity
+- **WHEN** the first input after each hit reports an honest position, ground contact and a velocity of 64 blocks a tick towards the attacker, in any of those places
+- **THEN** the hits push the client back as far as one that presses the same keys and reports the truth, but for 5 blocks in 400 inputs
+
+#### Scenario: A fall into powder snow
+- **WHEN** a client that does not know of the snow falls 10 blocks into it (`powder_snow_10`, input 903)
+- **THEN** the copy stops at the snow's 0.9 and sinks in from there, and the correction carries BDS's position and velocity
+
+#### Scenario: A glide that ends
+- **WHEN** a client stops its glide, its elytra is taken off or worn out, or it starts and stops the glide in one input
+- **THEN** its copy falls from the next input on
+
+#### Scenario: Throws that add up
+- **WHEN** the server adds 3 blocks a tick to a gliding player's own velocity every 10 inputs
+- **THEN** the player gets no faster than 4 blocks a tick
+
 #### Scenario: A place behind a wall
 - **WHEN** a client that just joined reports a free place behind a wall one block thick
 - **THEN** the copy stays before the wall
@@ -219,10 +235,10 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **WHEN** a player eats, is too hungry to sprint, wears any of the enchanted boots or leggings, or hears of hits, effects and corrections up to 10 inputs late
 - **THEN** it is corrected no more than when its state was taken as reported
 
-Evidence: crates/unastar-rules/src/movement/server.rs (`Motion::input`, `Allowance`, `Way::take`), crates/unastar-rules/src/movement/server/tests.rs (`a_slower_client_gains_no_speed`, `a_slower_client_in_the_air_has_no_ground`, `a_wall_beside_a_slower_client_is_no_ground`, `a_knockback_cannot_be_ignored_where_a_client_is_trusted`, `no_trust_gains_speed`, `powder_snow_is_ground_only_in_leather_boots`, `a_spawn_gives_no_speed_and_no_ground`, `nothing_is_taken_through_a_wall`), crates/unastar-rules/src/movement/server/attack.rs (`no_hostile_sequence_beats_the_judgement`), crates/bds-sweep/tests/movement_server.rs (`honest_players_in_random_worlds_are_corrected_no_more_than_before`), crates/unastar/src/server/game/movement.rs (`process_auth_input`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
+Evidence: crates/unastar-rules/src/movement/server.rs (`Motion::input`, `Allowance`, `Way::take`), crates/unastar-rules/src/movement/server/tests.rs (`a_slower_client_gains_no_speed`, `a_slower_client_in_the_air_has_no_ground`, `a_wall_beside_a_slower_client_is_no_ground`, `a_knockback_cannot_be_ignored_where_a_client_is_trusted`, `a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity`, `a_fall_into_powder_snow_sinks_from_its_top_as_on_bds`, `a_glide_ends_when_anybody_ends_it`, `what_the_server_gives_does_not_add_up`, `no_trust_gains_speed`, `powder_snow_is_ground_only_in_leather_boots`, `a_spawn_gives_no_speed_and_no_ground`, `nothing_is_taken_through_a_wall`), crates/unastar-rules/src/movement/server/attack.rs (`no_hostile_sequence_beats_the_judgement`), crates/bds-sweep/tests/movement_server.rs (`honest_players_in_random_worlds_are_corrected_no_more_than_before`), crates/unastar/src/server/game/movement.rs (`process_auth_input`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
 
 ### Requirement: A client's inputs are held to the server's time
-The server SHALL simulate no more movement inputs of a player than 20 for each second that went by, by its clock or by its ticks, whichever is ahead. A client that was silent MUST be able to catch up on up to 100 inputs, and on all it played while the server itself stood still. An input past that MUST leave the copy where it is and be answered with a correction if the client says it is elsewhere, at most every sixth input. It never disconnects the client, and the rest of the input counts.
+The server SHALL simulate no more movement inputs of a player than 20 for each second that went by, by its clock or by its ticks, whichever is ahead. A client that was silent MUST be able to catch up on up to 100 inputs, and on all it played while the server itself stood still. An input past that MUST NOT be played: the copy stays, and a client that says it is elsewhere is corrected, at most every sixth input, never disconnected. Of such an input only rotation, toggles and block actions count.
 
 #### Scenario: More inputs than time
 - **WHEN** a client sends 40, 60 or 400 inputs a second, honest ones or lies, hit or not
@@ -236,7 +252,15 @@ The server SHALL simulate no more movement inputs of a player than 20 for each s
 - **WHEN** the server does nothing for ten seconds and 200 inputs of a client wait for it
 - **THEN** all of them are simulated
 
-Evidence: crates/unastar-rules/src/movement/pace.rs (`Pace`, `InputClock`, tests `a_fast_client_plays_no_more_than_the_time_that_went_by`, `an_honest_client_is_never_held`, `a_long_silence_counts_for_five_seconds`, `a_server_that_stood_still_plays_what_came_meanwhile`), crates/unastar-rules/src/movement/server.rs (`Motion::hold`), crates/unastar-rules/src/movement/server/tests.rs (`sending_more_inputs_moves_nobody_faster`), crates/unastar/src/server/game/movement.rs (`InputPace`), crates/unastar/src/entity/player_life/tests/authority.rs (`sending_more_inputs_moves_nobody_faster`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
+#### Scenario: A slow server
+- **WHEN** a server manages 5 ticks a second and a client stands still for ten minutes, then sends all it can
+- **THEN** no more than 100 inputs beyond the time that goes by are simulated
+
+#### Scenario: A fall with extra inputs
+- **WHEN** a client sends two inputs a tick while it falls 12 blocks
+- **THEN** the fall hurts it as much as with one
+
+Evidence: crates/unastar-rules/src/movement/pace.rs (`Pace`, `InputClock`, tests `a_fast_client_plays_no_more_than_the_time_that_went_by`, `an_honest_client_is_never_held`, `a_long_silence_counts_for_five_seconds`, `a_server_that_stood_still_plays_what_came_meanwhile`, `a_slow_server_is_no_store`, `no_input_of_a_bad_connection_is_held`), crates/unastar-rules/src/movement/server.rs (`Motion::hold`), crates/unastar-rules/src/movement/server/tests.rs (`sending_more_inputs_moves_nobody_faster`, `an_input_that_is_not_played_forgives_nothing`), crates/unastar/src/server/game/movement.rs (`InputPace`), crates/unastar/src/entity/player_life/tests/authority.rs (`sending_more_inputs_moves_nobody_faster`, `more_inputs_make_no_fall_shorter`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
 
 ### Requirement: The copy's position and velocity are always numbers
 Whatever the blocks around a player and whatever it sends, the server's copy SHALL have a finite position and velocity after every simulated input. Where the simulation works out one that is not, the copy MUST keep its last good one and the server MUST log an error; a teleport or push that is not finite is ignored.

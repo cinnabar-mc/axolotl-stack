@@ -92,13 +92,22 @@ impl PlayerMoves {
     pub fn record(&mut self, step: Move, forward: bool, toggles: Toggles) {
         self.moves.push(step);
         self.forward = forward;
+        self.ask(toggles);
+    }
+
+    /// Record what an input asks for beside its move: with the next one that is
+    /// played, if it is not itself (`server::game::movement`).
+    pub fn ask(&mut self, toggles: Toggles) {
         let t = &mut self.toggles;
         t.start_sprint |= toggles.start_sprint;
         t.stop_sprint |= toggles.stop_sprint;
         t.start_swim |= toggles.start_swim;
         t.stop_swim |= toggles.stop_swim;
-        t.start_glide |= toggles.start_glide;
-        t.stop_glide |= toggles.stop_glide;
+        // The last word of a tick counts, as for the server's copy.
+        if toggles.start_glide || toggles.stop_glide {
+            t.start_glide = !toggles.stop_glide;
+            t.stop_glide = toggles.stop_glide;
+        }
     }
 }
 
@@ -377,6 +386,38 @@ mod tests {
         assert!(out.changed && out.refused && !s.sprinting);
         let out = toggle(&mut s, &mut moves, true, false, false);
         assert_eq!(out, Outcome::default());
+    }
+
+    /// A client that starts and stops a glide in one tick does what it said last,
+    /// as its copy does: neither glides without the other.
+    #[test]
+    fn the_last_glide_toggle_of_a_tick_counts() {
+        let start = Toggles {
+            start_glide: true,
+            ..Default::default()
+        };
+        let stop = Toggles {
+            stop_glide: true,
+            ..Default::default()
+        };
+        let both = Toggles {
+            start_glide: true,
+            ..stop
+        };
+        for (gliding, asked, glides) in [
+            (false, vec![start, stop], false),
+            (false, vec![both], false),
+            (true, vec![stop, start], true),
+            (true, vec![start, stop], false),
+        ] {
+            let mut s = PlayerState { gliding, ..state() };
+            let mut moves = moving_forward();
+            for toggles in asked.clone() {
+                moves.ask(toggles);
+            }
+            toggle(&mut s, &mut moves, false, false, true);
+            assert_eq!(s.gliding, glides, "{gliding}, {asked:?}");
+        }
     }
 
     #[test]
