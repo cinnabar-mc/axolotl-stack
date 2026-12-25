@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::{Generator, ProtoChunk, SLOT_OFFSETS};
 use crate::world::ChunkPos;
-use crate::world::chunk::Chunk;
+use crate::world::chunk::{Chunk, MIN_Y, SUBCHUNK_COUNT};
 use crate::world::generator::region::{DecorationRegion, HeightmapKind};
 
 struct NativeChunk {
@@ -71,6 +71,9 @@ type Cell = Arc<Mutex<Option<NativeChunk>>>;
 #[derive(Default)]
 pub(super) struct NativeSession {
     cells: Mutex<HashMap<ChunkPos, Cell>>,
+    /// The chunks whose light storage is made, with the height up to which it reaches: the
+    /// section above their highest block's.
+    light: Mutex<HashMap<ChunkPos, i32>>,
 }
 
 fn lock(cell: &Cell) -> MutexGuard<'_, Option<NativeChunk>> {
@@ -116,6 +119,39 @@ impl NativeSession {
         Some(cell)
     }
 
+    /// Makes the light storage of a chunk whose features are complete, and of the sections
+    /// around it. Features of its neighbours that run later find it dark.
+    pub(super) fn light(&self, origin: ChunkPos) {
+        let Some(cell) = self.existing(origin) else {
+            return;
+        };
+        let top = lock(&cell).as_ref().and_then(|chunk| {
+            (0..SUBCHUNK_COUNT as usize)
+                .rev()
+                .find(|&index| chunk.proto.chunk.sub_chunk(index).has_blocks())
+        });
+        if let Some(index) = top {
+            let height = MIN_Y + (index as i32 + 2) * 16;
+            let mut light = self.light.lock().expect("native session poisoned");
+            light.insert(origin, height);
+        }
+    }
+
+    /// Up to where each chunk around `origin` has light storage that reads zero.
+    fn dark_below(&self, origin: ChunkPos) -> [i32; 9] {
+        let light = self.light.lock().expect("native session poisoned");
+        SLOT_OFFSETS.map(|(dx, dz)| {
+            SLOT_OFFSETS
+                .iter()
+                .filter_map(|(x, z)| {
+                    light.get(&ChunkPos::new(origin.x + dx + x, origin.z + dz + z))
+                })
+                .copied()
+                .max()
+                .unwrap_or(i32::MIN)
+        })
+    }
+
     fn is_complete(&self, origin: ChunkPos) -> bool {
         self.existing(origin).is_some_and(|cell| {
             lock(&cell)
@@ -145,12 +181,14 @@ impl NativeSession {
             let mut progressed = false;
             for (origin, done) in origins.iter().zip(&mut done) {
                 if !*done && self.decorate_with(generator, *origin, false) {
+                    self.light(*origin);
                     *done = true;
                     progressed = true;
                 }
             }
             if !progressed {
                 self.decorate(generator, origins[first]);
+                self.light(origins[first]);
                 done[first] = true;
             }
         }
@@ -222,6 +260,7 @@ impl NativeSession {
                 generator.block_classes(),
                 generator.world_bounds(),
             );
+            region.set_dark_below(self.dark_below(origin));
             generator.decorate(&mut region);
         }
         chunks[center]

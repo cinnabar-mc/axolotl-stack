@@ -293,6 +293,8 @@ pub struct DecorationRegion<'a> {
     classes: &'static [u8],
     writes: DecorationWrites,
     bounds: Range<i32>,
+    /// Below this height the sky light of each chunk reads 0: see [`Self::set_dark_below`].
+    dark_below: [i32; 9],
 }
 
 impl<'a> DecorationRegion<'a> {
@@ -364,6 +366,7 @@ impl<'a> DecorationRegion<'a> {
             seed,
             origin,
             protos,
+            dark_below: [i32::MIN; 9],
             bounds,
             overlays: Default::default(),
             actor_overlays: Default::default(),
@@ -374,6 +377,18 @@ impl<'a> DecorationRegion<'a> {
                 ..Default::default()
             },
         }
+    }
+
+    /// Java makes a chunk's light storage right after its features, and fills it only once all
+    /// neighbours have theirs too. Features that run in between read 0 from it.
+    pub(crate) fn set_dark_below(&mut self, heights: [i32; 9]) {
+        self.dark_below = heights;
+    }
+
+    /// Whether the sky light at this block is made, but not filled yet.
+    pub fn sky_is_dark(&self, x: i32, y: i32, z: i32) -> bool {
+        let (dx, dz) = ((x >> 4) - self.origin.x, (z >> 4) - self.origin.z);
+        (-1..=1).contains(&dx) && (-1..=1).contains(&dz) && y < self.dark_below[slot_of(dx, dz)]
     }
 
     /// Identity domain of all protos, overlays and recorded writes in this region.

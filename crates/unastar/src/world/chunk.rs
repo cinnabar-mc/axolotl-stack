@@ -2042,6 +2042,11 @@ impl SubChunk {
         };
     }
 
+    /// Whether a block other than an air stands in it.
+    pub(crate) fn has_blocks(&self) -> bool {
+        self.non_air != 0
+    }
+
     /// Check if this subchunk is all air.
     pub fn is_empty(&self) -> bool {
         !self.has_liquid()

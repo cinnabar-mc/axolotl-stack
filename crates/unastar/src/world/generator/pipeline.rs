@@ -228,6 +228,14 @@ impl ChunkPipeline {
         }
     }
 
+    /// Makes the light storage of a chunk whose features are complete: until it is filled,
+    /// features of neighbours find it dark. `generate_native` does so after each origin.
+    pub fn light_origin(&self, origin: ChunkPos) {
+        if let Some(session) = &self.native {
+            session.light(origin);
+        }
+    }
+
     /// Observe native state at the current request boundary, without completing
     /// new neighboring feature origins. Independent replay has no such world.
     pub fn native_snapshot(&self, pos: ChunkPos) -> Option<Chunk> {

@@ -179,11 +179,11 @@ impl<S: NativeStructureSource> FeatureWorld for RegionWorld<'_, '_, S> {
     fn sea_level(&self) -> i32 {
         self.settings.sea_level
     }
-    fn raw_brightness(&mut self, _pos: BlockPos, sky_darken: i32) -> i32 {
-        // This region only runs pre-INITIALIZE_LIGHT generation. Native visible
-        // section storage is still virgin: absent block light is zero and
-        // absent sky light is fifteen, independent of placed roofs or terrain.
-        if self.settings.has_skylight {
+    fn raw_brightness(&mut self, pos: BlockPos, sky_darken: i32) -> i32 {
+        // No light is spread before the features of all neighbours are done. Absent
+        // block light is zero and absent sky light fifteen, independent of placed roofs
+        // or terrain; storage that is made and not filled yet reads zero.
+        if self.settings.has_skylight && !self.region.sky_is_dark(pos.x, pos.y, pos.z) {
             15_i32.wrapping_sub(sky_darken).max(0)
         } else {
             0
