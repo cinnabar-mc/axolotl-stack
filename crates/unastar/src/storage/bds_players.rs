@@ -50,16 +50,6 @@ pub struct FoundPlayer {
 }
 
 impl FoundPlayer {
-    #[cfg(test)]
-    pub(crate) fn of(record: Vec<u8>) -> Self {
-        Self {
-            link_key: b"player_test".to_vec(),
-            link: Vec::new(),
-            record_key: b"player_server_test".to_vec(),
-            record: Some(record),
-        }
-    }
-
     /// The key of the record, for the log.
     pub fn name(&self) -> String {
         String::from_utf8_lossy(&self.record_key).into_owned()
@@ -187,24 +177,47 @@ impl BdsPlayers for LevelDBWorldProvider {
 pub(crate) mod tests {
     use super::*;
 
-    /// The player of `testdata/bds-1.26.51-player.json`, as BDS 1.26.51 saved a
-    /// scripted client of ours: its self-signed id, the link and the record.
-    pub(crate) fn recorded() -> (Uuid, Vec<u8>, Vec<u8>) {
-        #[derive(serde::Deserialize)]
-        struct Recorded {
-            self_signed_id: Uuid,
-            link: String,
-            record: String,
+    /// A player as BDS 1.26.51 saved it: its self-signed id, the link and the record.
+    pub(crate) type Recorded = (Uuid, Vec<u8>, Vec<u8>);
+
+    #[derive(serde::Deserialize)]
+    struct Hex {
+        self_signed_id: Uuid,
+        link: String,
+        record: String,
+    }
+
+    impl Hex {
+        fn read(&self) -> Recorded {
+            let unhex = |text: &str| {
+                (0..text.len())
+                    .step_by(2)
+                    .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+                    .collect::<Vec<u8>>()
+            };
+            (self.self_signed_id, unhex(&self.link), unhex(&self.record))
         }
-        let bds: Recorded =
+    }
+
+    /// An operator in creative mode with nine sticks.
+    pub(crate) fn recorded() -> Recorded {
+        let bds: Hex =
             serde_json::from_str(include_str!("testdata/bds-1.26.51-player.json")).unwrap();
-        let unhex = |text: &str| {
-            (0..text.len())
-                .step_by(2)
-                .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
-                .collect::<Vec<u8>>()
-        };
-        (bds.self_signed_id, unhex(&bds.link), unhex(&bds.record))
+        bds.read()
+    }
+
+    /// One who carries everything and has slept in a bed, one with little and a
+    /// `/spawnpoint`, and one with a respawn anchor.
+    pub(crate) fn three() -> [Recorded; 3] {
+        #[derive(serde::Deserialize)]
+        struct Three {
+            full: Hex,
+            guest: Hex,
+            anchor: Hex,
+        }
+        let bds: Three =
+            serde_json::from_str(include_str!("testdata/bds-1.26.51-players.json")).unwrap();
+        [bds.full, bds.guest, bds.anchor].map(|player| player.read())
     }
 
     /// The key of the record the recorded link names.
@@ -213,9 +226,9 @@ pub(crate) mod tests {
         link.string("ServerId").unwrap().as_bytes().to_vec()
     }
 
-    /// Puts the recorded player into `world` as BDS has it.
-    pub(crate) fn put_recorded(world: &LevelDBWorldProvider) -> Uuid {
-        let (id, link, record) = recorded();
+    /// Puts `player` into `world` as BDS has it.
+    pub(crate) fn put(world: &LevelDBWorldProvider, player: Recorded) -> Uuid {
+        let (id, link, record) = player;
         let mut batch = WriteBatch::new();
         batch.put(&self_signed_link(id), &link);
         batch.put(&record_key(&link), &record);
@@ -230,7 +243,7 @@ pub(crate) mod tests {
         let (id, link, record) = recorded();
         // Twice, as a world does that goes to BDS and back.
         for number in ["", "_1"] {
-            put_recorded(&world);
+            put(&world, recorded());
             let PlayerOfBds::Found(found) = world.find(Claim::SelfSigned(id)).await.unwrap() else {
                 panic!("it is there");
             };
@@ -259,7 +272,7 @@ pub(crate) mod tests {
     async fn a_self_signed_id_proves_nothing_with_online_mode() {
         let dir = tempfile::tempdir().unwrap();
         let world = LevelDBWorldProvider::open(dir.path()).unwrap();
-        let id = put_recorded(&world);
+        let id = put(&world, recorded());
         for proven in [Uuid::from_u128(1), id] {
             let claim = Claim::Account {
                 proven,

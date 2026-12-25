@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
 use crate::entity::effects::saved::StoredEffect;
-use crate::storage::bds_players::tests::put_recorded;
+use crate::storage::bds_players::tests::{Recorded, put as put_player, recorded, three};
 use crate::storage::level::nbt::{Compound, Tag, read_record, write_record};
 use crate::storage::{LevelDBPlayerProvider, LevelDBWorldProvider, StorageError};
 
@@ -58,10 +58,14 @@ impl PlayerProvider for Server {
 
 impl Server {
     fn new() -> Self {
+        Self::with(recorded())
+    }
+
+    fn with(player: Recorded) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let world = Arc::new(LevelDBWorldProvider::open(dir.path().join("world")).unwrap());
         let players = LevelDBPlayerProvider::open(dir.path().join("players")).unwrap();
-        let id = put_recorded(&world);
+        let id = put_player(&world, player);
         let aside_fails = Arc::new(AtomicBool::new(false));
         Self {
             takeover: Takeover::new(
@@ -101,7 +105,7 @@ impl Server {
 
     /// Changes the fields of BDS's record.
     fn change(&self, change: impl FnOnce(&mut Compound)) {
-        let (_, link, record) = crate::storage::bds_players::tests::recorded();
+        let (_, link, record) = recorded();
         let mut fields = fields_of(&record);
         change(&mut fields);
         self.write(&link, &write_record(&fields));
@@ -244,7 +248,7 @@ async fn a_stop_after_ours_is_saved_doubles_nothing() {
 #[tokio::test]
 async fn bds_finds_its_record_whole_or_not_at_all() {
     let server = Server::new();
-    let (_, _, record) = crate::storage::bds_players::tests::recorded();
+    let (_, _, record) = recorded();
     let stands = async || match server.world.find(Claim::SelfSigned(server.id)).await {
         Ok(PlayerOfBds::Found(found)) => found.record,
         _ => None,
@@ -302,7 +306,7 @@ async fn an_unknown_item_stops_the_takeover_until_it_is_known() {
 /// A damaged record gives nothing, refuses nobody and stays as it is.
 #[tokio::test]
 async fn a_damaged_record_is_left_as_it_is() {
-    let (_, link, record) = crate::storage::bds_players::tests::recorded();
+    let (_, link, record) = recorded();
     let slot = |slot| {
         let mut fields = fields_of(&record);
         put(&mut fields, "Inventory", 1, item("minecraft:dirt", 1, slot));
@@ -467,4 +471,179 @@ async fn effects_come_over() {
         particles: true,
     };
     assert_eq!(record.effects, [speed]);
+}
+
+/// The stacks of `list` as BDS has them, by slot: name, count, damage and data.
+fn stacks_of(fields: &Fields, list: &str) -> Vec<(usize, [Option<NBTTag>; 4])> {
+    let entries = Reader(fields).list(list).unwrap();
+    let mut out = Vec::new();
+    for (at, entry) in entries.iter().enumerate() {
+        let NBTTag::Compound(entry) = entry else {
+            panic!("{list} is a list of items");
+        };
+        if entry.0["Count"] == NBTTag::Byte(0.into()) {
+            continue;
+        }
+        let slot = match entry.0.get("Slot") {
+            Some(NBTTag::Byte(slot)) => usize::from(slot.0),
+            _ => at,
+        };
+        let part = |name: &str| entry.0.get(name).cloned();
+        out.push((slot, ["Name", "Count", "Damage", "tag"].map(part)));
+    }
+    out
+}
+
+/// Everything of `record`, by name.
+fn counted(record: &PlayerData) -> std::collections::BTreeMap<String, u32> {
+    let mut out = std::collections::BTreeMap::new();
+    let one = [&record.offhand, &record.cursor];
+    let places = (record.inventory.iter())
+        .chain(&record.armour)
+        .chain(&record.ender_chest)
+        .chain(&record.ui)
+        .chain(one);
+    for stack in places.filter(|stack| stack.count > 0) {
+        *out.entry(stack.item_id.clone()).or_default() += u32::from(stack.count);
+    }
+    out
+}
+
+/// A player with something in every place: enchanted, named, worn, trimmed, a filled
+/// shulker box and bundle, a written book, a banner, items on the cursor and in the
+/// crafting grid. Every stack comes over in its slot with all its data, and in the game
+/// there is as much of everything as in BDS's record.
+#[tokio::test]
+async fn everything_a_player_carries_comes_over_once() {
+    let [full, ..] = three();
+    let bds = match NBTTag::read(&mut &without_storage_keys(&full.2)[..], DiskNbt).unwrap() {
+        NBTTag::Compound(fields) => fields.0,
+        other => panic!("no compound: {other:?}"),
+    };
+    let server = Server::with(full);
+    let record = server.joins().await.unwrap().expect("taken over");
+    let mut ui = record.ui.clone();
+    ui[0] = record.cursor.clone();
+    let places: [(&str, &[StoredItemStack]); 5] = [
+        ("Inventory", &record.inventory),
+        ("Armor", &record.armour),
+        ("Offhand", std::slice::from_ref(&record.offhand)),
+        ("EnderChestInventory", &record.ender_chest),
+        ("PlayerUIItems", &ui),
+    ];
+    let mut wrong = Vec::new();
+    let mut total = 0;
+    for (list, ours) in places {
+        let theirs = stacks_of(&bds, list);
+        assert!(!theirs.is_empty(), "{list} has something");
+        total += theirs.len();
+        let filled = ours.iter().filter(|stack| stack.count > 0).count();
+        assert_eq!(filled, theirs.len(), "{list}");
+        for (slot, stack) in theirs {
+            let item = ours[slot].clone().restore(&server.takeover.items).unwrap();
+            let fields = crate::block_entity::item_to_nbt(&item).0;
+            let part = |name: &str| fields.get(name).cloned();
+            let here = ["Name", "Count", "Damage", "tag"].map(part);
+            if here != stack {
+                wrong.push(format!("{list} {slot}: {here:?}, BDS {stack:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(total >= 40, "{total}");
+    let left_open = [&record.cursor, &record.ui[28]].map(|s| (s.item_id.as_str(), s.count));
+    assert_eq!(left_open, [("minecraft:bread", 2), ("minecraft:torch", 3)]);
+
+    assert_eq!((record.experience, record.food), (7, 13));
+    assert!((record.experience_progress - 10.0 / 21.0).abs() < 1e-6);
+    assert_eq!(
+        (record.health, record.max_health, record.absorption),
+        (13.0, 32.0, 8.0)
+    );
+    assert_eq!(record.tags, ["marked"]);
+    assert_eq!(record.unlocked_recipes.as_ref().map(Vec::len), Some(566));
+    // It left in the Nether and slept in the Overworld.
+    assert_eq!(record.dimension, 1);
+    let bed = standing_in(IVec3::new(10, -60, 10)).to_array();
+    assert_eq!(
+        (record.spawn_point, record.spawn_bed),
+        (Some(bed), Some([12, -60, 11]))
+    );
+
+    let before = counted(&record);
+    let after = play(record.clone());
+    assert_eq!(counted(&after), before);
+    assert_eq!(
+        (after.health, after.max_health, after.absorption),
+        (13.0, 32.0, 8.0)
+    );
+    assert_eq!(after.effects, record.effects);
+    assert_eq!(after.effects.len(), 3);
+    // And again: a boost that counted twice would show now.
+    let again = play(after);
+    assert_eq!(
+        (again.health, again.max_health, again.absorption),
+        (13.0, 32.0, 8.0)
+    );
+    assert_eq!(counted(&again), before);
+}
+
+/// The record `record` has after its player was in a game with it.
+fn play(record: PlayerData) -> PlayerData {
+    let (world, player) = &mut in_game(record);
+    crate::server::game::player_record(world.ecs.world(), *player)
+        .unwrap()
+        .1
+}
+
+fn in_game(record: PlayerData) -> (crate::server::game::GameServer, bevy_ecs::entity::Entity) {
+    use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    });
+    let (outbound_tx, _rx) = tokio::sync::mpsc::channel(4096);
+    let player = server
+        .spawn_player(PlayerSpawnData {
+            session_id: 45,
+            display_name: "Alice".into(),
+            xuid: None,
+            uuid: Some(UUID.to_string()),
+            runtime_id: 9,
+            position: glam::DVec3::new(0.5, 17.0, 0.5),
+            outbound_tx,
+            saved_data: Some(record),
+            chunk_radius: 0,
+        })
+        .expect("a record that was taken over is one of ours");
+    (server, player)
+}
+
+/// A point `/spawnpoint` set has no bed, and one of a respawn anchor is in the Nether.
+#[tokio::test]
+async fn a_spawn_point_is_what_set_it() {
+    let [_, guest, anchor] = three();
+    let record = Server::with(guest).joins().await.unwrap().unwrap();
+    let point = standing_in(IVec3::new(20, -60, 30)).to_array();
+    assert_eq!((record.spawn_point, record.spawn_bed), (Some(point), None));
+    assert_eq!(counted(&record).values().sum::<u32>(), 17);
+
+    let record = Server::with(anchor).joins().await.unwrap().unwrap();
+    let point = standing_in(IVec3::new(40, 81, 38)).to_array();
+    assert_eq!((record.spawn_point, record.spawn_bed), (Some(point), None));
+    assert_eq!(
+        (record.spawn_anchor, record.spawn_dimension),
+        (Some([38, 81, 38]), 1)
+    );
+}
+
+/// The record is of an operator (`permissionsLevel` 1). Here nobody made it one.
+#[tokio::test]
+async fn an_operator_of_bds_has_no_rights_here() {
+    use crate::server::game::client_packets::permissions::{Ability, access_of};
+    let server = Server::new();
+    let record = server.joins().await.unwrap().unwrap();
+    let (game, player) = in_game(record);
+    let access = access_of(game.ecs.world(), player);
+    assert!(!access.has(Ability::OperatorCommands));
 }

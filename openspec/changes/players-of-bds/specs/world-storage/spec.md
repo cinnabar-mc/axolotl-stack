@@ -16,7 +16,11 @@ once for each record, and the record SHALL be kept byte for byte.
 
 #### Scenario: A record that cannot be read
 - **WHEN** BDS's record is damaged or has an item this server does not know
-- **THEN** the player joins without it, and the record is not changed
+- **THEN** the player joins without it, the log names the reason and the item, and the record is not changed
+
+#### Scenario: The reason is gone
+- **WHEN** the record can be read later and the player has nothing in any slot here
+- **THEN** it is taken over at that join; a player who has something keeps it, and the record stays
 
 ### Requirement: A record is taken over by its owner only
 With `online_mode` the server MUST take a record over only for the account that the login proved and that the record names. It MUST NOT

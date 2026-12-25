@@ -64,7 +64,9 @@ a configuration error: remove that table and use the supported `[world]` keys.
 Player storage remains configured separately under `[players]`.
 
 A `server.properties` of BDS in the working directory sets what `unastar.toml` does not
-([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The resource packs a world lists in its
+([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The players of a world BDS made get
+what BDS had saved of them, once ([docs/guides/worlds-of-bds.md](../../docs/guides/worlds-of-bds.md),
+`src/server/bds_players.rs`). The resource packs a world lists in its
 `world_resource_packs.json` are read once at the start and offered at the join
 ([docs/guides/packs.md](../../docs/guides/packs.md), `src/server/packs.rs`). Its behaviour packs are laid over the vanilla data
 before the registries freeze (`src/registry/addons`). What follows from the data alone is compiled in
