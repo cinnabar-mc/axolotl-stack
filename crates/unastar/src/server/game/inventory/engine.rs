@@ -18,7 +18,9 @@
 //! - Drop validates and stages a world throw; stale sources answer 59.
 //!   Destroy outside creative or off an inventory/workbench screen answers 60.
 //!
-//! Crafts at an anvil, grindstone and the other stations are in [`stations`].
+//! What a craft makes and crafts from the recipe book are in [`results`], the
+//! multi recipes in [`special`], crafts at an anvil, grindstone and the other
+//! stations in [`stations`].
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -43,9 +45,11 @@ use crate::item::{ItemStack, fresh_net_id};
 use crate::server::game::durability::max_durability;
 use unastar_rules::ids::Enchantment;
 
-mod copying;
+mod results;
+mod special;
 mod stations;
 
+use results::{BookCraft, Results, counted, from_inputs};
 pub use stations::StationContext;
 
 /// The player's addressable storage.
@@ -177,9 +181,6 @@ pub struct Context<'a> {
     pub creative_item: &'a dyn Fn(u32) -> Option<ItemStack>,
     pub crafting: &'a CraftingExecutor,
     pub station: StationContext<'a>,
-    /// Recipe network ids of this packet the player may not craft yet
-    /// (`crate::crafting::unlocks::locked_crafts`).
-    pub locked_recipes: &'a [u32],
 }
 
 /// Slots of equipment containers a committed request changed; BDS follows
@@ -237,8 +238,6 @@ enum GridCraftError {
     Validation(ValidationError),
     MultipleOutputs,
     UnrepresentableOutput,
-    AutomaticSources,
-    IngredientRemainders,
 }
 
 impl GridCraftError {
@@ -247,9 +246,9 @@ impl GridCraftError {
             Self::Validation(ValidationError::UnknownRecipe(_)) => {
                 Status::Failedtofindrecipebynetid
             }
-            Self::Validation(ValidationError::UnsupportedRecipe(_))
-            | Self::AutomaticSources
-            | Self::IngredientRemainders => Status::Invalidrequestcraftactiontype,
+            Self::Validation(ValidationError::UnsupportedRecipe(_)) => {
+                Status::Invalidrequestcraftactiontype
+            }
             Self::Validation(ValidationError::ZeroCrafts) => Status::Invalidnumcrafts,
             Self::Validation(ValidationError::RequiresThreeByThree) => {
                 Status::Mismatchedcraftingsize
@@ -257,8 +256,9 @@ impl GridCraftError {
             Self::Validation(
                 ValidationError::GridMismatch | ValidationError::InsufficientInput { .. },
             ) => Status::Mismatchedrecipeforinputgriditems,
-            // Native statuses for multi-result placement and totals above u8
-            // have not been measured. Fail the whole request, never truncate.
+            // Native statuses for a station recipe of several results and
+            // for totals above u8 have not been measured. Fail the whole
+            // request, never truncate.
             Self::Validation(ValidationError::OutputCountOverflow)
             | Self::MultipleOutputs
             | Self::UnrepresentableOutput => Status::Error,
@@ -274,6 +274,12 @@ struct Request<'s, 'a> {
     cache: &'s RequestIdAssignments,
     ctx: &'s Context<'s>,
     crafted: bool,
+    /// The craft took an item from the creative inventory: what is left of it
+    /// costs nobody anything.
+    from_creative: bool,
+    results: Results,
+    /// The recipe-book craft in progress.
+    book: Option<BookCraft<'s>>,
     drops: Vec<ItemStack>,
     consumption: [Option<ExpectedConsumption>; 9],
     /// The request's text fields (an anvil's new name).
@@ -536,16 +542,12 @@ impl Request<'_, '_> {
     }
 
     fn craft_recipe(&mut self, net_id: u32, num_crafts: u32) -> Result<(), Status> {
-        if self.ctx.locked_recipes.contains(&net_id) {
-            // [INFERENCE] BDS's status for a locked recipe is not measured.
-            return Err(Status::Actionrequestnotallowed);
-        }
         if let Some(result) = self.craft_station_recipe(net_id, num_crafts) {
             return result;
         }
         let executor = self.ctx.crafting;
-        if let Some(copying) = executor.copying(net_id) {
-            return self.craft_copies(copying, num_crafts);
+        if let Some(special) = executor.special(net_id) {
+            return self.craft_special(special, num_crafts);
         }
         let large = executor
             .requires_3x3(net_id)
@@ -565,22 +567,8 @@ impl Request<'_, '_> {
         let plan = executor
             .validate(net_id, grid, num_crafts)
             .map_err(|error| GridCraftError::Validation(error).status())?;
-        let mut outputs = plan.outputs();
-        let output = outputs.next().ok_or(Status::Emptycraftresults)?;
-        if outputs.next().is_some() {
-            return Err(GridCraftError::MultipleOutputs.status());
-        }
-        let count = u8::try_from(output.count)
-            .ok()
-            .filter(|count| *count != 0)
-            .ok_or_else(|| GridCraftError::UnrepresentableOutput.status())?;
-        // Preserve the packet's aux, exact block state, NBT and registered
-        // item handle. Consume actions, not this validation step, remove input.
-        let output = output
-            .template
-            .clone()
-            .with_count(count)
-            .with_net_id(fresh_net_id());
+        // Consume actions, not this validation step, remove input.
+        let results = counted(plan.outputs())?;
         self.consumption = std::array::from_fn(|index| {
             let remaining = plan.consumption[index];
             (remaining != 0).then(|| {
@@ -600,9 +588,8 @@ impl Request<'_, '_> {
             })
         });
         let inputs = self.consumption.iter().flatten();
-        let output = super::super::containers::dyed(output, inputs.map(|input| &input.stack));
-        self.staging.set((Store::Ui, CREATED_OUTPUT_SLOT), output);
-        Ok(())
+        let results = from_inputs(results, inputs.map(|input| &input.stack));
+        self.offer(results)
     }
 
     fn consume(
@@ -610,6 +597,9 @@ impl Request<'_, '_> {
         amount: u8,
         source: &ItemStackRequestCerealSlotInfoData,
     ) -> Result<(), Status> {
+        if self.book.is_some() {
+            return self.pay(amount, source);
+        }
         let slot = self
             .resolve(source)
             .ok_or(Status::Consumeditemoutofallowedslotrange)?;
@@ -664,7 +654,10 @@ impl Request<'_, '_> {
         {
             return Err(Status::Expecteditemslotnotfullyconsumed);
         }
-        if self.station_output_left() {
+        if !self.book_is_paid() {
+            return Err(Status::Expectedanywhereitemnotfullyconsumed);
+        }
+        if self.crafted && !self.from_creative && self.results_left() {
             return Err(Status::Error);
         }
         Ok(())
@@ -697,6 +690,7 @@ impl Request<'_, '_> {
             }
             Action::CraftCreativeActionData(craft) => {
                 self.crafted = true;
+                self.from_creative = true;
                 self.craft_creative(craft.creative_item_net_id)
             }
             Action::CraftRecipeActionData(craft) => {
@@ -706,7 +700,10 @@ impl Request<'_, '_> {
                     u32::from(craft.numberofrequestedcrafts),
                 )
             }
-            Action::CraftRecipeAutoActionData(_) => Err(GridCraftError::AutomaticSources.status()),
+            Action::CraftRecipeAutoActionData(craft) => {
+                self.crafted = true;
+                self.craft_from_book(craft)
+            }
             Action::ConsumeActionData(_)
             | Action::CreateActionData(_)
             | Action::CraftResultsActionData(_)
@@ -715,7 +712,7 @@ impl Request<'_, '_> {
                 Err(Status::Actionrequestnotallowed)
             }
             Action::ConsumeActionData(consume) => self.consume(consume.amount, &consume.source),
-            Action::CreateActionData(_) => Err(GridCraftError::IngredientRemainders.status()),
+            Action::CreateActionData(create) => self.create(create.results_index),
             // Deprecated client predictions are neither recipes nor authority
             // for output identity/count. The server's compiled plan owns both.
             Action::CraftResultsActionData(_) => Ok(()),
@@ -797,6 +794,9 @@ pub fn process(
         cache,
         ctx,
         crafted: false,
+        from_creative: false,
+        results: Results::new(),
+        book: None,
         consumption: std::array::from_fn(|_| None),
         drops: Vec::new(),
         strings: &request.strings_to_filter,
@@ -931,7 +931,6 @@ mod tests {
                         creative_item: &no_creative,
                         crafting: &super::super::test_support::CRAFTING.1,
                         station: super::super::test_support::station_context(0),
-                        locked_recipes: &[],
                     };
                     let outcome = process(&request, &mut stores, &mut cache, &ctx);
                     pending = Some((request.client_request_id.id, outcome));
@@ -1033,7 +1032,6 @@ mod regressions {
                     creative_item: &|_| None,
                     crafting: &super::super::test_support::CRAFTING.1,
                     station: super::super::test_support::station_context(0),
-                    locked_recipes: &[],
                 },
             )
         }
@@ -1943,7 +1941,7 @@ mod regressions {
         }
 
         #[test]
-        fn unrepresentable_output_auto_and_remainder_create_fail_closed() {
+        fn an_uncountable_output_and_a_second_result_fail_closed() {
             let mut h = Harness::new();
             seed(&mut h, 28, "minecraft:oak_log", 64);
             assert_eq!(status(&h.run(-1, vec![craft(planks(), 64)])), Status::Error);
@@ -1953,7 +1951,7 @@ mod regressions {
                     -3,
                     vec![Action::CraftRecipeAutoActionData(Default::default())]
                 )),
-                Status::Invalidrequestcraftactiontype
+                Status::Failedtofindrecipebynetid
             );
             assert_eq!(
                 status(&h.run(
@@ -1963,7 +1961,7 @@ mod regressions {
                         Action::CreateActionData(Default::default())
                     ]
                 )),
-                Status::Invalidrequestcraftactiontype
+                Status::Invalidcraftresultindex
             );
             assert_eq!(h.ui.item(28).unwrap().count, 64);
         }

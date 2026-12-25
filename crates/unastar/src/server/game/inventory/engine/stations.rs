@@ -287,13 +287,4 @@ impl Request<'_, '_> {
         self.make(output, &inputs, StationUse::Crafted);
         Ok(())
     }
-
-    /// A station's output is lost unless the request puts all of it somewhere.
-    pub(super) fn station_output_left(&self) -> bool {
-        self.station_use.is_some()
-            && !self
-                .staging
-                .get(self.stores, (Store::Ui, CREATED_OUTPUT_SLOT))
-                .is_empty()
-    }
 }

@@ -1,6 +1,7 @@
 //! Station tests: the BDS 1.26.51 captures replayed through the request engine
-//! ([`replay`]), rules and requests the captures do not cover ([`crafts`]), and
-//! windows, levels, wear and offers in a real server world ([`world`]).
+//! ([`replay`]), rules and requests the captures do not cover ([`crafts`]; in
+//! the crafting grid and from the recipe book [`grid`]), and windows, levels,
+//! wear and offers in a real server world ([`world`]).
 
 use jolyne::valentine::{
     EnumsContainerEnumName as Name, FullContainerName, ItemStackRequestCerealConsumeActionData,
@@ -13,6 +14,7 @@ use jolyne::valentine::{
 };
 
 mod crafts;
+mod grid;
 mod replay;
 mod world;
 
