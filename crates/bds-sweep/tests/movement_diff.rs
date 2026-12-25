@@ -421,8 +421,37 @@ fn assert_blocks_move_like_bds(corpus: &Corpus, traces: &str) {
         if let Some((tick, apart)) = first_correction(&late(delays), theirs, false) {
             failures.push(format!("{name}: corrected at tick {tick}, {apart} apart"));
         }
+        // How high it is, one after the other: BDS tells of a pose with its own tick.
+        let mut heights: Vec<f32> = Vec::new();
+        for height in theirs.poses.values().map(|pose| pose.height) {
+            if heights.last() != Some(&height) {
+                heights.push(height);
+            }
+        }
+        let ours = pose_heights(&late(delays));
+        if !heights.is_empty() && ours != heights {
+            failures.push(format!("{name}: {ours:?} high, BDS {heights:?}"));
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The heights of the box of a player that plays `scenario`, without repetitions.
+fn pose_heights(scenario: &Scenario) -> Vec<f32> {
+    let mut world = scenario.world().unwrap();
+    let mut body = scenario.start_body();
+    rest(&mut body, &world);
+    let mut heights: Vec<f32> = Vec::new();
+    for (tick, input) in (1..).zip(scenario.read_inputs()) {
+        scenario.change(&mut world, tick - 1).unwrap();
+        step(&mut body, &input.controls, &world);
+        let height = body.pose().height();
+        // As BDS tells it: 1.49, 1.8 and 0.6.
+        if heights.last() != Some(&height) {
+            heights.push(height);
+        }
+    }
+    heights
 }
 
 /// The two sand fall for about 17 inputs: what lands is set here.
@@ -508,7 +537,10 @@ const PISTONS: &[(&str, &[(u32, Move)])] = &[
             (22, Move::Out(1, 100.5)),
             (22, Move::Carry(100.5)),
             (23, Move::Out(1, 101.0)),
-            (23, Move::Set("0 100 3 stone")),
+            (
+                23,
+                Move::Set("0 100 3 piston_arm_collision [\"facing_direction\"=1]"),
+            ),
         ],
     ),
     (
@@ -617,11 +649,17 @@ fn unastar_goes_on_like_bds_after_a_push() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// An actor: its name, its box, and what of it is not compared to the end.
+type Thing = (
+    &'static str,
+    Option<(f32, f32, bool)>,
+    &'static [(&'static str, u32)],
+);
 /// The actors of `corpus-moved.json` a player can stand on, by how wide and high they
 /// are, and whether only their top is solid; a minecart is nothing to it. Some scenarios
 /// count up to an input: a shulker lifts its lid, and a player pushes a boat it walks on
 /// or into, and neither place is recorded.
-const SOLIDS: &[(&str, Option<(f32, f32, bool)>, &[(&str, u32)])] = &[
+const SOLIDS: &[Thing] = &[
     (
         "boat",
         Some((1.4, 0.455, false)),
@@ -799,7 +837,6 @@ const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
         &[
             "crawl_jump",
             "crawl_sprint_out",
-            "crawl_under_slab",
             "crawl_walk_out",
             "tunnel_swim_keys_let_go",
         ],

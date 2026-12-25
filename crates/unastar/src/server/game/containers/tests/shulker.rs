@@ -608,7 +608,8 @@ fn an_opening_lid_pushes_what_is_before_it() {
             let start = DVec3::from_array(start);
             let item = crate::entity::spawn_item_drop(h.world(), start, item, None).unwrap();
             assert!(open(h.world(), player, BOX));
-            h.tick(15);
+            // The lid takes 20.
+            h.tick(22);
             let position = h.world().get::<crate::entity::components::Position>(item);
             let at = position.unwrap().0;
             let far = (at - DVec3::from_array(end)).length();

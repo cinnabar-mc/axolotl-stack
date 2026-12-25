@@ -274,6 +274,19 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **WHEN** a client that just joined reports a free place behind a wall one block thick
 - **THEN** the copy stays before the wall
 
+#### Scenario: Something moves a player
+- **WHEN** a piston, its blocks or the lid of a shulker or of its box move a player
+- **THEN** the server moves its own copy in the same tick, as far as there is room, whatever the client reports
+- **AND** a client that is still where it was, or between two pushes, is not corrected for up to 20 inputs, and then it is
+
+#### Scenario: Standing on an actor
+- **WHEN** a player stands on a boat, a chest boat, a shulker or a happy ghast, or on the head of a piston
+- **THEN** its copy has ground there, and a place its client claims a little inside of it is not taken
+
+#### Scenario: A block set into a player
+- **WHEN** a block that is no door, trapdoor or fence gate is set into a player at its feet
+- **THEN** its copy is pushed out as BDS pushes its own, and a client that moves so is not corrected
+
 #### Scenario: The best hostile sequence
 - **WHEN** a client plays the best of the lies, angles no head can have, hits, teleports, rockets, throws and keys a search finds, for 400 inputs
 - **THEN** no trust carries it farther or higher than an honest player gets there or the judgement alone lets it, give or take a tenth

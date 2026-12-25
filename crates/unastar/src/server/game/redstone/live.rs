@@ -627,9 +627,9 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 }
 
 /// Move the actors the circuit's piston moves of this tick push or carry
-/// (`super::piston_actors`). Players move themselves (their client is
-/// authoritative) and are left alone, and so is a body that passes through
-/// blocks: BDS 1.26.51 never moves a vex, but a bat like a pig
+/// (`super::piston_actors`), players too: BDS 1.26.51 moves its own copy of one, whatever
+/// its client says (`corpus-moved.json`). A body that passes through blocks is left
+/// alone: BDS 1.26.51 never moves a vex, but a bat like a pig
 /// (`pistons/pistons_fliers.json`). A projectile has no body of its own and is
 /// pushed by its collision box when its definition says so
 /// (`minecraft:pushable_by_block`). One that stuck in a block comes loose with
@@ -644,6 +644,7 @@ pub(crate) fn push_actors(world: &mut World) {
     use crate::entity::components::{OnGround, PhysicsBody, Player, Position, Projectile};
     use crate::entity::definition::components::RawCollisionBox;
     use crate::entity::mob::components::Pushable;
+    use crate::entity::player_life::authority::{movable_players, move_player};
     use crate::entity::projectile::Stuck;
     use crate::entity::systems::physics::move_aabb;
     use crate::registry::collision::Aabb;
@@ -654,6 +655,13 @@ pub(crate) fn push_actors(world: &mut World) {
     else {
         return;
     };
+    for (player, aabb) in movable_players(world) {
+        let push = super::piston_actors::moved(&aabb, &pushes);
+        let thrown = super::piston_actors::thrown(&aabb, &pushes);
+        if push != glam::DVec3::ZERO {
+            move_player(world, player, push, thrown);
+        }
+    }
     let mut actors = world.query_filtered::<(Entity, &Position, &PhysicsBody), Without<Player>>();
     let bodies =
         actors

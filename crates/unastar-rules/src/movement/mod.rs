@@ -463,9 +463,13 @@ pub enum BlockKind {
     },
     /// A door: shut on a player it does nothing, and it does not crawl under one.
     Door,
-    /// A trapdoor, a fence gate or the arm of a piston: shut on a player, or pushed at
-    /// it, it does not push it out as other blocks do.
+    /// A trapdoor or a fence gate: shut on a player it does not push it out.
     Gate,
+    /// The head of a piston that is out, which points this way: it has no box of its own
+    /// in the block data, and stops and carries a body all the same ([`head_boxes`]).
+    PistonHead {
+        towards: [i8; 3],
+    },
 }
 
 impl BlockKind {
@@ -492,12 +496,9 @@ impl BlockKind {
             "minecraft:honey_block" => Self::Honey,
             "minecraft:soul_soil" => Self::SoulSoil,
             // The names end alike: `minecraft:trapdoor` is the oak one.
-            name if ["trapdoor", "fence_gate", "piston_arm_collision"]
-                .iter()
-                .any(|end| name.ends_with(end)) =>
-            {
-                Self::Gate
-            }
+            name if name.ends_with("trapdoor") || name.ends_with("fence_gate") => Self::Gate,
+            // Its way is the state's `facing_direction` (`unastar_data::motion`).
+            name if name.ends_with("piston_arm_collision") => Self::PistonHead { towards: [0; 3] },
             name if name.ends_with("_door") => Self::Door,
             _ => Self::Plain,
         }
@@ -587,9 +588,40 @@ impl<T: Terrain> Terrain for Among<'_, T> {
     }
 }
 
-/// What a body with its feet at `y` stands on and runs into in `area`: blocks and actors.
+/// The plate of a piston's head in the block at `pos` and the rod behind it. That a
+/// player stands on the plate, at the block's edge, is measured (BDS 1.26.51,
+/// `up_head_plain` of `corpus-moved.json`); how thick both are is the block's look.
+fn head_boxes(pos: [i32; 3], towards: [i8; 3]) -> [Aabb; 2] {
+    let origin = pos.map(|v| v as f32);
+    let part = |from: f32, to: f32, wide: [f32; 2]| {
+        let along = |axis: usize| match towards[axis] {
+            0 => wide,
+            1.. => [from, to],
+            _ => [1.0 - to, 1.0 - from],
+        };
+        Aabb {
+            min: [0, 1, 2].map(|axis| origin[axis] + along(axis)[0]),
+            max: [0, 1, 2].map(|axis| origin[axis] + along(axis)[1]),
+        }
+    };
+    [part(0.75, 1.0, [0.0, 1.0]), part(0.0, 0.75, [0.375, 0.625])]
+}
+
+/// What a body with its feet at `y` stands on and runs into in `area`: blocks, the heads
+/// of pistons and actors.
 fn obstacles(terrain: &impl Terrain, y: f32, area: &Aabb) -> Vec<Aabb> {
     let mut boxes = collisions(terrain, area);
+    let (min, max) = area.block_range();
+    for x in min[0]..=max[0] {
+        for y in min[1]..=max[1] {
+            for z in min[2]..=max[2] {
+                if let BlockKind::PistonHead { towards } = terrain.block([x, y, z]).kind {
+                    let heads = head_boxes([x, y, z], towards);
+                    boxes.extend(heads.into_iter().filter(|head| head.intersects(area)));
+                }
+            }
+        }
+    }
     let mut solids = Vec::new();
     terrain.actors(area, &mut solids);
     boxes.extend(
@@ -760,6 +792,8 @@ pub struct Body {
     /// Moves translate the box and the feet are its centre, so a box rebuilt
     /// from the rounded feet differs by an ULP; BDS keeps the box.
     swept: Option<(Aabb, [f32; 3], Pose)>,
+    /// It was not low when it last settled ([`Body::fit`]).
+    stood: bool,
 }
 
 impl Body {
@@ -805,6 +839,7 @@ impl Body {
             sprint_blocked: false,
             surfaced: false,
             swept: None,
+            stood: false,
         }
     }
 
@@ -948,6 +983,9 @@ impl Body {
     /// whether it crawls. Every change of place or pose comes through here
     /// before the body moves.
     fn fit(&mut self, terrain: &impl Terrain, push: [f32; 3]) {
+        // It stood right here, and only the blocks around it can be others.
+        let stood = self.stood && self.swept.is_some_and(|(_, feet, _)| feet == self.feet);
+        self.stood = false;
         if push != [0.0; 3] || !self.has_box() {
             self.rebuild_box(terrain, push);
         }
@@ -965,13 +1003,21 @@ impl Body {
         let low = now
             .with_height(Pose::Low.height())
             .inflate([-2.0 * authority::TINY; 3]);
-        let kind = |b: &Aabb| terrain.block(cell(b)).kind;
-        self.crawling = collisions(terrain, &bb)
-            .iter()
-            .any(|b| bb.is_in(b) && !low.is_in(b) && kind(b) != BlockKind::Door)
-            // One that a block at its feet pushes out stands (BDS 1.26.51, two blocks
-            // set into a player: `corpus-blocks-on-a-player.json`).
-            && self.pushed_out(terrain).is_none();
+        let door = |b: &Aabb| terrain.block(cell(b)).kind == BlockKind::Door;
+        let mut over = collisions(terrain, &bb);
+        over.retain(|b| bb.is_in(b) && !low.is_in(b) && !door(b));
+        // One that stood where a block came at its feet and one at its head stands on,
+        // and is pushed out; one that was low stays low, pushed or not (BDS 1.26.51,
+        // `two_blocks_*` of `corpus-blocks-on-a-player.json` and
+        // `crawler_block_at_feet` of `corpus-closing.json`).
+        let stands = stood && self.pushed_out(terrain).is_some();
+        if !over.is_empty() && !stands {
+            // Under a ceiling of 1.5 it ducks (`top_slab_at_head`, `crawl_under_slab`).
+            let ducks = now.with_height(Pose::Sneaking.height());
+            self.crawling = over.iter().any(|b| ducks.is_in(b));
+            self.crouched |= !self.crawling && !self.sneaking;
+        }
+        self.stood = !self.crawling;
         if !self.has_box() {
             self.rebuild_box(terrain, [0.0; 3]);
         }

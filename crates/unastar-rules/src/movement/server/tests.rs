@@ -918,6 +918,97 @@ fn a_glide_ends_when_anybody_ends_it() {
     assert!(!play(&mut motion, false), "ended by the server");
 }
 
+/// The server moves its copy at once (a piston), and the client goes there when it sees
+/// it: until then its place counts as if it had, also between two pushes. One that never
+/// goes is corrected, and none gets farther by it.
+#[test]
+fn a_client_may_follow_a_push_late() {
+    let play = |motion: &mut Motion, client: &mut Body| {
+        step(client, &walk(), &FLOOR);
+        let says = Input {
+            feet: client.feet,
+            velocity: client.velocity,
+            controls: walk(),
+            flags: Flags {
+                vertical_collision: client.vertical_collision,
+                ..Flags::default()
+            },
+        };
+        motion.input(&says, &FLOOR, &Situation::default());
+    };
+    for late in [0, 1, 5, 15] {
+        let mut motion = at_rest([0.5, 0.0, 0.5]);
+        let mut client = motion.body;
+        for input in 0..40 {
+            for (at, by) in [(5, [0.3, 0.0, 0.0]), (7, [0.5, 0.0, 0.0])] {
+                if input == at {
+                    motion.moved(by, [0.0; 3]);
+                }
+                if input == at + late {
+                    client.moved_by(by);
+                }
+            }
+            play(&mut motion, &mut client);
+            assert_eq!(motion.corrections, 0, "{late} late, input {input}");
+            if input >= 7 {
+                assert!((motion.body.feet[0] - 1.3).abs() < 0.01, "input {input}");
+            }
+        }
+        assert!(distance(motion.body.feet, client.feet) < TINY);
+        assert!(motion.moves.is_empty());
+    }
+    let mut motion = at_rest([0.5, 0.0, 0.5]);
+    let mut client = motion.body;
+    motion.moved([0.8, 0.0, 0.0], [0.0; 3]);
+    for _ in 0..=LATE {
+        play(&mut motion, &mut client);
+    }
+    assert!(motion.corrections > 0, "it never went");
+    assert!((motion.body.feet[0] - 1.3).abs() < 0.01);
+}
+
+/// Slime throws the copy at its speed along the push, and leaves the others.
+#[test]
+fn a_thrown_copy_flies_on() {
+    let mut motion = at_rest([0.5, 0.0, 0.5]);
+    motion.body.velocity[2] = 0.1;
+    motion.moved([0.0, 1.0, 0.0], [0.0, 1.0, 0.0]);
+    assert_eq!(motion.body.velocity, [0.0, 1.0, 0.1]);
+    assert_eq!(motion.body.feet, [0.5, 1.0, 0.5]);
+    motion.moved([f32::NAN; 3], [0.0; 3]);
+    assert_eq!(motion.body.feet, [0.5, 1.0, 0.5]);
+}
+
+/// A copy on a boat stays on it, though its client says it is a little lower: BDS takes
+/// places within a tenth of a block, and in the boat nothing would hold it any more.
+#[test]
+fn no_claim_sinks_into_what_carries_the_copy() {
+    let boat = Solid {
+        aabb: Aabb::from_feet([0.5, 0.0, 0.5], 1.4, 0.455),
+        top_only: false,
+    };
+    let ghast = Solid {
+        aabb: Aabb::from_feet([0.5, -3.545, 0.5], 4.0, 4.0),
+        top_only: true,
+    };
+    for solid in [boat, ghast] {
+        let among = crate::movement::Among {
+            terrain: &FLOOR,
+            solids: &[solid],
+        };
+        let mut motion = at_rest([0.5, 0.455, 0.5]);
+        for input in 0..40 {
+            let says = Input {
+                feet: [0.5, 0.455 - 0.07, 0.5],
+                ..Input::default()
+            };
+            motion.input(&says, &among, &Situation::default());
+            let height = motion.body.feet[1];
+            assert!((height - 0.455).abs() < 1.0e-4, "input {input}: {height}");
+        }
+    }
+}
+
 /// A press in an input that is not played opens an elytra once, also for the copy that
 /// has not heard of a knockback.
 #[test]
