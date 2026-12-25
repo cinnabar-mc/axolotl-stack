@@ -132,7 +132,8 @@ pub fn send_traders(
         return;
     };
     let looks = !visits.coming && now >= visits.next;
-    if !looks && !(visits.coming && now.is_multiple_of(ARRIVAL_TICKS)) {
+    let arrives = visits.coming && now.is_multiple_of(ARRIVAL_TICKS);
+    if !looks && !arrives {
         return;
     }
     hosts.clear();
