@@ -10,8 +10,11 @@ use super::facets::{Arena, SURFACE, floor};
 use crate::ecs::TickCounter;
 use crate::entity::components::{GameMode, Health, PhysicsBody, Position};
 use crate::entity::definition::flags::ActorFlags;
-use crate::entity::mob::components::swim::{FlockingConfig, RandomSwimGoal, SwimWanderGoal};
+use crate::entity::mob::components::swim::{
+    FlockingConfig, RandomSwimGoal, SwimIdleGoal, SwimWanderGoal,
+};
 use crate::entity::mob::components::{AvoidMobTypeGoal, TemptGoal};
+use crate::entity::mob::events::is_family;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::*;
@@ -234,5 +237,85 @@ fn a_squid_egg_on_a_squid_makes_a_baby_that_grows_up() {
         assert!(!is_baby(&mut a), "{identifier}");
         let width = a.world().get::<PhysicsBody>(baby).unwrap().width;
         assert!((width - 0.8).abs() < 1e-6, "{identifier}: {width}");
+    }
+}
+
+/// `swim_wander`: with nothing else to do a fish swims on by itself, turning
+/// off from the walls (the salmon's authored speed is a crawl).
+#[test]
+fn a_wandering_fish_swims_on_and_stays_in_the_water() {
+    for identifier in FISH {
+        let mut a = pool(117, GameMode::Creative, false);
+        a.move_player(DVec3::new(-4.5, SURFACE, 12.5));
+        let mob = a.adult(identifier, DVec3::new(11.5, 66.0, 0.5));
+        a.world()
+            .entity_mut(mob)
+            .remove::<(RandomSwimGoal, SwimIdleGoal, FlockingConfig)>();
+        let mut last = a.feet(mob);
+        let mut travelled = 0.0;
+        for _ in 0..1000 {
+            a.ticks(1);
+            let feet = a.feet(mob);
+            travelled += feet.distance(last);
+            last = feet;
+            assert!((3.0..=20.0).contains(&feet.x) && (-7.0..=8.0).contains(&feet.z));
+            assert!((feet.y - 66.0).abs() < 0.1, "{identifier}: {feet}");
+        }
+        let least = if identifier == "minecraft:salmon" {
+            0.05
+        } else {
+            3.0
+        };
+        assert!(travelled > least, "{identifier}: {travelled}");
+    }
+}
+
+/// `squid_out_of_water`: a stranded squid falls and lies where it fell.
+#[test]
+fn a_stranded_squid_lies_still() {
+    for identifier in SQUIDS {
+        let mut a = floor(118, Difficulty::Easy, GameMode::Creative);
+        a.move_player(DVec3::new(-10.5, SURFACE, -10.5));
+        let mob = a.adult(identifier, DVec3::new(0.5, SURFACE + 3.0, 0.5));
+        a.ticks(60);
+        let feet = a.feet(mob);
+        assert!(
+            feet.distance(DVec3::new(0.5, SURFACE, 0.5)) < 1.0e-6,
+            "{identifier}: {feet}"
+        );
+    }
+}
+
+/// `type_family`: each water mob belongs to the families its definition
+/// gives it; the fish are no `mob`, the family the pufferfish puffs up at.
+#[test]
+fn water_mobs_belong_to_their_authored_families() {
+    let cases: [(&str, &[&str], &str); 7] = [
+        ("minecraft:cod", &["aquatic", "cod", "fish"], "mob"),
+        ("minecraft:salmon", &["aquatic", "salmon", "fish"], "mob"),
+        (
+            "minecraft:tropicalfish",
+            &["aquatic", "tropicalfish", "fish"],
+            "mob",
+        ),
+        (
+            "minecraft:pufferfish",
+            &["aquatic", "pufferfish", "fish"],
+            "mob",
+        ),
+        (TADPOLE, &["aquatic", "tadpole", "mob"], "fish"),
+        ("minecraft:squid", &["aquatic", "squid", "mob"], "fish"),
+        ("minecraft:glow_squid", &["aquatic", "squid", "mob"], "fish"),
+    ];
+    let mut a = floor(119, Difficulty::Easy, GameMode::Creative);
+    for (identifier, families, absent) in cases {
+        let feet = DVec3::new(0.5, SURFACE, 0.5);
+        let mob = a.spawn(identifier, feet, identifier == TADPOLE);
+        let world = a.world();
+        for family in families {
+            assert!(is_family(world, mob, family), "{identifier} is no {family}");
+        }
+        assert!(!is_family(world, mob, absent), "{identifier} is a {absent}");
+        world.despawn(mob);
     }
 }

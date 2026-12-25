@@ -789,6 +789,19 @@ push of 0.05 × speed a tick at the point and half its velocity on arrival
 (`mob::ai::vex`, decision 0070). `behavior.charge_attack` hits after the move
 (`tick_charge_hits`), and `damage_over_time` hurts with no cause.
 
+The fish, the tadpole and the squids live in water. A mob with
+`minecraft:movement.sway` swims with the control of `mob::ai::swim` (turning and
+pushing as BDS's tadpole was measured to), along the swim paths of
+`entity::navigation::swim`; `random_swim`, `swim_wander` and `swim_idle` give it
+its goals, and `minecraft:flocking` (`mob::ai::swim_flock`) bends its course to
+its school. Kelp, seagrass and waterlogged blocks count as water for it. The
+squid classes swim in strokes instead (`mob::ai::swim_squid`). The pufferfish
+puffs up through `minecraft:entity_sensor` and poisons through
+`minecraft:mob_effect` (`mob::ai::entity_sensor`). A water bucket used on a fish
+keeps its saved record in the item and gives the same fish back
+(`item_use::fish_bucket`). Schools, squids and flopping are not measured on BDS;
+`docs/research/mob-runtime-constants.md` lists the provisional values.
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
