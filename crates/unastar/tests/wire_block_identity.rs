@@ -248,11 +248,10 @@ fn on_large_stack(f: impl FnOnce() + Send + 'static) {
 #[test]
 fn super_flat_wire_column_is_bedrock_dirt_grass() {
     for wire in WireChunk::generate(WorldGenerator::SuperFlat, ChunkPos::new(0, 0)) {
-        let column: Vec<_> = (-1..5).map(|y| wire.name(3, y, 7)).collect();
+        let column: Vec<_> = (-64..-59).map(|y| wire.name(3, y, 7)).collect();
         assert_eq!(
             column,
             [
-                "minecraft:air",
                 "minecraft:bedrock",
                 "minecraft:dirt",
                 "minecraft:dirt",

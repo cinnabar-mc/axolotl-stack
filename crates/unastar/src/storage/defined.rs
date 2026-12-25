@@ -6,7 +6,7 @@ use async_trait::async_trait;
 
 use super::provider::{ChunkColumn, Groundless, StorageResult, WorldProvider};
 use crate::registry::BlockRegistry;
-use crate::world::ChunkPos;
+use crate::world::{ChunkPos, WorldBounds};
 
 /// Puts the blocks of this server's packs into every column that is read from
 /// `inner`, whose reader knows them by name only
@@ -35,6 +35,15 @@ impl WorldProvider for DefinedBlocks {
 
     async fn load_groundless(&self, pos: ChunkPos, dim: i32) -> StorageResult<Groundless> {
         self.inner.load_groundless(pos, dim).await
+    }
+
+    async fn some_columns(
+        &self,
+        dim: i32,
+        bounds: WorldBounds,
+        most: usize,
+    ) -> StorageResult<Vec<ChunkPos>> {
+        self.inner.some_columns(dim, bounds, most).await
     }
 
     async fn save_column(&self, pos: ChunkPos, dim: i32, col: &ChunkColumn) -> StorageResult<()> {
