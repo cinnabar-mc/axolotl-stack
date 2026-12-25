@@ -138,6 +138,7 @@ fn packs_reach_neither_other_servers_nor_the_shared_content() {
     assert_eq!(
         fresh.catalog.packet(),
         after
+            .ecs
             .world()
             .resource::<types::CraftingCatalogResource>()
             .0
