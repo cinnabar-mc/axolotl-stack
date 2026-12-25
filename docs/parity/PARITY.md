@@ -341,7 +341,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - horse armour gives the points and toughness the Minecraft Wiki lists: `minecraft:horse/equippable`, `minecraft:zombie_horse/equippable`
 - hovering: rises to a target above it and falls at 0.6 of its speed a tick, with Java Edition's numbers: `minecraft:blaze`
 - how deep a boat floats (0.65 of its height) and how fast it gets there: `minecraft:boat/buoyant`, `minecraft:chest_boat/buoyant`
-- how high a cart sits on a rail (1/16), the pull of a slope (0.0078 a tick), and the friction (0.96 kept empty, 0.997 ridden): `minecraft:chest_minecart/rail_movement`, `minecraft:command_block_minecart/rail_movement`, `minecraft:hopper_minecart/rail_movement`, `minecraft:minecart/rail_movement`, `minecraft:tnt_minecart/rail_movement`
+- in the air a cart keeps 0.95 of its speed: `minecraft:chest_minecart/rail_movement`, `minecraft:command_block_minecart/rail_movement`, `minecraft:hopper_minecart/rail_movement`, `minecraft:minecart/rail_movement`, `minecraft:tnt_minecart/rail_movement`
 - inside a solid block it takes 1 suffocation damage every 10 ticks from the first tick on (Minecraft Wiki), while its air falls: `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:magma_cube/breathable`, `minecraft:piglin/breathable`, `minecraft:piglin_brute/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable`, `minecraft:spider/breathable`, `minecraft:bat/breathable`, `minecraft:chicken/breathable` and 6 more
 - instant effects act at half strength: `minecraft:area_effect_cloud`
 - is_snow_covered holds in a biome colder than 0.15 (every biome tagged spawns_white_rabbits is): `minecraft:rabbit/variant`
@@ -390,7 +390,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - needs mobGriefing: `minecraft:snow_golem/trail`
 - no push brings an actor beyond 1 block a tick: `minecraft:boat/pushable_by_entity`, `minecraft:chest_boat/pushable_by_entity`, `minecraft:chest_minecart/pushable_by_entity`, `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:hopper_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
 - no wind-up before the jump: `minecraft:goat/behavior.jump_to_block`
-- off rails a cart keeps half its speed on the ground and 0.95 in the air: `minecraft:chest_minecart/rail_movement`, `minecraft:command_block_minecart/rail_movement`, `minecraft:hopper_minecart/rail_movement`, `minecraft:minecart/rail_movement`, `minecraft:tnt_minecart/rail_movement`
 - one bite takes one growth stage off the crop, the last one the crop itself: `minecraft:rabbit/behavior.raid_garden`
 - one block at the feet, tried every tick: `minecraft:snow_golem/trail`
 - one block of water is deep enough, so fish may spawn in a ditch of their biome; the depth BDS asks for is not measured or tested: `minecraft:cod/spawn_rules`, `minecraft:glow_squid/spawn_rules`, `minecraft:pufferfish/spawn_rules`, `minecraft:salmon/spawn_rules`, `minecraft:squid/spawn_rules`, `minecraft:tropicalfish/spawn_rules`
@@ -465,6 +464,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the path to the owner is searched every 11 ticks: `minecraft:cat/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`
 - the path to the prey is searched every 11 ticks: `minecraft:cat/behavior.ocelotattack`, `minecraft:ocelot/behavior.ocelotattack`
 - the position it reports is taken for the mount's feet: `minecraft:donkey/input_ground_controlled`, `minecraft:horse/input_ground_controlled`, `minecraft:mule/input_ground_controlled`, `minecraft:skeleton_horse/input_ground_controlled`, `minecraft:zombie_horse/input_ground_controlled`
+- the pull of a slope (0.0078 a tick, 0.05 of its drop gained), and the friction of a ridden cart (0.997 kept): `minecraft:chest_minecart/rail_movement`, `minecraft:command_block_minecart/rail_movement`, `minecraft:hopper_minecart/rail_movement`, `minecraft:minecart/rail_movement`, `minecraft:tnt_minecart/rail_movement`
 - the pull past 7 blocks and how the walk to the holder ranks and ends are ours (mobs.leads): `minecraft:zoglin/leashable`, `minecraft:armadillo/leashable`, `minecraft:cat/leashable`, `minecraft:chicken/leashable`, `minecraft:cow/leashable`, `minecraft:donkey/leashable`, `minecraft:goat/leashable`, `minecraft:horse/leashable`, `minecraft:mooshroom/leashable`, `minecraft:mule/leashable`, `minecraft:ocelot/leashable`, `minecraft:pig/leashable` and 8 more
 - the rail acts every tick the vehicle is on it: `minecraft:hopper_minecart/rail_sensor`, `minecraft:minecart/rail_sensor`, `minecraft:tnt_minecart/rail_sensor`
 - the reload starts once the crossbow is loaded, so it shoots every 49 ticks: `minecraft:piglin/behavior.ranged_attack`, `minecraft:pillager/behavior.ranged_attack`
@@ -754,7 +754,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - honeycomb and an axe wax and scrape the chest for a sneaking player only: `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`, `minecraft:weathered_copper_chest`
 - hoppers put ingredients in from above and blaze powder and potions in from a side, and take bottles brewed or not from below: `minecraft:brewing_stand`
 - ice melts to water in a block light over 11 less the 3 it takes itself (Java Edition): `minecraft:ice`
-- it adds 0.06 a tick, starts a cart that stands against a block at 0.02, and without power halves its speed each tick: `minecraft:golden_rail`
 - it powers its neighbours and the block below, as a plate does: `minecraft:detector_rail`
 - it reaches six blocks out, and one set a step farther falls (Java Edition): `minecraft:scaffolding`
 - its light: a level of 9 at its own block, counting the sky as the time of day darkens it (measured for wheat only): `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`
@@ -815,6 +814,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`
 - which bookshelf positions count beyond the four captured layouts: `minecraft:enchanting_table`
 - with an empty liquid layer it stands in water where still water would stand without it, under a source or between two: worlds of the Bedrock-style generator: `minecraft:brain_coral`, `minecraft:bubble_coral`, `minecraft:fire_coral`, `minecraft:horn_coral`, `minecraft:tube_coral`
+- without power it halves a cart's speed each tick, and stops it below 0.03: `minecraft:golden_rail`
 
 ## Items
 
@@ -1024,9 +1024,11 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - /weather rain in a thunderstorm also sends 3004: `weather`
+- a scheduled function runs with the rights its player still has when it is due, so not at all once that player has left, was kicked or was deopped (decision 0112): `schedule`
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`
 - no_ride_change summons the ride and leaves the rider where it is: `ride`
+- reload gives every player with an XUID the level it would join with, also one the file no longer lists: `permission`
 - success and refusal messages other than the captured startRiding.failure, summonRide.notRideable and empty answers, their order and success counts: `ride`
 - the abilities of a visitor: none of the six a member has: `permission`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `me`, `tell`, `say`
@@ -1074,17 +1076,20 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a client's bite (event 57) is relayed with the eaten item as data, network id above 16 bits of data value, as public server software does: `ActorEventPacket`
 - a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `LevelSoundEventPacket`
 - a list over 64 emotes is dropped: `EmoteListPacket`
+- a login batch over 3.5 MiB, an auth JSON over 64 KiB, a skin geometry over 512 KiB or nested over 64 levels, and any other text field over 64 KiB refuse the login: `LoginPacket`
 - a player gets at most 16384 answers a tick to copies and to sub-chunks outside its view or the world; the rest is dropped, and of each further request that tick only the first 1024 entries are read: `SubChunkRequestPacket`
 - a player has 40 relayed actions at once and 2 more a tick, one more for every 512 bytes; a faster client is not heard: `ActorEventPacket`, `AnimatePacket`, `EmoteListPacket`, `EmotePacket`, `TextPacket`
 - a player's armour is sent whole after AddPlayer when it wears any, and on every change: `MobArmorEquipmentPacket`
 - a player's off hand is sent when it changes, as slot 1 of window 119 like a mob's: `MobEquipmentPacket`
 - a reported hand is shown once a tick, with what the server holds; no capture has a client reporting one: `MobEquipmentPacket`
 - a skin over 128 KiB is plain in the player lists of a join and follows in this packet: `PlayerSkinPacket`
+- a swing whose source is over 64 bytes is ignored: `AnimatePacket`
 - an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`
+- an answer over 64 KiB (about 1,400 pack names) ends the join: `ResourcePackClientResponsePacket`
 - an emote without a UUID, longer than 5 minutes or with more than 256 bytes of texts is dropped, and an XUID in it is the sender's: `EmotePacket`
 - an item that is not a block item (doors, hoppers, cakes, ...) is named by its native name key; measured for the flower pot, the oak sign, five minecarts and the end crystal only: `GuiDataPickItemPacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
-- at most 2 MiB, images at most 4096 a side, 65,536 values in a geometry: over that a change is dropped without an answer, and a player that logs in with such a skin is shown whole in plain grey: `PlayerSkinPacket`
+- at most 2 MiB, images at most 4096 a side, 65,536 values in a geometry: over that a change is dropped without an answer (a packet over 2 MiB ends the connection), and a player that logs in with such a skin is shown whole in plain grey: `PlayerSkinPacket`
 - creative players may switch flying and spectators may start it; every other request is answered with the abilities the player has (BDS's answer is not measured): `RequestAbilityPacket`
 - everyone else online gets the change, with empty skin names: `PlayerSkinPacket`
 - horse armour is sent in the body field, to viewers that do not know it yet and on every change: `MobArmorEquipmentPacket`

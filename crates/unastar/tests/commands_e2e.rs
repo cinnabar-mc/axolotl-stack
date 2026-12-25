@@ -1,5 +1,5 @@
 //! Loopback end-to-end check of vanilla commands: a jolyne client joins an
-//! in-process Unastar server as an operator, receives BDS's command list and
+//! in-process Unastar server, is opped on its console, receives BDS's command list and
 //! runs `/give`, `/gamemode`, `/tp` and `/time`, checking the BDS-shaped
 //! feedback (keys, parameters and side packets from the BDS 1.26.51 command
 //! capture) a real client would see.
@@ -15,13 +15,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jolyne::valentine::bedrock::codec::BedrockCodec;
-use jolyne::valentine::types::{EnumsGameType, SyncWorldClocksPacketData};
+use jolyne::valentine::types::{
+    EnumsCommandPermissionLevel, EnumsGameType, SyncWorldClocksPacketData,
+};
 use jolyne::valentine::{CommandOriginDatajson, CommandRequestPacket, McpePacket, McpePacketData};
 use jolyne::{BedrockStream, ClientHandshakeConfig};
 use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
 use unastar::UnastarConfig;
 use unastar::server::UnastarServer;
+use unastar::server::game::ConsoleCommands;
 use unastar::world::WorldConfig;
 
 const BOT: &str = "CmdBot";
@@ -48,13 +51,13 @@ fn operator_commands_answer_like_bds_over_loopback() {
     config.server.max_players = 2;
     // The view this test was written for (the client asks for 16).
     config.server.max_chunk_radius = 4;
-    config.server.operators = vec![BOT.into()];
     config.server.default_gamemode = unastar::entity::components::GameMode::Survival;
     config.players.data_dir = dir.path().join("playerdata");
     config.world = WorldConfig::void_spawn_platform(2);
     config.validate().expect("test config is valid");
     let config = Arc::new(config);
 
+    let (console, lines) = ConsoleCommands::channel();
     let (stop, stopped) = oneshot::channel::<()>();
     let server = std::thread::Builder::new()
         .stack_size(STACK_SIZE)
@@ -65,6 +68,7 @@ fn operator_commands_answer_like_bds_over_loopback() {
                 .expect("server runtime");
             runtime.block_on(async move {
                 let mut server = UnastarServer::new(config).await.expect("server setup");
+                server.set_console(lines);
                 tokio::select! {
                     result = server.run() => panic!("server stopped on its own: {result:?}"),
                     _ = stopped => {}
@@ -82,7 +86,7 @@ fn operator_commands_answer_like_bds_over_loopback() {
                 .enable_all()
                 .build()
                 .expect("client runtime")
-                .block_on(async { tokio::time::timeout(TIMEOUT, run_client(addr)).await })
+                .block_on(async { tokio::time::timeout(TIMEOUT, run_client(addr, console)).await })
         })
         .expect("client thread");
     let client_result = client.join();
@@ -188,7 +192,7 @@ fn texts(packets: &[McpePacketData]) -> Vec<String> {
         .collect()
 }
 
-async fn run_client(addr: SocketAddr) {
+async fn run_client(addr: SocketAddr, console: std::sync::mpsc::Sender<String>) {
     let stream = loop {
         match tokio::time::timeout(Duration::from_secs(3), BedrockStream::connect(addr)).await {
             Ok(Ok(stream)) => break stream,
@@ -214,6 +218,18 @@ async fn run_client(addr: SocketAddr) {
         captured_commands_sha256(),
         "AvailableCommands equals the BDS operator capture"
     );
+
+    // Without online authentication only the console makes an operator.
+    console
+        .send(format!("op {BOT}"))
+        .expect("the server reads its console");
+    loop {
+        if let McpePacketData::UpdateAbilitiesPacket(update) = client.next().await
+            && update.data.command_permissions == EnumsCommandPermissionLevel::Gamedirectors
+        {
+            break;
+        }
+    }
 
     // /give: BDS's output, recipient message and inventory resync.
     let (messages, count, side) = client.command("/give @s wheat 64").await;

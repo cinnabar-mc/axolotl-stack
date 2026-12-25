@@ -20,10 +20,13 @@ use tokio::sync::mpsc;
 const MAY_FLY: u32 = 1 << 10;
 const INSTANT_BUILD: u32 = 1 << 11;
 
+/// The account of the player named `Op`, the server's operator.
+const OP_XUID: &str = "2535400000000001";
+
 fn server(difficulty: Difficulty) -> GameServer {
     GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
-        operators: vec!["Op".into()],
+        operators: vec![OP_XUID.into()],
         difficulty,
         ..ServerConfig::default()
     })
@@ -41,7 +44,7 @@ fn join(server: &mut GameServer, session: u64, name: &str) -> Joined {
         .spawn_player(PlayerSpawnData {
             session_id: session,
             display_name: name.into(),
-            xuid: None,
+            xuid: (name == "Op").then(|| OP_XUID.into()),
             uuid: Some(format!("00000000-0000-0000-0000-{session:012}")),
             runtime_id: session as i64,
             position: DVec3::new(0.5, 17.0, 0.5),
