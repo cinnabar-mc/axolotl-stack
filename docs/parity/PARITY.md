@@ -13,7 +13,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 50 | 9 | 25 | 49 | 4 | 55.6% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 525 | 1710 | 1520 | 281 | 46 | 44.6% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 511 | 1723 | 1521 | 281 | 46 | 44.6% |
 | [Blocks](#blocks) | 1477 | 0 | 191 | 687 | 432 | 167 | 85.4% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 47 | 187 | 1149 | 789 | 175 | 89.2% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
@@ -135,7 +135,7 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | pushable_by_block | 117 | 2 | 68 | 46 | 1 | 0 | 40.2% |
-| conditional_bandwidth_optimization | 116 | 68 | 0 | 39 | 8 | 1 | 40.9% |
+| conditional_bandwidth_optimization | 116 | 65 | 3 | 39 | 8 | 1 | 40.9% |
 | pushable_by_entity | 109 | 0 | 65 | 44 | 0 | 0 | 40.4% |
 | jump.static | 79 | 0 | 55 | 22 | 2 | 0 | 30.4% |
 | nameable | 93 | 0 | 52 | 41 | 0 | 0 | 44.1% |
@@ -188,7 +188,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **object**
 
-- `minecraft:command_block_minecart`: command blocks are not implemented: it rolls, is pushed and breaks as a minecart does, but holds no command and runs none
+- `minecraft:command_block_minecart`: command blocks are not implemented: it rolls, is pushed and breaks as a minecart does, but runs no command; the command of one saved by BDS stays in its record
 - `minecraft:eye_of_ender_signal`: worlds have no strongholds, so it points nowhere: it rises over its thrower; no sound when thrown; no BDS capture of an eye exists; one still flying when the server stops is lost, and the item it would drop with it
 - `minecraft:lightning_bolt`: storms and /summon strike; its AddActor is compared with BDS, nothing else about a strike is captured: its sounds, how long it stays, how often it hits, dropped items (not hit here), and a summoned bolt takes no spawn event or name tag
 - `minecraft:tnt`: spawned by power and explosions; its block motion is the shared physics, not compared with BDS
@@ -230,6 +230,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a boat placed beside a wall is moved off it: `minecraft:boat`
 - a bolt leaves after 10 ticks and hits everything once, when it strikes: `minecraft:lightning_bolt`
 - a captain wears its banner on the chest: the slot its drop chance of 1 names: `minecraft:pillager/equipment`, `minecraft:vindicator/equipment`
+- a cart that comes to blocks that are not loaded waits for them: `minecraft:minecart/rail_movement`
 - a charge grows 1 a tick while the target is seen in range and falls 1 otherwise, is shown (CHARGED) from charge_shoot_trigger and fires at charge_shoot_trigger + charge_charged_trigger, 60 ticks: `minecraft:ghast/behavior.ranged_attack`
 - a charge grows 1 a tick while the target is seen in range and falls 1 otherwise, is shown (CHARGED) from charge_shoot_trigger and fires at twice charge_shoot_trigger, 160 ticks, also before the first burst: `minecraft:blaze/behavior.ranged_attack`
 - a client reports a boat 0.375 above its feet, where BDS shows it: `minecraft:boat/rideable`
@@ -270,6 +271,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a pet's kill does not count as a player's for the drop chance of worn equipment: `minecraft:wolf/is_tamed`
 - a pet's kill gives its victim's experience: its hit counts like its owner's, for 100 ticks: `minecraft:wolf/is_tamed`
 - a piglin hurt while it admires keeps the item and trades nothing: `minecraft:piglin/admire_item`
+- a player that gets into a boat with a mob in it takes the first seat and steers: `minecraft:boat/rideable`
 - a player ties the mobs it leads to this one by sneaking and using it, as in Java Edition 1.21: `minecraft:zoglin/leashable_to`, `minecraft:boat/leashable_to`, `minecraft:armadillo/leashable_to`, `minecraft:cat/leashable_to`, `minecraft:chicken/leashable_to`, `minecraft:cow/leashable_to`, `minecraft:goat/leashable_to`, `minecraft:mooshroom/leashable_to`, `minecraft:ocelot/leashable_to`, `minecraft:pig/leashable_to`, `minecraft:polar_bear/leashable_to`, `minecraft:rabbit/leashable_to` and 4 more
 - a player uses an item on the mob from 6 blocks, the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `minecraft:bogged/interact`, `minecraft:drowned/spawn_egg_interaction`, `minecraft:husk/spawn_egg_interaction`, `minecraft:zoglin/spawn_egg_interaction`, `minecraft:zombie/spawn_egg_interaction`, `minecraft:zombie_pigman/spawn_egg_interaction`, `minecraft:zombie_villager_v2/spawn_egg_interaction`, `minecraft:chicken/ageable`, `minecraft:chicken/breedable`, `minecraft:chicken/spawn_egg_interaction`, `minecraft:cow/ageable`, `minecraft:cow/breedable` and 16 more
 - a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
@@ -310,6 +312,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - creepers and ghasts are left alone: `minecraft:wolf/behavior.owner_hurt_by_target`, `minecraft:wolf/behavior.owner_hurt_target`
 - damage_modifier is added before damage_multiplier applies: half of what is left after one point: `minecraft:armadillo/damage_sensor`
 - each actor served takes radius_on_use, also several in one look: `minecraft:area_effect_cloud`
+- effects and fire do nothing to a boat: `minecraft:boat`
 - every look starts the cooldown, also one that fires nothing: `minecraft:armadillo/entity_sensor`
 - every projectile is dodged like an arrow: `minecraft:enderman/teleport`
 - fangs rise on the highest ground from one block above the higher to one below the lower of evoker and target: `minecraft:evocation_illager/behavior.summon_entity`
@@ -345,6 +348,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - its fireball starts 0.5 above its feet (the middle of its box plus the authored offset of -1.5), one block ahead: `minecraft:ghast/shooter`
 - its flight (drawn to 8 blocks above the throw), 80 ticks of life, one in five shattering, and LevelEvent 2003 for that: `minecraft:eye_of_ender_signal`
 - its power is 3 however fast it goes: `minecraft:tnt_minecart/explode`
+- its seat, which locks nothing, is sent with a turn of 181 degrees, as BDS sends a horse's: `minecraft:minecart/rideable`
 - its stars hurt within 5 blocks where they see an actor: (5 + 2 a star) x sqrt(1 - distance / 5), the gliding player in full: `minecraft:fireworks_rocket`
 - jump.dynamic picks the fast hop above a goal speed multiplier of 0.8: `minecraft:rabbit/jump.dynamic`, `minecraft:rabbit/movement.skip`
 - jump_to_block is played at the jump: `minecraft:goat/behavior.jump_to_block`
@@ -359,6 +363,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - mounts within sqrt((2 × its width)² + the mount's width) of the mount's feet, walking at its plain speed: `minecraft:drowned/behavior.find_mount`, `minecraft:husk/behavior.find_mount`, `minecraft:zombie/behavior.find_mount`, `minecraft:zombie_pigman/behavior.find_mount`
 - must_reach: a point counts when the ghast's box meets no block on the straight way, checked every block: `minecraft:ghast/behavior.float_wander`
 - needs mobGriefing: `minecraft:snow_golem/trail`
+- no push brings an actor beyond 1 block a tick: `minecraft:boat/pushable_by_entity`, `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
 - no wind-up before the jump: `minecraft:goat/behavior.jump_to_block`
 - off rails a cart keeps half its speed on the ground and 0.95 in the air: `minecraft:command_block_minecart/rail_movement`, `minecraft:minecart/rail_movement`, `minecraft:tnt_minecart/rail_movement`
 - one bite takes one growth stage off the crop, the last one the crop itself: `minecraft:rabbit/behavior.raid_garden`
@@ -405,7 +410,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the biome test is_snow_covered holds in a biome colder than 0.15: `minecraft:rabbit/spawn_rules`
 - the biome's temperature, not cooled by height: `minecraft:snow_golem/hurt_on_condition`, `minecraft:snow_golem/trail`
 - the blocks that snap a horn off (Java Edition's snaps_goat_horn tag): `minecraft:goat/behavior.ram_attack`
-- the bound on a report: 0.04 gained a tick, 0.9 kept on water and in the air, the block's friction on land, 0.05 blocks of slack: `minecraft:boat/rideable`
+- the bound on a report: 0.04 gained a tick, 0.9 kept on water and in the air, the block's friction on land, 0.05 blocks of slack; on dry ground the server's height counts: `minecraft:boat/rideable`
 - the charge is aimed when the 20 tick wind-up ends and runs 1 block past that spot: `minecraft:goat/behavior.ram_attack`
 - the class's native spawn check: feet in water, no light rule: `minecraft:cod/spawn_rules`, `minecraft:glow_squid/spawn_rules`, `minecraft:pufferfish/spawn_rules`, `minecraft:salmon/spawn_rules`, `minecraft:squid/spawn_rules`, `minecraft:tropicalfish/spawn_rules`
 - the cloud looks for actors every 5 ticks (fits the first use, 6 ticks after the hit): `minecraft:area_effect_cloud`
@@ -462,8 +467,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the weighted pulls are added as unit vectors: `minecraft:cod/flocking`, `minecraft:pufferfish/flocking`, `minecraft:salmon/flocking`, `minecraft:tropicalfish/flocking`
 - the zombie a husk turns into does not keep its name: `minecraft:husk/nameable`
 - throws by its preset alone, 0.43 up from the ground; whether BDS adds more is not measured: `minecraft:iron_golem/apply_knockback_rules`
+- tntExplosionDropDecay counts for it as for TNT: `minecraft:tnt_minecart/explode`
 - turns to its target while it shoots, else to its motion: `minecraft:ghast`
-- two carts keep a fifth of their speed and share the rest when one is ahead of the other: `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
+- two carts meet once a tick when one is ahead of the other: they share their speed and keep a fifth of the difference, up to their top speed: `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
 - vexes appear at its feet's height, name it in OWNER, and are not bound to it otherwise: `minecraft:evocation_illager/behavior.summon_entity`
 - walks to a random point up to 16 blocks off on the target's side: `minecraft:iron_golem/behavior.move_towards_target`
 - was_last_hurt_by forgets a hurt after 100 ticks: `minecraft:armadillo/entity_sensor`

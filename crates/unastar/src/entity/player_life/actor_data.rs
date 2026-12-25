@@ -532,15 +532,17 @@ fn changed_rows(before: &Synced, now: &Synced, keys: Keys) -> Vec<DataItemEntry>
             payload: now.seat.offset_payload(),
         });
     }
-    if !box_only && now.seat.lock_degrees != before.seat.lock_degrees {
-        let lock = now.seat.lock_degrees;
+    if !box_only
+        && (now.seat.lock_degrees != before.seat.lock_degrees
+            || now.seat.shown_degrees != before.seat.shown_degrees)
+    {
         rows.push(byte(
             ids::SEAT_LOCK_PASSENGER_ROTATION,
-            i8::from(lock.is_some()),
+            i8::from(now.seat.lock_degrees.is_some()),
         ));
         rows.push(float(
             ids::SEAT_LOCK_PASSENGER_ROTATION_DEGREES,
-            lock.unwrap_or(0.0),
+            now.seat.shown_degrees,
         ));
     }
     if !box_only && now.seat.turn != before.seat.turn {
@@ -874,7 +876,7 @@ pub fn full_actor_data(name: &str, data: &PlayerActorData) -> Vec<DataItemEntry>
     );
     m.set_float(
         ids::SEAT_LOCK_PASSENGER_ROTATION_DEGREES,
-        sent.seat.lock_degrees.unwrap_or(0.0),
+        sent.seat.shown_degrees,
     );
     m.set_byte(
         ids::SEAT_ROTATION_OFFSET,

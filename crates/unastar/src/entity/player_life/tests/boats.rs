@@ -3,19 +3,23 @@
 //! client's packets.
 
 use jolyne::valentine::types::{
-    ActorUniqueId, DataItemEntryPayload, EnumsPlayerAuthInputPacketPayloadInputData as Flag,
+    ActorUniqueId, DataItemEntryPayload, EnumsActorLinkType as Link,
+    EnumsInteractPacketPayloadAction, EnumsPlayerAuthInputPacketPayloadInputData as Flag,
     EnumsRewindType, PlayerInputTick, Vec2,
 };
-use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
+use jolyne::valentine::{InteractPacket, actor_data_i_ds as ids, actor_flags};
 
-use super::riding::{feet_of, id, mounted, player_data, sent};
+use super::riding::{adult_pig, feet_of, id, links, mounted, player_data, sent};
 use super::*;
+use crate::entity::components::Velocity;
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::events::fire_event;
 use crate::entity::riding::{Boarding, mount, riders_of};
 use crate::entity::vehicle::steer::{SteerReport, SteerReports};
+use crate::registry::BlockRegistry;
+use crate::registry::block::StateValue;
 
 const BOAT: DVec3 = DVec3::new(HOME.x - 2.0, GROUND, HOME.z);
 /// How far above its feet clients see a boat.
@@ -27,6 +31,14 @@ const TOP: f64 = 0.4;
 
 /// The player on a boat heading -z; `water` puts both on a lake.
 fn aboard(water: bool) -> (Harness, Entity) {
+    let (mut h, boat) = beside(water);
+    mounted(&mut h, boat);
+    h.drain();
+    (h, boat)
+}
+
+/// The player beside the boat of [`aboard`].
+fn beside(water: bool) -> (Harness, Entity) {
     let mut h = harness(Difficulty::Peaceful);
     if water {
         for x in -4..=9 {
@@ -45,7 +57,6 @@ fn aboard(water: bool) -> (Harness, Entity) {
     .unwrap();
     apply_pending_definitions(h.world());
     h.ticks(80);
-    mounted(&mut h, boat);
     h.drain();
     (h, boat)
 }
@@ -319,4 +330,145 @@ fn a_boat_drifts_on_when_its_driver_falls_silent() {
     assert!(feet_of(&mut h, boat).y < GROUND, "it fell into the water");
     let player = h.player;
     assert_eq!(riders_of(h.world(), boat), [player]);
+}
+
+/// A player that gets into a boat with a mob in it steers it, from the first
+/// seat; the mob moves to the second, and every client is told.
+#[test]
+fn a_player_steers_a_boat_a_mob_got_into_first() {
+    let (mut h, boat) = beside(true);
+    let pig = adult_pig(&mut h, BOAT + DVec3::X * 3.0);
+    mount(h.world(), pig, boat, Boarding::Placed).unwrap();
+    h.ticks(2);
+    h.drain();
+    mounted(&mut h, boat);
+    let player = h.player;
+    assert_eq!(riders_of(h.world(), boat), [player, pig]);
+    let (boat_id, pig_id) = (id(&mut h, boat), id(&mut h, pig));
+    let told = links(&h.drain());
+    assert!(told.contains(&(boat_id, SESSION as i64, Link::Riding, true)));
+    assert!(told.contains(&(boat_id, pig_id, Link::Passenger, false)));
+
+    let start = feet_of(&mut h, boat);
+    let (mut feet, mut speed) = (start, 0.0);
+    for tick in 1..=20 {
+        speed = speed * 0.9 + 0.04;
+        feet -= DVec3::Z * speed;
+        feet.y = feet_of(&mut h, boat).y;
+        let input = rowed(&mut h, boat, feet, tick);
+        h.route(input);
+        h.tick();
+    }
+    let at = feet_of(&mut h, boat);
+    assert!(at.distance(feet) < 1e-3, "{at} for {feet}");
+    assert!(corrections(h.drain()).is_empty());
+    // The pig sits behind, as a passenger does.
+    let behind = feet_of(&mut h, pig).z - at.z;
+    assert!((behind - 0.6).abs() < 1e-6, "{behind}");
+}
+
+/// On land a boat is slow. A client that lifts it a little every other tick,
+/// within what a report may be off, does not make it glide as in the air.
+#[test]
+fn a_boat_that_hops_on_land_is_no_faster() {
+    let (mut h, boat) = aboard(false);
+    let start = feet_of(&mut h, boat);
+    let mut speed = 0.0;
+    for tick in 1..=60 {
+        let at = feet_of(&mut h, boat);
+        let claim = speed * 0.9 + 0.04;
+        let hop = if tick % 2 == 0 { 0.045 } else { 0.0 };
+        let input = rowed(&mut h, boat, at + DVec3::new(0.0, hop, -claim), tick);
+        h.route(input);
+        h.tick();
+        let now = feet_of(&mut h, boat);
+        assert!((now.y - GROUND).abs() < 1e-6, "tick {tick}: at {now}");
+        speed = (now - at).with_y(0.0).length();
+    }
+    // Stone leaves it 0.6 of its speed, so 0.1 a tick, and a report may be
+    // 0.05 off; in the air it would come to 0.4.
+    let went = (feet_of(&mut h, boat) - start).with_y(0.0).length();
+    assert!(went <= 60.0 * 0.15, "{went}");
+}
+
+/// A boat that fell into the water beside a thin floor may come up again,
+/// but not through the floor.
+#[test]
+fn a_boat_does_not_rise_through_a_trapdoor() {
+    let (mut h, boat) = aboard(true);
+    let trapdoor = BlockRegistry::vanilla()
+        .get_by_name("minecraft:trapdoor")
+        .unwrap();
+    let upper = trapdoor
+        .with_state_value(
+            trapdoor.default_state_id,
+            "upside_down_bit",
+            StateValue::Byte(1),
+        )
+        .unwrap();
+    // Its top is level with the water, the boat a hand's breadth beside it.
+    for x in 1..=3 {
+        h.set_block(IVec3::new(x, 15, 3), upper);
+    }
+    let from = DVec3::new(2.5, 15.9, 4.75);
+    h.world().get_mut::<Position>(boat).unwrap().0 = from;
+    h.world().get_mut::<Velocity>(boat).unwrap().0 = DVec3::Y * -0.7;
+    let input = rowed(&mut h, boat, DVec3::new(2.5, 16.0, 4.67), 1);
+    h.route(input);
+    h.tick();
+    assert_eq!(corrections(h.drain()).len(), 1);
+    let at = feet_of(&mut h, boat);
+    assert!(at.y < 15.8, "through the trapdoor to {at}");
+}
+
+/// The server moves a minecart: its rider's keys push it along its rails,
+/// and where the client says it is counts for nothing.
+#[test]
+fn a_player_rides_a_minecart() {
+    let mut h = harness(Difficulty::Peaceful);
+    let rail = BlockRegistry::vanilla()
+        .get_by_name("minecraft:rail")
+        .unwrap();
+    let along_z = rail
+        .with_state_value(rail.default_state_id, "rail_direction", StateValue::Int(0))
+        .unwrap();
+    for z in -12..=12 {
+        h.set_block(IVec3::new(2, 16, z), along_z);
+    }
+    let on_rail = DVec3::new(2.5, GROUND + 1.0 / 16.0, 4.5);
+    let world = h.world();
+    let cart = spawn_mob(
+        world,
+        "minecraft:minecart",
+        on_rail,
+        0.0,
+        SpawnCause::Spawned,
+    )
+    .unwrap();
+    apply_pending_definitions(world);
+    h.ticks(3);
+    mounted(&mut h, cart);
+    h.drain();
+    let cart_id = id(&mut h, cart);
+    for tick in 1..=60 {
+        // It claims to be somewhere else altogether.
+        let mut input = rowed(&mut h, cart, HOME + DVec3::Y * 5.0, tick);
+        input.player_rotation = Vec2 { x: 0.0, y: 180.0 };
+        h.route(input);
+        h.tick();
+        let at = feet_of(&mut h, cart);
+        assert!((at.x - 2.5).abs() < 1e-6 && (at.y - on_rail.y).abs() < 1e-6);
+        assert!(h.feet().distance(at) < 1.0, "the rider is with it");
+    }
+    let went = on_rail.z - feet_of(&mut h, cart).z;
+    assert!((1.0..60.0 * 0.4).contains(&went), "{went}");
+    // Its own client is shown it, too: nobody predicts a minecart.
+    assert!(moves(&h.drain(), cart_id) > 20);
+
+    h.route(InteractPacket {
+        action: EnumsInteractPacketPayloadAction::Stopriding,
+        ..Default::default()
+    });
+    h.tick();
+    assert!(riders_of(h.world(), cart).is_empty());
 }

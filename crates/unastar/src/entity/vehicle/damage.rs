@@ -18,7 +18,7 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::components::common::SelfEvent;
-use crate::entity::mob::life::sensors::fire;
+use crate::entity::mob::events::fire_named;
 use crate::entity::riding;
 use crate::entity::spawn_item_drop;
 use crate::server::game::world_stack;
@@ -138,10 +138,11 @@ pub(super) fn prime(world: &mut World, vehicle: Entity) -> bool {
         .get::<crate::entity::mob::components::explode::Fuse>(vehicle)
         .is_some();
     if explosive && !lit {
-        fire(
+        fire_named(
             world,
             vehicle,
             &SelfEvent(INSTANT_PRIME.into()),
+            None,
             "tnt minecart",
         );
     }
@@ -149,6 +150,8 @@ pub(super) fn prime(world: &mut World, vehicle: Entity) -> bool {
 }
 
 /// Break `vehicle`: its riders get off and, with `drops`, its item is left.
+/// It is gone when this returns, so whatever acts on what it hit after the
+/// hit must not count on it being there.
 pub(crate) fn shatter(world: &mut World, vehicle: Entity, drops: bool) {
     riding::let_off(world, vehicle);
     let left = drops

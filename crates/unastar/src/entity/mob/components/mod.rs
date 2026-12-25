@@ -19,6 +19,7 @@ pub mod bandwidth;
 pub mod blocks;
 pub mod body;
 pub mod breeding;
+pub mod buoyant;
 pub mod carry;
 pub mod color;
 pub mod common;
@@ -85,6 +86,7 @@ pub use blocks::{
 };
 pub use body::{BreathableConfig, CannotBeAttacked, NameableConfig, Pushable};
 pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
+pub use buoyant::BuoyantConfig;
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
@@ -357,5 +359,6 @@ pub fn register_component_kinds(
     home::register_component_kinds(builder)?;
     piglin::register_component_kinds(builder)?;
     prioritized::register_component_kinds(builder)?;
+    buoyant::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

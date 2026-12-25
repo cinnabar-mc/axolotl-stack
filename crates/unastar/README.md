@@ -979,7 +979,7 @@ of the complete timing/motion matrix.
 runs no command yet). They come from their definitions as mobs do, but have no health, AI or living physics.
 
 - A boat floats, sinks over a downward bubble column by its definition's own events, carries two, and is
-  steered by its first rider. That client reports where the boat is; the server takes the report only where a
+  steered by the first player in it, who takes the first seat from a mob. That client reports where the boat is; the server takes the report only where a
   boat could be, and otherwise corrects it ([decision 0101](../../docs/decisions/0101-bound-what-a-steering-client-reports-of-its-boat.md)).
 - Minecarts are moved by the server alone, on every rail shape. Powered rails drive and brake them, activator
   rails throw riders out and light TNT, detector rails feel them.

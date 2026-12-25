@@ -16,7 +16,8 @@ use super::steer::{self, Paddles, SteerReports};
 use super::{GRAVITY, Vehicle, driver};
 use crate::entity::components::{OnGround, PhysicsBody, Position, Rotation, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::mob::components::vehicle::{BuoyancyLost, Buoyant, OutOfControl, Stackable};
+use crate::entity::mob::components::BuoyantConfig;
+use crate::entity::mob::components::vehicle::{OutOfControl, Stackable};
 use crate::entity::riding::place::facing;
 use crate::entity::systems::physics::{LayeredBlocks, cell_liquid, move_aabb_among};
 use crate::registry::collision::Aabb;
@@ -50,7 +51,7 @@ pub(crate) fn bow(yaw: f32) -> DVec3 {
 pub(super) struct Hull<'a> {
     pub width: f64,
     pub height: f64,
-    pub buoyant: Option<&'a Buoyant>,
+    pub buoyant: Option<&'a BuoyantConfig>,
     /// Boats it rests on and stops at (`minecraft:is_stackable`).
     pub others: &'a [Aabb],
 }
@@ -156,7 +157,7 @@ impl Hull<'_> {
             (Some(surface), Some(buoyant)) => {
                 let under = ((surface - feet.y) / self.height).clamp(0.0, 1.0);
                 let gravity = if buoyant.gravity { GRAVITY } else { 0.0 };
-                (speed - gravity + under * LIFT * buoyant.buoyancy) * WATER_DRAG
+                (speed - gravity + under * LIFT * buoyant.base_buoyancy) * WATER_DRAG
             }
             _ if medium.wet => (speed - GRAVITY) * WATER_DRAG,
             _ => (speed - GRAVITY) * AIR_DRAG,
@@ -234,18 +235,17 @@ pub(super) fn tick(world: &mut World, boat: Entity, reports: &mut SteerReports, 
         return;
     };
     let mut helm = state.helm;
+    let drag_down = state.drag_down;
     let mut from = Motion {
         feet,
         velocity,
         yaw,
         on_ground,
     };
-    let lost = world.entity_mut(boat).take::<BuoyancyLost>();
-    let buoyant = world.get::<Buoyant>(boat).cloned();
-    if let Some(BuoyancyLost(pull)) = lost
-        && buoyant.is_none()
-    {
-        from.velocity.y -= pull;
+    let buoyant = world.get::<BuoyantConfig>(boat).cloned();
+    if buoyant.is_none() {
+        // Once: it is noted again only with a new component.
+        from.velocity.y -= drag_down;
     }
     let others = if world.get::<Stackable>(boat).is_some() {
         nearby.stackable(world, boat, &Aabb::from_feet(feet, body.width, body.height))
@@ -299,6 +299,7 @@ pub(super) fn tick(world: &mut World, boat: Entity, reports: &mut SteerReports, 
     }
     if let Some(mut state) = boat.get_mut::<Vehicle>() {
         state.helm = helm;
+        state.drag_down = buoyant.as_ref().map_or(0.0, |buoyant| buoyant.drag_down);
         state.pilot = driver.filter(|_| turn.predicted);
     }
 }

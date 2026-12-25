@@ -158,8 +158,11 @@ impl Track {
         self.ends
             .iter()
             .find(|end| {
-                let middle = (self.pos + **end).as_dvec3() + DVec3::splat(0.5);
-                collides_with_blocks(blocks, Aabb::from_feet(middle, 0.1, 0.1))
+                let beside = self.pos + **end;
+                let middle = beside.as_dvec3() + DVec3::splat(0.5);
+                // What is not loaded is solid, but no block to start from.
+                blocks.block_at(beside).is_some()
+                    && collides_with_blocks(blocks, Aabb::from_feet(middle, 0.1, 0.1))
             })
             .map(|end| -end.as_dvec3())
     }

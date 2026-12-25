@@ -3,9 +3,10 @@
 //! pulled into a free seat (`rideable.pull_in_entities`), and the vehicles a
 //! vehicle rests on (`minecraft:is_stackable`).
 //!
-//! Every vehicle looks at each actor around it once a tick, so two vehicles
-//! push each other twice, as two mobs do (`mob::ai::push_mobs`). Players are
-//! moved by their own client: they push a vehicle and are not pushed back.
+//! Every vehicle looks at each actor around it once a tick, so two boats
+//! push each other twice, as two mobs do (`mob::ai::push_mobs`); two
+//! minecarts meet once ([`meet`]). Players are moved by their own client:
+//! they push a vehicle and are not pushed back.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -18,7 +19,7 @@ use crate::entity::components::{
 };
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::MobBrain;
-use crate::entity::mob::components::vehicle::{PushPresets, Stackable};
+use crate::entity::mob::components::vehicle::{PushPresets, RailMovement, Stackable};
 use crate::entity::mob::components::{Pushable, RideableConfig};
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::events::MobFacts;
@@ -36,8 +37,12 @@ const REBOARD_TICKS: u64 = 60;
 /// Two carts push each other only when one is ahead of the other: the cosine
 /// between the way to the other cart and the way this one faces.
 const IN_LINE: f64 = 0.8;
-/// The share of their own speed two carts keep as they meet.
+/// The share of the difference in their speeds two carts keep as they meet.
+/// Provisional.
 const KEPT_IN_LINE: f64 = 0.2;
+/// Blocks a tick pushes may bring an actor to, however many push it: a crowd
+/// is no cannon. Provisional.
+const MOST_PUSHED: f64 = 1.0;
 
 pub(super) type ActorQuery = (
     Entity,
@@ -264,13 +269,11 @@ fn push(world: &mut World, vehicle: Entity, near: &Near) {
     let toward = way / distance;
     let force = toward * (1.0 / distance).min(1.0) * preset.strength;
     if preset.mode == PushMode::LegacyMinecart && near.cart {
-        meet(
-            world,
-            vehicle,
-            near.entity,
-            toward,
-            force * preset.own_share,
-        );
+        // Each of the two finds the other; they meet once.
+        if vehicle < near.entity {
+            let part = force * preset.own_share;
+            meet(world, vehicle, near.entity, toward, part);
+        }
         return;
     }
     add(world, vehicle, -force * preset.own_share);
@@ -279,18 +282,31 @@ fn push(world: &mut World, vehicle: Entity, near: &Near) {
     }
 }
 
+/// Push `actor` along the ground by `by`, to no more than [`MOST_PUSHED`] or
+/// the speed it has.
 fn add(world: &mut World, actor: Entity, by: DVec3) {
     if let Some(mut velocity) = world.get_mut::<Velocity>(actor) {
-        velocity.0 += by;
+        let before = velocity.0.with_y(0.0);
+        let most = before.length().max(MOST_PUSHED);
+        let after = (before + by.with_y(0.0)).clamp_length_max(most);
+        velocity.0 = after.with_y(velocity.0.y);
     }
 }
 
-/// Two carts in line share their speed and part; side by side they pass.
+/// Two carts in line share their speed and part; side by side they pass. What
+/// one gains the other loses, and neither gets faster than carts run, so that
+/// carts pushed together come to rest. Provisional: BDS was not measured, and
+/// public descriptions of Java's carts let both keep a fifth of their speed
+/// on top of the shared one, which grows without a bound in a crowd.
 fn meet(world: &mut World, cart: Entity, other: Entity, toward: DVec3, force: DVec3) {
-    let faces = world
-        .get::<Rotation>(cart)
-        .map_or(DVec3::X, |rotation| super::boat::bow(rotation.yaw));
-    if toward.dot(faces).abs() < IN_LINE {
+    // Either may still lie as it was set down, across its rails.
+    let in_line = [cart, other].into_iter().any(|cart| {
+        let faces = world
+            .get::<Rotation>(cart)
+            .map_or(DVec3::X, |rotation| super::boat::bow(rotation.yaw));
+        toward.dot(faces).abs() >= IN_LINE
+    });
+    if !in_line {
         return;
     }
     let speed = |world: &World, cart| world.get::<Velocity>(cart).map(|velocity| velocity.0);
@@ -298,14 +314,14 @@ fn meet(world: &mut World, cart: Entity, other: Entity, toward: DVec3, force: DV
         return;
     };
     let shared = ((own + theirs) / 2.0).with_y(0.0);
-    let after = |before: DVec3, part: DVec3| {
-        let kept = before * DVec3::new(KEPT_IN_LINE, 1.0, KEPT_IN_LINE);
-        kept + shared + part
-    };
-    if let Some(mut velocity) = world.get_mut::<Velocity>(cart) {
-        velocity.0 = after(own, -force);
-    }
-    if let Some(mut velocity) = world.get_mut::<Velocity>(other) {
-        velocity.0 = after(theirs, force);
+    for (cart, before, part) in [(cart, own, -force), (other, theirs, force)] {
+        let kept = (before.with_y(0.0) - shared) * KEPT_IN_LINE;
+        let top = world
+            .get::<RailMovement>(cart)
+            .map_or(MOST_PUSHED, |rails| rails.max_speed);
+        let after = (shared + kept + part).clamp_length_max(top);
+        if let Some(mut velocity) = world.get_mut::<Velocity>(cart) {
+            velocity.0 = after.with_y(before.y);
+        }
     }
 }

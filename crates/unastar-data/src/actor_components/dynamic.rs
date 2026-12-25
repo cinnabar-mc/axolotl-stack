@@ -14,6 +14,7 @@ use super::generated::body::{
     ActorDamageCause, ActorDefinitionTrigger, BlockDescriptor, Color255RGBA, EquipmentSlot,
     FloatRange, GoalsControlFlags, ItemDescriptor, LevelSoundEvent, MolangValue, Vec3,
 };
+use super::mounts::{Buoyant, Equippable, HorseJumpStrength};
 use super::provisional as p;
 use super::taming::{Healable, Sittable, Tameable, Trusting};
 use super::{ActorComponent, ComponentBody, FilterJson, decode};
@@ -2139,38 +2140,6 @@ defaults! {
     mob_effect_time -> MobEffectTime = MobEffectTime::Seconds(p::MOB_EFFECT_TIME);
 }
 
-/// How a `minecraft:buoyant` actor moves on its liquid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BuoyantMovement {
-    Waves,
-    Bobbing,
-    None,
-}
-
-/// `minecraft:buoyant`: the actor floats on the listed liquids.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Buoyant {
-    #[serde(default = "buoyant_apply_gravity")]
-    pub apply_gravity: bool,
-    #[serde(default = "buoyant_base_buoyancy")]
-    pub base_buoyancy: f32,
-    #[serde(default = "buoyant_big_wave_probability")]
-    pub big_wave_probability: f32,
-    #[serde(default = "buoyant_big_wave_speed")]
-    pub big_wave_speed: f32,
-    #[serde(default)]
-    pub can_auto_step_from_liquid: bool,
-    /// The pull downward when the component goes.
-    #[serde(default)]
-    pub drag_down_on_buoyancy_removed: f32,
-    #[serde(default, deserialize_with = "super::de::one_or_many")]
-    pub liquid_blocks: Vec<String>,
-    #[serde(default = "buoyant_movement_type")]
-    pub movement_type: BuoyantMovement,
-}
-
 /// `minecraft:inside_block_notifier`: events as the actor enters and leaves
 /// blocks.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -2232,11 +2201,6 @@ pub struct RailSensor {
 }
 
 defaults! {
-    buoyant_apply_gravity -> bool = p::BUOYANT_APPLY_GRAVITY;
-    buoyant_base_buoyancy -> f32 = p::BUOYANT_BASE_BUOYANCY;
-    buoyant_big_wave_probability -> f32 = p::BUOYANT_BIG_WAVE_PROBABILITY;
-    buoyant_big_wave_speed -> f32 = p::BUOYANT_BIG_WAVE_SPEED;
-    buoyant_movement_type -> BuoyantMovement = BuoyantMovement::Waves;
     rail_movement_max_speed -> f32 = p::RAIL_MOVEMENT_MAX_SPEED;
     rail_sensor_eject_on_activate -> bool = p::RAIL_SENSOR_EJECT_ON_ACTIVATE;
     rail_sensor_tick_command_block_on_activate -> bool =
@@ -2375,12 +2339,14 @@ dynamic_bodies!(
     EnvironmentSensor,
     EquipItem,
     Equipment,
+    Equippable,
     Explode,
     FollowRange,
     Genetics,
     GroupSize,
     Healable,
     Health,
+    HorseJumpStrength,
     HurtOnCondition,
     InsideBlockNotifier,
     Inventory,

@@ -443,7 +443,8 @@ pub fn hurt_on_condition(
     );
     for (entity, conditions) in due.drain(..) {
         for condition in conditions.iter() {
-            if world.get::<Dead>(entity).is_some() {
+            // A vehicle breaks at once.
+            if world.get_entity(entity).is_err() || world.get::<Dead>(entity).is_some() {
                 break;
             }
             let passes = condition.filter.evaluate(&MobFacts {

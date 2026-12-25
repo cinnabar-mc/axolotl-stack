@@ -2,40 +2,53 @@
 //! and what they do on rails, on water, to each other and to mobs. Steering
 //! is in `player_life/tests/boats.rs`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::BlockPos;
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause as Cause;
+use unastar_data::actor_identifiers::ActorType;
+use unastar_rules::ids::Enchantment;
+use zuri_nbt::NBTTag;
+use zuri_nbt::encoding::LittleEndian;
 
 use super::environment::set_layers;
 use super::facets::{Arena, SURFACE, block, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use crate::entity::components::{
-    GameMode, MainInventory, OnGround, PlayerState, Rotation, Velocity,
+    ActiveEffect, EffectType, GameMode, MainInventory, OnGround, PlayerState, Position, Rotation,
+    Tags, Velocity,
 };
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::mob::combat::{Hit, hurt_mob};
+use crate::entity::effects;
+use crate::entity::mob::combat::fire::ignite;
+use crate::entity::mob::combat::{Hit, hurt_mob, player_attack};
 use crate::entity::mob::components::explode::Fuse;
 use crate::entity::mob::components::variant::appearance_id;
-use crate::entity::mob::components::vehicle::{Buoyant, OutOfControl};
+use crate::entity::mob::components::vehicle::OutOfControl;
 use crate::entity::mob::components::{
     KnockbackPower, RandomLookAroundGoal, RandomStrollGoal, RideableConfig,
 };
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::*;
-use crate::entity::riding::{Boarding, mount, mount_of, riders_of, seat_data};
+use crate::entity::projectile::{LaunchSpec, launch_with};
+use crate::entity::riding::{Boarding, Leave, dismount, mount, mount_of, riders_of, seat_data};
+use crate::item::enchant::with_enchantments;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::{block_at, set_block};
+use crate::server::game::explosion::{Blast, explode};
 use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::server::game::world_stack;
-use crate::world::rules::Difficulty;
+use crate::world::chunk::Chunk;
+use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkViewers};
+use crate::world::rules::{Difficulty, GameRule, GameRules};
+use crate::world::weather::lightning;
 
 const BOAT: &str = "minecraft:boat";
 const CART: &str = "minecraft:minecart";
@@ -650,7 +663,7 @@ fn a_downward_bubble_column_sinks_a_boat() {
     assert!(a.world().get::<OutOfControl>(boat).is_some());
     assert_eq!(mount_of(a.world(), pig), Some(boat));
     a.ticks(60);
-    assert!(a.world().get::<Buoyant>(boat).is_none());
+    assert!(a.world().get::<components::BuoyantConfig>(boat).is_none());
     assert_eq!(mount_of(a.world(), pig), None);
     a.ticks(60);
     assert!((a.feet(boat).y - 61.0).abs() < 1e-9, "on the bottom");
@@ -826,4 +839,287 @@ fn flint_and_steel_lights_a_tnt_minecart() {
     assert!(a.world().get::<Fuse>(cart).is_some());
     let flags = a.world().get::<ActorFlags>(cart).unwrap();
     assert!(flags.get(actor_flags::IGNITED).unwrap());
+}
+
+/// The player's `projectile` flies into what stands at (8.5, 8.5).
+fn shoot(a: &mut Arena, projectile: ActorType, potion: Option<u8>) {
+    let player = a.player;
+    let spec = LaunchSpec {
+        potion,
+        ..LaunchSpec::default()
+    };
+    let shot = launch_with(a.world(), player, projectile, None, spec).unwrap();
+    a.world().entity_mut(shot).insert((
+        Position(DVec3::new(8.5, SURFACE + 0.2, 6.5)),
+        Velocity(DVec3::Z * 2.5),
+    ));
+    a.ticks(3);
+}
+
+/// A hit that breaks a vehicle takes it out of the world at once. What the
+/// projectile, the weapon or the bolt goes on to do to its target finds
+/// nothing there.
+#[test]
+fn nothing_follows_a_hit_that_broke_a_vehicle() {
+    type Strike = fn(&mut Arena, Entity);
+    // An arrow's aux value is its potion's plus one: 17 is slowness, 23
+    // harming.
+    let strikes: [(&str, Strike); 7] = [
+        ("an arrow of slowness", |a, _| {
+            shoot(a, ActorType::Arrow, Some(18));
+        }),
+        ("an arrow of harming", |a, _| {
+            shoot(a, ActorType::Arrow, Some(24));
+        }),
+        ("a shulker bullet", |a, _| {
+            shoot(a, ActorType::ShulkerBullet, None);
+        }),
+        ("an enchanted sword", |a, vehicle| {
+            let sword = world_stack(a.world(), "minecraft:diamond_sword", 1).unwrap();
+            let sword = with_enchantments(
+                &sword,
+                [
+                    (Enchantment::FireAspect, 2),
+                    (Enchantment::Knockback, 2),
+                    (Enchantment::BaneOfArthropods, 5),
+                ],
+            );
+            let player = a.player;
+            let mut main = a.world().get_mut::<MainInventory>(player).unwrap();
+            main.0.set_item(0, sword).unwrap();
+            a.move_player(DVec3::new(8.5, SURFACE, 7.0));
+            player_attack(a.world(), player, vehicle, &Default::default());
+        }),
+        ("a bolt of lightning", |a, _| {
+            lightning::summon(a.world(), DVec3::new(8.5, SURFACE, 8.5));
+        }),
+        ("an explosion", |a, _| {
+            let blast = Blast {
+                centre: DVec3::new(8.5, SURFACE + 0.2, 7.0),
+                damage_centre: DVec3::new(8.5, SURFACE + 0.2, 7.0),
+                power: 4.0,
+                source: None,
+                breaks_blocks: false,
+                causes_fire: false,
+                max_resistance: f32::MAX,
+                damage_scaling: 1.0,
+                knockback_scaling: 1.0,
+                drop_chance: 1.0,
+                sound: "random.explode".into(),
+            };
+            explode(a.world(), &blast);
+        }),
+        ("a fire", |a, vehicle| {
+            ignite(a.world(), vehicle, 100);
+            hit(a, vehicle, 10.0, Cause::FireTick, false);
+        }),
+    ];
+    for identifier in [BOAT, CART] {
+        for (name, strike) in &strikes {
+            let mut a = world_of(40);
+            let vehicle = a.adult(identifier, DVec3::new(8.5, SURFACE, 8.5));
+            strike(&mut a, vehicle);
+            a.ticks(2);
+            assert!(!exists(&mut a, vehicle), "{identifier}, {name}");
+        }
+    }
+}
+
+/// What gives effects and fire asks first whether its target is there, and
+/// a vehicle has no effects.
+#[test]
+fn a_vehicle_takes_no_effects() {
+    let slow = || ActiveEffect::new(0, 200);
+    let mut a = world_of(41);
+    let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE, 8.5));
+    let given = effects::give(a.world(), boat, EffectType::SLOWNESS, slow());
+    assert_eq!(given, None);
+    a.world().despawn(boat);
+    let given = effects::give(a.world(), boat, EffectType::SLOWNESS, slow());
+    assert_eq!(given, None);
+    ignite(a.world(), boat, 100);
+}
+
+/// Carts that overlap push each other apart and come to rest, however many:
+/// none of them gets faster than a cart runs.
+#[test]
+fn a_crowd_of_carts_spreads_out_and_rests() {
+    let mut a = world_of(42);
+    for x in -15..=30 {
+        rail(&mut a, IVec3::new(x, 64, 8), RAIL, EAST_WEST, false);
+    }
+    let carts: Vec<Entity> = (0..8)
+        .map(|index| {
+            let x = 8.1 + 0.1 * f64::from(index);
+            a.adult(CART, DVec3::new(x, ON_RAIL, 8.5))
+        })
+        .collect();
+    for tick in 0..200 {
+        a.ticks(1);
+        for &cart in &carts {
+            let speed = velocity(&mut a, cart).length();
+            assert!(speed <= 0.4 + 1e-9, "tick {tick}: {speed}");
+        }
+    }
+    let mut places = Vec::new();
+    for &cart in &carts {
+        let speed = velocity(&mut a, cart).length();
+        assert!(speed < 0.01, "{speed}");
+        let feet = a.feet(cart);
+        assert!((feet.y - ON_RAIL).abs() < 1e-9, "{feet}");
+        places.push(feet.x);
+    }
+    places.sort_by(f64::total_cmp);
+    for pair in places.windows(2) {
+        assert!(pair[1] - pair[0] > 0.98 - 1e-6, "{places:?}");
+    }
+}
+
+/// A cart that was just set down lies along x, whatever its rails do. One
+/// that runs into it along z moves it all the same.
+#[test]
+fn a_cart_moves_one_that_lies_across_its_rails() {
+    let mut a = world_of(43);
+    for z in 2..=11 {
+        rail(&mut a, IVec3::new(8, 64, z), RAIL, NORTH_SOUTH, false);
+    }
+    let resting = a.adult(CART, DVec3::new(8.5, ON_RAIL, 6.5));
+    let moving = a.adult(CART, DVec3::new(8.5, ON_RAIL, 3.5));
+    set_velocity(&mut a, moving, DVec3::Z * 0.4);
+    a.ticks(40);
+    assert!(a.feet(resting).z > 6.6, "{}", a.feet(resting));
+}
+
+/// Blocks that are not loaded are solid, but no wall that takes the speed of
+/// a cart: it waits for them and goes on.
+#[test]
+fn a_cart_waits_for_the_world_to_load() {
+    let mut a = world_of(44);
+    for x in 20..=31 {
+        rail(&mut a, IVec3::new(x, 64, 8), RAIL, EAST_WEST, false);
+    }
+    let cart = a.adult(CART, DVec3::new(29.5, ON_RAIL, 8.5));
+    set_velocity(&mut a, cart, DVec3::X * 0.4);
+    a.ticks(40);
+    let waiting = a.feet(cart);
+    assert!((30.5..31.6).contains(&waiting.x), "{waiting}");
+    let speed = velocity(&mut a, cart).x;
+    assert!(speed > 0.2, "{speed}");
+
+    let mut column = Chunk::new(2, 0);
+    let rails = state(RAIL, &[("rail_direction", StateValue::Int(EAST_WEST))]);
+    for x in 0..16 {
+        for z in 0..16 {
+            column.set_block(x, 63, z, block("minecraft:grass_block"));
+        }
+        column.set_block(x, 64, 8, rails);
+    }
+    let mut viewers = ChunkViewers::default();
+    viewers.insert(a.player);
+    let chunk = a.world().spawn((ChunkData::new(column), viewers)).id();
+    a.world()
+        .resource_mut::<ChunkManager>()
+        .insert(ChunkPosition::new(2, 0), chunk);
+    a.ticks(10);
+    assert!(a.feet(cart).x > 32.5, "{}", a.feet(cart));
+}
+
+/// The tags of an actor record.
+fn tags(record: &[u8]) -> HashMap<String, NBTTag> {
+    match NBTTag::read(&mut &record[..], LittleEndian).unwrap() {
+        NBTTag::Compound(compound) => compound.0,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A command block minecart of a world made on BDS keeps its command, and
+/// every other tag this server has no use for, through a load and a save.
+#[test]
+fn a_minecart_is_saved_with_all_its_record_had() {
+    let mut a = world_of(45);
+    let cart = a.adult(COMMAND_CART, DVec3::new(8.5, SURFACE, 8.5));
+    let mut record = tags(&encode_for_tests(a.world(), cart));
+    a.world().despawn(cart);
+    let unknown = [
+        ("Command", NBTTag::String("say hi".into())),
+        ("CustomDisplayTile", NBTTag::Byte(1u8.into())),
+        ("DisplayOffset", NBTTag::Int(8i32.into())),
+    ];
+    for (name, value) in &unknown {
+        record.insert((*name).to_owned(), value.clone());
+    }
+    let label = NBTTag::String("kept".into());
+    let labels = NBTTag::List(zuri_nbt::tag::List(vec![label]));
+    record.insert("Tags".to_owned(), labels);
+    let mut bytes = Vec::new();
+    NBTTag::Compound(record.into())
+        .write(&mut bytes, LittleEndian)
+        .unwrap();
+
+    let cart = restore_mob(a.world(), &bytes).unwrap();
+    a.ticks(5);
+    let saved = tags(&encode_for_tests(a.world(), cart));
+    for (name, value) in &unknown {
+        assert_eq!(saved.get(*name), Some(value), "{name}");
+    }
+    assert!(saved.contains_key("Tags"));
+    // What the actor lost since is not brought back from its old record.
+    a.world().entity_mut(cart).remove::<Tags>();
+    let saved = tags(&encode_for_tests(a.world(), cart));
+    assert!(!saved.contains_key("Tags"));
+    assert!(saved.contains_key("Command"));
+}
+
+/// `tntExplosionDropDecay` counts for a TNT minecart as for TNT: off, every
+/// block it breaks drops; on, one in its power.
+#[test]
+fn a_tnt_minecart_drops_what_it_breaks_by_the_rule_of_tnt() {
+    for decays in [false, true] {
+        let mut a = world_of(46);
+        a.world()
+            .resource_mut::<GameRules>()
+            .set(GameRule::TntExplosionDropDecay, decays);
+        a.move_player(DVec3::new(-12.5, SURFACE, -12.5));
+        let cart = a.adult(TNT_CART, DVec3::new(8.5, SURFACE, 8.5));
+        hit(&mut a, cart, 100.0, Cause::EntityExplosion, false);
+        for _ in 0..5 {
+            if !exists(&mut a, cart) {
+                break;
+            }
+            a.ticks(1);
+        }
+        assert!(!exists(&mut a, cart));
+        let air = Some(block("minecraft:air"));
+        let floor = (0..16).flat_map(|x| (0..16).map(move |z| (x, 63, z)));
+        let broken = floor.filter(|at| block_at(a.world(), *at) == air).count() as u32;
+        assert!(broken > 8, "{broken}");
+        let dropped: u32 = a.take_drops().iter().map(|(_, count)| count).sum();
+        if decays {
+            assert!(dropped < broken, "{dropped} of {broken}");
+        } else {
+            assert_eq!(dropped, broken);
+        }
+    }
+}
+
+/// An enderman's own events (`minecraft:environment_sensor`): one in a
+/// minecart does not teleport, and does again once it is out.
+#[test]
+fn an_enderman_teleports_only_while_it_rides_nothing() {
+    let mut a = world_of(47);
+    let cart = a.adult(CART, DVec3::new(8.5, SURFACE, 8.5));
+    let enderman = still(&mut a, "minecraft:enderman", DVec3::new(4.5, SURFACE, 4.5));
+    let teleports = |a: &mut Arena| {
+        a.world()
+            .get::<components::TeleportConfig>(enderman)
+            .is_some()
+    };
+    assert!(teleports(&mut a));
+    mount(a.world(), enderman, cart, Boarding::Placed).unwrap();
+    a.ticks(3);
+    assert_eq!(mount_of(a.world(), enderman), Some(cart));
+    assert!(!teleports(&mut a));
+    dismount(a.world(), enderman, Leave::Unseated);
+    a.ticks(3);
+    assert!(teleports(&mut a));
 }
