@@ -24,7 +24,8 @@
 //! same players online listed them differently); unastar lists players in
 //! join order.
 
-use std::collections::BTreeMap;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::{Component, Entity, Resource, World};
@@ -161,8 +162,17 @@ pub fn free_colour(taken: impl IntoIterator<Item = u32>) -> u32 {
 /// each session's colour, from the moment its join reaches `StartGame` until
 /// the player leaves. BDS counts a joining player (and has given it a colour)
 /// before `StartGame`, so the place is reserved there, off the game thread.
+///
+/// It also knows which session plays with which account ([`Self::lease`]).
 #[derive(Resource, Debug, Clone, Default)]
-pub struct OnlineRoster(Arc<Mutex<BTreeMap<u64, u32>>>);
+pub struct OnlineRoster(Arc<Mutex<Online>>);
+
+#[derive(Debug, Default)]
+struct Online {
+    colours: BTreeMap<u64, u32>,
+    /// The session each account is joining, playing or leaving with.
+    accounts: HashMap<Uuid, u64>,
+}
 
 impl OnlineRoster {
     /// Reserves `session`'s place: the [`free_colour`] among everyone online
@@ -183,29 +193,54 @@ impl OnlineRoster {
     /// `session`'s colour and the number online, reserving its place when it
     /// has none yet.
     pub fn join(&self, session: u64) -> (u32, usize) {
-        let mut online = self.0.lock();
-        let colour = match online.get(&session) {
+        let colours = &mut self.0.lock().colours;
+        let colour = match colours.get(&session) {
             Some(colour) => *colour,
             None => {
-                let colour = free_colour(online.values().copied());
-                online.insert(session, colour);
+                let colour = free_colour(colours.values().copied());
+                colours.insert(session, colour);
                 colour
             }
         };
-        (colour, online.len())
+        (colour, colours.len())
     }
 
-    /// Gives `session`'s place and colour back (it left); returns how many
-    /// stay online.
+    /// Gives `session`'s place, colour and account back (it left); returns how
+    /// many stay online. A player that leaves is saved before this: its account
+    /// may join again from here on.
     pub fn leave(&self, session: u64) -> usize {
         let mut online = self.0.lock();
-        online.remove(&session);
-        online.len()
+        online.accounts.retain(|_, holder| *holder != session);
+        online.colours.remove(&session);
+        online.colours.len()
+    }
+
+    /// Leases `account` to `session`, or `None` while another session has it.
+    ///
+    /// A join takes the lease before it reads the player's record, and the
+    /// game loop gives it back ([`Self::leave`]) once the record of the leaving
+    /// player is written. So an account is in the world once, and no record is
+    /// read that a session still playing or being saved is about to replace:
+    /// either would double everything the player carries. Dropping the lease
+    /// before [`AccountLease::keep`] gives the account back.
+    pub fn lease(&self, session: u64, account: Uuid) -> Option<AccountLease> {
+        match self.0.lock().accounts.entry(account) {
+            Entry::Occupied(_) => return None,
+            Entry::Vacant(free) => {
+                free.insert(session);
+            }
+        }
+        Some(AccountLease {
+            roster: self.clone(),
+            session,
+            account,
+            kept: false,
+        })
     }
 
     /// How many players are online, joining ones included.
     pub fn len(&self) -> usize {
-        self.0.lock().len()
+        self.0.lock().colours.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -243,6 +278,34 @@ impl Drop for Reservation {
     fn drop(&mut self) {
         if !self.kept {
             self.roster.leave(self.session);
+        }
+    }
+}
+
+/// An account held by a join in progress ([`OnlineRoster::lease`]).
+#[derive(Debug)]
+pub struct AccountLease {
+    roster: OnlineRoster,
+    session: u64,
+    account: Uuid,
+    kept: bool,
+}
+
+impl AccountLease {
+    /// The game loop has the player now; its leave gives the account back.
+    pub fn keep(mut self) {
+        self.kept = true;
+    }
+}
+
+impl Drop for AccountLease {
+    fn drop(&mut self) {
+        if self.kept {
+            return;
+        }
+        let accounts = &mut self.roster.0.lock().accounts;
+        if accounts.get(&self.account) == Some(&self.session) {
+            accounts.remove(&self.account);
         }
     }
 }

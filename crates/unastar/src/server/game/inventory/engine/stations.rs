@@ -288,9 +288,11 @@ impl Request<'_, '_> {
         Ok(())
     }
 
-    /// A station's output is lost unless the request puts all of it somewhere.
-    pub(super) fn station_output_left(&self) -> bool {
-        self.station_use.is_some()
+    /// What a grid or a station made of the inputs is lost unless the request
+    /// puts all of it somewhere. (What a creative player picks is made of
+    /// nothing.)
+    pub(super) fn output_left(&self) -> bool {
+        self.consumption.iter().any(Option::is_some)
             && !self
                 .staging
                 .get(self.stores, (Store::Ui, CREATED_OUTPUT_SLOT))

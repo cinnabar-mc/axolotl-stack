@@ -316,6 +316,11 @@ impl Request<'_, '_> {
             .ctx
             .screen
             .rule(info.fullcontainername.container_name)?;
+        // The window outlives its slots when the block's chunk unloads or a
+        // chest loses its other half: there is nothing to move then.
+        if rule.store == Store::Block && self.stores.block.is_none() {
+            return None;
+        }
         let index = rule.index(info.slot)?;
         Some(Slot {
             rule,
@@ -664,7 +669,7 @@ impl Request<'_, '_> {
         {
             return Err(Status::Expecteditemslotnotfullyconsumed);
         }
-        if self.station_output_left() {
+        if self.output_left() {
             return Err(Status::Error);
         }
         Ok(())
@@ -1541,6 +1546,36 @@ mod regressions {
         );
     }
 
+    /// The chunk of an open chest unloaded, or the chest lost its other half:
+    /// the window is still open, but there are no slots behind it. A request
+    /// into them used to stop the server.
+    #[test]
+    fn a_window_whose_block_is_gone_takes_and_gives_nothing() {
+        use crate::entity::components::BlockScreen;
+        let mut h = Harness::new();
+        let original = h.seed(0, 8);
+        h.screen = ScreenKind::Block(BlockScreen {
+            kind: crate::block_entity::ContainerKind::Chest,
+            at: glam::IVec3::ZERO,
+            size: 27,
+        });
+        let chest = || slot(Name::Levelentitycontainer, 0, 0);
+        assert_eq!(
+            status(&h.run(-1, vec![take(8, main(0, original), chest())])),
+            Status::Failedtovalidatedstslot
+        );
+        assert_eq!(
+            status(&h.run(-3, vec![take(1, chest(), main(1, 0))])),
+            Status::Failedtovalidatesrcslot
+        );
+        assert_eq!(h.main.item(0).unwrap().count, 8);
+        h.block = Some(Inventory::new(27));
+        assert_eq!(
+            status(&h.run(-5, vec![take(8, main(0, original), chest())])),
+            Status::Success
+        );
+    }
+
     #[test]
     fn invalid_request_ids_are_fatal_and_cannot_mutate_or_assign_cache() {
         for id in [0, 1, 2, -2, i32::MIN] {
@@ -1791,6 +1826,21 @@ mod regressions {
                 assert_eq!(h.main.item(0).unwrap().count, 3);
                 assert!(h.main.item(1).unwrap().is_empty());
                 assert!(h.cache.entries.is_empty());
+            }
+        }
+
+        /// The created output lives for one request: what the request leaves
+        /// there would be gone, and the logs with it.
+        #[test]
+        fn a_craft_that_leaves_some_of_its_output_changes_nothing() {
+            for taken in [None, Some(3)] {
+                let mut h = Harness::new();
+                let input = seed(&mut h, 28, "minecraft:oak_log", 1);
+                let mut actions = vec![craft(planks(), 1), consume(1, 28, input)];
+                actions.extend(taken.map(|taken| output(taken, -1, 0)));
+                assert_eq!(status(&h.run(-1, actions)), Status::Error, "{taken:?}");
+                assert_eq!(h.ui.item(28).unwrap().count, 1);
+                assert!(h.main.item(0).unwrap().is_empty());
             }
         }
 

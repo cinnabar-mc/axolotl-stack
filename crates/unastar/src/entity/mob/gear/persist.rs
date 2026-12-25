@@ -16,6 +16,11 @@
 //! gives for Bedrock actors ("Entity format/Components"); no BDS record of a
 //! mob with an inventory has been read here. Empty slots, which BDS may
 //! write, are read as empty.
+//!
+//! Two things a mob holds for a tick or more between its hands have tags of our
+//! own, or a save in between would lose them: `PendingEquip`, a list of the one
+//! item it took from the ground and has not put on yet, and `OwesTrade` (Byte),
+//! a piglin that put currency away and has not paid for it yet.
 
 use std::collections::HashMap;
 
@@ -23,7 +28,10 @@ use bevy_ecs::prelude::*;
 use zuri_nbt::{NBTTag, tag};
 
 use super::inventory::MobInventory;
-use super::{CanPickUpLoot, GearItem, GearSlot, MobEquipment, spawn::roll_loot_pickup};
+use super::{
+    CanPickUpLoot, GearItem, GearSlot, MobEquipment, PendingEquip, spawn::roll_loot_pickup,
+};
+use crate::entity::mob::ai::admire::OwesTrade;
 use crate::entity::mob::components::PickupItemsGoal;
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
@@ -87,6 +95,8 @@ fn item_nbt(item: &GearItem) -> NBTTag {
 
 /// `InventoryVersion`: the game version whose item form `ChestItems` has.
 const INVENTORY_VERSION: &str = "1.26.51";
+const PENDING_EQUIP: &str = "PendingEquip";
+const OWES_TRADE: &str = "OwesTrade";
 
 /// The tags of what `mob` carries, none for a mob without an inventory.
 fn save_inventory(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
@@ -183,6 +193,16 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     if let Some(CanPickUpLoot(can)) = world.get::<CanPickUpLoot>(mob) {
         out.push(("canPickupItems", byte(*can)));
         out.push(("hasSetCanPickupItems", byte(true)));
+    }
+    if let Some(PendingEquip(stack)) = world.get::<PendingEquip>(mob) {
+        let item = item_nbt(&GearItem {
+            stack: stack.clone(),
+            picked_up: true,
+        });
+        out.push((PENDING_EQUIP, list([item])));
+    }
+    if world.get::<OwesTrade>(mob).is_some() {
+        out.push((OWES_TRADE, byte(true)));
     }
     out
 }
@@ -320,6 +340,11 @@ pub fn restore(
     };
     let can_pickup = flag("canPickupItems")?;
     let has_set = flag("hasSetCanPickupItems")?;
+    let owes_trade = flag(OWES_TRADE)?;
+    let pending = match items(fields, PENDING_EQUIP, 1)? {
+        Some(list) => read_item(world, &list[0], PENDING_EQUIP)?.0,
+        None => ItemStack::empty(),
+    };
 
     let has_equipment = world.get::<MobEquipment>(mob).is_some();
     if has_equipment || !chances.is_empty() || saved.iter().any(|(_, (s, _))| !s.is_empty()) {
@@ -341,6 +366,12 @@ pub fn restore(
     {
         // A record without the roll rolls it now, as a reload does.
         roll_loot_pickup(world, mob);
+    }
+    if !pending.is_empty() {
+        world.entity_mut(mob).insert(PendingEquip(pending));
+    }
+    if owes_trade {
+        world.entity_mut(mob).insert(OwesTrade);
     }
     Ok(())
 }
