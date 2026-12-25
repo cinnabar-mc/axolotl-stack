@@ -145,7 +145,7 @@ fn fits<W: BlockWorld>(
     if p.unburied {
         let top = t.size[1] - 1;
         for (_, cell, entry) in t.cells() {
-            if cell.y == top
+            if cell[1] == top
                 && !bb::air(t.state(entry, rotation)[0])
                 && ctx.get(world_pos(raised, cell, rotation).offset(0, 1, 0)) != bb::AIR
             {
