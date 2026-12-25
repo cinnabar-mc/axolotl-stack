@@ -567,6 +567,7 @@ fn hits_that_may_not_reflect_leave_the_projectile_alone() {
         ("in reach", FIREBALL, near, GameMode::Creative, 0.0, true),
         ("too far", FIREBALL, far, GameMode::Creative, 0.0, false),
         ("spectator", FIREBALL, near, GameMode::Spectator, 0.0, false),
+        ("visitor", FIREBALL, near, GameMode::Creative, 0.0, false),
         (
             "no number",
             FIREBALL,
@@ -592,6 +593,14 @@ fn hits_that_may_not_reflect_leave_the_projectile_alone() {
         let flying = DVec3::NEG_X * 1.6;
         let ball = shot(&mut a, actor, owner, at, flying);
         let world = a.world();
+        if name == "visitor" {
+            let visitor = crate::command::exec::PermissionLevel::Visitor;
+            crate::server::game::client_packets::permissions::set_access(
+                world,
+                player,
+                visitor.into(),
+            );
+        }
         assert_eq!(struck_by_player(world, player, ball), reflects, "{name}");
         let velocity = world.get::<Velocity>(ball).unwrap().0;
         assert_eq!(velocity != flying, reflects, "{name}: {velocity}");

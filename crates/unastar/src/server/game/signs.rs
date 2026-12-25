@@ -411,6 +411,22 @@ pub(crate) fn client_edit(world: &mut World, player: Entity, pos: IVec3, nbt: &N
     close(world, player, pos, actor);
 }
 
+/// Ends the edit `player` has open, without its text: the sign is released
+/// for the others, and what the client still sends for it is not read.
+pub(crate) fn stop_editing(world: &mut World, player: Entity) {
+    let Some(pos) = world
+        .get_resource_mut::<OpenSigns>()
+        .and_then(|mut open| open.0.remove(&player))
+    else {
+        return;
+    };
+    if sign_at(world, pos).is_some()
+        && let Some(actor) = block_actors::read(world, pos)
+    {
+        close(world, player, pos, actor);
+    }
+}
+
 /// `player`'s edit of the sign at `pos` is over: `actor` is stored and sent to
 /// everyone without its lock.
 fn close(world: &mut World, player: Entity, pos: IVec3, mut actor: tag::Compound) {
@@ -480,6 +496,44 @@ mod tests {
         };
         assert!(read_edit(&edit(4)).is_some());
         assert!(read_edit(&edit(16)).is_none());
+    }
+
+    /// A player made a visitor with a sign's editor open writes nothing on it,
+    /// and leaves it to the others.
+    #[test]
+    fn a_player_that_may_not_build_any_more_loses_its_editor() {
+        use crate::command::exec::PermissionLevel;
+        use crate::command::exec::test_support::Harness;
+        use crate::server::game::client_packets::permissions::set_access;
+        let state = crate::registry::BlockRegistry::vanilla()
+            .default_state_id_by_name("minecraft:standing_sign")
+            .unwrap();
+        for (demoted, written) in [(false, "mine"), (true, "")] {
+            let mut h = Harness::new();
+            let player = h.player("Alice", false);
+            let pos = IVec3::new(5, 64, 5);
+            crate::server::game::blocks::set_block(h.world(), pos, state, false);
+            placed(h.world(), player, pos);
+            let locked = |h: &mut Harness| {
+                let sign = block_actors::read(h.world(), pos).unwrap();
+                sign.0.get("LockedForEditingBy") != Some(&long(UNLOCKED))
+            };
+            assert!(locked(&mut h));
+            if demoted {
+                set_access(h.world(), player, PermissionLevel::Visitor.into());
+                assert!(!locked(&mut h), "the others may edit it");
+            }
+            let mut edit = blank("Sign", pos, UNLOCKED);
+            let front = side_mut(&mut edit, true).unwrap();
+            front.0.insert("Text".into(), string("mine"));
+            let edit = BlockEntity::from_bedrock_compound(edit).unwrap();
+            client_edit(h.world(), player, pos, edit.network_nbt());
+            let sign = block_actors::read(h.world(), pos).unwrap();
+            let Some(NBTTag::Compound(front)) = sign.0.get("FrontText") else {
+                panic!("front text");
+            };
+            assert_eq!(text_of(front), written);
+        }
     }
 
     #[test]

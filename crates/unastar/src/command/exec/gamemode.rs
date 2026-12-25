@@ -98,7 +98,7 @@ pub fn set_game_mode(world: &mut World, player: Entity, mode: GameMode) {
 
 /// Makes a player follow the world's default game mode (`/gamemode default`,
 /// [`change_game_mode`]).
-fn follow_default_game_mode(world: &mut World, player: Entity) {
+pub(crate) fn follow_default_game_mode(world: &mut World, player: Entity) {
     let mode = world
         .get_resource::<ServerConfigResource>()
         .map_or(GameMode::Survival, |config| config.0.default_gamemode);

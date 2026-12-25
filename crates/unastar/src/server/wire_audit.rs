@@ -22,6 +22,7 @@ const BLOCK_SOUNDS: &[&str] = &[
     "place",
     "break.block",
     "fall",
+    "land",
     "step",
     "item.use.on",
     "chest.open",

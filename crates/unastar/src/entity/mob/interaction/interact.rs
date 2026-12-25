@@ -39,6 +39,7 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
 use crate::entity::mob::{MobKind, SpawnCause, constants, spawn_mob};
 use crate::item::ItemStack;
+use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{send_slot, world_stack};
 
@@ -58,7 +59,7 @@ pub fn player_interact(
     ) else {
         return;
     };
-    if mode == GameMode::Spectator {
+    if mode == GameMode::Spectator || !may(world, player, Ability::DoorsAndSwitches) {
         return;
     }
     if transaction.slot != i32::from(slot) {

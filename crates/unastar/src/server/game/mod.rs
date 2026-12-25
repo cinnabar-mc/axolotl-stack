@@ -3,6 +3,7 @@
 //! This module provides the pure ECS server implementation,
 //! replacing the legacy Server struct.
 
+pub(crate) mod appearance;
 pub mod attributes;
 pub(crate) mod block_actors;
 mod block_drops;
@@ -1020,6 +1021,9 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 sync_spatial_chunks,
+                appearance::skin::change_skins,
+                appearance::equipment::sync_player_equipment,
+                appearance::equipment::show_reported_hands,
                 crate::server::player_view::sync_player_viewers,
                 broadcast_block_updates,
                 sync_actor_viewers,
@@ -1277,16 +1281,16 @@ impl GameServer {
     }
 
     pub fn spawn_player(&mut self, data: PlayerSpawnData) -> crate::storage::StorageResult<Entity> {
-        self.spawn_player_with_login(data, None)
+        self.spawn_player_with_entry(data, None)
     }
 
-    /// [`Self::spawn_player`] with the player's validated login client data,
-    /// which its player-list entry (skin, platform) is built from; without
-    /// it the entry carries an empty skin.
-    pub fn spawn_player_with_login(
+    /// [`Self::spawn_player`] with the player's list entry (skin, platform),
+    /// which the connection task built from its login; without it the entry
+    /// carries a plain skin.
+    pub fn spawn_player_with_entry(
         &mut self,
         data: PlayerSpawnData,
-        client_data: Option<&jolyne::auth::ClientData>,
+        roster_entry: Option<roster::RosterEntry>,
     ) -> crate::storage::StorageResult<Entity> {
         let player_uuid = data
             .uuid
@@ -1310,11 +1314,11 @@ impl GameServer {
             .unwrap()
             .0;
         let default_gamemode = config.default_gamemode;
-        let operator = self
+        let permission_level = self
             .ecs
             .world()
             .resource::<crate::command::exec::OperatorList>()
-            .grants(&data.display_name, data.xuid.as_deref());
+            .level(&data.display_name, data.xuid.as_deref());
 
         let mut rotation = Rotation::default();
         let mut game_mode = default_gamemode;
@@ -1465,13 +1469,13 @@ impl GameServer {
             books::InteractText::default(),
             effects::SentVisibleEffects::default(),
             PlayerEnchanting::with_seed(enchanting_seed),
+            appearance::equipment::ShownEquipment::default(),
         ));
-        if operator {
-            self.ecs
-                .world_mut()
-                .entity_mut(entity)
-                .insert(crate::command::Operator);
-        }
+        client_packets::permissions::set_access(
+            self.ecs.world_mut(),
+            entity,
+            permission_level.into(),
+        );
         // The `/spawnpoint`, `/tag` and `/recipe` state saved with the player.
         let mut player = self.ecs.world_mut().entity_mut(entity);
         if let Some(point) = spawn_point {
@@ -1506,14 +1510,16 @@ impl GameServer {
             .world()
             .resource::<roster::OnlineRoster>()
             .join(data.session_id);
-        let roster_entry = roster::RosterEntry::new(
-            player_uuid,
-            runtime_id,
-            &player_name_for_roster,
-            player_xuid.as_deref(),
-            client_data.unwrap_or(&jolyne::auth::ClientData::default()),
-            colour,
-        );
+        let roster_entry = roster_entry.unwrap_or_else(|| {
+            roster::RosterEntry::new(
+                player_uuid,
+                runtime_id,
+                &player_name_for_roster,
+                player_xuid.as_deref(),
+                &jolyne::auth::ClientData::default(),
+                colour,
+            )
+        });
         self.ecs.world_mut().entity_mut(entity).insert(roster_entry);
 
         self.ecs.world_mut().write_message(PlayerSpawnedEvent {
@@ -1523,6 +1529,7 @@ impl GameServer {
         });
         self.send_join_packets(entity);
         self.announce_join(entity);
+        appearance::skin::owe_large_skins(self.ecs.world_mut(), entity);
         info!(session_id = data.session_id, "Player spawned as ECS entity");
         Ok(entity)
     }

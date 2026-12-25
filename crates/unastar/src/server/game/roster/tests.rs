@@ -321,7 +321,7 @@ mod server {
         .collect();
         reservation.keep();
         server
-            .spawn_player_with_login(
+            .spawn_player_with_entry(
                 PlayerSpawnData {
                     session_id: session,
                     display_name: name.into(),
@@ -333,7 +333,7 @@ mod server {
                     saved_data: None,
                     chunk_radius: 2,
                 },
-                Some(&client),
+                Some(own),
             )
             .unwrap();
         (before, outbound_rx)

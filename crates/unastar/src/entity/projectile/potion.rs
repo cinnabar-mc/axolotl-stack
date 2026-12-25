@@ -29,6 +29,7 @@ use crate::entity::mob::constants::{
 use crate::entity::mob::net::sound::level_event;
 use crate::entity::mob::state::Dead;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::may_hurt;
 use crate::server::game::item_use::food::potion_effects;
 use crate::server::game::types::ItemRegistryResource;
 
@@ -67,7 +68,7 @@ fn distance_to_box(point: DVec3, aabb: &Aabb) -> f64 {
 pub(super) fn splash(
     world: &mut World,
     projectile: Entity,
-    _owner: Option<Entity>,
+    owner: Option<Entity>,
     at: DVec3,
     target: Target,
 ) {
@@ -116,6 +117,8 @@ pub(super) fn splash(
         };
         splashed.extend(factor.map(|factor| (mob, factor)));
     }
+    // Nobody else gets anything from a thrower who may not hurt them.
+    splashed.retain(|(actor, _)| owner.is_none_or(|owner| may_hurt(world, owner, *actor)));
     for (actor, factor) in splashed {
         for &(effect, amplifier, duration) in effects {
             if matches!(

@@ -45,6 +45,7 @@ use crate::entity::mob::constants::{
 use crate::entity::mob::net::sound::level_event;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
+use crate::server::game::client_packets::permissions::may_hurt;
 use crate::server::game::item_use::food::potion_effects;
 
 /// How far above the hit the cloud is.
@@ -308,6 +309,9 @@ fn look(world: &mut World, cloud: Entity, centre: DVec3, age: u64, bodies: &[Bod
         if (!state.rules.affect_owner && state.thrower == Some(actor))
             || state.next_use.contains_key(&actor)
             || !state.holds(centre, feet, height)
+            || state
+                .thrower
+                .is_some_and(|thrower| !may_hurt(world, thrower, actor))
         {
             continue;
         }
