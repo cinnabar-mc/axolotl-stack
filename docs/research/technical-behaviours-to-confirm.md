@@ -96,6 +96,18 @@ What BDS 1.26.51 really duplicates, so that each one can be left out knowingly o
 | D7 | Saddles, armour, wool, bowls and buckets taken twice by two clicks or two players | open |
 | D8 | Crash or kill of the server between saving players and saving chunks | open |
 | D9 | Books, maps, bundles and shulker boxes copied with their content by crafting, loom or cartography requests | open |
+| D10 | A second login of an account that is playing, or that left in the same second: which session ends, with which reason, and what the newcomer carries | open |
+| D11 | A stop, a kill and a chunk that unloads with items and experience on the ground, falling blocks, primed TNT, arrows and tridents: what is there again, and whether its time ran on | open |
+| D12 | A player that drops or hands over items and leaves at once, then a kill of the server: who has them after the start | open |
+| D13 | A container window while the player walks away: at which distance it closes, and what a request into it does after the chunk unloaded | open |
+| D14 | A potion of harming that kills its drinker: whether the potion, a bottle or nothing drops | open |
+| D15 | A craft request that takes only a part of what it made, or nothing: refused, or the rest gone | open |
+| D16 | What a flower pot, a jukebox, a campfire and a full composter give when a hand, an explosion, water, a piston and `/setblock` in each mode break them | open |
+| D17 | A block with an inventory that a piston moves while the server stops or the chunk unloads | open |
+| D18 | A saddled pig struck by lightning, and a mob with picked-up equipment that turns into another one: what drops, what goes along | open |
+| D19 | Two endermen and one block, two mobs and one item, a mob that dies in the tick it picks something up | open |
+| D20 | What stays of a furnace's stored experience and of a brewing stand's fuel when they break, and whether brewing with dragon's breath leaves a bottle | open |
+| D21 | A chest that a piston is moving when an explosion reaches it: whether the chest or what it holds is left, and where | open |
 
 ## Known differences that are ours on purpose
 
