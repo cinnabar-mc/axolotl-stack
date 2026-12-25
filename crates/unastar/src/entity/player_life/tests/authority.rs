@@ -692,55 +692,69 @@ fn near_trusts_do_not_reach_far() {
     }
 }
 
-/// Give `h`'s player a riptide trident in hand and still water beside it.
-fn riptide_by_water(h: &mut Harness) {
-    use crate::entity::components::{HeldSlot, MainInventory};
-    use crate::item::enchant::with_enchantments;
-    use crate::item::test_support::stack;
-    use unastar_rules::ids::Enchantment;
-    let player = h.player;
-    let trident = with_enchantments(&stack("minecraft:trident", 1), [(Enchantment::Riptide, 3)]);
-    let slot = h.world().get::<HeldSlot>(player).unwrap().0;
-    *h.world()
-        .get_mut::<MainInventory>(player)
-        .unwrap()
-        .hotbar_mut(slot)
-        .unwrap() = trident;
-    h.set_block(HOME.floor().as_ivec3() + IVec3::X, *blocks::WATER);
-}
-
-/// A riptide spin started in water is trusted for at most 20 inputs.
+/// However many inputs a client sends, its player gets no farther than the time
+/// that went by allows: one that walks 40 inputs in a tick is corrected, not
+/// disconnected. One that was silent for as long catches up on all of it.
 #[test]
-fn a_riptide_spin_is_trusted_for_twenty_inputs() {
-    let mut h = harness(Difficulty::Easy);
-    let start = h.feet();
-    h.put(start);
-    riptide_by_water(&mut h);
-    for input in 1..=21 {
-        let mut flags = vec![Flag::Verticalcollision];
-        if input == 1 {
-            flags.push(Flag::Startspinattack);
+fn sending_more_inputs_moves_nobody_faster() {
+    use unastar_rules::movement::Controls;
+    use unastar_rules::movement::pace::BURST;
+    let ahead = Controls {
+        forward: 1.0,
+        ..Controls::default()
+    };
+    // The copy's way and the corrections of 40 inputs, `each` in a tick, after
+    // `silent` ticks without one. What the player could be behind by before is
+    // used up (more than the burst, if this machine was slow so far).
+    let run = |silent: usize, each: usize| {
+        let mut h = harness_sized(Difficulty::Peaceful, 4, 4);
+        let player = h.player;
+        let start = h.feet();
+        h.put(start);
+        h.idle();
+        h.idle();
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        let still = Controls::default();
+        let used = 4 * BURST as u64;
+        for tick in 0..used {
+            let input = h.predict(&mut client, &still, tick);
+            h.route(input);
         }
-        assert_eq!(stand(&mut h, start, flags), 0);
-        let judged = judgement(&mut h);
-        if input <= 20 {
-            assert_eq!(judged, Judgement::Trusted(Trust::Riptide), "input {input}");
-        } else {
-            assert!(
-                matches!(judged, Judgement::Judged(_)),
-                "input {input}: {judged:?}"
-            );
+        h.tick();
+        h.ticks(silent);
+        let from = copy_feet(&mut h);
+        let mut sent = corrections(h.drain()).len();
+        assert_eq!(sent, 0, "standing still");
+        let walk: Vec<_> = (0..40)
+            .map(|tick| h.predict(&mut client, &ahead, used + tick))
+            .collect();
+        for inputs in walk.chunks(each) {
+            for input in inputs {
+                h.route(input.clone());
+            }
+            h.tick();
+            sent += corrections(h.drain()).len();
         }
-    }
+        (copy_feet(&mut h).distance(from), sent)
+    };
+    let (honest, corrected) = run(0, 1);
+    assert_eq!(corrected, 0);
+    assert!(honest > 6.0, "{honest}");
+    let (fast, corrected) = run(0, 40);
+    assert!(corrected > 0);
+    assert!(fast < honest * 0.5, "{fast} of {honest}");
+    let (caught_up, corrected) = run(40, 40);
+    assert_eq!(corrected, 0);
+    assert!((caught_up - honest).abs() < 1.0e-3, "{caught_up}, {honest}");
 }
 
 /// Inputs the simulation does not reproduce are trusted, each for its
 /// reason, and only where it applies: swift sneak sneaking, depth strider
-/// next to water, soul speed on soul soil, a riptide trident's spin started
-/// in water, a block at eye height (a crawl space), powder snow. What
-/// the movement differential verified is judged: speed, slowness,
-/// levitation, jump boost, ice, ladders, honey, scaffolding, lava, bubble
-/// columns.
+/// next to water, soul speed on soul soil, a block at eye height (a crawl
+/// space), powder snow. A riptide trident is not one: the server throws its
+/// player itself, so a client that says it spins goes nowhere. What the
+/// movement differential verified is judged: speed, slowness, levitation, jump
+/// boost, ice, ladders, honey, scaffolding, lava, bubble columns.
 #[test]
 fn situations_the_simulation_does_not_cover_are_trusted() {
     use crate::entity::components::{
@@ -770,7 +784,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
 
     type Setup = fn(&mut Harness) -> Vec<Flag>;
     type Case = (&'static str, Setup, Option<Trust>);
-    let cases: [Case; 21] = [
+    let cases: [Case; 19] = [
         ("nothing", |_| Vec::new(), None),
         (
             "levitation",
@@ -862,30 +876,15 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
         (
             "a riptide spin by water",
             |h| {
-                riptide_by_water(h);
-                vec![Flag::Startspinattack]
-            },
-            Some(Trust::Riptide),
-        ),
-        (
-            "a riptide spin on land",
-            |h| {
-                riptide_by_water(h);
-                h.set_block(HOME.floor().as_ivec3() + IVec3::X, *blocks::AIR);
-                vec![Flag::Startspinattack]
-            },
-            None,
-        ),
-        (
-            "a spin without riptide",
-            |h| {
                 let player = h.player;
+                let trident =
+                    with_enchantments(&stack("minecraft:trident", 1), [(Enchantment::Riptide, 3)]);
                 let slot = h.world().get::<HeldSlot>(player).unwrap().0;
                 *h.world()
                     .get_mut::<MainInventory>(player)
                     .unwrap()
                     .hotbar_mut(slot)
-                    .unwrap() = stack("minecraft:trident", 1);
+                    .unwrap() = trident;
                 h.set_block(HOME.floor().as_ivec3() + IVec3::X, *blocks::WATER);
                 vec![Flag::Startspinattack]
             },

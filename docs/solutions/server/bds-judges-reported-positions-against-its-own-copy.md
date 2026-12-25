@@ -64,18 +64,27 @@ else. The client being judged cannot see most of what BDS does.
   far as the copy could have come ([decision 0135](../../decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)).
   Let a search play the attacker: it found two holes in the new rule that no thought-out attack had (a
   glider that reports a fast fall gains speed from it; a push played twice), each within seconds.
+- **A search finds only what it tries.** It missed a climb up any wall at 8 blocks a second: it never
+  reported a position a rounding error inside a block, always took the hits that switch the trust off,
+  and had no way to repeat a rhythm of two or three inputs. Give it offsets of every size the
+  code compares with, runs without each event, and its own last inputs to play again. Two tests for the
+  same thing that forgive differently (one the wire's rounding, one not) are where to look.
+- **Bound the number of inputs too.** Each one is a tick of movement, so whatever bounds one input
+  leaves speed open to a client that sends more of them. Count them against the server's time, by the
+  clock *and* the ticks: a slow server must not hold honest clients, nor a test that ticks fast.
 - **Replay through the server's own code.** A replay with its own copy of the judging passed while
   the server corrected 15 BDS traces: its trusts forgot that a player was held crouching.
 - **Trust only what the server can check, and bound each trust by who brings it about.** A
-  survival client's `StartFlying`, a spin without a riptide trident, a claimed crawl space or
+  survival client's `StartFlying`, a riptide spin, a claimed crawl space or
   a huge reported velocity each let a client trust itself. Trusts the server grants (game mode,
   effects) can reach far. Ones a client can seek out (blocks, gear, crawl spaces) should cover
   only what the thing itself can do and be judged beyond it.
 - **Slower is never an advantage, except against knockback.** Rather than listing every slowdown
   (item use, low food, items the server does not implement), take a client that is only slower
   than the copy's simulation of its keys. Only keys count: a pull, or momentum after the keys
-  are let go, moves the copy as BDS's own, and taking it there broke the BDS replays. Keep the
-  rule off while a knockback plays out.
+  are let go, moves the copy as BDS's own, and taking it there broke the BDS replays. While a
+  knockback plays out, take only what the keys can make up in an input: switching the rule off
+  corrected players that eat while they are hit.
 - **Judge the known gaps too, with a client that is BDS.** The replay that asks whether an honest
   player is corrected skipped every measured trace the simulation gets wrong, so seven players
   corrected for turning their head at the surface showed nowhere. It now runs them all and lists

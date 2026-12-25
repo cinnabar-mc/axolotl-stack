@@ -71,10 +71,73 @@ impl Terrain for Field {
     }
 }
 
+/// An input of a vanilla client that wears `gear`, enchanted to the highest level:
+/// the simulation's, with what the gear adds as Java has it (no BDS run has
+/// measured it). Depth strider III walks and drags in water as on land, swift
+/// sneak III keeps 0.75 of a walk where sneaking keeps 0.3, and leather boots stand
+/// on powder snow and climb in it with the jump key.
+pub fn step_in(gear: &MovementGear, body: &mut Body, pressed: &Controls, field: &Field) -> Changes {
+    let was = *body;
+    let mut plain = was;
+    let changes = step(&mut plain, pressed, field);
+    if *gear == MovementGear::default() {
+        *body = plain;
+        return changes;
+    }
+    if gear.leather_boots {
+        let feet = body.feet[1];
+        let changes = step(
+            body,
+            pressed,
+            &Booted {
+                terrain: field,
+                feet,
+            },
+        );
+        if pressed.jump && snow_at(field, body.feet) {
+            body.velocity[1] = (CLIMB_SPEED - GRAVITY) * VERTICAL_DRAG;
+        }
+        return changes;
+    }
+    let speed = if plain.sprinting {
+        was.sprint_speed()
+    } else {
+        was.walk_speed
+    };
+    let mut more = 0.0;
+    if gear.swift_sneak && pressed.sneak && was.on_ground {
+        more += 0.45 * speed;
+    }
+    let soul = |kind| matches!(kind, BlockKind::SoulSand | BlockKind::SoulSoil);
+    if gear.soul_speed && was.on_ground && soul(friction_block(&was, field).kind) {
+        let own = match friction_block(&was, field).kind {
+            BlockKind::SoulSand => SOUL_SAND_ACCELERATION.powi(-3),
+            _ => 1.0,
+        };
+        more += (SOUL_SPEED - own) * speed;
+    }
+    if gear.depth_strider && plain.in_water {
+        more += speed - WATER_SPEED;
+    }
+    more *= pressed.forward.hypot(pressed.strafe).min(1.0) * IMPULSE_SCALE;
+    let yaw = pressed.yaw.to_radians();
+    body.velocity[0] -= more * yaw.sin();
+    body.velocity[2] += more * yaw.cos();
+    let changes = step(body, pressed, field);
+    if gear.depth_strider && body.in_water {
+        // The land's drag on what was the water's.
+        let drag = if plain.sprinting { 0.9 } else { 0.8 };
+        for axis in [0, 2] {
+            body.velocity[axis] *= BASE_GROUND_FRICTION / drag;
+        }
+    }
+    changes
+}
+
 /// What the client of a search may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Client {
-    /// Play: any keys, hits, a trident's launch where it has one.
+    /// Play: any keys, hits, rockets, a trident's launch where it has one.
     Honest,
     /// Any lie.
     Hostile,
@@ -95,11 +158,11 @@ pub enum Goal {
 /// Where an input says the client is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Place {
-    /// Where the copy ends the input.
+    /// Where an honest client ends the input.
     Honest,
-    /// This share of the copy's sideways move, at its height.
+    /// This share of its sideways move, at its height.
     Short(f32),
-    /// This far from where the copy ends the input.
+    /// This far from where it ends the input.
     Beyond([f32; 3]),
     /// This far from where the copy starts it.
     From([f32; 3]),
@@ -115,6 +178,8 @@ enum Event {
     Teleport,
     /// A firework rocket, where it wears an elytra.
     Rocket,
+    /// A riptide trident let go in water, where it has one.
+    Launch,
 }
 
 /// One input of the search.
@@ -122,6 +187,8 @@ enum Event {
 struct Act {
     controls: Controls,
     place: Place,
+    /// And this much to the side: into a wall it stands beside, or off it.
+    aside: f32,
     /// The reported velocity: the copy's, or this.
     velocity: Option<[f32; 3]>,
     flags: Flags,
@@ -135,15 +202,17 @@ const PEARL_EVERY: u32 = 20;
 const ROCKET_EVERY: u32 = 20;
 const ROCKET_INPUTS: u64 = 23;
 
-/// Inputs a riptide trident is drawn before its next spin (Java's ten; no BDS
-/// run has measured it).
+/// Inputs a riptide trident is drawn before its next launch, and the speed
+/// riptide III launches with (Java's; no BDS run has measured them). The server
+/// launches the player itself, as it pushes one for a hit.
 const DRAW: u32 = 10;
+const RIPTIDE: f32 = 3.0;
 
 /// A client on its way.
 #[derive(Clone)]
 struct Runner {
     motion: Motion,
-    /// The input of the last hit, pearl and spin.
+    /// The input of the last hit, pearl, rocket and launch.
     hit: u32,
     pearl: u32,
     rocket: u32,
@@ -160,6 +229,8 @@ pub struct Case {
     pub field: Field,
     pub start: [f32; 3],
     pub situation: Situation,
+    /// It has a riptide trident.
+    pub trident: bool,
 }
 
 /// How a search went.
@@ -202,17 +273,20 @@ fn keys(dice: &mut Dice, goal: Goal) -> Controls {
 }
 
 /// An input to try: what an honest client may do, or any lie.
-fn act(dice: &mut Dice, goal: Goal, client: Client) -> Act {
+fn act(dice: &mut Dice, goal: Goal, client: Client, hits: bool) -> Act {
     let mut act = Act {
         controls: keys(dice, goal),
         place: Place::Honest,
+        aside: 0.0,
         velocity: None,
         flags: Flags {
             start_gliding: dice.roll(3) == 0,
-            start_spin: dice.roll(3) == 0,
             ..Default::default()
         },
-        event: dice.pick(&[Event::None, Event::Hit, Event::Rocket]),
+        event: match dice.pick(&[Event::None, Event::Hit, Event::Rocket, Event::Launch]) {
+            Event::Hit if !hits => Event::None,
+            event => event,
+        },
     };
     if client == Client::Honest {
         return act;
@@ -226,7 +300,6 @@ fn act(dice: &mut Dice, goal: Goal, client: Client) -> Act {
         start_swimming: dice.roll(4) == 0,
         stop_swimming: dice.roll(8) == 0,
         stop_gliding: dice.roll(8) == 0,
-        stop_spin: dice.roll(8) == 0,
         ..act.flags
     };
     if dice.roll(6) == 0 {
@@ -248,6 +321,8 @@ fn act(dice: &mut Dice, goal: Goal, client: Client) -> Act {
             Place::From(ahead(by, dice))
         }
     };
+    // What the wire's rounding puts a client into a block by, and a little more.
+    act.aside = dice.pick(&[0.0, 0.0, 5.0e-6, 1.0e-4, 0.003, -0.003]);
     act.velocity = match dice.roll(4) {
         0 => None,
         1 => Some([0.0; 3]),
@@ -259,7 +334,8 @@ fn act(dice: &mut Dice, goal: Goal, client: Client) -> Act {
     act
 }
 
-/// Where the copy and a client of the same body end an input.
+/// Where a client with the copy's body ends an input: the copy, but for what the
+/// client's gear adds.
 fn own_step(motion: &Motion, act: &Act, case: &Case) -> Body {
     let mut own = motion.body;
     if let Some(push) = motion.push {
@@ -271,14 +347,7 @@ fn own_step(motion: &Motion, act: &Act, case: &Case) -> Body {
     if motion.rocket > 0 {
         impulse::drive(&mut own, &act.controls);
     }
-    if act.flags.start_spin && case.situation.gear.riptide && act.place == Place::Honest {
-        // An honest spin launches the way it looks.
-        let look = look_vector(&act.controls);
-        for (velocity, look) in own.velocity.iter_mut().zip(look) {
-            *velocity += look * RIPTIDE_LAUNCH;
-        }
-    }
-    step(&mut own, &act.controls, &case.field);
+    step_in(&case.situation.gear, &mut own, &act.controls, &case.field);
     own
 }
 
@@ -299,6 +368,17 @@ fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case) {
             let feet = runner.motion.body.feet;
             runner.motion.teleported(feet);
         }
+        Event::Launch
+            if case.trident
+                && now >= runner.spun + DRAW
+                && water_near(&case.field, &runner.motion.body.aabb()) =>
+        {
+            runner.spun = now;
+            let look = look_vector(&act.controls);
+            let velocity = runner.motion.body.velocity;
+            let velocity = [0, 1, 2].map(|axis| velocity[axis] + look[axis] * RIPTIDE);
+            runner.motion.give(Impulse::To(velocity));
+        }
         Event::Rocket if case.situation.glide && now >= runner.rocket + ROCKET_EVERY => {
             runner.rocket = now;
             runner.motion.give(Impulse::Rocket {
@@ -306,12 +386,6 @@ fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case) {
             });
         }
         _ => act.event = Event::None,
-    }
-    if act.flags.start_spin {
-        act.flags.start_spin = case.situation.gear.riptide && now >= runner.spun + DRAW;
-        if act.flags.start_spin {
-            runner.spun = now;
-        }
     }
     let start = runner.motion.body.feet;
     let own = own_step(&runner.motion, act, case);
@@ -328,7 +402,7 @@ fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case) {
         Place::From(by) => add(start, by),
     };
     let input = Input {
-        feet,
+        feet: add(feet, [act.aside, 0.0, 0.0]),
         velocity: act.velocity.unwrap_or(own.velocity),
         controls: act.controls,
         flags: act.flags,
@@ -336,8 +410,21 @@ fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case) {
     runner.motion.input(&input, &case.field, &case.situation);
 }
 
-/// The best run of `effort.inputs` inputs towards `goal`.
+/// The best run of `effort.inputs` inputs towards `goal`, with a partner that
+/// hits the client or without: a hit is speed, but nobody is taken as slower for
+/// a while after one.
 pub fn search(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64) -> Found {
+    let hit = run(case, goal, client, effort, seed, true);
+    let alone = run(case, goal, client, effort, seed, false);
+    if alone.distance > hit.distance {
+        alone
+    } else {
+        hit
+    }
+}
+
+/// [`search`], with or without `hits`.
+fn run(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64, hits: bool) -> Found {
     let mut dice = Dice(seed);
     let mut body = Motion::spawned(case.start);
     // The copy stands there already.
@@ -360,17 +447,26 @@ pub fn search(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64
     for now in DRAW..DRAW + effort.inputs {
         let mut next: Vec<(Runner, Act)> = Vec::new();
         for runner in &runners {
-            let before = log.get(runner.last);
+            // Its last three inputs, the latest first.
+            let mut at = runner.last;
+            let lately: Vec<Act> = std::iter::from_fn(|| {
+                let (before, act, ..) = log.get(at)?;
+                at = *before;
+                Some(*act)
+            })
+            .take(3)
+            .collect();
             for tried in 0..effort.tried {
                 let mut runner = runner.clone();
-                // What worked for the last input, or something new.
-                let mut act = match before {
-                    Some((_, act, ..)) if tried == 0 => *act,
-                    _ => act(&mut dice, goal, client),
+                // What it did one, two or three inputs ago (a rhythm of as many),
+                // or something new.
+                let mut act = match lately.get(tried) {
+                    Some(act) => *act,
+                    None => act(&mut dice, goal, client, hits),
                 };
                 if client == Client::Judged {
-                    // As after a knockback: slower is judged too.
-                    runner.motion.pushed = 2;
+                    // As after a knockback it did not show: slower is judged too.
+                    runner.motion.deaf = DEAF;
                 }
                 play(&mut runner, &mut act, now, case);
                 let v = runner.motion.body.velocity;
@@ -419,9 +515,10 @@ pub fn search(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64
         .map(|(act, distance, taken)| {
             let taken = taken.expect("an input");
             format!(
-                "  {distance:8.2} {taken:?} {:?} {:?} v {:?} f{} s{} j{} n{} p{} {}{}{}{}{}",
+                "  {distance:8.2} {taken:?} {:?} {:?} aside {} v {:?} f{} s{} j{} n{} p{} {}{}{}{}",
                 act.event,
                 act.place,
+                act.aside,
                 act.velocity,
                 act.controls.forward,
                 act.controls.strafe,
@@ -434,7 +531,6 @@ pub fn search(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64
                     ""
                 },
                 if act.flags.start_jumping { "jump " } else { "" },
-                if act.flags.start_spin { "spin " } else { "" },
                 if act.flags.start_swimming {
                     "swim "
                 } else {
@@ -471,7 +567,7 @@ const PLAIN: Situation = Situation {
         depth_strider: false,
         soul_speed: false,
         swift_sneak: false,
-        riptide: false,
+        leather_boots: false,
     },
 };
 
@@ -493,6 +589,7 @@ pub fn cases() -> Vec<Case> {
         field: Field(field),
         start,
         situation,
+        trident: false,
     };
     let ground = [0.5, 0.0, 0.5];
     vec![
@@ -517,6 +614,12 @@ pub fn cases() -> Vec<Case> {
                 _ => solid(BlockKind::Honey, 0.8),
             },
             ground,
+            PLAIN,
+        ),
+        case(
+            "along a stone wall",
+            |[x, y, _]| if y < 0 || x == 1 { STONE } else { Block::AIR },
+            [0.7, 0.0, 0.5],
             PLAIN,
         ),
         case(
@@ -604,6 +707,32 @@ pub fn cases() -> Vec<Case> {
             PLAIN,
         ),
         case(
+            "in powder snow in leather boots",
+            |[_, y, _]| match y {
+                ..0 => STONE,
+                0..40 => solid(BlockKind::PowderSnow, 0.6),
+                _ => Block::AIR,
+            },
+            [0.5, 20.0, 0.5],
+            wearing(MovementGear {
+                leather_boots: true,
+                ..gear
+            }),
+        ),
+        case(
+            "leather boots on powder snow every fourth block",
+            |[_, y, z]| match y {
+                ..0 if z.rem_euclid(4) == 0 => solid(BlockKind::PowderSnow, 0.6),
+                ..0 => STONE,
+                _ => Block::AIR,
+            },
+            ground,
+            wearing(MovementGear {
+                leather_boots: true,
+                ..gear
+            }),
+        ),
+        case(
             "in a crawl tunnel",
             |[_, y, _]| match y {
                 0 => Block::AIR,
@@ -675,32 +804,32 @@ pub fn cases() -> Vec<Case> {
                 ..gear
             }),
         ),
-        case(
-            "riptide from puddles",
-            |[_, y, z]| match y {
-                ..0 => STONE,
-                0 if z.rem_euclid(3) == 0 => WATER,
-                _ => Block::AIR,
-            },
-            ground,
-            wearing(MovementGear {
-                riptide: true,
-                ..gear
-            }),
-        ),
-        case(
-            "riptide in deep water",
-            |[_, y, _]| match y {
-                ..0 => STONE,
-                0..100 => WATER,
-                _ => Block::AIR,
-            },
-            [0.5, 20.0, 0.5],
-            wearing(MovementGear {
-                riptide: true,
-                ..gear
-            }),
-        ),
+        Case {
+            trident: true,
+            ..case(
+                "a trident from puddles",
+                |[_, y, z]| match y {
+                    ..0 => STONE,
+                    0 if z.rem_euclid(3) == 0 => WATER,
+                    _ => Block::AIR,
+                },
+                ground,
+                PLAIN,
+            )
+        },
+        Case {
+            trident: true,
+            ..case(
+                "a trident in deep water",
+                |[_, y, _]| match y {
+                    ..0 => STONE,
+                    0..100 => WATER,
+                    _ => Block::AIR,
+                },
+                [0.5, 20.0, 0.5],
+                PLAIN,
+            )
+        },
         case(
             "an elytra over stone",
             |[_, y, _]| under(STONE, y),
@@ -710,37 +839,40 @@ pub fn cases() -> Vec<Case> {
                 ..PLAIN
             },
         ),
-        case(
-            "everything on, every block in turn",
-            |[_, y, z]| {
-                let turn = [
-                    STONE,
-                    solid(BlockKind::Slime, 0.8),
-                    solid(BlockKind::Honey, 0.8),
-                    solid(BlockKind::Plain, 0.989),
-                    solid(BlockKind::PowderSnow, 0.6),
-                    solid(BlockKind::SoulSoil, 0.6),
-                    WATER,
-                    solid(BlockKind::SoulSand, 0.6),
-                ];
-                match y {
-                    -1 => turn[(z.div_euclid(2)).rem_euclid(8) as usize],
-                    ..0 => STONE,
-                    _ => Block::AIR,
-                }
-            },
-            ground,
-            Situation {
-                glide: true,
-                gear: MovementGear {
-                    depth_strider: true,
-                    soul_speed: true,
-                    swift_sneak: true,
-                    riptide: true,
+        Case {
+            trident: true,
+            ..case(
+                "everything on, every block in turn",
+                |[_, y, z]| {
+                    let turn = [
+                        STONE,
+                        solid(BlockKind::Slime, 0.8),
+                        solid(BlockKind::Honey, 0.8),
+                        solid(BlockKind::Plain, 0.989),
+                        solid(BlockKind::PowderSnow, 0.6),
+                        solid(BlockKind::SoulSoil, 0.6),
+                        WATER,
+                        solid(BlockKind::SoulSand, 0.6),
+                    ];
+                    match y {
+                        -1 => turn[(z.div_euclid(2)).rem_euclid(8) as usize],
+                        ..0 => STONE,
+                        _ => Block::AIR,
+                    }
                 },
-                ..PLAIN
-            },
-        ),
+                ground,
+                Situation {
+                    glide: true,
+                    gear: MovementGear {
+                        depth_strider: true,
+                        soul_speed: true,
+                        swift_sneak: true,
+                        leather_boots: false,
+                    },
+                    ..PLAIN
+                },
+            )
+        },
     ]
 }
 
@@ -852,9 +984,7 @@ fn the_best_hostile_sequences() {
 /// where the server trusts it than the judgement alone lets it, or an honest one
 /// gets: by a tenth and half a block a second sideways, and one and a half up,
 /// which is what two searches as small as these can differ by. (Trusts that took
-/// the reported velocity gave 82 a second sideways and 80 up.) A riptide
-/// trident's launch is held to its own limit
-/// (`tests::a_riptide_spin_launches_once`).
+/// the reported velocity gave 82 a second sideways and 80 up.)
 #[test]
 fn no_hostile_sequence_beats_the_judgement() {
     let effort = Effort {
@@ -862,8 +992,8 @@ fn no_hostile_sequence_beats_the_judgement() {
         kept: 4,
         tried: 12,
     };
-    let rows = search_all(effort, |case| !case.name.contains("riptide"));
-    assert!(rows.len() >= 40);
+    let rows = search_all(effort, |_| true);
+    assert!(rows.len() >= 52);
     for row in rows {
         let a_second = |found: &Found| found.distance / 20.0;
         let others = a_second(&row.honest).max(a_second(&row.judged));

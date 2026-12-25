@@ -7,6 +7,8 @@
 //! judged against it, as BDS 1.26.51 does (`player_life::authority`, which
 //! answers with `CorrectPlayerMovePrediction`); inputs the simulation does
 //! not cover are trusted within [`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`].
+//! An input past what the player's time allows ([`InputPace`]) moves nobody and
+//! is answered with a correction; the rest of it counts like any other's.
 //! A client's flight toggles count only in a game mode that can fly. A
 //! player that rides stays on its seat (`entity::riding`): neither its position
 //! nor its movement toggles are read.
@@ -32,8 +34,7 @@ use super::packet_queues::{
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
-    ArmourInventory, Effects, GameMode, HeldSlot, MainInventory, PlayerInput, PlayerSession,
-    PlayerState,
+    ArmourInventory, Effects, GameMode, PlayerInput, PlayerSession, PlayerState,
 };
 use crate::entity::player_life::authority::{
     LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion, Situation, WorldTerrain,
@@ -48,16 +49,37 @@ use crate::world::ChunkManager;
 use crate::world::ecs::ChunkData;
 use jolyne::valentine::types::{EnumsPlayerActionType, EnumsPlayerAuthInputPacketPayloadInputData};
 use jolyne::valentine::{CorrectPlayerMovePredictionPacket, McpePacket};
+use unastar_rules::movement::pace::{InputClock, Pace};
+
+/// The movement inputs a player may still send ([`Pace`]). Apart from its
+/// [`PlayerMotion`], which starts anew when it gets off a mount.
+#[derive(Component, Debug, Default)]
+pub struct InputPace(Pace);
+
+/// The time that inputs are held against: since the first tick, by the clock and
+/// by the ticks.
+#[derive(Default)]
+pub struct ServerTime {
+    started: Option<std::time::Instant>,
+    clock: InputClock,
+}
+
+impl ServerTime {
+    /// The next tick: the inputs a client plays in the time since the last.
+    fn tick(&mut self) -> f64 {
+        let now = std::time::Instant::now();
+        let started = *self.started.get_or_insert(now);
+        self.clock.tick(now.saturating_duration_since(started))
+    }
+}
 
 /// What the simulation reads about a player besides its movement.
 #[derive(QueryData)]
 pub(crate) struct Condition {
     mode: &'static GameMode,
     effects: Option<&'static Effects>,
-    /// An elytra, movement enchantments.
+    /// An elytra, movement enchantments, leather boots.
     armour: Option<&'static ArmourInventory>,
-    /// The held item (a riptide trident).
-    hand: Option<(&'static MainInventory, &'static HeldSlot)>,
 }
 
 /// The player state the movement packets write.
@@ -123,6 +145,7 @@ pub fn apply_movement(
     tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
     riders: Query<(), With<Riding>>,
+    (mut time, mut paces): (Local<ServerTime>, Query<&mut InputPace>),
 ) {
     let now = tick.map_or(0, |tick| tick.current);
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
@@ -133,6 +156,10 @@ pub fn apply_movement(
         table: table.as_deref(),
         riders: &riders,
     };
+    let step = time.tick();
+    for mut pace in &mut paces {
+        pace.0.tick(step);
+    }
     for (entity, input) in queue.0.drain(..) {
         match input {
             MovementInput::AuthInput(pk) if sleepers.contains(entity) => {
@@ -193,9 +220,10 @@ pub fn apply_movement(
                         },
                     };
                 }
+                let in_time = paces.get_mut(entity).map_or(true, |mut pace| pace.0.take());
                 // A rejected input is rejected whole, block actions included.
                 let Some(correction) =
-                    process_auth_input(entity, &pk, &mut players, &mut events, &world)
+                    process_auth_input(entity, &pk, in_time, &mut players, &mut events, &world)
                 else {
                     continue;
                 };
@@ -271,11 +299,13 @@ fn item_requests(
 
 /// Process a PlayerAuthInput packet: position, rotation, input flags, the
 /// sneak and flight toggles; the move and the other toggles go to
-/// [`PlayerMoves`]. Returns the correction to send, if any, or `None` for
+/// [`PlayerMoves`]. One that is not `in_time` ([`InputPace`]) does not move
+/// the player. Returns the correction to send, if any, or `None` for
 /// an input rejected whole.
 fn process_auth_input(
     entity: Entity,
     pk: &jolyne::valentine::PlayerAuthInputPacket,
+    in_time: bool,
     players: &mut MovingPlayers,
     events: &mut ResMut<MovementEvents>,
     world: &MovementWorld<'_, '_, '_>,
@@ -321,7 +351,7 @@ fn process_auth_input(
     let outcome = if riding {
         crate::entity::riding::seats::seated(old_pos)
     } else {
-        judge_position(entity, pk, old_pos, motion, &situation, world)?
+        judge_position(entity, pk, in_time, old_pos, motion, &situation, world)?
     };
     let new_pos = outcome.position;
     pos.0 = new_pos;
@@ -421,11 +451,12 @@ fn process_auth_input(
 
 /// The input's outcome: the server's copy judges it, or, for a player
 /// without one (no world to simulate in), the reported position is taken
-/// within [`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`] of `old_pos`. `None`
-/// rejects the input whole.
+/// within [`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`] of `old_pos`. One that is not
+/// `in_time` leaves the copy where it is. `None` rejects the input whole.
 fn judge_position(
     entity: Entity,
     pk: &jolyne::valentine::PlayerAuthInputPacket,
+    in_time: bool,
     old_pos: DVec3,
     motion: Option<Mut<PlayerMotion>>,
     situation: &Situation,
@@ -437,6 +468,7 @@ fn judge_position(
         f64::from(pk.position.z),
     );
     let outcome = match (motion, world.terrain_parts()) {
+        (Some(mut motion), _) if !in_time => Some(motion.hold(pk)),
         (Some(mut motion), Some((blocks, table))) => {
             let terrain = WorldTerrain {
                 blocks: &blocks,
@@ -465,12 +497,7 @@ fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
         flight: flying || *condition.mode == GameMode::Spectator,
         glide: condition.armour.is_some_and(has_elytra),
         effects: movement_effects_of(condition.effects),
-        gear: movement_gear_of(
-            condition.armour,
-            condition
-                .hand
-                .and_then(|(inventory, held)| inventory.hotbar(held.0)),
-        ),
+        gear: movement_gear_of(condition.armour),
     }
 }
 

@@ -150,24 +150,41 @@ What is left between the two is judged like any other input. What each trust add
 | Trust | What it adds to the copy's own move | Source |
 |---|---|---|
 | Falling water, flowing lava | 0.014 an input sideways and down | measured (`falling_water_*`, `lava_current_*`; lava pushes 0.0035) |
-| Powder snow at or under the feet | standing on it, 0.2 an input up with the jump key | ours: leather boots, which the server does not ask for |
+| Powder snow at or under the feet, in leather boots | standing on it, 0.2 an input up with the jump key | ours |
 | Swift sneak, sneaking | up to a walk | ours |
 | Depth strider, in water | the speed and drag of a sprint on land | ours |
 | Soul speed, on soul sand and soil | 1.615 times the walk | ours |
-| A riptide spin started in water | 3 blocks an input at its start, then the air's drag and gravity; 20 inputs, and 10 between two starts | ours |
 | A crawl space at the copy's feet | nothing | |
-| Only slower than the copy (an item in use, a sprint at 6 food or less), not while a knockback plays out | nothing | |
+| Only slower than the copy (an item in use, a sprint at 6 food or less) | nothing | |
 | The first input after joining or respawning, within 2 blocks of the spawn point | a walk, a jump or a fall from there | ours |
 
 "Ours" is a limit of this server, not a BDS measurement: the harness cannot give a
 player enchanted gear. Near a trust the copy also allows for what a client has not
-heard of yet: a knockback or a change of effects up to 20 inputs ago.
+heard of yet: a knockback or a change of effects up to 20 inputs ago. A knockback
+it does not show by then is played on the copy and judged, with nothing trusted for
+20 inputs, and each knockback of the ten seconds after counts at once. While a
+knockback plays out nobody is "slower": wherever the client is, it must be as near to
+the copy's way as its keys and the thing it is trusted for can bring it.
+
+What the server does to a player is no trust. It works the velocity out itself and
+gives it to the copy (`PlayerMotion::give`: a knockback, a burst, a rocket, the throw
+of a riptide trident); what the client says of it is judged. One that says it spins
+goes nowhere.
+
+Each player may send as many inputs as the time that went by has ticks
+(`unastar_rules::movement::pace`, `server/game/movement.rs` `InputPace`): 20 a second,
+by the clock or by the server's ticks, whichever is ahead. One that was silent for a
+while (a lag spike) catches up on up to 100, the five seconds after which RakNet gives
+the connection up, and what the server itself was too slow for counts in full. An input
+past that leaves the copy where it is: its client is corrected, never disconnected, and
+the rest of the input (its rotation, block actions) counts. BDS 1.26.51 answers a burst
+of 15 inputs at once; the limit is ours. Breaking has one of its own (`block_breaking`).
 
 `unastar_rules::movement::server` has a search for the inputs that carry a
 hostile client the farthest or highest (`attack.rs`), with hits, teleports,
-spins and any lie: `cargo test -p unastar-rules --release -- --ignored --nocapture
-the_best_hostile_sequences` prints its table. No trust but the trident's gives it
-more than judging alone, which takes a position within a tenth of a block as BDS does.
+rockets, riptide throws and any lie: `cargo test -p unastar-rules --release -- --ignored --nocapture
+the_best_hostile_sequences` prints its table. No trust gives it more than judging
+alone, which takes a position within a tenth of a block as BDS does.
 
 Where the simulation does not know or not yet follow BDS's rule for a height
 (`Changes::unconfirmed`), the input is judged all the same, but the copy first

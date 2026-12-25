@@ -15,7 +15,7 @@ first input after a join. A trusted input used to hand the copy the client's rep
 blocks a tick on each axis) and ground contact, and the next input started from them. A client that fell
 a little short on every input and reported a high velocity moved 82 blocks a second and climbed 80, on
 plain stone and without a correction. This is a hole of ours, not a BDS behaviour. How far may a trusted
-input be believed?
+input be believed? And as every input is a tick of movement, how many may a client send?
 
 ## Decision Drivers
 
@@ -29,7 +29,7 @@ input be believed?
 1. **Keep the copy's own velocity** in a trusted input.
 2. **Scale the reported velocity down** to the copy's for the slower client, and keep the other trusts'
    reach of 1.5 blocks sideways and 4 up.
-3. **Judge everything:** simulate the enchantments, spins and blocks by best guess.
+3. **Judge everything:** simulate the enchantments and blocks by best guess.
 4. **Simulate every input, and follow the client as far as the copy could have come itself** with what
    the trust is about; judge the rest.
 
@@ -42,20 +42,36 @@ allowance is taken; what is left over is judged as usual.
 
 What a client has not heard of yet is part of what it can be: near a trust the copy also tries the input
 without the last knockback, with it now, with the effects of before, without the sprint it does not
-report, and with the keys let go, and takes the one that fits.
+report, and with the keys let go, and takes the one that fits. A knockback it does not show within 20
+inputs is played on the copy after all and judged, and while one plays out a client is near the copy's
+way or corrected.
+
+**What the server does to a player is no trust.** A riptide trident's throw used to be one: the client
+said it spun, and the copy followed. The server throws and releases tridents itself, so it gives the
+copy the velocity (`PlayerMotion::give`), as for a knockback, and judges the client against it.
+
+**A player gets the inputs of the time that went by** (`movement::pace`): 20 a second, and up to 100 at
+once for one that was silent, which is as long as a silent connection lives. An input past that leaves
+the copy where it is and is answered with a correction. BDS answers a burst of 15 at once; whether it
+stops a client that goes on so is not measured. This is a limit on what a client may send, which
+[0114](0114-choose-rules-and-protection-not-single-switches.md) keeps closed in every tier.
+Alternatives were to drop such inputs unseen (an honest client after a long lag would then never learn
+where it is), to disconnect, and one input a server tick (corrects everybody whose packets come in pairs).
 
 ### Consequences
 
-- Good, because in a search over 23 places the best mix of lies, hits, teleports and spins gets no
-  farther with a trust than without one, but for a riptide trident's launch.
+- Good, because in a search over 26 places the best mix of lies, hits, teleports, rockets and throws gets
+  no farther with a trust than an honest player gets there or a client gets without one.
 - Good, because honest players are corrected no earlier than before in any of 1,300 runs in random worlds,
-  and less often in made-up play in 23 places (135,858 corrections against 138,142 in 12.7 million
-  inputs, most of them knockbacks heard of late).
+  and less often in made-up play in the 21 places both rules know: 116,509 corrections against 132,526 in
+  12 million inputs, most of them knockbacks heard of late.
 - Good, because the decision left `unastar` for `unastar-rules`, where the attacks and honest players run in
   seconds.
-- Bad, because the limits of enchanted gear, spins and powder snow are guesses (the parity row's
-  `provisional`): one too low corrects honest players, one too high helps a cheat a little.
-- Bad, because a client that is trusted where a knockback reaches it can still ignore it, as before.
+- Bad, because the limits of enchanted gear and powder snow are guesses (the parity row's `provisional`):
+  one too low corrects honest players, one too high helps a cheat a little.
+- Bad, because a client that is trusted where a knockback reaches it can put it off for a second, once in
+  ten: the server cannot tell it from one that hears of it late.
+- Bad, because a client that saves up five seconds of inputs by standing still can play them at once.
 - Bad, because an input near a trust that does not agree at once is simulated up to two dozen times. An
   honest player's costs half as much again on average (about 5 µs in the test worlds), and the most a
   client can force is 22 µs instead of 3.
@@ -63,7 +79,7 @@ report, and with the keys let go, and takes the one that fits.
 ### Confirmation
 
 `crates/unastar-rules/src/movement/server/` has the tests: a lie for each trust, the search for the best
-hostile sequence (`attack.rs`), and honest clients. `crates/bds-sweep/tests/` replays every BDS trace and
+hostile sequence (`attack.rs`), and honest clients; `movement/pace.rs` those of the inputs. `crates/bds-sweep/tests/` replays every BDS trace and
 100 random worlds through the same code. A new trust adds an `Allowance` and a place to the search.
 
 ## Pros and Cons of the Options

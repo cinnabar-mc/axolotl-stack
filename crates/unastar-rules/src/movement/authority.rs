@@ -217,6 +217,20 @@ impl Authority {
         Verdict::Pulled
     }
 
+    /// An input the server does not simulate ([`super::pace`], ours, not BDS's):
+    /// `claim` is only held against `copy`, which stays. No state of the
+    /// simulated inputs but the time between two corrections goes on.
+    pub fn hold(&mut self, copy: [f32; 3], claim: [f32; 3]) -> Verdict {
+        self.cooldown = self.cooldown.saturating_sub(1);
+        if length(sub(claim, copy)) <= TINY {
+            return Verdict::InSync;
+        }
+        if self.cooldown == 0 {
+            return self.correct();
+        }
+        Verdict::Rejected
+    }
+
     fn schedule(&mut self, d: [f32; 3]) {
         let length = length(d);
         if length <= 0.0 {

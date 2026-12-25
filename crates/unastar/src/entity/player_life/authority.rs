@@ -24,12 +24,17 @@
 //! That is decided in `unastar_rules::movement::server`, by one rule for every
 //! trust a client can bring about: the copy simulates the input all the same,
 //! and follows the client only as far as it could have come itself with the
-//! blocks, boots, trident or crawl space in question. Its velocity and ground
+//! blocks, boots or crawl space in question. Its velocity and ground
 //! contact are bounded the same way, so a client gains nothing by reporting
 //! false ones, and a knockback keeps half of the copy's velocity, not of the
 //! reported one (`super::hurt`). Only flight, which the server grants, takes
 //! the client at its word (up to [`MAX_TRUSTED_MOVE`], beyond it the input is
 //! rejected whole). A teleport is enforced whatever the trust.
+//!
+//! **No faster than the time goes by.** BDS simulates every input that arrives,
+//! so a client that sends more of them moves faster. Here each player may send
+//! as many as the time that went by has ticks (`unastar_rules::movement::pace`);
+//! one more leaves the copy where it is ([`PlayerMotion::hold`]).
 //!
 //! A client must never be corrected where BDS would not correct it. The
 //! movement differential (`tools/movement-diff`) decides what the simulation
@@ -228,11 +233,9 @@ pub fn movement_effects_of(effects: Option<&Effects>) -> MovementEffects {
     }
 }
 
-/// The movement enchantments in `armour` and a riptide trident in `hand`.
-pub fn movement_gear_of(
-    armour: Option<&ArmourInventory>,
-    hand: Option<&ItemStack>,
-) -> MovementGear {
+/// What of `armour` changes how its player moves. (A riptide trident does not:
+/// the server throws the player itself, [`PlayerMotion::give`].)
+pub fn movement_gear_of(armour: Option<&ArmourInventory>) -> MovementGear {
     let worn = |slot: fn(&ArmourInventory) -> &ItemStack, enchantment| {
         armour.is_some_and(|armour| slot(armour).enchantment_level(enchantment) > 0)
     };
@@ -240,10 +243,8 @@ pub fn movement_gear_of(
         depth_strider: worn(ArmourInventory::boots, Enchantment::DepthStrider),
         soul_speed: worn(ArmourInventory::boots, Enchantment::SoulSpeed),
         swift_sneak: worn(ArmourInventory::leggings, Enchantment::SwiftSneak),
-        riptide: hand.is_some_and(|stack| {
-            stack.item_id() == "minecraft:trident"
-                && stack.enchantment_level(Enchantment::Riptide) > 0
-        }),
+        leather_boots: armour
+            .is_some_and(|armour| armour.boots().item_id() == "minecraft:leather_boots"),
     }
 }
 
@@ -381,8 +382,6 @@ fn read(input: &PlayerAuthInputPacket) -> Input {
             stop_swimming: has(Flag::Stopswimming),
             start_gliding: has(Flag::Startgliding),
             stop_gliding: has(Flag::Stopgliding),
-            start_spin: has(Flag::Startspinattack),
-            stop_spin: has(Flag::Stopspinattack),
         },
     }
 }
@@ -461,7 +460,19 @@ impl PlayerMotion {
             }
             Judgement::Judged(_) => {}
         }
-        Some(Outcome {
+        Some(self.outcome(&taken, tick))
+    }
+
+    /// An input the player has no time left for ([`Motion::hold`]): the copy
+    /// stays, and a client that says it is elsewhere is corrected.
+    pub fn hold(&mut self, input: &PlayerAuthInputPacket) -> Outcome {
+        let held = self.0.hold(feet_of_reported(&input.position));
+        self.outcome(&held, input.client_tick.inputtick)
+    }
+
+    /// What `taken` says of the copy after input `tick`, as the server has it.
+    fn outcome(&self, taken: &server::Outcome, tick: u64) -> Outcome {
+        Outcome {
             position: eyes(taken.feet),
             on_ground: taken.on_ground,
             jumped: taken.jumped,
@@ -470,7 +481,7 @@ impl PlayerMotion {
                 .correction
                 .map(|velocity| correction_packet(&self.body, velocity, tick)),
             judgement: taken.judgement,
-        })
+        }
     }
 }
 

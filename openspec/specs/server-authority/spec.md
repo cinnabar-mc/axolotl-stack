@@ -112,7 +112,7 @@ When the server moves a player (a command, a plugin, an ender pearl or chorus fr
 Evidence: crates/unastar/src/entity/player_life/authority.rs (`PlayerMotion::teleported`, `PlayerMotion::respawned`), crates/unastar/src/command/exec/teleport.rs, crates/unastar/src/server/game/item_use/mod.rs (`teleport`), crates/unastar/src/server/game/plugins.rs, crates/unastar/src/entity/player_life/respawn.rs, crates/unastar/src/server/game/command_tests.rs (`a_teleport_cannot_be_undone_by_the_input_already_on_its_way`), crates/unastar/src/entity/player_life/tests/authority.rs (`the_copy_moves_and_corrects_like_bds`), crates/unastar/src/entity/player_life/tests/respawn.rs (`the_copy_of_the_player_respawns_with_it`)
 
 ### Requirement: Movement the simulation does not cover is trusted
-The server SHALL take a client's state without judging it where the simulation does not reproduce vanilla: flight in a game mode that can fly, nearby blocks with rules of their own, movement enchantments where they act, a riptide spin started in water, a crawl space, a client only slower than the copy's simulation of its keys (not after a knockback), or the first input after a join or respawn near the spawn point.
+The server SHALL take a client's state without judging it where the simulation does not reproduce vanilla: flight in a game mode that can fly, nearby blocks with rules of their own, movement enchantments where they act, a crawl space, a client only slower than the copy's simulation of its keys, or the first input after a join or respawn near the spawn point.
 
 #### Scenario: Replayed vanilla movement
 - **WHEN** the BDS movement capture's phases (walking, sprinting, sneaking, jumps, swims, glides, falls onto slime, beds, hay, water and powder snow, fire, lava, knockback) are replayed
@@ -131,7 +131,7 @@ The server SHALL take a client's state without judging it where the simulation d
 - **THEN** the flag is ignored and the input is judged and corrected
 
 #### Scenario: Situations the simulation does not cover
-- **WHEN** a standing player sends an input sneaking in swift sneak leggings, next to water in depth strider boots, on soul soil in soul speed boots, starting a riptide spin next to water, under a block at eye height
+- **WHEN** a standing player sends an input sneaking in swift sneak leggings, next to water in depth strider boots, on soul soil in soul speed boots, under a block at eye height
 - **THEN** the input is trusted and no correction is sent
 
 #### Scenario: Situations the movement differential confirmed
@@ -173,6 +173,10 @@ The server SHALL take a client's state without judging it where the simulation d
 - **WHEN** a client stands still after the server knocks it back
 - **THEN** its inputs are judged, not taken as slower, and it is corrected
 
+#### Scenario: A riptide spin the client claims
+- **WHEN** a client with a riptide trident by water says it starts a spin
+- **THEN** its input is judged: only a velocity the server gives the player throws it
+
 #### Scenario: Out of a near trust's reach
 - **WHEN** a client next to a ladder reports a position 10 blocks away or inside the wall beside it, or claims a crawl space 5 blocks away
 - **THEN** the input is judged and corrected
@@ -185,7 +189,7 @@ The server SHALL take a client's state without judging it where the simulation d
 - **WHEN** a client starts sprinting during trusted inputs and keeps sprinting after they end
 - **THEN** the copy follows it exactly, at sprint speed, without a correction
 
-Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_spin_is_trusted_for_twenty_inputs`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
+Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
 
 ### Requirement: A trust gives a client nothing it could not do
 For every trust but flight the copy SHALL simulate the input and follow the client no farther than it could have come itself with what the trust is about: in position, along a way the player's box fits through; in velocity; and in ground contact. What is left MUST be judged like any other input. A knockback SHALL keep half of the copy's velocity, never of the reported one.
@@ -197,24 +201,42 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 #### Scenario: Ground in the air
 - **WHEN** a falling client reports a vertical collision, a jump and any vertical velocity, input after input
 - **THEN** the copy has no ground contact, does not jump and falls as an honest player's does
+- **AND** so does one beside a wall that reports a position up to 0.003 blocks inside it
+
+#### Scenario: A knockback ignored where the client is trusted
+- **WHEN** a client in swift sneak leggings, soul speed boots, powder snow, falling water or a crawl space is hit 20 times in 200 inputs and stands still, or shows only the height of each knockback
+- **THEN** it is corrected, and its copy moves most of the way an honest player's does
 
 #### Scenario: A place behind a wall
-- **WHEN** a client that just joined, or spins with a riptide trident, reports a free place behind a wall one block thick
+- **WHEN** a client that just joined reports a free place behind a wall one block thick
 - **THEN** the copy stays before the wall
 
-#### Scenario: A spin started again
-- **WHEN** a client says it starts a riptide spin on every input
-- **THEN** it is launched once in 10 inputs
-
 #### Scenario: The best hostile sequence
-- **WHEN** a client plays the best of the lies, hits, teleports, spins and keys a search finds, for 400 inputs
-- **THEN** no trust but a riptide trident's carries it farther or higher than the judgement alone lets it, give or take a tenth
+- **WHEN** a client plays the best of the lies, hits, teleports, rockets, throws and keys a search finds, for 400 inputs
+- **THEN** no trust carries it farther or higher than an honest player gets there or the judgement alone lets it, give or take a tenth
 
 #### Scenario: Honest players
 - **WHEN** a player eats, is too hungry to sprint, wears any of the enchanted boots or leggings, or hears of hits, effects and corrections up to 10 inputs late
 - **THEN** it is corrected no more than when its state was taken as reported
 
-Evidence: crates/unastar-rules/src/movement/server.rs (`Motion::input`, `Allowance`, `Way::take`), crates/unastar-rules/src/movement/server/tests.rs (`a_slower_client_gains_no_speed`, `a_slower_client_in_the_air_has_no_ground`, `no_trust_gains_speed`, `a_riptide_spin_launches_once`, `a_spawn_gives_no_speed_and_no_ground`, `nothing_is_taken_through_a_wall`), crates/unastar-rules/src/movement/server/attack.rs (`no_hostile_sequence_beats_the_judgement`), crates/bds-sweep/tests/movement_server.rs (`honest_players_in_random_worlds_are_corrected_no_more_than_before`), crates/unastar/src/server/game/movement.rs (`process_auth_input`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
+Evidence: crates/unastar-rules/src/movement/server.rs (`Motion::input`, `Allowance`, `Way::take`), crates/unastar-rules/src/movement/server/tests.rs (`a_slower_client_gains_no_speed`, `a_slower_client_in_the_air_has_no_ground`, `a_wall_beside_a_slower_client_is_no_ground`, `a_knockback_cannot_be_ignored_where_a_client_is_trusted`, `no_trust_gains_speed`, `powder_snow_is_ground_only_in_leather_boots`, `a_spawn_gives_no_speed_and_no_ground`, `nothing_is_taken_through_a_wall`), crates/unastar-rules/src/movement/server/attack.rs (`no_hostile_sequence_beats_the_judgement`), crates/bds-sweep/tests/movement_server.rs (`honest_players_in_random_worlds_are_corrected_no_more_than_before`), crates/unastar/src/server/game/movement.rs (`process_auth_input`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
+
+### Requirement: A client's inputs are held to the server's time
+The server SHALL simulate no more movement inputs of a player than 20 for each second that went by, by its clock or by its ticks, whichever is ahead. A client that was silent MUST be able to catch up on up to 100 inputs, and on all it played while the server itself stood still. An input past that MUST leave the copy where it is and be answered with a correction if the client says it is elsewhere, at most every sixth input. It never disconnects the client, and the rest of the input counts.
+
+#### Scenario: More inputs than time
+- **WHEN** a client sends 40, 60 or 400 inputs a second, honest ones or lies, hit or not
+- **THEN** its player gets no farther than one that sends 20 a second, and it is corrected
+
+#### Scenario: A lag spike
+- **WHEN** a client is silent for up to five seconds and then sends all it played meanwhile at once
+- **THEN** every input is simulated and no correction is sent
+
+#### Scenario: A server that stood still
+- **WHEN** the server does nothing for ten seconds and 200 inputs of a client wait for it
+- **THEN** all of them are simulated
+
+Evidence: crates/unastar-rules/src/movement/pace.rs (`Pace`, `InputClock`, tests `a_fast_client_plays_no_more_than_the_time_that_went_by`, `an_honest_client_is_never_held`, `a_long_silence_counts_for_five_seconds`, `a_server_that_stood_still_plays_what_came_meanwhile`), crates/unastar-rules/src/movement/server.rs (`Motion::hold`), crates/unastar-rules/src/movement/server/tests.rs (`sending_more_inputs_moves_nobody_faster`), crates/unastar/src/server/game/movement.rs (`InputPace`), crates/unastar/src/entity/player_life/tests/authority.rs (`sending_more_inputs_moves_nobody_faster`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
 
 ### Requirement: The copy's position and velocity are always numbers
 Whatever the blocks around a player and whatever it sends, the server's copy SHALL have a finite position and velocity after every simulated input. Where the simulation works out one that is not, the copy MUST keep its last good one and the server MUST log an error; a teleport or push that is not finite is ignored.

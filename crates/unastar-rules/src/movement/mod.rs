@@ -25,6 +25,7 @@
 
 pub mod authority;
 pub mod impulse;
+pub mod pace;
 pub mod server;
 #[cfg(test)]
 mod tests;

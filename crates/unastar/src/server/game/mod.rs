@@ -1544,6 +1544,7 @@ impl GameServer {
             crate::entity::player_life::motion::PlayerMoves::default(),
             crate::entity::player_life::motion::InWater::default(),
             crate::entity::player_life::authority::PlayerMotion::spawned(data.position),
+            movement::InputPace::default(),
             crate::entity::player_life::pvp::InputStart::default(),
         ));
         if explicit_game_mode {

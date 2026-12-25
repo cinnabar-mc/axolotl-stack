@@ -1,6 +1,7 @@
 use super::super::tests::Dice;
-use super::attack::{Case, Field, STONE, cases, in_parallel, liquid, size, solid};
+use super::attack::{Case, Field, STONE, cases, in_parallel, liquid, size, solid, step_in};
 use super::*;
+use crate::movement::pace::Pace;
 use crate::movement::{Block, step};
 
 const FLOOR: Field = Field(|[_, y, _]| if y < 0 { STONE } else { Block::AIR });
@@ -41,7 +42,7 @@ const GEAR: MovementGear = MovementGear {
     depth_strider: false,
     soul_speed: false,
     swift_sneak: false,
-    riptide: false,
+    leather_boots: false,
 };
 
 fn wearing(gear: MovementGear) -> Situation {
@@ -101,6 +102,88 @@ fn a_slower_client_in_the_air_has_no_ground() {
     }
 }
 
+/// A wall is no ground, however little of the wire's rounding a client says it is
+/// in it by, also where a block of the wall ends at its feet: it falls down the
+/// wall as an honest player does, and the server counts the whole fall.
+#[test]
+fn a_wall_beside_a_slower_client_is_no_ground() {
+    let wall = Field(|[x, y, _]| if y < 0 || x == 1 { STONE } else { Block::AIR });
+    for into in [0.0, 5.0e-6, 1.0e-4, 0.003] {
+        let mut motion = at_rest([0.7, 40.0, 0.5]);
+        motion.body.on_ground = false;
+        let mut honest = motion.body;
+        for input in 0..30 {
+            let controls = Controls {
+                jump: input % 2 == 0,
+                ..walk()
+            };
+            let mut lie = agreeing(&motion, controls, &wall);
+            lie.feet[0] = 0.7 + into;
+            lie.feet[2] -= 0.01;
+            lie.velocity = [0.0; 3];
+            lie.flags.vertical_collision = true;
+            let taken = motion.input(&lie, &wall, &Situation::default());
+            step(&mut honest, &controls, &wall);
+            let case = format!("{into} in, input {input}: {taken:?}");
+            assert!(!taken.on_ground && !taken.jumped, "{case}");
+            assert!((taken.feet[1] - honest.feet[1]).abs() < 0.1, "{case}");
+        }
+    }
+}
+
+/// A knockback a client does not show is played on its copy once it had the time
+/// to hear of it, and judged, also where the client is trusted: it can neither
+/// stand through one nor show only its height.
+#[test]
+fn a_knockback_cannot_be_ignored_where_a_client_is_trusted() {
+    for (name, _, field, situation, controls, _) in trusts() {
+        // What brings the trust about, without a move.
+        let still = Controls {
+            sneak: controls.sneak,
+            ..Controls::default()
+        };
+        // Hit twenty times in 200 inputs: how far that carries the copy in all.
+        let hit = |claims: fn(&Body, [f32; 3]) -> [f32; 3]| {
+            let mut motion = at_rest([0.5, 0.0, 0.5]);
+            // Where the client says it stands, until it is told better.
+            let mut place = motion.body.feet;
+            let mut moved = 0.0;
+            for input in 0..200 {
+                if input % 10 == 0 {
+                    motion.give(Impulse::To([0.0, 0.36, 0.4]));
+                }
+                let mut own = motion.body;
+                own.velocity = motion.push.unwrap_or(own.velocity);
+                step(&mut own, &still, &field);
+                let sent = Input {
+                    feet: claims(&own, place),
+                    velocity: [0.0; 3],
+                    controls: still,
+                    flags: Flags {
+                        vertical_collision: own.on_ground,
+                        ..Flags::default()
+                    },
+                };
+                let from = motion.body.feet;
+                let outcome = motion.input(&sent, &field, &situation);
+                if outcome.correction.is_some() {
+                    place = outcome.feet;
+                }
+                moved += horizontal(motion.body.feet, from);
+            }
+            (moved, motion.corrections)
+        };
+        let (honest, corrections) = hit(|own, _| own.feet);
+        assert_eq!(corrections, 0, "{name}");
+        let (stood, corrected) = hit(|_, place| place);
+        assert!(corrected > 0, "{name}: stood through them");
+        assert!(stood > 0.6 * honest, "{name}: {stood} of {honest}");
+        let (braked, corrected) = hit(|own, place| [place[0], own.feet[1], place[2]]);
+        assert!(corrected > 0, "{name}: showed the height alone");
+        assert!(braked > 0.6 * honest, "{name}: {braked} of {honest}");
+    }
+}
+
 /// A place for each trust, what brings it about, and the farthest an honest
 /// client there gets in one input.
 fn trusts() -> Vec<(&'static str, Trust, Field, Situation, Controls, f32)> {
@@ -121,7 +204,10 @@ fn trusts() -> Vec<(&'static str, Trust, Field, Situation, Controls, f32)> {
                 -2..=-1 => solid(BlockKind::PowderSnow, 0.6),
                 _ => Block::AIR,
             }),
-            Situation::default(),
+            wearing(MovementGear {
+                leather_boots: true,
+                ..GEAR
+            }),
             walk(),
             0.3,
         ),
@@ -229,42 +315,6 @@ fn no_trust_gains_speed() {
     }
 }
 
-/// A riptide spin carries a client as far as the launch does, once: the next
-/// needs the trident drawn again, however often the client says it spins.
-#[test]
-fn a_riptide_spin_launches_once() {
-    let field = Field(|[_, y, _]| match y {
-        ..0 => STONE,
-        0 => liquid(LiquidKind::Water, 0, BlockKind::Plain),
-        _ => Block::AIR,
-    });
-    let situation = wearing(MovementGear {
-        riptide: true,
-        ..GEAR
-    });
-    let mut motion = at_rest([0.5, 0.0, 0.5]);
-    for input in 0..10 {
-        let from = motion.body.feet;
-        let mut lie = agreeing(&motion, walk(), &field);
-        lie.feet = [from[0], from[1], from[2] + 2.9];
-        lie.velocity = [4.0, 4.0, 4.0];
-        lie.flags.start_spin = true;
-        let outcome = motion.input(&lie, &field, &situation);
-        let launched = outcome.judgement == Judgement::Trusted(Trust::Riptide);
-        // Its speed is 3 for two inputs, then the air's.
-        assert_eq!(launched, input < 2, "input {input}: {outcome:?}");
-        let speed = motion.body.velocity[0].hypot(motion.body.velocity[2]);
-        assert!(speed <= 3.0, "input {input}: {speed}");
-    }
-    // A client that never spun, or without the trident, is not launched.
-    let mut motion = at_rest([0.5, 0.0, 0.5]);
-    let mut lie = agreeing(&motion, walk(), &field);
-    lie.feet[2] += 2.9;
-    lie.flags.start_spin = true;
-    let outcome = motion.input(&lie, &field, &Situation::default());
-    assert!(matches!(outcome.judgement, Judgement::Judged(_)));
-}
-
 /// A rocket drives as many inputs of a glide as the server says, from the copy's
 /// own velocity: a client it drives longer is not followed.
 #[test]
@@ -306,6 +356,93 @@ fn a_rocket_drives_the_glide_the_server_counts() {
     let (in_step, corrections, _) = play(30);
     assert_eq!(in_step, 20);
     assert!(corrections > 0);
+}
+
+/// A client that sends 60 or 400 inputs a second gets as far as one that sends 20,
+/// is told so, and gains nothing by where it says it is: its own play, the
+/// farthest a judgement takes, or a knockback it does not show.
+#[test]
+fn sending_more_inputs_moves_nobody_faster() {
+    let sprint = Controls {
+        sprint: true,
+        ..walk()
+    };
+    let run = |sent: usize, ahead: f32, hits: bool| {
+        let mut motion = at_rest([0.5, 0.0, 0.5]);
+        let mut pace = Pace::default();
+        // What it may be behind by is gone.
+        while pace.take() {}
+        let mut client = motion.body;
+        for tick in 0..200 {
+            pace.tick(1.0);
+            if hits && tick % 10 == 0 {
+                motion.give(Impulse::To([0.0, 0.36, -0.4]));
+            }
+            for _ in 0..sent {
+                step(&mut client, &sprint, &FLOOR);
+                let [x, y, z] = client.feet;
+                let input = Input {
+                    feet: [x, y, z + ahead],
+                    velocity: client.velocity,
+                    controls: sprint,
+                    flags: Flags {
+                        vertical_collision: true,
+                        ..Flags::default()
+                    },
+                };
+                let outcome = if pace.take() {
+                    motion.input(&input, &FLOOR, &Situation::default())
+                } else {
+                    motion.hold(input.feet)
+                };
+                if outcome.correction.is_some() {
+                    client = motion.body;
+                }
+            }
+        }
+        (motion.body.feet[2] - 0.5, motion.corrections)
+    };
+    let (honest, corrections) = run(1, 0.0, false);
+    assert_eq!(corrections, 0);
+    let (hit, _) = run(1, 0.0, true);
+    for sent in [2, 3, 20] {
+        for ahead in [0.0, 0.09, 0.6] {
+            let (far, corrections) = run(sent, ahead, false);
+            assert!(far < honest * 1.1 + 1.0, "{sent}, {ahead}: {far}, {honest}");
+            assert!(corrections > 10, "{sent}, {ahead}: {corrections}");
+            let (far, _) = run(sent, ahead, true);
+            assert!(
+                far < hit + 0.1 * honest + 1.0,
+                "{sent}, {ahead}: {far}, {hit} hit"
+            );
+        }
+    }
+}
+
+/// Powder snow carries a player in leather boots and nobody else, whatever it says.
+#[test]
+fn powder_snow_is_ground_only_in_leather_boots() {
+    let snow = Field(|[_, y, _]| match y {
+        ..0 => solid(BlockKind::PowderSnow, 0.6),
+        _ => Block::AIR,
+    });
+    for leather_boots in [false, true] {
+        let gear = MovementGear {
+            leather_boots,
+            ..GEAR
+        };
+        let mut motion = at_rest([0.5, 0.0, 0.5]);
+        for _ in 0..20 {
+            let mut says = agreeing(&motion, walk(), &snow);
+            says.feet[1] = 0.0;
+            says.velocity = [0.0; 3];
+            says.flags.vertical_collision = true;
+            motion.input(&says, &snow, &wearing(gear));
+        }
+        let height = motion.body.feet[1];
+        assert_eq!(height == 0.0, leather_boots, "{height}");
+        assert_eq!(motion.body.on_ground, leather_boots);
+    }
 }
 
 /// An impulse that is no number moves nobody.
@@ -353,11 +490,6 @@ fn a_spawn_gives_no_speed_and_no_ground() {
 #[test]
 fn nothing_is_taken_through_a_wall() {
     let behind = [0.5, 0.0, 3.4];
-    let puddle = Field(|[_, y, z]| match (y, z) {
-        (..0, _) | (_, 2) => STONE,
-        (0, _) => liquid(LiquidKind::Water, 0, BlockKind::Plain),
-        _ => Block::AIR,
-    });
     let from = [0.5, 0.0, 1.65];
     // The spawn, within its two blocks.
     let mut motion = Motion::spawned(from);
@@ -368,22 +500,9 @@ fn nothing_is_taken_through_a_wall() {
     };
     motion.input(&lie, &WALLED, &Situation::default());
     assert!(motion.body.feet[2] < 1.8, "spawn: {motion:?}");
-    // A riptide launch, within its three.
-    let mut motion = at_rest(from);
-    let mut lie = lie;
-    lie.flags.start_spin = true;
-    lie.velocity = [0.0, 0.0, 3.0];
-    let situation = wearing(MovementGear {
-        riptide: true,
-        ..GEAR
-    });
-    for _ in 0..5 {
-        motion.input(&lie, &puddle, &situation);
-        assert!(motion.body.feet[2] < 1.8, "riptide: {motion:?}");
-    }
     // The same places with no wall between are taken.
     let mut motion = Motion::spawned(from);
-    let outcome = motion.input(&lie, &FLOOR, &situation);
+    let outcome = motion.input(&lie, &FLOOR, &Situation::default());
     assert_eq!(outcome.feet, behind);
 }
 
@@ -451,12 +570,10 @@ enum Odd {
     Eating,
     /// At most 6 food: the sprint key does nothing.
     Hungry,
-    /// Depth strider III, as Java has it.
     DepthStrider,
-    /// Swift sneak III: 0.75 of the move, not 0.3.
     SwiftSneak,
-    /// Soul speed III.
     SoulSpeed,
+    LeatherBoots,
 }
 
 impl Client {
@@ -480,41 +597,13 @@ impl Client {
         if matches!(odd, Odd::Eating | Odd::Hungry) {
             pressed.sprint = false;
         }
-        let was = self.body;
-        let mut plain = was;
-        step(&mut plain, &pressed, field);
-        let keys = pressed.forward.hypot(pressed.strafe).min(1.0) * IMPULSE_SCALE;
-        let yaw = pressed.yaw.to_radians();
-        let ahead = |by: f32| [-by * yaw.sin(), 0.0, by * yaw.cos()];
-        let speed = if plain.sprinting {
-            was.sprint_speed()
-        } else {
-            was.walk_speed
+        let gear = MovementGear {
+            depth_strider: odd == Odd::DepthStrider,
+            soul_speed: odd == Odd::SoulSpeed,
+            swift_sneak: odd == Odd::SwiftSneak,
+            leather_boots: odd == Odd::LeatherBoots,
         };
-        let more = match odd {
-            Odd::SwiftSneak if pressed.sneak && was.on_ground => 0.45 * speed * keys,
-            Odd::SoulSpeed if was.on_ground => {
-                let own = match friction_block(&was, field).kind {
-                    BlockKind::SoulSand => SOUL_SAND_ACCELERATION.powi(-3),
-                    BlockKind::SoulSoil => 1.0,
-                    _ => SOUL_SPEED,
-                };
-                (SOUL_SPEED - own) * speed * keys
-            }
-            Odd::DepthStrider if plain.in_water => (speed - 0.02) * keys,
-            _ => 0.0,
-        };
-        for (velocity, more) in self.body.velocity.iter_mut().zip(ahead(more)) {
-            *velocity += more;
-        }
-        let changes = step(&mut self.body, &pressed, field);
-        if odd == Odd::DepthStrider && self.body.in_water {
-            // The land's drag on what was the water's.
-            let drag = if plain.sprinting { 0.9 } else { 0.8 };
-            for axis in [0, 2] {
-                self.body.velocity[axis] *= BASE_GROUND_FRICTION / drag;
-            }
-        }
+        let changes = step_in(&gear, &mut self.body, &pressed, field);
         Input {
             feet: self.body.feet,
             velocity: self.body.velocity,
@@ -616,7 +705,8 @@ fn honest_table(runs: u32) -> Vec<(String, u32)> {
         n if n.contains("swift sneak") => vec![Odd::SwiftSneak],
         n if n.contains("depth strider") => vec![Odd::DepthStrider],
         n if n.contains("soul speed") => vec![Odd::SoulSpeed],
-        n if n.contains("riptide") || n.contains("everything") => vec![Odd::Nothing],
+        n if n.contains("leather boots") => vec![Odd::LeatherBoots],
+        n if n.contains("trident") || n.contains("everything") => vec![Odd::Nothing],
         _ => vec![Odd::Nothing, Odd::Eating, Odd::Hungry],
     };
     let mut work = Vec::new();
