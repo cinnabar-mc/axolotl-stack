@@ -72,10 +72,10 @@ pub struct TargetStates {
     /// (`super::prioritized`).
     pub(super) tier: usize,
     /// Effective `must_see` and forget time for the current target.
-    must_see: bool,
-    forget_ticks: i32,
+    pub(super) must_see: bool,
+    pub(super) forget_ticks: i32,
     /// Consecutive ticks the target was not seen.
-    unseen: i32,
+    pub(super) unseen: i32,
     /// Re-check the target against the entries every tick
     /// (`reevaluate_description`).
     reevaluate: bool,

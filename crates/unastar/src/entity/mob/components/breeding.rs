@@ -30,8 +30,6 @@ pub enum BreedingError {
     Item(#[from] ItemNameError),
     #[error(transparent)]
     Event(#[from] SelfEventError),
-    #[error(transparent)]
-    Filter(#[from] FilterError),
 }
 
 impl ComponentError for BreedingError {}

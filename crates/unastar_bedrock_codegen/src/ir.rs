@@ -98,6 +98,18 @@ impl<'a> Obj<'a> {
             .ok_or_else(|| Error::data(self.origin, format!("{key} is not a string")))
     }
 
+    /// An optional string. A value of any other type is an error, never the default.
+    pub fn str_or(&self, key: &'a str, default: &'a str) -> Result<&'a str> {
+        match self.opt(key) {
+            None => Ok(default),
+            Some(Value::String(s)) => Ok(s),
+            Some(other) => Err(Error::data(
+                self.origin,
+                format!("{key} is not a string: {other}"),
+            )),
+        }
+    }
+
     pub fn array(&self, key: &'a str) -> Result<&'a [Value]> {
         self.req(key)?
             .as_array()
@@ -314,7 +326,7 @@ impl BiomeFilter {
                         format!("unsupported biome filter test {test:?}"),
                     ));
                 }
-                let negate = match o.opt("operator").and_then(Value::as_str).unwrap_or("==") {
+                let negate = match o.str_or("operator", "==")? {
                     "==" | "equals" => false,
                     "!=" | "not" | "<>" => true,
                     other => {
@@ -324,9 +336,8 @@ impl BiomeFilter {
                         ));
                     }
                 };
-                if let Some(subject) = o.opt("subject").and_then(Value::as_str)
-                    && subject != "self"
-                {
+                let subject = o.str_or("subject", "self")?;
+                if subject != "self" {
                     return Err(Error::data(
                         origin,
                         format!("unsupported filter subject {subject:?}"),
@@ -393,11 +404,7 @@ fn coord(origin: &str, v: &Value) -> Result<Coord> {
         }),
         Value::Object(_) => {
             let o = Obj::new(origin, v)?;
-            let kind = match o
-                .opt("distribution")
-                .and_then(Value::as_str)
-                .unwrap_or("uniform")
-            {
+            let kind = match o.str_or("distribution", "uniform")? {
                 "uniform" => DistKind::Uniform,
                 "gaussian" => DistKind::Gaussian,
                 "inverse_gaussian" => DistKind::InverseGaussian,
@@ -487,10 +494,7 @@ impl Scatter {
                 .map_or(Ok(Coord::Offset(0)), |v| coord(origin, v))
         };
         let coords = [axis("x")?, axis("y")?, axis("z")?];
-        let order_str = o
-            .opt("coordinate_eval_order")
-            .and_then(Value::as_str)
-            .unwrap_or("xzy");
+        let order_str = o.str_or("coordinate_eval_order", "xzy")?;
         let mut order = [Axis::X; 3];
         let mut seen = BTreeSet::new();
         if order_str.len() != 3 {
@@ -1119,6 +1123,49 @@ mod tests {
         .to_string();
         assert!(err.contains("bogus"), "{err}");
         assert!(FeatureRule::parse(&doc(base(json!({"placement_pass": "nope_pass"})))).is_err());
+    }
+
+    /// A key we know with a value of the wrong type must not fall back to its default.
+    #[test]
+    fn mistyped_optional_strings_are_rejected() {
+        let with = |filter: Value, distribution: Value| {
+            FeatureRule::parse(&doc(json!({"minecraft:feature_rules": {
+                "description": {"identifier": "minecraft:r", "places_feature": "minecraft:f"},
+                "conditions": {
+                    "placement_pass": "surface_pass",
+                    "minecraft:biome_filter": filter
+                },
+                "distribution": distribution
+            }})))
+        };
+        let filter = json!({"test": "has_biome_tag", "value": "ocean"});
+        let scatter = json!({"iterations": 1});
+        with(filter.clone(), scatter.clone()).unwrap();
+        for (filter, distribution, key) in [
+            (
+                json!({"test": "has_biome_tag", "operator": 1, "value": "ocean"}),
+                scatter.clone(),
+                "operator",
+            ),
+            (
+                json!({"test": "has_biome_tag", "subject": [], "value": "ocean"}),
+                scatter,
+                "subject",
+            ),
+            (
+                filter.clone(),
+                json!({"iterations": 1, "coordinate_eval_order": ["x", "z", "y"]}),
+                "coordinate_eval_order",
+            ),
+            (
+                filter,
+                json!({"iterations": 1, "x": {"distribution": 3, "extent": [0, 16]}}),
+                "distribution",
+            ),
+        ] {
+            let err = with(filter, distribution).unwrap_err().to_string();
+            assert!(err.contains(key) && err.contains("not a string"), "{err}");
+        }
     }
 
     #[test]
