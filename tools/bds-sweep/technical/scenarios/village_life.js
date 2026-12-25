@@ -1,6 +1,7 @@
 // Villages as BDS keeps them, read out of the saved world at the end (`village_life.py`), and what they bring forth. MODE
 // bounds: a village of two beds (or one), and one more bed so many blocks from the first with a villager of its own: two such pairs a session;
-// players: one village, eight players that each do one thing to it; children: two villagers with bread and 2, 3, 4 beds, and without bread;
+// players: one village, eight players that each do one thing to a villager, child or golem of their own (PART 0: 1 to 20 blows; 1: kills and children; 2: the
+// blows of part 0 and a wait of four minutes); children: two villagers with bread and 2, 3, 4 beds, and without bread;
 // golems: 20 beds and 10 villagers of whom 10, 8 and 7 have work, and 10 with one far from every bed; cats: 3, 4, 8 and 20 villagers with a bed each.
 // What golems and cats come is noted, and taken away at once with TAKE=1.
 import { world } from '@minecraft/server';
@@ -8,7 +9,12 @@ import { bed, villager } from './village.js';
 import { shared } from './shared.js';
 
 const { mode, part, take } = shared;
-const WHO = mode === 'players' ? ['Hits1', 'Hits5', 'HitsChild', 'Kills', 'KillsChild', 'KillsGolem', 'Hits15', 'Watches'] : ['BDSSweep'];
+// [player, whom, blows, the damage of the last one].
+const ACTS = [
+  [['Hits1', 'grown', 1], ['Hits2', 'grown', 2], ['Hits5', 'grown', 5], ['Hits10', 'grown', 10], ['Hits14', 'grown', 14], ['Hits15', 'grown', 15], ['Hits20', 'grown', 20], ['Watches']],
+  [['Kills', 'grown', 1, 1000], ['Kills3', 'grown', 3, 1000], ['Child1', 'child', 1], ['Child4', 'child', 4], ['KillsChild', 'child', 1, 1000], ['Golem3', 'golem', 3], ['KillsGolem', 'golem', 1, 1000], ['Watches']],
+][part % 2] ?? [];
+const WHO = mode === 'players' ? ACTS.map(([name]) => name) : ['BDSSweep'];
 export const options = {
   players: WHO, stand: WHO.map((_, i) => [6.5 + (i % 4), -60, 6.5 + Math.floor(i / 4)]), settle: 5, time: '2000', areas: [],
   rules: ['dodaylightcycle false', 'dotiledrops false', `domobspawning ${mode === 'golems' || mode === 'cats'}`],
@@ -51,37 +57,41 @@ if (mode === 'bounds') {
   });
 }
 if (mode === 'players') {
-  const hit = (name, times, target, gap = 15) => Object.fromEntries(Array.from({ length: times }, (_, n) => [200 + n * gap, [name, target]]));
-  const plan = {};
-  const add = (acts) => Object.entries(acts).forEach(([t, act]) => (plan[t] ??= []).push(act));
-  const damage = (e, by, amount) => e?.isValid && e.applyDamage(amount, { cause: 'entityAttack', damagingEntity: by });
-  add(hit('Hits1', 1, 'grown'));
-  add(hit('Hits5', 5, 'grown'));
-  add(hit('Hits15', 15, 'grown'));
-  add(hit('HitsChild', 1, 'child'));
-  add({ 460: ['Kills', 'grown', 1000], 480: ['KillsChild', 'child', 1000], 500: ['KillsGolem', 'golem', 1000] });
-  scenarios.players = {
+  scenarios[part === 2 ? 'players, four minutes later' : `players ${part}`] = {
     origin: [8, -60, 28],
-    ticks: 1400,
+    ticks: part === 2 ? 6200 : 1400,
     build(c) {
-      for (let n = 0; n < 6; n++) (bed(c, [3 * n - 9, 0, 0]), villager(c, [3 * n - 9, 0, 2]));
-      for (let n = 0; n < 4; n++) c.set([3 * n - 6, 0, 6], JOBS[n]);
-      c.summon('villager', [0, 0, 3], '0 0 minecraft:entity_born');
-      c.summon('villager', [2, 0, 3], '0 0 minecraft:entity_born');
-      c.summon('iron_golem', [8, 0, 8]);
-      WHO.forEach((name) => (c.run(`gamemode survival ${name}`), c.run(`effect ${name} resistance infinite 255 true`)));
+      // A cell of barriers for each victim, a bed in it for the grown ones.
+      ACTS.forEach(([name, whom], n) => {
+        const x = 5 * n - 18;
+        c.fill([x - 2, 0, -1], [x + 2, 4, 5], 'barrier').fill([x - 1, 0, 0], [x + 1, 3, 4], 'air');
+        c.run(`gamemode survival ${name}`);
+        c.run(`effect ${name} resistance infinite 255 true`);
+        if (!whom) return;
+        if (whom === 'golem') c.summon('iron_golem', [x, 0, 2]);
+        else {
+          bed(c, [x - 1, 0, 0]);
+          c.summon('villager', [x, 0, 2], `0 0 minecraft:${whom === 'child' ? 'entity_born' : 'spawn_from_village'}`);
+        }
+      });
+      // One more villager with a bed, and a golem that nobody touches.
+      bed(c, [24, 0, 0]);
+      villager(c, [24, 0, 2]);
+      c.summon('iron_golem', [0, 0, 12]);
     },
+    at: { 5: (c) => c.note('who is who', Object.fromEntries(WHO.map((name) => [name, c.player(name).id]))) },
     each(c, t) {
-      const all = people(c);
-      const child = (e) => !!e.getComponent('minecraft:is_baby');
-      for (const [name, target, amount = 1] of plan[t] ?? []) {
-        // The same grown one takes the blows, healed in between.
-        const one = target === 'golem' ? c.entities([[-45, 0, -45], [45, 20, 45]]).find((e) => e.typeId === 'minecraft:iron_golem') : target === 'child' ? all.find(child) : amount > 1 ? all.filter((e) => !child(e)).at(-1) : all.find((e) => !child(e));
-        c.note(name, [target, damage(one, c.player(name), amount) ?? 'nobody']);
-        if (amount === 1) one?.getComponent('minecraft:health')?.resetToMaxValue();
-      }
-      const golem = c.entities([[-45, 0, -45], [45, 20, 45]]).find((e) => e.typeId === 'minecraft:iron_golem');
-      c.change('golem goes for', golem ? golem.target?.name ?? golem.target?.typeId.slice(10) ?? 'nobody' : 'no golem');
+      ACTS.forEach(([name, whom, blows, last], n) => {
+        const nth = (t - 600) / 15;
+        if (!whom || !Number.isInteger(nth) || nth < 0 || nth >= blows) return;
+        const x = 5 * n - 18;
+        const victim = c.entities([[x - 2, 0, -1], [x + 2, 4, 5]]).find((e) => ['minecraft:villager_v2', 'minecraft:iron_golem'].includes(e.typeId));
+        const hurt = victim?.applyDamage(nth === blows - 1 && last ? last : 1, { cause: 'entityAttack', damagingEntity: c.player(name) });
+        if (!hurt) c.note(name, ['no blow', nth]);
+        if (victim?.isValid && !last) victim.getComponent('minecraft:health')?.resetToMaxValue();
+      });
+      const free = c.entities([[-45, 0, 7], [45, 20, 45]]).find((e) => e.typeId === 'minecraft:iron_golem');
+      c.change('the free golem goes for', free ? free.target?.name ?? free.target?.typeId.slice(10) ?? 'nobody' : 'no golem');
       count(c, t);
     },
   };

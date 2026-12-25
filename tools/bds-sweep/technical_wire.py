@@ -296,23 +296,20 @@ def raid(run: Path) -> dict:
 
 
 def watchers(run: Path) -> dict:
-    """Who is shown the bar of a raid (`raids.js`, MODE=watchers): for each player every change of whether it is there, by the
-    scene's last mark (where the walker stood), and the walker's places with the bar."""
+    """Who is shown the bar of a raid (`raids.js`, MODE=watchers): BDS sends the whole bar again every
+    20 ticks and never takes it away, so who still gets it is who is in reach: how often each player got it, and the walker at each place (40 ticks)."""
     rows: list = []
     for player in ('BDSSweep', 'Beside', 'Hitter', 'FarOne', 'Walker'):
-        mark, shown, places = 'start', False, {}
+        mark, told = 'start', {}
         for line in dump(run, 'BossEvent,Text', player):
             if found := re.search(r'bds-sweep:mark watchers ([^;"\\]*)', line):
                 mark = found[1].strip()
-                places.setdefault(mark, shown)
-            elif found := re.search(r'event_type: (\w+)', line):
-                now = found[1].lower() not in ('hide', 'remove', 'hidebar', 'removebar', 'unregister')
-                if now != shown:
-                    rows.append([0, f'bar of {player}', [mark, found[1]]])
-                shown = now
-                places[mark] = shown
+                told.setdefault(mark, 0)
+            elif 'event_type: ' in line:
+                told[mark] = told.get(mark, 0) + 1
+        rows.append([0, f'bars sent to {player}', sum(told.values())])
         if player == 'Walker':
-            rows.append([0, 'the walker sees the bar', {name: seen for name, seen in places.items() if name.startswith('walker at')}])
+            rows.append([0, 'bars sent to the walker at', {name.removeprefix('walker at '): sent for name, sent in told.items() if name.startswith('walker at')}])
     return {'raid: watchers': rows}
 
 

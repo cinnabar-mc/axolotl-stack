@@ -15,7 +15,7 @@ const { mode } = shared;
 const WATCHERS = mode === 'watchers' ? { Beside: [4.5, -60, 16.5], Hitter: [20.5, -60, 12.5], FarOne: [108.5, -60, 8.5], Walker: [16.5, -60, 20.5] } : {};
 export const options = { players: [P, ...Object.keys(WATCHERS)], stand: [[12.5, -60, 8.5], ...Object.values(WATCHERS)], settle: 5, first: [8, 8], areas: [], stop: shared.stop, back: true, time: 'noon', rules: ['naturalregeneration false', `domobspawning ${shared.spawning}`] };
 const RAIDERS = ['pillager', 'vindicator', 'evocation_illager', 'ravager', 'witch', 'vex'].map((name) => `minecraft:${name}`);
-const LENGTH = { bell: 3000, guests: 4300, near: 3000 }[mode] ?? 6500;
+const LENGTH = { bell: 3000, guests: 4300, near: 3000, watchers: 7500 }[mode] ?? 6500;
 const round = (n) => Math.round(n * 10) / 10;
 const where = (c, e) => [e.location.x - c.origin.x, e.location.y - c.origin.y, e.location.z - c.origin.z].map(round);
 const all = (c, types) => c.dimension.getEntities().filter((e) => types.includes(e.typeId));
@@ -136,11 +136,12 @@ export const scenarios = {
       if (!raiders || mode === 'bell' || c.came === undefined) return;
       const since = t - c.came;
       // Over for good: no wave for a minute and a quarter.
-      if (mode !== 'away' && since > 1500 && !raiders.length) c.over = true;
+      if (raiders.length) c.alive = t;
+      if (mode !== 'away' && since > 1500 && t - c.alive > 1500) c.over = true;
       if (since === 0) {
         c.wave = (c.wave ?? 0) + 1;
         c.note('wave', c.wave);
-        c.fight = mode === 'away' && c.wave === 2 ? 1500 : mode === 'watchers' && c.wave === 2 ? WALK.length * 40 + 120 : 160;
+        c.fight = mode === 'away' && c.wave === 2 ? 1500 : mode === 'watchers' && c.wave === 2 ? (shared.short ? 160 : WALK.length * 40 + 120) : 160;
       }
       if (mode === 'join' && c.wave === 1 && since === 20) {
         c.guests = ['vindicator', 'pillager', 'ravager', 'witch', 'zombie'].map((name, i) => c.dimension.spawnEntity(`minecraft:${name}`, c.at([14.5, 0, i * 3 - 6])));
@@ -154,7 +155,7 @@ export const scenarios = {
       const own = raiders.filter((e) => !guests.has(e.id));
       if (mode === 'watchers') {
         const step = (since - 40) / 40;
-        if (c.wave === 2 && Number.isInteger(step) && step >= 0 && step <= WALK.length) {
+        if (c.wave === 2 && !shared.short && Number.isInteger(step) && step >= 0 && step <= WALK.length) {
           c.walk = WALK[step];
           c.mark(c.walk ? `walker at ${c.walk.join(' ')}` : 'walker back');
         }

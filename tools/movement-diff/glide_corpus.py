@@ -177,9 +177,31 @@ for pitch in (40, 85, 90, 95, -95, 180, -320, 400, 'NaN'):
 
 add('pitch_nan_fall', 'Fall 20 blocks, 40 inputs of it at a pitch that is no number.', 20, [idle(15), {'ticks': 40, 'pitch': 'NaN'}, {'ticks': 25, 'pitch': 0}], elytra=False)
 
+# --- Does closing it reset the count to the next point of wear? (`corpus-elytra.json`) ------------------
+for glides, closed, times in ((15, 3, 10), (15, 2, 10), (19, 2, 8), (5, 2, 20)):
+    # The press that closes it counts as closed; the key has to be up for an input before it can open again. Each batch looks another way.
+    batches = [[{'ticks': 1, 'glide': True, 'yaw': 90 * (n % 4), 'pitch': 0}, {'ticks': glides - 1, 'turn': 45}, {'ticks': 1, 'jump': True}, {'ticks': closed - 1}] for n in range(times)]
+    add(f'wear_{glides}_{closed}', f'Glide {glides} inputs, close the elytra for {closed}, {times} times over.', 75, [idle(5), *(one for batch in batches for one in batch), idle(10)], damage=0)
+
+# --- Out of creative flight with an elytra on ------------------------------------------------------------
+FLY = [idle(5), JUMP, idle(2), JUMP, idle(12)]
+for name, description, keys, presses, worn in (
+    ('fly_stop_double', 'taps jump twice and claims StopFlying with the second', [JUMP, idle(2), JUMP, idle(25)], {24: 'stopflying'}, True),
+    ('fly_stop_double_bare', 'does the same without an elytra', [JUMP, idle(2), JUMP, idle(25)], {24: 'stopflying'}, False),
+    ('fly_stop_held', 'does the same and holds the second press for 6 inputs', [JUMP, idle(2), {'ticks': 6, 'jump': True}, idle(20)], {24: 'stopflying'}, True),
+    ('fly_stop_then_tap', 'does the same and taps jump once more 5 inputs later', [JUMP, idle(2), JUMP, idle(5), JUMP, idle(20)], {24: 'stopflying'}, True),
+    ('fly_stop_claimed', 'claims StopFlying without the jump key', [idle(30)], {21: 'stopflying'}, True),
+    ('fly_double_unclaimed', 'taps jump twice and claims nothing', [JUMP, idle(2), JUMP, idle(25)], {}, True),
+):
+    add(name, f'A creative player starts flying, hovers, then {description}.', 30, [*FLY, *keys], elytra=worn,
+        events=[{'after': 1, 'command': '/gamemode creative @s'}, {'after': 8, 'press': ['startflying']}, *({'after': after, 'press': [flag]} for after, flag in presses.items()),
+                {'after': 44, 'command': '/gamemode survival @s'}])
+
 names = [s['name'] for s in SCENARIOS]
 assert len(names) == len(set(names)), sorted(n for n in names if names.count(n) > 1)
-for corpus, some in (('nan', [s for s in SCENARIOS if '_nan_' in s['name']]), ('glide', [s for s in SCENARIOS if '_nan_' not in s['name']])):
+OWN = {'nan': lambda name: '_nan_' in name, 'elytra': lambda name: name.startswith(('wear_', 'fly_'))}
+for corpus in ('nan', 'elytra', 'glide'):
+    some = [s for s in SCENARIOS if (OWN[corpus](s['name']) if corpus in OWN else not any(own(s['name']) for own in OWN.values()))]
     lines = ',\n'.join('  ' + json.dumps(s) for s in some)
     (HERE / f'corpus-{corpus}.json').write_text(f'{{\n "scenarios": [\n{lines}\n ]\n}}\n', encoding='utf-8', newline='\n')
     print(corpus, len(some), 'scenarios,', sum(seg['ticks'] for s in some for seg in s['inputs']), 'inputs, top', max(s.get('top', 120) for s in some))
