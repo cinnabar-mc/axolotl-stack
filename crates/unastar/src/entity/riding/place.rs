@@ -35,14 +35,22 @@ pub struct MountPlace {
     pub height: f64,
 }
 
+/// Where a rider is put.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spot {
+    pub feet: DVec3,
+    /// It stands on the ground there, or has none under it.
+    pub on_ground: bool,
+}
+
 /// Unit vector `yaw` degrees faces along (0 faces +z, 90 faces −x).
 pub(crate) fn facing(yaw: f32) -> DVec3 {
     let radians = f64::from(yaw).to_radians();
     DVec3::new(-radians.sin(), 0.0, radians.cos())
 }
 
-/// The feet of a rider with a box `width` by `height` that leaves `mount`.
-pub fn beside(blocks: &impl BlockSource, mount: &MountPlace, width: f64, height: f64) -> DVec3 {
+/// Where a rider with a box `width` by `height` that leaves `mount` goes.
+pub fn beside(blocks: &impl BlockSource, mount: &MountPlace, width: f64, height: f64) -> Spot {
     // Between boxes, so a diagonal side is far enough too.
     let reach = (mount.width + width) / 2.0 + GAP;
     let ground = SIDES.iter().find_map(|side| {
@@ -50,25 +58,34 @@ pub fn beside(blocks: &impl BlockSource, mount: &MountPlace, width: f64, height:
         let step = across * (reach / across.x.abs().max(across.z.abs()));
         RISES.iter().find_map(|&rise| {
             let from = mount.feet + DVec3::Y * rise;
-            // What fits through is no bigger than the mount was.
-            let way = Aabb::from_feet(from, width.min(mount.width), height.min(mount.height))
-                .expand_towards(step);
+            // The way there is straight up in the mount's column, then
+            // across; what fits through is no bigger than the mount was.
+            let body =
+                Aabb::from_feet(mount.feet, width.min(mount.width), height.min(mount.height));
+            let up = DVec3::Y * rise;
             let stand = Aabb::from_feet(from + step, width, height);
-            if collides_with_blocks(blocks, way) || collides_with_blocks(blocks, stand) {
+            if collides_with_blocks(blocks, body.expand_towards(up))
+                || collides_with_blocks(blocks, body.offset(up).expand_towards(step))
+                || collides_with_blocks(blocks, stand)
+            {
                 return None;
             }
             let fall = DVec3::NEG_Y * (rise + MAX_DROP);
             let landed = move_aabb(blocks, stand, fall, 0.0, false);
-            (landed.on_ground && living_liquid(blocks, landed.aabb) != Some(LiquidKind::Lava))
-                .then(|| landed.aabb.feet())
+            (landed.on_ground && living_liquid(blocks, landed.aabb) != Some(LiquidKind::Lava)).then(
+                || Spot {
+                    feet: landed.aabb.feet(),
+                    on_ground: true,
+                },
+            )
         })
     });
     ground.unwrap_or_else(|| {
         let centre = mount.feet + DVec3::Y * (mount.height / 2.0);
-        if collides_with_blocks(blocks, Aabb::from_feet(centre, width, height)) {
-            mount.feet
-        } else {
-            centre
+        let room = !collides_with_blocks(blocks, Aabb::from_feet(centre, width, height));
+        Spot {
+            feet: if room { centre } else { mount.feet },
+            on_ground: false,
         }
     })
 }
@@ -77,6 +94,8 @@ pub fn beside(blocks: &impl BlockSource, mount: &MountPlace, width: f64, height:
 mod tests {
     use super::*;
     use crate::entity::systems::physics::tests::TestBlocks;
+    use crate::registry::BlockRegistry;
+    use crate::registry::block::StateValue;
     use glam::IVec3;
 
     const PIG: MountPlace = MountPlace {
@@ -86,10 +105,15 @@ mod tests {
         height: 0.9,
     };
 
+    /// The feet of a player that leaves `mount`.
+    fn leave(blocks: &TestBlocks, mount: &MountPlace) -> DVec3 {
+        beside(blocks, mount, 0.6, 1.8).feet
+    }
+
     #[test]
     fn a_rider_steps_off_to_the_right_onto_the_ground() {
         let blocks = TestBlocks::floor("minecraft:stone", 64);
-        let feet = beside(&blocks, &PIG, 0.6, 1.8);
+        let feet = leave(&blocks, &PIG);
         // Facing +z, the right is -x.
         assert!(
             (feet - DVec3::new(-0.3, 65.0, 0.5)).length() < 1e-9,
@@ -103,7 +127,29 @@ mod tests {
     fn a_rider_never_leaves_through_a_roof() {
         let mut blocks = pit();
         blocks.set(IVec3::new(0, 66, 0), "minecraft:stone");
-        assert_eq!(beside(&blocks, &PIG, 0.6, 1.8), PIG.feet);
+        assert_eq!(leave(&blocks, &PIG), PIG.feet);
+    }
+
+    /// A lid between a low mount and the step it could climb: the step is
+    /// free, the way up is not.
+    #[test]
+    fn a_rider_never_leaves_through_a_lid_over_a_low_mount() {
+        let trapdoor = BlockRegistry::vanilla()
+            .get_by_name("minecraft:trapdoor")
+            .unwrap();
+        let top = StateValue::Byte(1);
+        let lid = trapdoor
+            .with_state_value(trapdoor.default_state_id, "upside_down_bit", top)
+            .unwrap();
+        let mut blocks = pit();
+        let low = MountPlace {
+            width: 0.4,
+            height: 0.7,
+            ..PIG
+        };
+        assert_eq!(leave(&blocks, &low).y, 66.0);
+        blocks.set_state(IVec3::new(0, 65, 0), lid);
+        assert_eq!(leave(&blocks, &low), low.feet);
     }
 
     #[test]
@@ -114,7 +160,7 @@ mod tests {
                 blocks.set(IVec3::new(x, 66, z), "minecraft:stone");
             }
         }
-        let feet = beside(&blocks, &PIG, 0.6, 1.8);
+        let feet = leave(&blocks, &PIG);
         assert!(
             (feet - DVec3::new(-0.3, 65.0, 0.5)).length() < 1e-9,
             "{feet}"
@@ -136,7 +182,7 @@ mod tests {
 
     #[test]
     fn a_rider_climbs_out_of_a_pit_one_block_deep() {
-        assert_eq!(beside(&pit(), &PIG, 0.6, 1.8).y, 66.0);
+        assert_eq!(leave(&pit(), &PIG).y, 66.0);
     }
 
     #[test]
@@ -144,17 +190,17 @@ mod tests {
         // Over a void, and walled in.
         let void = TestBlocks::default();
         let centre = PIG.feet + DVec3::Y * 0.45;
-        assert_eq!(beside(&void, &PIG, 0.6, 1.8), centre);
+        assert_eq!(leave(&void, &PIG), centre);
         let mut shaft = TestBlocks::floor("minecraft:stone", 64);
         for (x, z) in SHAFT {
             for y in 65..68 {
                 shaft.set(IVec3::new(x, y, z), "minecraft:stone");
             }
         }
-        assert_eq!(beside(&shaft, &PIG, 0.6, 1.8), centre);
+        assert_eq!(leave(&shaft, &PIG), centre);
         // Under a ceiling the centre has no room, so its feet.
         shaft.set(IVec3::new(0, 67, 0), "minecraft:stone");
-        assert_eq!(beside(&shaft, &PIG, 0.6, 1.8), PIG.feet);
+        assert_eq!(leave(&shaft, &PIG), PIG.feet);
     }
 
     const SHAFT: [(i32, i32); 8] = [
@@ -176,7 +222,7 @@ mod tests {
                 blocks.set(IVec3::new(x, 65, z), "minecraft:lava");
             }
         }
-        let feet = beside(&blocks, &PIG, 0.6, 1.8);
+        let feet = leave(&blocks, &PIG);
         assert!(feet.x > 0.5, "{feet}");
     }
 }

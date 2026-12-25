@@ -46,6 +46,7 @@ use super::constants::{
     VOID_DAMAGE, VOID_DEPTH,
 };
 use super::hurt::{apply_hit, send_player_event};
+use super::pvp::InputStart;
 use super::rules::PlayerRules;
 use super::{Dead, hurt_player};
 use crate::ecs::resources::TickCounter;
@@ -90,6 +91,30 @@ impl PlayerFall {
                     .map_or(distance, |earlier| earlier.max(distance)),
             );
         }
+    }
+}
+
+/// End `player`'s fall where it is, also for what its other actions of this
+/// tick make of it (a critical hit).
+pub fn end_fall(world: &mut World, player: Entity) {
+    if let Some(mut fall) = world.get_mut::<PlayerFall>(player) {
+        *fall = PlayerFall::default();
+    }
+    if let Some(mut start) = world.get_mut::<InputStart>(player) {
+        start.swing.falling = false;
+    }
+}
+
+/// `player`'s fall ends on something that is no block (a mount it sits down
+/// on): it lands there, after what it fell.
+pub fn land_fall(world: &mut World, player: Entity) {
+    let Some(PlayerFall { fall, landing }) = world.get::<PlayerFall>(player).copied() else {
+        return;
+    };
+    end_fall(world, player);
+    let now = (fall.distance > 0.0).then_some(fall.distance);
+    if let Some(mut fall) = world.get_mut::<PlayerFall>(player) {
+        fall.landing = landing.into_iter().chain(now).reduce(f64::max);
     }
 }
 
@@ -251,6 +276,8 @@ pub fn land_players(
         if !hurtable(world, player) {
             continue;
         }
+        // A rider lands on what its mount stands on.
+        let feet = crate::entity::riding::falls::landing_feet(world, player).unwrap_or(feet);
         let Some(outcome) = resolve_landing(world, table, player, feet, distance) else {
             continue;
         };

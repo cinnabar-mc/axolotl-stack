@@ -65,15 +65,14 @@ pub fn player_interact(
         resend_held(world, player);
         return;
     }
-    let Some(held) = held_item(world, player).cloned() else {
-        crate::entity::riding::requests::use_on(world, player, target);
-        return;
-    };
-    let used = apply_dye(world, player, target, &held)
-        || spawn_baby_from_egg(world, player, target, &held)
-        || ageable_interaction(world, player, target, &held)
-        || fall_in_love(world, player, target, &held)
-        || authored_interaction(world, player, target);
+    let held = held_item(world, player).cloned();
+    let used = held.is_some_and(|held| {
+        apply_dye(world, player, target, &held)
+            || spawn_baby_from_egg(world, player, target, &held)
+            || ageable_interaction(world, player, target, &held)
+            || fall_in_love(world, player, target, &held)
+            || authored_interaction(world, player, target)
+    });
     if used {
         world.entity_mut(target).insert(Persistent);
     } else {
@@ -323,11 +322,21 @@ pub struct InteractCooldown {
     pub until_tick: u64,
 }
 
+/// The tick a `minecraft:interact` row last ran on the mob. What a row takes
+/// from it (its saddle, its wool, the mooshroom itself) goes when the event's
+/// component groups apply, later in the tick, so a second click of the tick
+/// would take it again.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+struct InteractedAt(u64);
+
 /// The first `minecraft:interact` row whose filter passes (other = the
 /// player) and whose cooldown is not running: shows its particle, swings the
 /// player's arm, uses or wears the held item, hands out `transform_to_item`
 /// and `add_items` loot, drops `spawn_items` loot, plays the row's sounds,
-/// starts the cooldown and fires the row's event on the mob.
+/// starts the cooldown and fires the row's event on the mob. One row a mob
+/// and tick ([`InteractedAt`]), whoever clicks: a later click only gets its
+/// slot corrected.
 ///
 /// BDS 1.26.51 sends the particle, the swing and the inventory change while
 /// it handles the player's packet and the sounds (at the middle of the mob's
@@ -357,6 +366,11 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     }) else {
         return false;
     };
+    if world.get::<InteractedAt>(target) == Some(&InteractedAt(now)) {
+        resend_held(world, player);
+        return true;
+    }
+    world.entity_mut(target).insert(InteractedAt(now));
     let mut results = Vec::new();
     if let Some(matcher) = &row.transform_to_item {
         let Some(stack) = modern_item(matcher).and_then(|id| world_stack(world, id, 1)) else {

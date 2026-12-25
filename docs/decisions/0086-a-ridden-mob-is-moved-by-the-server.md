@@ -45,11 +45,15 @@ Rides in storage:
 - **The player's movement judge is skipped, not taught.** `server::game::movement` asks one question, "does this
   player ride?", and then takes the seat instead of a verdict. When the ride ends the player is teleported beside
   the mount, which restarts the judge from there.
-- **`mount` and `dismount` are the only ways in and out.** Seats, family types, reach, sneaking and a height limit of
-  8 are checked in one place, and a ring is impossible. `Riding` and `Riders` are an ECS relation. A mount that
+- **`mount` and `dismount` are the only ways in and out.** Seats, family types and a height limit of 8 are checked in
+  one place, and a ring is impossible. A player's own click also needs reach and a line of sight. `Riding` and `Riders` are an ECS relation. A mount that
   vanishes by any path leaves `Seated` on its rider, and the same tick puts that rider on its feet.
 - **A rider gets off where there is room**: the published rule (ground around the mount, else the middle of its box),
   with a free way out of the mount's own space, so a ride is no way through a wall.
+- **A ride hands a fall over and never ends one.** Mounting lands the player, a mount's landing is its riders' too, by
+  their own rule and on the mount's block, and who gets off a falling mount falls on. Otherwise a pig is a parachute.
+- **Plugins hear of a rider's moves from its seat**, as its inputs move nothing. `on-player-move` cannot be refused in
+  the plugin contract; a plugin that wants a rider out teleports it, which ends the ride.
 - **Mob riders are saved as `LinksTag`**, each actor in its own record. A loaded mount waits for riders it names, in
   either order, and keeps naming them until they come. A player gets off before it is saved.
 

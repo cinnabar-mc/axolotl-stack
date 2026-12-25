@@ -12,12 +12,15 @@ use jolyne::valentine::{
 };
 
 use super::*;
+use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{MainInventory, PlayerState, RuntimeId};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::mob::components::{RandomLookAroundGoal, RandomStrollGoal};
 use crate::entity::mob::events::fire_event;
 use crate::entity::mob::{MobKind, spawn_mob_as};
-use crate::entity::riding::{mount_of, riders_of};
+use crate::entity::player_life::pvp::{InputStart, Swing};
+use crate::entity::riding::{self, Boarding, mount_of, riders_of};
+use crate::registry::BlockRegistry;
 use crate::server::game::world_stack;
 
 /// Where the pig stands: two blocks from the player, inside its reach.
@@ -282,6 +285,14 @@ fn a_rider_gets_off_beside_its_mount_by_sneaking_or_by_asking() {
     }
 }
 
+/// The player holds a carrot on a stick.
+fn hold_carrot(h: &mut Harness) {
+    let carrot = world_stack(h.world(), "minecraft:carrot_on_a_stick", 1).unwrap();
+    let player = h.player;
+    let mut inventory = h.world().get_mut::<MainInventory>(player).unwrap();
+    inventory.0.set_item(0, carrot).unwrap();
+}
+
 /// A rider reports any position, flight and jumps it likes: the server moves
 /// the pig at the pig's own speed, along the view, and the player with it.
 #[test]
@@ -289,14 +300,8 @@ fn a_lying_client_moves_neither_its_mount_nor_itself() {
     let mut h = harness(Difficulty::Peaceful);
     h.set_mode(GameMode::Creative);
     let pig = saddled_pig(&mut h, PIG);
-    let carrot = world_stack(h.world(), "minecraft:carrot_on_a_stick", 1).unwrap();
     let player = h.player;
-    h.world()
-        .get_mut::<MainInventory>(player)
-        .unwrap()
-        .0
-        .set_item(0, carrot)
-        .unwrap();
+    hold_carrot(&mut h);
     mounted(&mut h, pig);
     h.drain();
     let lies = [
@@ -444,13 +449,7 @@ fn clicks_the_server_refuses_mount_nothing() {
     use_on(&mut h, wild);
     assert_eq!(mount_of(h.world(), player), None, "no saddle");
     let alex = join(&mut h.server, VIEWER, "Alex", HOME + DVec3::Z, None);
-    crate::entity::riding::mount(
-        h.world(),
-        alex.entity,
-        pig,
-        crate::entity::riding::Boarding::Placed,
-    )
-    .unwrap();
+    riding::mount(h.world(), alex.entity, pig, Boarding::Placed).unwrap();
     use_on(&mut h, pig);
     assert_eq!(riders_of(h.world(), pig), [alex.entity], "taken");
 }
@@ -482,4 +481,240 @@ fn the_ride_button_shows_while_the_player_looks_at_a_mount_in_reach() {
     interact(&mut h, Interact::Interactupdate, 0);
     h.tick();
     assert_eq!(text(&mut h).as_deref(), Some(""), "looking away");
+}
+
+/// Walls end a player's reach for a ride, or a pig in a closed pen would take
+/// anyone inside.
+#[test]
+fn a_mount_in_a_closed_pen_is_out_of_reach() {
+    let mut h = harness(Difficulty::Peaceful);
+    let pig = saddled_pig(&mut h, PIG);
+    let cell = PIG.floor().as_ivec3();
+    for x in -1..=1 {
+        for y in 0..=2 {
+            for z in -1..=1 {
+                if (x, z) != (0, 0) || y == 2 {
+                    h.set_block(cell + IVec3::new(x, y, z), *blocks::STONE);
+                }
+            }
+        }
+    }
+    let player = h.player;
+    use_on(&mut h, pig);
+    assert_eq!(mount_of(h.world(), player), None);
+    let pig_id = id(&mut h, pig) as u64;
+    interact(&mut h, Interact::Interactupdate, pig_id);
+    h.tick();
+    assert_eq!(player_data(&h.drain(), ids::INTERACT_TEXT), None);
+    // A doorway towards the player.
+    h.set_block(cell + IVec3::X, *blocks::AIR);
+    h.set_block(cell + IVec3::new(1, 1, 0), *blocks::AIR);
+    mounted(&mut h, pig);
+}
+
+/// A rider's head can be above a ceiling its mount is under; it still cannot
+/// climb onto a mount up there.
+#[test]
+fn a_ride_is_no_way_through_a_low_ceiling() {
+    let mut h = harness(Difficulty::Peaceful);
+    let below = saddled_pig(&mut h, PIG);
+    let slab = BlockRegistry::vanilla()
+        .default_state_id_by_name("minecraft:smooth_stone_slab")
+        .unwrap();
+    let cell = PIG.floor().as_ivec3();
+    for x in -2..=2 {
+        for z in -2..=2 {
+            h.set_block(cell + IVec3::new(x, 1, z), slab);
+        }
+    }
+    let above = saddled_pig(&mut h, PIG + DVec3::new(1.4, 1.5, 0.0));
+    let player = h.player;
+    riding::mount(h.world(), player, below, Boarding::Placed).unwrap();
+    h.tick();
+    assert!(
+        h.feet().y + PLAYER_EYE_HEIGHT > GROUND + 1.5,
+        "eyes above it"
+    );
+    use_on(&mut h, above);
+    assert_eq!(mount_of(h.world(), player), Some(below));
+}
+
+/// The player on a saddled pig `height` blocks above the ground, falling.
+fn falling_ride(h: &mut Harness, height: f64) -> Entity {
+    let pig = saddled_pig(h, PIG);
+    mounted(h, pig);
+    h.world().get_mut::<Position>(pig).unwrap().0.y += height;
+    h.tick();
+    assert_eq!(h.health(), 20.0);
+    pig
+}
+
+/// Tick until `pig` is at most `height` above the ground, before it lands.
+fn fall_to(h: &mut Harness, pig: Entity, height: f64) {
+    for _ in 0..100 {
+        if feet_of(h, pig).y <= GROUND + height {
+            break;
+        }
+        h.tick();
+    }
+    let y = feet_of(h, pig).y;
+    assert!(y > GROUND && y <= GROUND + height, "{y}");
+}
+
+#[test]
+fn a_rider_lands_with_its_mount() {
+    let mut h = harness(Difficulty::Easy);
+    let pig = falling_ride(&mut h, 10.0);
+    fall_to(&mut h, pig, 1.0);
+    h.ticks(2);
+    // 10 blocks, less the 3 safe ones (one more when a float rounds up).
+    let health = h.health();
+    assert!((12.0..=13.0).contains(&health), "{health}");
+    let player = h.player;
+    assert_eq!(mount_of(h.world(), player), Some(pig), "still riding");
+}
+
+/// Neither asking to get off just above the ground nor climbing onto a pig
+/// that stands there ends a fall unhurt.
+#[test]
+fn leaving_a_falling_mount_does_not_end_the_fall() {
+    for change in [false, true] {
+        let mut h = harness(Difficulty::Easy);
+        let other = saddled_pig(&mut h, PIG + DVec3::Z * 1.5);
+        let pig = falling_ride(&mut h, 12.0);
+        fall_to(&mut h, pig, 2.5);
+        assert_eq!(h.health(), 20.0);
+        let player = h.player;
+        if change {
+            mounted(&mut h, other);
+        } else {
+            interact(&mut h, Interact::Stopriding, 0);
+            h.tick();
+            assert_eq!(mount_of(h.world(), player), None);
+        }
+        let health = h.health();
+        assert!((8.0..=15.0).contains(&health), "change {change}: {health}");
+    }
+}
+
+/// High above the ground a rider that gets off falls the rest by itself, and
+/// what it fell with the mount counts.
+#[test]
+fn a_rider_that_gets_off_in_mid_air_falls_on() {
+    let mut h = harness(Difficulty::Easy);
+    let pig = falling_ride(&mut h, 14.0);
+    fall_to(&mut h, pig, 9.0);
+    interact(&mut h, Interact::Stopriding, 0);
+    h.tick();
+    let player = h.player;
+    assert_eq!(mount_of(h.world(), player), None);
+    assert!(h.feet().y > GROUND + 6.0, "{}", h.feet());
+    assert_eq!(h.health(), 20.0, "not landed yet");
+    for _ in 0..100 {
+        h.idle();
+        if h.feet().y <= GROUND + 1e-6 {
+            break;
+        }
+    }
+    h.idle();
+    // 14 blocks and the half pig it stood up by.
+    let health = h.health();
+    assert!((7.0..=10.0).contains(&health), "{health}");
+}
+
+/// Sitting down on a mount at the last moment lands the player there, and its
+/// hits of the same tick are no longer from a fall.
+#[test]
+fn mounting_ends_a_fall_by_landing() {
+    let mut h = harness(Difficulty::Easy);
+    let pig = saddled_pig(&mut h, PIG);
+    h.put(PIG + DVec3::new(1.2, 12.0, 0.0));
+    for _ in 0..100 {
+        if h.feet().y <= GROUND + 2.5 {
+            break;
+        }
+        h.idle();
+    }
+    assert!(h.feet().y > GROUND, "still falling");
+    assert_eq!(h.health(), 20.0);
+    mounted(&mut h, pig);
+    let health = h.health();
+    assert!((8.0..=15.0).contains(&health), "{health}");
+
+    let player = h.player;
+    interact(&mut h, Interact::Stopriding, 0);
+    h.tick();
+    let world = h.world();
+    let tick = world
+        .resource::<crate::ecs::resources::TickCounter>()
+        .current;
+    world
+        .get_mut::<crate::entity::player_life::environment::PlayerFall>(player)
+        .unwrap()
+        .fall
+        .distance = 10.0;
+    let mut start = world.get_mut::<InputStart>(player).unwrap();
+    start.tick = tick;
+    start.swing.falling = true;
+    riding::mount(world, player, pig, Boarding::Asked).unwrap();
+    assert!(!Swing::for_attack(world, player).unwrap().falling);
+}
+
+/// The moves plugins are told of: `(from, to)` of the player's eyes.
+fn told_moves(h: &mut Harness) -> Vec<(DVec3, DVec3)> {
+    let player = h.player;
+    h.world()
+        .resource_mut::<EventBuffer>()
+        .drain()
+        .into_iter()
+        .filter_map(|event| match event {
+            ServerEvent::PlayerMove { entity, from, to } if entity == player => {
+                Some((from.into(), to.into()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A plugin that guards a region sees a rider enter it: every move of a ride,
+/// from the click to the step off, without a gap.
+#[test]
+fn plugins_hear_of_every_move_of_a_ride() {
+    let mut h = harness(Difficulty::Peaceful);
+    let pig = saddled_pig(&mut h, PIG);
+    hold_carrot(&mut h);
+    let start = eyes(h.feet());
+    told_moves(&mut h);
+    mounted(&mut h, pig);
+    h.ticks(40);
+    interact(&mut h, Interact::Stopriding, 0);
+    h.tick();
+    let moves = told_moves(&mut h);
+    assert!(moves.len() > 30, "{}", moves.len());
+    let mut at = start;
+    for (from, to) in moves {
+        assert!(from.distance(at) < 0.05, "a gap from {at} to {from}");
+        at = to;
+    }
+    assert!(at.distance(start) > 4.0, "{at}");
+    assert!(at.distance(eyes(h.feet())) < 1e-6);
+}
+
+/// The server's own copy of the player follows the ride: a dead rider's next
+/// input does not throw its body back to where it mounted.
+#[test]
+fn a_rider_that_died_on_the_way_lies_where_it_died() {
+    let mut h = harness(Difficulty::Peaceful);
+    let pig = saddled_pig(&mut h, PIG);
+    hold_carrot(&mut h);
+    mounted(&mut h, pig);
+    h.ticks(60);
+    let player = h.player;
+    assert!(crate::entity::player_life::kill_player(h.world(), player));
+    h.tick();
+    let died = h.feet();
+    assert!(died.distance(HOME) > 4.0, "{died}");
+    h.route(input(died, 0.0, &[]));
+    h.tick();
+    assert!(h.feet().distance(died) < 1.0, "{} from {died}", h.feet());
 }

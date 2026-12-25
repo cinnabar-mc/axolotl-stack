@@ -201,17 +201,10 @@ fn mounts_take_their_rider_to_its_target() {
     ] {
         let mut a = floor(9, Difficulty::Normal, GameMode::Creative);
         let start = DVec3::new(1.5, SURFACE, 12.5);
-        let on = loop {
-            let mob = if reference.contains('<') {
-                spawn(&mut a, reference, start)
-            } else {
-                a.adult(reference, start)
-            };
-            // One spider in a hundred brings a rider of its own.
-            if a.world().get::<RidersDue>(mob).is_none() {
-                break mob;
-            }
-            a.world().despawn(mob);
+        let on = if reference.contains('<') {
+            spawn(&mut a, reference, start)
+        } else {
+            a.adult(reference, start)
         };
         a.ticks(5);
         a.world().entity_mut(on).remove::<(
@@ -323,22 +316,118 @@ fn stacks_are_bounded_and_never_form_a_ring() {
     }
 }
 
+/// Each mob baby zombies ride takes one of them, and neither an adult nor a
+/// player.
 #[test]
 fn vanilla_seats_take_only_their_families() {
     let mut a = floor(13, Difficulty::Normal, GameMode::Creative);
     let at = DVec3::new(4.5, SURFACE, 4.5);
-    let cow = a.adult("minecraft:cow", at);
     let adult = a.adult(ZOMBIE, at);
-    let babies: Vec<Entity> = (0..2)
-        .map(|_| spawn(&mut a, "minecraft:zombie<minecraft:as_baby>", at))
-        .collect();
+    let player = a.player;
+    for identifier in [
+        ZOMBIE,
+        "minecraft:husk",
+        "minecraft:zombie_pigman",
+        "minecraft:zombie_villager_v2",
+        CHICKEN,
+        "minecraft:cow",
+        "minecraft:mooshroom",
+        "minecraft:sheep",
+        PIG,
+        SPIDERS[0],
+        SPIDERS[1],
+    ] {
+        let on = a.adult(identifier, at);
+        let babies: Vec<Entity> = (0..2)
+            .map(|_| spawn(&mut a, "minecraft:zombie<minecraft:as_baby>", at))
+            .collect();
+        let world = a.world();
+        let refused = |rider| can_ride(world, rider, on);
+        assert_eq!(refused(adult), Err(Refusal::Family), "{identifier}");
+        assert_eq!(refused(player), Err(Refusal::Family), "{identifier}");
+        assert_eq!(can_ride(world, on, babies[0]), Err(Refusal::NotRideable));
+        let seated = mount(world, babies[0], on, Boarding::Placed);
+        assert_eq!(seated, Ok(()), "{identifier}");
+        let second = can_ride(world, babies[1], on);
+        assert_eq!(second, Err(Refusal::Full), "{identifier}");
+    }
+}
+
+/// A mount's landing hurts its rider by the rider's own rule, unless falls do
+/// nothing to the mount: a chicken flutters down with its jockey.
+#[test]
+fn riders_share_their_mounts_landing() {
+    for (identifier, hurt) in [("minecraft:cow", true), (CHICKEN, false)] {
+        let mut a = floor(29, Difficulty::Normal, GameMode::Creative);
+        let on = a.adult(identifier, DVec3::new(4.5, SURFACE + 8.0, 4.5));
+        let feet = a.feet(on);
+        let baby = spawn(&mut a, "minecraft:zombie<minecraft:as_baby>", feet);
+        mount(a.world(), baby, on, Boarding::Placed).unwrap();
+        for _ in 0..400 {
+            a.ticks(1);
+            if a.feet(on).y <= SURFACE {
+                break;
+            }
+        }
+        a.ticks(2);
+        assert_eq!(a.feet(on).y, SURFACE, "{identifier} landed");
+        let health = a.world().get::<Health>(baby).unwrap();
+        let lost = health.max - health.current;
+        assert_eq!(lost > 0.0, hurt, "{identifier}'s rider lost {lost}");
+    }
+}
+
+/// Shears clicked twice in one tick, by one player or by two: the mob's groups
+/// change later in the tick, and it must not give twice until then.
+#[test]
+fn a_mob_gives_one_interaction_a_tick() {
+    for (identifier, item) in [
+        (PIG, "minecraft:saddle"),
+        ("minecraft:sheep", "wool"),
+        ("minecraft:mooshroom", "mushroom"),
+        ("minecraft:bogged", "mushroom"),
+    ] {
+        let mut a = floor(31, Difficulty::Normal, GameMode::Survival);
+        let mob = a.adult(identifier, DVec3::new(4.5, SURFACE, 4.5));
+        a.move_player(DVec3::new(6.5, SURFACE, 4.5));
+        if identifier == PIG {
+            a.hold("minecraft:saddle", 1);
+            a.interact(mob);
+            a.ticks(1);
+        }
+        a.hold("minecraft:shears", 1);
+        a.interact(mob);
+        let first = a.take_drops();
+        assert!(!first.is_empty(), "{identifier}");
+        assert!(
+            first.iter().all(|(drop, _)| drop.contains(item)),
+            "{first:?}"
+        );
+        a.interact(mob);
+        let second = a.take_drops();
+        assert!(second.is_empty(), "{identifier} gave twice: {second:?}");
+    }
+}
+
+#[test]
+fn a_saddled_pig_drops_its_saddle_once() {
+    let mut a = floor(37, Difficulty::Peaceful, GameMode::Survival);
+    let pig = ridden_pig(&mut a);
     let player = a.player;
     let world = a.world();
-    assert_eq!(can_ride(world, adult, cow), Err(Refusal::Family));
-    assert_eq!(can_ride(world, player, cow), Err(Refusal::Family));
-    assert_eq!(can_ride(world, cow, babies[0]), Err(Refusal::NotRideable));
-    assert_eq!(mount(world, babies[0], cow, Boarding::Placed), Ok(()));
-    assert_eq!(can_ride(world, babies[1], cow), Err(Refusal::Full));
+    world.get_mut::<Health>(pig).unwrap().current = 0.01;
+    combat::player_attack(world, player, pig, &Default::default());
+    assert!(world.get::<Dead>(pig).is_some());
+    let mut drops = a.take_drops();
+    // Past the death animation.
+    a.ticks(30);
+    drops.extend(a.take_drops());
+    let saddles: u32 = drops
+        .iter()
+        .filter(|(item, _)| item == "minecraft:saddle")
+        .map(|(_, count)| count)
+        .sum();
+    assert_eq!(saddles, 1, "{drops:?}");
 }
 
 /// A jockey saved and loaded sits again, whichever of the two is read first,
@@ -468,6 +557,7 @@ fn a_chicken_jockey_killed_by_a_player_drops_its_disc() {
 /// player on it.
 fn ridden_pig(a: &mut Arena) -> Entity {
     let pig = a.adult(PIG, DVec3::new(4.5, SURFACE, 4.5));
+    a.move_player(DVec3::new(6.5, SURFACE, 4.5));
     a.hold("minecraft:saddle", 1);
     a.interact(pig);
     a.world()
@@ -475,8 +565,7 @@ fn ridden_pig(a: &mut Arena) -> Entity {
         .remove::<(RandomStrollGoal, RandomLookAroundGoal)>();
     a.ticks(2);
     a.world().get_mut::<Rotation>(pig).unwrap().yaw = 0.0;
-    // The saddle is used up: an empty hand mounts, once near enough.
-    a.move_player(DVec3::new(6.5, SURFACE, 4.5));
+    // The saddle is used up: an empty hand mounts.
     a.interact(pig);
     let player = a.player;
     assert_eq!(mount_of(a.world(), player), Some(pig));

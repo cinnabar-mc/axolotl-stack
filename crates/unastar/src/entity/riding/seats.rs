@@ -1,5 +1,6 @@
 //! Where riders sit: every tick, after the mounts moved, each rider is put on
 //! its seat, turned with the mount as far as the seat locks it, and at rest.
+//! Plugins hear of a player's move from here, as its inputs move nothing.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -8,7 +9,8 @@ use jolyne::valentine::types::{
 };
 use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 
-use super::{MountPlace, Riders, Riding, Seated, mount_of, place_of, riders_of};
+use super::{MountPlace, Riders, Riding, Seated, falls, mount_of, place_of, riders_of};
+use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{OnGround, Player, Position, Rotation, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
@@ -101,6 +103,7 @@ pub fn seat_riders(
     queue.extend(mounts.iter(world));
     while let Some(mount) = queue.pop() {
         seat_riders_of(world, mount);
+        falls::pass_on(world, mount);
         queue.extend(
             riders_of(world, mount)
                 .iter()
@@ -116,11 +119,37 @@ pub(super) fn seat_riders_of(world: &mut World, mount: Entity) {
     };
     for rider in riders_of(world, mount).to_vec() {
         let seat = seat_of(world, rider);
-        sit(world, rider, seat, &place);
+        if let Some((from, to)) = sit(world, rider, seat, &place) {
+            announce(world, rider, from, to);
+        }
     }
 }
 
-fn sit(world: &mut World, rider: Entity, seat: Option<Seat>, place: &MountPlace) {
+/// Squared blocks a player moves before plugins hear of it, as for a walking
+/// one (`server::game::movement`).
+const ANNOUNCED_MOVE_SQ: f64 = 1e-3;
+
+/// Tell plugins that a ride moved `player`: its inputs do not.
+pub(super) fn announce(world: &mut World, player: Entity, from: DVec3, to: DVec3) {
+    if from.distance_squared(to) > ANNOUNCED_MOVE_SQ
+        && let Some(mut events) = world.get_resource_mut::<EventBuffer>()
+    {
+        events.push(ServerEvent::PlayerMove {
+            entity: player,
+            from: from.into(),
+            to: to.into(),
+        });
+    }
+}
+
+/// Put `rider` on `seat`. For a player, the move to announce, if it went far
+/// enough since the last one.
+fn sit(
+    world: &mut World,
+    rider: Entity,
+    seat: Option<Seat>,
+    place: &MountPlace,
+) -> Option<(DVec3, DVec3)> {
     let mut rider = world.entity_mut(rider);
     let mut at = place.feet + turned(seat.map_or(DVec3::ZERO, |seat| seat.position), place.yaw);
     let player = rider.contains::<Player>();
@@ -152,9 +181,14 @@ fn sit(world: &mut World, rider: Entity, seat: Option<Seat>, place: &MountPlace)
             rotation.yaw = place.yaw + off.clamp(-lock, lock);
         }
     }
-    if let Some(mut seated) = rider.get_mut::<Seated>() {
-        seated.place = *place;
+    let mut seated = rider.get_mut::<Seated>()?;
+    seated.place = *place;
+    let from = seated.announced;
+    if !player || from.distance_squared(at) <= ANNOUNCED_MOVE_SQ {
+        return None;
     }
+    seated.announced = at;
+    Some((from, at))
 }
 
 /// Refresh the actor data of every rider of `mount`: who sits where depends

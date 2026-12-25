@@ -10,6 +10,7 @@
 //! - [`mount`] and [`dismount`] start and end a ride: the only ways in and out.
 //! - [`seats`]: riders follow their seat every tick, after the physics step.
 //!   They have no physics, pushes or movement of their own.
+//! - [`falls`]: a fall goes on through a ride.
 //! - [`links`]: `SetActorLink`, `AddActor` and `AddPlayer` links.
 //! - [`requests`]: what clients ask (use, sneak, leave) and the ride button.
 //! - [`steer`]: the boost item. The goals a mount runs are `mob::ai::mount`.
@@ -21,6 +22,7 @@
 //! it thinks its player is; that is not read (`server::game::movement`), only
 //! its view, keys and item uses are. Why: decision 0086.
 
+pub mod falls;
 pub mod jockeys;
 pub mod links;
 pub mod persist;
@@ -33,19 +35,19 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use thiserror::Error;
 
+use falls::Falling;
 pub use place::MountPlace;
 pub use seats::{SeatData, seat_data, seat_riders};
 
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{
-    FallDistance, GameMode, PhysicsBody, Player, PlayerState, Position, Rotation,
-};
+use crate::entity::components::{GameMode, PhysicsBody, Player, PlayerState, Position, Rotation};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::{RideableConfig, SelfEvent};
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::state::Dead;
-use crate::entity::player_life::environment::PlayerFall;
+use crate::entity::player_life::authority::PlayerMotion;
+use crate::entity::player_life::environment::land_fall;
 use crate::entity::player_life::motion::PlayerMoves;
 use crate::entity::player_life::sleep;
 
@@ -79,8 +81,11 @@ impl Riders {
 pub struct Seated {
     /// The mount's actor id on the wire.
     mount_id: i64,
-    /// Where the mount was last seen.
+    /// Where the mount was last seen, and the fall it was in.
     place: MountPlace,
+    falling: Falling,
+    /// Where a player was when plugins last heard of it.
+    announced: DVec3,
     /// The rider mounted by itself ([`Boarding::Asked`]).
     asked: bool,
     /// Viewers that were sent the link, and whether it named this rider the
@@ -202,6 +207,7 @@ pub fn mount(
 ) -> Result<(), Refusal> {
     can_ride(world, rider, mount)?;
     let place = place_of(world, mount).ok_or(Refusal::Unfit)?;
+    let announced = world.get::<Position>(rider).ok_or(Refusal::Unfit)?.0;
     dismount(world, rider, Leave::Moved);
     if world.get::<Player>(rider).is_some() {
         sleep::wake(world, rider, sleep::WakeCause::Moved);
@@ -213,6 +219,8 @@ pub fn mount(
         if let Some(mut moves) = player.get_mut::<PlayerMoves>() {
             *moves = PlayerMoves::default();
         }
+        // On the mount, before the seat; a mob's fall lands with the seats.
+        land_fall(world, rider);
     } else {
         // Its mount's record names a mob rider by this id.
         crate::entity::mob::persistence::unique_id(world, rider);
@@ -223,12 +231,13 @@ pub fn mount(
         Seated {
             mount_id,
             place,
+            falling: Falling::default(),
+            announced,
             asked: boarding == Boarding::Asked,
             told: Vec::new(),
             told_first: true,
         },
     ));
-    forget_fall(world, rider);
     seats::seat_riders_of(world, mount);
     seats::show_seats(world, mount);
     fire(world, mount, rider, |config| config.on_enter.clone());
@@ -252,29 +261,59 @@ pub fn dismount(world: &mut World, rider: Entity, leave: Leave) -> bool {
     world.entity_mut(rider).remove::<Riding>();
     links::send_unlinked(world, rider, &seated, leave == Leave::Asked);
     seats::show_seat(world, rider);
-    forget_fall(world, rider);
+    // The server's copy of a player stayed where it mounted.
+    if let Some(eye) = world.get::<Position>(rider).map(|position| position.0)
+        && let Some(mut motion) = world.get_mut::<PlayerMotion>(rider)
+    {
+        motion.placed(eye);
+    }
+    if leave != Leave::Died {
+        falls::go_on(world, rider, seated.falling);
+    }
     if let Some(mount) = mount {
         seats::seat_riders_of(world, mount);
         seats::show_seats(world, mount);
         fire(world, mount, rider, |config| config.on_exit.clone());
     }
     if matches!(leave, Leave::Asked | Leave::Unseated) {
-        stand_beside(world, rider, &place);
+        stand_beside(world, rider, &place, seated.falling);
     }
     true
 }
 
-/// Put `rider` on its feet beside `place`.
-fn stand_beside(world: &mut World, rider: Entity, place: &MountPlace) {
+/// Put `rider` on its feet beside `place`, in the fall its mount was in.
+fn stand_beside(world: &mut World, rider: Entity, place: &MountPlace, mut falling: Falling) {
     let Some((width, height)) = box_of(world, rider) else {
         return;
     };
-    let feet = place::beside(&*world, place, width, height);
-    if world.get::<Player>(rider).is_some() {
-        use crate::server::game::item_use::{TeleportCause, teleport};
-        teleport(world, rider, feet, TeleportCause::Dismount);
-    } else if let Some(mut position) = world.get_mut::<Position>(rider) {
-        position.0 = feet;
+    let spot = place::beside(&*world, place, width, height);
+    falling.distance += (place.feet.y - spot.feet.y).max(0.0);
+    if world.get::<Player>(rider).is_none() {
+        if let Some(mut position) = world.get_mut::<Position>(rider) {
+            position.0 = spot.feet;
+        }
+        falls::go_on(world, rider, falling);
+        return;
+    }
+    use crate::server::game::item_use::{TeleportCause, teleport};
+    let from = world.get::<Position>(rider).map(|position| position.0);
+    teleport(world, rider, spot.feet, TeleportCause::Dismount);
+    // After the teleport, which ends a fall.
+    falls::go_on(world, rider, falling);
+    let eye = spot.feet + DVec3::Y * PLAYER_EYE_HEIGHT;
+    if spot.on_ground {
+        land_fall(world, rider);
+    } else if let Some(mut motion) = world.get_mut::<PlayerMotion>(rider) {
+        // A teleported player's next input rests on the ground; this one
+        // falls on.
+        let corrections = motion.corrections;
+        *motion = PlayerMotion::spawned(eye);
+        motion.placed(eye);
+        motion.pushed(DVec3::Y * falling.speed);
+        motion.corrections = corrections;
+    }
+    if let Some(from) = from {
+        seats::announce(world, rider, from, eye);
     }
 }
 
@@ -282,18 +321,7 @@ fn stand_beside(world: &mut World, rider: Entity, place: &MountPlace) {
 pub fn saved_eye(world: &World, player: Entity) -> Option<DVec3> {
     let place = place_of(world, mount_of(world, player)?)?;
     let (width, height) = box_of(world, player)?;
-    Some(place::beside(world, &place, width, height) + DVec3::Y * PLAYER_EYE_HEIGHT)
-}
-
-/// A fall ends in the saddle, and leaving it starts none.
-fn forget_fall(world: &mut World, rider: Entity) {
-    let mut rider = world.entity_mut(rider);
-    if let Some(mut fall) = rider.get_mut::<FallDistance>() {
-        *fall = FallDistance::default();
-    }
-    if let Some(mut fall) = rider.get_mut::<PlayerFall>() {
-        *fall = PlayerFall::default();
-    }
+    Some(place::beside(world, &place, width, height).feet + DVec3::Y * PLAYER_EYE_HEIGHT)
 }
 
 /// Fire the event `pick` names on `mount`, with `rider` as `other`.

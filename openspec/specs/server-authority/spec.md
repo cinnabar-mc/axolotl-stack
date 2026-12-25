@@ -62,7 +62,7 @@ Each joined session SHALL have an outbound queue of 1024 packets. `PlayerSession
 Evidence: crates/unastar/src/entity/components/player.rs (`PlayerSession::send`, `packets_dropped`), crates/unastar/src/server/runtime.rs (`OUTBOUND_CHANNEL_CAPACITY`), crates/unastar/src/network/mod.rs (`run_network_loop`, `terminates_connection`), crates/unastar/src/server/game/mod.rs (test `player_spawn_sets_join_chunk_gate_without_network_io`)
 
 ### Requirement: Player movement is simulated and judged by the server
-The server SHALL keep its own copy of each player's movement, simulate every `PlayerAuthInput` on it and judge the reported position with the acceptance rules in `docs/quirks/bds.md` (Entities / player movement authority, pull, horizontal take), answering a refused report with `CorrectPlayerMovePrediction` carrying the copy's state after that input. The copy MUST be the player's position for viewers, falls, `MOVING` and exhaustion. An input with a non-finite value MUST be rejected whole.
+The server SHALL keep its own copy of each player's movement, simulate on it every `PlayerAuthInput` of a player who does not ride and judge the reported position with the acceptance rules in `docs/quirks/bds.md` (Entities / player movement authority, pull, horizontal take), answering a refused report with a `CorrectPlayerMovePrediction` of the copy's state. The copy MUST be the player's position for viewers, falls, `MOVING` and exhaustion. An input with a non-finite value MUST be rejected whole.
 
 #### Scenario: Teleport-sized jump
 - **WHEN** a `PlayerAuthInput` reports a position 100 blocks from the server's copy of a standing player
@@ -177,6 +177,49 @@ The server SHALL take a client's state without judging it where the simulation d
 - **THEN** the copy follows it exactly, at sprint speed, without a correction
 
 Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_spin_is_trusted_for_twenty_inputs`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_ride_faster_than_bds_was_measured_is_not_corrected`, `a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
+
+### Requirement: A riding player is moved by its mount, not by its inputs
+While a player rides, the server SHALL NOT simulate or judge its inputs, nor read their position, velocity, flight, sprint, swim or glide. Its position MUST be its seat on the mount, which the server moves, and it is sent no correction. View, keys, sneak, item uses and block actions still count. Plugins MUST hear of every move of a ride as `on-player-move`. When the ride ends, the server's copy MUST be placed where the player is put, and judging resumes with the next input.
+
+#### Scenario: A lying rider
+- **WHEN** a client on a saddled pig reports positions 40 blocks away with flight, jump, sprint and glide flags
+- **THEN** the pig walks at its own speed along the client's view, the player stays on its seat and no correction is sent
+
+#### Scenario: A non-finite input
+- **WHEN** a riding client sends an input with a NaN position or rotation
+- **THEN** the input is rejected whole, as on foot
+
+#### Scenario: A rider that dies
+- **WHEN** a rider dies far from where it mounted and its client sends another input
+- **THEN** the player stays where it died
+
+Evidence: crates/unastar/src/entity/riding/mod.rs (`mount`, `dismount`), crates/unastar/src/entity/riding/seats.rs (`seated`, `seat_riders`), crates/unastar/src/server/game/movement.rs (`process_auth_input`), crates/unastar/src/entity/player_life/tests/riding.rs (`a_lying_client_moves_neither_its_mount_nor_itself`, `plugins_hear_of_every_move_of_a_ride`, `a_rider_that_died_on_the_way_lies_where_it_died`), [docs/decisions/0086](../../../docs/decisions/0086-a-ridden-mob-is-moved-by-the-server.md)
+
+### Requirement: A ride is no way through a wall
+A player SHALL mount by its own use only a mob whose definition takes it, with a free seat, in reach and in a straight line of sight; it looks from its body when a block separates that from its eyes. Mounts MUST NOT form a ring or a stack of more than 8. A rider that gets off SHALL be put beside the mount only where the way out of the mount's own space is free, with room and ground there, else in the mount's box.
+
+#### Scenario: A mount in a pen
+- **WHEN** a client uses a saddled pig 2 blocks away that stands in a closed stone pen
+- **THEN** the player does not mount it, and its ride button shows no text
+
+#### Scenario: A low ceiling
+- **WHEN** a rider whose head is above a slab ceiling uses a mount standing on that ceiling
+- **THEN** it stays on its own mount
+
+Evidence: crates/unastar/src/entity/riding/mod.rs (`can_ride`), crates/unastar/src/entity/riding/requests.rs (`may_mount`, `sees`), crates/unastar/src/entity/riding/place.rs (`beside`, tests `a_rider_never_leaves_through_a_roof`, `a_rider_never_leaves_through_a_lid_over_a_low_mount`), crates/unastar/src/entity/player_life/tests/riding.rs (`a_mount_in_a_closed_pen_is_out_of_reach`, `a_ride_is_no_way_through_a_low_ceiling`, `clicks_the_server_refuses_mount_nothing`), crates/unastar/src/entity/mob/tests/riding.rs (`stacks_are_bounded_and_never_form_a_ring`)
+
+### Requirement: A ride never ends a fall
+Mounting while falling SHALL land the player on the mount. A mount's landing SHALL be its riders' too, by their own rule and on the block the mount stands on, unless falls do nothing to the mount. A rider that gets off or changes a falling mount MUST keep what it fell: it lands with it when it is put on the ground, or falls on.
+
+#### Scenario: Getting off just above the ground
+- **WHEN** a mount has fallen about 10 blocks and its rider asks to get off 2 blocks above the ground
+- **THEN** the rider stands on the ground beside it and takes the damage of the whole fall
+
+#### Scenario: Mounting at the last moment
+- **WHEN** a player that has fallen about 10 blocks mounts a pig on the ground
+- **THEN** it sits on the pig and takes the damage of the fall, and its hits of that tick count as standing
+
+Evidence: crates/unastar/src/entity/riding/falls.rs, crates/unastar/src/entity/player_life/environment.rs (`end_fall`, `land_fall`), crates/unastar/src/entity/player_life/tests/riding.rs (`a_rider_lands_with_its_mount`, `leaving_a_falling_mount_does_not_end_the_fall`, `a_rider_that_gets_off_in_mid_air_falls_on`, `mounting_ends_a_fall_by_landing`), crates/unastar/src/entity/mob/tests/riding.rs (`riders_share_their_mounts_landing`)
 
 ### Requirement: Block interaction requires reach and a building game mode
 Every block break action, click and placement SHALL pass `can_interact`: the player has a game mode that can break blocks (survival or creative), a finite server-tracked position, the target is inside the world height in a loaded chunk, and the nearest point of the target block is within 5 blocks of that position (6 in creative). A failed check MUST change nothing and send an `UpdateBlock` with the server's block; a failed click also resends the neighbour and the inventory.
