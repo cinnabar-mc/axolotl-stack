@@ -114,8 +114,8 @@ Ours pushes the vex too.
 ## The drowned's ambient sound
 
 BDS plays no ambient sound itself: the client does, from the name in the mob's actor data
-(`tools/bds-sweep/sweep.py drowned-ambient`, twelve frozen drowned per run). Dry (24 of 24) and with one block
-of water at its feet (24 of 24) the name stays `ambient`. In water two or three blocks deep (36 of 36) a
+(data: `crates/unastar/src/entity/mob/testdata/bds-1.26.51-drowned-ambient.json`, twelve frozen drowned per run). Dry (24 of 24) and with one block
+of water at its feet (24 of 24) the name stays `ambient`. In water two or three blocks deep (48 of 48) a
 `SetActorData` changes it to `ambient.in.water`, every time on tick 71 of the run, about 81 ticks after the
 summon, not at once. The depth is as ours. Ours changes the name in the tick the condition turns; what
 BDS's delay counts from (the summon, a fixed period) was not measured.

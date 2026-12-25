@@ -8,6 +8,7 @@
     python tools/bds-sweep/gameplay_tables.py tile-drops SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py causes SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py recipes SWEEP_DIR...
+    python tools/bds-sweep/gameplay_tables.py ambient SWEEP_DIR...
 
 - `infested`: `infested_creative`, `infested_destroy` and `infested_blast`
   (`infested.py`) to `measured/infested/infested_release.json`: per way of
@@ -34,6 +35,9 @@
   `crates/unastar/src/crafting/testdata/bds-1.26.51-recipe-unlocks.json`: per
   case its commands and the `UnlockedRecipes` and `ItemStackResponse` packets
   with their ticks; repeats that came out alike are kept once.
+- `ambient`: `drowned-ambient` sweeps (with `--client-capture`) to
+  `bds-1.26.51-drowned-ambient.json` beside the sight fixture: per run the
+  water's depth and the ambient sound names in the actor data, with their ticks.
 """
 
 from __future__ import annotations
@@ -441,8 +445,50 @@ def recipes(sweeps: list[Path]) -> None:
     print(path.name, len(rows), 'rows', path.stat().st_size, 'bytes')
 
 
+# ----------------------------------------------------------- ambient sounds
+
+AMBIENT_METHOD = (
+    'sweep.py drowned-ambient --client-capture (tools/bds-sweep/hazards.py): twelve drowned in glass pens one block '
+    'wide, held still, summoned about ten ticks before tick 0 in `depth` blocks of still water, watched for 1200 '
+    'ticks at midnight. `names`: every ambient sound event name a drowned was given, `[packet, name, tick, how many '
+    'drowned]` (tick 0 also holds what came before it). No LevelSoundEvent named an ambient sound.'
+)
+DEPTHS = {'dry': 0, 'feet': 1, 'two': 2, 'three': 3}
+
+
+def ambient(sweeps: list[Path]) -> None:
+    rows = []
+    for sweep in sweeps:
+        names_of: dict[str, dict] = defaultdict(lambda: defaultdict(int))
+        waiting: list[tuple[str, str]] = []
+        lines = dumped(sweep / 'client-capture' / 'packets.jsonl', 'AddActor,SetActorData,LevelSoundEvent,Text')
+        # Other mobs have ambient sounds too: count the drowned's packets only.
+        drowned = set()
+        for line in lines:
+            mark = re.search(r'bds-sweep:mark drowned-ambient\|(\S+) (\d+)', line)
+            if mark:
+                for packet, name in waiting:
+                    names_of[mark[1]][packet, name, int(mark[2])] += 1
+                waiting = []
+                continue
+            runtime = re.search(r'(?:target_runtime_id|runtime_id): ActorRuntimeId \{ actor_runtime_id: (\d+)', line)
+            if 'LevelSoundEventPacket' in line and '"ambient' in line:
+                raise SystemExit(f'{sweep}: BDS sent an ambient sound: {line[:300]}')
+            if runtime and 'AddActorPacket' in line and '"minecraft:drowned"' in line:
+                drowned.add(runtime[1])
+            if runtime and runtime[1] in drowned:
+                packet = 'AddActor' if 'AddActorPacket' in line else 'SetActorData'
+                waiting += [(packet, name) for name in re.findall(r'value: "(ambient[^"]*)"', line)]
+        for row in summarize.results(sweep):
+            case = row['key'].split('|')[1]
+            rows.append({'depth': DEPTHS[case.split('-')[0]], 'drowned': len(row['samples'][0]['tracked']),
+                         'names': [[*key, count] for key, count in sorted(names_of[case].items(), key=lambda i: i[0][2])]})
+    rows.sort(key=lambda row: row['depth'])
+    write_fixture('bds-1.26.51-drowned-ambient.json', AMBIENT_METHOD, sweeps, rows)
+
+
 TABLES = {'infested': infested, 'powder': powder, 'sight': sight, 'doors': doors, 'light': light,
-          'tile-drops': tile_drops, 'causes': causes, 'recipes': recipes}
+          'tile-drops': tile_drops, 'causes': causes, 'recipes': recipes, 'ambient': ambient}
 
 
 def main() -> int:
