@@ -4,12 +4,11 @@
 use bevy_ecs::prelude::World;
 use glam::{DVec3, IVec3};
 use unastar_data::blocks::{BlockData, StateValue};
-use unastar_rules::movement::BlockKind;
 
 use super::rules::SpawnEntry;
 use crate::entity::mob::constants::{
-    MATERIAL_ICE, MATERIAL_LAVA, MATERIAL_WATER, SPAWN_FULL_TICK_RANGE, SPAWN_OPEN_MATERIALS,
-    SPAWN_SHORT_TICK_RANGE, SPAWN_SHORT_TICK_RANGE_DISTANCE,
+    MATERIAL_BUBBLES, MATERIAL_ICE, MATERIAL_LAVA, MATERIAL_WATER, SPAWN_FULL_TICK_RANGE,
+    SPAWN_OPEN_MATERIALS, SPAWN_SHORT_TICK_RANGE, SPAWN_SHORT_TICK_RANGE_DISTANCE,
 };
 use crate::entity::systems::physics::BlockSource;
 use crate::registry::BlockRegistry;
@@ -132,17 +131,14 @@ pub(super) fn spawn_position_ok(
         return false;
     }
     let feet_material = material(world, blocks, feet);
-    if (feet_material == MATERIAL_WATER) != entry.underwater
+    // Water too, for whose rule does not refuse it (`disallow_spawns_in_bubble`).
+    let bubbles = feet_material == MATERIAL_BUBBLES;
+    if (bubbles || feet_material == MATERIAL_WATER) != entry.underwater
         || (feet_material == MATERIAL_LAVA) != entry.lava
     {
         return false;
     }
-    if entry.avoids_bubbles
-        && world.block_at(feet).is_some_and(|state| {
-            let kind = unastar_data::motion::block(state).kind;
-            matches!(kind, BlockKind::BubbleColumn { .. })
-        })
-    {
+    if entry.avoids_bubbles && bubbles {
         return false;
     }
     if matches!(

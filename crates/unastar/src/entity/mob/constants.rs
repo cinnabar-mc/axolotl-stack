@@ -768,6 +768,8 @@ pub const SPAWN_OPEN_MATERIALS: [u8; 4] = [0, 5, 6, 18];
 /// Material ordinals of water and lava (in-liquid spawn conditions).
 pub const MATERIAL_WATER: u8 = 5;
 pub const MATERIAL_LAVA: u8 = 6;
+/// The bubble column's alone.
+pub const MATERIAL_BUBBLES: u8 = 18;
 /// Material ordinal of ice, which counts as a spawn block although it is not
 /// a solid block.
 pub const MATERIAL_ICE: u8 = 13;

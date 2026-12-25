@@ -507,40 +507,16 @@ mod tests {
     }
 
     #[test]
-    fn unknown_actor_types_are_syntax_errors_and_unsupported_ones_say_why() {
-        let (mut server, player, mut rx) = test_server(true);
-        command(&mut server, player, "/summon minecraft:not_a_mob");
-        assert!(mob_positions(&mut server).is_empty());
-        assert_eq!(
-            outputs(&mut rx),
-            [(
-                0,
-                vec![(
-                    "commands.generic.syntax".to_owned(),
-                    vec![
-                        "/summon ".to_owned(),
-                        "minecraft:not_a_mob".to_owned(),
-                        String::new()
-                    ]
-                )]
-            )]
-        );
-
-        // A known actor the mob runtime cannot run yet reports why.
-        let (mut server, player, mut rx) = test_server(true);
-        let reason = server
-            .ecs
-            .world()
-            .resource::<crate::entity::mob::MobRegistry>()
-            .unsupported_reason("minecraft:ominous_item_spawner")
-            .expect("the ominous item spawner is not spawnable yet")
-            .to_owned();
-        command(&mut server, player, "/summon ominous_item_spawner");
-        assert!(mob_positions(&mut server).is_empty());
-        let outputs = outputs(&mut rx);
-        assert_eq!(outputs.len(), 1);
-        assert_eq!(outputs[0].0, 0);
-        assert!(outputs[0].1[0].0.contains(&reason), "{outputs:?}");
+    fn unknown_and_unsummonable_actor_types_are_syntax_errors() {
+        // The second is known, but BDS's list of actors says nobody summons it.
+        for name in ["minecraft:not_a_mob", "ominous_item_spawner"] {
+            let (mut server, player, mut rx) = test_server(true);
+            command(&mut server, player, &format!("/summon {name}"));
+            assert!(mob_positions(&mut server).is_empty());
+            let syntax = "commands.generic.syntax".to_owned();
+            let around = vec!["/summon ".to_owned(), name.to_owned(), String::new()];
+            assert_eq!(outputs(&mut rx), [(0, vec![(syntax, around)])]);
+        }
     }
 
     #[test]
