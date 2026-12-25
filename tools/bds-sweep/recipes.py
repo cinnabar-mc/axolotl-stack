@@ -9,7 +9,8 @@ Every item starts with an empty inventory and no unlocked recipe
 
 - `craft`: a locked recipe with `doLimitedCrafting` on and off, in survival,
   creative and adventure; the same recipe unlocked; recipes that need no
-  unlocking (`AlwaysUnlocked`) and recipes whose data names no condition.
+  unlocking (`AlwaysUnlocked`) and recipes whose data names no condition;
+  `craft-rules`: a recipe taken or given under each pair of the two rules.
 - `tick`: several items given in one tick, in both orders, against the same
   items one by one.
 - `rules`: one item given under each pair of values of `recipesUnlock` and
@@ -69,6 +70,15 @@ def recipe_items(player: str) -> list[dict]:
                 item(f'craft-{name}-{mode}-limited-{n}', 45, [
                     (4, [*locked, *rule, f'gamemode {mode} {player}']), (8, hold(name)), (20, [craft(name)])])
             item(f'craft-{name}-survival-free-{n}', 45, [(4, locked), (8, hold(name)), (20, [craft(name)])])
+        # The recipe locked or given, whatever the log unlocked, under every
+        # pair of the two rules.
+        for unlock in ('true', 'false'):
+            for limited in ('true', 'false'):
+                for change in ('take', 'give'):
+                    item(f'craft-rules-unlock_{unlock}-limited_{limited}-{change}-{n}', 40, [
+                        (4, [f'gamerule recipesunlock {unlock}', f'gamerule dolimitedcrafting {limited}']),
+                        (8, hold('oak_planks')), (14, [f'recipe {change} {player} minecraft:oak_planks']),
+                        (20, [craft('oak_planks')])])
         item(f'craft-oak_planks-survival-given-{n}', 45, [
             (4, [*locked, *rule]), (8, hold('oak_planks')), (12, [f'recipe give {player} minecraft:oak_planks']),
             (20, [craft('oak_planks')])])
