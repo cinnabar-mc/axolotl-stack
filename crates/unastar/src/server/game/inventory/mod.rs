@@ -773,7 +773,8 @@ fn apply_normal_actions(
         changes.push((slot, item));
     }
     if mode != GameMode::Creative {
-        // Compare every affected item identity (including damage and NBT).
+        // Compare every affected item identity (including damage and NBT),
+        // also of items that do not stack.
         // The bounded main inventory keeps this allocation-free tally small.
         for identity in changes
             .iter()
@@ -785,13 +786,13 @@ fn apply_normal_actions(
             let before: u32 = changes
                 .iter()
                 .map(|(slot, _)| inv.item(*slot).unwrap())
-                .filter(|item| item.comparable(identity) && item.runtime_id == identity.runtime_id)
+                .filter(|item| item.same_kind(identity) && item.runtime_id == identity.runtime_id)
                 .map(|item| u32::from(item.count))
                 .sum();
             let after: u32 = changes
                 .iter()
                 .map(|(_, item)| item)
-                .filter(|item| item.comparable(identity) && item.runtime_id == identity.runtime_id)
+                .filter(|item| item.same_kind(identity) && item.runtime_id == identity.runtime_id)
                 .map(|item| u32::from(item.count))
                 .sum();
             if before != after {
@@ -917,6 +918,46 @@ mod tests {
             assert!(!done);
         }
         assert!(inv.item(0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn survival_cannot_create_copy_or_alter_an_item_that_does_not_stack() {
+        let items = crate::registry::item::test_support::registry(&[("minecraft:sword", 78, 1)]);
+        let sword = |data: &'static [u8]| {
+            let mut wire = descriptor(1);
+            wire.id = 78;
+            wire.user_data_buffer = data.into();
+            wire
+        };
+        let set = |slot, from: &[u8], to: Option<&'static [u8]>| {
+            let mut change = action(slot, 0, 0);
+            if !from.is_empty() {
+                change.from_item = sword(b"\0\0mine");
+            }
+            if let Some(data) = to {
+                change.to_item = sword(data);
+            }
+            change
+        };
+        let mine: &'static [u8] = b"\0\0mine";
+        let mut inv = Inventory::new(4);
+        let owned = items.stack("minecraft:sword", 1).unwrap().with_nbt(mine);
+        inv.set_item(0, owned.clone()).unwrap();
+        let mut change = |actions: &[jolyne::valentine::InventoryAction]| {
+            let mode = GameMode::Survival;
+            let done =
+                apply_normal_actions(&mut inv, actions, &items, mode, BlockNetworkIds::Hashed);
+            (done, inv.slots().iter().filter(|s| !s.is_empty()).count())
+        };
+        assert_eq!(change(&[set(1, b"", Some(mine))]), (false, 1), "created");
+        let copy = [set(0, mine, Some(mine)), set(1, b"", Some(mine))];
+        assert_eq!(change(&copy), (false, 1), "copied");
+        let alter = [set(0, mine, Some(b"\0\0better"))];
+        assert_eq!(change(&alter), (false, 1), "altered");
+        assert_eq!(change(&[set(0, mine, None)]), (false, 1), "destroyed");
+        let swap = [set(0, mine, None), set(1, b"", Some(mine))];
+        assert_eq!(change(&swap), (true, 1), "moved");
+        assert!(inv.item(1).unwrap().same_kind(&owned));
     }
 
     #[test]
