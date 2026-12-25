@@ -277,7 +277,10 @@ pub(super) fn landed(
     if !channels {
         return;
     }
-    let owner = super::answers_for(world, projectile);
+    let owner = world
+        .get::<ProjectileFlight>(projectile)
+        .and_then(|flight| flight.owner)
+        .filter(|owner| world.get_entity(*owner).is_ok());
     if let (Target::Actor(actor), Some(owner)) = (target, owner)
         && !may_hurt(world, owner, actor)
     {
@@ -308,7 +311,8 @@ pub(super) fn landed(
     };
     let cell = struck.floor().as_ivec3();
     if sky::storm_over(world, cell) && sky::open_to_sky(world, cell) {
-        lightning::summon_for(world, struck, owner);
+        let doer = super::doer(world, projectile);
+        lightning::summon_for(world, struck, owner, doer);
         play_level_sound(world, None, struck, "item.trident.thunder", -1);
     }
 }

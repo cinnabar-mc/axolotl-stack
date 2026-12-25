@@ -392,9 +392,7 @@ pub(crate) fn shoot(
     let Some((rocket, _)) = set_off(world, fireworks, start, None, velocity, true) else {
         return false;
     };
-    if let Some(mut flight) = world.get_mut::<ProjectileFlight>(rocket) {
-        flight.owner = Some(shooter);
-    }
+    super::own(world, rocket, shooter);
     remember_owner(world, rocket, shooter);
     true
 }
