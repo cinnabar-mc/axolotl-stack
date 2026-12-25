@@ -262,6 +262,8 @@ fn a_chunk_that_changed_by_itself_does_not_wait() {
         let store = Arc::new(TestWorld::default());
         let mut live = Live::new(store.clone());
         let chunk = live.load_chunk(0, 0);
+        // The liquids start with the first tick; water set before it stands still.
+        crate::server::game::liquids::tick_liquids(live.world());
         // On the floor, so that it flows.
         live.run("setblock 8 16 8 water");
         let is_exchanged = |live: &mut Live| {

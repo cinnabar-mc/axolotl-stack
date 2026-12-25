@@ -1,7 +1,7 @@
 //! What a viewer is sent while a piston moves, compared with the BDS 1.26.51
 //! watcher capture (`testdata/bds-placements-pistons.json`): the block actors
 //! (the piston's `PistonArm` and each `MovingBlock`), the block changes and
-//! the sounds, each in BDS's order. A lever beside the piston is switched on
+//! the sounds, and the fuse of TNT, as one sequence in BDS's order. A lever beside the piston is switched on
 //! and off again as the sweep's player did.
 
 use bevy_ecs::message::Messages;
@@ -25,8 +25,11 @@ use crate::world::ecs::{
 #[derive(Debug, PartialEq)]
 enum Seen {
     Actor(IVec3, zuri_nbt::tag::Compound),
-    Block(IVec3, u32),
+    /// Where, the layer, the block and the update flags.
+    Block(IVec3, u32, u32, u32),
     Sound(String, [i32; 3]),
+    /// A primed TNT's fuse is lit.
+    Fuse,
 }
 
 fn actor(pos: IVec3, nbt: jolyne::valentine::bedrock::codec::Nbt) -> Seen {
@@ -48,20 +51,28 @@ fn seen(packet: &McpePacketData, lever: IVec3) -> Vec<Seen> {
                 data.actor_data_tags.clone(),
             )]
         }
-        McpePacketData::UpdateBlockPacket(update)
-            if update.layer == 0 && at(&update.block_position) != lever =>
-        {
+        McpePacketData::UpdateBlockPacket(update) if at(&update.block_position) != lever => {
             vec![Seen::Block(
                 at(&update.block_position),
+                update.layer,
                 update.block_runtime_id,
+                update.flags,
             )]
         }
-        McpePacketData::UpdateSubChunkBlocksPacket(update) => update
-            .blocks_changed
-            .blocks_changed_standards
-            .iter()
-            .map(|block| Seen::Block(at(&block.pos), block.runtime_id))
-            .collect(),
+        McpePacketData::UpdateSubChunkBlocksPacket(update) => {
+            let changed = &update.blocks_changed;
+            [
+                (0, &changed.blocks_changed_standards),
+                (1, &changed.blocks_changed_extras),
+            ]
+            .into_iter()
+            .flat_map(|(layer, blocks)| {
+                blocks.iter().map(move |block| {
+                    Seen::Block(at(&block.pos), layer, block.runtime_id, block.update_flags)
+                })
+            })
+            .collect()
+        }
         McpePacketData::LevelSoundEventPacket(sound) if sound.sound_event.starts_with("piston") => {
             vec![Seen::Sound(
                 sound.sound_event.to_string(),
@@ -72,9 +83,13 @@ fn seen(packet: &McpePacketData, lever: IVec3) -> Vec<Seen> {
                 ],
             )]
         }
+        McpePacketData::LevelEventPacket(event) if event.event_id == FUSE => vec![Seen::Fuse],
         _ => Vec::new(),
     }
 }
+
+/// The `LevelEvent` of a fuse.
+const FUSE: i32 = 1005;
 
 /// Consecutive repeats left out (BDS sends some moving block actors twice).
 fn dedup(mut list: Vec<Seen>) -> Vec<Seen> {
@@ -82,9 +97,9 @@ fn dedup(mut list: Vec<Seen>) -> Vec<Seen> {
     list
 }
 
-fn case(key: &str) -> Value {
+fn case(group: &str, key: &str) -> Value {
     let path = format!(
-        "{}/src/server/game/testdata/bds-placements-pistons.json",
+        "{}/src/server/game/testdata/bds-placements-{group}.json",
         env!("CARGO_MANIFEST_DIR")
     );
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
@@ -191,31 +206,32 @@ fn unastar(case: &Value) -> (Vec<Seen>, IVec3) {
     (dedup(out), lever)
 }
 
-/// The things of one kind (`actor`, `block` or `sound`) in `list`.
-fn pick<'a>(list: &'a [Seen], kind: &str) -> Vec<&'a Seen> {
-    list.iter()
-        .filter(|seen| {
-            matches!(
-                (kind, seen),
-                ("actor", Seen::Actor(..))
-                    | ("block", Seen::Block(..))
-                    | ("sound", Seen::Sound(..))
-            )
-        })
-        .collect()
-}
-
 fn compare(key: &str) {
-    let case = case(key);
+    let case = case("pistons", key);
     let (ours, lever) = unastar(&case);
     let theirs = bds(&case, lever);
-    for kind in ["actor", "block", "sound"] {
-        assert_eq!(
-            pick(&ours, kind),
-            pick(&theirs, kind),
-            "{key}: {kind}s differ from BDS"
-        );
-    }
+    assert_eq!(ours, theirs, "{key} differs from BDS");
+}
+
+/// TNT beside the lever: its fuse, then the block that goes; the actor follows.
+#[test]
+fn tnt_lit_by_a_lever_is_heard_before_its_block_goes_like_bds() {
+    let case = case("tnt", "tnt_lever");
+    let (ours, lever) = unastar(&case);
+    let theirs: Vec<Seen> = case["packets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["dir"] == "s2c")
+        .take_while(|p| p["name"] != "AddActorPacket")
+        .filter_map(|p| p["hex"].as_str())
+        .flat_map(|hex| seen(&decode(hex), lever))
+        .collect();
+    assert!(
+        matches!(theirs[..], [Seen::Fuse, Seen::Block(..)]),
+        "{theirs:?}"
+    );
+    assert_eq!(ours, theirs);
 }
 
 #[test]

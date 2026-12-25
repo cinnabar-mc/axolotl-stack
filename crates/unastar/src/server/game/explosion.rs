@@ -46,6 +46,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::block_drops::{as_own, pop_resource, popped_drops};
+use super::blocks::together::together;
 use super::client_packets::permissions::may_hurt;
 use super::containers;
 use crate::entity::PLAYER_EYE_HEIGHT;
@@ -576,7 +577,9 @@ pub(crate) fn explode(world: &mut World, blast: &Blast) {
     take_paintings_down(world, blast);
     viewers::explosion(world, blast, &blocks);
     if let Some(ids) = ids {
-        break_blocks(world, &ids, blast, &blocks, &reached);
+        together(world, |world| {
+            break_blocks(world, &ids, blast, &blocks, &reached);
+        });
     }
 }
 

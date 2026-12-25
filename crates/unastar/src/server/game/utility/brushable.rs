@@ -20,7 +20,7 @@ use super::{Scheduled, at, centre, set_state, sound, stack_in, store_actor};
 use crate::block_entity::item_to_nbt;
 use crate::entity::components::Inventory;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
-use crate::server::game::blocks::set_block;
+use crate::server::game::blocks::{set_block, together};
 use crate::server::game::placement::face_offset;
 use crate::server::game::{block_actors, block_drops, containers, durability};
 
@@ -149,6 +149,8 @@ pub(crate) fn brush(world: &mut World, player: Entity, pos: IVec3, face: u8) -> 
         let Some(plain) = registry.default_state_id_by_name(plain) else {
             return true;
         };
+        // The use of the brush tells its blocks at the end.
+        together::tell(world);
         sound(world, centre(pos), &format!("brush_completed.{noise}"), -1);
         // The actor goes with its block.
         set_block(world, pos, plain, true);
@@ -165,6 +167,7 @@ pub(crate) fn brush(world: &mut World, player: Entity, pos: IVec3, face: u8) -> 
     };
     world.resource_mut::<Brushing>().0.insert(pos, live);
     show(world, pos, actor, count, face);
+    together::tell(world);
     sound(world, centre(pos), &format!("brush.{noise}"), -1);
     true
 }

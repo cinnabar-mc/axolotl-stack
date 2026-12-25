@@ -12,7 +12,8 @@
 //! block actor data, sounds, level events, dropped items, arm swings, held
 //! slot updates and the main inventory resent with the held stack's wear and
 //! count. A block update or an inventory repeated right after itself counts
-//! once: after a survival use BDS resends the inventory twice and the armour,
+//! once, and the order of blocks, events, swings and sounds is compared too:
+//! after a survival use BDS resends the inventory twice and the armour,
 //! offhand and cursor windows with it, this server the main inventory once.
 //!
 //! `testdata/bds-tool-use-wear.json` (`tool_use_fixture.py table`) counts
@@ -195,6 +196,28 @@ fn by_kind(events: impl Iterator<Item = Event>) -> BTreeMap<&'static str, Vec<Ev
     out
 }
 
+/// The kinds of `events` up to the last sound, each once however many follow each
+/// other: whether the block, the level event and the arm swing come before the
+/// sound of a use, and in which order.
+fn order_until_heard(events: &[Event]) -> Vec<&'static str> {
+    let heard = events
+        .iter()
+        .rposition(|event| matches!(event, Event::Sound(..)))
+        .map_or(events.len(), |last| last + 1);
+    let mut kinds: Vec<_> = events[..heard]
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                Event::Block(..) | Event::Sound(..) | Event::Level(..) | Event::Swing(_)
+            )
+        })
+        .map(Event::kind)
+        .collect();
+    kinds.dedup();
+    kinds
+}
+
 /// The held stack's `Damage` (the user data's little-endian int after the
 /// tag name) and count, when `content` is the main inventory.
 fn held_stack(content: &InventoryContentPacket) -> Option<(i32, u16)> {
@@ -279,12 +302,13 @@ fn tools_used_on_blocks_answer_like_bds() {
                     && matches!(record.packet, McpePacketData::InventoryTransactionPacket(_))
             })
             .unwrap_or_else(|| panic!("{}: no click", case.name));
-        let bds = by_kind(
-            window[click..]
-                .iter()
-                .filter(|record| !record.from_client)
-                .filter_map(|record| event(&record.packet)),
-        );
+        let bds: Vec<Event> = window[click..]
+            .iter()
+            .filter(|record| !record.from_client)
+            .filter_map(|record| event(&record.packet))
+            .collect();
+        let bds_order = order_until_heard(&bds);
+        let bds = by_kind(bds.into_iter());
         let client: Vec<&&Record> = window.iter().filter(|record| record.from_client).collect();
         let mut ours = Vec::new();
         let mut next = 0;
@@ -296,6 +320,7 @@ fn tools_used_on_blocks_answer_like_bds() {
             h.tick();
             ours.extend(h.drain().iter().filter_map(event));
         }
+        let order = order_until_heard(&ours);
         let ours = by_kind(ours.into_iter());
         let held = h
             .world()
@@ -315,6 +340,12 @@ fn tools_used_on_blocks_answer_like_bds() {
         if BLOCK_USES.contains(&case.name.as_str()) {
             *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
             continue;
+        }
+        if order != bds_order {
+            failures.push(format!(
+                "{}: BDS sent {bds_order:?}, ours {order:?}",
+                case.name
+            ));
         }
         for kind in bds.keys().chain(ours.keys()).collect::<BTreeSet<_>>() {
             if bds.get(kind) != ours.get(kind) {

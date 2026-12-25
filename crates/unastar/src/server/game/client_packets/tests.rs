@@ -813,19 +813,24 @@ fn packets_bds_ignores_get_no_answer() {
 /// does whatever a client reports without being asked.
 #[test]
 fn reports_nobody_asked_for_get_no_answer() {
+    use jolyne::valentine::types::EnumsSimpleEventPacketPayloadSubtype as SimpleEvent;
     use jolyne::valentine::types::{
         EnumsModalFormCancelReason, EnumsServerboundLoadingScreenPacketType as Screen,
     };
     use jolyne::valentine::{
-        ModalFormResponsePacket, ServerSettingsRequestPacket, ServerboundLoadingScreenPacket,
-        UpdateClientOptionsPacket,
+        AutomationClientConnectPacket, ClientCameraAimAssistPacket,
+        ClientMovementPredictionSyncPacket, ModalFormResponsePacket, ScriptMessagePacket,
+        ServerSettingsRequestPacket, ServerboundLoadingScreenPacket,
+        ServerboundPackSettingChangePacket, SimpleEventPacket, StructureTemplateDataResponsePacket,
+        SubClientLoginPacket, UpdateClientOptionsPacket,
     };
     let loading = |loading_screen_packet_type| ServerboundLoadingScreenPacket {
         loading_screen_packet_type,
         loading_screen_id: None,
     };
-    let packets: [McpePacket; 6] = [
-        loading(Screen::Startloadingscreen).into(),
+    let simple = |type_| SimpleEventPacket { type_ };
+    let packets = [
+        McpePacket::from(loading(Screen::Startloadingscreen)),
         loading(Screen::Endloadingscreen).into(),
         ServerSettingsRequestPacket {}.into(),
         ModalFormResponsePacket {
@@ -845,6 +850,20 @@ fn reports_nobody_asked_for_get_no_answer() {
             filter_profanity_change: Some(true),
         }
         .into(),
+        simple(SimpleEvent::Enablecommands).into(),
+        simple(SimpleEvent::Unlockworldtemplatesettings).into(),
+        simple(SimpleEvent::Unknown(u16::MAX)).into(),
+        SubClientLoginPacket::default().into(),
+        AutomationClientConnectPacket::default().into(),
+        StructureTemplateDataResponsePacket::default().into(),
+        ScriptMessagePacket {
+            message_id: "minecraft:op".into(),
+            message_value: vec![b'x'; 4096].into(),
+        }
+        .into(),
+        ClientCameraAimAssistPacket::default().into(),
+        ClientMovementPredictionSyncPacket::default().into(),
+        ServerboundPackSettingChangePacket::default().into(),
     ];
     let (mut world, sender, mut own, mut other) = pair(1);
     for packet in packets {

@@ -228,8 +228,8 @@ fn shown(a: &mut Arena, mob: Entity) -> ItemStack {
 }
 
 /// `behavior.trade_interest`: a trader or villager holds up what it sells for
-/// the emerald a player within 6 blocks holds, one thing after the other, and
-/// puts it away when the emerald is gone. The mob never has the item: nothing to
+/// the emerald a player within 6 blocks holds, one thing after the other (a new
+/// fletcher has only one, its arrows or its flint), and puts it away when the emerald is gone. The mob never has the item: nothing to
 /// drop, and nothing in its record.
 #[test]
 fn a_trader_shows_what_an_emerald_buys() {
@@ -256,7 +256,8 @@ fn a_trader_shows_what_an_emerald_buys() {
                 seen.push(item.item_id().to_owned());
             }
         }
-        assert!(seen.len() >= 2, "one after the other: {seen:?}");
+        let least = if villagers { 1 } else { 2 };
+        assert!(seen.len() >= least, "one after the other: {seen:?}");
         let trades = a.world().get::<Trades>(trader).unwrap();
         for item in &seen {
             let sells = trades.offers.iter().any(|offer| {

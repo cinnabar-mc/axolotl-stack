@@ -468,6 +468,8 @@ fn another_dragons_death_opens_nothing() {
         let feet = DVec3::new(20.5, 90.0, 20.5);
         spawn_mob(world, name, feet, 0.0, SpawnCause::Spawned).unwrap()
     });
+    // It does nothing in the tick it appears in, not even die.
+    end.ticks(1);
     end.kill(other);
     assert_eq!(end.paid_in(DEATH), LATER_EXPERIENCE);
     assert_eq!(end.dragon(), ours);
@@ -712,7 +714,8 @@ fn a_dragon_survives_a_stop_and_so_does_its_death() {
     let phase = end.world(|world| world.get::<Dragon>(dragon).unwrap().phase());
     assert!(matches!(phase, Phase::Fading(171..=173)), "{phase:?}");
     assert!(!end.saved().killed && !end.portal_open());
-    assert_eq!(end.paid() + end.paid_in(40), FIRST_EXPERIENCE - before);
+    // What it had paid came back with its chunk; nothing is lost or paid again.
+    assert_eq!(end.paid() + end.paid_in(40), FIRST_EXPERIENCE);
     assert!(end.dragons().is_empty() && end.portal_open());
     assert!(end.is(ORIGIN + IVec3::Y * 4, "minecraft:dragon_egg"));
     end.stop();
@@ -889,8 +892,10 @@ fn a_respawned_dragon_the_record_does_not_know_is_the_fights() {
         assert_eq!(saved.dragon, id);
         assert!(!saved.killed && saved.killed_before && !end.portal_open());
         assert_eq!(saved.gateways.len(), 19);
+        // The orbs of the first dragon were saved, and are back.
         end.kill(dragon);
-        assert_eq!(end.paid_in(DEATH), LATER_EXPERIENCE);
+        let paid = end.paid() + end.paid_in(DEATH);
+        assert_eq!(paid, FIRST_EXPERIENCE + LATER_EXPERIENCE);
         assert!(end.portal_open() && end.dragons().is_empty());
         assert_eq!(end.saved().gateways.len(), 18);
     }

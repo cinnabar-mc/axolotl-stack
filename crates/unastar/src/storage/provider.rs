@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer};
 use std::io;
 use uuid::Uuid;
 
+use crate::server::game::client_packets::screens::ScreenOptions;
 use crate::world::{Chunk, ChunkPos};
 
 /// Result type for storage operations.
@@ -202,6 +203,10 @@ pub struct PlayerData {
     /// saved before it: a rested player.
     #[serde(default)]
     pub time_since_rest: u32,
+    /// How the player left its inventory and furnace screens. Missing on
+    /// records saved before it: as a new player has them.
+    #[serde(default)]
+    pub screens: ScreenOptions,
     /// The player left the End once and saw the credits. Our name; missing on
     /// records saved before it.
     #[serde(default)]
@@ -240,6 +245,7 @@ impl Default for PlayerData {
             ui: Vec::new(),
             enchanting_seed: None,
             time_since_rest: 0,
+            screens: ScreenOptions::default(),
             seen_credits: false,
         }
     }

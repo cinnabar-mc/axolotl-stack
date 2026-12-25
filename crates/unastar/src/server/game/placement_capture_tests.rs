@@ -102,6 +102,8 @@ struct Answer {
     actors: BTreeMap<(i32, i32, i32), String>,
     /// `OpenSign`s as (position, front side).
     open_signs: Vec<((i32, i32, i32), bool)>,
+    /// The blocks told ([`Self::last`]) when each of `sounds` arrived.
+    told_at_sounds: Vec<BTreeMap<(i32, i32, i32), u32>>,
     /// Slot 0 of the last main-inventory content (item id, count), if sent.
     hand: Option<(i16, u16)>,
 }
@@ -136,12 +138,16 @@ fn answer<'a>(packets: impl IntoIterator<Item = &'a McpePacketData>) -> Answer {
             // BDS and unastar number actors differently (BDS's clicking
             // player is -4294967295): only whether a sound comes from an
             // actor (a player's burp) is compared.
-            McpePacketData::LevelSoundEventPacket(sound) => answer.sounds.push((
-                sound.sound_event.to_string(),
-                [sound.position.x, sound.position.y, sound.position.z].map(|v| (v * 2.0) as i32),
-                sound.data,
-                if sound.actor_unique_id == -1 { -1 } else { 0 },
-            )),
+            McpePacketData::LevelSoundEventPacket(sound) => {
+                answer.told_at_sounds.push(answer.last.clone());
+                answer.sounds.push((
+                    sound.sound_event.to_string(),
+                    [sound.position.x, sound.position.y, sound.position.z]
+                        .map(|v| (v * 2.0) as i32),
+                    sound.data,
+                    if sound.actor_unique_id == -1 { -1 } else { 0 },
+                ));
+            }
             McpePacketData::LevelEventPacket(event) => answer.events.push((
                 event.event_id,
                 [event.position.x, event.position.y, event.position.z].map(|v| (v * 2.0) as i32),
@@ -205,6 +211,23 @@ impl Answer {
                 "{who} sounds {:?} want {:?}",
                 self.sounds, bds.sounds
             ));
+        }
+        // A sound follows the blocks it is about.
+        for ((sound, ..), (ours, theirs)) in bds
+            .sounds
+            .iter()
+            .zip(self.told_at_sounds.iter().zip(&bds.told_at_sounds))
+        {
+            let ours: BTreeMap<_, _> = theirs
+                .keys()
+                .map(|pos| (*pos, ours.get(pos).copied()))
+                .collect();
+            let theirs: BTreeMap<_, _> = theirs.iter().map(|(pos, id)| (*pos, Some(*id))).collect();
+            if ours != theirs {
+                problems.push(format!(
+                    "{who} told {ours:?} before {sound}, want {theirs:?}"
+                ));
+            }
         }
         if self.events != bds.events {
             problems.push(format!(
@@ -716,6 +739,7 @@ fn compare_case(case: &Value) -> Option<String> {
     {
         if skip.sounds {
             answer.sounds.clear();
+            answer.told_at_sounds.clear();
         }
     }
     ours.differences(&bds_clicker, "player", &mut problems);
@@ -729,6 +753,64 @@ fn compare_case(case: &Value) -> Option<String> {
         ours_watcher.differences(bds_watcher, "watcher", &mut problems);
     }
     (!problems.is_empty()).then(|| format!("{key}:\n    {}", problems.join("\n    ")))
+}
+
+/// The block and sound packets among `packets`, in order: every block with its
+/// position and state.
+fn blocks_and_sounds<'a>(
+    packets: impl IntoIterator<Item = &'a McpePacketData>,
+) -> Vec<(String, Vec<([i32; 3], u32)>)> {
+    let step = |packet: &McpePacketData| match packet {
+        McpePacketData::UpdateBlockPacket(update) => {
+            let pos = &update.block_position;
+            Some((
+                "one block".to_owned(),
+                vec![([pos.x, pos.y, pos.z], update.block_runtime_id)],
+            ))
+        }
+        McpePacketData::UpdateSubChunkBlocksPacket(update) => Some((
+            "a batch".to_owned(),
+            update
+                .blocks_changed
+                .blocks_changed_standards
+                .iter()
+                .map(|block| ([block.pos.x, block.pos.y, block.pos.z], block.runtime_id))
+                .collect(),
+        )),
+        McpePacketData::LevelSoundEventPacket(sound) => {
+            Some((sound.sound_event.to_string(), Vec::new()))
+        }
+        _ => None,
+    };
+    packets.into_iter().filter_map(step).collect()
+}
+
+/// A lever thrown and thrown back and a door opened and closed, packet by packet:
+/// the block (both halves of the door in one batch), then its sound.
+#[test]
+fn a_lever_and_a_door_tell_their_blocks_before_their_sounds_like_bds() {
+    let cases = cases();
+    for key in ["use_lever_twice", "use_door_twice"] {
+        let case = cases.iter().find(|case| case["key"] == key).unwrap();
+        let bds = blocks_and_sounds(&decoded(&case["packets"], "s2c"));
+        assert_eq!(bds.len(), 4, "{key}");
+        let mut arena = Arena::new(case);
+        let clicks = client_packets(&case["packets"], SESSION);
+        let timeline = case["bds"]["timeline"].as_array().unwrap();
+        assert_eq!(clicks.len(), timeline.len(), "{key}");
+        let mut tick = 0;
+        for ((session, hex), step) in clicks.into_iter().zip(timeline) {
+            while tick < step[0].as_u64().unwrap() {
+                arena.tick();
+                tick += 1;
+            }
+            arena.route(session, &hex);
+            arena.tick();
+            tick += 1;
+        }
+        arena.tick();
+        assert_eq!(blocks_and_sounds(&arena.drain()), bds, "{key}");
+    }
 }
 
 /// Round 2's player-placed coral blocks (`coral_block_dies_*`, read at tick

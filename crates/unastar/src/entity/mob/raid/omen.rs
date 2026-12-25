@@ -16,7 +16,7 @@ use glam::DVec3;
 
 use super::begin;
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{ActiveEffect, EffectType, Effects, Player, Position};
+use crate::entity::components::{ActiveEffect, EffectType, Effects, Player, Position, Rotation};
 use crate::entity::mob::village::settlement::Villages;
 
 /// How long Raid Omen lasts.
@@ -78,11 +78,17 @@ pub fn tick_omens(
     for (player, feet, turn) in due.drain(..) {
         match turn {
             Turn::Looms => {
+                hear_omen(world, player, "apply_effect.bad_omen");
                 crate::entity::effects::take(world, player, bad);
                 let omen = ActiveEffect::new(0, RAID_OMEN_TICKS);
-                crate::entity::effects::give(world, player, raid, omen);
+                if crate::entity::effects::give(world, player, raid, omen).is_some() {
+                    crate::entity::effects::show_on_screen(world, player, raid);
+                }
             }
             Turn::Left(ticks) => {
+                if world.get::<Looming>(player).is_none() {
+                    hear_omen(world, player, "apply_effect.raid_omen");
+                }
                 world.entity_mut(player).insert(Looming(ticks));
             }
             Turn::Gone(ran_out) => {
@@ -93,6 +99,21 @@ pub fn tick_omens(
             }
         }
     }
+}
+
+/// The sound of an omen that comes over `player`: Bad Omen's when it turns, Raid
+/// Omen's a tick later. BDS 1.26.51 was recorded once: a fifth of a block below
+/// the eyes and as far ahead of them.
+fn hear_omen(world: &World, player: Entity, sound: &str) {
+    let Some((eyes, rotation)) = world
+        .get::<Position>(player)
+        .zip(world.get::<Rotation>(player))
+    else {
+        return;
+    };
+    let yaw = f64::from(rotation.yaw).to_radians();
+    let at = eyes.0 + DVec3::new(-yaw.sin(), -1.0, yaw.cos()) * 0.2;
+    crate::entity::mob::net::sound::play_level_sound(world, Some(player), at, sound, -1);
 }
 
 #[cfg(test)]

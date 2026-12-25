@@ -55,6 +55,7 @@ use crate::entity::player_life::respawn::{
     PlayerSpawnPoint, RespawnQueue, WORLD_SPAWN_SEARCH, feet_block,
 };
 use crate::entity::player_life::spread::SpreadSpawn;
+use crate::entity::player_life::submerged::Submerged;
 use crate::entity::player_life::{Dead, respawn::WorldSpawn, sleep};
 use crate::entity::projectile::trident::{RiptideReady, Spinning};
 use crate::entity::projectile::wind::ThrownUp;
@@ -69,12 +70,15 @@ use crate::server::game::books::{InteractText, OpenBook};
 use crate::server::game::boots::LastStep;
 use crate::server::game::client_packets::limits::RelayBudget;
 use crate::server::game::client_packets::permissions::GivenAccess;
+use crate::server::game::client_packets::screens::ScreenOptions;
 use crate::server::game::current_structure::NextTold;
 use crate::server::game::effects::SentVisibleEffects;
 use crate::server::game::elytra::GlideTicks;
+use crate::server::game::forms::OpenForms;
 use crate::server::game::hunger::FoodTimer;
 use crate::server::game::item_use::fishing::CastHook;
 use crate::server::game::item_use::{ItemUsing, shield::SneakTicks};
+use crate::server::game::join::preload::WaitsForAreas;
 use crate::server::game::locator::{self, LocatorBar};
 use crate::server::game::lodestone::{Asked, Requests};
 use crate::server::game::maps::MapViews;
@@ -180,6 +184,7 @@ carried! {
     ui: PlayerUi,
     ender_chest: EnderChestInventory,
     windows: ContainerWindows,
+    screens: ScreenOptions,
     request_ids: RequestIdAssignments,
     enchanting: PlayerEnchanting,
     item_cooldowns: ItemCooldowns,
@@ -200,6 +205,8 @@ carried! {
     waiting_skin: WaitingSkin,
     next_skin_change: NextSkinChange,
     blob_cache: BlobCache,
+    open_forms: OpenForms,
+    waits_for_areas: WaitsForAreas,
     map_views: MapViews,
     asked_lodestones: Asked,
     next_told: NextTold,
@@ -232,6 +239,7 @@ left_behind! {
     PlayerMoves,
     PlayerFall,
     InWater,
+    Submerged,
     InputStart,
     ThrownUp,
     SneakTicks,

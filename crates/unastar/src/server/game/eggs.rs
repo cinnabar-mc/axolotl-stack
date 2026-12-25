@@ -67,7 +67,9 @@ fn with(world: &World, state: u32, property: &str, value: &'static str) -> Optio
     )
 }
 
-fn play(world: &World, pos: IVec3, sound: &str) {
+/// `sound` at the eggs, after what became of their block.
+fn play(world: &mut World, pos: IVec3, sound: &str) {
+    super::blocks::together::tell(world);
     let centre = pos.as_dvec3() + DVec3::splat(0.5);
     play_level_sound(world, None, centre, sound, -1);
 }

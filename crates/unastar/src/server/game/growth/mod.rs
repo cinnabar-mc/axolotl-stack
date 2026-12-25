@@ -184,8 +184,12 @@ pub(super) fn bone_meal(world: &mut World, pos: IVec3, state: u32) -> Option<boo
     };
     let seed = world.get_resource_or_init::<EntityRandom>().0.next_u64();
     let mut rng = StdRng::seed_from_u64(seed);
-    let used = feed(&mut Live(world), pos, state, kind, &mut rng)?;
+    let used = crate::server::game::blocks::together::together(world, |world| {
+        feed(&mut Live(world), pos, state, kind, &mut rng)
+    })?;
     if used {
+        // Inside a tool's use nothing has been told yet.
+        crate::server::game::blocks::together::tell(world);
         crate::entity::mob::net::sound::level_event(
             world,
             pos.as_dvec3(),
