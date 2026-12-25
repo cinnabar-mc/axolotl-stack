@@ -426,6 +426,59 @@ fn the_place_in_the_portal_carries_over() {
     }
 }
 
+/// Where nothing has room, over a lava sea: the frame along z at the ideal
+/// point, its lowest row held between 69 and 117 (Q5, `forced`).
+#[test]
+fn a_portal_without_room_is_forced_as_on_bds() {
+    for (feet, row) in [(70.0, 72), (-60.0, 69), (200.0, 117)] {
+        let mut server = server();
+        join(&mut server, 1, Nether);
+        succeed(&mut server, Nether, "fill -16 16 -16 31 16 31 lava");
+        let floor = IVec3::new(8, row, 8);
+        // In the way of the room beside it, above that, and of its rim.
+        let (cleared, above, rim) = (
+            floor + IVec3::new(1, 2, 0),
+            floor + IVec3::new(1, 4, 0),
+            floor + IVec3::new(2, 0, 0),
+        );
+        for pos in [cleared, above, rim] {
+            set(&mut server, Nether, pos, "stone");
+        }
+        let passage = passage(DVec3::new(64.5, feet, 64.5));
+        let found = within(server.ecs.world_mut(), Nether, |world| {
+            come_out(world, &passage);
+            let near = (-4..=4).flat_map(|x| {
+                (-4..=6).flat_map(move |y| (-4..=5).map(move |z| floor + IVec3::new(x, y, z)))
+            });
+            let at = |pos: IVec3| block_at(world, (pos.x, pos.y, pos.z));
+            let all = |name: &str| -> HashSet<IVec3> {
+                let state = Some(block(name));
+                near.clone().filter(|pos| at(*pos) == state).collect()
+            };
+            (all("obsidian"), all("netherrack"), all("stone"))
+        });
+        let (obsidian, netherrack, stone) = found.expect("the server runs it");
+        let beside = |cells: &[(i32, i32)]| -> HashSet<IVec3> {
+            let cells = cells.iter();
+            cells.map(|&(x, z)| floor + IVec3::new(x, 0, z)).collect()
+        };
+        let corner = floor + IVec3::Y;
+        let frame: HashSet<IVec3> = ring(corner, Axis::Z, 2, 3).into_iter().collect();
+        let steps = beside(&[(-1, 0), (-1, 1), (1, 0), (1, 1)]);
+        assert_eq!(obsidian, &frame | &steps, "feet at {feet}");
+        let around = [(-1, -1), (-1, 2), (1, -1), (1, 2), (-2, 0), (-2, 1), (2, 1)];
+        assert_eq!(netherrack, beside(&around), "feet at {feet}");
+        assert_eq!(stone, HashSet::from([above, rim]), "feet at {feet}");
+        let built = Portal {
+            dimension: Nether,
+            corner,
+            axis: Axis::Z,
+            width: 2,
+        };
+        assert_eq!(records(&server), [built]);
+    }
+}
+
 // ── Waiting and going through ───────────────────────────────────────────
 
 /// A server with a lit portal in the Overworld and a player beside it, whose

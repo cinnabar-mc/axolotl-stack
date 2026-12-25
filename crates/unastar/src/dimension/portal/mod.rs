@@ -35,6 +35,7 @@ use records::{Portal, PortalRecords};
 /// The states of the blocks a portal is made of (vanilla registry ids).
 struct Blocks {
     obsidian: u32,
+    netherrack: u32,
     fire: RangeInclusive<u32>,
     portal: RangeInclusive<u32>,
     portal_x: u32,
@@ -57,6 +58,7 @@ static BLOCKS: LazyLock<Blocks> = LazyLock::new(|| {
     let fire = entry(BlockId::FIRE);
     Blocks {
         obsidian: entry(BlockId::OBSIDIAN).default_state_id,
+        netherrack: entry(BlockId::NETHERRACK).default_state_id,
         fire: fire.min_state_id..=fire.max_state_id,
         portal: portal.min_state_id..=portal.max_state_id,
         portal_x: along("x"),

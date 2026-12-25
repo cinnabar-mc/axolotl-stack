@@ -7,8 +7,7 @@
 //!
 //! BDS's own choice of the place to build was matched in 46 of 81 cases by the
 //! rule here, and nearly in the others. Which of the two outer rows the frame
-//! takes, and what is built where there is no room (rock, a lava sea), are not
-//! measured.
+//! takes is not measured. Without any room it builds [`force`]d.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -35,9 +34,11 @@ const MARGIN: i32 = 2;
 const MEASURED_ABOVE_FEET: f64 = 2.0 * PLAYER_EYE_HEIGHT;
 /// Farther out no portal is looked for or built.
 const EDGE: i32 = 29_999_000;
-/// Between these a portal is built where there is no room for one: Java
-/// Edition's rule, the upper one below the top of the dimension.
-const LOWEST_CUT: i32 = 70;
+/// Where there is no room for a portal, its lowest cells are this far above the
+/// feet, held between the two heights below: 70 and, measured in the Nether,
+/// 118, taken as 10 below the top of any dimension.
+const FORCED_ABOVE_FEET: i32 = 3;
+const LOWEST_FORCED: i32 = 70;
 const BELOW_TOP: i32 = 10;
 
 /// How a player went into a portal.
@@ -207,20 +208,8 @@ fn wrapped(yaw: f32) -> f32 {
 fn build(world: &mut World, ideal: DVec3) -> Portal {
     let block = ideal.floor().as_ivec3();
     let (corner, axis) = Room::read(world, block).spot(block).unwrap_or_else(|| {
-        let range = world.build_range();
-        let lowest = LOWEST_CUT.max(range.start + 1);
-        let y = block.y.clamp(lowest, lowest.max(range.end - BELOW_TOP));
-        let corner = block.with_y(y);
-        // A floor to come out on, two wide and three deep, and room above it.
-        for (along, across) in (0..2).flat_map(|along| (-1..=1).map(move |across| (along, across)))
-        {
-            for up in -1..3 {
-                let cell = corner + IVec3::new(along, up, across);
-                let state = if up < 0 { BLOCKS.obsidian } else { *AIR };
-                set_block(world, cell, state, false);
-            }
-        }
-        (corner, Axis::X)
+        let corner = force(world, block);
+        (corner, Axis::Z)
     });
     let frame = Frame {
         axis,
@@ -245,6 +234,35 @@ fn build(world: &mut World, ideal: DVec3) -> Portal {
         axis,
         width: frame.width,
     }
+}
+
+/// Makes room for a portal along z at `ideal` itself, as BDS does where it
+/// finds none, and gives its corner: beside its two lowest inner blocks a block
+/// of obsidian on either side with 3 of air above it, and netherrack around
+/// that row where nothing is.
+fn force(world: &mut World, ideal: IVec3) -> IVec3 {
+    let range = world.build_range();
+    let lowest = LOWEST_FORCED.max(range.start + 1);
+    let highest = lowest.max(range.end - BELOW_TOP);
+    let y = ideal.y.saturating_add(FORCED_ABOVE_FEET);
+    let corner = ideal.with_y(y.clamp(lowest, highest));
+    let floor = corner - IVec3::Y;
+    for side in [-1, 1] {
+        for along in 0..2 {
+            let step = floor + IVec3::new(side, 0, along);
+            set_block(world, step, BLOCKS.obsidian, false);
+            for up in 1..=3 {
+                set_block(world, step + IVec3::Y * up, *AIR, false);
+            }
+        }
+        for (x, z) in [(side, -1), (side, 2), (2 * side, 0), (2 * side, 1)] {
+            let edge = floor + IVec3::new(x, 0, z);
+            if world.block_at(edge) == Some(*AIR) {
+                set_block(world, edge, BLOCKS.netherrack, false);
+            }
+        }
+    }
+    corner
 }
 
 /// What the search for a place to build needs to know of a block.
