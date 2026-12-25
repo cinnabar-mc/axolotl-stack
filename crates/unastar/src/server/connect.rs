@@ -263,13 +263,17 @@ pub async fn accept_join_sequence<T: Transport>(
     house.announce(&mut join_params.start_game);
     // The player's game mode travels in StartGame only: BDS sends no
     // SetPlayerGameType during the join.
-    // Their own, then the default an operator chose, then the configured one.
-    join_params.start_game.game_type = crate::server::game::join::game_type(
+    crate::server::game::join::announce_player(
+        &mut join_params.start_game,
         saved_data
             .as_ref()
-            .and_then(|saved| crate::server::game::join::own_game_mode(saved.game_mode))
-            .or_else(|| world.state.default_game_mode())
+            .and_then(|saved| crate::server::game::join::own_game_mode(saved.game_mode)),
+        // The default an operator chose, then the configured one.
+        world
+            .state
+            .default_game_mode()
             .unwrap_or(config.server.default_gamemode),
+        world.state.level(identity.display_name(), identity.xuid()),
     );
     // The world spawn when one is set (BDS sends it even to a player who
     // spawns elsewhere), else where this player spawns, or would in the home

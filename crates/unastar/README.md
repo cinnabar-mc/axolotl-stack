@@ -359,7 +359,8 @@ enters it and sleeps while it has no player, no chunk and no ticking area. With 
 runs that one dimension, as before; any other number is refused.
 
 `[world.nether]` and `[world.the_end]` switch a dimension off (`enabled = false`) or give it a `generator` and `bounds` of
-its own. Without them the two match the Overworld: Java-style terrain has the Java-style Nether and End of its seed, and the
+its own. Without them the two match the Overworld: Java-style terrain has the Java-style Nether and End of its seed,
+Bedrock-style terrain the Bedrock-style ones, and the
 Nether's bounds are an eighth of the Overworld's.
 
 Players change dimension with `/tp` to an actor there or `/execute in nether run tp`, and come back to the Overworld when they
@@ -391,6 +392,10 @@ the Nether and back, but nobody in another dimension and nobody after a restart.
 over soul sand hold it up, so stasis chambers work.
 
 ## World Generation
+
+A world keeps the generators it began with (`src/world/made_by.rs`, decision 0154): its record `unastar_generators` names one for
+each dimension, with a version and a seed, and counts before the config, which chooses for new worlds. A world BDS made gets the
+Bedrock-style ones in a build that has them; one from before the record keeps the Java-style Nether and End.
 
 `[world.generator]` selects the generator; new configs default to Java-style terrain:
 
@@ -2074,8 +2079,12 @@ seed = 12345
 
 Startup rejects this configuration if `bedrock-worldgen` was not compiled in.
 
-A Bedrock-style world saved before 2026-12-25 keeps its chunks, and new ones beside them differ in snow, icebergs, badlands
-pillars, camps and two biomes (`sulfur_caves`, `dappled_forest`); with a seed below 0 or over 32 bits also in caves and features.
+A Bedrock-style world saved before 2026-12-25 keeps its chunks and the seed of its random, and new ones beside them differ in snow, icebergs, badlands
+pillars, camps and two biomes (`sulfur_caves`, `dappled_forest`).
+
+The Nether and the End are Bedrock-style too: BDS's own terrain, biomes, chorus and end cities block for block, its fortresses and
+bastions where it has them, with their mobs. How bastions join their pieces, where caves and ore veins lie and the End's gateways
+are not BDS's. `/locate structure` answers there as BDS did all 548 times it was asked.
 
 Both editions use the same `Generator`/`ChunkPipeline` and bounded generation pool.
 Native Java retains chronological source-world decoration; Bedrock retains

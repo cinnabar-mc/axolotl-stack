@@ -113,10 +113,19 @@ pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
         .map_or_else(Vec::new, |blocks| blocks.waits.left(world))
 }
 
-/// Look at the blocks of a chunk that loaded once those ticks are over, at each
-/// that does not wait already.
-pub(super) fn resume(world: &mut World, waiting: impl IntoIterator<Item = (IVec3, u64)>) {
-    for (pos, ticks) in waiting {
+/// Look at the blocks of a chunk that loaded once the ticks of `saved` are over, as often
+/// as each was to be looked at, and at those of `anew` that do not wait then. One that
+/// waits already keeps to that.
+pub(super) fn resume(
+    world: &mut World,
+    mut saved: Vec<(IVec3, u64)>,
+    anew: impl IntoIterator<Item = (IVec3, u64)>,
+) {
+    saved.retain(|(pos, _)| !is_scheduled(world, *pos));
+    for (pos, ticks) in saved {
+        schedule(world, pos, ticks);
+    }
+    for (pos, ticks) in anew {
         if !is_scheduled(world, pos) {
             schedule(world, pos, ticks);
         }
@@ -193,6 +202,30 @@ mod tests {
         button
             .with_state_value(button.default_state_id, "button_pressed_bit", pressed)
             .unwrap()
+    }
+
+    /// Two looks at one block come back as two; what the state of a block shows is not
+    /// added to them.
+    #[test]
+    fn every_look_that_was_saved_comes_back() {
+        let mut h = Harness::new();
+        let world = h.world();
+        let other = BUTTON + IVec3::X;
+        resume(
+            world,
+            vec![(BUTTON, 7), (BUTTON, 30)],
+            [(BUTTON, 12), (other, 12)],
+        );
+        let waiting = |world: &World| {
+            let mut waiting = left(world);
+            waiting.retain(|(pos, _)| [BUTTON, other].contains(pos));
+            waiting.sort_by_key(|(pos, ticks)| (pos.x, *ticks));
+            waiting
+        };
+        let all = [(BUTTON, 7), (BUTTON, 30), (other, 12)];
+        assert_eq!(waiting(world), all);
+        resume(world, vec![(BUTTON, 3)], []);
+        assert_eq!(waiting(world), all, "it waits already");
     }
 
     /// A pressed button whose chunk is away when its time comes pops up once it

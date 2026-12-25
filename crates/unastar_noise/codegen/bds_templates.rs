@@ -7,8 +7,8 @@
 //! block states and block entity ids up to today's. Like Java's they are Mojang
 //! assets, read at build time and never committed.
 //!
-//! The five bastion templates that only hold a mob are not among them. The
-//! assembly takes a missing template for a piece without blocks, as Java does.
+//! The five bastion templates that only hold a mob are in Bedrock's own format
+//! ([`mob_template`]).
 
 use crate::codegen::java_blocks::Result;
 use std::collections::BTreeMap;
@@ -47,7 +47,8 @@ pub fn read(bds: &Path) -> Result<BTreeMap<String, Tag>> {
         for entry in WalkDir::new(&root) {
             let entry = entry?;
             let path = entry.path();
-            if path.extension().is_none_or(|extension| extension != "nbt") {
+            let extension = path.extension().and_then(|extension| extension.to_str());
+            if !matches!(extension, Some("nbt" | "mcstructure")) {
                 continue;
             }
             let relative = path.strip_prefix(&root)?.with_extension("");
@@ -58,8 +59,15 @@ pub fn read(bds: &Path) -> Result<BTreeMap<String, Tag>> {
                 continue;
             };
             let origin = path.display().to_string();
-            let mut template = nbt::read_gzip_java(&origin, &std::fs::read(path)?)?;
-            upgrade(&mut template).map_err(|e| format!("{origin}: {e}"))?;
+            let bytes = std::fs::read(path)?;
+            let template = if extension == Some("mcstructure") {
+                let root = nbt::read_compound(&origin, &bytes, nbt::Encoding::LittleEndian)?;
+                mob_template(&root)
+            } else {
+                let mut template = nbt::read_gzip_java(&origin, &bytes)?;
+                upgrade(&mut template).map(|()| template)
+            };
+            let template = template.map_err(|e| format!("{origin}: {e}"))?;
             if templates.insert(name, template).is_some() {
                 return Err(format!("{origin}: two files for one template").into());
             }
@@ -69,6 +77,135 @@ pub fn read(bds: &Path) -> Result<BTreeMap<String, Tag>> {
         return Err(format!("no templates in {}", bds.join(STRUCTURES).display()).into());
     }
     Ok(templates)
+}
+
+/// A structure of Bedrock's format that is a jigsaw block, air and one mob, in
+/// Java's format. The mob's id says what it carries: `bastion:crossbow_piglin`,
+/// `bastion:sword_piglin`.
+fn mob_template(root: &Tag) -> Result<Tag> {
+    let map = |fields: Vec<(&str, Tag)>| {
+        let fields = fields.into_iter();
+        Tag::Compound(fields.map(|(name, tag)| (name.to_owned(), tag)).collect())
+    };
+    let text = |text: &str| Tag::String(text.to_owned());
+    let ints = |values: &[i32]| Tag::List(values.iter().copied().map(Tag::Int).collect());
+    let list = |tag: &Tag, name: &str| -> Result<Vec<Tag>> {
+        let items = tag.get(name).and_then(Tag::as_list);
+        Ok(items.ok_or_else(|| format!("no list {name}"))?.to_vec())
+    };
+    let of = |tag: &Tag, name: &str| -> Result<Tag> {
+        Ok(tag.get(name).ok_or_else(|| format!("no {name}"))?.clone())
+    };
+    let string = |tag: &Tag, name: &str| -> Result<String> {
+        let text = tag.get(name).and_then(Tag::as_str);
+        Ok(text.ok_or_else(|| format!("no text {name}"))?.to_owned())
+    };
+    let size: Vec<i32> = (list(root, "size")?.iter())
+        .filter_map(Tag::as_int)
+        .collect();
+    let &[1, height, 1] = size.as_slice() else {
+        return Err(format!("a mob's template of {size:?} blocks").into());
+    };
+    let structure = of(root, "structure")?;
+    let palette = of(&of(&structure, "palette")?, "default")?;
+    let names: Vec<String> = (list(&palette, "block_palette")?.iter())
+        .map(|block| string(block, "name"))
+        .collect::<Result<_>>()?;
+    let first = list(&structure, "block_indices")?;
+    let first: Vec<i32> = (first.first().and_then(Tag::as_list).unwrap_or_default())
+        .iter()
+        .filter_map(Tag::as_int)
+        .collect();
+    let above = vec![1; first.len().saturating_sub(1)];
+    if names != ["minecraft:jigsaw", "minecraft:air"]
+        || first.len() != height as usize
+        || first.first() != Some(&0)
+        || first[1..] != above
+    {
+        return Err(format!("not a jigsaw under air: {names:?} {first:?}").into());
+    }
+    let data = of(
+        &of(&of(&palette, "block_position_data")?, "0")?,
+        "block_entity_data",
+    )?;
+    // Bedrock's older name of the block the jigsaw turns into.
+    let state = match string(&data, "final_state")?.as_str() {
+        "minecraft:blackstone_bricks" => "minecraft:polished_blackstone_bricks",
+        other => return Err(format!("a jigsaw that turns into {other}").into()),
+    };
+    let jigsaw = map(vec![
+        ("id", text("minecraft:jigsaw")),
+        ("name", text(&string(&data, "name")?)),
+        ("target", text(&string(&data, "target")?)),
+        ("pool", text(&string(&data, "target_pool")?)),
+        ("final_state", text(state)),
+        ("joint", text(&string(&data, "joint")?)),
+    ]);
+    let mut blocks = vec![map(vec![
+        ("state", Tag::Int(0)),
+        ("pos", ints(&[0, 0, 0])),
+        ("nbt", jigsaw),
+    ])];
+    blocks
+        .extend((1..height).map(|y| map(vec![("state", Tag::Int(1)), ("pos", ints(&[0, y, 0]))])));
+    let float = |tag: &Tag| match tag {
+        Tag::Float(value) => Ok(*value),
+        _ => Err("not a float"),
+    };
+    let floats = |tag: &Tag, name: &str| -> Result<Vec<f32>> {
+        let items = list(tag, name)?;
+        Ok(items
+            .iter()
+            .map(float)
+            .collect::<std::result::Result<_, _>>()?)
+    };
+    let origin = list(root, "structure_world_origin")?;
+    let mut entities = Vec::new();
+    for mob in list(&structure, "entities")? {
+        let place: Vec<f64> = (floats(&mob, "Pos")?.iter().zip(&origin))
+            .map(|(at, origin)| f64::from(*at) - f64::from(origin.as_int().unwrap_or(0)))
+            .collect();
+        let hand = list(&mob, "Mainhand")?;
+        let held = hand.first().map(|item| string(item, "Name")).transpose()?;
+        let id = match (string(&mob, "identifier")?.as_str(), held.as_deref()) {
+            ("minecraft:piglin", Some("minecraft:crossbow")) => "bastion:crossbow_piglin",
+            ("minecraft:piglin", Some("minecraft:golden_sword")) => "bastion:sword_piglin",
+            ("minecraft:piglin_brute", Some("minecraft:golden_axe")) => "minecraft:piglin_brute",
+            ("minecraft:hoglin", Some("")) => "minecraft:hoglin",
+            other => return Err(format!("no mob like {other:?} is known").into()),
+        };
+        let yaw = floats(&mob, "Rotation")?.first().copied().unwrap_or(0.0);
+        let block = place.iter().map(|at| at.floor() as i32).collect::<Vec<_>>();
+        let nbt = vec![
+            ("id", text(id)),
+            (
+                "Rotation",
+                Tag::List(vec![Tag::Float(yaw), Tag::Float(0.0)]),
+            ),
+        ];
+        entities.push(map(vec![
+            (
+                "pos",
+                Tag::List(place.into_iter().map(Tag::Double).collect()),
+            ),
+            ("blockPos", ints(&block)),
+            ("nbt", map(nbt)),
+        ]));
+    }
+    let down = map(vec![("orientation", text("down_south"))]);
+    let palette = vec![
+        map(vec![
+            ("Name", text("minecraft:jigsaw")),
+            ("Properties", down),
+        ]),
+        map(vec![("Name", text("minecraft:air"))]),
+    ];
+    Ok(map(vec![
+        ("size", ints(&size)),
+        ("palette", Tag::List(palette)),
+        ("blocks", Tag::List(blocks)),
+        ("entities", Tag::List(entities)),
+    ]))
 }
 
 fn upgrade(template: &mut Tag) -> Result<()> {

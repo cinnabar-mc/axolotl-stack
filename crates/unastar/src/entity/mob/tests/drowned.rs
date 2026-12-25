@@ -280,10 +280,11 @@ fn a_hunting_drowned_swims_straight_at_a_target_above_it() {
             "{}: swim {swim} vs BDS {bds_swim}",
             item.key
         );
-        // BDS climbs onto the pillar top (y -54) within the trace; unastar's
-        // drowned reaches the player at the surface beside the pillar (it
-        // counts the last waypoint reached within a block and stops there:
-        // an open item).
+        // BDS's drowned climbs onto the pillar's top (y -54) within the trace, but
+        // most likely after its hit had knocked the player off: there it stands 0.2
+        // blocks from where the player was, unpushed and without a second hit, and
+        // in one run the player falls. Here the player stays, and pushes the drowned
+        // back into the water whenever it jumps. What BDS does then was not recorded.
         let top = -54.0 + DY;
         let on_pillar = |f: &DVec3| (f.y - top).abs() < 1e-3 && f.x < 5.3;
         assert!(

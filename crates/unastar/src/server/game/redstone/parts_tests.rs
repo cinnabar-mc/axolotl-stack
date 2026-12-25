@@ -456,10 +456,13 @@ fn redstone_treats_a_packs_block_as_its_pack_says() {
         // A torch's power goes through a conductor above it into the lamp beside that.
         let above = CELL + IVec3::Y;
         let lamp = above + IVec3::X;
-        write_block(h.world(), above, marble, false);
-        write_block(h.world(), lamp, plain("minecraft:redstone_lamp"), false);
-        set_block(h.world(), CELL, plain("minecraft:redstone_torch"), false);
+        set_block(h.world(), above, marble, false);
+        set_block(h.world(), lamp, plain("minecraft:redstone_lamp"), false);
+        let torch = json!({"torch_facing_direction": "top"});
+        let torch = state("minecraft:redstone_torch", &torch);
+        set_block(h.world(), CELL, torch, false);
         ticks(&mut h, 6);
+        assert!(is(&mut h, CELL, "minecraft:redstone_torch"));
         let lit = is(&mut h, lamp, "minecraft:lit_redstone_lamp");
         assert_eq!(lit, conductor, "{says:?}");
     }

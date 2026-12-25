@@ -470,7 +470,7 @@ fn entities_of_packs_spawn_by_their_rules() {
         assert_eq!(rules.category(mob), Some(Category::Animal));
         assert_eq!(rules.category("ours:nobody"), None);
         let nobody = |entry: &&SpawnEntry| &*entry.identifier == "ours:nobody";
-        assert!(rules.entries.iter().find(nobody).unwrap().blocked.is_some());
+        assert!(rules.entries.iter().find(nobody).unwrap().broken);
         let found = herds(&mut server, 2000, 2);
         assert!(!found.is_empty(), "{mob}");
         for herd in &found {

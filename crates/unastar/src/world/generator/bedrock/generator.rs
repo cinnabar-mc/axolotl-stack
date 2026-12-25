@@ -16,8 +16,8 @@ use crate::world::generator::biome_source;
 use crate::world::generator::pipeline::ChunkCache;
 use crate::world::generator::proto::{DenseBlocks, QUARTS_Y, WORLD_HEIGHT};
 use crate::world::generator::{
-    DecorationRegion, Generator, JavaGenerator, NativeBiome, ProtoChunk, QuartBiomes, SpawnPoint,
-    WorldGenRegion,
+    DecorationRegion, Generator, JavaDimension, JavaGenerator, NativeBiome, ProtoChunk,
+    QuartBiomes, SpawnPoint, WorldGenRegion,
 };
 use crate::world::known_structures::KnownStructure;
 use std::ops::Range;
@@ -41,10 +41,22 @@ pub struct BedrockGenerator {
 
 impl BedrockGenerator {
     pub fn new(seed: i64) -> Self {
+        Self::with_level_seed(seed, super::level_seed(seed))
+    }
+
+    /// The generator as `version` of it was (`world::made_by`).
+    pub fn of_version(seed: i64, version: u32) -> Self {
+        match version {
+            1 => Self::with_level_seed(seed, super::mixed_level_seed(seed)),
+            _ => Self::new(seed),
+        }
+    }
+
+    fn with_level_seed(seed: i64, level_seed: u32) -> Self {
         Self {
             core: JavaGenerator::for_bedrock_shared_terrain(seed),
             surface_noises: SurfaceNoises::new(seed),
-            decorator: Decorator::new(seed),
+            decorator: Decorator::with_level_seed(seed, JavaDimension::Overworld, level_seed),
             noise_heights: ChunkCache::new(128),
             surface_heights: ChunkCache::new(128),
             starts: ChunkCache::new(512),

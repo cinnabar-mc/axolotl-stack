@@ -61,6 +61,22 @@ pub const BUILTIN_BLOCKS: &[(&str, Spec)] = &[
     ("OBSIDIAN", State("minecraft:obsidian", &[])),
     ("MAGMA", State("minecraft:magma", &[])),
     ("MUD", State("minecraft:mud", &[])),
+    (
+        "FRAME_NORTH",
+        State("minecraft:frame", &[("facing_direction", I(2))]),
+    ),
+    (
+        "FRAME_SOUTH",
+        State("minecraft:frame", &[("facing_direction", I(3))]),
+    ),
+    (
+        "FRAME_WEST",
+        State("minecraft:frame", &[("facing_direction", I(4))]),
+    ),
+    (
+        "FRAME_EAST",
+        State("minecraft:frame", &[("facing_direction", I(5))]),
+    ),
     ("HARDENED_CLAY", State("minecraft:hardened_clay", &[])),
     ("WHITE_TERRACOTTA", State("minecraft:white_terracotta", &[])),
     (

@@ -125,6 +125,9 @@ pub struct Placed {
     pub quarter_turns: usize,
     /// Which element of its start pool a jigsaw structure begins with.
     pub first: usize,
+    /// Whether the biome at the corner of the start's chunk decides, not the one at
+    /// the middle of its first piece.
+    pub biome_at_corner: bool,
 }
 
 /// Inputs of `Structure.findGenerationPoint` (`Structure.GenerationContext`).
