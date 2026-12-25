@@ -1047,7 +1047,12 @@ def spawn_watch(ctx: Context, job: dict):
                 if not actor.is_valid:
                     continue
                 if actor.type in watch:
-                    spawns.append({'t': t, 'id': actor.runtime_id, 'type': actor.type, **living_state(actor)})
+                    row = {'t': t, 'id': actor.runtime_id, 'type': actor.type, **living_state(actor)}
+                    # What stands in the same block: a mount, say.
+                    beside = [other.type for other in ctx.dimension.actors
+                              if other.is_valid and other.runtime_id != actor.runtime_id
+                              and max(abs(a - b) for a, b in zip(actor_state(other)['pos'], row['pos'])) < 1]
+                    spawns.append({**row, 'beside': beside} if beside else row)
                     actor.remove()
                 elif actor.type in clear:
                     cleared[actor.type] += 1
