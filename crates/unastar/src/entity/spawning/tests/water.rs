@@ -350,6 +350,21 @@ fn no_guardian_spawns_outside_a_monument() {
     assert!(found.is_empty());
 }
 
+/// In a monument they do, in the middle of its part in a chunk.
+#[test]
+fn guardians_spawn_in_a_monument() {
+    let (mut server, mut rx) = sea("minecraft:deep_ocean", 6, 20, 25);
+    let world = server.ecs.world_mut();
+    *world.resource_mut::<Difficulty>() = Difficulty::Normal;
+    put_structure(world, "minecraft:monument");
+    let found = herds_of(&mut server, &mut rx, "minecraft:guardian", 3, 3_000);
+    assert!(!found.is_empty());
+    for herd in &found {
+        assert!((1..=4).contains(&herd.looks.len()), "{}", herd.looks.len());
+        assert!(in_the_middle(herd.feet), "{}", herd.feet);
+    }
+}
+
 /// Axolotls spawn underground in the water of a lush cave, over clay. The
 /// herd's young are born with a coat, so none of them is blue.
 #[test]

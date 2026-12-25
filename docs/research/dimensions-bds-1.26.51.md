@@ -790,10 +790,11 @@ instead; saving an edited chunk of a flat world deletes that key. The layout is 
 one of about two thousand records fitted it.
 
 - Listed: `minecraft:fortress`, `minecraft:pillager_outpost`, `minecraft:trail_ruins`,
-  `minecraft:trial_chambers` and the abandoned camps; `minecraft:monument` in a later
-  world, in the fortress's form: one piece as large as the whole, 58 x 58 from y 39 to
-  61. A village has none. No record named a mineshaft, shipwreck, ocean ruin or swamp
-  hut; whether the saved chunks had any was not checked.
+  `minecraft:trial_chambers` and the abandoned camps. Later, kind by kind
+  (`crates/unastar-data/data/measured/structure_records.json`): also `minecraft:monument`,
+  `minecraft:swamp_hut`, `minecraft:desert_pyramid`, `minecraft:jungle_pyramid` and
+  `minecraft:igloo`, and none for villages, mansions, mineshafts, strongholds, ancient
+  cities, shipwrecks, ocean ruins, buried treasure, ruined portals, bastions and end cities.
 - A record has the box around the structure and the boxes of its pieces, all cut to the
   chunk. A chunk that only the box around it reaches has a record without pieces.
 - 24 boxes are inside out (the greatest corner below the least) and hold nothing.

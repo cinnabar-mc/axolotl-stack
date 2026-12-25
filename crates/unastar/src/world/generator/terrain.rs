@@ -405,7 +405,10 @@ impl Generator for JavaGenerator {
             .iter()
             .filter_map(|(starts, index)| {
                 let start = &starts[*index];
-                let pieces = start.pieces.iter().map(|piece| block_box(piece.bbox()));
+                let pieces = start
+                    .pieces
+                    .iter()
+                    .map(|piece| block_box(piece.placed_bbox()));
                 KnownStructure::of(pos, start.def().name, block_box(start.bbox), pieces)
             })
             .collect()
