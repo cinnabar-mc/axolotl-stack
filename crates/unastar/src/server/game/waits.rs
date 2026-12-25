@@ -10,7 +10,8 @@
 //! - What BDS's lists were never seen to hold goes into a record of ours, one for each
 //!   block, under the key [`ID`] of the block's actor or of an actor with that id if it
 //!   has none: an observer's pulse, the power a block last acted on, a comparator's
-//!   strength. BDS knows no actor of that id: there such a block waits for a change
+//!   strength, and what the liquid engine is to do where no liquid is stored (harden
+//!   concrete powder beside water). BDS knows no actor of that id: there such a block waits for a change
 //!   beside it. Worlds we saved before had all waits there, and they are still read.
 //! - Waits of BDS that mean nothing here (kelp and vines grow by random ticks) stay with
 //!   their chunk as they are ([`Unused`]).
@@ -158,15 +159,25 @@ fn state_at(chunk: &Chunk, pos: IVec3, liquid: bool) -> Option<u32> {
 /// is about to be written.
 pub(crate) fn store(chunk: &mut Chunk, waiting: &[Waiting], unused: Option<&Unused>) {
     let mut pending = PendingTicks::default();
+    let mut ours: Vec<Waiting> = Vec::new();
     for &(pos, wait, ticks) in waiting {
         let list = match wait {
             Wait::Look | Wait::Fall | Wait::Liquid => &mut pending.queued,
             Wait::Fire => &mut pending.random,
-            _ => continue,
+            // BDS's lists have no place for these.
+            Wait::PulseOn | Wait::PulseOff | Wait::Power | Wait::Output => {
+                ours.push((pos, wait, ticks));
+                continue;
+            }
         };
-        if let Some(state) = state_at(chunk, pos, wait == Wait::Liquid) {
-            let ticks = i64::try_from(ticks).unwrap_or(i64::MAX);
-            list.push(PendingTick { pos, state, ticks });
+        match state_at(chunk, pos, wait == Wait::Liquid) {
+            Some(state) => {
+                let ticks = i64::try_from(ticks).unwrap_or(i64::MAX);
+                list.push(PendingTick { pos, state, ticks });
+            }
+            // No liquid is stored here, and BDS names each wait by its block.
+            None if wait == Wait::Liquid => ours.push((pos, wait, ticks)),
+            None => {}
         }
     }
     if let Some(Unused(unused)) = unused {
@@ -185,22 +196,9 @@ pub(crate) fn store(chunk: &mut Chunk, waiting: &[Waiting], unused: Option<&Unus
         list.truncate(MAX_TICKS);
     }
     chunk.set_pending_ticks(pending);
-    let ours: Vec<Waiting> = waiting
-        .iter()
-        .filter(|(_, wait, _)| is_ours(*wait))
-        .copied()
-        .collect();
     if !ours.is_empty() {
         store_ours(chunk, &ours);
     }
-}
-
-/// Whether BDS's lists have no place for `wait`.
-fn is_ours(wait: Wait) -> bool {
-    matches!(
-        wait,
-        Wait::PulseOn | Wait::PulseOff | Wait::Power | Wait::Output
-    )
 }
 
 /// Put `waiting` into the actors of the blocks, or into some that are nothing but the
@@ -322,7 +320,8 @@ fn take_pending(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> Option<Unused>
             if !same {
                 continue;
             }
-            let wait = match registry.get_by_runtime_id(here) {
+            let block = registry.get_by_runtime_id(here);
+            let wait = match block {
                 _ if liquid.is_some() => Wait::Liquid,
                 Some(_) if fire::is_fire(here) => Wait::Fire,
                 Some(block) if falling::falls(block) => Wait::Fall,
@@ -339,6 +338,12 @@ fn take_pending(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> Option<Unused>
                 1 + (overdue - 1) / OVERDUE_PER_TICK
             };
             waiting.push((tick.pos, wait, ticks));
+            // Concrete powder has one tick in BDS, whether it is to fall or to harden.
+            if wait == Wait::Fall
+                && block.is_some_and(|block| block.string_id.ends_with("_concrete_powder"))
+            {
+                waiting.push((tick.pos, Wait::Liquid, ticks));
+            }
         }
     }
     Some(unused)
@@ -408,7 +413,7 @@ fn resume(world: &mut World, waiting: Vec<Waiting>, anew: Vec<(IVec3, u64)>) {
             .map(|&(pos, _, ticks)| (pos, ticks.max(1)))
             .collect::<Vec<_>>()
     };
-    scheduled::resume(world, of(Wait::Look).into_iter().chain(anew));
+    scheduled::resume(world, of(Wait::Look), anew);
     liquids::resume(world, &of(Wait::Liquid));
     falling::resume(world, &of(Wait::Fall));
     fire::resume(world, &of(Wait::Fire));

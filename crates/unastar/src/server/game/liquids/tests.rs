@@ -509,6 +509,35 @@ fn blocks_that_hold_water_keep_it_and_air_leaves_it() {
     }
 }
 
+/// The last thing BDS told its client of the liquid layer of a plant set into air is what
+/// the layer has here: `flowing_water` in kelp and seagrass, nothing in a coral.
+#[test]
+fn a_plants_own_water_has_the_name_bds_sent() {
+    let mut named = Vec::new();
+    for row in rows("liquids_logged") {
+        if row[0][0] != "self_watered" {
+            continue;
+        }
+        let base = offset(&row[1]);
+        let mut grid = Grid::new(None);
+        let states = super::LiquidStates::resolve(registry()).unwrap();
+        let mut liquids = Liquids::seeded(1, states);
+        apply(&mut grid, &mut liquids, base, &row[2][0][2][0][1]).unwrap();
+        let sent = row[4].as_array().unwrap().iter();
+        let first_tick = sent.filter(|packet| packet[0] == 0);
+        let last = first_tick
+            .flat_map(|packet| packet[2].as_array().unwrap())
+            .rfind(|entry| entry[3] == 1 && (0..3).all(|axis| entry[axis] == 0));
+        let expected = last.map_or_else(
+            || id("minecraft:air"),
+            |entry| state(entry[5].as_str().unwrap(), &entry[6]),
+        );
+        assert_eq!(grid.layer_at(base), Some(expected), "{}", row[0]);
+        named.extend(last.map(|entry| entry[5].as_str().unwrap().to_owned()));
+    }
+    assert_eq!(named, ["flowing_water", "flowing_water"]);
+}
+
 #[test]
 fn liquid_changes_are_batched_per_subchunk() {
     use jolyne::valentine::McpePacketData;
