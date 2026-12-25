@@ -24,6 +24,10 @@ const A_SECOND: f64 = 20.0;
 /// which RakNet gives up on a connection that is silent.
 pub const BURST: f64 = 100.0;
 
+/// The server ticks after one that took longer than [`BURST`] in which all the
+/// inputs of that time may still be played: 64 are read a tick.
+const CATCH_UP: u8 = 10;
+
 /// How much faster than the server's a client's clock may run: a thousandth, many
 /// times what the clocks of two devices differ by.
 const DRIFT: f64 = 1.001;
@@ -54,23 +58,39 @@ impl InputClock {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pace {
     left: f64,
+    /// The most that is kept: [`BURST`], or for [`CATCH_UP`] ticks what the server
+    /// stood still for.
+    most: f64,
+    /// Ticks left until it is [`BURST`] again.
+    late: u8,
 }
 
 impl Default for Pace {
     fn default() -> Self {
-        Self { left: BURST }
+        Self {
+            left: BURST,
+            most: BURST,
+            late: 0,
+        }
     }
 }
 
 impl Pace {
     /// A server tick went by, in which a client plays `step` inputs
-    /// ([`InputClock::tick`]). What the server itself was too slow for is kept
-    /// past [`BURST`] for as long as it takes to work it off: the inputs of
-    /// that time wait here, however many they are.
+    /// ([`InputClock::tick`]). If the server itself stood still for longer than
+    /// [`BURST`], the inputs of that time wait here, and may be played however many
+    /// they are, in the ticks it takes to read them. A server that is only slow keeps
+    /// no more than ever: its clients' inputs come with each tick.
     pub fn tick(&mut self, step: f64) {
-        let kept = self.left.min((self.left - 1.0).max(BURST - 1.0));
-        let on_time = step.min(1.0) * DRIFT;
-        self.left = (kept + on_time).min(BURST.max(kept)) + (step - 1.0).max(0.0) * DRIFT;
+        if step >= self.most {
+            (self.most, self.late) = (step, CATCH_UP);
+        } else {
+            self.late = self.late.saturating_sub(1);
+            if self.late == 0 {
+                self.most = BURST;
+            }
+        }
+        self.left = (self.left + step * DRIFT).min(self.most);
     }
 
     /// Whether the client's next input is played; counts it if so.
@@ -85,6 +105,7 @@ impl Pace {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::Dice;
     use super::*;
 
     /// Inputs taken of `sent` each tick for `ticks` ticks of 50 ms.
@@ -174,6 +195,75 @@ mod tests {
             tick(&mut pace, 0.05);
         }
         assert!((0..400).filter(|_| pace.take()).count() <= 101);
+    }
+
+    /// A server that is only slow keeps no more for a client that stands still for ten
+    /// minutes than a fast one does.
+    #[test]
+    fn a_slow_server_is_no_store() {
+        for rate in [20.0, 12.0, 8.0, 5.0, 2.0] {
+            let (mut clock, mut pace) = (InputClock::default(), Pace::default());
+            let mut at = 0.0;
+            let mut tick = |pace: &mut Pace| {
+                at += 1.0 / rate;
+                pace.tick(clock.tick(Duration::from_secs_f64(at)));
+            };
+            for _ in 0..(600.0 * rate) as usize {
+                tick(&mut pace);
+            }
+            // Then all it can: 64 inputs a tick for ten seconds.
+            let sent: usize = (0..(10.0 * rate) as usize)
+                .map(|_| {
+                    tick(&mut pace);
+                    (0..64).filter(|_| pace.take()).count()
+                })
+                .sum();
+            assert!((290..=302).contains(&sent), "{rate} ticks a second: {sent}");
+        }
+    }
+
+    /// No input of an honest client is held: 150 ms away and up to 40 more, one packet
+    /// in ten lost and sent again up to 0.9 s later, with everything after it waiting;
+    /// silent for two seconds of every ten; and on a server that manages 20, 10 or 5
+    /// ticks a second.
+    #[test]
+    fn no_input_of_a_bad_connection_is_held() {
+        let mut dice = Dice(99);
+        for (rate, lost, silent) in [
+            (20.0, 0, 0.0),
+            (20.0, 100, 0.0),
+            (20.0, 100, 2.0),
+            (10.0, 100, 2.0),
+            (5.0, 100, 2.0),
+        ] {
+            let mut last = 0.0f64;
+            let mut arrive = (0..12_000).map(|input| {
+                let sent = f64::from(input) / A_SECOND;
+                let mut at = sent + 0.15 + dice.roll(40) as f64 / 1000.0;
+                if dice.roll(1000) < lost {
+                    at += 0.3 + dice.roll(600) as f64 / 1000.0;
+                }
+                if sent % 10.0 < silent {
+                    at = at.max((sent / 10.0).floor() * 10.0 + silent + 0.15);
+                }
+                last = last.max(at);
+                last
+            });
+            let mut next = arrive.next();
+            let (mut clock, mut pace) = (InputClock::default(), Pace::default());
+            let mut now = 0.0;
+            while next.is_some() {
+                now += 1.0 / rate;
+                pace.tick(clock.tick(Duration::from_secs_f64(now)));
+                for _ in 0..64 {
+                    if next.is_none_or(|at| at > now) {
+                        break;
+                    }
+                    assert!(pace.take(), "{rate} ticks a second, {lost} lost, at {now}");
+                    next = arrive.next();
+                }
+            }
+        }
     }
 
     /// Slow ticks and fast ones: the time counts, by the clock or by the ticks.
