@@ -1060,8 +1060,23 @@ the search. No other biome moves, and no chunk of the seed-12345 fixture has one
 
 Of the output hashes the 8 fixture chunks with a cold biome moved with this; the others moved with the attempts of rules that draw
 their count (see "The Nether and the End"). Still unlike BDS: the colour bands of the badlands (neither Java's sequence nor the classic
-one from 29,000 places in the world seed's Mersenne Twister), the soil's depth and with it coarse dirt and podzol, and the ground at the
-one place of taiga and of warm ocean.
+one from 29,000 places in the world seed's Mersenne Twister), the soil's depth and with it coarse dirt and podzol, and the ground at
+the one place of taiga, where BDS has a ravine and we have none, and of warm ocean, whose coral stands elsewhere.
+
+**The soil's depth is not found.** Coarse dirt, podzol and the bare stone of windswept and old growth biomes follow one noise that also
+gives the soil's depth. What is known of BDS's: over 5,347 columns of 56 biomes at seed 12345 neighbours agree with 0.87, columns 8 apart
+with 0.49, 16 apart with 0.1 and 24 apart with -0.14, so its patches are about 30 blocks wide. About 110,000 noises were compared with
+those columns, none better than chance (0.25 to 0.28 for the best, as wrong seeds reach):
+
+| Tried | How |
+| --- | --- |
+| Java's 60 named noises | five scales each, the `surface` one with first octaves -10 to 0 |
+| Seeds | 12345 and 60 to either side, and 0, 1, 42, 1234, 2345, 3456, in BDS's random and in Java's |
+| Places in the random of the world seed | every one of the first 49,077 draws |
+| Names | about 55 guesses for a noise named as Java names its own |
+
+What would decide it: the same columns at a second and third seed, best of one flat biome with soil everywhere, and a world at seed 0.
+Until then these biomes have the right blocks in the wrong patches.
 
 **Sulfur pools** are BDS's draw for draw: the rule's attempts (x, z, y) of chunk (86, 50) at seed 12345 give two of its pools at the
 right places, from draws 0 and 878 of the feature's stream (98 % and 96 % of the water), and the rock above the water that did
