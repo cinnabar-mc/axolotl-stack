@@ -12,7 +12,7 @@ use glam::IVec3;
 use rand::RngCore;
 use serde_json::{Map, Value};
 
-use super::{LitTarget, tick_subchunk};
+use super::{LitTarget, near_log, tick_subchunk};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
@@ -121,8 +121,8 @@ impl LitTarget for Field {
     }
 }
 
-/// Leaves and farmland beside a chunk that is not loaded wait: a log or water may be in
-/// it. With all of it loaded they decay and dry.
+/// Leaves beside a chunk that is not loaded wait: a log may be in
+/// it. With all of it loaded they decay.
 #[test]
 fn nothing_dies_for_what_is_not_loaded() {
     struct Edge {
