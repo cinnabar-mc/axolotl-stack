@@ -595,9 +595,7 @@ fn unmodelled_support(block: &str) -> Option<&'static str> {
         "unlit_redstone_torch" | "lit_redstone_lamp" | "powered_repeater" => "redstone",
         "brown_mushroom" | "red_mushroom" => "the light comes in as the shell opens",
         "cocoa" => "looked at only when its log's side changes (`plants::Rule::watches`)",
-        "frog_spawn" | "pitcher_crop" | "bed" | "straw_bed" | "wall_banner" | "chalkboard" => {
-            "not modelled"
-        }
+        "frog_spawn" | "bed" | "straw_bed" | "wall_banner" | "chalkboard" => "not modelled",
         // `live_tests` replays the death of coral.
         _ if name.ends_with("_coral") => "goes or dies five ticks after a change",
         _ => return None,

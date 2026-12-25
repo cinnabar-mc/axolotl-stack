@@ -103,6 +103,24 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
     Some(false)
 }
 
+/// Glowstone from a dispenser charges the anchor at `pos`: `None` when there is
+/// none, else whether it had room for the charge.
+pub(crate) fn charge_dispensed(world: &mut World, pos: IVec3) -> Option<bool> {
+    let ids = AnchorIds::of(world)?;
+    let state = world.block_at(pos).filter(|state| ids.is_anchor(*state))?;
+    let entry = world.registry().get_by_runtime_id(state)?;
+    let Some(StateValue::Int(charge)) = entry.state_value(state, CHARGE) else {
+        return None;
+    };
+    if charge >= MAX_CHARGE {
+        return Some(false);
+    }
+    let charged = entry.with_state_value(state, CHARGE, StateValue::Int(charge + 1))?;
+    super::blocks::set_block(world, pos, charged, false);
+    charge_sound(world, pos);
+    Some(true)
+}
+
 /// The explosion of the anchor at `pos`.
 pub(crate) fn anchor_blast(pos: IVec3) -> Blast {
     let centre = pos.as_dvec3() + DVec3::splat(0.5);

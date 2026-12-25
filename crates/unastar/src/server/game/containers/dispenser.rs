@@ -160,7 +160,8 @@ pub(in crate::server::game) fn triggered(world: &mut World, pos: IVec3) {
         return;
     };
     let pos = pos.to_array();
-    if containers.firing.values().any(|due| due.contains(&pos)) {
+    if containers.unfired.contains(&pos) || containers.firing.values().any(|due| due.contains(&pos))
+    {
         return;
     }
     let due = containers.tick + FIRE_DELAY;
@@ -180,6 +181,12 @@ pub(super) fn fire_due(world: &mut World, tick: u64) {
         };
         for pos in due.remove() {
             let pos = IVec3::from_array(pos);
+            // Its chunk went away: BDS 1.26.51 fires it when that is back.
+            if world.block_at(pos).is_none() {
+                let mut containers = world.resource_mut::<BlockContainers>();
+                containers.unfired.insert(pos.to_array());
+                continue;
+            }
             match kind_at(world, pos) {
                 Some((ContainerKind::Crafter, _)) => crafter::craft(world, pos),
                 _ => fire(world, pos),
@@ -365,6 +372,18 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
         {
             Used::one_of(stack).into()
         }
+        "minecraft:carved_pumpkin"
+            if super::super::golems::pumpkin_dispensed(world, shot.front) =>
+        {
+            Used::one_of(stack).into()
+        }
+        "minecraft:glowstone" => {
+            match super::super::respawn_anchor::charge_dispensed(world, shot.front) {
+                Some(true) => Used::one_of(stack).into(),
+                Some(false) => Fired::Failed,
+                None => Fired::Popped,
+            }
+        }
         "minecraft:tnt" => {
             let primed = in_world(world, shot.front)
                 && explosion::tnt_explodes(world)
@@ -526,7 +545,11 @@ fn harvest(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
             .then(|| acts::bottle(world, shot))
             .flatten()
     });
-    let Some(honey) = honey else {
+    let cell = Aabb::new(shot.front.as_dvec3(), (shot.front + IVec3::ONE).as_dvec3());
+    let sheared = honey.is_none()
+        && stack.item_id() == "minecraft:shears"
+        && crate::entity::mob::interaction::interact::shear_dispensed(world, cell, stack);
+    let Some(honey) = honey.or_else(|| sheared.then(ItemStack::empty)) else {
         return Fired::Popped;
     };
     if honey.is_empty() {

@@ -111,6 +111,8 @@ pub struct BlockContainers {
     reaged: Vec<IVec3>,
     /// Dispensers, droppers and crafters to fire, by tick.
     firing: BTreeMap<u64, BTreeSet<[i32; 3]>>,
+    /// Those whose time came while their chunk was not loaded.
+    unfired: BTreeSet<[i32; 3]>,
     /// Crafters that show they crafted, by the tick they are done.
     crafting: BTreeMap<u64, BTreeSet<[i32; 3]>>,
     /// Shulker boxes whose lid is on its way up.
@@ -1389,6 +1391,18 @@ pub fn register_chunk_tickers(
     else {
         return;
     };
+    let (cx, cz) = (chunk.inner.x, chunk.inner.z);
+    let back: BTreeSet<[i32; 3]> = containers
+        .unfired
+        .iter()
+        .filter(|[x, _, z]| (x >> 4, z >> 4) == (cx, cz))
+        .copied()
+        .collect();
+    if !back.is_empty() {
+        containers.unfired.retain(|pos| !back.contains(pos));
+        let next = containers.tick + 1;
+        containers.firing.entry(next).or_default().extend(back);
+    }
     for actor in chunk.inner.block_entities() {
         let [x, y, z] = actor.position();
         let (lx, ly, lz) = world_to_local_coords(x, y, z);
