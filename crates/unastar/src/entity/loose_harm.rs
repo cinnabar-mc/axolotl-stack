@@ -179,7 +179,7 @@ fn touched(world: &World, aabb: Aabb) -> Option<(f32, Harm)> {
 /// System (exclusive, after they moved): fire, lava and cacti hurt the items and
 /// orbs in them. What lava ends is heard to.
 #[allow(clippy::type_complexity)]
-pub fn wear_loose(
+pub(crate) fn wear_loose(
     world: &mut World,
     loose: &mut QueryState<(Entity, &Position, &PhysicsBody), Loose>,
     mut due: Local<Vec<(Entity, DVec3, f32, Harm)>>,
