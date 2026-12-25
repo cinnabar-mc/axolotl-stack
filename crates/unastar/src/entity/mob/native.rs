@@ -10,7 +10,7 @@ use super::constants::{
     MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_CHARGE_SOUND, MOB_SHOOT_SOUND,
     MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE,
     VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG,
-    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -90,6 +90,9 @@ pub struct NativeTraits {
     /// native summon carries 0 with variant 0. Provisional: that it follows
     /// the variant.
     pub puffs: bool,
+    /// The witch class: it takes this share of magic damage, and its summon
+    /// carries the `USING_ITEM` actor data (0 until it drinks).
+    pub witch: Option<WitchClass>,
 }
 
 /// The actor sound events a class makes as it attacks, beyond what its
@@ -115,6 +118,12 @@ pub struct HoverClass {
     /// each tick.
     pub climb: f64,
     pub gain: f64,
+}
+
+/// What the witch class does natively.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WitchClass {
+    pub magic_damage_share: f32,
 }
 
 /// What the vex class does natively, whatever its definition's walk
@@ -230,6 +239,12 @@ impl NativeTraits {
             _ => None,
         };
         let sounds = AttackSounds::of(actor_type);
+        let witch = match actor_type {
+            ActorType::Witch => Some(WitchClass {
+                magic_damage_share: WITCH_MAGIC_DAMAGE_SHARE,
+            }),
+            _ => None,
+        };
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
@@ -275,6 +290,7 @@ impl NativeTraits {
                 flops,
                 squid,
                 puffs,
+                witch,
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -310,6 +326,7 @@ impl NativeTraits {
                 flops,
                 squid,
                 puffs,
+                witch,
             },
         }
     }

@@ -717,3 +717,19 @@ fn wheat_in_a_dark_room_grows_by_torchlight() {
     assert_eq!(crate::world::light::brightness(world, crop), 13);
     assert_ne!(grow(world), id("minecraft:wheat"), "grown by torchlight");
 }
+
+/// Lit redstone ore goes dark at its first random tick; dark ore stays as it is.
+#[test]
+fn lit_redstone_ore_goes_dark() {
+    let at = IVec3::new(8, 1, 8);
+    for ore in ["redstone_ore", "deepslate_redstone_ore"] {
+        let mut field = Field::new();
+        field.write(at, id(&format!("minecraft:lit_{ore}")));
+        let dark = id(&format!("minecraft:{ore}"));
+        for _ in 0..2 {
+            let state = field.block_at(at).unwrap();
+            super::random_tick(&mut field, at, state, &mut Mix(1));
+            assert_eq!(field.block_at(at), Some(dark));
+        }
+    }
+}

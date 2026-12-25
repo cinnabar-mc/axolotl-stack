@@ -112,32 +112,21 @@ fn apply_dye(world: &mut World, player: Entity, target: Entity, held: &ItemStack
 }
 
 /// The actor a spawn egg item creates: `minecraft:cow_spawn_egg` →
-/// `minecraft:cow`.
+/// `minecraft:cow`. An egg not named after its actor (the evoker's) is the
+/// one BDS gives for picking that actor.
 pub fn spawn_egg_actor(item_id: &str) -> Option<&str> {
-    // The tropical fish and its egg are spelled differently; the measured
-    // pick table names the actor.
-    if let Some(actor) = renamed_egg_actor(item_id) {
-        return Some(actor);
-    }
+    use unastar_data::{actor_identifiers::ActorType, actor_picks};
     let actor = item_id.strip_suffix("_spawn_egg")?;
     let (namespace, name) = actor.split_once(':')?;
-    (!namespace.is_empty() && !name.is_empty()).then_some(actor)
-}
-
-/// The actor of a spawn egg whose name is not the actor's: the actor a
-/// creative pick gives that egg for (`data/measured/actor_pick_items.json`),
-/// when no actor has the egg's own name.
-fn renamed_egg_actor(item_id: &str) -> Option<&'static str> {
-    use unastar_data::actor_identifiers::ActorType;
-    let own = item_id.strip_suffix("_spawn_egg")?;
-    if ActorType::from_name(own).is_some() {
-        return None;
+    if ActorType::from_name(actor).is_none()
+        && let Some((picked, _)) = actor_picks::vanilla()
+            .items
+            .iter()
+            .find(|(_, pick)| pick.item == item_id)
+    {
+        return Some(picked.name());
     }
-    unastar_data::actor_picks::vanilla()
-        .items
-        .iter()
-        .find(|(_, pick)| pick.item == item_id)
-        .map(|(actor, _)| actor.name())
+    (!namespace.is_empty() && !name.is_empty()).then_some(actor)
 }
 
 /// A spawn egg used on a block face: the mob spawns standing at the bottom

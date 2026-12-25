@@ -81,18 +81,32 @@ pub(crate) fn popped_drops(world: &mut World, block_runtime_id: u32) -> Vec<Item
     resolve_drops(world, block_runtime_id, None, false)
 }
 
-/// What a block that water breaks drops: what it drops when it pops, but for
-/// a snow layer, of which BDS 1.26.51 leaves nothing
-/// (`measured/liquids/blocks.json`; a piston breaking one gives its snowball,
-/// `measured/pistons/pistons_blocks.json`).
-pub(crate) fn washed_drops(world: &mut World, block_runtime_id: u32) -> Vec<ItemStack> {
-    let block = world
-        .get_resource::<BlockRegistryResource>()
-        .and_then(|registry| registry.0.block_id(block_runtime_id));
-    if block == Some(BlockId::SNOW_LAYER) {
+/// What a block that lost its hold drops: what it drops when it pops, but for a
+/// chorus flower, of which BDS 1.26.51 leaves nothing
+/// (`measured/block_updates/support.json`), though a hand or a piston breaks it
+/// into its item.
+pub(crate) fn unheld_drops(world: &mut World, block_runtime_id: u32) -> Vec<ItemStack> {
+    if is_block(world, block_runtime_id, BlockId::CHORUS_FLOWER) {
         return Vec::new();
     }
     popped_drops(world, block_runtime_id)
+}
+
+/// What a block that water breaks drops: what it drops when it loses its hold,
+/// but for a snow layer, of which BDS 1.26.51 leaves nothing
+/// (`measured/liquids/blocks.json`; a piston breaking one gives its snowball,
+/// `measured/pistons/pistons_blocks.json`).
+pub(crate) fn washed_drops(world: &mut World, block_runtime_id: u32) -> Vec<ItemStack> {
+    if is_block(world, block_runtime_id, BlockId::SNOW_LAYER) {
+        return Vec::new();
+    }
+    unheld_drops(world, block_runtime_id)
+}
+
+fn is_block(world: &World, state: u32, block: BlockId) -> bool {
+    world
+        .get_resource::<BlockRegistryResource>()
+        .is_some_and(|registry| registry.0.is(state, block))
 }
 
 fn resolve_drops(
@@ -572,13 +586,9 @@ mod tests {
     #[test]
     fn blocks_water_breaks_drop_like_bds() {
         use unastar_data::liquids::Reaction;
-        // Gaps of their parity rows: nothing on BDS and their item here, but
-        // for the large fern, whose one half gave two seeds.
-        const GAPS: [&str; 3] = [
-            "minecraft:chorus_flower",
-            "minecraft:large_fern",
-            "minecraft:straw_bed",
-        ];
+        // Gaps of their parity rows: one half of a large fern gave two seeds,
+        // and a straw bed nothing where it gives its item here.
+        const GAPS: [&str; 2] = ["minecraft:large_fern", "minecraft:straw_bed"];
         let mut world = world();
         let broken: std::collections::BTreeMap<_, _> = unastar_data::liquids::blocks()
             .iter()

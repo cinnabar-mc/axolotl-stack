@@ -33,6 +33,12 @@ use crate::registry::collision::Aabb;
 use crate::server::game::player_box;
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 
+/// How far every target's box is grown on a projectile's `ticks`-th flight.
+fn target_growth(ticks: u64) -> f64 {
+    ((ticks as f64 - PROJECTILE_HIT_INFLATE_DELAY) * PROJECTILE_HIT_INFLATE_STEP)
+        .clamp(0.0, PROJECTILE_HIT_INFLATE_MAX)
+}
+
 /// Where a projectile's flight segment meets `aabb`: the fraction of the
 /// segment, 0 when it starts inside.
 pub(crate) fn segment_entry(aabb: &Aabb, from: DVec3, delta: DVec3) -> Option<f64> {
@@ -121,7 +127,7 @@ fn step(
     // Frozen until its chunk loads, like every physics body; a stuck
     // projectile no longer flies.
     let loaded = world.block_at(from.floor().as_ivec3()).is_some();
-    if left_the_world(from.y, loaded, rules.gravity) {
+    if left_the_world(from.y, loaded, rules) {
         world.despawn(projectile);
         return;
     }
@@ -143,8 +149,7 @@ fn step(
     {
         hits.push((t, Target::Block));
     }
-    let grow = ((ticks as f64 - PROJECTILE_HIT_INFLATE_DELAY) * PROJECTILE_HIT_INFLATE_STEP)
-        .clamp(0.0, PROJECTILE_HIT_INFLATE_MAX);
+    let grow = target_growth(ticks);
     let pierced = enchanted::pierced(world, projectile);
     let candidate = |entity: Entity, actor: ActorType| {
         entity != projectile
@@ -251,11 +256,16 @@ fn step(
 /// Whether a projectile at height `y` never comes back: it fell out of the
 /// world like any other actor (`despawn_out_of_world`), or nothing pulls it
 /// down and it flew over the world or out of the loaded chunks. Without this
-/// each would stay in memory for good.
-fn left_the_world(y: f64, loaded: bool, gravity: f64) -> bool {
+/// each would stay in memory for good. A pearl ends where the loaded chunks
+/// do as well: waiting there, it would take its thrower along whenever that
+/// chunk loads (what BDS does with one is not measured).
+fn left_the_world(y: f64, loaded: bool, rules: &ProjectileRules) -> bool {
     let bottom = f64::from(MIN_Y);
     let top = bottom + f64::from(SUBCHUNK_COUNT) * 16.0;
-    y < bottom - OUT_OF_WORLD_DEPTH || (gravity <= 0.0 && (!loaded || y > top + OUT_OF_WORLD_DEPTH))
+    let floats = rules.gravity <= 0.0;
+    y < bottom - OUT_OF_WORLD_DEPTH
+        || (!loaded && (floats || rules.teleport_owner))
+        || (floats && y > top + OUT_OF_WORLD_DEPTH)
 }
 
 /// At the end of every flight tick from [`PROJECTILE_VISIBLE_TICK`] on, the
@@ -321,4 +331,56 @@ pub(crate) fn set_invisible(world: &mut World, projectile: Entity, on: bool) {
         sound,
         -1,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every shot of the BDS 1.26.51 ranged sweep that hurt the player, flown
+    /// from its measured start and velocity: whenever our rule hits, it hits
+    /// on BDS's tick, the first flight being on the tick of the shot. (With
+    /// boxes that grow a flight earlier 20 of them hit a tick too soon.)
+    #[test]
+    fn arrows_hit_on_the_tick_they_did_on_bds() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../mob/combat/testdata/bds-1.26.51-ranged.json"
+        ))
+        .unwrap();
+        let vector = |value: &serde_json::Value| {
+            DVec3::from_array([0, 1, 2].map(|axis| value[axis].as_f64().unwrap()))
+        };
+        let (mut same, mut missed) = (0, 0);
+        let runs = fixture["runs"].as_object().unwrap().values();
+        for (key, item) in runs.flat_map(|items| items.as_object().unwrap()) {
+            for shot in item["shots"].as_array().unwrap() {
+                let shot_at = shot["t"].as_u64().unwrap();
+                let hurt = item["damage"].as_array().unwrap().iter();
+                let Some(hit_at) = hurt
+                    .map(|hit| hit["t"].as_u64().unwrap())
+                    .find(|at| (shot_at..=shot_at + 30).contains(at))
+                else {
+                    continue;
+                };
+                let mut at = vector(&shot["position"]);
+                let mut velocity = vector(&shot["velocity"]);
+                let player = Aabb::from_feet(vector(&shot["player_feet"]), 0.6, 1.8);
+                let flight = (1..=30u64).find(|&ticks| {
+                    let grown = player.inflate(DVec3::splat(target_growth(ticks)));
+                    let hits = segment_entry(&grown, at, velocity).is_some();
+                    at += velocity;
+                    velocity = velocity * 0.99 - DVec3::Y * 0.05;
+                    hits
+                });
+                match flight {
+                    Some(flight) => {
+                        assert_eq!(shot_at + flight - 1, hit_at, "{key}: {shot}");
+                        same += 1;
+                    }
+                    None => missed += 1,
+                }
+            }
+        }
+        assert!(same >= 480 && missed <= 10, "{same} hits, {missed} misses");
+    }
 }

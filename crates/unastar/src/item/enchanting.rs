@@ -154,6 +154,33 @@ pub fn enchanted(
     Some(with_enchantments(&base, list.collect::<Vec<_>>()))
 }
 
+/// The generator as a `rand` source, for rules that draw one 32-bit output
+/// per value (`unastar_rules::enchanting`). It is not in
+/// `world::bedrock_random` because the tests of `unastar_bedrock_codegen`
+/// compile that file by itself, without any crate.
+impl rand::RngCore for BedrockRandom {
+    fn next_u32(&mut self) -> u32 {
+        Self::next_u32(self)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let low = u64::from(Self::next_u32(self));
+        u64::from(Self::next_u32(self)) << 32 | low
+    }
+
+    fn fill_bytes(&mut self, dest: &mut [u8]) {
+        for chunk in dest.chunks_mut(4) {
+            let bytes = Self::next_u32(self).to_le_bytes();
+            chunk.copy_from_slice(&bytes[..chunk.len()]);
+        }
+    }
+
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand::Error> {
+        self.fill_bytes(dest);
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde::Deserialize;
@@ -307,5 +334,13 @@ mod tests {
     fn new_seeds_are_non_negative() {
         let mut rng = BedrockRandom::new(1);
         assert!((0..1000).all(|_| i32::try_from(new_seed(&mut rng)).is_ok()));
+    }
+
+    #[test]
+    fn the_rand_source_is_the_same_stream() {
+        let (mut a, mut b) = (BedrockRandom::new(7), BedrockRandom::new(7));
+        for _ in 0..1000 {
+            assert_eq!(rand::RngCore::next_u32(&mut a), b.next_u32());
+        }
     }
 }

@@ -15,7 +15,10 @@
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
-//! ([`armadillo`]), the water mobs ([`aquatic`]), and
+//! ([`armadillo`]),
+//! the raiders ([`raiders`]) and what each does alone: the witch against
+//! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
+//! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
@@ -31,15 +34,18 @@ mod doors;
 mod drowned;
 mod enderman;
 mod environment;
+mod evoker;
 mod facets;
 mod goat;
 mod golems;
 mod hostile;
+mod illagers;
 mod interaction;
 mod passive;
 mod polar_bear;
 mod projectiles;
 mod rabbit;
+mod raiders;
 mod sensors;
 mod shooters;
 mod silverfish;
@@ -50,4 +56,5 @@ mod spider;
 mod storm;
 mod vex;
 mod wild_facets;
+mod witch;
 mod zombie;

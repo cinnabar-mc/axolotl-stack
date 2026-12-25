@@ -68,6 +68,11 @@ fn level_sound_packet(
             .get::<MobKind>(actor)
             .map(|kind| kind.0.identifier.as_ref())
             .or_else(|| world.get::<Player>(actor).map(|_| "minecraft:player"))
+            .or_else(|| {
+                world
+                    .get::<crate::entity::evocation_fang::EvocationFang>(actor)
+                    .map(|_| "minecraft:evocation_fang")
+            })
     });
     let unique_id = source.and_then(|actor| {
         world

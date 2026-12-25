@@ -1541,6 +1541,11 @@ fn oak_door(upper: bool) -> u32 {
         .unwrap()
 }
 
+/// The lower and upper half of [`oak_door`].
+pub(super) fn oak_door_halves() -> (u32, u32) {
+    (oak_door(false), oak_door(true))
+}
+
 /// `annotation.break_door` of the drowned (one spawn in ten): on Hard one
 /// that hunts a player behind a closed oak door breaks it, no faster than the
 /// twelve seconds a break takes, and walks through; one that did not draw the
@@ -1710,6 +1715,10 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:tadpole",
         "minecraft:squid",
         "minecraft:glow_squid",
+        "minecraft:witch",
+        "minecraft:vindicator",
+        "minecraft:pillager",
+        "minecraft:evocation_illager",
         TNT,
     ] {
         let mut a = floor(142, Difficulty::Normal, GameMode::Creative);
@@ -1925,12 +1934,14 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "creeper",
         "drowned",
         "endermite",
+        "evoker",
         "ghast",
         "husk",
         "iron_golem",
         "magma_cube",
         "mooshroom",
         "parched",
+        "pillager",
         "polar_bear",
         "silverfish",
         "skeleton",
@@ -1939,6 +1950,8 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "spider",
         "stray",
         "vex",
+        "vindicator",
+        "witch",
         "wither_skeleton",
         "zoglin",
         "zombie_pigman",
@@ -1977,6 +1990,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         // `zombie_villager` names the actor BDS spawns as a `_v2`.
         let actor = match name {
             "zombie_villager" => "minecraft:zombie_villager_v2".to_owned(),
+            "evoker" => "minecraft:evocation_illager".to_owned(),
             _ => format!("minecraft:{name}"),
         };
         assert_eq!(spawned.len(), 1, "{name}: {spawned:?}");

@@ -20,6 +20,8 @@
 //! | `Age` | Int | baby age: negative ticks until grown, when growing |
 //! | `GrowthPaused` | Byte | baby growth paused |
 //! | `entries` | List of Compound | `minecraft:spawn_entity` timers by rule: `SpawnTimer` (Int, ticks until the rule fires, 0 = roll a new wait) and `StopSpawning` (Byte, a fired single-use rule) |
+//! | `HasExecuted` | Byte | `minecraft:timer`: it fired already (listed for timers on minecraft.wiki) |
+//! | `TimerRemaining`, `TimerSpan` | Int, Int | `minecraft:timer`: ticks until it fires, the span it was drawn. Our names: BDS keeps a Long `TimeStamp` beside `HasExecuted`, whose meaning is unknown, so it is neither read nor written |
 //! | `Mainhand`, `Offhand` | List of 1 item Compound | held items ([`crate::entity::mob::gear::persist`]: `Name`, `Count`, `Damage`, `WasPickedUp`, optional `tag`) |
 //! | `Armor` | List of 4 item Compounds | head, chest, legs, feet |
 //! | `SlotDropChances` | List of Compound | authored drop chances: `Slot` (String: `mainhand`, `offhand`, `head`, `chest`, `legs`, `feet`) and `DropChance` (Float) |
@@ -69,6 +71,9 @@ pub(super) const FOLLOW_RANGE_ATTRIBUTE: &str = "minecraft:follow_range";
 /// zombie, and for its follow-range bonus:
 /// `testdata/bds-1.26.51-zombie-reload.json`).
 pub(super) const SPAWN_BONUS_MODIFIER: &str = "RandomSpawnBonus";
+pub(super) const TIMER_REMAINING: &str = "TimerRemaining";
+pub(super) const TIMER_SPAN: &str = "TimerSpan";
+pub(super) const TIMER_FIRED: &str = "HasExecuted";
 pub(super) const SPAWN_BONUS_UUID: (i64, i64) =
     (-4_391_065_492_226_947_424, -5_445_178_238_703_144_195);
 

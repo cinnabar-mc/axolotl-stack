@@ -685,6 +685,20 @@ impl GameServer {
                 .in_set(PhysicsSet)
                 .after(tick_physics),
         );
+        // The actors without a flight of their own: clouds (after the
+        // potions that leave them), rockets and thrown eyes; those without
+        // any state end at once.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::projectile::end_strays,
+                crate::entity::projectile::cloud::tick_clouds,
+                crate::entity::projectile::firework::tick_rockets,
+                crate::entity::projectile::eye::tick_eyes,
+            )
+                .chain()
+                .in_set(PhysicsSet)
+                .after(crate::entity::projectile::tick_projectiles),
+        );
         // Fishing hooks fly and bob by their own rules, after the rest moved.
         ecs.schedule_mut().add_systems(
             item_use::fishing::tick_fishing_hooks
@@ -808,10 +822,11 @@ impl GameServer {
                 .after(block_use::tick_scheduled_blocks)
                 .before(tick_block_breaking),
         );
-        // Redstone, after this tick's other block changes, then random block
-        // ticks (exclusive: edit chunks).
+        // The blocks actors stand on, then redstone, after this tick's other
+        // block changes, then random block ticks (exclusive: edit chunks).
         ecs.schedule_mut().add_systems(
             (
+                block_update::stepped::step_on_blocks,
                 redstone::press_plates,
                 redstone::tick_redstone,
                 redstone::push_actors,
@@ -847,6 +862,13 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
+        // Evocation fangs bite, then sink away.
+        ecs.schedule_mut().add_systems(
+            crate::entity::evocation_fang::tick_fangs
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::combat::death::tick_dying)
+                .before(tick_block_breaking),
+        );
         // Player landings, then lava, fire, burning and the void, then the
         // air supply and drowning: the player tick, whose deaths reach the
         // clients with the tick's actor-data update.
@@ -856,6 +878,7 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 crate::entity::player_life::environment::land_players,
+                crate::entity::projectile::wind::settle_thrown,
                 crate::entity::player_life::environment::hurt_players_by_environment,
                 attributes::sync_player_attributes,
                 crate::entity::player_life::breath::breathe,

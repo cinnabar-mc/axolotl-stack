@@ -19,13 +19,14 @@ use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
 use crate::entity::mob::combat::ram::RamWork;
 use crate::entity::mob::components::{
-    AvoidMobTypeGoal, BreedGoal, BreedableConfig, ChargeAttackGoal, EatBlockGoal, EquipItemGoal,
-    FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal, HopAttackGoal, HopFloatGoal,
-    HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, JumpToBlockGoal,
-    LeapAtTargetGoal, LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal,
-    MoveTowardsTargetGoal, NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal,
-    RaidGardenGoal, RamAttackGoal, RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal,
-    SelfEvent, SwellGoal, TakeBlockGoal, TargetWhenPushedGoal, TemptGoal, WakeUpFriendsGoal,
+    AvoidMobTypeGoal, BreedGoal, BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal,
+    DrinkPotionGoal, EatBlockGoal, EquipItemGoal, FleeSunGoal, FloatGoal, FloatWanderGoal,
+    FollowParentGoal, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopRandomDirectionGoal,
+    HurtByTargetGoal, JumpToBlockGoal, LeapAtTargetGoal, LookAtEntityGoal, LookAtPlayerGoal,
+    MeleeAttackGoal, MergeWithStoneGoal, MoveTowardsTargetGoal, NearestAttackableTargetGoal,
+    PanicGoal, PickupItemsGoal, PlaceBlockGoal, RaidGardenGoal, RamAttackGoal,
+    RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, SelfEvent, SendEventGoal,
+    SummonEntityGoal, SwellGoal, TakeBlockGoal, TargetWhenPushedGoal, TemptGoal, WakeUpFriendsGoal,
     WalkNavigationConfig,
 };
 use crate::entity::mob::constants::{
@@ -92,10 +93,14 @@ pub enum Goal {
     SquidDive,
     SquidStranded,
     SquidFlee,
+    DrinkPotion,
+    ChargeHeldItem,
+    SummonEntity,
+    SendEvent,
 }
 
 impl Goal {
-    const ALL: [Goal; 46] = [
+    const ALL: [Goal; 50] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -142,6 +147,10 @@ impl Goal {
         Goal::SquidDive,
         Goal::SquidStranded,
         Goal::SquidFlee,
+        Goal::DrinkPotion,
+        Goal::ChargeHeldItem,
+        Goal::SummonEntity,
+        Goal::SendEvent,
     ];
 
     pub fn id(self) -> GoalId {
@@ -190,6 +199,10 @@ impl Goal {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee => GoalControls::NONE,
+            Goal::DrinkPotion => GoalControls::NONE,
+            Goal::ChargeHeldItem | Goal::SummonEntity | Goal::SendEvent => {
+                GoalControls::MOVE | GoalControls::LOOK
+            }
         }
     }
 }
@@ -432,6 +445,32 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             controls,
         })
     }));
+    let armed = [
+        (
+            Goal::DrinkPotion,
+            entity
+                .get::<DrinkPotionGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::ChargeHeldItem,
+            entity
+                .get::<ChargeHeldItemGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::SummonEntity,
+            entity
+                .get::<SummonEntityGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::SendEvent,
+            entity
+                .get::<SendEventGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+    ];
     let hops = [
         (
             Goal::HopFloat,
@@ -458,15 +497,20 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
                 .map(|g| (g.priority, g.controls)),
         ),
     ];
-    out.extend(hops.into_iter().filter_map(|(goal, authored)| {
-        let (priority, controls) = authored?;
-        Some(GoalSpec {
-            id: goal.id(),
-            kind: GoalKind::Normal,
-            priority,
-            controls,
-        })
-    }));
+    out.extend(
+        armed
+            .into_iter()
+            .chain(hops)
+            .filter_map(|(goal, authored)| {
+                let (priority, controls) = authored?;
+                Some(GoalSpec {
+                    id: goal.id(),
+                    kind: GoalKind::Normal,
+                    priority,
+                    controls,
+                })
+            }),
+    );
     super::swim::goal_specs(entity, out);
 }
 
@@ -530,6 +574,12 @@ pub struct Effects {
     pub swimming: Option<bool>,
     /// The mob flopped on land: its `flop` sound plays.
     pub flopped: bool,
+    /// A potion taken in hand, drunk or put away (`super::potion`).
+    pub potion: Option<super::potion::PotionWork>,
+    /// A crossbow being loaded (`super::crossbow`).
+    pub crossbow: Option<super::crossbow::CrossbowWork>,
+    /// What a spell being cast does this tick (`super::spell`).
+    pub spells: Vec<super::spell::SpellWork>,
 }
 
 #[derive(Debug, Default)]
@@ -582,6 +632,10 @@ pub struct GoalStates {
     pub(super) charge: super::vex::ChargeState,
     pub(super) hover: super::hover::HoverState,
     pub(super) swimmer: super::swim::SwimState,
+    pub(super) potion: super::potion::DrinkState,
+    pub(super) crossbow: super::crossbow::CrossbowState,
+    pub(super) summon: super::spell::SpellState,
+    pub(super) send_event: super::spell::SpellState,
     /// Ticks the swell goal has run.
     swell_ticks: u32,
     pub(super) skip: super::skip::SkipState,
@@ -1100,6 +1154,10 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_can_start(goal),
+            Goal::DrinkPotion => self.drink_can_start(),
+            Goal::ChargeHeldItem => self.load_can_start(),
+            Goal::SummonEntity => self.summon_can_start(),
+            Goal::SendEvent => self.send_event_can_start(),
         }
     }
 
@@ -1136,6 +1194,10 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_can_continue(goal),
+            Goal::DrinkPotion => self.drink_can_continue(),
+            Goal::ChargeHeldItem => self.load_can_start(),
+            Goal::SummonEntity => self.summon_can_continue(),
+            Goal::SendEvent => self.send_event_can_continue(),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
@@ -1300,6 +1362,10 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_start(goal),
+            Goal::DrinkPotion => self.drink_start(),
+            Goal::ChargeHeldItem => self.load_start(),
+            Goal::SummonEntity => self.summon_start(),
+            Goal::SendEvent => self.send_event_start(),
         }
     }
 
@@ -1363,6 +1429,10 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee => {}
+            Goal::DrinkPotion => self.drink_stop(),
+            Goal::ChargeHeldItem => self.load_stop(),
+            Goal::SummonEntity => self.summon_stop(),
+            Goal::SendEvent => self.send_event_stop(),
         }
     }
 
@@ -1434,6 +1504,10 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_tick(goal),
+            Goal::DrinkPotion => self.drink_tick(),
+            Goal::ChargeHeldItem => self.load_tick(),
+            Goal::SummonEntity => self.summon_tick(),
+            Goal::SendEvent => self.send_event_tick(),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return;

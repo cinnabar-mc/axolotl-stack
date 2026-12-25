@@ -48,7 +48,7 @@ pub const CROSSBOW_LOAD_TICKS: u64 = 25;
 const QUICK_CHARGE_TICKS: u64 = 5;
 /// The degrees each arrow of a Multishot is turned by; only the first can be
 /// picked up again (Minecraft Wiki "Multishot").
-const MULTISHOT_YAWS: [f32; 3] = [0.0, -10.0, 10.0];
+static MULTISHOT_YAWS: [f32; 3] = [0.0, -10.0, 10.0];
 
 /// An item used by drawing and releasing (or, for the crossbow, charging).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,7 +151,7 @@ fn sound(world: &World, player: Entity, name: &str) {
 }
 
 /// The arrow a crossbow holds, if loaded.
-fn charged(stack: &ItemStack) -> bool {
+pub(crate) fn charged(stack: &ItemStack) -> bool {
     item_tag(stack).is_some_and(|tag| tag.0.contains_key("chargedItem"))
 }
 
@@ -172,7 +172,7 @@ fn charged_aux(stack: &ItemStack) -> i16 {
 
 /// `stack` with an arrow of data value `arrow` stored as its `chargedItem`,
 /// or without one.
-fn with_charge(stack: &ItemStack, arrow: Option<i16>) -> ItemStack {
+pub(crate) fn with_charge(stack: &ItemStack, arrow: Option<i16>) -> ItemStack {
     let mut compound = item_tag(stack).unwrap_or_default();
     if let Some(aux) = arrow {
         let mut arrow = std::collections::HashMap::new();
@@ -300,7 +300,17 @@ pub fn tick_crossbow(
     using: &ItemUsing,
 ) {
     let ticks = used_ticks(world, using);
-    let full = load_ticks(stack);
+    if let Some(name) = loading_sound(stack, ticks) {
+        sound(world, player, name);
+    }
+    if ticks >= load_ticks(stack) {
+        load_crossbow(world, player, slot, stack);
+    }
+}
+
+/// The sound `crossbow` makes once it has been loading for `ticks`.
+pub(crate) fn loading_sound(crossbow: &ItemStack, ticks: u64) -> Option<&'static str> {
+    let full = load_ticks(crossbow);
     let [start, middle, end] = if full < CROSSBOW_LOAD_TICKS {
         [
             "crossbow.quick_charge.start",
@@ -315,12 +325,13 @@ pub fn tick_crossbow(
         ]
     };
     if ticks >= full {
-        sound(world, player, end);
-        load_crossbow(world, player, slot, stack);
+        Some(end)
     } else if ticks == full / 5 {
-        sound(world, player, start);
+        Some(start)
     } else if ticks == full * 3 / 5 {
-        sound(world, player, middle);
+        Some(middle)
+    } else {
+        None
     }
 }
 
@@ -346,16 +357,21 @@ fn load_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack)
     }
 }
 
+/// The degrees each arrow of `crossbow`'s shot is turned by.
+pub(crate) fn shot_yaws(crossbow: &ItemStack) -> &'static [f32] {
+    if crossbow.enchantment_level(Enchantment::Multishot) > 0 {
+        &MULTISHOT_YAWS
+    } else {
+        &MULTISHOT_YAWS[..1]
+    }
+}
+
 fn fire_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
     let aux = charged_aux(stack);
     let returned = (!creative(world, player))
         .then(|| returned_arrow(world, aux))
         .flatten();
-    let shots = if stack.enchantment_level(Enchantment::Multishot) > 0 {
-        MULTISHOT_YAWS.len()
-    } else {
-        1
-    };
+    let yaws = shot_yaws(stack);
     let spec = LaunchSpec {
         speed: Some(CROSSBOW_SPEED),
         inaccuracy: 1.0,
@@ -365,7 +381,7 @@ fn fire_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack)
         throw_sound: false,
         ..LaunchSpec::default()
     };
-    for (index, yaw) in MULTISHOT_YAWS.into_iter().take(shots).enumerate() {
+    for (index, &yaw) in yaws.iter().enumerate() {
         let spec = LaunchSpec {
             yaw,
             item: returned.clone().filter(|_| index == 0),
@@ -381,7 +397,7 @@ fn fire_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack)
         }
     }
     set_slot(world, player, slot, with_charge(stack, None));
-    wear_held(world, player, shots as i32);
+    wear_held(world, player, yaws.len() as i32);
     sound(world, player, "crossbow.shoot");
 }
 

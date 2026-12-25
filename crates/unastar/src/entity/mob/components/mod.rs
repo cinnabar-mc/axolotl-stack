@@ -21,6 +21,7 @@ pub mod breeding;
 pub mod carry;
 pub mod color;
 pub mod common;
+pub mod crossbow;
 pub mod damage_sensor;
 pub mod despawn;
 pub mod doors;
@@ -41,6 +42,7 @@ pub mod leap;
 pub mod looked_at;
 pub mod loot;
 pub mod movement;
+pub mod potion;
 pub mod raid_garden;
 pub mod ram;
 pub mod ranged;
@@ -50,6 +52,7 @@ pub mod silverfish;
 pub mod skip;
 pub mod slime;
 pub mod spawn_entity;
+pub mod spell;
 pub mod stats;
 pub mod swim;
 pub mod target_triggers;
@@ -74,6 +77,7 @@ pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
+pub use crossbow::ChargeHeldItemGoal;
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
 pub use despawn::DespawnConfig;
 pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
@@ -102,9 +106,12 @@ pub use leap::LeapAtTargetGoal;
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
+pub use potion::DrinkPotionGoal;
 pub use raid_garden::RaidGardenGoal;
 pub use ram::{AttackCooldown, RamAttackGoal};
-pub use ranged::{AvoidEntry, AvoidMobTypeGoal, ChargedAttack, RangedAttackGoal, ShooterConfig};
+pub use ranged::{
+    AvoidEntry, AvoidMobTypeGoal, ChargedAttack, RangedAttackGoal, ShooterChoice, ShooterConfig,
+};
 pub use sensors::{EnvironmentSensorConfig, TargetNearbySensorConfig, TargetZone, Timer};
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
 pub use skip::{DynamicJump, SkipMovement};
@@ -113,6 +120,7 @@ pub use slime::{
     HopRandomDirectionGoal,
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
+pub use spell::{SendEventGoal, SummonEntityGoal};
 pub use target_triggers::{
     OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnTargetAcquired, OnTargetEscape, TargetTrigger,
 };
@@ -230,6 +238,32 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "path searches weigh no block costs: the iron golem walks the \
          shortest path instead of preferring village paths",
     ),
+    (
+        ActorComponent::BehaviorCelebrate,
+        "raiders celebrate a lost raid, and raids are not implemented; \
+         `start_celebrating` alone changes nothing",
+    ),
+    (
+        ActorComponent::BehaviorFollowTargetCaptain,
+        "patrols are not implemented: a follower has no captain",
+    ),
+    (
+        ActorComponent::BehaviorHoldGround,
+        "patrols are not implemented: a patrolling pillager does not wait \
+         for its target to come near",
+    ),
+    (
+        ActorComponent::BehaviorMoveToRandomBlock,
+        "patrols are not implemented: a captain leads nobody anywhere",
+    ),
+    (
+        ActorComponent::BehaviorMoveToVillage,
+        "villages are not implemented; only raiders use the goal",
+    ),
+    (
+        ActorComponent::CanJoinRaid,
+        "raids are not implemented; there is none to join",
+    ),
 ];
 
 /// Register every mob component kind (besides the core kinds of
@@ -275,6 +309,12 @@ pub fn register_component_kinds(
     inert::<bodies::Dweller>(builder)?;
     inert::<bodies::PreferredPath>(builder)?;
     golem::register_component_kinds(builder)?;
+    inert::<bodies::BehaviorCelebrate>(builder)?;
+    inert::<bodies::BehaviorFollowTargetCaptain>(builder)?;
+    inert::<bodies::BehaviorHoldGround>(builder)?;
+    inert::<bodies::BehaviorMoveToRandomBlock>(builder)?;
+    inert::<bodies::BehaviorMoveToVillage>(builder)?;
+    inert::<bodies::CanJoinRaid>(builder)?;
     ranged::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
     sensors::register_component_kinds(builder)?;
@@ -304,5 +344,8 @@ pub fn register_component_kinds(
     timer_flags::register_component_kinds(builder)?;
     effect_aura::register_component_kinds(builder)?;
     swim::register_component_kinds(builder)?;
+    potion::register_component_kinds(builder)?;
+    crossbow::register_component_kinds(builder)?;
+    spell::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

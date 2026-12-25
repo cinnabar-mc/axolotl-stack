@@ -135,8 +135,7 @@ fn lava_kills_water_mobs() {
 
 /// `breathable`: on land a water mob holds its breath and is hurt once its
 /// `total_supply` is used up; in kelp it breathes, with the water BDS keeps in
-/// the block's second layer or without, as the Bedrock-style generator
-/// stores it.
+/// the block's second layer or without, as older Bedrock-style worlds have it.
 #[test]
 fn water_mobs_dry_out_on_land_but_not_in_kelp() {
     let kelp = block("minecraft:kelp");

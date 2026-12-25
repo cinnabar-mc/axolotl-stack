@@ -125,10 +125,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IntProperty
         | BuiltinTest::RiderCount
         | BuiltinTest::OnGround
-        | BuiltinTest::OnFire
         | BuiltinTest::IsPanicking
         | BuiltinTest::IsLeashed
-        | BuiltinTest::ActorHealth
         | BuiltinTest::IsPersistent
         | BuiltinTest::DistanceToNearestPlayer
         | BuiltinTest::InactivityTimer
@@ -137,14 +135,13 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsBrightness
         | BuiltinTest::IsSnowCovered
         | BuiltinTest::IsTemperatureValue
-        | BuiltinTest::IsMissingHealth
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld
         | BuiltinTest::IsSprinting
         | BuiltinTest::WasLastHurtBy
         | BuiltinTest::HasAbility => subject == Subject::Other,
-        // The world's clock: the same for every subject.
-        BuiltinTest::IsDaytime => true,
+        // The world's clock and game rules: the same for every subject.
+        BuiltinTest::IsDaytime | BuiltinTest::IsGameRule => true,
         BuiltinTest::IsFamily
         | BuiltinTest::HasComponent
         | BuiltinTest::HasEquipment
@@ -159,7 +156,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSkinId => {
             matches!(subject, Subject::Self_ | Subject::Other)
         }
-        _ => false,
+        _ => super::facts::supports(test, subject),
     }
 }
 
@@ -271,8 +268,9 @@ pub struct MobArchetype {
     /// actors with `USES_LEGACY_FRICTION` (observed on the native cow summon,
     /// whose 1.26.10 definition does not declare the component).
     pub legacy_friction: bool,
-    /// The definition's base components include `minecraft:projectile`: the
-    /// actor flies as a projectile instead of living physics and AI.
+    /// The definition's base components include `minecraft:projectile`, or
+    /// the actor is one of [`FREE_ACTORS`]: it has no living body, AI or
+    /// saved form, and `entity::projectile` moves it.
     pub projectile: bool,
     /// The height of the base `minecraft:collision_box` (0 without one):
     /// where a shot places its projectile before the projectile exists.
@@ -283,6 +281,17 @@ pub struct MobArchetype {
 /// behaviour is implemented: primed TNT is its `minecraft:explode` fuse, its
 /// physics and the push a piston gives it (`server::game::explosion`).
 const IMPLEMENTED_NON_LIVING: &[ActorType] = &[ActorType::Tnt];
+
+/// Actors that are neither living nor `minecraft:projectile`s and fly or
+/// stay by native rules of their own: the area effect cloud, the firework
+/// rocket and the thrown eye of ender
+/// (`entity::projectile::{cloud, firework, eye}`). They spawn and replicate
+/// as projectiles do (decision 0094).
+const FREE_ACTORS: &[ActorType] = &[
+    ActorType::AreaEffectCloud,
+    ActorType::FireworksRocket,
+    ActorType::EyeOfEnderSignal,
+];
 
 impl MobArchetype {
     fn compile(
@@ -300,7 +309,8 @@ impl MobArchetype {
             .ok_or_else(|| ArchetypeError::NotNativeActor(runtime_identifier.to_owned()))?;
         let definition = CompiledDefinition::compile(source, Arc::clone(kinds))?;
         let projectile_name = ActorComponent::Projectile.name();
-        let projectile = source.components.contains_key(projectile_name);
+        let projectile =
+            source.components.contains_key(projectile_name) || FREE_ACTORS.contains(&actor_type);
         if !projectile
             && source
                 .component_groups
@@ -322,13 +332,13 @@ impl MobArchetype {
             &mut bindings,
         )?;
         let (attributes, attribute_seed) = match attribute_seed(identifier) {
-            // BDS refuses to summon the fireballs and wither skulls, so no
-            // capture shows them. None of the projectiles it does summon
-            // carries an attribute.
+            // Every projectile and other actor without health BDS 1.26.51 was
+            // seen to spawn carries no attributes, so one not seen yet needs
+            // no observation (decision 0094).
             Err(ArchetypeError::NoAttributeObservation(_)) if projectile => {
                 (AttributeLayout::new(std::iter::empty())?, Box::default())
             }
-            observed => observed?,
+            seed => seed?,
         };
         if !projectile && attribute_seed.is_empty() && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
         {

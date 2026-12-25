@@ -1,0 +1,122 @@
+//! Filter tests about an actor's condition: its health, effects, fire,
+//! target, name tag and colour ([`MobFacts`] answers the rest).
+//!
+//! `target_distance` runs from the mob's feet to its target's position,
+//! which for a player is its eyes, as `max_dist` does
+//! (`mob::ai::targeting`). That explains both odd distances of the BDS
+//! 1.26.51 witch sweep (`docs/research/witch-bds-1.26.51.md`): 18 throws
+//! from 3 blocks held no weakness potion, whose entry wants a target within
+//! 3 blocks and lands one time in four, and a player exactly 10 blocks away
+//! was never a target within `max_dist` 10.
+
+use glam::DVec3;
+use unastar_data::actor_components::body::ActorDamageCause;
+use unastar_rules::filter::{BuiltinTest, Fact, FilterTest, Subject};
+
+use bevy_ecs::prelude::*;
+
+use super::ai::Candidate;
+use super::components::color::color_of;
+use super::constants::{DYE_ITEMS, FIRE_IMMUNE_CAUSES, HURT_TICKS, MAGMA_BLOCK};
+use super::state::{AttackTarget, LastHurt};
+use crate::entity::components::{EffectType, Effects, Health, Player, Position};
+use crate::entity::systems::BlockSource;
+
+/// The tests [`fact`] answers.
+pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
+    match test {
+        BuiltinTest::HasNametag | BuiltinTest::HasTarget | BuiltinTest::TargetDistance => {
+            subject == Subject::Self_
+        }
+        BuiltinTest::ActorHealth
+        | BuiltinTest::HasMobEffect
+        | BuiltinTest::IsColor
+        | BuiltinTest::IsMissingHealth
+        | BuiltinTest::IsRaider
+        | BuiltinTest::OnFire
+        | BuiltinTest::OnHotBlock
+        | BuiltinTest::TakingFireDamage => matches!(subject, Subject::Self_ | Subject::Other),
+        _ => false,
+    }
+}
+
+/// The answer to `test` about `entity`.
+pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<Fact> {
+    Some(match test.builtin()? {
+        BuiltinTest::ActorHealth => Fact::Number(f64::from(world.get::<Health>(entity)?.current)),
+        BuiltinTest::IsMissingHealth => {
+            let health = world.get::<Health>(entity)?;
+            Fact::Bool(health.current < health.max)
+        }
+        BuiltinTest::HasMobEffect => {
+            let effect = EffectType::from_name(test.value.as_str()?)?;
+            Fact::Matches(
+                world
+                    .get::<Effects>(entity)
+                    .is_some_and(|effects| effects.has(effect)),
+            )
+        }
+        BuiltinTest::OnFire => Fact::Bool(burning(world, entity)),
+        BuiltinTest::OnHotBlock => Fact::Bool(on_magma(world, entity)?),
+        BuiltinTest::TakingFireDamage => Fact::Bool(taking_fire_damage(world, entity)),
+        BuiltinTest::HasTarget => Fact::Bool(world.get::<AttackTarget>(entity).is_some()),
+        BuiltinTest::TargetDistance => {
+            let target = Candidate::of(world, world.get::<AttackTarget>(entity)?.0)?;
+            Fact::Number(world.get::<Position>(entity)?.0.distance(target.pos))
+        }
+        BuiltinTest::HasNametag => {
+            Fact::Bool(crate::command::context::name_tag(world, entity).is_some())
+        }
+        BuiltinTest::IsColor => {
+            let want = test.value.as_str()?;
+            let colour = color_of(world, entity)?;
+            let dye = DYE_ITEMS.get(usize::from(colour))?;
+            Fact::Matches(
+                dye.strip_prefix("minecraft:")
+                    .and_then(|dye| dye.strip_suffix("_dye"))
+                    == Some(want),
+            )
+        }
+        // Raids are not implemented: no actor is ever part of one.
+        BuiltinTest::IsRaider => Fact::Bool(false),
+        _ => return None,
+    })
+}
+
+fn burning(world: &World, entity: Entity) -> bool {
+    super::combat::fire::is_burning(world, entity)
+        || world
+            .get::<crate::entity::player_life::environment::Burning>(entity)
+            .is_some()
+}
+
+/// Whether the block under the actor's feet is magma, the one hot block
+/// that hurts what stands on it.
+fn on_magma(world: &World, entity: Entity) -> Option<bool> {
+    let mut feet = world.get::<Position>(entity)?.0;
+    if world.get::<Player>(entity).is_some() {
+        feet -= DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
+    }
+    let below = (feet - DVec3::Y * 0.1).floor().as_ivec3();
+    let state = world.block_at(below)?;
+    let registry = world.registry();
+    Some(
+        registry
+            .get_by_runtime_id(state)
+            .zip(registry.get_by_name(MAGMA_BLOCK))
+            .is_some_and(|(block, magma)| block.id == magma.id),
+    )
+}
+
+/// Whether fire, burning, lava or magma hurt the actor within the last hurt
+/// timer.
+fn taking_fire_damage(world: &World, entity: Entity) -> bool {
+    let Some(now) = world.get_resource::<crate::ecs::TickCounter>() else {
+        return false;
+    };
+    world.get::<LastHurt>(entity).is_some_and(|hurt| {
+        let causes: &[ActorDamageCause] = FIRE_IMMUNE_CAUSES;
+        causes.contains(&hurt.cause)
+            && now.current.saturating_sub(hurt.tick) < u64::from(HURT_TICKS)
+    })
+}

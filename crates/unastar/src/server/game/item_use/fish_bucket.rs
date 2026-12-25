@@ -27,6 +27,7 @@ use crate::entity::components::{GameMode, PhysicsBody, Position};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::constants::MELEE_REACH;
 use crate::entity::mob::interaction::naming::set_custom_name;
+use crate::entity::mob::life::naming::named;
 use crate::entity::mob::persistence::{bucket_record, release_bucketed};
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, spawn_mob};
@@ -196,6 +197,7 @@ pub fn empty(
         world.entity_mut(mob).insert(Persistent);
         if let Some(name) = custom_name(stack) {
             set_custom_name(&mut world.entity_mut(mob), &name);
+            named(world, mob, &name);
         }
     }
     play(world, player, "empty", bucket);
