@@ -922,6 +922,23 @@ component, so `behavior.find_mount` and `mount` treat its shoulders like any mou
 into it and shakes it off. `mob::life::imitation` finds the sounds a parrot makes in
 the game's own list.
 
+What actors and blocks do can be heard (`server::game::vibration`). A call site says
+so in one line (`by_actor`, `at_block`, `to_block`); the pass after the tick's
+movement gives each vibration to the listeners in the chunks around it, so nobody is
+searched for, and at most 4096 are kept of a tick. A listener takes one at a time, and
+it arrives a tick a block later (BDS redstone sweeps). Wool on the way or underfoot and
+sneaking keep quiet. A new listener adds a line to `mob::life::hearing::{wants, hears}`
+for a mob or to `Ear` for a block.
+
+The sculk blocks are in `server::game::sculk`: sensors and calibrated sensors power
+redstone and comparators, shriekers warn and in the end call a warden, catalysts take
+the experience of what dies near them and grow sculk with it. A death that feeds a
+catalyst pays no orbs. The warden (`mob::ai::warden`, `mob::life::suspicion`) sees
+nobody: it is angry at whom it hears, smells or is hurt by, per suspect, and hunts the
+one it is angriest at. Its anger at players is saved. No capture shows a shrieker, a
+catalyst or a warden at work, only the warden's summon; their parity rows list the
+values taken from Java Edition and the Minecraft Wiki.
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
@@ -1288,8 +1305,8 @@ blocks power acts on: lamps, doors, trapdoors, fence gates, copper bulbs, hopper
 dispensers, droppers, crafters (`triggered_bit` only) and powered and activator rails. Which
 blocks conduct, cut climbing dust and let dust climb are measured per block
 (`unastar_data::redstone`). Levers and buttons switch through `block_use.rs`. Not modelled:
-tripwires pressed by actors, target blocks, daylight measurement, sculk
-sensors and note block sounds; a circuit already in a chunk loaded
+tripwires pressed by actors, target blocks, daylight measurement and note block
+sounds; a circuit already in a chunk loaded
 from disk starts working once a block next to it changes.
 
 Pressure plates (`redstone/plates.rs`) press in the tick an actor touches them and release at a
