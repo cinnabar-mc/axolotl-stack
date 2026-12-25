@@ -16,10 +16,10 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 2 | 10 | 50 | 71 | 4 | 91.0% | 71 | 53.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 51 | 278 | 3224 | 439 | 90 | 91.8% | 439 | 11.0% |
-| [Blocks](#blocks) | 1477 | 0 | 44 | 810 | 456 | 167 | 96.6% | 456 | 34.8% |
+| [Blocks](#blocks) | 1477 | 0 | 43 | 811 | 456 | 167 | 96.7% | 456 | 34.8% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 2 | 130 | 1251 | 789 | 175 | 93.9% | 789 | 36.3% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% | 13 | 0.6% |
-| [Commands](#commands) | 82 | 0 | 16 | 27 | 38 | 1 | 80.2% | 38 | 46.9% |
+| [Commands](#commands) | 82 | 0 | 15 | 28 | 38 | 1 | 81.5% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 22 | 43 | 86 | 44 | 36 | 66.7% | 44 | 22.6% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
 | [Gameplay systems](#gameplay-systems) | 72 | 1 | 50 | 19 | 1 | 1 | 28.2% | 1 | 1.4% |
@@ -45,11 +45,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 0 |
 
-**Blocks**: 25 open rows free, 19 claimed.
+**Blocks**: 24 open rows free, 19 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| functional (part claimed) | 9 | 0 | 9 |
+| functional (part claimed) | 8 | 0 | 8 |
 | building_blocks | 6 | 0 | 6 |
 | technical | 5 | 0 | 5 |
 | surface_dynamic (part claimed) | 3 | 0 | 3 |
@@ -70,11 +70,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Item use | lane ITEMS | 2026-10-29 | 132 |
 
-**Commands**: 0 open rows free, 16 claimed.
+**Commands**: 0 open rows free, 15 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Commands | lane COMMANDS | 2026-10-29 | 16 |
+| Commands | lane COMMANDS | 2026-10-29 | 15 |
 
 **Protocol**: 65 open rows free, 0 claimed.
 
@@ -1008,7 +1008,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | falling | 5 | 0 | 2 | 3 | 0 | 0 | 60.0% | 0 | 0.0% |
 | fence_gates | 13 | 0 | 0 | 0 | 13 | 0 | 100.0% | 13 | 100.0% |
 | fences | 14 | 0 | 0 | 0 | 14 | 0 | 100.0% | 14 | 100.0% |
-| functional | 83 | 0 | 11 | 65 | 7 | 0 | 86.7% | 7 | 8.4% |
+| functional | 83 | 0 | 10 | 66 | 7 | 0 | 88.0% | 7 | 8.4% |
 | leaves | 14 | 0 | 0 | 14 | 0 | 0 | 100.0% | 0 | 0.0% |
 | liquids | 5 | 0 | 4 | 1 | 0 | 0 | 20.0% | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% | 2 | 3.9% |
@@ -1032,7 +1032,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 **beds**
 
 - `minecraft:bed`: sleeping and the spawn point are player.sleeping and player.death_respawn (partial); the LevelEvent (2021) BDS sends before a bed explodes is not sent
-- `minecraft:straw_bed`: no sleeping, spawn point or explosion outside the Overworld; drops the bed when water breaks it, where BDS drops nothing (crates/unastar-data/data/measured/liquids/blocks.json)
+- `minecraft:straw_bed`: no sleeping, spawn point or explosion outside the Overworld
 
 **building_blocks**
 
@@ -1059,10 +1059,10 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 - `minecraft:bee_nest`, `minecraft:beehive`: honey does not drip from a full one (particles and sound); an explosion or a command that breaks one lets its bees out disturbed, not compared with BDS; like every block use here it asks for reach, game mode and permission, not for a clear line
 - `minecraft:campfire`, `minecraft:soul_campfire`: does not crackle (BDS played block.campfire.crackle 16 times in about 610 lit ticks); rain does not put it out (whether it does on BDS is not measured); /setblock over a filled one loses what it holds (BDS drops nothing from a chest replaced so; not measured for this block); like every block use here it asks for reach, game mode and permission, not for a clear line
-- `minecraft:cauldron`: lava in it hurts nobody; like every block use here it asks for reach, game mode and permission, not for a clear line
 - `minecraft:decorated_pot`: it does not wobble
 - `minecraft:jukebox`: no redstone output, no comparator reading and no hoppers: how long each disc plays and what a comparator reads for it are not measured; placing one does not announce its block actor as BDS does
-- 4 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:mob_spawner`: a spawn egg does not change its mob; the countdown is not saved; no particles are sent when mobs come
+- 3 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **liquids**
 
@@ -1200,7 +1200,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a structure starts at most 384 blocks away and is at most 64 x 384 x 64: `minecraft:structure_block`
 - a trident faster than 0.6 blocks a tick breaks it (Java Edition): `minecraft:pointed_dripstone`
 - a turned page powers the lectern for 2 ticks, strongly into the block below: `minecraft:lectern`
-- a use asks for reach, game mode and permission, not for a clear line to the block: `minecraft:composter`
+- a use asks for reach, game mode and permission, not for a clear line to the block: `minecraft:cauldron`, `minecraft:composter`
 - a wait is lost with a restart, and starts again with a random tick: `minecraft:dried_ghast`
 - a water bottle adds two levels with event 3506: `minecraft:cauldron`
 - a wind charge flies with the speed, spread and CRITICAL flag it has from a hand: `minecraft:dispenser`
@@ -1323,6 +1323,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - its waits, ranges and numbers are Java Edition's defaults (200 to 800 ticks, 4 at once within 4 blocks, 6 around it, a player within 16) unless its block actor names others: `minecraft:mob_spawner`
 - lava and powder snow buckets sound like the measured water bucket: `minecraft:dispenser`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `minecraft:lava`, `minecraft:fire`
+- lava in it hurts and sets alight as lava does (Java Edition): `minecraft:cauldron`
 - lightning leaves a waxed statue as it is (Java Edition): `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`
 - lightning takes all the oxidation off the statue it strikes, which keeps its pose and its golem (Java Edition): `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - lights when a player hits or clicks it, or a mob or a player who does not sneak walks on it (Java Edition): `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`
@@ -1667,7 +1668,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | admin | 7 | 0 | 3 | 2 | 2 | 0 | 57.1% | 2 | 28.6% |
 | any | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% | 2 | 50.0% |
-| gamedirectors | 60 | 0 | 12 | 20 | 28 | 0 | 80.0% | 28 | 46.7% |
+| gamedirectors | 60 | 0 | 11 | 21 | 28 | 0 | 81.7% | 28 | 46.7% |
 | host | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | owner | 10 | 0 | 1 | 2 | 6 | 1 | 88.9% | 6 | 66.7% |
 
@@ -1686,7 +1687,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 - `execute`: a chain is refused past 640 subcommands where BDS 1.26.51 exits (decision 0058), so positioned, align and if block chains of 641 to about 710 that BDS still answers are refused
 - `gametest`: create answers a not-implemented failure (what BDS answers is not measured); every other subcommand answers as BDS does without add-ons
 - `locate`: no BDS answer in generated terrain was compared; a search in the Nether or the End (/execute in) goes through their generators, with no test of its own; a build without Java templates makes and finds only the structures built in code; abandoned camps exist only in the Bedrock-style generator
-- 7 more partial rows with other gaps (see [commands.toml](commands.toml))
+- 6 more partial rows with other gaps (see [commands.toml](commands.toml))
 
 **owner**
 
@@ -1711,6 +1712,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a mob that dies keeps its scores, listed by its unique id: `scoreboard`
 - a mob, item or orb sent to another dimension by a command keeps what one that goes through a portal keeps, leaves its mount and its riders behind and turns as the command says: `teleport`
 - a negative circle radius answers commands.generic.num.tooSmall [radius, 0]: `tickingarea`
+- a player that joins for the first time, or comes back without a point of its own, stands on whole ground up to spawnRadius blocks from the spawn along x and z, every column alike: `setworldspawn`
 - a player who follows the world default is saved as such, and takes a default that changed while it was away: `gamemode`
 - a saved area beyond the command's limits is kept and listed but loads nothing: `tickingarea`
 - a second layer is written only for a box with liquids, its blocks after the first layer's in the palette: `structure`
@@ -1769,8 +1771,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 Limits and storage rules of our own server, on purpose. BDS is not asked about them, and they keep no row from `verified`.
 
 - a dimension the server does not run (switched off, or world.dimension is not 0) is refused with a literal failure: `execute`
+- a first join waits at most 2 seconds for the ground around the spawn to load, then takes what is there or the spawn itself: `setworldspawn`
 - a player whose destination cannot be read or takes longer than 400 ticks stays, without a message: `teleport`
 - a scheduled function runs with the rights its player still has when it is due, so not at all once that player has left, was kicked or was deopped (decision 0112): `schedule`
+- a spawnRadius over 16 counts as 16 (a safety limit of ours): `setworldspawn`
 - a steep facing pitch can differ from that of BDS in the last f32 steps (-60.50379 for -60.503784 toward 4 210 4): `teleport`
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - an actor bound to its dimension stays, with a literal failure: `teleport`

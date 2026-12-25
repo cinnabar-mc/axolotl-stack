@@ -93,11 +93,14 @@ pub(crate) fn unheld_drops(world: &mut World, block_runtime_id: u32) -> Vec<Item
 }
 
 /// What a block that water breaks drops: what it drops when it loses its hold,
-/// but for a snow layer, of which BDS 1.26.51 leaves nothing
+/// but for a snow layer and a straw bed, of which BDS 1.26.51 leaves nothing
 /// (`measured/liquids/blocks.json`; a piston breaking one gives its snowball,
 /// `measured/pistons/pistons_blocks.json`).
 pub(crate) fn washed_drops(world: &mut World, block_runtime_id: u32) -> Vec<ItemStack> {
-    if is_block(world, block_runtime_id, BlockId::SNOW_LAYER) {
+    if [BlockId::SNOW_LAYER, BlockId::STRAW_BED]
+        .into_iter()
+        .any(|block| is_block(world, block_runtime_id, block))
+    {
         return Vec::new();
     }
     unheld_drops(world, block_runtime_id)
@@ -616,9 +619,8 @@ mod tests {
     #[test]
     fn blocks_water_breaks_drop_like_bds() {
         use unastar_data::liquids::Reaction;
-        // Gaps of their parity rows: one half of a large fern gave two seeds,
-        // and a straw bed nothing where it gives its item here.
-        const GAPS: [&str; 2] = ["minecraft:large_fern", "minecraft:straw_bed"];
+        // Its two seeds are taken for one of each half (its parity row).
+        const NOT_ALIKE: [&str; 1] = ["minecraft:large_fern"];
         let mut world = world();
         let broken: std::collections::BTreeMap<_, _> = unastar_data::liquids::blocks()
             .iter()
@@ -641,7 +643,7 @@ mod tests {
                 wrong.push(name);
             }
         }
-        assert_eq!(wrong, GAPS);
+        assert_eq!(wrong, NOT_ALIKE);
     }
 
     /// Every sampled cell of the BDS 1.26.51 drop sweep whose drops are fixed:
