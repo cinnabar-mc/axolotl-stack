@@ -1,0 +1,156 @@
+[
+  {
+    "index": 0,
+    "kind": "action",
+    "line": "!wait 3000",
+    "seq": 1284,
+    "t_ms": 7676.0
+  },
+  {
+    "index": 1,
+    "kind": "player",
+    "line": "/gamerule domobspawning false",
+    "seq": 1497,
+    "t_ms": 10679.0
+  },
+  {
+    "index": 2,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 1605,
+    "t_ms": 12190.0
+  },
+  {
+    "index": 3,
+    "kind": "player",
+    "line": "/summon horse ~2 ~ ~ 0 0 minecraft:on_tame",
+    "seq": 1648,
+    "t_ms": 13201.0
+  },
+  {
+    "index": 4,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 1717,
+    "t_ms": 14715.0
+  },
+  {
+    "index": 5,
+    "kind": "player",
+    "line": "/summon donkey ~4 ~ ~ 0 0 minecraft:on_tame",
+    "seq": 1741,
+    "t_ms": 15717.0
+  },
+  {
+    "index": 6,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 1797,
+    "t_ms": 17232.0
+  },
+  {
+    "index": 7,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse,c=1] slot.saddle 0 saddle",
+    "seq": 1864,
+    "t_ms": 18242.0
+  },
+  {
+    "index": 8,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 1978,
+    "t_ms": 19743.0
+  },
+  {
+    "index": 9,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse,c=1] slot.armor 0 iron_horse_armor",
+    "seq": 2047,
+    "t_ms": 20748.0
+  },
+  {
+    "index": 10,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 2151,
+    "t_ms": 22257.0
+  },
+  {
+    "index": 11,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse,c=1] slot.saddle 0 stone",
+    "seq": 2218,
+    "t_ms": 23273.0
+  },
+  {
+    "index": 12,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 2320,
+    "t_ms": 24783.0
+  },
+  {
+    "index": 13,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse,c=1] slot.equippable 1 golden_horse_armor",
+    "seq": 2383,
+    "t_ms": 25786.0
+  },
+  {
+    "index": 14,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 2433,
+    "t_ms": 27301.0
+  },
+  {
+    "index": 15,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=donkey,c=1] slot.chest 0 chest",
+    "seq": 2468,
+    "t_ms": 28309.0
+  },
+  {
+    "index": 16,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 2551,
+    "t_ms": 29811.0
+  },
+  {
+    "index": 17,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=donkey,c=1] slot.inventory 1 diamond 3",
+    "seq": 2602,
+    "t_ms": 30817.0
+  },
+  {
+    "index": 18,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 2689,
+    "t_ms": 32331.0
+  },
+  {
+    "index": 19,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=donkey,c=1] slot.saddle 0 saddle",
+    "seq": 2744,
+    "t_ms": 33342.0
+  },
+  {
+    "index": 20,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 2829,
+    "t_ms": 34855.0
+  },
+  {
+    "index": 21,
+    "kind": "action",
+    "line": "!wait 2000",
+    "seq": 2903,
+    "t_ms": 35856.0
+  }
+]

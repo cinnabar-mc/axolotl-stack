@@ -3,15 +3,19 @@
 //!
 //! | Name | Holds |
 //! |---|---|
-//! | `INFO` | its bounds (`X0`..`Z1`, both ends inside), `Tick`, the tick it was saved at, and `BDTime` and `GDTime`, 12,000 and 120,000 ticks after it was first seen |
-//! | `DWELLERS` | four lists of who lives in it: `ID`, `TS`, the tick it last looked around, and `last_saved_pos`, where it stood then. The villagers are in the first |
+//! | `INFO` | its bounds (`X0`..`Z1`, both ends inside), `Tick`, the tick it was saved at, and `BDTime` and `GDTime`, when bad and good standings fade next (`super::standing`) |
+//! | `DWELLERS` | four lists of who lives in it: `ID`, `TS`, the tick it last looked around, `last_saved_pos`, where it stood then, and `last_worked`, the tick of its last work once it did any. Villagers are in the first list, iron golems in the second and cats in the fourth |
 //! | `PLAYERS` | what it thinks of players: `ID` and `S`, the standing |
-//! | `POI` | what each villager (`VillagerID`) claims, in three `instances`: bed, bell, job site. One it lacks is `Skip` 1 and nothing more |
+//! | `POI` | what each villager (`VillagerID`) claims, in three `instances`: bed, bell, job site. One it lacks is `Skip` 1 and nothing more. A bell's `OwnerCount` is how many claim it |
 //!
 //! The fields and their values are those of the villages BDS 1.26.51 saved
-//! (`measured/technical/village_records.json`). That recording has no tag types and no
-//! key: they are the Minecraft Wiki's. So a record of BDS is changed field by field,
-//! each keeping the type it had, and what is not known here stays in it.
+//! (`measured/technical/village_records.json`, `village_native.json` and
+//! `village_world.json`: with the types of the tags). A record of BDS is changed field by field, each keeping the type it had, and
+//! what is not known here stays in it.
+//!
+//! Every dweller names its village too, by the id in the keys, in `DwellingUniqueID` of
+//! its own record (`super::record`); without that BDS takes a village apart: it hands the
+//! beds out anew, forgets every job site and deletes a village of one bed.
 //!
 //! A village with a record that cannot be read is left alone, all of it: it is
 //! neither used, written nor deleted. A villager BDS saved finds its places, its
@@ -24,9 +28,9 @@
 //! death was saved with its chunk: it is struck out once the chunks around its last place
 //! are loaded without it ([`drop_missing`]).
 //!
-//! Provisional: golems are in the second list and cats in the fourth, as the roles
-//! of `minecraft:dweller` are listed; a bell is written as if there were none, for BDS
-//! looks for one again; the job sites but the fletcher's are written like that one.
+//! Provisional: `PDTick` is 0, as in a village BDS has not loaded from disk, where it is
+//! some 1,200 ticks ahead; and the weights of the librarian's, leatherworker's and
+//! weaponsmith's job sites.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -38,7 +42,7 @@ use uuid::Uuid;
 
 use super::poi::Claims;
 use super::settlement::{Bounds, Role, VillageId, Villages};
-use super::standing::{Standing, Who};
+use super::standing::{Fades, Standing, Who};
 use crate::dimension::Dimension;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::Position;
@@ -54,16 +58,21 @@ use crate::world::level_data::LevelStorage;
 const PARTS: [&str; 4] = ["INFO", "DWELLERS", "PLAYERS", "POI"];
 /// More than a village has: what is kept of each player that touched it.
 const MOST_PLAYERS: usize = 1024;
-/// Ticks after which BDS looks at bad and at good standings, or so the names have it.
+/// Ticks after which a new village's bad and good standings fade.
 const BAD_TIME: i64 = 12_000;
 const GOOD_TIME: i64 = 120_000;
+/// The village of a dweller that has none.
+pub const NOWHERE: &str = "00000000-0000-0000-0000-000000000000";
 /// How far a dweller may have walked since its place was noted, sideways: the look
 /// before was some 100 ticks ago.
 const STRAYED: i32 = 16;
-/// A job site as BDS saves the fletcher's.
+/// A job site as BDS saves those of ten trades.
 const SITE_RADIUS: f32 = 2.0;
 const SITE_WEIGHT: i64 = 5;
 const BED_RADIUS: f32 = 0.75;
+/// A bell, which many claim.
+const BELL_RADIUS: f32 = 7.0;
+const BELL_CAPACITY: i64 = 20;
 
 /// The list of `DWELLERS` a role is in.
 const fn list_of(role: Role) -> usize {
@@ -95,6 +104,8 @@ pub struct SavedVillages {
 pub struct Dweller {
     pub village: Arc<str>,
     pub claims: Claims,
+    /// The tick it last worked.
+    pub worked: Option<u64>,
 }
 
 fn whole(tag: Option<&Tag>) -> Option<i64> {
@@ -178,27 +189,37 @@ fn no_instance() -> Tag {
     Tag::Compound(compound([("Skip", Tag::Byte(1))]))
 }
 
-/// What BDS saves of a claimed bed, or of a job site and its trade.
-fn instance(at: IVec3, trade: Option<&Trade>) -> Tag {
+/// A place somebody claims.
+#[derive(Debug, Clone, Copy)]
+enum Place<'a> {
+    Bed,
+    Bell,
+    Site(&'a Trade),
+}
+
+/// What BDS saves of the claimed `place` at `at`.
+fn instance(at: IVec3, place: Place<'_>) -> Tag {
     let text = |text: &str| Tag::String(text.to_owned());
-    let (name, event, sound) = trade.map_or(("villager", "", "undefined"), |trade| {
-        (trade.name, trade.event.as_str(), trade.sound)
-    });
-    let works = trade.is_some();
+    let (name, event, sound) = match place {
+        Place::Site(trade) => (trade.name, trade.event.as_str(), trade.sound),
+        Place::Bed | Place::Bell => ("villager", "", "undefined"),
+    };
+    let (kind, capacity, radius, weight) = match place {
+        Place::Bed => (0, 1, BED_RADIUS, 1),
+        Place::Bell => (1, BELL_CAPACITY, BELL_RADIUS, 1),
+        Place::Site(trade) => (2, 1, SITE_RADIUS, trade.weight),
+    };
     Tag::Compound(compound([
-        ("Capacity", Tag::Long(1)),
+        ("Capacity", Tag::Long(capacity)),
         ("InitEvent", text(event)),
         ("Name", text(name)),
         ("OwnerCount", Tag::Long(1)),
-        (
-            "Radius",
-            Tag::Float(if works { SITE_RADIUS } else { BED_RADIUS }),
-        ),
+        ("Radius", Tag::Float(radius)),
         ("Skip", Tag::Byte(0)),
         ("SoundEvent", text(sound)),
-        ("Type", Tag::Int(if works { 2 } else { 0 })),
-        ("UseAABB", Tag::Byte(i8::from(!works))),
-        ("Weight", Tag::Long(if works { SITE_WEIGHT } else { 1 })),
+        ("Type", Tag::Int(kind)),
+        ("UseAABB", Tag::Byte(i8::from(kind == 0))),
+        ("Weight", Tag::Long(weight)),
         ("X", Tag::Int(at.x)),
         ("Y", Tag::Int(at.y)),
         ("Z", Tag::Int(at.z)),
@@ -212,6 +233,18 @@ pub struct Trade {
     pub name: &'static str,
     pub event: String,
     pub sound: &'static str,
+    pub weight: i64,
+}
+
+/// How much BDS weighs the job site of a trade against others; 5 for those not seen.
+pub fn weight_of(trade: &str) -> i64 {
+    match trade {
+        "cleric" => 8,
+        "cartographer" => 6,
+        "fisherman" | "mason" | "shepherd" => 3,
+        "farmer" => 1,
+        _ => SITE_WEIGHT,
+    }
 }
 
 /// A dweller that looked around.
@@ -221,6 +254,8 @@ pub struct Look<'a> {
     pub feet: IVec3,
     pub claims: Claims,
     pub trade: Option<&'a Trade>,
+    /// The tick it last worked.
+    pub worked: Option<u64>,
 }
 
 impl Saved {
@@ -393,6 +428,9 @@ impl Saved {
                     }
                     let one = entry(actors, "ID", id);
                     set(one, "TS", Tag::Long(now));
+                    if let Some(worked) = look.worked {
+                        set(one, "last_worked", Tag::Long(tick(worked)));
+                    }
                     let feet = look.feet.to_array().map(Tag::Int).to_vec();
                     one.insert("last_saved_pos".into(), Tag::list(feet));
                 });
@@ -411,10 +449,12 @@ impl Saved {
                     }
                 };
                 let claims = look.claims;
-                put(0, claims.bed, claims.bed.map(|bed| instance(bed, None)));
-                put(1, claims.bell, None);
+                let bed = claims.bed.map(|bed| instance(bed, Place::Bed));
+                put(0, claims.bed, bed);
+                let bell = claims.bell.map(|bell| instance(bell, Place::Bell));
+                put(1, claims.bell, bell);
                 let site = claims.job.zip(look.trade);
-                let site = site.map(|(job, trade)| instance(job, Some(trade)));
+                let site = site.map(|(job, trade)| instance(job, Place::Site(trade)));
                 put(2, claims.job, site);
             });
         });
@@ -437,10 +477,12 @@ impl Saved {
     fn update<'a>(
         &mut self,
         bounds: Bounds,
+        fades: Option<Fades>,
         standings: impl Iterator<Item = &'a Standing>,
         now: i64,
     ) {
         self.bytes = None;
+        self.count_bells();
         // The places of those that are not loaded are part of it.
         let whole = self.places().fold(bounds, Bounds::including);
         let bounds = if whole.plausible() { whole } else { bounds };
@@ -456,6 +498,10 @@ impl Saved {
             set(info, name, Tag::Int(value));
         }
         set(info, "Tick", Tag::Long(now));
+        if let Some(Fades([bad, good])) = fades {
+            set(info, "BDTime", Tag::Long(tick(bad)));
+            set(info, "GDTime", Tag::Long(tick(good)));
+        }
         edit(&mut self.parts[2], "Players", |players| {
             for standing in standings {
                 let Some(id) = standing.who.id else { continue };
@@ -464,6 +510,52 @@ impl Saved {
             }
             players.truncate(MOST_PLAYERS);
         });
+    }
+
+    /// Every villager that claims a bell has how many do so.
+    fn count_bells(&mut self) {
+        let mut owners: HashMap<IVec3, i64> = HashMap::new();
+        for one in items(&self.parts[3], "POI").into_iter().flatten() {
+            let places = one.as_compound().and_then(|one| items(one, "instances"));
+            if let Some(bell) = places.and_then(|places| block(places.get(1)?)) {
+                *owners.entry(bell).or_default() += 1;
+            }
+        }
+        edit(&mut self.parts[3], "POI", |all| {
+            for one in all {
+                let Tag::Compound(one) = one else { continue };
+                edit(one, "instances", |places| {
+                    let Some(count) = places.get(1).and_then(block).and_then(|at| owners.get(&at))
+                    else {
+                        return;
+                    };
+                    if let Tag::Compound(bell) = &mut places[1] {
+                        set(bell, "OwnerCount", Tag::Long(*count));
+                    }
+                });
+            }
+        });
+    }
+
+    /// When its standings fade next.
+    fn fades(&self) -> Option<Fades> {
+        // 0 while the village has nobody yet.
+        let at = |name| {
+            let tick = u64::try_from(whole(self.parts[0].get(name))?).ok()?;
+            (tick > 0).then_some(tick)
+        };
+        Some(Fades([at("BDTime")?, at("GDTime")?]))
+    }
+
+    /// The tick `id` last worked.
+    fn worked(&self, id: i64) -> Option<u64> {
+        let lists = items(&self.parts[1], "Dwellers").into_iter().flatten();
+        let mut all = lists
+            .filter_map(|list| items(list.as_compound()?, "actors"))
+            .flatten()
+            .filter_map(Tag::as_compound);
+        let own = all.find(|one| whole(one.get("ID")) == Some(id))?;
+        u64::try_from(whole(own.get("last_worked"))?).ok()
     }
 
     fn bytes(&mut self) -> &[Vec<u8>; 4] {
@@ -543,7 +635,24 @@ impl SavedVillages {
             .then(|| Dweller {
                 village: village.clone(),
                 claims: saved.claims(id),
+                worked: saved.worked(id),
             })
+    }
+
+    /// The village whose records name `id`.
+    pub fn of(&self, id: i64) -> Option<&str> {
+        self.dwellers.get(&id).map(|village| &**village)
+    }
+
+    /// The village a dweller names by its id (`DwellingUniqueID`), which does not name it.
+    pub fn named(&self, id: &str) -> Option<Dweller> {
+        let mut villages = self.villages.keys();
+        let village = villages.find(|village| id_of(village) == id)?;
+        Some(Dweller {
+            village: village.clone(),
+            claims: Claims::default(),
+            worked: None,
+        })
     }
 
     /// The dweller `id` is gone, or lives in no village.
@@ -574,11 +683,12 @@ impl SavedVillages {
         &mut self,
         village: &str,
         bounds: Bounds,
+        fades: Option<Fades>,
         standings: impl Iterator<Item = &'a Standing>,
         now: u64,
     ) {
         if let Some(saved) = self.villages.get_mut(village) {
-            saved.update(bounds, standings, tick(now));
+            saved.update(bounds, fades, standings, tick(now));
         }
     }
 
@@ -592,6 +702,11 @@ impl SavedVillages {
         }
         out
     }
+}
+
+/// The id of the village whose keys begin with `village`.
+pub fn id_of(village: &str) -> &str {
+    village.rsplit_once('_').map_or(village, |(_, id)| id)
 }
 
 fn tick(now: u64) -> i64 {
@@ -624,7 +739,8 @@ pub fn save(world: &mut World) -> Option<Vec<RawRecord>> {
     world.try_resource_scope(|world, mut saved: Mut<SavedVillages>| {
         if let Some(villages) = world.get_resource::<Villages>() {
             for (record, village) in villages.recorded() {
-                saved.update(record, village.bounds(), village.standings.iter(), now);
+                let standings = village.standings.iter();
+                saved.update(record, village.bounds(), village.fades, standings, now);
             }
         }
         saved.records()
@@ -640,12 +756,13 @@ pub(super) fn keep(world: &mut DeferredWorld<'_>, mob: Entity, id: i64, village:
     let kept = world.get_resource::<Villages>().and_then(|villages| {
         let village = villages.get(village)?;
         let standings: Vec<Standing> = village.standings.iter().copied().collect();
-        Some((village.record.clone()?, village.bounds(), standings))
+        let bounds = (village.bounds(), village.fades);
+        Some((village.record.clone()?, bounds, standings))
     });
-    if let Some((record, bounds, standings)) = kept
+    if let Some((record, (bounds, fades), standings)) = kept
         && let Some(mut saved) = world.get_resource_mut::<SavedVillages>()
     {
-        saved.update(&record, bounds, standings.iter(), now);
+        saved.update(&record, bounds, fades, standings.iter(), now);
         if let Some((saved, feet)) = saved.villages.get_mut(&record).zip(feet) {
             saved.stands(id, feet);
         }
@@ -748,6 +865,7 @@ pub(super) fn recognise(world: &mut World, village: VillageId, record: &Arc<str>
         return;
     };
     let bounds = saved.bounds().filter(|bounds| bounds.plausible());
+    let fades = saved.fades();
     let standings: Vec<Standing> = saved
         .standings()
         .map(|(player, value)| Standing::remembered(Who::by_id(player), value, 1))
@@ -758,7 +876,7 @@ pub(super) fn recognise(world: &mut World, village: VillageId, record: &Arc<str>
         .filter(|(id, _)| !is_loaded(world, *id))
         .collect();
     if let Some(mut villages) = world.get_resource_mut::<Villages>() {
-        villages.recognise(village, record, bounds, standings, away);
+        villages.recognise(village, record, bounds, fades, standings, away);
     }
 }
 

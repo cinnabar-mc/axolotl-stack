@@ -86,6 +86,17 @@ pub fn version_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     chunk_key(pos, dim, &[KEY_VERSION])
 }
 
+/// The chunk of `dim` whose version `key` holds, an old BDS's version included.
+pub fn chunk_of_version_key(key: &[u8], dim: i32) -> Option<ChunkPos> {
+    let (&suffix, index) = key.split_last()?;
+    if suffix != KEY_VERSION && suffix != KEY_OLD_VERSION {
+        return None;
+    }
+    let number = |at: usize| Some(i32::from_le_bytes(index.get(at..at + 4)?.try_into().ok()?));
+    let pos = ChunkPos::new(number(0)?, number(4)?);
+    (index == chunk_index(pos, dim)).then_some(pos)
+}
+
 /// Build the subchunk key for a specific Y index.
 pub fn subchunk_key(pos: ChunkPos, dim: i32, y_index: i8) -> Vec<u8> {
     chunk_key(pos, dim, &[KEY_SUBCHUNK, y_index as u8])
@@ -177,6 +188,21 @@ pub fn entity_data_key(actor: [u8; 8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_version_key_names_its_chunk_in_its_dimension_only() {
+        let pos = ChunkPos::new(-3, 70_000);
+        for dim in [0, 1, 2] {
+            for other in [0, 1, 2] {
+                let found = chunk_of_version_key(&version_key(pos, dim), other);
+                assert_eq!(found, (dim == other).then_some(pos));
+            }
+            assert_eq!(chunk_of_version_key(&biome_key(pos, dim), dim), None);
+        }
+        for key in [&b""[..], b",", b"scoreboard,", b"AutonomousEntities"] {
+            assert_eq!(chunk_of_version_key(key, 0), None);
+        }
+    }
 
     #[test]
     fn test_chunk_key_overworld() {
