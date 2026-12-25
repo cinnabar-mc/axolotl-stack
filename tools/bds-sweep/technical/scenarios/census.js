@@ -2,7 +2,7 @@
 // the first 40 ticks of its fall from 20 blocks up. Three of each kind: as it comes, by its birth event, and named.
 import { shared } from './shared.js';
 
-export const options = { spacing: 7, columns: 20, settle: 20, first: [8, 8], time: 'noon' };
+export const options = { spacing: 7, columns: 20, settle: 20, first: [8, 8], time: 'midnight' };
 export const scenarios = {};
 const UP = 20;
 const round = (n) => (typeof n === 'number' && !Number.isInteger(n) ? Math.round(n * 1e5) / 1e5 : n);

@@ -6155,6 +6155,29 @@
     }
    ]
   },
+  "block_picks": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "block_picks.json",
+     "rows": 381,
+     "sha256": "48c08a790340fdf10a1d8bfffabe093924eebf09b9056202fb0fa1ccd9a9e6d7"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at dad9733a39d41dadca5961778658b9bc17f4732c",
+   "method": "every block whose own name /give refuses (and a few it knows), set by /setblock (or by the script API where it does not know the name) with its default states two blocks from a creative player with an empty inventory, and picked (BlockPickRequest) without and then with data: what is in the inventory four ticks later. no_item: nothing came of either pick. not_placed: the name is refused, or the block is another one a tick later, so it could not be picked.",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "picks-20261225T074329Z",
+     "items": 381
+    },
+    {
+     "dir": "picks-20261225T074432Z",
+     "items": 381
+    }
+   ]
+  },
   "block_updates": {
    "bds_version": "1.26.51",
    "files": [

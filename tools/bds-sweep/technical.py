@@ -47,6 +47,8 @@ API = '2.0.0'
 CLIENT = Path(os.environ.get('BDS_SWEEP_BIN', REPO / 'target' / 'debug')).resolve() / 'bds-sweep-client.exe'
 # BDS refuses a second login from one address right after another.
 LOGIN_GAP_S = 7.0
+# Each client comes from a loopback address of its own, so the first logins need not wait.
+FIRST_LOGINS_GAP_S = 0.5
 LINE = re.compile(r'TECH (\d+) (\d+)/(\d+) (.*)$')
 
 
@@ -213,7 +215,7 @@ def join(name: str, n: int, captures: Path) -> subprocess.Popen:
     captures.mkdir(parents=True, exist_ok=True)
     log = (captures / f'{name}.log').open('a', encoding='utf-8')
     return subprocess.Popen([str(CLIENT), '--addr', bds_runtime.ADDR, '--name', name, '--capture-dir',
-                             str(captures / name), '--uuid', f'11111111-2222-4333-8444-66666666660{n}'],
+                             str(captures / name), '--uuid', f'11111111-2222-4333-8444-66666666660{n}', '--from', f'127.0.0.{n + 2}'],
                             cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
 
 
@@ -230,7 +232,7 @@ def serve(properties: dict, log: Path, more: dict, until: str, timeout: float, g
     with bds_runtime.Bds(properties, log, endstone=False) as bds:
         try:
             for n, name in enumerate(more.get('players', [])):
-                time.sleep(LOGIN_GAP_S if n else 0)
+                time.sleep(FIRST_LOGINS_GAP_S if n else 0)
                 clients.append(join(name, n, log.parent / f'{group}-{stamp}'))
             if more.get('console'):
                 bds.wait_for(r'"(loaded|failed)":', timeout)

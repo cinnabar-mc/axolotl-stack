@@ -1,14 +1,11 @@
-"""The `pushing` and `plates` groups (backlog M3): every actor /summon makes, and an item. `ONLY=cow,arrow` plays those."""
+"""The `bumping` group (backlog M3): every actor walked into. `ONLY=cow,arrow` plays those."""
 
-import os
+import sys
 from pathlib import Path
 
-SUMMONS = Path(__file__).resolve().parents[4] / 'crates/bds-extractor/captures/1.26.51/operator/summons'
-# They tear the place down, or are no body to push.
-LEFT_OUT = {'ender_dragon', 'lightning_bolt', 'elder_guardian_ghost'}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from summons import ALONE, kinds  # noqa: E402
 
 
 def extras() -> dict:
-    only = os.environ.get('ONLY')
-    kinds = only.split(',') if only else [*sorted({path.stem for path in SUMMONS.glob('*.bin')} - LEFT_OUT), 'item', 'painting']
-    return {'shared': {'kinds': kinds}}
+    return {'shared': {'kinds': [*kinds(ALONE), *([] if len(kinds(ALONE)) < 90 else ['item', 'painting'])]}}

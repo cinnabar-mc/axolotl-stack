@@ -1,9 +1,13 @@
 // For #211: a conduit in a tank with more and more of its frame: whom it gives conduit power, how often, how long and how
 // far, wet and dry, and what it attacks.
+import { world } from '@minecraft/server';
+
 const P = 'BDSSweep';
 const W = 'BDSWatch';
 export const options = { players: [P, W], stand: [[8.5, -60, 2.5], [8.5, -60, 1.5]], settle: 60, first: [8, 8], time: 'midnight', rules: ['naturalregeneration false'] };
 export const scenarios = {};
+const hurts = [];
+world.afterEvents.entityHurt.subscribe(({ hurtEntity, damage, damageSource }) => hurts.push([hurtEntity.id, [Math.round(damage * 100) / 100, damageSource.cause, damageSource.damagingEntity?.typeId ?? '']]));
 const FRAME = [];
 for (let x = -2; x <= 2; x++) for (let y = -2; y <= 2; y++) for (let z = -2; z <= 2; z++)
   if ([x, y, z].includes(0) && Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) === 2 && [[x, y], [y, z], [x, z]].some(([a, b], i) => [z, x, y][i] === 0 && Math.max(Math.abs(a), Math.abs(b)) === 2)) FRAME.push([x, y, z]);
@@ -41,31 +45,36 @@ const places = (c) => {
   c.run(`tp ${W} ${c.at([5, 11, 5]).x + 0.5} ${c.at([5, 11, 5]).y} ${c.at([5, 11, 5]).z + 0.5}`);
 };
 for (const [count, block] of [[15, 'prismarine'], [16, 'prismarine'], [16, 'sea_lantern'], [16, 'dark_prismarine'], [16, 'prismarine_bricks'], [16, 'prismarine_slab'], [41, 'prismarine'], [42, 'prismarine']])
-  scene(`${count} of ${block}`, 260, { 0: (c) => (tank(c, count, block), places(c)) });
-scene('16, a cell of the middle dry', 260, { 0: (c) => (tank(c, 16), places(c), c.set([1, 5, 1], 'stone')) });
-scene('16, rain on the dry player', 400, { 0: (c) => (tank(c, 16), places(c), c.run('weather rain 1000')), 398: (c) => c.run('weather clear') });
+  scene(`${count} of ${block}`, 150, { 0: (c) => (tank(c, count, block), places(c)) });
+scene('16, a cell of the middle dry', 150, { 0: (c) => (tank(c, 16), places(c), c.set([1, 5, 1], 'stone')) });
+scene('16, rain on the dry player', 200, { 0: (c) => (tank(c, 16), places(c), c.run('weather rain 1000')), 198: (c) => c.run('weather clear') });
 // How far: the second player in a puddle of its own.
 for (const [count, reach] of [[16, 32], [21, 48], [28, 64], [42, 96]])
-  scene(`${count}, how far`, 1200, {
+  scene(`${count}, how far`, 660, {
     0: (c) => (tank(c, count), places(c)),
-    ...Object.fromEntries([-1.5, -0.5, 0, 0.5, 1.5].map((more, i) => [100 + i * 210, (c) => {
+    ...Object.fromEntries([-1.5, -0.5, 0, 0.5, 1.5].map((more, i) => [100 + i * 110, (c) => {
       const far = [reach + more, 5, 0];
       const { x, y, z } = c.at(far);
       c.run(`effect ${W} clear`, false);
       c.run(`tp ${W} ${x + 0.5} ${y} ${z + 0.5}`);
-      c.step = { x: Math.floor(x + 0.5), y, z };
+      c.step = { x: x + 0.5, y, z: z + 0.5 };
       c.note('event', `the second player ${reach + more} from the middle, in water`);
     }])),
   }, (c, t) => {
-    // The puddle, once its chunk is there.
-    if (!c.step || (t - 100) % 210 !== 40) return;
+    if (!c.step) return;
     const { x, y, z } = c.step;
-    c.run(`fill ${x - 1} ${y - 1} ${z - 1} ${x + 1} ${y + 1} ${z + 1} glass`, false);
-    c.run(`fill ${x} ${y} ${z} ${x} ${y + 1} ${z} water`, false);
+    const [i, k] = [Math.floor(x), Math.floor(z)];
+    // The puddle, once its chunk is there, and the player back in it: it fell meanwhile.
+    if ((t - 100) % 110 === 25) {
+      c.run(`fill ${i - 1} ${y - 1} ${k - 1} ${i + 1} ${y + 1} ${k + 1} glass`, false);
+      c.run(`fill ${i} ${y} ${k} ${i} ${y + 1} ${k} water`, false);
+    }
+    if ((t - 100) % 110 === 27) c.run(`tp ${W} ${x} ${y} ${z}`);
+    if ((t - 100) % 110 === 100) c.note('stands', [c.player(W).isInWater, Math.round((c.player(W).location.x - c.origin.x) * 100) / 100, Math.round((c.player(W).location.y - c.origin.y) * 100) / 100]);
   });
 // What it hits: mobs in its water and beside it, with 41 and with 42.
 for (const count of [41, 42])
-  scene(`${count}, among mobs`, 400, {
+  scene(`${count}, among mobs`, 700, {
     0: (c) => (tank(c, count), places(c)),
     60(c) {
       c.mobs = [['drowned', [3, 1, 0]], ['guardian', [-3, 1, 0]], ['cow', [0, 1, 3]], ['salmon', [0, 1, -3]], ['zombie', [7, 0, 0]], ['drowned', [3, 1, -3]]].map(([kind, at], i) => {
@@ -74,5 +83,9 @@ for (const count of [41, 42])
         return [`${kind} ${i}`, one];
       });
     },
-    398: (c) => c.mobs.forEach(([, e]) => e.isValid && e.remove()),
-  }, (c) => c.mobs?.forEach(([name, e]) => c.change(name, e.isValid ? e.getComponent('minecraft:health').currentValue : 'dead')));
+    698: (c) => c.mobs.forEach(([, e]) => e.isValid && e.remove()),
+  }, (c) => {
+    if (!c.mobs) return void (hurts.length = 0);
+    for (const [id, blow] of hurts.splice(0)) c.note('hurt', [c.mobs.find(([, e]) => e.isValid && e.id === id)?.[0] ?? 'another', ...blow]);
+    c.mobs.forEach(([name, e]) => c.change(name, e.isValid ? Math.round(e.getComponent('minecraft:health').currentValue * 100) / 100 : 'dead'));
+  });

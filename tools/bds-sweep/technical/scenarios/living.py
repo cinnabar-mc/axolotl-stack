@@ -1,16 +1,13 @@
 """The `living` group (backlog M6): every mob alone. `ONLY=cow,zombie`, `TIME=noon|midnight`."""
 
 import os
+import sys
 from pathlib import Path
 
-SUMMONS = Path(__file__).resolve().parents[4] / 'crates/bds-extractor/captures/1.26.51/operator/summons'
-# No mobs, or none for a pen beside others.
-LEFT_OUT = {'ender_dragon', 'wither', 'lightning_bolt', 'elder_guardian_ghost', 'arrow', 'egg', 'ender_crystal', 'evocation_fang', 'fireworks_rocket', 'leash_knot', 'snowball',
-            'splash_potion', 'tnt', 'wind_charge_projectile', 'xp_bottle', 'xp_orb', 'npc', 'boat', 'chest_boat', 'minecart', 'chest_minecart', 'hopper_minecart',
-            'command_block_minecart', 'tnt_minecart', 'cushion', 'armor_stand', 'ghast', 'warden'}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from summons import ALONE, THINGS, VEHICLES, kinds  # noqa: E402
 
 
 def extras() -> dict:
-    only = os.environ.get('ONLY')
-    kinds = only.split(',') if only else sorted({path.stem for path in SUMMONS.glob('*.bin')} - LEFT_OUT)
-    return {'shared': {'kinds': kinds, 'time': os.environ.get('TIME', 'midnight')}}
+    # The wither, the warden and the ghast do not live beside others.
+    return {'shared': {'kinds': kinds(ALONE, THINGS, VEHICLES, {'wither', 'warden', 'ghast', 'armor_stand'}), 'time': os.environ.get('TIME', 'midnight')}}

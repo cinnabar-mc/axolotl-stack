@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | surroundings
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | surroundings | mobs | pushed | handled
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -135,10 +135,16 @@ def clicks() -> None:
 def picks() -> None:
     sources = runs('picks')
     # BDS gives cave vines a random age as they are placed.
-    same, other = ({block: json.loads(re.sub(r'growing_plant_age=\d+', 'growing_plant_age=any', json.dumps(found))) for block, found in all_rows(path).items()}
-                   for path in sources)
-    if differ := {block: [found, other.get(block)] for block, found in same.items() if other.get(block) != found} or same.keys() ^ other.keys():
-        raise SystemExit(f'the runs differ: {str(differ)[:2000]}')
+    first, second = ({block: json.loads(re.sub(r'growing_plant_age=\d+', 'growing_plant_age=any', json.dumps(found))) for block, found in all_rows(path).items()}
+                     for path in sources)
+    same = {}
+    for block, found in first.items():
+        other = second[block]
+        # A repeater goes out by itself a few ticks after it was placed lit: the run counts in which it still was.
+        there = [one for one in (found, other) if one['block'].split('[')[0] == block] or [found]
+        if any((one['plain'], one['with data']) != (there[0]['plain'], there[0]['with data']) for one in there):
+            raise SystemExit(f'{block}: the runs differ: {found} {other}')
+        same[block] = there[0]
     # The answer to one pick: what lands in the first slot of an empty inventory. Anything else is worth stopping for.
     def answer(block: str, found: list) -> dict | None:
         if not found:
@@ -217,7 +223,7 @@ def living() -> None:
         for kind, case in json.loads(path.read_text(encoding='utf-8')).items():
             table.setdefault(kind, []).append(walks(case['rows']))
     text = '{\n' + lines('mobs', table) + '\n}\n'
-    commit('mob_walks', 'mob_walks.json', text, len(table), sources,
+    commit('mob_walks', 'mobs/walks.json', text, len(table), sources,
            'every mob alone in a pen for 1,200 ticks, once a run: the horizontal step most ticks on the level have, the longest, walks of more than five '
            'ticks and their length, ticks in which it moved, and ticks in which only its head did')
     print(len(table), 'mobs')
@@ -259,5 +265,192 @@ def surroundings() -> None:
     print(entries, 'cells in', len(table), 'surroundings;', sum(isinstance(v, list) for mobs in table.values() for v in mobs.values()), 'differ between the runs')
 
 
+# What the script API says of a component when the definition says nothing: left out of the table.
+DULL = {
+    'breathable': {'totalSupply': 15, 'suffocateTime': 0, 'inhaleTime': 0, 'breathesAir': True, 'breathesWater': False, 'breathesLava': True, 'breathesSolids': False, 'generatesBubbles': True},
+    'rideable': {'crouchingSkipInteract': True, 'interactText': '', 'controllingSeat': 0, 'pullInEntities': False, 'riderCanInteract': False, 'passengerMaxWidth': 0},
+}
+
+
+def makeup(rows: list) -> dict:
+    """What one mob is made of, without what every mob has and what is drawn by lot."""
+    out: dict = {}
+    for _, what, value in rows:
+        if what in ('health', 'movement', 'underwater_movement', 'lava_movement'):
+            if what in ('health', 'movement') or value['defaultValue'] != 0.02:
+                out[what] = value['effectiveMax'] if what == 'health' else value['defaultValue']
+        elif what == 'type_family':
+            out['families'] = sorted(value['getTypeFamilies'])
+        elif what in ('head', 'name', 'came'):
+            out[what] = value
+        elif what in ('fall', 'is_hidden_when_invisible', 'onfire', 'variant', 'mark_variant', 'skin_id', 'color', 'color2', 'strength'):
+            continue
+        elif what.startswith('navigation.'):
+            # The switches that are on.
+            out[what] = sorted(key for key, one in value.items() if one)
+        else:
+            said = {key: one for key, one in value.items() if DULL.get(what, {}).get(key, ()) != one and key not in ('isLeashed', 'isTamed', 'getSeats')}
+            if said or what not in DULL:
+                out[what] = said
+    return out
+
+
+def mobs() -> None:
+    sources, table = [], {}
+    pair = runs('census')
+    sources += pair
+    first, second = (json.loads(path.read_text(encoding='utf-8')) for path in pair)
+    falls: dict[str, list] = {}
+    for name in first:
+        kind, how = name.split(', ')
+        one, two = (makeup(run[name]['rows']) for run in (first, second))
+        # Size, breed and the like are drawn at the spawn: what both runs agree on is the mob's.
+        same = {key: value for key, value in one.items() if two.get(key) == value}
+        table.setdefault(kind, {})[how] = same
+        fall = [next((value for _, what, value in run[name]['rows'] if what == 'fall'), None) for run in (first, second)]
+        if how == 'plain' and fall[0] == fall[1]:
+            falls.setdefault(json.dumps(fall[0]), []).append(kind)
+    for kinds in table.values():
+        plain = kinds['plain']
+        for how in ('born', 'named'):
+            # Only what makes it another one than the plain mob.
+            other = kinds[how]
+            lacks = [key for key in plain if key not in other]
+            kinds[how] = {key: value for key, value in other.items() if plain.get(key) != value} | ({'lacks': lacks} if lacks else {})
+    drops: dict[str, dict] = {}
+    pair = runs('falling')
+    sources += pair
+    first, second = (json.loads(path.read_text(encoding='utf-8')) for path in pair)
+    for name in first:
+        kind, height = name.split(' from ')
+        found = [next((value for _, what, value in run[name]['rows'] if what == 'health'), None) for run in (first, second)]
+        if found[0] and found[1]:
+            lost = [value[0] - value[1] if value[2] != 'dead' else 'dead' for value in found]
+            drops.setdefault(kind, {})[height] = lost[0] if lost[0] == lost[1] else lost
+    spoils: dict[str, dict] = {}
+    pair = runs('spoils')
+    sources += pair
+    for path in pair:
+        for case in json.loads(path.read_text(encoding='utf-8')).values():
+            for _, what, value in case['rows']:
+                kind, way = what.split(', ')
+                items, experience, _, *others = value
+                said = spoils.setdefault(kind, {}).setdefault(way, {'kills': 0, 'experience': [], 'items': {}})
+                said['kills'] += 1
+                said['experience'].append(experience)
+                for stack in items:
+                    name, amount = stack.split('*')
+                    said['items'].setdefault(name.split(' ')[0], []).append(int(amount.split(' ')[0]))
+                for other in {name for names in others for name in names}:
+                    said.setdefault('leaves', {})[other] = said.setdefault('leaves', {}).get(other, 0) + 1
+    for ways in spoils.values():
+        for said in ways.values():
+            said['experience'] = sorted(said['experience'])
+            # How many of the kills gave the item, the least and the most.
+            said['items'] = {name: [len(counts), min(counts), max(counts)] for name, counts in sorted(said['items'].items())}
+    text = '{\n' + ',\n'.join([
+        lines('mobs', table),
+        ' "falls": [\n  ' + ',\n  '.join(json.dumps({'mobs': kinds, 'height': json.loads(path)}) for path, kinds in falls.items()) + '\n ]',
+        lines('hurt_by_falls', drops), lines('spoils', spoils)]) + '\n}\n'
+    commit('mob_census', 'mobs/census.json', text, len(table), sources,
+           'every actor /summon makes, as it comes, by its birth event and named: what the script API says of its components (what every mob has is left out), its height '
+           'above the floor for 40 ticks after it was let go 20 blocks up, the health it loses on stone from 4, 8, 23 and 24 blocks, and what it leaves and pays killed by '
+           'a player, by a fall and by /kill: per item in how many kills, the least and the most.')
+    print(len(table), 'kinds,', len(falls), 'ways to fall,', len(text) // 1024, 'KB')
+
+
+def at_tick(rows: list, name: str, tick: int) -> object:
+    """The last value `name` had up to a tick."""
+    value = None
+    for when, what, now in rows:
+        if what == name and when <= tick:
+            value = now
+    return value
+
+
+def pushed() -> None:
+    """M3: who a piston moves and how far, who presses which plate, what a cow and a minecart do to each other's bodies."""
+    sources, tables = [], []
+
+    def grid(group: str, split: str, answer) -> None:
+        pair = runs(group)
+        sources.extend(pair)
+        first, second = (json.loads(path.read_text(encoding='utf-8')) for path in pair)
+        table: dict[str, dict] = {}
+        for name in first:
+            kind, how = name.split(split, 1)
+            one, two = (answer(how, run[name]['rows']) for run in (first, second))
+            table.setdefault(kind, {})[how] = one if one == two else [one, two]
+        tables.append(lines(group, table))
+        print(group, len(table), 'kinds,', sum(isinstance(v, list) and len(v) == 2 and not isinstance(v[0], float) for t in table.values() for v in t.values()), 'cells differ between the runs')
+
+    def way(start: object, end: object) -> object:
+        if not isinstance(start, list) or not isinstance(end, list):
+            return end if start is not None else 'was never there'
+        return [round(b - a, 2) + 0.0 for a, b in zip(start, end)]
+
+    def piston(_: str, rows: list) -> dict:
+        # The head comes at 12 and goes at 32.
+        start = at_tick(rows, 'at', 11)
+        said = {'out': way(start, at_tick(rows, 'at', 31)), 'back': way(start, at_tick(rows, 'at', 44))}
+        health = [value for _, what, value in rows if what == 'at health']
+        if len(health) > 1:
+            said['health'] = health
+        if any(what == 'head' and value == 'air' and 14 < tick < 32 for tick, what, value in rows):
+            said['the piston'] = 'stays in'
+        return said
+
+    def plate(_: str, rows: list) -> object:
+        seen = [[tick, int(re.search(r'\d+', value)[0]) if 'signal' in value else value.split('[')[-1].rstrip(']')] for tick, what, value in rows if what in ('plate', 'button')]
+        return seen[1:] or 'nothing'
+
+    grid('pushing', ', ', piston)
+    grid('plates', ' on ', plate)
+    text = '{\n' + ',\n'.join(tables) + '\n}\n'
+    commit('mob_pushes', 'mobs/pushed.json', text, sum(t.count('\n') for t in tables), sources,
+           'pushing: how far each actor is from where it stood 20 ticks after a piston head came (out) and 12 after it went back (back), by the way it stood to it; '
+           'plates: [tick, signal] of each plate from the coming of the actor at tick 4 to its going at 40')
+
+
+def handled() -> None:
+    """M4: reach, leads, hands, names that stay and mobs that go."""
+    sources, tables, entries = [], [], 0
+
+    def part(group: str, read) -> None:
+        nonlocal entries
+        pair = runs(group)
+        sources.extend(pair)
+        first, second = (read(json.loads(path.read_text(encoding='utf-8'))) for path in pair)
+        table = {name: value if second.get(name) == value else {'runs': [value, second.get(name)]} for name, value in first.items()}
+        tables.append(lines(group, table))
+        entries += len(table)
+        print(group, len(table), 'trials,', sum(isinstance(value, dict) and 'runs' in value for value in table.values()), 'differ between the runs')
+
+    def notes(run: dict) -> dict:
+        return {what: value for case in run.values() for _, what, value in case['rows']}
+
+    def changes(run: dict) -> dict:
+        return {name: case['rows'] for name, case in run.items()}
+
+    def gone(run: dict) -> dict:
+        table: dict[str, dict] = {}
+        for name, case in run.items():
+            who, far = name.rsplit(', ', 1)
+            said = {what: value for _, what, value in case['rows']}
+            table.setdefault(who, {})[f'{said["really"]:g}'] = said.get('gone', 'stays') if said.get('there') else 'never there'
+        return {who: dict(sorted(far.items(), key=lambda one: float(one[0]))) for who, far in table.items()}
+
+    part('reach', notes)
+    part('conversions', changes)
+    part('leads', notes)
+    part('hands', notes)
+    part('despawns', gone)
+    text = '{\n' + ',\n'.join(tables) + '\n}\n'
+    commit('mob_hands', 'mobs/hands.json', text, entries, sources,
+           'reach: whether a click or a blow counted, by the distance from the eye to the box; conversions: what stands in the cell of a mob that turns into another, '
+           '[tick, what, value] on every change (kind | name | tags | worn); leads and hands: the same for what a player does with a lead, food, dye, a bucket; '
+           'despawns: the tick each was gone, by its distance from the only player, within 2,400 ticks')
+
+
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'surroundings': surroundings}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()

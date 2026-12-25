@@ -1,11 +1,11 @@
 """What BDS sent a scripted client in a `technical.py` group, added to the run's scenarios as cases of its own.
 
-    python tools/bds-sweep/technical_wire.py riders|trading|night|boats|seen RUN.json
+    python tools/bds-sweep/technical_wire.py riders|trading|night|boats|seen|claims RUN.json
 
 `riders`: the seat a viewer is told of (actor data key 56) per mount and rider. `trading`: every trade screen
 (`UpdateTrade`) and every answer to a request, by the mark before it. `night`: the villager's actor data as it
 changed. `boats`: BDS's corrections of the steered boat. `seen`: everything told of
-the actors, by the mark before it. Needs `bds-sweep-dump` built
+the actors, by the mark before it. `claims`: what a lying player and its watcher were told. Needs `bds-sweep-dump` built
 (`BDS_SWEEP_BIN`). Run it on both runs before `technical.py fixture`.
 """
 
@@ -243,6 +243,39 @@ def seen(run: Path) -> dict:
     return {f'seen: {name}': rows for name, rows in out.items()}
 
 
+def claims(run: Path) -> dict:
+    """By trial (the mark before it): what BDS answered the player who lies, and what a second player was told of it: its
+    moves (`MovePlayer`: place at the eyes, mode, on the ground) and its speed (`SetActorMotion`, `AddPlayer`). Counted in
+    the inputs of the client that was told, from the mark."""
+    out: dict[str, list] = {}
+    vector = lambda name, line: [round(float(n), 5) for n in re.search(  # noqa: E731
+        name + r': Vec3 \{ x: ([-\d.e]+), y: ([-\d.e]+), z: ([-\d.e]+)', line).groups()]
+
+    def told(player: str, names: str, read) -> None:
+        label, start, last = None, 0, 0
+        for line in dump(run, names + ',Text', player):
+            head = line.split(' ', 1)[0]
+            last = tick = int(head) if head.isdigit() else last
+            if mark := re.search(r'bds-sweep:mark ([^;"\\]*)', line):
+                label = mark[1].strip()
+                label, start = label[:len(label) // 2].strip(), tick
+                out.setdefault(label, [])
+            elif label and 'TextPacket' not in line and (said := read(line)):
+                out[label].append([tick - start, *said])
+
+    told('BDSSweep', 'CorrectPlayerMovePrediction,MovePlayer,SetActorMotion', lambda line: (
+        ('is corrected to', [vector('pos', line), vector('pos_delta', line), int(re.search(r'inputtick: (\d+)', line)[1])]) if 'CorrectPlayer' in line
+        else ('is moved to', [vector('position', line), re.search(r'position_mode: (\w+)', line)[1]]) if 'MovePlayerPacket(' in line and 'runtime_id: 1 }' in line.split('position')[0]
+        else ('is pushed', vector('motion', line)) if 'SetActorMotionPacket(' in line and 'runtime_id: 1 }' in line.split('motion')[0] else None))
+    other = next(re.search(r'actor_runtime_id: (\d+)', line)[1] for line in dump(run, 'AddPlayer', 'BDSWatch') if 'player_name: "BDSSweep"' in line)
+    about = f'actor_runtime_id: {other} }}'
+    told('BDSWatch', 'MovePlayer,SetActorMotion,MoveActorDelta', lambda line: (
+        None if about not in line.split('position' if 'MovePlayer' in line else 'motion')[0]
+        else ('is seen at', [vector('position', line), re.search(r'position_mode: (\w+)', line)[1], 'on_ground: true' in line]) if 'MovePlayerPacket(' in line
+        else ('is seen to have the speed', vector('motion', line)) if 'SetActorMotionPacket(' in line else ('is seen to move', line.split('move_data: ')[1][:200])))
+    return {f'wire: {name}': rows for name, rows in out.items()}
+
+
 def blob(line: str) -> bytes:
     """The bytes of a `Nbt(b"...")` in a decoded line."""
     text = re.search(r'data: Nbt\(b"((?:[^"\\]|\\.)*)"\)', line)[1]
@@ -264,7 +297,7 @@ def blob(line: str) -> bytes:
 def main() -> None:
     kind, run = sys.argv[1], Path(sys.argv[2])
     cases = json.loads(run.read_text(encoding='utf-8'))
-    for name, rows in {'riders': riders, 'trading': trading, 'night': night, 'boats': boats, 'seen': seen}[kind](run).items():
+    for name, rows in {'riders': riders, 'trading': trading, 'night': night, 'boats': boats, 'seen': seen, 'claims': claims}[kind](run).items():
         cases[name] = {'rows': rows}
         print(name, len(rows))
     run.write_text(json.dumps(cases, indent=1), encoding='utf-8')
