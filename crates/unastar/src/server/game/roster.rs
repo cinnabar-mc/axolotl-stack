@@ -68,7 +68,9 @@ pub const LEVEL_EVENT_SLEEPING_PLAYERS: i32 = 9801;
 pub struct RosterEntry(pub Box<PlayerListPacketPayloadAddEntry>);
 
 impl RosterEntry {
-    /// The entry of a player from its identity and login client data.
+    /// The entry of a player from its identity and login client data. It
+    /// checks and writes the skin, which can take a tenth of a second: the
+    /// connection task builds it, never the game loop.
     pub fn new(
         uuid: Uuid,
         unique_id: i64,
@@ -87,7 +89,7 @@ impl RosterEntry {
             xblxuid: xuid.unwrap_or_default().into(),
             platform_online_id: client.platform_online_id.as_str().into(),
             build_platform: build_platform(client.device_os),
-            serialized_skin: skin(client),
+            serialized_skin: login_skin(client),
             is_teacher: false,
             is_host: false,
             is_sub_client: false,
@@ -378,7 +380,7 @@ pub fn build_platform(device_os: i32) -> EnumsBuildPlatform {
 }
 
 mod skin;
-pub use skin::{geometry_json, is_json_object, is_tint_key, skin};
+pub use skin::{MAX_SKIN_BYTES, SkinRefusal, checked, login_skin};
 
 #[cfg(test)]
 mod probe_tests;

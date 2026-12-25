@@ -81,6 +81,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0074](0074-take-station-rules-from-captures-and-packs.md) | Take station rules from captures and packs, and name the values that are ours | 2026-12-24 | proposed | |
 | [0075](0075-draw-enchanting-offers-from-the-players-seed.md) | Draw enchanting offers from the player's saved seed with the game's generator | 2026-12-24 | proposed | |
 | [0076](0076-light-a-sub-chunk-when-someone-reads-near-it.md) | Light a sub-chunk when someone reads near it, and follow writes from a log | 2026-12-24 | proposed | |
-| [0096](0096-show-viewers-the-servers-view-of-a-player.md) | Show viewers the server's view of a player, not its client's | 2026-12-24 | proposed | |
+| [0096](0096-show-viewers-the-servers-view-of-a-player.md) | Show viewers the server's view of a player, when its client reports a change | 2026-12-24 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

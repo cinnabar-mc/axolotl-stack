@@ -950,8 +950,9 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 sync_spatial_chunks,
-                appearance::skin::apply_waiting_skins,
+                appearance::skin::change_skins,
                 appearance::equipment::sync_player_equipment,
+                appearance::equipment::show_reported_hands,
                 crate::server::player_view::sync_player_viewers,
                 broadcast_block_updates,
                 sync_actor_viewers,
@@ -1209,16 +1210,16 @@ impl GameServer {
     }
 
     pub fn spawn_player(&mut self, data: PlayerSpawnData) -> crate::storage::StorageResult<Entity> {
-        self.spawn_player_with_login(data, None)
+        self.spawn_player_with_entry(data, None)
     }
 
-    /// [`Self::spawn_player`] with the player's validated login client data,
-    /// which its player-list entry (skin, platform) is built from; without
-    /// it the entry carries an empty skin.
-    pub fn spawn_player_with_login(
+    /// [`Self::spawn_player`] with the player's list entry (skin, platform),
+    /// which the connection task built from its login; without it the entry
+    /// carries a plain skin.
+    pub fn spawn_player_with_entry(
         &mut self,
         data: PlayerSpawnData,
-        client_data: Option<&jolyne::auth::ClientData>,
+        roster_entry: Option<roster::RosterEntry>,
     ) -> crate::storage::StorageResult<Entity> {
         let player_uuid = data
             .uuid
@@ -1438,14 +1439,16 @@ impl GameServer {
             .world()
             .resource::<roster::OnlineRoster>()
             .join(data.session_id);
-        let roster_entry = roster::RosterEntry::new(
-            player_uuid,
-            runtime_id,
-            &player_name_for_roster,
-            player_xuid.as_deref(),
-            client_data.unwrap_or(&jolyne::auth::ClientData::default()),
-            colour,
-        );
+        let roster_entry = roster_entry.unwrap_or_else(|| {
+            roster::RosterEntry::new(
+                player_uuid,
+                runtime_id,
+                &player_name_for_roster,
+                player_xuid.as_deref(),
+                &jolyne::auth::ClientData::default(),
+                colour,
+            )
+        });
         self.ecs.world_mut().entity_mut(entity).insert(roster_entry);
 
         self.ecs.world_mut().write_message(PlayerSpawnedEvent {

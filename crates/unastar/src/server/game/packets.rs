@@ -14,6 +14,7 @@ use jolyne::valentine::{
     BorrowedMcpePacket, BorrowedMcpePacketData, McpePacket, McpePacketArgs, McpePacketData,
     McpePacketName,
 };
+use valentine::bedrock::codec::BedrockSized;
 
 impl GameServer {
     /// Route an inbound packet into the appropriate domain queue.
@@ -152,7 +153,9 @@ impl GameServer {
                 }
             }
             McpePacketData::TextPacket(pk) => {
-                if let Some(mut q) = world.get_resource_mut::<ChatPacketQueue>() {
+                if super::client_packets::limits::take(world, entity, pk.encoded_size())
+                    && let Some(mut q) = world.get_resource_mut::<ChatPacketQueue>()
+                {
                     q.0.push((entity, session_id, ChatAction::Text(pk)));
                 }
             }
@@ -234,7 +237,7 @@ impl GameServer {
                 // Intentionally ignored — use PlayerAuthInput instead
             }
             McpePacketData::AnimatePacket(pk) => {
-                if super::client_packets::limits::take(world, entity) {
+                if super::client_packets::limits::take(world, entity, pk.encoded_size()) {
                     crate::server::broadcast::relay_player_swing(world, entity, &pk);
                 }
             }

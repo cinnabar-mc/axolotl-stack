@@ -25,6 +25,7 @@ use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, derive_entity, spawn_
 use crate::entity::systems::physics::collect_block_boxes;
 use crate::entity::xp_orb::spawn_experience;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::may_hurt;
 use crate::server::game::types::ItemRegistryResource;
 
 /// Run the `on_hit` effects of one hit at `at` (where the flight segment
@@ -227,6 +228,10 @@ fn impact_damage(
         impact.min
     };
     let owner = owner.filter(|owner| world.get_entity(*owner).is_ok());
+    // A player who may not hit this actor does not hurt it from afar either.
+    if owner.is_some_and(|owner| !may_hurt(world, owner, actor)) {
+        return (false, 0.0);
+    }
     let names_attacker = damage > 0.0 || !impact.last_hurt_requires_damage;
     let attacker = owner.filter(|_| names_attacker);
     let hit = Hit {

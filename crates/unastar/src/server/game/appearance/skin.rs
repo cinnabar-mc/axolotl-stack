@@ -1,154 +1,144 @@
 //! Changing a skin during play (`PlayerSkin`).
 //!
-//! The skin a client sends is checked by the rules its login skin passed
-//! (`jolyne::auth::ClientData::validate`), bounded in size, written the way
-//! BDS 1.26.51 forwards a login's skin (`roster::skin`: the geometry parsed
-//! and written again, no PlayFab id, never trusted), kept in the player's
-//! list entry for later joiners, and sent to every other player, whose
-//! player lists hold the old one.
+//! The skin a client sends passes the same check as a login's
+//! ([`roster::checked`](crate::server::game::roster::checked)), which also
+//! writes it the way BDS 1.26.51 forwards a login's skin. It is then kept in
+//! the player's list entry for later joiners and sent to every other player,
+//! whose player lists hold the old one.
 //!
-//! A change costs the server one skin per player online, so a player gets
-//! one every [`SKIN_CHANGE_TICKS`]. The newest skin sent meanwhile waits for
-//! its turn; older ones are forgotten.
+//! What a change can cost (decision 0096):
+//!
+//! - **The game loop** only looks at the size. One thread checks one skin at
+//!   a time for the whole server ([`SkinChecks`]).
+//! - **The checking thread:** a player gets one skin checked every
+//!   [`SKIN_CHANGE_TICKS`], a refused one too. The newest skin sent meanwhile
+//!   waits for its turn; older ones are forgotten.
+//! - **The others' connections:** a shown skin goes to everyone online, so
+//!   the next one waits until it is paid off at [`SKIN_BYTES_PER_TICK`].
 //!
 //! No capture has a `PlayerSkin`: who gets it, the two names in it (sent
 //! empty here) and BDS's limits are not measured.
 
 use bevy_ecs::prelude::*;
-use jolyne::valentine::types::{
-    EnumsSharedTypespersonaArmSizeType, EnumsSharedTypespersonaPieceType, SerializedSkinRef,
-    SkinImage,
-};
+use jolyne::valentine::types::SerializedSkinRef;
 use jolyne::valentine::{McpePacket, PlayerSkinPacket};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use valentine::bedrock::codec::BedrockSized;
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::PlayerSession;
-use crate::server::game::roster::{
-    RosterEntry, geometry_json, is_json_object, is_tint_key, online,
-};
+use crate::server::game::roster::{MAX_SKIN_BYTES, RosterEntry, SkinRefusal, checked, online};
 
-/// The largest skin a player may change to, in bytes on the wire: a 256 by
-/// 256 persona skin with its cape, geometry and face animations fits twice.
-pub const MAX_SKIN_BYTES: usize = 512 * 1024;
-/// The longest side of a skin's images.
-pub const MAX_IMAGE_SIDE: u32 = 1024;
-/// Entries of each of a skin's lists (animations, pieces, tints); the
-/// lists' limits at login.
-const MAX_ANIMATIONS: usize = 32;
-const MAX_PIECES: usize = 128;
-/// Frames of an animated image.
-const MAX_FRAMES: f32 = 1024.0;
 /// Ticks between two skin changes of a player (ten seconds).
 pub const SKIN_CHANGE_TICKS: u64 = 200;
+/// Skin bytes the server sends to players per tick, over all changes (20 MiB
+/// a second). A 64 KiB skin shown to 100 players takes seven ticks.
+pub const SKIN_BYTES_PER_TICK: u64 = 1024 * 1024;
 
-/// Why a skin was refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum SkinRefusal {
-    #[error("the skin is too large")]
-    TooLarge,
-    #[error("the {0} does not match its width and height or is too large")]
-    Image(&'static str),
-    #[error("too many {0}")]
-    TooMany(&'static str),
-    #[error("the skin has no id")]
-    NoId,
-    #[error("the {0} is not a JSON object")]
-    NotJson(&'static str),
-    #[error("unknown {0}")]
-    Unknown(&'static str),
-}
-
-/// The newest skin a player asked for, not applied yet.
+/// The newest skin a player asked for, not checked yet.
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub struct WaitingSkin(Box<SerializedSkinRef>);
+
+/// A skin of the player is being checked.
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+pub struct CheckingSkin;
 
 /// The tick from which a player may change its skin again.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct NextSkinChange(u64);
 
-fn check_image(image: &SkinImage, what: &'static str) -> Result<(), SkinRefusal> {
-    let (width, height) = (image.width, image.height);
-    // The sides first: the product of two larger ones could overflow.
-    let fits = width <= MAX_IMAGE_SIDE
-        && height <= MAX_IMAGE_SIDE
-        && (width == 0) == (height == 0)
-        && image.image_bytes.len() == (width * height * 4) as usize;
-    fits.then_some(()).ok_or(SkinRefusal::Image(what))
+/// A skin to check for a player.
+pub struct SkinJob {
+    player: Entity,
+    skin: Box<SerializedSkinRef>,
 }
 
-/// The skin others are shown for `skin`, or why it is refused.
-pub fn checked(mut skin: SerializedSkinRef) -> Result<SerializedSkinRef, SkinRefusal> {
-    if skin.encoded_size() > MAX_SKIN_BYTES {
-        return Err(SkinRefusal::TooLarge);
-    }
-    if skin.id.is_empty() {
-        return Err(SkinRefusal::NoId);
-    }
-    check_image(&skin.image_data, "skin image")?;
-    if skin.image_data.image_bytes.is_empty() {
-        return Err(SkinRefusal::Image("skin image"));
-    }
-    check_image(&skin.cape_image_data, "cape image")?;
-    if skin.animated_image_data.len() > MAX_ANIMATIONS {
-        return Err(SkinRefusal::TooMany("animations"));
-    }
-    for animation in &skin.animated_image_data {
-        check_image(&animation.skin_image, "animated image")?;
-        // NaN is in no range.
-        if !(0.0..=MAX_FRAMES).contains(&animation.frames) {
-            return Err(SkinRefusal::TooMany("animation frames"));
+/// What a check found.
+pub struct CheckedSkin {
+    player: Entity,
+    skin: Result<Box<SerializedSkinRef>, SkinRefusal>,
+}
+
+impl SkinJob {
+    pub fn check(self) -> CheckedSkin {
+        CheckedSkin {
+            player: self.player,
+            skin: checked(*self.skin).map(Box::new),
         }
     }
-    if skin.persona_pieces.len() > MAX_PIECES || skin.piece_tint_colors.len() > MAX_PIECES {
-        return Err(SkinRefusal::TooMany("persona pieces"));
-    }
-    if skin.persona_pieces.iter().any(|piece| {
-        matches!(
-            piece.piece_type,
-            EnumsSharedTypespersonaPieceType::Unknown
-                | EnumsSharedTypespersonaPieceType::UnknownValue(_)
-        )
-    }) || skin
-        .piece_tint_colors
-        .iter()
-        .any(|tint| !is_tint_key(&tint.key))
-    {
-        return Err(SkinRefusal::Unknown("persona piece type"));
-    }
-    if !matches!(
-        skin.arm_size,
-        EnumsSharedTypespersonaArmSizeType::Slim | EnumsSharedTypespersonaArmSizeType::Wide
-    ) {
-        return Err(SkinRefusal::Unknown("arm size"));
-    }
-    if !is_json_object(&skin.resource_patch) {
-        return Err(SkinRefusal::NotJson("resource patch"));
-    }
-    let geometry = skin.geometry_data.trim();
-    if !geometry.is_empty() && geometry != "null" && !is_json_object(geometry) {
-        return Err(SkinRefusal::NotJson("geometry"));
-    }
-    skin.geometry_data = geometry_json(geometry).into();
-    if skin.geometry_data_min_engine_version.is_empty() {
-        skin.geometry_data_min_engine_version = "0.0.0".into();
-    }
-    skin.full_id = format!("{}{}", skin.id, skin.cape_id).into();
-    // The server's to say, as for a login's skin.
-    skin.play_fab_id = "".into();
-    skin.trusted_skin_flag = "false".into();
-    skin.is_primary_user = false;
-    // Numbers can take more room written BDS's way than the client's.
-    if skin.encoded_size() > MAX_SKIN_BYTES {
-        return Err(SkinRefusal::TooLarge);
-    }
-    Ok(skin)
 }
 
-/// A client asks for another skin. Only its size is looked at here: a skin
-/// is checked when its turn comes ([`apply_waiting_skins`]), so a client
-/// cannot make the server parse one per packet.
+/// The thread that checks skins, started with the first one and ended with
+/// the server. At most one skin per player online is in it.
+#[derive(Resource, Default)]
+pub struct SkinChecks {
+    thread: Option<(UnboundedSender<SkinJob>, UnboundedReceiver<CheckedSkin>)>,
+    /// Bytes of shown skins the connections are still paying off.
+    owed: u64,
+}
+
+impl SkinChecks {
+    fn start() -> Option<(UnboundedSender<SkinJob>, UnboundedReceiver<CheckedSkin>)> {
+        let (jobs, mut waiting) = unbounded_channel::<SkinJob>();
+        let (done, results) = unbounded_channel();
+        std::thread::Builder::new()
+            .name("skin-check".into())
+            .spawn(move || {
+                while let Some(job) = waiting.blocking_recv() {
+                    if done.send(job.check()).is_err() {
+                        return;
+                    }
+                }
+            })
+            .inspect_err(|error| tracing::warn!(%error, "No thread to check skins on"))
+            .ok()?;
+        Some((jobs, results))
+    }
+
+    /// Whether the job was handed over.
+    fn submit(&mut self, job: SkinJob) -> bool {
+        if self.thread.is_none() {
+            self.thread = Self::start();
+        }
+        let Some((jobs, _)) = &self.thread else {
+            return false;
+        };
+        let handed_over = jobs.send(job).is_ok();
+        if !handed_over {
+            // The thread is gone; the next change starts another.
+            self.thread = None;
+        }
+        handed_over
+    }
+
+    /// The next checked skin, once the ones before it are paid off.
+    fn next(&mut self) -> Option<CheckedSkin> {
+        if self.owed > 0 {
+            return None;
+        }
+        self.thread.as_mut()?.1.try_recv().ok()
+    }
+
+    /// Checks nobody runs, with the jobs and the way to answer them.
+    #[cfg(test)]
+    pub fn by_hand() -> (
+        Self,
+        UnboundedReceiver<SkinJob>,
+        UnboundedSender<CheckedSkin>,
+    ) {
+        let (jobs, waiting) = unbounded_channel();
+        let (done, results) = unbounded_channel();
+        let checks = Self {
+            thread: Some((jobs, results)),
+            owed: 0,
+        };
+        (checks, waiting, done)
+    }
+}
+
+/// A client asks for another skin. Only its size is looked at here.
 pub fn change_requested(world: &mut World, player: Entity, packet: PlayerSkinPacket) {
     if world.get::<RosterEntry>(player).map(RosterEntry::uuid) != Some(packet.uuid) {
         tracing::debug!(?player, "Ignoring PlayerSkin for another player");
@@ -163,12 +153,28 @@ pub fn change_requested(world: &mut World, player: Entity, packet: PlayerSkinPac
         .insert(WaitingSkin(Box::new(packet.serialized_skin)));
 }
 
-/// System (exclusive, `NetworkSendSet`): apply the waiting skins whose turn
-/// has come.
-pub fn apply_waiting_skins(
+/// The players whose waiting skin may be next.
+type Waiting = (With<WaitingSkin>, Without<CheckingSkin>);
+
+/// System (exclusive, `NetworkSendSet`): show the checked skins and hand over
+/// the waiting ones whose turn has come.
+pub fn change_skins(
     world: &mut World,
-    waiting: &mut QueryState<(Entity, Option<&NextSkinChange>), With<WaitingSkin>>,
+    waiting: &mut QueryState<(Entity, Option<&NextSkinChange>), Waiting>,
 ) {
+    let mut checks = std::mem::take(&mut *world.get_resource_or_init::<SkinChecks>());
+    checks.owed = checks.owed.saturating_sub(SKIN_BYTES_PER_TICK);
+    while let Some(CheckedSkin { player, skin }) = checks.next() {
+        // The player may have left meanwhile.
+        let Ok(mut entity) = world.get_entity_mut(player) else {
+            continue;
+        };
+        entity.remove::<CheckingSkin>();
+        match skin {
+            Ok(skin) => checks.owed += show(world, player, *skin),
+            Err(refusal) => tracing::debug!(?player, %refusal, "Refused a PlayerSkin"),
+        }
+    }
     let now = world.resource::<TickCounter>().current;
     let due: Vec<Entity> = waiting
         .iter(world)
@@ -177,35 +183,39 @@ pub fn apply_waiting_skins(
         .collect();
     for player in due {
         let mut entity = world.entity_mut(player);
-        // A refused skin takes the turn too: checking it was the cost.
-        entity.insert(NextSkinChange(now + SKIN_CHANGE_TICKS));
         let Some(WaitingSkin(skin)) = entity.take::<WaitingSkin>() else {
             continue;
         };
-        match checked(*skin) {
-            Ok(skin) => show(world, player, skin),
-            Err(refusal) => tracing::debug!(?player, %refusal, "Refused a PlayerSkin"),
+        if checks.submit(SkinJob { player, skin }) {
+            // A refused skin takes the turn too: checking it is the cost.
+            entity.insert((CheckingSkin, NextSkinChange(now + SKIN_CHANGE_TICKS)));
         }
     }
+    world.insert_resource(checks);
 }
 
-/// Keeps `skin` for later joiners and sends it to everyone else online.
-fn show(world: &mut World, player: Entity, skin: SerializedSkinRef) {
+/// Keeps `skin` for later joiners and sends it to everyone else online;
+/// returns the bytes that takes.
+fn show(world: &mut World, player: Entity, skin: SerializedSkinRef) -> u64 {
     let Some(mut entry) = world.get_mut::<RosterEntry>(player) else {
-        return;
+        return 0;
     };
     entry.0.serialized_skin = skin.clone();
+    let size = skin.encoded_size() as u64;
     let packet = McpePacket::from(PlayerSkinPacket {
         uuid: entry.uuid(),
         serialized_skin: skin,
         localized_new_skin_name: "".into(),
         localized_old_skin_name: "".into(),
     });
+    let mut sent = 0;
     for (other, _) in online(world) {
         if other != player
             && let Some(session) = world.get::<PlayerSession>(other)
+            && session.send(packet.clone())
         {
-            let _ = session.send(packet.clone());
+            sent += size;
         }
     }
+    sent
 }

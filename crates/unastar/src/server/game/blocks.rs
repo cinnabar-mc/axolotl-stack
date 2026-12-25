@@ -584,6 +584,24 @@ fn can_mine(world: &World, player: Entity, position: (i32, i32, i32)) -> bool {
     can_interact(world, player, position) && may(world, player, Ability::Mine)
 }
 
+/// Ends the break a player is at, for it and everyone who sees the crack.
+pub(crate) fn abandon_break(world: &mut World, player: Entity) {
+    let Some(mut breaking) = world.get_mut::<BreakingState>(player) else {
+        return;
+    };
+    let position = breaking.position;
+    breaking.stop();
+    if let Some(position) = position {
+        broadcast_level_event(
+            world,
+            position,
+            block_corner(position),
+            LEVEL_EVENT_BLOCK_STOP_BREAK,
+            0,
+        );
+    }
+}
+
 /// What `use` does on an interactive block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BlockUse {
@@ -683,8 +701,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             block_id,
             ..
         } => {
-            if can_interact(world, *entity, *position)
-                && block_at(world, *position) == Some(*block_id)
+            if can_mine(world, *entity, *position) && block_at(world, *position) == Some(*block_id)
             {
                 apply_break_block(world, *entity, position.0, position.1, position.2);
             } else {
@@ -699,11 +716,12 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             face,
             ..
         } => {
-            let upper = if can_interact(world, *entity, *position) {
-                placement_upper(world, *entity, *position, *block_id)
-            } else {
-                None
-            };
+            let upper =
+                if can_interact(world, *entity, *position) && may(world, *entity, Ability::Build) {
+                    placement_upper(world, *entity, *position, *block_id)
+                } else {
+                    None
+                };
             let Some(upper) = upper else {
                 reject_block_event(world, event);
                 return;

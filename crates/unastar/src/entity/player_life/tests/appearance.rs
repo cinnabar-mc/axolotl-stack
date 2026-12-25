@@ -11,14 +11,17 @@ use crate::entity::components::{
 use crate::item::ItemStack;
 use crate::item::test_support::stack;
 use crate::server::game::appearance::equipment::MAX_SHOWN_USER_DATA;
-use crate::server::game::appearance::skin::{MAX_SKIN_BYTES, NextSkinChange, SKIN_CHANGE_TICKS};
+use crate::server::game::appearance::skin::{
+    CheckingSkin, NextSkinChange, SKIN_CHANGE_TICKS, SkinChecks, WaitingSkin,
+};
 use crate::server::game::client_packets::limits::RELAY_BURST;
-use crate::server::game::client_packets::permissions::{Ability, access_of};
-use crate::server::game::roster::RosterEntry;
+use crate::server::game::client_packets::permissions::{Ability, Access, access_of, set_access};
+use crate::server::game::roster::{MAX_SKIN_BYTES, RosterEntry};
 use jolyne::valentine::types::{
     BlockPos, EnumsContainerEnumName, EnumsGameType, EnumsItemUseInventoryTransactionActionType,
     EnumsItemUseOnActorInventoryTransactionActionType, EnumsPlayerActionType,
-    EnumsPlayerPermissionLevel, EnumsRequestAbilityPacketPayloadType, FullContainerName,
+    EnumsPlayerPermissionLevel, EnumsRequestAbilityPacketPayloadType,
+    EnumsSharedTypespersonaPieceType, EnumspersonaAnimatedTextureType, FullContainerName,
     InventoryTransactionPacketTransaction, ItemStackRequestCerealPlaceActionData,
     ItemStackRequestCerealSlotInfoData, ItemStackRequestPacketDataRequestData,
     ItemStackRequestPacketDataRequestDataActionsItem, ItemUseInventoryTransaction,
@@ -37,6 +40,50 @@ impl Harness {
     fn insert(&mut self, component: impl Bundle) {
         let player = self.player;
         self.world().entity_mut(player).insert(component);
+    }
+
+    /// [`Harness::route`] from the client of `session`.
+    fn route_as(&mut self, session: u64, packet: impl Into<McpePacket>) {
+        let packet: McpePacket = packet.into();
+        let mut buf = BytesMut::new();
+        packet.data.encode_inner(&mut buf, 0, 0).unwrap();
+        let borrowed = BorrowedMcpePacket::decode_inner(&mut buf.freeze()).unwrap();
+        self.server.route_packet(session, McpePacketArgs, borrowed);
+    }
+
+    /// The client says it holds hotbar slot `slot`, naming an item it does
+    /// not have.
+    fn report_hand(&mut self, slot: u8) {
+        self.route(MobEquipmentPacket {
+            target_runtime_id: ActorRuntimeId {
+                actor_runtime_id: SESSION,
+            },
+            item: jolyne::valentine::CerealizerNetworkItemStackDescriptorSerializedData {
+                id: network_id("minecraft:diamond_sword"),
+                stacksize: 1,
+                ..Default::default()
+            },
+            slot,
+            selected_slot: slot,
+            container_id: 0,
+        });
+    }
+
+    /// Ticks until no skin of the player waits for its check or its result.
+    fn settle_skins(&mut self) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let player = self.player;
+        loop {
+            self.tick();
+            let world = self.world();
+            if world.get::<WaitingSkin>(player).is_none()
+                && world.get::<CheckingSkin>(player).is_none()
+            {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "never checked");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
 
     fn hold(&mut self, slot: usize, item: ItemStack) {
@@ -170,6 +217,7 @@ fn a_new_viewer_sees_what_a_player_already_wears() {
 
 /// A selection reaches the viewers once a tick, however often the client
 /// scrolled, and shows the server's item, not the one the client names.
+/// Armour follows the server's inventory.
 #[test]
 fn viewers_see_equipment_change_once_a_tick() {
     let mut h = harness(Difficulty::Normal);
@@ -177,19 +225,7 @@ fn viewers_see_equipment_change_once_a_tick() {
     let mut viewer = h.viewer();
 
     for slot in (0..60).map(|step| step % 9).chain([4]) {
-        h.route(MobEquipmentPacket {
-            target_runtime_id: ActorRuntimeId {
-                actor_runtime_id: SESSION,
-            },
-            item: jolyne::valentine::CerealizerNetworkItemStackDescriptorSerializedData {
-                id: network_id("minecraft:diamond_sword"),
-                stacksize: 1,
-                ..Default::default()
-            },
-            slot,
-            selected_slot: slot,
-            container_id: 0,
-        });
+        h.report_hand(slot);
     }
     h.tick();
     let player = h.player;
@@ -213,9 +249,107 @@ fn viewers_see_equipment_change_once_a_tick() {
     let packets = drain(&mut viewer);
     assert!(hands(&packets).is_empty() && armour(&packets).is_empty());
 
+    // The last of a stack placed: reported in the tick that reads the click,
+    // taken from the hand when that tick is over.
+    h.report_hand(4);
+    h.tick();
     h.hold(4, ItemStack::empty());
     h.tick();
-    assert_eq!(hands(&drain(&mut viewer)), [(4, 0, 0)]);
+    assert_eq!(
+        hands(&drain(&mut viewer)),
+        [(4, 0, network_id("minecraft:iron_pickaxe")), (4, 0, 0)]
+    );
+
+    // An item put in the off hand is reported for that window; it selects
+    // no hotbar slot.
+    h.route(MobEquipmentPacket {
+        target_runtime_id: ActorRuntimeId {
+            actor_runtime_id: SESSION,
+        },
+        slot: 1,
+        selected_slot: 1,
+        container_id: OFFHAND_WINDOW,
+        ..Default::default()
+    });
+    h.tick();
+    assert_eq!(h.world().get::<HeldSlot>(player).unwrap().0, 4);
+}
+
+/// BDS 1.26.51, both relay captures: a guest whose client reports no hand
+/// gets a book and quill into its held slot by `/replaceitem`, and the host
+/// beside it is sent no `MobEquipment` in the ten seconds after. (The next
+/// player to see the guest is shown what it holds now: ours.)
+#[test]
+fn a_held_item_the_client_does_not_report_is_not_shown_like_bds() {
+    use crate::server::game::client_packets::tests::PROTOCOL;
+    for run in ["relay", "relay-first"] {
+        let session = |name: &str| -> (f64, Vec<(u64, f64, String, String)>) {
+            let read = |file: &str| {
+                std::fs::read_to_string(format!("{PROTOCOL}/{run}/{name}/{file}")).unwrap()
+            };
+            let about: serde_json::Value = serde_json::from_str(&read("session.json")).unwrap();
+            let timeline = serde_json::from_str(&read("timeline.json")).unwrap();
+            (about["started_unix"].as_f64().unwrap() * 1000.0, timeline)
+        };
+        let (guest_start, guest) = session("guest");
+        let (host_start, host) = session("host");
+        // The guest's script sends it right after its last swing.
+        let swung = guest
+            .iter()
+            .rposition(|(_, _, dir, name)| dir == "c2s" && name == "AnimatePacket")
+            .unwrap();
+        let replaced = guest[swung..]
+            .iter()
+            .find(|(_, _, dir, name)| dir == "c2s" && name == "CommandRequestPacket")
+            .unwrap();
+        let at = replaced.1 + guest_start - host_start;
+        assert!(
+            !guest
+                .iter()
+                .any(|(_, _, dir, name)| dir == "c2s" && name == "MobEquipmentPacket")
+        );
+        // Long enough for ten answers; a mob's equipment comes later.
+        assert!(
+            !host
+                .iter()
+                .any(|(_, t, _, name)| name == "MobEquipmentPacket"
+                    && (at - 500.0..at + 10_000.0).contains(t)),
+            "{run}"
+        );
+    }
+
+    let mut h = harness(Difficulty::Normal);
+    let mut viewer = h.viewer();
+    h.insert(Operator);
+    let player = h.player;
+    let output = crate::command::run_as_player(
+        h.world(),
+        player,
+        "/replaceitem entity @s slot.hotbar 0 writable_book",
+    );
+    assert!(output.unwrap().is_success());
+    h.ticks(3);
+    assert!(hands(&drain(&mut viewer)).is_empty());
+
+    let mut late = join(&mut h.server, 9, "Late", HOME - DVec3::X, None);
+    h.tick();
+    let shown = drain(&mut late)
+        .into_iter()
+        .find_map(|packet| match packet {
+            McpePacketData::AddPlayerPacket(add)
+                if add.target_runtime_id.actor_runtime_id == SESSION =>
+            {
+                Some(add.carried_item.id)
+            }
+            _ => None,
+        });
+    let book = network_id("minecraft:writable_book");
+    assert_eq!(shown, Some(book));
+
+    // An ordinary client reports the item it got, and then it is shown.
+    h.report_hand(0);
+    h.tick();
+    assert_eq!(hands(&drain(&mut viewer)), [(0, 0, book)]);
 }
 
 /// Pages and container contents a viewer cannot see are not sent to it.
@@ -226,6 +360,7 @@ fn bulky_item_data_is_not_shown_to_viewers() {
     let book = stack("minecraft:written_book", 1);
     let plain = book.user_data();
     h.hold(0, book.with_nbt(vec![1_u8; MAX_SHOWN_USER_DATA + 1]));
+    h.report_hand(0);
     h.tick();
     let shown: Vec<_> = drain(&mut viewer)
         .into_iter()
@@ -350,7 +485,7 @@ fn a_skin_change_reaches_the_others_and_later_joiners() {
     let mut h = harness(Difficulty::Normal);
     let mut viewer = h.viewer();
     h.route(skin_change(SESSION, new_skin("second")));
-    h.tick();
+    h.settle_skins();
     let packets = drain(&mut viewer);
     let changes: Vec<_> = packets
         .iter()
@@ -384,6 +519,15 @@ fn a_skin_change_reaches_the_others_and_later_joiners() {
     assert!(listed, "a late joiner's player list has the new skin");
 }
 
+fn piece(
+    piece_type: EnumsSharedTypespersonaPieceType,
+) -> jolyne::valentine::types::SerializedPersonaPieceHandle {
+    jolyne::valentine::types::SerializedPersonaPieceHandle {
+        piece_type,
+        ..Default::default()
+    }
+}
+
 /// Skins that could break other clients, and another player's, change
 /// nothing.
 #[test]
@@ -404,8 +548,8 @@ fn hostile_skins_are_refused() {
         broken(|skin| {
             skin.image_data = jolyne::valentine::types::SkinImage {
                 width: 1,
-                height: 4096,
-                image_bytes: vec![0; 4 * 4096],
+                height: 8192,
+                image_bytes: vec![0; 4 * 8192],
             }
         }),
         broken(|skin| skin.cape_image_data.height = 32),
@@ -432,6 +576,25 @@ fn hostile_skins_are_refused() {
             }]
         }),
         broken(|skin| skin.animation_data = "x".repeat(MAX_SKIN_BYTES).into()),
+        // 125,000 numbers took a quarter of a second to write.
+        broken(|skin| {
+            skin.geometry_data = format!("{{\"a\":[{}1]}}", "1e9,".repeat(125_000)).into()
+        }),
+        // Values a login cannot name.
+        broken(|skin| {
+            skin.animated_image_data = vec![jolyne::valentine::types::AnimatedImageData {
+                skin_image: image(1),
+                animated_texture_type: EnumspersonaAnimatedTextureType::Unknown(4),
+                ..Default::default()
+            }]
+        }),
+        broken(|skin| skin.persona_pieces = vec![piece(EnumsSharedTypespersonaPieceType::Hands)]),
+        broken(|skin| {
+            skin.persona_pieces = vec![piece(EnumsSharedTypespersonaPieceType::Unsupported)]
+        }),
+        broken(|skin| {
+            skin.persona_pieces = vec![piece(EnumsSharedTypespersonaPieceType::UnknownValue(99))]
+        }),
     ];
     let mut h = harness(Difficulty::Normal);
     let mut viewer = h.viewer();
@@ -439,7 +602,7 @@ fn hostile_skins_are_refused() {
     for (index, skin) in cases.into_iter().enumerate() {
         h.world().entity_mut(player).remove::<NextSkinChange>();
         h.route(skin_change(SESSION, skin));
-        h.tick();
+        h.settle_skins();
         assert!(skins(&drain(&mut viewer)).is_empty(), "case {index}");
     }
     h.route(skin_change(VIEWER, new_skin("theirs")));
@@ -456,22 +619,100 @@ fn hostile_skins_are_refused() {
     }
 }
 
-/// A client that changes its skin all the time costs the others one skin per
-/// [`SKIN_CHANGE_TICKS`], and they end up with its newest one.
+/// The game loop hands a skin over and goes on; what the check finds is
+/// applied when it is there, and nothing of the skin before.
+#[test]
+fn skins_are_checked_off_the_game_loop() {
+    let mut h = harness(Difficulty::Normal);
+    let mut viewer = h.viewer();
+    let (checks, mut jobs, done) = SkinChecks::by_hand();
+    h.world().insert_resource(checks);
+    h.route(skin_change(SESSION, new_skin("slow")));
+    h.ticks(3);
+    let job = jobs.try_recv().expect("handed over");
+    assert!(jobs.try_recv().is_err(), "once");
+    assert!(skins(&drain(&mut viewer)).is_empty());
+    let player = h.player;
+    let kept = |h: &mut Harness| {
+        let entry = h.world().get::<RosterEntry>(player).unwrap();
+        entry.0.serialized_skin.id.to_string()
+    };
+    assert_ne!(kept(&mut h), "slow");
+    assert!(done.send(job.check()).is_ok());
+    h.tick();
+    assert_eq!(skins(&drain(&mut viewer)), ["slow"]);
+    assert_eq!(kept(&mut h), "slow");
+
+    // A player that leaves meanwhile is forgotten.
+    h.route_as(VIEWER, skin_change(VIEWER, new_skin("gone")));
+    h.tick();
+    let job = jobs.try_recv().expect("handed over");
+    h.server.despawn_player(VIEWER);
+    assert!(done.send(job.check()).is_ok());
+    h.ticks(2);
+    assert!(
+        !h.drain()
+            .iter()
+            .any(|packet| matches!(packet, McpePacketData::PlayerSkinPacket(_)))
+    );
+}
+
+/// A client that changes its skin all the time costs one check per
+/// [`SKIN_CHANGE_TICKS`], and the others end up with its newest one.
 #[test]
 fn skin_changes_are_rate_limited_and_the_newest_wins() {
     let mut h = harness(Difficulty::Normal);
     let mut viewer = h.viewer();
+    let (checks, mut jobs, done) = SkinChecks::by_hand();
+    h.world().insert_resource(checks);
     h.route(skin_change(SESSION, new_skin("first")));
     h.tick();
-    assert_eq!(skins(&drain(&mut viewer)), ["first"]);
+    assert!(done.send(jobs.try_recv().unwrap().check()).is_ok());
     for index in 0..10 {
         h.route(skin_change(SESSION, new_skin(&format!("later-{index}"))));
         h.tick();
     }
-    assert!(skins(&drain(&mut viewer)).is_empty());
-    h.ticks(SKIN_CHANGE_TICKS as usize);
+    assert_eq!(skins(&drain(&mut viewer)), ["first"]);
+    h.ticks(SKIN_CHANGE_TICKS as usize - 11);
+    assert!(jobs.try_recv().is_err(), "its turn has not come");
+    h.tick();
+    assert!(done.send(jobs.try_recv().unwrap().check()).is_ok());
+    assert!(jobs.try_recv().is_err(), "only the newest");
+    h.tick();
     assert_eq!(skins(&drain(&mut viewer)), ["later-9"]);
+}
+
+/// Large skins of several players are sent one after the other, each paid
+/// off before the next.
+#[test]
+fn shown_skins_wait_for_the_ones_before_them() {
+    let large = |id: &str| SerializedSkinRef {
+        image_data: image(640),
+        ..new_skin(id)
+    };
+    let mut h = harness(Difficulty::Normal);
+    let mut viewer = h.viewer();
+    let (checks, mut jobs, done) = SkinChecks::by_hand();
+    h.world().insert_resource(checks);
+    h.route(skin_change(SESSION, large("steve")));
+    h.route_as(VIEWER, skin_change(VIEWER, large("alex")));
+    h.tick();
+    while let Ok(job) = jobs.try_recv() {
+        assert!(done.send(job.check()).is_ok());
+    }
+    let mut shown = |h: &mut Harness| {
+        h.drain()
+            .into_iter()
+            .chain(drain(&mut viewer))
+            .filter(|packet| matches!(packet, McpePacketData::PlayerSkinPacket(_)))
+            .count()
+    };
+    h.tick();
+    assert_eq!(shown(&mut h), 1);
+    h.tick();
+    assert_eq!(shown(&mut h), 0, "1.6 MB take two ticks");
+    h.tick();
+    assert_eq!(shown(&mut h), 1);
 }
 
 fn bite(target: u64, data: i32) -> ActorEventPacket {
@@ -540,7 +781,7 @@ fn bites_are_relayed_only_while_eating_and_bounded() {
     }
     let relayed = bites(&drain(&mut viewer)).len();
     assert!(
-        (1..=RELAY_BURST as usize).contains(&relayed),
+        (1..=usize::try_from(RELAY_BURST).unwrap()).contains(&relayed),
         "{relayed} relayed"
     );
 }
@@ -898,4 +1139,215 @@ fn abilities_are_not_the_clients_to_take() {
     h.route(ask(Ability::Flying as i32));
     assert!(flies(&mut h));
     assert_eq!(shown_access(&h.drain(), SESSION), None);
+}
+
+fn click(at: IVec3) -> InventoryTransactionPacket {
+    InventoryTransactionPacket {
+        transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(Box::new(
+            ItemUseInventoryTransaction {
+                action_type: EnumsItemUseInventoryTransactionActionType::Place,
+                position: BlockPos {
+                    x: at.x,
+                    y: at.y,
+                    z: at.z,
+                },
+                face: 1,
+                ..Default::default()
+            },
+        )),
+        ..Default::default()
+    }
+}
+
+/// A player made a visitor with a chest open takes nothing more out of it;
+/// a break stops and a sleeper gets up.
+#[test]
+fn a_player_that_loses_its_abilities_stops_what_it_was_doing() {
+    use crate::entity::components::BreakingState;
+    use crate::entity::player_life::sleep::Sleeping;
+    let mut h = harness(Difficulty::Normal);
+    let player = h.player;
+    let at = HOME.floor().as_ivec3() + IVec3::Z;
+    let placed = crate::command::execute(
+        h.world(),
+        crate::command::CommandSource::server(),
+        &format!("/setblock {} {} {} chest", at.x, at.y, at.z),
+    );
+    assert!(placed.is_success());
+    let diamonds = stack("minecraft:diamond", 5);
+    assert!(crate::server::game::command_set_container_slot(
+        h.world(),
+        at,
+        0,
+        diamonds
+    ));
+    let left = |h: &mut Harness| {
+        crate::server::game::command_container_slots(h.world(), at).unwrap()[0].clone()
+    };
+    h.route(click(at));
+    h.tick();
+    let opened = |packets: &[McpePacketData]| {
+        packets
+            .iter()
+            .any(|packet| matches!(packet, McpePacketData::ContainerOpenPacket(_)))
+    };
+    assert!(opened(&h.drain()));
+
+    let take = |h: &mut Harness, id: i32| {
+        let slot = |container_name, net_id_variant| ItemStackRequestCerealSlotInfoData {
+            fullcontainername: FullContainerName {
+                container_name,
+                dynamic_id: None,
+            },
+            slot: 0,
+            net_id_variant,
+        };
+        let net_id = left(h).net_id;
+        let held = {
+            let main = h.world().get::<MainInventory>(player).unwrap();
+            let held = main.0.item(0).unwrap();
+            if held.is_empty() { 0 } else { held.net_id }
+        };
+        h.route(ItemStackRequestPacket {
+            requests: vec![ItemStackRequestPacketDataRequestData {
+                client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 { id },
+                actions: vec![
+                    ItemStackRequestPacketDataRequestDataActionsItem::PlaceActionData(
+                        ItemStackRequestCerealPlaceActionData {
+                            amount: 1,
+                            source: slot(EnumsContainerEnumName::Levelentitycontainer, net_id),
+                            destination: slot(EnumsContainerEnumName::Hotbarcontainer, held),
+                            ..Default::default()
+                        },
+                    ),
+                ],
+                ..Default::default()
+            }],
+        });
+    };
+    take(&mut h, -1);
+    h.tick();
+    assert_eq!(left(&mut h).count, 4, "a member takes one");
+    h.drain();
+
+    // The request is already queued when the level changes.
+    take(&mut h, -3);
+    set_access(h.world(), player, PermissionLevel::Visitor.into());
+    h.tick();
+    assert_eq!(left(&mut h).count, 4);
+    assert!(h.drain().iter().any(|packet| matches!(packet,
+        McpePacketData::ContainerClosePacket(close) if close.server_initiated_close)));
+    take(&mut h, -5);
+    h.tick();
+    assert_eq!(left(&mut h).count, 4);
+
+    // Its own inventory stays open to a visitor.
+    set_access(h.world(), player, PermissionLevel::Member.into());
+    h.world()
+        .get_mut::<ContainerWindows>(player)
+        .unwrap()
+        .open(ScreenKind::Inventory);
+    set_access(h.world(), player, PermissionLevel::Visitor.into());
+    let windows = h.world().get::<ContainerWindows>(player).unwrap();
+    assert_eq!(windows.screen(), ScreenKind::Inventory);
+
+    set_access(h.world(), player, PermissionLevel::Member.into());
+    let position = reported(h.feet());
+    h.route(PlayerAuthInputPacket {
+        position: Vec3 {
+            x: position.x as f32,
+            y: position.y as f32,
+            z: position.z as f32,
+        },
+        player_block_actions: Some(vec![PlayerBlockActionData {
+            player_action_type: EnumsPlayerActionType::Startdestroyblock,
+            position: BlockPos {
+                x: at.x + 1,
+                y: at.y - 1,
+                z: at.z,
+            },
+            facing: 1,
+        }]),
+        ..Default::default()
+    });
+    h.tick();
+    let breaking = |h: &mut Harness| {
+        let state = h.world().get::<BreakingState>(player).unwrap();
+        state.position.is_some()
+    };
+    assert!(breaking(&mut h));
+    let no_mining = Access::custom(0x3F & !Ability::Mine.bit());
+    set_access(h.world(), player, no_mining);
+    assert!(!breaking(&mut h));
+
+    h.insert(Sleeping {
+        head: HOME.floor().as_ivec3(),
+        since: 0,
+    });
+    set_access(h.world(), player, PermissionLevel::Visitor.into());
+    assert!(h.world().get::<Sleeping>(player).is_none());
+}
+
+/// An arrow does not do what its shooter may not, whenever the bow was
+/// drawn.
+#[test]
+fn a_visitors_arrow_hurts_nobody() {
+    let mut h = harness(Difficulty::Normal);
+    let cow = h.cow();
+    let player = h.player;
+    for (level, hurts) in [
+        (PermissionLevel::Visitor, false),
+        (PermissionLevel::Member, true),
+    ] {
+        set_access(h.world(), player, level.into());
+        // Two blocks west, half a cow high.
+        *h.world()
+            .get_mut::<crate::entity::components::Rotation>(player)
+            .unwrap() = crate::entity::components::Rotation::new(90.0, 25.0);
+        let before = h.world().get::<Health>(cow).unwrap().current;
+        let arrow = unastar_data::actor_identifiers::ActorType::Arrow;
+        crate::entity::projectile::launch(h.world(), player, arrow, None).expect("an arrow");
+        h.ticks(5);
+        let hurt = h.world().get::<Health>(cow).unwrap().current < before;
+        assert_eq!(hurt, hurts, "{level}");
+    }
+}
+
+/// The longest message BDS takes still reaches the others, but a client
+/// cannot repeat it: it is paid off before the next is heard.
+#[test]
+fn long_chat_messages_are_paid_off() {
+    use jolyne::valentine::TextPacket;
+    use jolyne::valentine::types::{
+        TextPacketPayloadAuthorAndMessage, TextPacketPayloadAuthorAndMessageMessageType,
+    };
+    let mut h = harness(Difficulty::Normal);
+    let chat = TextPacket {
+        localize: false,
+        body: TextPacketBody::AuthorAndMessage(TextPacketPayloadAuthorAndMessage {
+            message_type: TextPacketPayloadAuthorAndMessageMessageType::Chat,
+            player_name: "Steve".into(),
+            message: "x".repeat(60_000).into(),
+        }),
+        senders_xuid: "".into(),
+        platform_id: "".into(),
+        filtered_message: None,
+    };
+    let said = |h: &mut Harness| {
+        for _ in 0..20 {
+            h.route(chat.clone());
+        }
+        h.tick();
+        let events = h.world().resource_mut::<EventBuffer>().drain();
+        events
+            .iter()
+            .filter(|event| matches!(event, ServerEvent::PlayerChat { .. }))
+            .count()
+    };
+    h.world().resource_mut::<EventBuffer>().drain();
+    assert_eq!(said(&mut h), 1);
+    assert_eq!(said(&mut h), 0);
+    // 118 relays, of which 40 were left, at two a tick.
+    h.ticks(60);
+    assert_eq!(said(&mut h), 1);
 }

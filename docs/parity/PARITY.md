@@ -18,7 +18,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 244 | 1072 | 787 | 175 | 85.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
-| [Protocol](#protocol) | 231 | 86 | 36 | 50 | 43 | 16 | 43.3% |
+| [Protocol](#protocol) | 231 | 86 | 36 | 52 | 41 | 16 | 43.3% |
 | [World generation](#world-generation) | 1275 | 87 | 406 | 666 | 9 | 107 | 57.8% |
 | [Gameplay systems](#gameplay-systems) | 72 | 17 | 48 | 6 | 1 | 0 | 9.7% |
 
@@ -606,7 +606,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 35 | 14 | 19 | 6 | 6 | 33.8% |
+| bidirectional | 80 | 35 | 14 | 21 | 4 | 6 | 33.8% |
 | clientbound | 146 | 51 | 22 | 31 | 32 | 10 | 46.3% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% |
 
@@ -640,14 +640,17 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a client that may run /gamemode changes its own mode from its settings screen, any other is sent the mode it has: `SetPlayerGameTypePacket`
 - a client's bite (event 57) is relayed with the eaten item as data, network id above 16 bits of data value, as public server software does: `ActorEventPacket`
 - a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `LevelSoundEventPacket`
+- a list over 64 emotes is dropped: `EmoteListPacket`
 - a player gets at most 16384 answers a tick to copies and to sub-chunks outside its view or the world; the rest is dropped, and of each further request that tick only the first 1024 entries are read: `SubChunkRequestPacket`
-- a player has 40 relayed actions at once and 2 more a tick; a faster client is not heard: `ActorEventPacket`, `AnimatePacket`
+- a player has 40 relayed actions at once and 2 more a tick, one more for every 512 bytes; a faster client is not heard: `ActorEventPacket`, `AnimatePacket`, `EmoteListPacket`, `EmotePacket`, `TextPacket`
 - a player's armour is sent whole after AddPlayer when it wears any, and on every change: `MobArmorEquipmentPacket`
-- a player's off hand is sent as slot 1 of window 119, as BDS sends a mob's: `MobEquipmentPacket`
-- a skin is at most 512 KiB, its images at most 1024 a side, and one change every 10 seconds is shown, the newest: `PlayerSkinPacket`
+- a player's off hand is sent when it changes, as slot 1 of window 119 like a mob's: `MobEquipmentPacket`
+- a reported hand is shown once a tick, with what the server holds; no capture has a client reporting one: `MobEquipmentPacket`
 - an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`
+- an emote without a UUID, longer than 5 minutes or with a platform id over 64 bytes is dropped, and an XUID in it is the sender's: `EmotePacket`
 - an item that is not a block item (doors, hoppers, cakes, ...) is named by its native name key; measured for the flower pot, the oak sign, five minecarts and the end crystal only: `GuiDataPickItemPacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
+- at most 2 MiB, images at most 4096 a side, 65,536 values in the geometry; one change every 10 seconds, the newest; 20 MiB of changed skins a second for the server: `PlayerSkinPacket`
 - creative players may switch flying and spectators may start it; every other request is answered with the abilities the player has (BDS's answer is not measured): `RequestAbilityPacket`
 - everyone else online gets the change, with empty skin names: `PlayerSkinPacket`
 - item data over 2 KiB is not shown to viewers: `MobEquipmentPacket`
@@ -655,7 +658,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - standing signs of every wood give their sign item, as the oak one does: `GuiDataPickItemPacket`
 - the custom abilities are the low eight bits in the order of UpdateAbilities: `RequestPermissionsPacket`
 - the skin is written as BDS writes a login's (never trusted, no PlayFab id, geometry rewritten): `PlayerSkinPacket`
-- viewers get what the server holds, once a tick (decision 0096); BDS showed nothing for a held item a command replaced on a client that sends no inputs: `MobEquipmentPacket`
 
 ## World generation
 
@@ -797,7 +799,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `interface.chat`: plain chat is relayed (cancellable by plugins) and /tell, /me, /say, /tellraw and /list answer like BDS; plain chat formatting is not checked against BDS
 - `interface.player_list`: the player list, classic and persona skins and emotes match BDS; skins changed during play are shown and kept, but were not compared with BDS (protocol PlayerSkinPacket); the locator bar is not implemented
 - `interface.scoreboard`: objectives, scores and the sidebar, list and belowname displays answer and reach players as BDS sends them, saved with the world (the scoreboard command row); the scores of actors that die are not measured; Bedrock has no teams
-- `interface.sounds_particles`: block break/place, cracking, container, door-break, eating, drinking, throwing, item, landing and equip sounds and some mob sounds and particles; BDS sends no sound for a hurt player or a picked up item in the race and mining captures (clients play those themselves); no capture has a player walk more than a few steps, so whether BDS sends footsteps is not measured, nor whether a creative player's landing sounds, and whether BDS relays a client's own sounds
+- `interface.sounds_particles`: block break/place, cracking, container, door-break, eating, drinking, throwing, item, landing and equip sounds and some mob sounds and particles; BDS sends no sound for a hurt player or a picked up item in the race and mining captures (clients play those themselves); no capture has a player walk more than a few steps, so whether BDS sends footsteps is not measured; nor is whether a creative player's landing sounds or BDS relays a client's own sounds
 - 1 more partial rows with other gaps (see [systems.toml](systems.toml))
 
 **mobs**
@@ -819,7 +821,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **player**
 
-- `player.abilities_permissions`: abilities follow the game mode; member and operator answer like BDS, visitor and custom levels are given by /permission set and the player list of the pause screen and enforced for breaking, placing, using blocks, containers, hitting and using items on actors; not for arrows, thrown items or picking items up; no default permission level setting (BDS's default-player-permission-level); custom abilities are not saved
+- `player.abilities_permissions`: abilities follow the game mode; member and operator answer like BDS, visitor and custom levels are given by /permission set and the player list of the pause screen and enforced for breaking, placing, using blocks, containers, hurting by hand and with projectiles, and using items on actors; losing one closes the block's window, stops the break and wakes the sleeper; not enforced for splash potions or picking items up; no default permission level setting (BDS's default-player-permission-level); custom abilities are not saved
 - `player.block_breaking`: in creative, a PredictDestroyBlock without a StartDestroyBlock in its input is refused like one on air, which BDS was not seen doing; of the block action types BDS cannot read in an input only CreativeDestroyBlock was measured; this server sends the block changes of a tick after the next inputs' corrections, BDS before them
 - `player.block_placing`: how each block is placed, connects and is supported is in its own row (blocks) and its item's block_placer row (items), which list what is missing; bone meal follows public references
 - `player.books`: writing, signing and the interact text of a held book answer as in the BDS 1.26.51 book capture; no books on lecterns and no copying of a written book
@@ -845,6 +847,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a block that is blown up, pops off or is destroyed by a command drops no experience: `player.experience`
 - a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so past the speeds the runs show the copy follows its client between a limit just above them and none at all, or 1.8 up: `player.movement`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
+- a client that repeats long messages is not heard until they are paid off (512 bytes a relay, 40 relays a second): `interface.chat`
 - a craft doLimitedCrafting refuses answers status 3 (action request not allowed); BDS's status is not measured: `crafting.recipe_book`
 - a current next to a cell without water that would not stop a body follows the water under that cell: no BDS run shows it for a player, and it is judged: `player.movement`
 - a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `interface.sounds_particles`

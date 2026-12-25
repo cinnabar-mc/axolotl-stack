@@ -21,7 +21,7 @@ use crate::server::broadcast::add_player_game_type;
 use crate::world::rules::Difficulty;
 
 pub fn difficulty_requested(world: &mut World, player: Entity, request: &SetDifficultyPacket) {
-    if !limits::take(world, player) {
+    if !limits::take(world, player, 0) {
         return;
     }
     let difficulty = [
@@ -48,7 +48,7 @@ pub fn difficulty_requested(world: &mut World, player: Entity, request: &SetDiff
 }
 
 pub fn game_type_requested(world: &mut World, player: Entity, request: &SetPlayerGameTypePacket) {
-    if !limits::take(world, player) {
+    if !limits::take(world, player, 0) {
         return;
     }
     if may(world, player, Ability::OperatorCommands) {

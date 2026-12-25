@@ -11,8 +11,9 @@
 //!
 //! The server refuses what an ability a player lacks would allow ([`may`]):
 //! breaking blocks, using items on blocks and placing, doors and other
-//! blocks that react to a use, containers and stations, and hitting players
-//! or mobs. Whom BDS lets send these packets, how it answers a refused one
+//! blocks that react to a use, containers and stations, and hurting players
+//! or mobs by hand or with a projectile. Losing an ability also ends what the
+//! player was doing with it ([`set_access`]). Whom BDS lets send these packets, how it answers a refused one
 //! and what a visitor's `UpdateAbilities` holds are not measured.
 
 use bevy_ecs::prelude::*;
@@ -25,6 +26,7 @@ use super::limits;
 use crate::command::Operator;
 use crate::command::exec::{PermissionLevel, give_level};
 use crate::entity::components::{GameMode, Player, PlayerSession, PlayerState, RuntimeEntityId};
+use crate::entity::player_life::sleep::{WakeCause, wake};
 use crate::server::game::join::player_abilities;
 
 /// An ability, by its bit in `UpdateAbilities` and its number in
@@ -126,10 +128,41 @@ pub fn may(world: &World, player: Entity, ability: Ability) -> bool {
     access_of(world, player).has(ability)
 }
 
+/// Whether `attacker`, when it is a player, may hurt `target`.
+pub fn may_hurt(world: &World, attacker: Entity, target: Entity) -> bool {
+    let ability = if world.get::<Player>(target).is_some() {
+        Ability::AttackPlayers
+    } else {
+        Ability::AttackMobs
+    };
+    world.get::<Player>(attacker).is_none() || may(world, attacker, ability)
+}
+
 /// Gives `player` an access: the operator marker the commands look at and,
 /// for a visitor or custom player, its own abilities. The caller tells the
 /// clients.
+///
+/// What the player is doing with an ability it loses ends here, because only
+/// its start is checked elsewhere: the window of a block closes, a break
+/// stops and a sleeper gets up. An item in use needs no end: anyone may eat,
+/// and what a drawn bow shoots is checked when it hits ([`may_hurt`]).
+/// Whatever is started once and then goes on (riding) belongs here too.
 pub fn set_access(world: &mut World, player: Entity, access: Access) {
+    let before = access_of(world, player);
+    write_access(world, player, access);
+    let lost = |ability| before.has(ability) && !access.has(ability);
+    if lost(Ability::OpenContainers) {
+        crate::server::game::inventory::close_block_window(world, player);
+    }
+    if lost(Ability::Mine) {
+        crate::server::game::blocks::abandon_break(world, player);
+    }
+    if lost(Ability::DoorsAndSwitches) {
+        wake(world, player, WakeCause::Woken);
+    }
+}
+
+fn write_access(world: &mut World, player: Entity, access: Access) {
     let mut player = world.entity_mut(player);
     if access.has(Ability::OperatorCommands) {
         player.insert(Operator);
@@ -215,7 +248,7 @@ pub fn permissions_requested(
     sender: Entity,
     request: &RequestPermissionsPacket,
 ) {
-    if !limits::take(world, sender) {
+    if !limits::take(world, sender, 0) {
         return;
     }
     let Some(target) = player_with_id(world, request.target_player_ids_raw_id) else {
@@ -236,7 +269,7 @@ pub fn permissions_requested(
 /// game mode that flies (a spectator always does); any other request is
 /// answered with the abilities the player has.
 pub fn ability_requested(world: &mut World, player: Entity, request: &RequestAbilityPacket) {
-    if !limits::take(world, player) {
+    if !limits::take(world, player, 0) {
         return;
     }
     let flying = (request.ability == Ability::Flying as i32

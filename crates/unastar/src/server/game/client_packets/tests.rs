@@ -252,7 +252,7 @@ fn hostile_emotes_are_bounded() {
                 relay_emote(world, sender, &emote);
                 other.try_recv().is_ok()
             })
-            .count() as u32
+            .count() as i64
     };
     assert_eq!(flood(&mut world, &mut other), limits::RELAY_BURST - 1);
     world

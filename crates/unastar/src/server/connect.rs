@@ -52,7 +52,9 @@ pub struct AcceptedJoin {
     pub saved_data: Option<PlayerData>,
     /// The enchanting seed sent in StartGame.
     pub enchanting_seed: u32,
-    pub client_data: ClientData,
+    /// The player's list entry (name, skin, platform), as the client itself
+    /// was sent it.
+    pub roster_entry: crate::server::game::roster::RosterEntry,
     /// The player's place in the online roster; give it to the game loop
     /// with [`Reservation::keep`](crate::server::game::roster::Reservation::keep)
     /// once it has the player, or drop it to free the place.
@@ -203,17 +205,27 @@ pub async fn accept_join_sequence(
     // opens the StartGame batch with the count, the player's own list entry
     // and the clock state (member join fixtures 00011-00013).
     let reservation = world.roster.reserve(session_id);
-    let own = crate::server::game::roster::RosterEntry::new(
-        identity.uuid(),
-        session_id as i64,
-        identity.display_name(),
-        identity.xuid(),
-        &client_data,
-        reservation.colour(),
+    // On a blocking thread: checking a large skin takes a tenth of a second.
+    let (uuid, colour) = (identity.uuid(), reservation.colour());
+    let (name, xuid) = (
+        identity.display_name().to_owned(),
+        identity.xuid().map(str::to_owned),
     );
+    let roster_entry = tokio::task::spawn_blocking(move || {
+        crate::server::game::roster::RosterEntry::new(
+            uuid,
+            session_id as i64,
+            &name,
+            xuid.as_deref(),
+            &client_data,
+            colour,
+        )
+    })
+    .await
+    .expect("building a player's list entry panicked");
     join_params.before_start_game = crate::server::game::roster::before_start_game(
         world.state.sleeping_players(reservation.online()),
-        &own,
+        &roster_entry,
         world.state.time(),
     );
 
@@ -228,7 +240,7 @@ pub async fn accept_join_sequence(
         position: initial_position,
         saved_data,
         enchanting_seed,
-        client_data,
+        roster_entry,
         reservation,
     })
 }

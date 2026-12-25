@@ -216,6 +216,8 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             _ => None,
         };
         let closing = matches!(action, InventoryAction::ContainerClose(_));
+        let reports_hand = matches!(&action,
+            InventoryAction::MobEquipment(pk) if pk.container_id == INVENTORY_WINDOW);
         let mut drops = Vec::new();
         let mut handled = None;
         {
@@ -300,6 +302,9 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             super::containers::stop_viewing(world, entity, screen);
         }
         throw(world, entity, position, drops);
+        if reports_hand && let Ok(mut player) = world.get_entity_mut(entity) {
+            player.insert(super::appearance::equipment::HandReport::default());
+        }
         if fatal {
             world.entity_mut(entity).insert(FatalInventoryRequest);
         }
@@ -669,6 +674,35 @@ fn empty_ui(ui: &mut Inventory, main: &mut Inventory, can_drop: bool) -> (bool, 
     (moved, drops)
 }
 
+/// Close the window of a block (a container, crafting table or station) from
+/// the server side; what the player left in its slots goes back to it.
+pub(crate) fn close_block_window(world: &mut World, player: Entity) {
+    let Some(mut windows) = world.get_mut::<ContainerWindows>(player) else {
+        return;
+    };
+    let screen = windows.screen();
+    let container_type = match screen {
+        ScreenKind::None | ScreenKind::Inventory => return,
+        ScreenKind::Workbench => WireContainerType::Workbench.byte(),
+        ScreenKind::Block(block) => block.kind.wire_type() as u8,
+        ScreenKind::Station(station) => station.kind.window().container_type as u8,
+    };
+    let Some(container_id) = windows.close() else {
+        return;
+    };
+    if let ScreenKind::Block(block) = screen {
+        super::containers::stop_viewing(world, player, block);
+    }
+    if let Some(session) = world.get::<PlayerSession>(player) {
+        let _ = session.send(McpePacket::from(ContainerClosePacket {
+            container_id,
+            container_type,
+            server_initiated_close: true,
+        }));
+    }
+    return_ui_items(world, player);
+}
+
 /// Give `player` back what a window the server closed held, as a close by the
 /// client does.
 fn return_ui_items(world: &mut World, player: Entity) {
@@ -726,7 +760,10 @@ fn handle_mob_equipment(
     players: &mut Query<PlayerInventory>,
     events: &mut ResMut<InventoryEvents>,
 ) {
-    if let Ok(mut player) = players.get_mut(entity) {
+    // An off-hand report names that window; it selects nothing.
+    if pk.container_id == INVENTORY_WINDOW
+        && let Ok(mut player) = players.get_mut(entity)
+    {
         let old_slot = player.held_slot.0;
         // Describe the committed (clamped) selection so a repeated
         // out-of-range request is not reported as another change.

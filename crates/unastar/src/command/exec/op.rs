@@ -2,7 +2,7 @@
 //!
 //! All are `admin` commands: BDS answers an operator typing them with
 //! `commands.generic.error.permissions` (measured), so in practice only the
-//! console runs them. `/op` and `/deop` grant or revoke [`Operator`] on
+//! console runs them. `/op` and `/deop` grant or revoke `Operator` on
 //! online players, tell the player (`commands.op.message`), resend its
 //! abilities to everyone and answer `commands.op.success` /
 //! `commands.deop.success` (or `.failed` when there is nothing to change).
@@ -14,13 +14,13 @@
 //! won't persist permissions on disk.` and the change lasts until the
 //! server stops (the [`OperatorList`] keeps it for rejoins).
 
-use crate::command::Operator;
 use crate::command::prelude::*;
 use crate::entity::components::{Player, PlayerSession};
 use crate::server::game::client_packets::permissions::{
-    Access, access_of, announce_abilities, set_access,
+    Ability, Access, access_of, announce_abilities, set_access,
 };
 use bevy_ecs::prelude::Resource;
+use jolyne::valentine::types::EnumsPlayerPermissionLevel;
 
 /// One `permissions.json` entry, in BDS's field order. A level other than
 /// `visitor`, `member` or `operator` fails the file's load.
@@ -36,7 +36,7 @@ const NOT_PERSISTED: &str = "Missing id, won't persist permissions on disk.";
 /// Who is an operator: names (ASCII case-insensitive) or XUIDs, initialized
 /// from the config's `operators` and changed by `/op` and `/deop` for the
 /// session, and the levels `permissions.json` stores by XUID, which decide
-/// for the players they list. Joining players are granted [`Operator`] when
+/// for the players they list. Joining players are granted `Operator` when
 /// the list says so.
 #[derive(Resource, Debug, Clone, Default)]
 pub struct OperatorList {
@@ -151,8 +151,15 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
     let mut output = CommandOutput::default();
     for player in players {
         let name = ctx.name(player);
-        let is_operator = ctx.world.get::<Operator>(player).is_some();
-        if is_operator == grant {
+        // A custom player who may run operator commands is no operator yet, and
+        // has something to lose.
+        let access = access_of(ctx.world, player);
+        let nothing_to_do = if grant {
+            access.level == EnumsPlayerPermissionLevel::Operator
+        } else {
+            !access.has(Ability::OperatorCommands)
+        };
+        if nothing_to_do {
             output.add_failure(format!("{key_prefix}.failed"), vec![name]);
             continue;
         }
@@ -383,7 +390,7 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
 mod tests {
     use super::*;
     use crate::command::exec::test_support::Harness;
-    use crate::command::{CommandSource, execute};
+    use crate::command::{CommandSource, Operator, execute};
     use crate::server::PlayerSpawnData;
     use jolyne::valentine::McpePacketData;
     use jolyne::valentine::types::EnumsCommandPermissionLevel;
@@ -538,6 +545,25 @@ mod tests {
         console(&mut h, "/op Gwen");
         assert_eq!(abilities(&mut h), Some((Level::Operator, 0xFF)));
         assert_eq!(level(&mut h), PermissionLevel::Operator);
+    }
+
+    /// A custom player who may run operator commands is not an operator:
+    /// `/op` makes it one, and `/deop` takes the commands away.
+    #[test]
+    fn custom_players_with_operator_commands_can_be_opped_and_deopped() {
+        use crate::server::game::client_packets::permissions::OPERATOR_ABILITIES;
+        for (command, level) in [
+            ("/op Hugo", PermissionLevel::Operator),
+            ("/deop Hugo", PermissionLevel::Member),
+        ] {
+            let mut h = Harness::new();
+            let hugo = h.player("Hugo", false);
+            set_access(h.world(), hugo, Access::custom(OPERATOR_ABILITIES));
+            assert!(h.world().get::<Operator>(hugo).is_some());
+            assert!(console(&mut h, command).is_success(), "{command}");
+            assert_eq!(access_of(h.world(), hugo), Access::from(level));
+            assert!(!console(&mut h, command).is_success(), "{command} again");
+        }
     }
 
     /// A signed-in player's level survives a restart through

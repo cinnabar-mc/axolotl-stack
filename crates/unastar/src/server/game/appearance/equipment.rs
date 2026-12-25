@@ -4,13 +4,22 @@
 //! any, its off hand (`MobEquipment`) and armour (`MobArmorEquipment`) right
 //! after. BDS 1.26.51 sends nothing after the `AddPlayer` of a player that
 //! carries nothing (`protocol/relay`, `relay-first` and `abilities` host
-//! timelines). When something changes, the viewers that already see the
-//! player get the packet of what changed once, at the end of the tick, so a
-//! client that scrolls its hotbar or swaps armour many times a tick costs
-//! them one packet of each kind.
+//! timelines).
 //!
-//! What is shown is the server's inventory (decision 0096). The packets'
-//! slots are the ones a client sends for its hotbar and the ones BDS sends
+//! When something changes, who tells the viewers (decision 0096)?
+//!
+//! - **The held item** follows its client: a client reports its hand
+//!   (`MobEquipment`) when it selects a slot or what it holds changes, and
+//!   that report is what viewers are told of ([`HandReport`]). A change the
+//!   client has not reported is not shown: BDS sends the others nothing when
+//!   `/replaceitem` changes the held item of a client that reports none
+//!   (`protocol/relay` and `relay-first`, one change each).
+//! - **Off hand and armour** follow the server's inventory. A client has no
+//!   packet for its armour, so it cannot be the one to tell.
+//!
+//! Either way viewers are shown the server's item, never the one a client
+//! names, and at most one packet of each kind a tick, however often a client
+//! scrolls its hotbar or swaps armour. The packets' slots are the ones a client sends for its hotbar and the ones BDS sends
 //! for a mob's off hand (`entity::mob::gear::replicate`); how BDS names them
 //! for a player was not measured.
 
@@ -41,8 +50,8 @@ use crate::server::game::types::{ItemRegistryResource, ServerConfigResource};
 /// ours.
 pub const MAX_SHOWN_USER_DATA: usize = 2048;
 
-/// What a player's viewers were last sent of its hands and armour, as it
-/// goes on the wire.
+/// A player's hands and armour at the end of the last tick, as they go on
+/// the wire.
 #[derive(Component, Debug, Clone, PartialEq, Default)]
 pub struct ShownEquipment {
     /// The selected hotbar slot.
@@ -87,7 +96,7 @@ impl ShownEquipment {
         }
     }
 
-    /// The held item, for `AddPlayer`.
+    /// The held item, for `AddPlayer`, reported or not.
     pub fn held(&self) -> &WireItem {
         &self.main
     }
@@ -105,13 +114,11 @@ impl ShownEquipment {
         offhand.into_iter().chain(armour)
     }
 
-    /// The packets that turn what `before` showed into this.
+    /// The packets for the off hand and armour that changed since `before`.
     fn changes(&self, before: &Self, runtime_id: i64) -> impl Iterator<Item = McpePacket> + use<> {
-        let main = (self.slot != before.slot || self.main != before.main)
-            .then(|| hand_packet(runtime_id, &self.main, self.slot, 0));
         let offhand = (self.offhand != before.offhand).then(|| self.offhand_packet(runtime_id));
         let armour = (self.armour != before.armour).then(|| self.armour_packet(runtime_id));
-        main.into_iter().chain(offhand).chain(armour)
+        offhand.into_iter().chain(armour)
     }
 
     fn offhand_packet(&self, runtime_id: i64) -> McpePacket {
@@ -172,8 +179,59 @@ type Touched = (
     )>,
 );
 
+/// The player's client reported its hand (`MobEquipment`) this tick: its
+/// viewers are told what the server has there, at the end of this tick and
+/// again after the next one if that changed it, because the item of a placed
+/// block is taken only once the tick that read its packets is over.
+#[derive(Component, Debug)]
+#[component(storage = "SparseSet")]
+pub struct HandReport {
+    ticks_left: u8,
+    sent: Option<(u8, WireItem)>,
+}
+
+impl Default for HandReport {
+    fn default() -> Self {
+        Self {
+            ticks_left: 2,
+            sent: None,
+        }
+    }
+}
+
+/// System (`NetworkSendSet`, after [`sync_player_equipment`]): tell the
+/// viewers of every player that reported its hand.
+pub fn show_reported_hands(
+    mut commands: Commands,
+    mut players: Query<(
+        Entity,
+        &RuntimeEntityId,
+        &ShownEquipment,
+        Option<&ActorViewers>,
+        &mut HandReport,
+    )>,
+    sessions: Query<&PlayerSession>,
+) {
+    for (player, runtime_id, shown, viewers, mut report) in &mut players {
+        let hand = (shown.slot, shown.main.clone());
+        if report.sent.as_ref() != Some(&hand) {
+            let packet = hand_packet(runtime_id.0, &hand.1, hand.0, 0);
+            for viewer in viewers.map_or(&[][..], |viewers| viewers.viewers.as_slice()) {
+                if let Ok(session) = sessions.get(*viewer) {
+                    let _ = session.send(packet.clone());
+                }
+            }
+            report.sent = Some(hand);
+        }
+        report.ticks_left -= 1;
+        if report.ticks_left == 0 {
+            commands.entity(player).remove::<HandReport>();
+        }
+    }
+}
+
 /// System (`NetworkSendSet`, before new viewers are sent `AddPlayer`): send
-/// each player's changed hands and armour to the players that see it.
+/// each player's changed off hand and armour to the players that see it.
 pub fn sync_player_equipment(
     mut players: Query<Worn, Touched>,
     sessions: Query<&PlayerSession>,
@@ -254,7 +312,7 @@ pub fn play_equip_sounds(world: &mut World, player: Entity, filled: Filled) {
                 .and_then(|armour| armour.slot(index).cloned())
         };
         if let Some(stack) = stack.filter(|stack| !stack.is_empty())
-            && limits::take(world, player)
+            && limits::take(world, player, 0)
         {
             crate::command::exec::play_equip_sound(world, player, slot, &stack);
         }

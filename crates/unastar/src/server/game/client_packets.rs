@@ -19,8 +19,8 @@
 //!   run); `Interact` mouse-over, leave-vehicle while not riding and NPC-open
 //!   on a player get none either.
 //!
-//! Every relay takes from its sender's budget ([`limits`]) and is bounded in
-//! size. A client's `LevelSoundEvent` is not relayed: no capture shows BDS
+//! Every relay takes from its sender's budget ([`limits`]) by its size, and
+//! has a longest size. A client's `LevelSoundEvent` is not relayed: no capture shows BDS
 //! doing it, the server plays the sounds of what it applies itself, and the
 //! packet names any sound at any place. What a client asks of the world's
 //! settings and permissions is in [`settings`] and [`permissions`].
@@ -38,6 +38,7 @@ use jolyne::valentine::{
     EmotePacket, McpePacket, McpePacketName, PacketViolationWarningPacket,
     ServerboundDataDrivenScreenClosedPacket,
 };
+use valentine::bedrock::codec::BedrockSized;
 
 use super::item_use::{self, ItemUsing, UseKind};
 use crate::entity::components::{PlayerSession, RuntimeEntityId};
@@ -94,7 +95,7 @@ pub fn relay_emote(world: &mut World, player: Entity, emote: &EmotePacket) {
         tracing::debug!(?player, "Ignoring a malformed Emote");
         return;
     }
-    if !limits::take(world, player) {
+    if !limits::take(world, player, emote.encoded_size()) {
         return;
     }
     let mut relayed = emote.clone();
@@ -115,7 +116,9 @@ pub fn relay_emote_list(world: &mut World, player: Entity, list: &EmoteListPacke
         tracing::debug!(?player, "Ignoring EmoteList for another actor");
         return;
     }
-    if list.emotepieceids.len() > MAX_LISTED_EMOTES || !limits::take(world, player) {
+    if list.emotepieceids.len() > MAX_LISTED_EMOTES
+        || !limits::take(world, player, list.encoded_size())
+    {
         return;
     }
     send_to_viewers(world, player, list.clone().into());
@@ -150,7 +153,7 @@ pub fn relay_eating(world: &mut World, player: Entity, event: &ActorEventPacket)
             item_use::use_kind(&stack, world.resource::<super::books::BookItems>()),
             Some(UseKind::Consume(_))
         );
-    if !eating || !limits::take(world, player) {
+    if !eating || !limits::take(world, player, event.encoded_size()) {
         return;
     }
     let relayed = McpePacket::from(ActorEventPacket {
