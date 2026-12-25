@@ -18,7 +18,7 @@ use crate::entity::mob::components::{NameableConfig, Timer, TransformationDue};
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
-use crate::item::nbt::write_sorted;
+use crate::item::nbt::{COMPONENTS, write_sorted};
 
 use super::{
     DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
@@ -70,8 +70,9 @@ impl KeptTags {
             .iter()
             .filter(|(name, value)| {
                 // Only the storage key was in it, which is left out as it is read.
-                let empty = matches!(value, NBTTag::Compound(value) if value.0.is_empty());
-                !OPTIONAL_TAGS.contains(&name.as_str()) && !(empty && *name == "internalComponents")
+                let emptied = *name == COMPONENTS
+                    && matches!(value, NBTTag::Compound(value) if value.0.is_empty());
+                !(emptied || OPTIONAL_TAGS.contains(&name.as_str()))
             })
             .map(|(name, value)| (name.clone(), value.clone()));
         Self(kept.collect())

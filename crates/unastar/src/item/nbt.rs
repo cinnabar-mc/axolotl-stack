@@ -78,14 +78,16 @@ impl Writer for DiskNbt {
     }
 }
 
-/// (A tag of the saved world format, which the reader has to find by its name;
-/// spelled out here and nowhere else.)
-///
 /// The component of a saved actor that has the eight bytes BDS stores it under
-/// (`storage::keys::actor_key`), in `internalComponents`. They stand there as a
-/// string and are no text: the reader refuses about every second one. In the
-/// worlds of BDS 1.26.51 looked at no other string was no text.
+/// (`storage::keys::actor_key`), in [`COMPONENTS`]. They stand there as a string and
+/// are no text: the reader refuses about every second one. In the worlds of BDS
+/// 1.26.51 looked at no other string was no text.
+///
+/// This and [`COMPONENTS`] are tags of the saved world format, which a reader has to
+/// find by their names; they are spelled out here and nowhere else.
 const STORAGE_KEY: &[u8] = b"EntityStorageKeyComponent";
+/// The compound of a saved actor that [`STORAGE_KEY`] is in, mostly alone.
+pub(crate) const COMPONENTS: &str = "internalComponents";
 /// How deep [`without_storage_keys`] follows compounds and lists.
 const DEEPEST: usize = 512;
 
@@ -419,14 +421,14 @@ mod tests {
     /// another actor in it as a hive has its bees.
     fn record_of_bds(counter: u32, housed: Option<Vec<u8>>) -> Vec<u8> {
         let mut out = vec![10, 0, 0, 10, 18, 0];
-        out.extend(b"internalComponents");
+        out.extend(COMPONENTS.as_bytes());
         out.extend([10, 25, 0]);
         out.extend(STORAGE_KEY);
         out.extend([8, 10, 0]);
         out.extend(b"StorageKey");
         out.extend([8, 0, 0, 0, 0, 2]);
         out.extend(counter.to_be_bytes());
-        // The ends of the component and of `internalComponents`.
+        // The ends of the component and of what it is in.
         out.extend([0, 0]);
         if let Some(housed) = housed {
             out.extend([9, 9, 0]);
