@@ -6,6 +6,7 @@ import { shared } from './shared.js';
 export const options = { settle: 100, areas: [], rules: ['dofiretick false', 'mobgriefing true'] };
 export const scenarios = {};
 const LENGTH = 200;
+const START = 300;
 const grown = (c, baby) => {
   for (let i = 0; i < 200; i++) {
     const one = c.dimension.spawnEntity('minecraft:piglin', c.at([0.5, 0, 0.5]), baby ? { spawnEvent: 'minecraft:entity_born' } : undefined);
@@ -27,9 +28,12 @@ const cell = (name, item, act, baby = false) => {
     dimension: 'nether',
     unloaded: true,
     origin: [8 + 6 * (n % 16), 100, 8 + 6 * Math.floor(n / 16)],
-    ticks: LENGTH * shared.rounds + 10,
-    build: (c) => c.fill([-2, -1, -2], [2, 4, 2], 'glass').fill([-1, 0, -1], [1, 3, 1], 'air'),
-    each(c, t) {
+    ticks: START + LENGTH * shared.rounds + 10,
+    each(c, tick) {
+      // The area in the Nether loads in its own time.
+      const t = tick - START;
+      if (t === -20) c.fill([-2, -1, -2], [2, 4, 2], 'glass').fill([-1, 0, -1], [1, 3, 1], 'air');
+      if (t < 0) return;
       const k = t % LENGTH;
       if (k === 2) {
         c.entities([[-1, 0, -1], [1, 3, 1]]).forEach((e) => e.remove());

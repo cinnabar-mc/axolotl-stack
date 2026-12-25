@@ -1,10 +1,10 @@
-// M8: how the crossbow mobs shoot: a pillager and a piglin 5, 10 and 15 blocks from a caged cow or a player's dummy they
+// M8: how the crossbow mobs shoot: a pillager and a piglin, held where they stand, 3 to 12 blocks from a caged cow or a player's dummy they
 // hate, with a plain crossbow and one with Quick Charge or Multishot: when each arrow leaves, how fast, and what it does.
 import { world } from '@minecraft/server';
 
 // The Nether keeps piglins piglins; pillagers do not mind.
 export const options = { settle: 40, areas: [], rules: ['dofiretick false', 'mobgriefing false', 'naturalregeneration false'] };
-const TICKS = 1100;
+const TICKS = 2600;
 export const scenarios = {};
 const arrows = [];
 world.afterEvents.entitySpawn.subscribe(({ entity }) => entity.isValid && entity.typeId === 'minecraft:arrow' && arrows.push(entity));
@@ -15,8 +15,8 @@ const round = (n) => Math.round(n * 1e3) / 1e3;
 const SHOOTERS = { pillager: 'iron_golem', piglin: 'wither_skeleton' };
 let lane = 0;
 for (const [kind, prey] of Object.entries(SHOOTERS))
-  for (const far of [5, 10, 15])
-    for (const [with_, enchant] of [['plain', ''], ['quick charge 2', 'quick_charge 2'], ['multishot', 'multishot 1']]) {
+  for (const far of kind === 'pillager' ? [3, 5, 7, 8, 9, 12] : [3, 5, 7])
+    for (const [with_, enchant] of far !== 5 ? [['plain', '']] : [['plain', ''], ['quick charge 1', 'quick_charge 1'], ['quick charge 3', 'quick_charge 3'], ['multishot', 'multishot 1'], ['piercing 4', 'piercing 4']]) {
       const z = 8 * lane++;
       scenarios[`${kind}, ${far} blocks, ${with_}`] = {
         origin: [8, -60, 8 + z],
@@ -59,8 +59,7 @@ for (const [kind, prey] of Object.entries(SHOOTERS))
             hurt.splice(hurt.indexOf(row), 1);
             c.note('hurt', [round(row[1]), row[2]]);
           }
-          const target = c.one.isValid ? c.one.target?.typeId?.slice(10) ?? 'nobody' : 'gone';
-          c.change('target', target);
+          c.change('stands', c.one.isValid);
         },
       };
     }
