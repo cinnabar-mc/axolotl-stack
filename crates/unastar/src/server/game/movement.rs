@@ -18,6 +18,7 @@
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
+use bevy_ecs::system::SystemParam;
 use glam::DVec3;
 use tracing::trace;
 
@@ -100,6 +101,14 @@ impl<'a, 'w, 's> MovementWorld<'a, 'w, 's> {
     }
 }
 
+/// Who rides, and where what a rider's input says about its mount goes. One
+/// parameter, as a system can have sixteen.
+#[derive(SystemParam)]
+pub struct RidingInputs<'w, 's> {
+    riders: Query<'w, 's, (), With<Riding>>,
+    drivers: Option<ResMut<'w, crate::entity::mob::mounts::steer::DriverInputs>>,
+}
+
 /// ECS system: drain movement packet queue and apply state changes.
 ///
 /// Runs in `PacketApplySet`. Writes the movement components (Position, Rotation,
@@ -122,8 +131,7 @@ pub fn apply_movement(
     mut starts: Query<&mut InputStart>,
     tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
-    riders: Query<(), With<Riding>>,
-    mut drivers: Option<ResMut<crate::entity::mob::mounts::steer::DriverInputs>>,
+    mut riding: RidingInputs,
 ) {
     let now = tick.map_or(0, |tick| tick.current);
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
@@ -132,7 +140,7 @@ pub fn apply_movement(
         chunk_data: &chunk_data,
         registry: registry.as_deref(),
         table: table.as_deref(),
-        riders: &riders,
+        riders: &riding.riders,
     };
     for (entity, input) in queue.0.drain(..) {
         match input {
@@ -212,8 +220,8 @@ pub fn apply_movement(
                     let _ = session.send(McpePacket::from(correction));
                 }
                 // What a rider's input says about its mount.
-                if let Some(drivers) = drivers.as_mut()
-                    && riders.contains(entity)
+                if let Some(drivers) = riding.drivers.as_mut()
+                    && riding.riders.contains(entity)
                 {
                     drivers.0.push((
                         entity,

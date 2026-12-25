@@ -33,6 +33,8 @@ pub enum BreedingError {
     #[error(transparent)]
     Item(#[from] ItemNameError),
     #[error(transparent)]
+    Filter(#[from] FilterError),
+    #[error(transparent)]
     Event(#[from] SelfEventError),
 }
 

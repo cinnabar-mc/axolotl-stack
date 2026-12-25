@@ -31,8 +31,9 @@ use crate::entity::mob::combat::{self, Hit};
 use crate::entity::mob::components::mount::SkeletonTrap;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{
-    FloatGoal, KnockbackPower, LeashableConfig, RandomStrollGoal, TamemountConfig,
+    AttackConfig, FloatGoal, KnockbackPower, LeashableConfig, RandomStrollGoal, TamemountConfig,
 };
+use crate::entity::mob::events::fire_event;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::life::pets;
@@ -487,6 +488,75 @@ fn a_wild_horse_does_not_breed() {
     assert_eq!(world.get::<Temper>(horse), Some(&Temper(5)));
 }
 
+/// Give `mob` the coat of the event `coat`.
+fn paint(a: &mut Arena, mob: Entity, coat: &str) {
+    let world = a.world();
+    let kind = world.get::<MobKind>(mob).unwrap().0.clone();
+    let event = kind.events.event(coat).unwrap();
+    fire_event(world, mob, &event, None).unwrap();
+    apply_pending_definitions(world);
+}
+
+/// The foal two horses have at once.
+fn foal_of(a: &mut Arena, parents: [Entity; 2]) -> Entity {
+    let world = a.world();
+    for parent in parents {
+        world.entity_mut(parent).insert(InLove {
+            until_tick: u64::MAX,
+            player: None,
+        });
+    }
+    let mate = MateRequest {
+        a: parents[0],
+        b: parents[1],
+    };
+    world.resource_mut::<Messages<MateRequest>>().write(mate);
+    a.ticks(1);
+    let world = a.world();
+    let foals: Vec<Entity> = world
+        .query_filtered::<Entity, With<MobKind>>()
+        .iter(world)
+        .filter(|mob| !parents.contains(mob))
+        .collect();
+    assert_eq!(foals.len(), 1);
+    foals[0]
+}
+
+/// A coat that comes with more than the coat, as the fox's does, is handed on
+/// whole; a group of the same coat that the parent does not wear is not.
+#[test]
+fn a_coat_that_brings_more_than_a_look_is_inherited() {
+    const BLACK: &str = "minecraft:base_black";
+    let mut horse = (**unastar_data::actor_definitions::get(HORSE).unwrap()).clone();
+    let damage = |points: i32| serde_json::json!({ "damage": points });
+    let coat = horse.component_groups.get_mut(BLACK).unwrap();
+    let mut unworn = coat.clone();
+    coat.insert("minecraft:attack".into(), damage(3));
+    unworn.insert("minecraft:attack".into(), damage(9));
+    horse
+        .component_groups
+        .insert("another_black".into(), unworn);
+    let mut a = field(24, GameMode::Survival);
+    super::anger::install(&mut a, horse);
+    let parents = [HERE, HERE + DVec3::X * 3.0].map(|at| tame(&mut a, HORSE, at));
+    for parent in parents {
+        paint(&mut a, parent, "minecraft:make_black");
+    }
+    let mut black = 0;
+    for _ in 0..40 {
+        let foal = foal_of(&mut a, parents);
+        let world = a.world();
+        if look(world, foal).0 == 4 {
+            black += 1;
+            let attack = world.get::<AttackConfig>(foal).unwrap();
+            assert_eq!(attack, world.get::<AttackConfig>(parents[0]).unwrap());
+        }
+        world.despawn(foal);
+    }
+    // One in nine draws another coat.
+    assert!((28..=40).contains(&black), "{black} of 40");
+}
+
 /// `offspring` `mutation_factor`, `parent_centric_attribute_blending`: most
 /// foals look like a parent, some do not, and their stats lie around their
 /// parents', inside the authored ranges.
@@ -494,56 +564,32 @@ fn a_wild_horse_does_not_breed() {
 fn foals_take_after_their_parents() {
     let mut a = field(8, GameMode::Survival);
     let parents = [HERE, HERE + DVec3::X * 3.0].map(|at| tame(&mut a, HORSE, at));
-    for (parent, group) in parents
+    for (parent, coat) in parents
         .into_iter()
         .zip(["minecraft:make_black", "minecraft:make_gray"])
     {
-        let world = a.world();
-        let kind = world.get::<MobKind>(parent).unwrap().0.clone();
-        let event = kind.events.event(group).unwrap();
-        crate::entity::mob::events::fire_event(world, parent, &event, None).unwrap();
-        apply_pending_definitions(world);
-        let mut parent = world.entity_mut(parent);
+        paint(&mut a, parent, coat);
+        let mut parent = a.world().entity_mut(parent);
         parent.insert(MovementConfig { value: 0.3 });
         crate::entity::mob::mounts::stats::set_jump_strength(&mut parent, 0.9);
     }
-    let messages = MateRequest {
-        a: parents[0],
-        b: parents[1],
-    };
     let (mut like_a_parent, mut other) = (0, 0);
     for _ in 0..300 {
+        let foal = foal_of(&mut a, parents);
         let world = a.world();
-        for parent in parents {
-            world.entity_mut(parent).insert(InLove {
-                until_tick: u64::MAX,
-                player: None,
-            });
-        }
-        world
-            .resource_mut::<Messages<MateRequest>>()
-            .write(messages);
-        a.ticks(1);
-        let world = a.world();
-        let foals: Vec<Entity> = world
-            .query_filtered::<Entity, With<MobKind>>()
-            .iter(world)
-            .filter(|mob| !parents.contains(mob))
-            .collect();
-        assert_eq!(foals.len(), 1);
-        let (coat, _) = look(world, foals[0]);
+        let (coat, _) = look(world, foal);
         assert!((0..7).contains(&coat));
         if [4, 5].contains(&coat) {
             like_a_parent += 1;
         } else {
             other += 1;
         }
-        let [health, speed, jump] = stats(world, foals[0]);
+        let [health, speed, jump] = stats(world, foal);
         assert!((15.0..=30.0).contains(&health) && health.fract() == 0.0);
         // Parents alike: half of 0.3 of the range to either side.
         assert!((speed - 0.3).abs() <= 0.15 * 0.225 + 1e-6, "{speed}");
         assert!((0.81 - 1e-6..=1.0).contains(&jump), "{jump}");
-        world.despawn(foals[0]);
+        world.despawn(foal);
     }
     // 0.111 mutate, two in seven of those into a parent's coat: 8 % differ.
     assert!((8..=45).contains(&other), "{other} of {like_a_parent}");
@@ -1079,8 +1125,8 @@ fn storms_now_and_then_leave_a_trap() {
     let share = f64::from(regional_difficulty(world)) * 0.01;
     assert!(share > 0.01);
     let mut rng = rand::rngs::StdRng::seed_from_u64(4);
-    let strikes = 6_000;
-    let mut left = 0;
+    let strikes = 6_000_i32;
+    let mut left = 0_i32;
     for _ in 0..strikes {
         if trap::left_by_storm(world, HERE, &mut rng) {
             left += 1;

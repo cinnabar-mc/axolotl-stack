@@ -59,8 +59,9 @@ impl GearSlot {
         GearSlot::Feet,
     ];
 
-    /// The slot a behaviour pack names; `slot.armor.body` (horse and wolf
-    /// armour) has no slot here.
+    /// The slot a behaviour pack names; `slot.armor.body` has no slot here:
+    /// horse armour is in the mount's inventory (`mob::mounts::storage`), and
+    /// wolf armour is not implemented.
     pub fn from_body(slot: EquipmentSlot) -> Option<Self> {
         Some(match slot {
             EquipmentSlot::SlotWeaponMainhand => Self::Mainhand,
