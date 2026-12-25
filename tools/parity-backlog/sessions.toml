@@ -406,4 +406,4 @@ ask = ["^blocks:minecraft:(end_portal|end_portal_frame|end_gateway) \\|"]
 id = "X5"
 title = "Stops and kills"
 work = 3
-ask = ["^systems:world\\.persistence \\| how often BDS saves"]
+ask = ["^systems:world\\.persistence \\| (how often BDS saves|an Overworld chunk from before 1\\.18)"]
