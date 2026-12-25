@@ -11,6 +11,7 @@ use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_rules::ids::Enchantment;
 
+use super::drowned::pool;
 use super::facets::{Arena, SURFACE, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use super::pets::{GROUND, flag, held_count, wait, yard};
@@ -19,6 +20,7 @@ use crate::entity::components::{
     DroppedItem, GameMode, Health, ItemEntityStack, MainInventory, Position,
 };
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::{PickupItemsGoal, RandomHoverGoal};
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
@@ -469,6 +471,37 @@ fn a_saved_allay_keeps_what_it_has() {
     assert!(pets::owns(a.world(), player, restored));
     let ready = a.world().get::<Allay>(restored).unwrap().duplicates_at;
     assert_eq!(ready, now + 1234);
+}
+
+/// `behavior.float`: an allay sunk in water comes up again.
+#[test]
+fn an_allay_comes_up_from_under_water() {
+    let mut a = pool(614, GameMode::Creative, false);
+    let allay = calm_allay(&mut a, DVec3::new(11.5, 65.0, 0.5));
+    wait(&mut a, 200, "it comes up", |a| a.feet(allay).y > 70.0);
+}
+
+/// `behavior.panic`, `damage_sensor`: the player an allay keeps to cannot hurt
+/// it; it flees from one who can.
+#[test]
+fn an_allay_is_hurt_by_strangers_only() {
+    let mut a = yard(615, GameMode::Survival);
+    let player = a.player;
+    let allay = calm_allay(&mut a, ABOVE);
+    a.hold(COBBLE, 2);
+    a.interact(allay);
+    let punch =
+        |a: &mut Arena| combat::player_attack(a.world(), player, allay, &Default::default());
+    let health = |a: &mut Arena| a.world().get::<Health>(allay).unwrap().current;
+    punch(&mut a);
+    assert_eq!(health(&mut a), 20.0, "its owner's hits do nothing");
+    pets::set_keeper(a.world(), allay, None);
+    punch(&mut a);
+    assert!(health(&mut a) < 20.0);
+    wait(&mut a, 20, "it panics", |a| {
+        let brain = a.world().get::<MobBrain>(allay);
+        brain.is_some_and(MobBrain::is_panicking)
+    });
 }
 
 /// A hurt allay heals 2 health a second.

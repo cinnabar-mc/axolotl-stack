@@ -32,8 +32,8 @@ use crate::entity::mob::combat::fire;
 use crate::entity::mob::components::doors::BreakDoorConfig;
 use crate::entity::mob::components::{
     AgeableConfig, AvoidMobTypeGoal, FleeSunGoal, HopMovementConfig, HurtByTargetGoal,
-    KnockbackPower, MeleeAttackGoal, Pushable, RandomLookAroundGoal, RandomStrollGoal,
-    RangedAttackGoal, Timer,
+    KnockbackPower, MeleeAttackGoal, Pushable, RandomFlyGoal, RandomHoverGoal,
+    RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, Timer,
 };
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment};
@@ -64,6 +64,7 @@ const MAGMA_CUBE: &str = "minecraft:magma_cube";
 const VEX: &str = "minecraft:vex";
 const BAT: &str = "minecraft:bat";
 const BEE: &str = "minecraft:bee";
+const ALLAY: &str = "minecraft:allay";
 const PHANTOM: &str = "minecraft:phantom";
 const SILVERFISH: &str = "minecraft:silverfish";
 const COW: &str = "minecraft:cow";
@@ -105,6 +106,8 @@ fn without<T: Component>(a: &mut Arena, mob: Entity) {
 fn settle(a: &mut Arena, mob: Entity) {
     without::<RandomStrollGoal>(a, mob);
     without::<RandomLookAroundGoal>(a, mob);
+    without::<RandomHoverGoal>(a, mob);
+    without::<RandomFlyGoal>(a, mob);
 }
 
 /// An actor of `identifier` with its AI removed.
@@ -274,6 +277,7 @@ fn mobs_die_of_exactly_their_authored_health() {
         (BLAZE, 20.0),
         (GHAST, 10.0),
         (BEE, 10.0),
+        (ALLAY, 20.0),
         (PHANTOM, 20.0),
         (WOLF, 8.0),
         (CAT, 10.0),
@@ -300,7 +304,7 @@ fn mobs_die_of_exactly_their_authored_health() {
 #[test]
 fn mobs_kept_in_lava_die_of_it() {
     for identifier in [
-        DROWNED, SLIME, BAT, POLAR_BEAR, SNOW_GOLEM, WOLF, CAT, OCELOT, BEE, PHANTOM,
+        DROWNED, SLIME, BAT, POLAR_BEAR, SNOW_GOLEM, WOLF, CAT, OCELOT, BEE, PHANTOM, ALLAY,
     ] {
         let mut a = floor(102, Difficulty::Easy, GameMode::Creative);
         a.set_block(IVec3::new(0, 64, 0), "minecraft:lava");
@@ -1024,7 +1028,7 @@ fn a_polar_bear_strolls_at_its_authored_speed() {
 /// its head, not its body, toward a creative player four blocks east.
 #[test]
 fn mobs_turn_their_heads_toward_a_nearby_player() {
-    for identifier in [DROWNED, POLAR_BEAR, WOLF, CAT, OCELOT] {
+    for identifier in [DROWNED, POLAR_BEAR, WOLF, CAT, OCELOT, ALLAY] {
         let mut a = floor(123, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         settle(&mut a, mob);
@@ -1049,11 +1053,12 @@ fn mobs_turn_their_heads_toward_a_nearby_player() {
 /// goal's angle range of its body without moving.
 #[test]
 fn idle_mobs_look_around_within_the_angle_range() {
-    for identifier in [DROWNED, POLAR_BEAR, BLAZE] {
+    for identifier in [DROWNED, POLAR_BEAR, BLAZE, ALLAY] {
         let mut a = floor(124, Difficulty::Normal, GameMode::Creative);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
         let mob = a.adult(identifier, GROUND);
         without::<RandomStrollGoal>(&mut a, mob);
+        without::<RandomHoverGoal>(&mut a, mob);
         let goal = a.world().get::<RandomLookAroundGoal>(mob).cloned();
         let (min, max) = goal.expect(identifier).angle_range;
         a.ticks(5);
@@ -1198,6 +1203,7 @@ fn overlapping_mobs_push_each_other_apart() {
         (WOLF, ""),
         (CAT, ""),
         (BEE, ""),
+        (ALLAY, ""),
         (PHANTOM, ""),
         // A kitten: an adult may bring kittens of its own.
         (OCELOT, "minecraft:entity_born"),
@@ -1254,7 +1260,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 20] = [
+    let cases: [(&str, &[&str], &str); 21] = [
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1263,6 +1269,7 @@ fn actors_belong_to_their_authored_families() {
         (VEX, &["vex", "monster", "mob"], "undead"),
         (BAT, &["bat", "mob"], "monster"),
         (BEE, &["bee", "mob", "arthropod"], "pacified"),
+        (ALLAY, &["allay", "mob"], "monster"),
         (PHANTOM, &["phantom", "undead", "monster", "mob"], "bat"),
         (POLAR_BEAR, &["polarbear", "mob"], "monster"),
         (WOLF, &["wolf", "mob"], "monster"),
@@ -1774,6 +1781,7 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:evocation_illager",
         BEE,
         PHANTOM,
+        ALLAY,
         TNT,
     ] {
         let mut a = floor(142, Difficulty::Normal, GameMode::Creative);
@@ -1918,6 +1926,7 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (VEX, 5),
         (BAT, 5),
         (BEE, 5),
+        (ALLAY, 5),
         (PHANTOM, 5),
         (SILVERFISH, 5),
         (SNOW_GOLEM, 5),
@@ -1987,6 +1996,7 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
 #[test]
 fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
     for name in [
+        "allay",
         "bat",
         "bee",
         "blaze",
