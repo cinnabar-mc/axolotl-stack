@@ -1273,6 +1273,20 @@ fn reached() -> impl Iterator<Item = IVec3> {
 /// A server with a survival player, used for many clicks.
 struct Arena(Replay);
 
+/// Set a click's blocks. The script of the sweeps set a lever where nothing holds
+/// it, and it stayed; set any other way it goes at once (`surfaces.json`).
+fn set_up(world: &mut World, setup: &[(IVec3, u32)]) {
+    for &(at, block) in setup {
+        super::blocks::set_block(world, ORIGIN + at, block, false);
+    }
+    let lever = entry("minecraft:lever");
+    for &(at, block) in setup {
+        if (lever.min_state_id..=lever.max_state_id).contains(&block) {
+            super::blocks::write_block(world, ORIGIN + at, block, false);
+        }
+    }
+}
+
 impl Arena {
     fn new() -> Self {
         let mut arena = Self(Replay::with_difficulty(Difficulty::Peaceful));
@@ -1369,9 +1383,7 @@ impl Arena {
         let spot = click.spot;
         let eye = ORIGIN.as_dvec3() + spot.feet + DVec3::Y * PLAYER_EYE_HEIGHT;
         let world = self.0.world();
-        for &(at, block) in &click.setup {
-            super::blocks::set_block(world, ORIGIN + at, block, false);
-        }
+        set_up(world, &click.setup);
         let stack = super::world_stack(world, item, click.count).expect("vanilla item");
         let stack = stack.into_slot();
         let wire = super::inventory::wire_item(&stack, super::types::block_network_ids(world));

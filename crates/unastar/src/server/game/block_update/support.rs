@@ -784,7 +784,6 @@ fn kept_when_placed(entry: &BlockEntry) -> bool {
             | BlockId::POWERED_REPEATER
             | BlockId::UNPOWERED_COMPARATOR
             | BlockId::POWERED_COMPARATOR
-            | BlockId::LEVER
             | BlockId::HANGING_ROOTS
     ) || id.ends_with("_pressure_plate")
 }

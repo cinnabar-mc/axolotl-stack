@@ -308,9 +308,7 @@ impl Arena {
     fn tries(&mut self, trial: &Trial) -> Option<String> {
         self.clear();
         let world = self.0.world();
-        for &(at, block) in &trial.click.setup {
-            super::super::blocks::set_block(world, ORIGIN + at, block, false);
-        }
+        set_up(world, &trial.click.setup);
         let before: Vec<(IVec3, String)> = cells().map(|at| (at, self.seen(at))).collect();
         let player = self.0.player;
         let mut state = self.0.world().get_mut::<PlayerState>(player).unwrap();
