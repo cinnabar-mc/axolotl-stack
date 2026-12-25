@@ -307,7 +307,10 @@ fn broken_documents_are_named_and_left_out() {
             ("items/space.json", item("minecraft:ruby", json!({}))),
             (
                 "items/fine.json",
-                item("ours:fine", json!({"ours:unknown": 1})),
+                item(
+                    "ours:fine",
+                    json!({"ours:unknown": 1, "minecraft:throwable": {}, "minecraft:damage": 6}),
+                ),
             ),
         ],
     )]);
@@ -324,8 +327,13 @@ fn broken_documents_are_named_and_left_out() {
         &["recipes/empty.json"],
         &["entities/player.json", "not supported"],
         &["entities/name.json"],
-        &["ours:a", "ours:b"],
-        &["minecraft:pig", "nothing.json", "the vanilla one stays"],
+        &["p/entities/class.json", "ours:a", "ours:b"],
+        &[
+            "p/entities/pig.json",
+            "minecraft:pig",
+            "nothing.json",
+            "the vanilla one stays",
+        ],
         &["loot_tables/a.json"],
         &["trading/a.json"],
         &["spawn_rules/a.json"],
@@ -334,15 +342,44 @@ fn broken_documents_are_named_and_left_out() {
         &["minecraft:stone", "in code"],
         &["minecraft:ruby", "namespace"],
         &["ours:fine", "not told of ours:unknown"],
+        &["ours:fine", "nothing with minecraft:throwable"],
     ] {
         problem(&addons, parts);
     }
     assert!(recipes.get("ours:good").is_some());
     assert!(recipes.get("ours:unknown").is_none());
-    assert!(items.get_by_name("ours:fine").is_some());
+    let fine = items.get_by_name("ours:fine").unwrap();
+    assert_eq!(fine.attack_damage(), 7.0);
     assert!(items.get_by_name("ours:repair").is_none());
     assert!(mobs.get("minecraft:pig").is_some());
     assert!(mobs.get("ours:a").is_none());
+}
+
+/// An axe is repaired with an ingot, whose name comes later. A third document
+/// that is broken makes the pack be read piece by piece.
+#[test]
+fn what_needs_a_later_document_is_taken_beside_a_broken_one() {
+    let repaired = |with: &str| {
+        let rows = json!({"repair_items": [{"items": [with], "repair_amount": 10}]});
+        json!({"minecraft:repairable": rows, "minecraft:durability": {"max_durability": 100}})
+    };
+    let mut addons = Addons::read(vec![pack(
+        "p",
+        &[
+            ("items/a.json", item("ours:axe", repaired("ours:ingot"))),
+            (
+                "items/b.json",
+                item("ours:broken", repaired("ours:nothing")),
+            ),
+            ("items/c.json", item("ours:ingot", json!({}))),
+        ],
+    )]);
+    let items = addons.items(crate::server::game::check_station_rules);
+    assert!(items.get_by_name("ours:axe").is_some());
+    assert!(items.get_by_name("ours:ingot").is_some());
+    assert!(items.get_by_name("ours:broken").is_none());
+    assert_eq!(addons.problems().len(), 1, "{:?}", addons.problems());
+    problem(&addons, &["items/b.json", "ours:nothing"]);
 }
 
 #[test]

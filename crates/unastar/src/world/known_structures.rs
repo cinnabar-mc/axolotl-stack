@@ -5,11 +5,12 @@
 //! a short list. Who asks: the packet that tells a player which structure it is
 //! in, natural spawning, and mobs that look for one.
 //!
-//! The list is a record of ours, beside the chunk's own (`storage`), which BDS
-//! ignores. It says where a structure was generated, not that it still stands. A
-//! chunk of ours saved without one is asked of the generator again, which knows from
-//! the seed alone. A chunk BDS made has BDS's own list, which is read instead
-//! (`storage::bds_structures`); no shipwreck was seen in one.
+//! The list says where a structure was generated, not that it still stands. It is
+//! saved beside the chunk (`storage`): in a LevelDB world the kinds BDS lists in
+//! BDS's own record (`storage::bds_structures`), by which BDS spawns too, and the
+//! others in the record here, which BDS ignores; in a BlazeDB world all in this one.
+//! A chunk of ours saved without one is asked of the generator again, which knows
+//! from the seed alone. A chunk BDS made has what BDS wrote.
 //!
 //! [`Generator::structures_in`]: super::generator::Generator::structures_in
 
@@ -47,6 +48,16 @@ impl BlockBox {
     pub fn reaches(&self, pos: ChunkPos) -> bool {
         let (x, z) = (pos.x * 16, pos.z * 16);
         self.min.x <= x + 15 && self.max.x >= x && self.min.z <= z + 15 && self.max.z >= z
+    }
+
+    /// The part of it in the columns of the chunk `(x, z)`, which it reaches.
+    pub fn cut_to(self, (x, z): (i32, i32)) -> Self {
+        let corner = IVec3::new(x * 16, i32::MIN, z * 16);
+        let end = IVec3::new(corner.x + 15, i32::MAX, corner.z + 15);
+        Self {
+            min: self.min.max(corner),
+            max: self.max.min(end),
+        }
     }
 
     /// Whether it is a box, and one a structure in the chunk at `pos` can have.

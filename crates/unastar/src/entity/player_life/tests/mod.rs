@@ -45,6 +45,7 @@ use unastar_data::game_rules::GameRuleValue;
 use crate::entity::components::{DroppedItem, GameMode, Health, ItemEntityStack, Position};
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::components::KnockbackPower;
+use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
@@ -439,14 +440,15 @@ impl Harness {
     /// An adult cow with its feet two blocks west of the player.
     fn cow(&mut self) -> Entity {
         let feet = self.feet() - DVec3::X * 2.0;
-        let cow = spawn_mob(
-            self.world(),
-            "minecraft:cow",
-            feet,
-            0.0,
-            SpawnCause::Spawned,
-        )
-        .unwrap();
+        let world = self.world();
+        // A grown one: one in twenty is a calf, which drops nothing.
+        let cow = loop {
+            let cow = spawn_mob(world, "minecraft:cow", feet, 0.0, SpawnCause::Spawned).unwrap();
+            if world.get::<BabyAge>(cow).is_none() {
+                break cow;
+            }
+            world.despawn(cow);
+        };
         self.tick();
         self.drain();
         cow

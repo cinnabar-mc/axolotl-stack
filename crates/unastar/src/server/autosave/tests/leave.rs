@@ -262,8 +262,12 @@ fn a_chunk_that_changed_by_itself_does_not_wait() {
         let store = Arc::new(TestWorld::default());
         let mut live = Live::new(store.clone());
         let chunk = live.load_chunk(0, 0);
+        live.world()
+            .get_mut::<ChunkStateFlags>(chunk)
+            .unwrap()
+            .set_ticking(true);
         // The liquids start with the first tick; water set before it stands still.
-        crate::server::game::liquids::tick_liquids(live.world());
+        crate::server::game::chunk_work::tick_chunks(live.world());
         // Water a command sets stays until something beside it changes.
         live.run("setblock 8 16 8 water");
         live.run("setblock 8 17 8 stone");
@@ -280,7 +284,7 @@ fn a_chunk_that_changed_by_itself_does_not_wait() {
             world
                 .resource_mut::<crate::ecs::resources::TickCounter>()
                 .current += 1;
-            crate::server::game::liquids::tick_liquids(world);
+            crate::server::game::chunk_work::tick_chunks(world);
         }
         assert!(!is_exchanged(&mut live));
         let writes = store.started();

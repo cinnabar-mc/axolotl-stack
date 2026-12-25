@@ -28,7 +28,7 @@ use jolyne::valentine::{LevelSoundEventPacket, McpePacket, Vec3};
 use super::block_actors;
 use super::item_use::on_block::is_fire_starter;
 use super::placement::Horizontal;
-pub(crate) use super::scheduled::{is_scheduled, schedule, tick_scheduled_blocks};
+pub(crate) use super::scheduled::{is_scheduled, schedule};
 use super::types::BlockRegistryResource;
 use crate::entity::components::Rotation;
 use crate::registry::block::BlockId;

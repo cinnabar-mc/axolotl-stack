@@ -8,7 +8,7 @@ const MAX_TABLE_DEPTH: u8 = 16;
 /// and the most items one roll gives. Vanilla tables stay far below; a table of
 /// a pack could multiply for ever.
 const MAX_ROLLS: u32 = 4096;
-const MAX_COUNT: i32 = 4096;
+const MAX_COUNT: i64 = 4096;
 /// `enchant_random_gear` level: `BASE + clamped regional difficulty × nextInt(SPREAD)`.
 const GEAR_ENCHANT_BASE_LEVEL: f32 = 5.0;
 const GEAR_ENCHANT_LEVEL_SPREAD: i32 = 18;
@@ -334,7 +334,11 @@ pub(crate) fn apply_functions(
                             count += rng.gen_range(0..=(*bonus_multiplier * level as f32) as i64)
                         }
                         BonusFormula::BinomialWithBonusCount { extra, probability } => {
-                            count += i64::from(binomial(extra + level as u32, *probability, rng))
+                            count += i64::from(binomial(
+                                extra.saturating_add(level as u32),
+                                *probability,
+                                rng,
+                            ))
                         }
                     }
                 } else if let BonusFormula::BinomialWithBonusCount { extra, probability } = formula
@@ -425,6 +429,8 @@ pub(crate) fn apply_functions(
                 return Err(LootError::Unsupported(name.clone()));
             }
         }
+        // However many functions multiply it.
+        count = count.clamp(i32::MIN.into(), i32::MAX.into());
     }
     drop.count = count.clamp(0, MAX_COUNT) as u32;
     Ok(())
@@ -506,7 +512,7 @@ impl<R: Rng> Roller<'_, R> {
             for _ in 0..tiers.bonus_rolls {
                 self.spend_roll()?;
                 if self.rng.r#gen::<f32>() < tiers.bonus_chance {
-                    tier += 1;
+                    tier = tier.saturating_add(1);
                 }
             }
             if let Some(entry) = usize::try_from(tier).ok().and_then(|t| pool.entries.get(t)) {

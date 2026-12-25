@@ -25,6 +25,8 @@ const MAX_PACKS: usize = 64;
 const MAX_TOTAL_BYTES: usize = 512 * 1024 * 1024;
 /// How long a client may take for the packs, besides the transfer.
 const PATIENCE: Duration = Duration::from_secs(300);
+/// How many times slower than the chunks are sent a client may take them.
+const SLOWEST: u32 = 6;
 
 /// The game's version: a pack for a newer one is left out.
 const GAME: [u32; 3] = [1, 26, 51];
@@ -187,14 +189,15 @@ pub(super) fn listener_packs(
         force_disable_vibrant_visuals: config.disable_client_vibrant_visuals,
         ..ServerPacks::default()
     };
-    // Twice the time the chunks need at the pace they are sent at.
+    // Six times what the chunks need at the pace they are sent at, 5 Mbit/s: a
+    // client that takes 1 Mbit/s has them in time.
     let size = packs.chunk_size.max(1) as usize;
     let chunks: usize = packs
         .packs
         .iter()
         .map(|pack| pack.content().len().div_ceil(size))
         .sum();
-    let transfer = packs.chunk_interval * 2 * u32::try_from(chunks).unwrap_or(u32::MAX);
+    let transfer = packs.chunk_interval * SLOWEST * u32::try_from(chunks).unwrap_or(u32::MAX);
     (packs, PATIENCE + transfer)
 }
 
@@ -443,6 +446,6 @@ mod tests {
         let large = vec![1u8; 10 * none.chunk_size as usize + 1];
         let pack = ResourcePack::new(uuid::Uuid::nil(), "1.0.0", large.into()).unwrap();
         let (packs, patience) = listener_packs(vec![Arc::new(pack)], &config);
-        assert_eq!(patience, PATIENCE + packs.chunk_interval * 22);
+        assert_eq!(patience, PATIENCE + packs.chunk_interval * 66);
     }
 }

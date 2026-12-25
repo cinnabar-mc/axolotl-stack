@@ -44,6 +44,15 @@ At startup the server SHALL read `worlds/<world>/world_resource_packs.json` and 
 
 Evidence: crates/unastar-packs/src/installed.rs, crates/unastar-packs/src/manifest.rs, crates/unastar/src/server/packs.rs (tests `folders_and_archives_are_offered_in_the_worlds_order`, `what_cannot_be_read_is_named_and_the_rest_is_offered`), crates/unastar/tests/packs_loopback.rs (`a_client_downloads_the_packs_of_the_world`)
 
+### Requirement: Packs are sent as fast as the client takes them
+The server SHALL NOT send a chunk of a pack while more than 512 KiB would then be on their way to the client unconfirmed, when the transport says how much that is. However many chunks a client asks for at once, the transport's queue limit MUST NOT end its join.
+
+#### Scenario: Every chunk at once over a slow link
+- **WHEN** a client on 1 Mbit/s asks for 40 chunks of 128 KiB at once
+- **THEN** each is sent once there is room, and at most 512 KiB wait in the queue
+
+Evidence: crates/jolyne/src/proto/packs.rs (`ServerPackExchange::on_timer`), crates/jolyne/src/proto/packs/tests.rs (`a_slow_link_never_holds_more_than_the_bound`)
+
 ### Requirement: Packs are files of strangers
 Reading a pack MUST be bounded by `zip::Limits` (files, packed bytes, unpacked bytes) before anything is unpacked, and MUST refuse names that lead out of the pack, links, encrypted entries, files that overlap in an archive, unknown methods and the 64-bit zip format. A damaged archive MUST be an error, never a panic. Files whose name starts with a dot MUST NOT be sent.
 

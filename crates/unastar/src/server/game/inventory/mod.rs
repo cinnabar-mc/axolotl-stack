@@ -1096,6 +1096,11 @@ pub(crate) fn validated_item(
         .then(ItemStack::empty);
     }
     let item = items.item_type_by_network_id(i32::from(wire.id))?;
+    // Kept items nobody registers are shown as this one. A client that names it
+    // means one of those, whose name only the server has.
+    if item.identifier() == crate::registry::item::SHOWN_AS {
+        return None;
+    }
     if wire.stacksize == 0
         || wire.stacksize > u16::from(item.max_stack_size())
         || !user_data::fits(&wire.user_data_buffer, usize::MAX)

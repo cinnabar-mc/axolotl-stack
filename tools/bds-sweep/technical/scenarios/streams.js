@@ -5,7 +5,7 @@ export const scenarios = {};
 const FLOORS = ['stone', 'ice', 'packed_ice', 'blue_ice', 'soul_sand', 'slime', 'honey_block', 'glass'];
 const LONG = 28;
 const channel = (c, floor, z) => c.fill([-1, 0, -1], [1, 2, z], 'glass').fill([0, 1, 0], [0, 2, z - 1], 'air').fill([0, 0, 0], [0, 0, z - 1], floor);
-const spawn = (c, thing, z) => (thing === 'item' ? c.drop([0, 1, z], 'wooden_sword') : c.dimension.spawnEntity(`minecraft:${thing}`, { x: c.origin.x + 0.5, y: c.origin.y + 1.05, z: c.origin.z + z + 0.5 }));
+const spawn = (c, thing, z) => (thing === 'item' ? c.drop([0, 1, z], 'wooden_sword') : c.dimension.spawnEntity(`minecraft:${thing}`, { x: c.origin.x + 0.5, y: c.origin.y + (thing === 'minecart' ? 1.41 : 1.05), z: c.origin.z + z + 0.5 }));
 options.columns = 24;
 const add = (name, scenario) => {
   // Rows of cells, each as long as a channel.

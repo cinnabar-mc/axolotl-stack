@@ -84,7 +84,8 @@ pub struct Pack {
 /// What the packs of a world say, document by document.
 #[derive(Debug, Default)]
 pub struct Addons {
-    actors: BTreeMap<String, Arc<ActorDefinition>>,
+    /// With the file each is from.
+    actors: BTreeMap<String, (String, Arc<ActorDefinition>)>,
     loot: BTreeMap<String, unastar_rules::loot::LootTable>,
     trades: BTreeMap<String, unastar_rules::trade::TradeTable>,
     spawn_rules: BTreeMap<String, SpawnRuleFile>,
@@ -153,7 +154,7 @@ impl Addons {
                 }
                 check_actor(&definition).map_err(refuse)?;
                 let identifier = definition.identifier().to_owned();
-                let definition = Arc::from(definition);
+                let definition = (origin.to_owned(), Arc::from(definition));
                 self.actors.entry(identifier).or_insert(definition);
             }
             "loot_tables" => {
@@ -429,6 +430,15 @@ impl Addons {
                 row.untold.join(", ")
             ));
         }
+        let ignored = items::ignored(&item.components);
+        if vanilla.get_by_name(&item.identifier).is_none() && !ignored.is_empty() {
+            self.problems.push(format!(
+                "{}: item {} is used, but the server does nothing with {}",
+                item.origin,
+                item.identifier,
+                ignored.join(", ")
+            ));
+        }
         Ok(Some(row.data))
     }
 
@@ -473,13 +483,13 @@ impl Addons {
         let actors = std::mem::take(&mut self.actors);
         let mut left_out = BTreeSet::new();
         loop {
-            let packs: Vec<(&String, &Arc<ActorDefinition>)> = actors
+            let packs: Vec<(&String, &(String, Arc<ActorDefinition>))> = actors
                 .iter()
                 .filter(|(identifier, _)| !left_out.contains(*identifier))
                 .collect();
             let mut builder = ActorDefinitionRegistryBuilder::default();
             builder.load_vanilla();
-            for (_, definition) in &packs {
+            for (_, (_, definition)) in &packs {
                 builder.register(Arc::clone(definition));
             }
             let definitions = builder.freeze();
@@ -488,23 +498,24 @@ impl Addons {
             let mobs = tables
                 .while_compiling(|| MobRegistry::compile(&definitions, &properties, items))
                 .expect("vanilla mob component kinds and families, and checked ones of packs");
-            let broken: Vec<(String, String)> = packs
+            let broken: Vec<(String, String, String)> = packs
                 .iter()
-                .filter_map(|&(identifier, _)| {
-                    Some((identifier.clone(), mobs.unsupported_reason(identifier)?))
+                .filter_map(|&(identifier, (origin, _))| {
+                    let reason = mobs.unsupported_reason(identifier)?;
+                    Some((identifier.clone(), origin.clone(), reason))
                 })
                 .collect();
             if broken.is_empty() {
                 return (definitions, properties, mobs);
             }
-            for (identifier, reason) in broken {
+            for (identifier, origin, reason) in broken {
                 let kept = if actor_definitions::get(&identifier).is_some() {
                     "; the vanilla one stays"
                 } else {
                     ""
                 };
                 self.problems.push(format!(
-                    "entity {identifier} of a pack is left out: {reason}{kept}"
+                    "{origin}: entity {identifier} is left out: {reason}{kept}"
                 ));
                 left_out.insert(identifier);
             }
@@ -568,7 +579,8 @@ fn check_actor(definition: &ActorDefinition) -> Result<(), String> {
 }
 
 /// Those of `wanted` that `usable` takes together, and a line about each other.
-/// All at once if that works; else each is tried with those before it.
+/// All at once if that works; else each is tried with those before it, and what
+/// was refused again until nothing more is taken: it may need one that came later.
 fn accept<T: Clone>(
     wanted: Vec<T>,
     name: impl Fn(&T) -> String,
@@ -578,24 +590,32 @@ fn accept<T: Clone>(
         return (wanted, Vec::new());
     }
     let mut accepted = Vec::with_capacity(wanted.len());
-    let mut problems = Vec::new();
-    // Halves, so that a few broken ones among thousands are found quickly.
-    let mut parts = vec![wanted];
-    while let Some(mut part) = parts.pop() {
+    let mut left = wanted;
+    loop {
         let before = accepted.len();
-        accepted.extend(part.iter().cloned());
-        let Err(reason) = usable(&accepted) else {
-            continue;
-        };
-        accepted.truncate(before);
-        if part.len() == 1 {
-            // It says itself where it lies, or its reason does.
-            problems.push(format!("{}: {reason}", name(&part[0])));
-            continue;
+        let mut refused = Vec::new();
+        // Halves, so that a few broken ones among thousands are found quickly.
+        let mut parts = vec![std::mem::take(&mut left)];
+        while let Some(mut part) = parts.pop() {
+            let sure = accepted.len();
+            accepted.extend(part.iter().cloned());
+            let Err(reason) = usable(&accepted) else {
+                continue;
+            };
+            accepted.truncate(sure);
+            if part.len() == 1 {
+                refused.extend(part.pop().map(|one| (one, reason)));
+                continue;
+            }
+            let second = part.split_off(part.len() / 2);
+            parts.push(second);
+            parts.push(part);
         }
-        let second = part.split_off(part.len() / 2);
-        parts.push(second);
-        parts.push(part);
+        if refused.is_empty() || accepted.len() == before {
+            // It says itself where it lies, or its reason does.
+            let say = |(one, reason): &(T, String)| format!("{}: {reason}", name(one));
+            return (accepted, refused.iter().map(say).collect());
+        }
+        left = refused.into_iter().map(|(one, _)| one).collect();
     }
-    (accepted, problems)
 }

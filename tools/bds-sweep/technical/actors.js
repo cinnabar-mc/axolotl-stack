@@ -5,7 +5,8 @@ import { ItemStack } from '@minecraft/server';
 export const THROWN = ['egg', 'snowball', 'splash_potion', 'xp_bottle', 'wind_charge_projectile', 'fireworks_rocket', 'evocation_fang'];
 const round = (n) => Math.round(n * 1e4) / 1e4;
 export const make = (c, kind, { x, y, z }) => {
-  const at = { x: c.origin.x + x, y: c.origin.y + y, z: c.origin.z + z };
+  // A script gets a minecart 0.35 lower than it asks, in the floor and through it; /summon does not (scenarios/cart_heights.js).
+  const at = { x: c.origin.x + x, y: c.origin.y + y + (kind.includes('minecart') ? 0.36 : 0), z: c.origin.z + z };
   const one = kind === 'item' ? c.dimension.spawnItem(new ItemStack('minecraft:cobblestone', 1), at) : c.dimension.spawnEntity(`minecraft:${kind}`, at);
   // Items and lit TNT start with a hop to a random side.
   if (['item', 'tnt'].includes(kind)) one.clearVelocity();

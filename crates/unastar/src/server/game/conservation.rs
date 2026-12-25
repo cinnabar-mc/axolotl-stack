@@ -39,6 +39,7 @@ use requests::Offer;
 use tokio::sync::mpsc::Receiver;
 
 use super::blocks::set_block;
+use super::chunk_work::ChunkOrder;
 use super::explosion::ExplosionRandom;
 use super::fire::FireRandom;
 use super::inventory::containers::Store;
@@ -104,6 +105,7 @@ fn seed_everything(world: &mut World, seed: u64) {
     world.insert_resource(ExplosionRandom::seeded(seed));
     world.insert_resource(RandomTickRandom(random()));
     world.insert_resource(FireRandom(random()));
+    world.insert_resource(ChunkOrder::seeded(seed));
     world.insert_resource(WeatherRandom(random()));
 }
 
@@ -168,12 +170,11 @@ impl Room {
                 }
             }
         }
+        // Nothing decides this for a chunk without a position of its own.
+        let mut ticking = ChunkStateFlags::default();
+        ticking.set_ticking(true);
         let chunk = world
-            .spawn((
-                ChunkData::new(column),
-                ChunkStateFlags::default(),
-                ChunkViewers::default(),
-            ))
+            .spawn((ChunkData::new(column), ticking, ChunkViewers::default()))
             .id();
         world
             .resource_mut::<ChunkManager>()

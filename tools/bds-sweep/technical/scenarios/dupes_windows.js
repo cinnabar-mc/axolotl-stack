@@ -32,7 +32,7 @@ const chest = (c, block = 'chest') => {
   c.put(SPOT, 0, 'stone', 16);
 };
 const mount = (kind) => (c) => {
-  c.one = c.dimension.spawnEntity(`minecraft:${kind}`, c.at([1.5, 0, 2.5]));
+  c.one = c.dimension.spawnEntity(`minecraft:${kind}`, c.at([1.5, kind.includes('minecart') ? 0.36 : 0, 2.5]));
   c.one.addEffect('slowness', 20000, { amplifier: 255, showParticles: false });
   if (kind === 'donkey') (c.one.getComponent('minecraft:tameable') ?? c.one.getComponent('minecraft:tamemount'))?.setTamed?.(false), c.one.triggerEvent('minecraft:on_chest');
   c.one.getComponent('minecraft:inventory').container.setItem(c.one.getComponent('minecraft:inventory').container.size - 1, new ItemStack('minecraft:stone', 16));

@@ -327,6 +327,12 @@ impl From<&crate::item::ItemStack> for StoredItemStack {
 impl StoredItemStack {
     /// Resolve against the frozen snapshot before creating any player state.
     /// Consumes the saved user-data buffer without copying its contents.
+    ///
+    /// What packs change between two joins costs a player nothing: an item
+    /// nobody registers keeps its name ([`ItemRegistry::saved_type`]), and a
+    /// stack larger than the item now stacks to stays as large.
+    ///
+    /// [`ItemRegistry::saved_type`]: crate::registry::ItemRegistry::saved_type
     pub fn restore(
         self,
         items: &crate::registry::ItemRegistry,
@@ -334,17 +340,24 @@ impl StoredItemStack {
         if self.count == 0 || self.item_id.is_empty() {
             return Ok(crate::item::ItemStack::empty());
         }
-        let item = items.item_type(&self.item_id).ok_or_else(|| {
-            StorageError::Deserialization(format!("saved item {} is not registered", self.item_id))
-        })?;
-        if self.count > item.max_stack_size() || self.damage < 0 || self.runtime_id < 0 {
-            return Err(StorageError::Deserialization(format!(
-                "saved item {} has invalid stack fields",
-                self.item_id
-            )));
+        let invalid = || {
+            let reason = format!("saved item {} has invalid stack fields", self.item_id);
+            StorageError::Deserialization(reason)
+        };
+        if self.damage < 0 || self.runtime_id < 0 {
+            return Err(invalid());
         }
+        let item = items
+            .saved_type(&self.item_id, self.count)
+            .ok_or_else(invalid)?;
+        // An item nobody registers describes no block.
+        let runtime_id = if item.is_only_kept() {
+            0
+        } else {
+            self.runtime_id
+        };
         let mut stack = crate::item::ItemStack::new(item, self.count)
-            .with_runtime_id(self.runtime_id)
+            .with_runtime_id(runtime_id)
             .with_damage(self.damage);
         if let Some(data) = self.nbt {
             stack = stack.with_nbt(data);

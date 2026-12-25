@@ -35,24 +35,21 @@
 //!   runs in the order it was scheduled. BDS has an order of its own that is no
 //!   rule: the same scene repeats it at one place and has another elsewhere
 //!   (`liquids_order2.json`, the entries of its packets).
-//! - A liquid tick scheduled into another chunk lands a tick early when that
-//!   chunk has not ticked yet in the current game tick. The chunks around a player
-//!   tick in a random order that BDS draws anew every [`ORDER_KEPT`] ticks
-//!   (measured on 1.26.51).
+//! - A liquid tick scheduled into a chunk whose turn is still to come lands a tick
+//!   early ([`super::chunk_work`] has the order of the chunks).
 //! - Changes are sent once per tick, batched per subchunk: one change as
 //!   `UpdateBlock`, several as `UpdateSubChunkBlocks` ([`live`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashSet;
 
 use bevy_ecs::prelude::Resource;
 use glam::IVec3;
-use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
 use unastar_data::dimensions::LavaRule;
 use unastar_data::liquids::{Holds, LiquidBlock, Reaction};
 
 use super::block_update::shape::{CORNERABLE_STAIRS, stair_facing};
 use super::block_update::{NEIGHBOURS, Pass, UpdateTarget};
+use super::chunk_work::{Clock, Column, Due, Waits, column_of};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, MissingBlock, StateValue};
 use crate::registry::collision::Side;
@@ -63,8 +60,8 @@ pub(crate) mod live;
 mod tests;
 
 pub(crate) use live::{
-    Poured, drain, left, note_change, place_source, resume, send_layer, soak_powder, soaked_state,
-    stops_falling, take_source, tick_liquids,
+    Poured, drain, first, hold, left, note_change, place_source, resume, send, send_layer,
+    soak_powder, soaked_state, stops_falling, take_source, tick_chunk,
 };
 
 /// Game ticks from a water wake to its tick.
@@ -72,8 +69,6 @@ pub(crate) const WATER_DELAY: u64 = 5;
 /// Game ticks from the change beside concrete powder that brought it water to
 /// its hardening.
 pub(crate) const POWDER_DELAY: u64 = 1;
-/// Game ticks for which the chunks keep the order they tick in.
-const ORDER_KEPT: u64 = 20;
 /// How far past the first block water looks for a drop (it turns toward a
 /// drop up to 5 blocks away).
 pub(crate) const WATER_SLOPE: i32 = 4;
@@ -250,47 +245,41 @@ impl Work {
     }
 }
 
-fn chunk_of(pos: IVec3) -> (i32, i32) {
-    (pos.x >> 4, pos.z >> 4)
-}
-
-/// The liquid engine: pending ticks per chunk and the game tick counter.
+/// The liquid engine: pending ticks per chunk and the time in each.
 #[derive(Resource)]
 pub(crate) struct Liquids {
-    now: u64,
-    /// Per chunk, due tick to positions in the order they were scheduled.
-    queue: HashMap<(i32, i32), BTreeMap<u64, Vec<IVec3>>>,
-    /// Positions with a pending tick, and when it is due.
-    pending: HashMap<IVec3, u64>,
-    /// Each chunk's place in the random chunk order of these [`ORDER_KEPT`] ticks,
-    /// drawn when first needed.
-    ranks: HashMap<(i32, i32), u32>,
-    /// While a game tick runs: the chunk being ticked.
-    ticking: Option<(i32, i32)>,
-    rng: StdRng,
+    clock: Clock,
+    pub(super) waits: Waits,
+    /// Positions with a pending tick.
+    pending: HashSet<IVec3>,
+    /// The chunk order of a test, which has no world to ask.
+    #[cfg(test)]
+    order: super::chunk_work::ChunkOrder,
     /// How lava flows in this dimension.
     pub lava: LavaRule,
     states: LiquidStates,
 }
 
 impl Liquids {
-    /// The server's engine, writing `states`.
+    /// An engine writing `states`; its lava is the Overworld's.
     pub(crate) fn new(states: LiquidStates) -> Self {
-        Self::seeded(0x6c69_7175_6964, states)
-    }
-
-    /// An engine whose chunk order draws come from `seed`; its lava is the
-    /// Overworld's.
-    pub(crate) fn seeded(seed: u64, states: LiquidStates) -> Self {
         Self {
-            now: 0,
-            queue: HashMap::new(),
-            pending: HashMap::new(),
-            ranks: HashMap::new(),
-            ticking: None,
-            rng: StdRng::seed_from_u64(seed),
+            clock: Clock::default(),
+            waits: Waits::default(),
+            pending: HashSet::new(),
+            #[cfg(test)]
+            order: super::chunk_work::ChunkOrder::seeded(0),
             lava: unastar_data::dimensions::vanilla().overworld.lava,
             states,
+        }
+    }
+
+    /// An engine whose chunk order draws come from `seed`.
+    #[cfg(test)]
+    pub(crate) fn seeded(seed: u64, states: LiquidStates) -> Self {
+        Self {
+            order: super::chunk_work::ChunkOrder::seeded(seed),
+            ..Self::new(states)
         }
     }
 
@@ -301,44 +290,19 @@ impl Liquids {
         }
     }
 
-    fn rank(&mut self, chunk: (i32, i32)) -> u32 {
-        let rng = &mut self.rng;
-        *self.ranks.entry(chunk).or_insert_with(|| rng.r#gen())
-    }
-
-    /// Every position that waits and the ticks it still does.
-    fn left(&self) -> Vec<(IVec3, u64)> {
-        self.pending
-            .iter()
-            .map(|(pos, due)| (*pos, due.saturating_sub(self.now)))
-            .collect()
-    }
-
-    /// Schedule a tick of the liquid at `pos` `delay` ticks from now (one
-    /// tick sooner when it lands in a chunk that ticks later in the running
-    /// game tick than the chunk scheduling it). A position with a pending
-    /// tick keeps it.
+    /// Schedule a tick of the liquid at `pos` `delay` ticks from now, by the clock
+    /// of its chunk ([`Clock`]). A position with a pending tick keeps it.
     fn schedule(&mut self, pos: IVec3, delay: u64) {
-        if self.pending.contains_key(&pos) {
-            return;
+        if self.pending.insert(pos) {
+            let now = self.clock.of(column_of(pos));
+            self.waits.add(pos, now + delay);
         }
-        let chunk = chunk_of(pos);
-        let mut due = self.now + delay;
-        if let Some(from) = self.ticking
-            && from != chunk
-        {
-            let (from_rank, to_rank) = (self.rank(from), self.rank(chunk));
-            if to_rank > from_rank {
-                due -= 1;
-            }
+    }
+
+    pub(super) fn unloaded(&mut self, chunk: Column) {
+        for pos in self.waits.unloaded(chunk) {
+            self.pending.remove(&pos);
         }
-        self.pending.insert(pos, due);
-        self.queue
-            .entry(chunk)
-            .or_default()
-            .entry(due)
-            .or_default()
-            .push(pos);
     }
 
     /// The liquid at `pos`: the block itself, water in its liquid layer, or the
@@ -806,45 +770,36 @@ impl Liquids {
         }
     }
 
-    /// Run one game tick: every chunk with ticks due, in a random order, its
-    /// due ticks in the order they were scheduled.
-    pub(crate) fn step<T: LiquidTarget>(&mut self, target: &mut T) {
-        self.now += 1;
-        if self.now.is_multiple_of(ORDER_KEPT) {
-            self.ranks.clear();
+    /// The turn of `chunk`: its ticks due before `until`, in the order they were
+    /// scheduled.
+    fn tick_chunk<T: LiquidTarget>(&mut self, target: &mut T, chunk: Column, until: Due) {
+        let now = self.clock.of(chunk);
+        while let Some(pos) = self.waits.pop(chunk, now, until) {
+            self.pending.remove(&pos);
+            self.tick(target, pos);
         }
-        let mut chunks: Vec<(i32, i32)> = self
-            .queue
-            .iter()
-            .filter(|(_, ticks)| ticks.keys().next().is_some_and(|due| *due <= self.now))
-            .map(|(chunk, _)| *chunk)
-            .collect();
-        chunks.sort_unstable();
-        let mut ranked: Vec<(u32, (i32, i32))> =
-            chunks.into_iter().map(|c| (self.rank(c), c)).collect();
-        ranked.sort_unstable();
-        for (_, chunk) in ranked {
-            self.ticking = Some(chunk);
-            while let Some(pos) = self.pop_due(chunk) {
-                self.pending.remove(&pos);
-                self.tick(target, pos);
-            }
-        }
-        self.ticking = None;
-        self.queue.retain(|_, ticks| !ticks.is_empty());
     }
 
-    fn pop_due(&mut self, chunk: (i32, i32)) -> Option<IVec3> {
-        let ticks = self.queue.get_mut(&chunk)?;
-        let mut entry = ticks.first_entry()?;
-        if *entry.key() > self.now {
-            return None;
+    /// Run one game tick beside a player: the chunks around those with ticks take
+    /// their turns, in an order of the engine's own.
+    #[cfg(test)]
+    pub(crate) fn step<T: LiquidTarget>(&mut self, target: &mut T) {
+        let mut ticking: HashSet<Column> = self.order.order().iter().copied().collect();
+        for (x, z) in self.waits.chunks() {
+            if !ticking.contains(&(x, z)) {
+                ticking.extend((-3..=3).flat_map(|dx| (-3..=3).map(move |dz| (x + dx, z + dz))));
+            }
         }
-        let pos = entry.get_mut().remove(0);
-        if entry.get().is_empty() {
-            entry.remove();
+        let mut ticking: Vec<Column> = ticking.into_iter().collect();
+        ticking.sort_unstable();
+        self.order.next(ticking, true);
+        for (chunk, place) in self.order.order().to_vec().into_iter().zip(0..) {
+            self.order.turn(Some(place));
+            self.clock = self.order.clock().clone();
+            self.tick_chunk(target, chunk, (u64::MAX, u64::MAX));
         }
-        Some(pos)
+        self.order.turn(None);
+        self.clock = self.order.clock().clone();
     }
 }
 
