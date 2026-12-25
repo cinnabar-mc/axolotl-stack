@@ -784,10 +784,9 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
-- a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so no player is judged past the speeds the runs show: `player.movement`
+- a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so past the speeds the runs show the copy follows its client between a limit just above them and none at all, or 1.8 up: `player.movement`
 - a current next to a cell without water that would not stop a body follows the water under that cell: no BDS run shows it for a player, and it is judged: `player.movement`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
-- a swimmer holding the jump key steers and rises 0.04 more: no BDS run has one, so its height is not judged: `player.movement`
-- bubble columns side by side each push, and one under another block pushes as below its top: no BDS run has either, so neither is judged: `player.movement`
-- how far an unjudged height may move the server's copy in an input (4 blocks down, 1.8 up in a column, 0.5 up swimming): limits of ours: `player.movement`
+- a swimmer holding the jump key steers and rises 0.04 more: no BDS run has one, so the copy follows its client with or without the steering: `player.movement`
+- bubble columns side by side each push, and one under another block pushes as below its top: no BDS run has either, so the copy follows its client between one push and all of them: `player.movement`
 

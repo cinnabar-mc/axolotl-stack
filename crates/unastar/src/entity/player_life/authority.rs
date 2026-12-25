@@ -29,8 +29,9 @@
 //! movement (beyond it the copy judges the input). Where the simulation
 //! moves the body by a rule no BDS run confirms (a bubble column faster than
 //! the measured ones, a swimmer at the surface or holding the jump key),
-//! only the client's height is taken. A client that is only slower than the
-//! copy's own simulation of an input (an item in use, a
+//! the copy follows the client's height as far as the rules in question can
+//! take it (`authority::follow`) and judges the input as any other. A client
+//! that is only slower than the copy's own simulation of an input (an item in use, a
 //! sprint its food level forbids: slowdowns the simulation does not model)
 //! is taken too, except while a knockback must play out. A teleport is
 //! enforced whatever the trust. A client must never be corrected where BDS
@@ -45,7 +46,7 @@ use jolyne::valentine::types::{
     Vec3,
 };
 use jolyne::valentine::{CorrectPlayerMovePredictionPacket, PlayerAuthInputPacket};
-use unastar_rules::movement::authority::{self, Authority, TINY, Verdict};
+use unastar_rules::movement::authority::{self, Authority, Reported, TINY, Verdict};
 use unastar_rules::movement::{
     self as sim, Aabb, Block, BlockKind, Body, Controls, JUMP_DELAY, NETWORK_OFFSET, Pose, Terrain,
     WIDTH, walk_speed,
@@ -283,9 +284,6 @@ pub enum Trust {
     Riptide,
     /// A block the simulation does not reproduce is near.
     Block,
-    /// The input's height rests on a rule no BDS run confirms
-    /// (`Changes::unconfirmed`): only the height is taken.
-    Height,
     /// A movement enchantment where it acts: depth strider near water,
     /// swift sneak sneaking, soul speed near soul sand or soil.
     Gear,
@@ -318,11 +316,9 @@ impl Trust {
         match self {
             Trust::Riptide => Reach::Near(RIPTIDE_REACH),
             Trust::Block | Trust::Gear | Trust::Crawl => Reach::Near(NEAR_REACH),
-            // Height, Slowed, Spawn and Unsimulated are bounded where they
-            // are decided.
-            Trust::Flight | Trust::Height | Trust::Slowed | Trust::Spawn | Trust::Unsimulated => {
-                Reach::Far
-            }
+            // Slowed, Spawn and Unsimulated are bounded where they are
+            // decided.
+            Trust::Flight | Trust::Slowed | Trust::Spawn | Trust::Unsimulated => Reach::Far,
         }
     }
 }
@@ -787,23 +783,14 @@ impl PlayerMotion {
         {
             self.body.gliding = true;
         }
-        let before = self.body;
-        let start = before.feet;
-        let changes = sim::step(&mut self.body, &controls, terrain);
-        let rise = input.pos_delta.y;
-        if let Some(why) = changes.unconfirmed
-            && let Some(velocity) =
-                authority::unconfirmed(why, &before, &self.body, claim, rise, terrain)
-        {
-            // The state from before the input, as for the other trusts: the
-            // client's flags say what became of its swim.
-            let surfaced = self.body.surfaced;
-            self.body = before;
-            let outcome = self.trusted(input, claim, Trust::Height, situation.glide);
-            self.body.velocity = velocity;
-            self.body.surfaced = surfaced;
-            return outcome;
-        }
+        let start = self.body.feet;
+        let has = |flag| input.input_data.contains(&flag);
+        let reported = Reported {
+            height: claim[1],
+            rise: input.pos_delta.y,
+            swimming: !has(Flag::Stopswimming) && (self.body.swimming || has(Flag::Startswimming)),
+        };
+        let changes = authority::follow(&mut self.body, &controls, &reported, terrain);
         let moved = self.body.feet[0] != start[0] || self.body.feet[2] != start[2];
         let height = self.body.pose().height();
         let free = |feet| !authority::inside_blocks(terrain, feet, height);

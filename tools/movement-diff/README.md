@@ -274,6 +274,8 @@ record; `report.md` is the comparison as it was when all four implementations la
 A known gap may not reach a player. `a_player_moving_as_bds_did_is_never_corrected` replays every
 BDS trace, the gaps included, through the server's judge (`movement::authority`), as a client that
 reports exactly BDS's positions, and fails on any correction. Movement the simulation gets too
-far wrong, or that no committed trace shows, is marked `Changes::unconfirmed`: the server takes
-the client's height there. `only_surfacing_swims_are_unconfirmed` keeps that to the scenarios that
+far wrong, or that no committed trace shows, is marked `Changes::unconfirmed`, with the range of
+heights and velocities the rules in question allow: the server's copy follows its client inside it.
+Every such range needs a test with a client that lies for 400 inputs
+(`crates/unastar-rules/src/movement/tests.rs`). `only_surfacing_swims_are_unconfirmed` keeps that to the scenarios that
 need it.

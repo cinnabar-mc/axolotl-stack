@@ -934,12 +934,12 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
 }
 
 /// A bubble column pushes a rider at 0.9 a tick faster than any BDS run
-/// shows, so the copy takes the height it reports, and nothing else: a claim
-/// a block to the side is judged.
+/// shows, so the copy takes the vertical velocity it reports, as far as the
+/// column's pushes can make it; a height they cannot is corrected.
 #[test]
-fn a_bubble_column_ride_past_the_measured_speed_is_taken_by_its_height() {
+fn a_bubble_column_ride_past_the_measured_speed_is_followed_within_its_pushes() {
     use crate::server::game::types::BlockRegistryResource;
-    let ride = |aside: f64| {
+    let ride = |height: f64, rise: f32| {
         let mut h = harness(Difficulty::Easy);
         let start = h.feet();
         h.put(start);
@@ -958,8 +958,7 @@ fn a_bubble_column_ride_past_the_measured_speed_is_taken_by_its_height() {
             .unwrap()
             .body
             .velocity[1] = 0.9;
-        let claim = start + DVec3::new(aside, 1.0, 0.0);
-        let position = reported(claim);
+        let position = reported(start + DVec3::Y * height);
         h.route(PlayerAuthInputPacket {
             position: Vec3 {
                 x: position.x as f32,
@@ -968,23 +967,20 @@ fn a_bubble_column_ride_past_the_measured_speed_is_taken_by_its_height() {
             },
             pos_delta: Vec3 {
                 x: 0.0,
-                y: 1.1,
+                y: rise,
                 z: 0.0,
             },
             ..Default::default()
         });
         h.tick();
         let sent = corrections(h.drain()).len();
-        let rise = h.world().get::<PlayerMotion>(player).unwrap().body.velocity[1];
-        (judgement(&mut h), sent, copy_feet(&mut h) - claim, rise)
+        let velocity = h.world().get::<PlayerMotion>(player).unwrap().body.velocity;
+        (sent, velocity[1])
     };
-    let (judged, sent, apart, rise) = ride(0.0);
-    assert_eq!(judged, Judgement::Trusted(Trust::Height));
-    assert_eq!((sent, rise), (0, 1.1));
-    assert!(apart.length() < 1.0e-4, "{apart} from the claim");
-    let (judged, sent, ..) = ride(1.0);
-    assert_eq!(judged, Judgement::Judged(Verdict::Correct));
-    assert_eq!(sent, 1);
+    assert_eq!(ride(0.9, 0.95), (0, 0.95));
+    let (sent, velocity) = ride(0.9, 3.0);
+    assert!(sent == 0 && velocity < 1.0, "{sent} sent, {velocity}");
+    assert_eq!(ride(2.0, 3.0).0, 1);
 }
 
 /// The copy reads both block layers: the water of a waterlogged block (in

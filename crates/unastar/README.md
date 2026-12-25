@@ -135,22 +135,26 @@ simulation reproduces; beyond that the copy judges the input:
   blocks per axis);
 - a crawl space at the copy's feet.
 
-Three more cases are covered:
-- Where the simulation moves the copy by a rule no BDS run confirms
-  (`Changes::unconfirmed`), the client's height and vertical speed are taken
-  (up to 4 blocks down an input, 1.8 up in a column, 0.5 up swimming) and its
-  horizontal move is still bounded by the simulation's. That is a swimmer
-  holding the jump key; a swimmer at the surface, from the input its head
-  leaves the water until it sprints no more, stands or dives; and a body in a
-  bubble column faster than the BDS runs show (0.638 a tick
-  up, 0.674 in the top block, 0.3 down, 0.275 in the top block), in two
-  columns side by side, or in one with neither a column nor air above it.
+Two more cases are covered:
 - A client only slower than the copy's simulation of its keys is taken (no
   farther horizontally, level vertically). This covers an item in use and a
   sprint key held at 6 food or less. It does not apply while a knockback plays
   out, so refusing knockback is still corrected.
 - The first input after joining or respawning is trusted when it is within 2
   blocks of the spawn point.
+
+Where the simulation moves the copy by a rule no BDS run confirms
+(`Changes::unconfirmed`), the input is judged all the same, but the copy first
+follows the client's height and vertical speed as far as the rules in question
+can take them (`movement::authority::follow`). A client gains nothing by
+repeating a false one: `a_dishonest_swimmer_gains_nothing_by_repeating` and its
+neighbours in `unastar-rules` try 400 inputs each. The cases:
+- a swimmer holding the jump key;
+- a swimmer in the water at the surface, from the input its head leaves it
+  until it sprints no more, stands or dives;
+- a body in a bubble column faster than the BDS runs show (0.638 a tick up,
+  0.674 in the top block, 0.3 down, 0.275 in the top block), in two columns
+  side by side, or in one with neither a column nor air above it.
 
 A situation leaves the trusted list only with a BDS run of the sweep client that
 covers it without corrections. The movement replays in `entity/player_life/tests/` assert

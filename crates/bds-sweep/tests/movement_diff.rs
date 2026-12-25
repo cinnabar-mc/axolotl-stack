@@ -15,8 +15,8 @@ use bds_sweep::scenario::{
     Corpus, DenseVelocities, DenseVelocity, HarnessCheck, HarnessRuns, Scenario, ScenarioTrace,
     TickState, Traces, simulate,
 };
-use unastar_rules::movement::authority::{self, Authority, Verdict};
-use unastar_rules::movement::{NETWORK_OFFSET, Unconfirmed, rest, step};
+use unastar_rules::movement::authority::{self, Authority, Reported, Verdict};
+use unastar_rules::movement::{NETWORK_OFFSET, rest, step};
 
 /// Scenarios unastar does not simulate like BDS yet: the first tick that
 /// differs, and why.
@@ -379,27 +379,30 @@ fn first_correction(
             copy.gliding = true;
         }
         let start = copy;
-        let changes = step(&mut copy, &input.controls, &world);
-        let apart = [0, 1, 2].map(|axis| claim[axis] - copy.feet[axis]);
-        // The velocity the client reports: BDS's where a correction shows
-        // it, else the copy's with the two moves' difference.
+        // What the client reports beside its position: the velocity BDS
+        // corrected it to where a correction shows it, else the copy's with
+        // the two moves' difference; and the swim of the simulation.
+        let mut own = copy;
+        step(&mut own, &input.controls, &world);
         let velocity = theirs.velocity.map_or_else(
-            || [0, 1, 2].map(|axis| copy.velocity[axis] + apart[axis]),
+            || [0, 1, 2].map(|axis| own.velocity[axis] + claim[axis] - own.feet[axis]),
             |velocity| velocity.0,
         );
-        let taken = if !start.surroundings_confirmed(&world) {
-            Some(velocity)
-        } else {
-            changes.unconfirmed.and_then(|why| {
-                authority::unconfirmed(why, &start, &copy, claim, velocity[1], &world)
-            })
-        };
-        if let Some(velocity) = taken {
+        if !start.surroundings_confirmed(&world) {
+            // Trusted: the copy takes the client's state.
+            copy = own;
             copy.feet = claim;
             copy.velocity = velocity;
             authority.synced();
             continue;
         }
+        let reported = Reported {
+            height: claim[1],
+            rise: velocity[1],
+            swimming: own.swimming,
+        };
+        authority::follow(&mut copy, &input.controls, &reported, &world);
+        let apart = [0, 1, 2].map(|axis| claim[axis] - copy.feet[axis]);
         let moved = copy.feet[0] != start.feet[0] || copy.feet[2] != start.feet[2];
         let height = copy.pose().height();
         let verdict = authority.judge(&mut copy, claim, moved, |feet| {
@@ -423,7 +426,7 @@ fn only_surfacing_swims_are_unconfirmed() {
         let world = scenario.world().unwrap();
         let mut body = scenario.start_body();
         rest(&mut body, &world);
-        let mut unconfirmed = None;
+        let mut unconfirmed = false;
         for (tick, input) in (1u32..).zip(scenario.tick_inputs()) {
             if let Some(velocity) = scenario.velocity_after(tick - 1) {
                 body.velocity = velocity;
@@ -432,18 +435,13 @@ fn only_surfacing_swims_are_unconfirmed() {
                 body.gliding = true;
             }
             let changes = step(&mut body, &input.controls, &world);
-            unconfirmed = unconfirmed.or(changes.unconfirmed);
+            unconfirmed |= changes.unconfirmed.is_some();
         }
         // `surface_swim_d3_p20_l20` ends before it gets there.
         let surfacing = (scenario.name.starts_with("surface_swim_")
             && scenario.name != "surface_swim_d3_p20_l20")
             || scenario.name == "water_sprint_swim";
-        assert_eq!(
-            unconfirmed,
-            surfacing.then_some(Unconfirmed::Swim),
-            "{}",
-            scenario.name
-        );
+        assert_eq!(unconfirmed, surfacing, "{}", scenario.name);
     }
 }
 
