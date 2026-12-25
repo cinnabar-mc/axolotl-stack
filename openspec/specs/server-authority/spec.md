@@ -89,7 +89,7 @@ The server SHALL keep its own copy of each player's movement, simulate every `Pl
 - **THEN** the copy takes that position and no correction is sent
 
 #### Scenario: A number that is none
-- **WHEN** a client sends an input whose rotation, place, speed or keys have a NaN or infinite number
+- **WHEN** a client sends an input with a NaN or infinite number anywhere but in the rotation of a vehicle
 - **THEN** the input is dropped before it counts as one: it moves and turns nobody, carries out no block action, advances no break, takes none of the player's time and is not answered
 - **AND** the next good input goes on with the speed the player had
 

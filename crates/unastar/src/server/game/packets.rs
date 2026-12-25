@@ -482,24 +482,27 @@ fn air_use(
     }
 }
 
-/// Whether one of the numbers the server goes by in `input` is NaN or infinite. BDS
-/// 1.26.51 throws an input whose pitch is NaN away whole, without an answer: the player
-/// neither moves nor turns, and goes on with its old speed with the next good one
-/// (`tools/movement-diff/corpus-nan.json`). That is all that is measured. The other
-/// numbers here are held to the same, for none of them can be simulated; what nothing
-/// reads (the camera, the sticks, the vehicle's rotation) costs no honest client its input.
+/// Whether a number of `input` is NaN or infinite. BDS 1.26.51 throws such an input away
+/// whole, without an answer: the player neither moves nor turns, and goes on with its old
+/// speed with the next good one (`tools/movement-diff/corpus-nan.json` for the pitch, and
+/// for the others `odd_numbers.json` of the technical measurements), also for what this
+/// server does not read. Only the rotation of a vehicle may be any number there, asked of a
+/// player that rides nothing.
 fn has_no_number(input: &PlayerAuthInputPacketView) -> bool {
-    let (rotation, keys) = (&input.player_rotation, &input.move_vector);
-    let (position, delta) = (&input.position, &input.pos_delta);
-    [
-        [rotation.x, rotation.y, input.player_head_rotation],
-        [position.x, position.y, position.z],
-        [delta.x, delta.y, delta.z],
-        [keys.x, keys.y, 0.0],
-    ]
-    .iter()
-    .flatten()
-    .any(|number| !number.is_finite())
+    let vectors = [&input.position, &input.pos_delta, &input.camera_orientation];
+    let pairs = [
+        &input.player_rotation,
+        &input.interact_rotation,
+        &input.move_vector,
+        &input.analog_move_vector,
+        &input.raw_move_vector,
+    ];
+    let vectors = vectors.iter().flat_map(|of| [of.x, of.y, of.z]);
+    let pairs = pairs.iter().flat_map(|of| [of.x, of.y]);
+    vectors
+        .chain(pairs)
+        .chain([input.player_head_rotation])
+        .any(|number| !number.is_finite())
 }
 
 /// A client whose input was malformed: its later packets are ignored.
