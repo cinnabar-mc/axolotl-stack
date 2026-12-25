@@ -489,7 +489,7 @@ fn restore_falling(
         let blocks = world
             .get_resource::<BlockRegistryResource>()
             .ok_or_else(wrong)?;
-        let state = blocks.0.state_by_properties(&name.0, &states)?;
+        let state = blocks.0.saved_state(&name.0, &states)?;
         let entry = blocks.0.get_by_runtime_id(state).ok_or_else(wrong)?;
         let impact = match start.zip(damage) {
             Some((from, per_block)) => Some(Impact::restored(entry, from, per_block)),

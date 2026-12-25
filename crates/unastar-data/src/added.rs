@@ -20,12 +20,17 @@ use crate::blocks::{BlockData, BlockProperty, StateValue};
 use crate::fire::Flammability;
 use crate::light::BlockLight;
 use crate::map_colors::Paint;
+use crate::pistons::Movement;
 use crate::shapes::ShapeBox;
 
 /// The first number after the vanilla states.
 pub const FIRST_STATE: u32 = 22_091;
-/// How many states can be added. All numbers together fit 16 bits.
+/// How many states blocks of packs can have.
 pub const MAX_STATES: usize = 43_000;
+/// How many states can stand for saved ones. They are numbered after those of
+/// packs and take none of their numbers, also where a pack defines the block:
+/// whoever reads a chunk does not know the packs.
+pub const MAX_STAND_INS: usize = 100_000;
 /// The most states of one block.
 pub const MAX_BLOCK_STATES: usize = 4096;
 /// The network number BDS 1.26.51 gives `minecraft:unknown`, whatever its name
@@ -48,6 +53,8 @@ pub struct StateFacts {
     pub light: BlockLight,
     pub flammability: Flammability,
     pub paint: Paint,
+    /// What a piston does to it.
+    pub movement: Movement,
     /// The loot table it drops, by its key; without one it drops itself.
     pub loot: Option<String>,
 }
@@ -102,8 +109,9 @@ impl Added {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AddError {
     #[error(
-        "there are no numbers left for more than {} block states beside the vanilla ones",
-        MAX_STATES
+        "there are no numbers left: {} states for blocks of packs, {} for saved blocks",
+        MAX_STATES,
+        MAX_STAND_INS
     )]
     Full,
     #[error("{0} states, at most {most} are possible", most = MAX_BLOCK_STATES)]
@@ -114,8 +122,9 @@ type SavedStates = Vec<(String, OwnedValue)>;
 
 #[derive(Default)]
 struct Used {
-    /// States that have a number.
+    /// States of packs that have a number, and stand-ins that have one.
     states: usize,
+    stand_ins: usize,
     blocks: Vec<(NewBlock, &'static Added)>,
     placeholders: HashMap<(String, SavedStates), u32>,
 }
@@ -123,13 +132,19 @@ struct Used {
 /// By number, from [`FIRST_STATE`] on. Written once each, read without a lock.
 static STATES: LazyLock<Box<[OnceLock<&'static Added>]>> =
     LazyLock::new(|| (0..MAX_STATES).map(|_| OnceLock::new()).collect());
+/// The same for the stand-ins, from `FIRST_STATE + MAX_STATES` on.
+static STAND_INS: LazyLock<Box<[OnceLock<&'static Added>]>> =
+    LazyLock::new(|| (0..MAX_STAND_INS).map(|_| OnceLock::new()).collect());
 static USED: LazyLock<Mutex<Used>> = LazyLock::new(Mutex::default);
 
 /// The block of the state `state`, if it was added.
 #[inline]
 pub fn of(state: u32) -> Option<&'static Added> {
-    let index = state.checked_sub(FIRST_STATE)?;
-    STATES.get(index as usize)?.get().copied()
+    let index = state.checked_sub(FIRST_STATE)? as usize;
+    match index.checked_sub(MAX_STATES) {
+        None => STATES[index].get().copied(),
+        Some(index) => STAND_INS.get(index)?.get().copied(),
+    }
 }
 
 fn leak(text: &str) -> &'static str {
@@ -230,6 +245,8 @@ pub fn placeholder(name: &str, states: SavedStates) -> Result<u32, AddError> {
             collision: boxes(crate::shapes::collision(state)),
             outline: boxes(crate::shapes::outline(state)),
             light: crate::light::of(state),
+            // Nothing says that it may be broken or moved.
+            movement: Movement::Immovable,
             ..StateFacts::default()
         }],
         hardness: unknown.hardness,
@@ -253,10 +270,15 @@ impl Used {
         if count > MAX_BLOCK_STATES {
             return Err(AddError::TooManyStates(count));
         }
-        if self.states + count > MAX_STATES {
+        let (used, slots, before) = if is_placeholder {
+            (&mut self.stand_ins, &STAND_INS, MAX_STATES)
+        } else {
+            (&mut self.states, &STATES, 0)
+        };
+        let Some(slots) = slots.get(*used..*used + count) else {
             return Err(AddError::Full);
-        }
-        let first = FIRST_STATE + self.states as u32;
+        };
+        let first = FIRST_STATE + (before + *used) as u32;
         let properties: Vec<BlockProperty> = block
             .properties
             .iter()
@@ -327,10 +349,10 @@ impl Used {
             placement: block.placement,
             is_placeholder,
         }));
-        for slot in &STATES[self.states..self.states + count] {
+        for slot in slots {
             slot.set(added).expect("a number is given once");
         }
-        self.states += count;
+        *used += count;
         Ok(added)
     }
 }
@@ -428,7 +450,7 @@ mod tests {
         assert_eq!(crate::motion::block(state).friction, 0.4);
         // Beyond what was added there is nothing.
         assert!(of(u32::MAX).is_none());
-        assert!(crate::shapes::collision(FIRST_STATE + MAX_STATES as u32).is_none());
+        assert!(crate::shapes::collision(u32::MAX).is_none());
     }
 
     #[test]
@@ -454,6 +476,21 @@ mod tests {
         assert_eq!(size, Some(StateValue::Int(3)));
         assert_eq!(added.network_hash(state), UNKNOWN_HASH);
         assert!(crate::shapes::collision(state).unwrap().boxes().is_some());
+        assert_eq!(added.facts(state).movement, Movement::Immovable);
+    }
+
+    /// A world with many blocks of packs takes no number from the packs.
+    #[test]
+    fn stand_ins_take_no_numbers_of_packs() {
+        let packs = FIRST_STATE..FIRST_STATE + MAX_STATES as u32;
+        for size in 0..50 {
+            let states = vec![("many:size".to_owned(), OwnedValue::Int(size))];
+            let state = placeholder("many:block", states).unwrap();
+            assert!(!packs.contains(&state) && of(state).is_some(), "{state}");
+        }
+        let block = add(ruby("test:beside", 1.0)).unwrap();
+        assert!(packs.contains(&block.data.min_state_id));
+        assert!(packs.contains(&block.data.max_state_id));
     }
 
     #[test]
