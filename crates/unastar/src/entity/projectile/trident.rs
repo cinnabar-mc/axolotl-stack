@@ -299,6 +299,23 @@ pub(super) fn landed(
     }
 }
 
+/// System (exclusive, right after the inputs and before anything else a player asks
+/// for): a spin that an input started lets go of the trident and wears it, if its
+/// release did not come first. Later in the tick the player may have moved the trident
+/// or use something else.
+pub fn pay_for_spins(world: &mut World) {
+    let mut ready = world.query_filtered::<(Entity, &PlayerMotion), With<RiptideReady>>();
+    let launched: Vec<Entity> = ready
+        .iter(world)
+        .filter(|(_, motion)| motion.riptide.has_launched())
+        .map(|(player, _)| player)
+        .collect();
+    for player in launched {
+        crate::server::game::item_use::ranged::let_go_of_trident(world, player);
+        take_launched(world, player);
+    }
+}
+
 /// System (exclusive, after the projectiles flew): tridents with Loyalty come back,
 /// and spins go on and end.
 pub fn tick_tridents(world: &mut World) {
@@ -328,14 +345,6 @@ pub fn tick_tridents(world: &mut World) {
         .map(|(player, ready)| (player, ready.until))
         .collect();
     for (player, until) in ready {
-        // A spin that an input started lets go of the trident, if that is not done.
-        if world
-            .get::<PlayerMotion>(player)
-            .is_some_and(|motion| motion.riptide.has_launched())
-        {
-            crate::server::game::item_use::ranged::let_go_of_trident(world, player);
-            take_launched(world, player);
-        }
         if now > until {
             disarm(world, player);
             world.entity_mut(player).remove::<RiptideReady>();
