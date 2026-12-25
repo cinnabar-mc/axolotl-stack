@@ -630,6 +630,29 @@ fn taking_furnace_output_pays_count_times_multiplier_plus_stored_xp() {
     });
 }
 
+/// A furnace that breaks gives the experience nobody came for: what hoppers left
+/// in it and what its output is worth; a chest none.
+#[test]
+fn a_broken_furnace_gives_the_experience_it_owes() {
+    use crate::entity::xp_orb::XpOrb;
+    with_world(GameMode::Survival, |h| {
+        let furnace = IVec3::new(6, 64, 6);
+        h.place(furnace, "minecraft:furnace", &[north()]);
+        let world = h.world();
+        let mut live = container_mut(world, furnace).unwrap();
+        live.furnace.stored_xp = 200;
+        live.items
+            .set_item(2, stack("minecraft:glass", 10).into_slot())
+            .unwrap();
+        crate::server::game::blocks::destroy_block(world, furnace);
+        let mut orbs = world.query::<&XpOrb>();
+        assert_eq!(orbs.iter(world).map(|orb| orb.value).sum::<u32>(), 3);
+        // Once: nothing is left to break.
+        crate::server::game::blocks::destroy_block(world, furnace);
+        assert_eq!(orbs.iter(world).map(|orb| orb.value).sum::<u32>(), 3);
+    });
+}
+
 #[test]
 fn furnace_burns_out_unlit_and_cook_progress_decays_by_two() {
     with_world(GameMode::Survival, |h| {
