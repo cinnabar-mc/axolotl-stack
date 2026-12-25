@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 8 | 3478 | 451 | 145 | 99.8% | 451 | 11.5% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 8 | 3480 | 449 | 145 | 99.8% | 449 | 11.4% |
 | [Blocks](#blocks) | 1477 | 0 | 3 | 566 | 741 | 167 | 99.8% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
@@ -211,6 +211,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a bell is heard up to 32 blocks away (BDS was seen to send one home from 32; no farther one was tried): `minecraft:villager_v2/behavior.hide`
 - a bite shows the block's destroy particles: `minecraft:rabbit/behavior.raid_garden`
 - a block set around a pearl (the lid of a stasis chamber) lands its thrower on top of it: `minecraft:ender_pearl`
+- a block that comes into its cell makes it teleport the tick after it is hurt: on BDS that was 1 and 5 ticks after: `minecraft:shulker`
 - a block that stops rain (native blocksPrecipitation) over a mob keeps it off: `minecraft:enderman/hurt_on_condition`
 - a block without a way is left alone for 2,400 ticks, at most 64 of them: `minecraft:villager_v2/behavior.harvest_farm_block`
 - a blocked axis comes back with this share of its speed, or stops below 0.1 a tick: `minecraft:sulfur_cube/bounciness`
@@ -2394,7 +2395,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - how far the server follows a client in leather boots in powder snow (carried and climbing at 0.2 an input) is a limit of ours, no BDS measurement: `player.movement`
 - how long a client may still be where a piston or a lid took it from before it is corrected (20 inputs) is a limit of ours; BDS corrects it as it judges any place: `player.movement`
 - how often BDS saves the world by itself, in what order and how much at a time is not measured: `world.persistence`
-- how thick the head of a piston that is out is to a player: that one stands on its plate is measured: `world.pistons`
+- how thick the head of a piston that is out is, its plate and its rod: that players and what it lifts stand on the plate is measured; projectiles fly through it and mobs do not reckon with it on their way: `world.pistons`
 - in creative a PredictDestroyBlock without a StartDestroyBlock in its input is refused like one on air: `player.block_breaking`
 - in the Nether a map shows the ceiling: `player.maps`
 - interacting with a mob one leads takes the lead off and drops it, but not in creative mode: `mobs.leads`
