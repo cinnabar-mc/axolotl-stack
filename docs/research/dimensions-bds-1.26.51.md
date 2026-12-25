@@ -83,8 +83,8 @@ the saved world a few seconds later.
 
 The fill has the frame's axis (`portal_axis` `x` for a frame wide along x) and takes the fire's cell too.
 A `portal` block set by a command stays, in a complete frame or in none, until a block beside it changes.
-A lightning bolt and soul fire in the frame, and a fire charge from a dispenser (it flew through), lit
-nothing in the one try each had.
+**What else lights one** (`lights`): flint and steel or a fire charge used by a player on the frame's floor (3 of 3 each, the portal in the same tick as the sound), a dispensed fire charge that
+meets a block behind the frame (3 of 3; one that flew through did nothing), and **lightning where it leaves fire**: 5 of 5 on hard, 0 of 5 on easy, where it leaves none. Soul fire does not stand on obsidian: nothing.
 
 What a change does to a lit 2×3 portal:
 
@@ -93,6 +93,8 @@ What a change does to a lit 2×3 portal:
 | a corner removed | the portal stays |
 | a side, top or bottom block removed or replaced by stone or crying obsidian | every portal block goes |
 | one portal block replaced by air or water | every other portal block goes |
+| the middle block of the east column (2×3 along x) replaced by stone | the west column's middle block **stays**, alone (3 of 3); the other four go |
+| the middle block of the west column replaced by stone | every other portal block goes (3 of 3) |
 | water or stone set beside the portal, water flowing against it | it stays |
 | one portal block set again with axis `z` or `unknown` | it stays, mixed |
 
@@ -692,3 +694,32 @@ In the world of `end`, whose first gateway (91, 75, -29) already had its exit an
 - **A cow** set into it goes the same way, comes out at the same place and keeps its unique actor id.
 - **An ender pearl** (3 of 3): it does **not** go through. It hits the gateway's side like any block, pulls its thrower to that point ((91.0, 75.25, -28.5), with the usual `LevelEvent` 2013 and 1032), and there the
   gateway takes the thrower a tick later. A pearl a little higher hits the bedrock above the gateway and only pulls.
+
+## Q13: compasses (`compass`)
+
+- **A lodestone clicked with one compass**: the item in the hand turns into another item, `lodestone_compass`, with `trackingHandle` (int) 1 in its data; `PositionTrackingDbServerBroadcast` `Update` with id 1
+  and the compound `dim` int, `id` string `0x00000001`, `pos` list of 3 ints, `status` byte 0, `version` byte 1; a tick later the sound `lodestone_compass.link_compass_to_lodestone` at the block's middle.
+- **With sixteen**: fifteen compasses stay in the slot, one `lodestone_compass` goes to the next free slot. The same lodestone keeps its handle 1, and `Update` is not sent again.
+- **In another dimension nothing is sent**, neither on the way out nor back: the client knows `dim` from the first message.
+- **The lodestone broken**: `Destroy` with the same compound but `status` 2, in the tick of the block's `LevelEvent` 2001. The item keeps its handle. A new lodestone at the same place revives nothing by itself.
+- **The recovery compass** has no packet of its own. A death sets the player's actor data 127 (the block of the death, at the eyes: (8, 72, 8) for feet at 71), 128 (its dimension) and 129 (1);
+  before the first death they are (0, 0, 0), 0 and 0.
+
+## Q21: a bottle in a dragon's cloud (`bottles`)
+
+- **Only a click on a block fills a bottle**: the floor inside the cloud, with the player in it or 9 blocks from its middle (the block 5 from the middle). Used in the air, looking down or level from the middle, the
+  bottle stays empty and BDS answers nothing. A block 7 from the middle, outside the radius of 6, gives nothing.
+- **A fireball's cloud gives twelve**: every bottle counts actor data 99 up by one, at once, and takes 0.5 (data 98) from the radius of 6; with the twelfth the cloud is gone. So the client has to work out the
+  radius itself; it is never sent again. The player gets one `dragon_breath` and loses one bottle in the inventory resent for the click; no sound of its own.
+- With 0.5 a bottle, a breath's cloud (radius 5) should give ten; not tried.
+
+## Q22: a shulker (`shulker`)
+
+Summoned on a floor in the End, normal difficulty, a player 7 blocks away.
+
+- **Peek** is actor data 64: 0 shut, 30 a look round when it has no target (19 to 65 ticks), 100 while it has one, with the sounds `shulker.open` and `shulker.close` a tick later. A new target also gives `mob.warning`.
+- **Bullets**: the first 45 ticks after it opened, then one every 43 ticks (2,150 ms, twelve in a row at this distance). They appear a block towards the player, 0.69 above the shulker's feet, with sound `shoot`. A hit costs
+  4 and gives Levitation I for 200 ticks, renewed by the next (`MobEffect` `Update`).
+- **Shut it has armour, open it has none**: 2 damage cost 0.48 while it was shut (what 20 points of armour leave) and 2.0 while it was open.
+- **Colour**: events `minecraft:turn_<colour>`; it is the actor's variant (data 2), 15 for white down to 0 for black (red 1, blue 4, purple 5, lime 10), 16 without a colour.
+- **Drop**: the loot table gave a shell 21 times in 40.
