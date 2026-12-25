@@ -360,6 +360,18 @@ fn send_inventory(world: &World, entity: Entity, select_slot: bool) {
     }));
 }
 
+/// The game mode of its own a stored player has; `None` when it follows the
+/// world's default (stored as 5, the wire's `default`).
+pub(crate) fn own_game_mode(stored: u8) -> Option<GameMode> {
+    match stored {
+        0 => Some(GameMode::Survival),
+        1 => Some(GameMode::Creative),
+        2 => Some(GameMode::Adventure),
+        6 => Some(GameMode::Spectator),
+        _ => None,
+    }
+}
+
 /// A game mode as the wire names it.
 pub(crate) fn game_type(game_mode: GameMode) -> EnumsGameType {
     match game_mode {

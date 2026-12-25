@@ -190,13 +190,21 @@ enum PlayerSave {
     NoStore,
 }
 
-fn game_mode_to_storage_id(game_mode: GameMode) -> u8 {
-    match game_mode {
+/// The stored game mode of a player: 5 (the wire's `default`) while it follows
+/// the world's default, else its own. [`join::own_game_mode`] reads it back.
+fn stored_game_mode(world: &World, entity: Entity) -> Option<u8> {
+    use crate::entity::player_life::actor_data::ExplicitGameMode;
+    let mode = *world.get::<GameMode>(entity)?;
+    let default = world.resource::<ServerConfigResource>().0.default_gamemode;
+    if mode == default && world.get::<ExplicitGameMode>(entity).is_none() {
+        return Some(5);
+    }
+    Some(match mode {
         GameMode::Survival => 0,
         GameMode::Creative => 1,
         GameMode::Adventure => 2,
         GameMode::Spectator => 6,
-    }
+    })
 }
 
 /// The stored state of a player. A player saved while dead is stored as it
@@ -235,7 +243,7 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             position: position.to_array(),
             rotation: [rotation.yaw, rotation.pitch],
             dimension: world.resource::<ServerConfigResource>().0.world.dimension,
-            game_mode: game_mode_to_storage_id(*world.get::<GameMode>(entity)?),
+            game_mode: stored_game_mode(world, entity)?,
             health: health.current,
             max_health: health.max,
             food: hunger.food_level,
@@ -1428,7 +1436,7 @@ impl GameServer {
             .level(&data.display_name, data.xuid.as_deref());
 
         let mut rotation = Rotation::default();
-        let mut game_mode = default_gamemode;
+        let mut own_game_mode = None;
         let mut saved_data = data.saved_data;
         let (main_inventory, armour, offhand, ui, ender_chest) = match saved_data.as_mut() {
             Some(saved) => {
@@ -1467,13 +1475,7 @@ impl GameServer {
         let mut air = None;
         if let Some(saved) = saved_data {
             rotation = Rotation::new(saved.rotation[0], saved.rotation[1]);
-            game_mode = match saved.game_mode {
-                0 => GameMode::Survival,
-                1 => GameMode::Creative,
-                2 => GameMode::Adventure,
-                6 => GameMode::Spectator,
-                _ => unreachable!("saved player data was validated before spawning"),
-            };
+            own_game_mode = join::own_game_mode(saved.game_mode);
             held_slot.0 = saved.held_slot;
             health.current = saved.health;
             health.max = saved.max_health;
@@ -1484,7 +1486,7 @@ impl GameServer {
             experience.progress = saved.experience_progress;
             air = Some(saved.air);
         }
-        let explicit_game_mode = air.is_some() && game_mode != default_gamemode;
+        let game_mode = own_game_mode.unwrap_or(default_gamemode);
 
         let entity = self
             .ecs
@@ -1557,7 +1559,7 @@ impl GameServer {
             crate::entity::player_life::authority::PlayerMotion::spawned(data.position),
             crate::entity::player_life::pvp::InputStart::default(),
         ));
-        if explicit_game_mode {
+        if own_game_mode.is_some() {
             self.ecs
                 .world_mut()
                 .entity_mut(entity)
@@ -3017,6 +3019,61 @@ mod saved_inventory_validation_tests {
             "a refused join never reaches plugins"
         );
     }
+
+    /// Whether a player follows the world's default game mode survives a
+    /// rejoin: `/gamemode survival` in a survival world does not turn into
+    /// `/gamemode default`, and a follower takes a default that changed
+    /// meanwhile.
+    #[test]
+    fn following_the_default_game_mode_survives_a_rejoin() {
+        use crate::command::{CommandSource, execute};
+        use crate::entity::player_life::actor_data::ExplicitGameMode;
+
+        let join = |default_gamemode, saved: Option<PlayerData>| {
+            let mut server = GameServer::with_config(ServerConfig {
+                world: crate::world::WorldConfig::void_spawn_platform(1),
+                default_gamemode,
+                ..ServerConfig::default()
+            });
+            let (outbound_tx, outbound_rx) = tokio::sync::mpsc::channel(1024);
+            let entity = server
+                .spawn_player(PlayerSpawnData {
+                    session_id: 44,
+                    display_name: "Alice".into(),
+                    xuid: None,
+                    uuid: Some(uuid::Uuid::from_u128(44).to_string()),
+                    runtime_id: 8,
+                    position: glam::DVec3::new(0.5, 17.0, 0.5),
+                    outbound_tx,
+                    saved_data: saved,
+                    chunk_radius: 0,
+                })
+                .expect("valid player spawn");
+            (server, entity, outbound_rx)
+        };
+        // The command, the mode played after a rejoin into a creative world.
+        for (command, own, rejoined) in [
+            ("gamemode default Alice", false, GameMode::Creative),
+            ("gamemode survival Alice", true, GameMode::Survival),
+            ("gamemode adventure Alice", true, GameMode::Adventure),
+        ] {
+            let (mut server, entity, _rx) = join(GameMode::Survival, None);
+            let world = server.ecs.world_mut();
+            let output = execute(world, CommandSource::server(), command);
+            assert!(output.is_success(), "{command}: {output:?}");
+            let (_, record) = player_record(world, entity).expect("a player record");
+
+            let (server, entity, _rx) = join(GameMode::Creative, Some(record));
+            let world = server.ecs.world();
+            assert_eq!(world.get::<GameMode>(entity), Some(&rejoined), "{command}");
+            assert_eq!(
+                world.get::<ExplicitGameMode>(entity).is_some(),
+                own,
+                "{command}"
+            );
+        }
+    }
+
     /// `/spawnpoint`, `/tag` and `/recipe` state goes through the stored
     /// record (JSON, as the player store writes it) into the next join.
     #[test]

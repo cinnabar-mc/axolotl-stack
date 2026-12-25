@@ -106,6 +106,19 @@ impl Harness {
         crate::command::run_as_player(self.world(), player, line).expect("a player")
     }
 
+    /// The block updates a tick sends when it ends; the next ones start anew.
+    pub fn end_tick(&mut self) {
+        use bevy_ecs::system::RunSystemOnce;
+        let world = self.world();
+        world
+            .run_system_once(crate::server::broadcast::broadcast_block_updates)
+            .expect("the harness has what the system reads");
+        // A system run once reads every message still there.
+        world
+            .resource_mut::<bevy_ecs::message::Messages<crate::world::ecs::BlockBroadcastEvent>>()
+            .clear();
+    }
+
     /// Everything sent to `player` so far.
     pub fn sent(&mut self, player: Entity) -> Vec<McpePacketData> {
         let rx = self.receivers.get_mut(&player).expect("a harness player");

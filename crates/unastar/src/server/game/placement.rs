@@ -436,8 +436,9 @@ fn upper_half(input: &PlacementInput) -> bool {
 /// no capture places: there the stack's state is our inference. Pointed
 /// dripstone, sulfur spikes and small dripleaves describe one of the two
 /// forms a click chooses between, and no click of them is measured: they start
-/// from the first state ([`spikes::placed`] turns the spikes).
-fn unclicked_state(registry: &BlockRegistry, block: &BlockEntry) -> u32 {
+/// from the first state ([`spikes::placed`] turns the spikes). `/setblock`
+/// writes a block it names without states the same way (a chest faces north).
+pub(crate) fn unclicked_state(registry: &BlockRegistry, block: &BlockEntry) -> u32 {
     match block.block_id() {
         BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE | BlockId::SMALL_DRIPLEAF_BLOCK => {
             block.default_state_id

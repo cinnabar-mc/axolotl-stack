@@ -6,17 +6,16 @@
 //! the block already there, or `keep` over a non-air block, answers
 //! `commands.setblock.noChange`.
 //!
-//! Legacy block names BDS still accepts with old states
+//! Legacy block names BDS still accepts with their old states
 //! (`wool ["color"="red"]` is `minecraft:red_wool` on BDS) resolve through
-//! [`crate::command::legacy`] for the colour families; other legacy names
-//! answer a literal "not implemented" failure. Current identifiers with
-//! their current states work.
+//! [`crate::command::legacy`].
 
 use crate::command::parser::StateLiteral;
 use crate::command::prelude::*;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::blocks::{block_at, destroy_block, set_block_by_command};
+use crate::server::game::placement::unclicked_state;
 use crate::world::chunk::blocks::AIR;
 
 arg_enum! {
@@ -103,17 +102,17 @@ impl BlockSpec {
             format!("minecraft:{tile_name}")
         };
         let Some(entry) = BlockRegistry::vanilla().get_by_name(&identifier) else {
-            // Every captured `Block` value that is not a current identifier
-            // is a legacy alias: the mapped families resolve to the current
-            // block, the rest are not implemented.
+            // Every captured `Block` value that is no current identifier is
+            // a legacy name.
             let old = states.map_or(&[][..], |s| s.0.as_slice());
-            if let Some((current, rest)) = crate::command::legacy::block(tile_name, old) {
-                return Self::resolve(&current, Some(&BlockStates(rest)));
-            }
-            return Err(CommandOutput::failure(
-                format!("Legacy block name '{tile_name}' is not implemented in unastar yet"),
-                vec![],
-            ));
+            let Some(now) = crate::command::legacy::block(tile_name, old) else {
+                return Err(CommandOutput::failure(
+                    "commands.setblock.notFound",
+                    vec![tile_name.to_owned()],
+                ));
+            };
+            let (current, states) = now?;
+            return Self::resolve(&current, Some(&BlockStates(states)));
         };
         let mut resolved = Vec::new();
         for (name, literal) in states.map_or(&[][..], |s| s.0.as_slice()) {
@@ -175,9 +174,10 @@ impl BlockSpec {
     }
 
     fn try_state(&self) -> Option<u32> {
+        let unnamed = unclicked_state(BlockRegistry::vanilla(), self.entry);
         self.states
             .iter()
-            .try_fold(self.entry.default_state_id, |state, (name, value)| {
+            .try_fold(unnamed, |state, (name, value)| {
                 self.entry.with_state_value(state, name, *value)
             })
     }
@@ -240,6 +240,7 @@ pub(super) mod tests {
     use crate::command::args::assert_covers;
     use crate::command::exec::test_support::Harness;
     use crate::server::game::blocks::set_block;
+    use unastar_data::legacy_names::LegacyValue;
 
     pub(in crate::command::exec) fn state(name: &str) -> u32 {
         BlockRegistry::vanilla()
@@ -347,28 +348,86 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn legacy_names_and_unloaded_blocks_fail() {
+    fn legacy_names_place_the_block_they_became() {
         let mut h = Harness::new();
         let op = h.player("Op", true);
-        // A colour family resolves to the flattened block.
-        assert!(
-            h.run(op, r#"/setblock ~1 ~ ~ minecraft:wool ["color"="silver"]"#)
+        let mut placed = |line: &str| {
+            h.run(op, "/setblock 4 64 3 air");
+            let output = h.run(op, &format!("/setblock 4 64 3 {line}"));
+            assert!(output.is_success(), "{line}: {output:?}");
+            block(&mut h, 4, 64, 3)
+        };
+        assert_eq!(
+            placed(r#"minecraft:wool ["color"="silver"]"#),
+            state("minecraft:light_gray_wool")
+        );
+        assert_eq!(placed("monster_egg"), state("minecraft:infested_stone"));
+        assert_eq!(
+            placed(r#"red_flower ["flower_type"="cornflower"]"#),
+            state("minecraft:cornflower")
+        );
+        let log = placed(r#"log ["old_log_type"="birch","pillar_axis"="z"]"#);
+        let birch = BlockRegistry::vanilla()
+            .get_by_name("minecraft:birch_log")
+            .unwrap();
+        assert_eq!(
+            birch.state_value(log, "pillar_axis"),
+            Some(StateValue::Str("z"))
+        );
+        // Every old name, bare and in each of its old states, is a block.
+        for (name, variants) in &unastar_data::legacy_names::vanilla().blocks {
+            for variant in variants {
+                let states: Vec<_> = variant
+                    .old
+                    .iter()
+                    .map(|(name, value)| (name.clone(), value.into()))
+                    .collect();
+                let spec = BlockSpec::resolve(name, Some(&BlockStates(states)))
+                    .unwrap_or_else(|e| panic!("{name} {variant:?}: {e:?}"));
+                assert_eq!(
+                    spec.entry.string_id.as_str(),
+                    format!("minecraft:{}", variant.block)
+                );
+                for (property, value) in &variant.states {
+                    let same = match (spec.entry.state_value(spec.state(), property), value) {
+                        (Some(StateValue::Str(ours)), LegacyValue::String(value)) => ours == value,
+                        (Some(StateValue::Int(ours)), LegacyValue::Int(value)) => ours == *value,
+                        (Some(StateValue::Byte(ours)), LegacyValue::Bool(value)) => {
+                            ours == u8::from(*value)
+                        }
+                        _ => false,
+                    };
+                    assert!(same, "{name} {variant:?} {property}");
+                }
+            }
+            assert!(BlockSpec::resolve(name, None).is_ok(), "{name}");
+        }
+        for name in unastar_data::legacy_names::vanilla().renamed_blocks.keys() {
+            assert!(BlockSpec::resolve(name, None).is_ok(), "{name}");
+        }
+    }
+
+    /// A filter by an old name looks at the block it stands for and at the
+    /// states it names, no others.
+    #[test]
+    fn a_legacy_name_tests_for_the_block_it_became() {
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        h.run(op, r#"/setblock 4 64 3 birch_log ["pillar_axis"="x"]"#);
+        let mut finds = |block: &str| {
+            h.run(op, &format!("/testforblock 4 64 3 {block}"))
                 .is_success()
-        );
-        assert_eq!(block(&mut h, 4, 64, 3), state("minecraft:light_gray_wool"));
-        h.run(op, "/setblock ~1 ~ ~ air");
-        // Other legacy names are not mapped.
-        let legacy = h.run(
-            op,
-            r#"/setblock ~1 ~ ~ minecraft:log ["old_log_type"="birch"]"#,
-        );
-        assert!(!legacy.is_success());
-        assert!(
-            legacy.messages[0]
-                .key
-                .contains("is not implemented in unastar yet")
-        );
-        assert_eq!(block(&mut h, 4, 64, 3), *AIR);
+        };
+        assert!(finds(r#"log ["old_log_type"="birch"]"#));
+        assert!(finds(r#"log ["old_log_type"="birch","pillar_axis"="x"]"#));
+        assert!(!finds(r#"log ["old_log_type"="birch","pillar_axis"="z"]"#));
+        assert!(!finds("log"), "a bare log is an oak log");
+    }
+
+    #[test]
+    fn unloaded_blocks_fail() {
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
         assert_eq!(
             h.run(op, "/setblock 100 64 0 stone"),
             CommandOutput::failure("commands.setblock.outOfWorld", vec![])

@@ -208,32 +208,44 @@ use crate::world::ecs::BlockBroadcastEvent;
 /// happened, a block that changed twice once with what it became (the liquid
 /// sweeps and the command capture's `/fill`). Most changes were sent when they
 /// were made as well (`blocks::send_block`).
+///
+/// What goes out is what the chunk holds now: a later write of the same tick
+/// may have been sent on its own, and an older block after it would stay on
+/// the clients.
 pub fn broadcast_block_updates(
     mut events: MessageReader<BlockBroadcastEvent>,
-    chunks: Query<&ChunkViewers>,
+    chunks: Query<(&ChunkViewers, &crate::world::ecs::ChunkData)>,
     sessions: Query<&PlayerSession>,
     config: Res<crate::server::game::types::ServerConfigResource>,
 ) {
-    let mut changes_by_chunk: HashMap<Entity, Vec<Change>> = HashMap::new();
+    let mut events_by_chunk: HashMap<Entity, Vec<&BlockBroadcastEvent>> = HashMap::new();
     for event in events.read() {
-        changes_by_chunk
+        events_by_chunk
             .entry(event.chunk_entity)
             .or_default()
-            .push(Change {
-                pos: event.block_pos,
-                layer: 0,
-                state: event.new_block,
-                flags: event.flags,
-            });
+            .push(event);
     }
     let ids = config.0.block_network_ids;
-    for (chunk, changes) in changes_by_chunk {
-        let Ok(viewers) = chunks.get(chunk) else {
+    for (chunk, events) in events_by_chunk {
+        let Ok((viewers, chunk)) = chunks.get(chunk) else {
             continue;
         };
         if viewers.iter().next().is_none() {
             continue;
         }
+        let changes: Vec<Change> = events
+            .into_iter()
+            .map(|event| {
+                let pos = event.block_pos;
+                let (x, y, z) = crate::world::ecs::world_to_local_coords(pos.x, pos.y, pos.z);
+                Change {
+                    pos,
+                    layer: u32::from(event.layer),
+                    state: chunk.inner.get_block_layer(x, y, z, event.layer),
+                    flags: event.flags,
+                }
+            })
+            .collect();
         for (_, packet) in batch_packets(&changes, |state| ids.to_wire(state)) {
             for viewer in viewers.iter() {
                 if let Ok(session) = sessions.get(viewer) {

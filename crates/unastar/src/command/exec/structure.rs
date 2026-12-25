@@ -29,6 +29,7 @@ use crate::server::game::blocks::{block_at, write_block_by_command};
 use crate::storage::level::nbt::{Compound, Tag};
 use crate::storage::level::records::{BLOCK_STATE_VERSION, StoredBlockState, StoredStructure};
 use crate::world::chunk::blocks::AIR;
+use crate::world::ecs::BlockBroadcastEvent;
 use bevy_ecs::prelude::Resource;
 use rand::{Rng, SeedableRng};
 use std::collections::BTreeMap;
@@ -477,7 +478,7 @@ fn load(
                 };
                 let at = origin + IVec3::new(rx, y, rz);
                 if block_at(ctx.world, (at.x, at.y, at.z)).is_some_and(|old| old != block) {
-                    write_block_by_command(ctx.world, at, block);
+                    write_block_by_command(ctx.world, at, block, BlockBroadcastEvent::WRITTEN);
                     world_changed(ctx.world, at, true);
                 }
             }

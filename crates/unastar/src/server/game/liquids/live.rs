@@ -51,19 +51,20 @@ pub(crate) struct Change {
 #[derive(Resource, Default)]
 struct Batch(Vec<Change>);
 
-/// The changes of one subchunk, in order, one per position and layer.
+/// The changes of one subchunk, in order, one per position, layer and flags.
 struct Subchunk {
     origin: IVec3,
     changes: Vec<Change>,
-    /// Where in `changes` a position and layer is.
-    places: HashMap<(IVec3, u32), usize>,
+    /// Where in `changes` a position, layer and flags are.
+    places: HashMap<(IVec3, u32, u32), usize>,
 }
 
 impl Subchunk {
     /// Record `change`: a position and layer already changed this tick keeps
-    /// its place and takes the new state.
+    /// its place and takes the new state. With other flags it is listed again
+    /// (`/clone` lists what it copied after what it wrote).
     fn record(&mut self, change: Change) {
-        match self.places.entry((change.pos, change.layer)) {
+        match self.places.entry((change.pos, change.layer, change.flags)) {
             Entry::Occupied(place) => self.changes[*place.get()] = change,
             Entry::Vacant(place) => {
                 place.insert(self.changes.len());

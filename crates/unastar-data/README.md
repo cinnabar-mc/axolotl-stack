@@ -140,6 +140,11 @@ Current golden artifacts:
 - `help_usage.json`: the 269 usage lines BDS's `/help` lists for an operator,
   from a bds-extractor `--commands` capture of `/help 1` … `/help 39`
   (`help::vanilla`); `/help` is not in `AvailableCommands`.
+- `legacy_names.json`: what block and item names, states and data values from before the
+  flattening became (`legacy_names::vanilla`), from the dumps of BDS's upgrades in the
+  `valentine_gen/bedrock-data` submodule and its history. Regenerate with
+  `python tools/extract_legacy_names.py`, which also checks it against the measured
+  tables ([decision 0126](../../docs/decisions/0126-take-old-names-from-dumps-of-the-game-upgrades.md)).
 - `lang::en_us()`: the vanilla `en_US.lang`, read from the samples submodule at
   build time (nothing committed), for console command feedback and the English
   item/entity names BDS writes into command messages.

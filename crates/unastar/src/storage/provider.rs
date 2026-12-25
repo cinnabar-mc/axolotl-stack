@@ -113,7 +113,7 @@ pub struct PlayerData {
     pub rotation: [f32; 2],
     /// Dimension ID.
     pub dimension: i32,
-    /// Game mode.
+    /// Game mode (0, 1, 2 or 6; 5: the world's default).
     pub game_mode: u8,
     /// Health.
     pub health: f32,
@@ -286,7 +286,7 @@ impl PlayerData {
         if self.uuid != uuid.to_string()
             || !self.position.iter().all(|n| n.is_finite())
             || !self.rotation.iter().all(|n| n.is_finite())
-            || !matches!(self.game_mode, 0 | 1 | 2 | 6)
+            || !matches!(self.game_mode, 0 | 1 | 2 | 5 | 6)
             || self.inventory.len() > 36
             || self.ender_chest.len() > crate::entity::components::ENDER_CHEST_SIZE
             || self.ui.len() > crate::entity::components::PLAYER_UI_SIZE

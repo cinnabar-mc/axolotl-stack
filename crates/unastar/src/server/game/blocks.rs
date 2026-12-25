@@ -1061,7 +1061,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     world.write_message(BlockBroadcastEvent {
         chunk_entity,
         block_pos: IVec3::new(x, y, z),
-        new_block: left,
+        layer: 0,
         flags: BlockBroadcastEvent::FLAGS,
     });
     // The water is the block now: without this viewers keep it in the liquid
@@ -1583,7 +1583,7 @@ pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_
     super::block_update::world_changed(world, pos, true);
 }
 
-/// Whether there is no liquid at `pos`, in either layer.
+/// Whether neither the block nor the liquid layer at `pos` holds a liquid.
 fn is_dry(world: &World, pos: IVec3) -> bool {
     world
         .get_resource::<super::types::BlockRegistryResource>()
@@ -1597,15 +1597,39 @@ fn is_dry(world: &World, pos: IVec3) -> bool {
 
 /// Write one of the many blocks a command changes (`/fill`, `/clone`,
 /// `/structure load`), without block updates: the viewers are told once, with
-/// the tick's batched block updates and the flags BDS 1.26.51 sends there
-/// (network only; the command capture's `UpdateSubChunkBlocks`). The liquid
-/// layer is sent as [`set_block_by_command`] sends it.
-pub(crate) fn write_block_by_command(world: &mut World, pos: IVec3, block_runtime_id: u32) {
+/// the tick's batched block updates and the `flags` BDS 1.26.51 sends there
+/// (the command capture's `UpdateSubChunkBlocks`). The liquid layer is sent
+/// only where the block brought water into a dry place, as
+/// [`set_block_by_command`] does.
+pub(crate) fn write_block_by_command(
+    world: &mut World,
+    pos: IVec3,
+    block_runtime_id: u32,
+    flags: u32,
+) {
     let was_dry = is_dry(world, pos);
-    let stored = store_block_flagged(world, pos, block_runtime_id, true, BLOCK_UPDATE_NETWORK);
-    if let Some(stored) = stored.filter(|_| was_dry) {
-        super::liquids::send_layer(world, &stored, pos);
+    let stored = store_block_flagged(world, pos, block_runtime_id, true, flags);
+    if stored.is_some_and(|stored| stored.layer.is_some()) && was_dry {
+        queue_update(world, pos, 1, flags);
     }
+}
+
+/// Send what `layer` (0: the block, 1: the liquid) at `pos` holds with the
+/// tick's batched block updates, without writing it.
+pub(crate) fn queue_update(world: &mut World, pos: IVec3, layer: u8, flags: u32) {
+    let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
+    let Some(chunk_entity) = world
+        .get_resource::<ChunkManager>()
+        .and_then(|chunks| chunks.get_by_coords(cx, cz))
+    else {
+        return;
+    };
+    world.write_message(BlockBroadcastEvent {
+        chunk_entity,
+        block_pos: pos,
+        layer,
+        flags,
+    });
 }
 
 /// [`set_block`] without block updates: store the block, broadcast it and
@@ -1758,7 +1782,7 @@ fn store_block_flagged(
     world.write_message(BlockBroadcastEvent {
         chunk_entity,
         block_pos: IVec3::new(x, y, z),
-        new_block: block,
+        layer: 0,
         flags,
     });
 
@@ -1950,6 +1974,14 @@ pub(super) fn break_particles(world: &World, pos: IVec3, state: u32) {
 /// air, and its tool-less drops and any container contents fall as items
 /// (BDS's order: `LevelEvent` 2001, `UpdateBlock`, `AddItemActor`).
 pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
+    destroy_block_with(world, pos, |world| {
+        write_block(world, pos, *blocks::AIR, false);
+    });
+}
+
+/// [`destroy_block`] for a caller that sends the cleared block itself:
+/// `clear` writes the air.
+pub(crate) fn destroy_block_with(world: &mut World, pos: IVec3, clear: impl FnOnce(&mut World)) {
     let Some(original) = block_at(world, (pos.x, pos.y, pos.z)) else {
         return;
     };
@@ -1959,7 +1991,7 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
     break_particles(world, pos, original);
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
-    write_block(world, pos, *blocks::AIR, false);
+    clear(world);
     if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
         super::block_drops::drop_block_items_as(world, pos, original, None, held.own.as_ref());
     }

@@ -96,5 +96,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0112](0112-give-operator-rights-to-proven-accounts-only.md) | Give operator rights to proven accounts only, and only from the console | 2026-12-24 | proposed | |
 | [0114](0114-choose-rules-and-protection-not-single-switches.md) | Let a server choose its rules and its protection tier, not one switch per glitch | 2026-12-24 | accepted | |
 | [0125](0125-draw-lodestone-numbers-at-random.md) | Draw lodestone numbers at random until the world records hold the list | 2026-12-25 | proposed | |
+| [0126](0126-take-old-names-from-dumps-of-the-game-upgrades.md) | Take old block and item names from dumps of the game's own upgrades | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.
