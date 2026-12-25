@@ -446,7 +446,7 @@ fn witches_spawn_one_by_one_in_the_dark() {
             monster_server_seeded(&Terrain::plains(2), time, Difficulty::Easy, 21);
         let mut rules = server.ecs.world_mut().resource_mut::<NaturalSpawnRules>();
         let witches: Vec<usize> = (0..rules.entries.len())
-            .filter(|&index| rules.entries[index].identifier.to_string() == WITCH)
+            .filter(|&index| &*rules.entries[index].identifier == WITCH)
             .collect();
         assert_eq!(
             witches.len(),

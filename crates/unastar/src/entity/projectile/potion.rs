@@ -21,7 +21,7 @@ use glam::{DVec3, IVec3};
 
 use super::ProjectilePotion;
 use super::flight::Target;
-use crate::entity::components::{EffectType, Mob, PhysicsBody, Player, Position};
+use crate::entity::components::{EffectType, Health, Mob, PhysicsBody, Player, Position};
 use crate::entity::mob::constants::{
     ICONCRACK_ITEM_SHIFT, ICONCRACK_PARTICLE, POTION_SPLASH_LEVEL_EVENT,
     PROJECTILE_PARTICLE_LEVEL_EVENT, SPLASH_POTION_ICONCRACKS,
@@ -106,7 +106,7 @@ pub(super) fn splash(
         }
     }
     let mut mobs =
-        world.query_filtered::<(Entity, &Position, &PhysicsBody), (With<Mob>, Without<Dead>)>();
+        world.query_filtered::<(Entity, &Position, &PhysicsBody), (With<Mob>, With<Health>, Without<Dead>)>();
     for (mob, feet, body) in mobs.iter(world) {
         let aabb = Aabb::from_feet(feet.0, body.width, body.height);
         let factor = if target == Target::Actor(mob) {

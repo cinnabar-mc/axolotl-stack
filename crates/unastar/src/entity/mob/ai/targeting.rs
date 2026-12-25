@@ -247,10 +247,11 @@ impl GoalContext<'_> {
             if !entry.filter.evaluate(&facts) {
                 continue;
             }
-            if best.is_none_or(|b| {
+            let better = best.is_none_or(|b| {
                 let best = &base.entries[b];
                 (entry.priority, best.max_dist) < (best.priority, entry.max_dist)
-            }) {
+            });
+            if better {
                 best = Some(index);
             }
         }
