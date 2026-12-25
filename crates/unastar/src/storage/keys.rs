@@ -44,6 +44,11 @@ pub const KEY_STRUCTURES: &[u8] = b"unastar_structures";
 /// that we wrote over.
 pub const KEY_OF_BDS: &[u8] = b"unastar_of_bds";
 
+/// Ours, which BDS ignores: blocks of the chunk are from an older game and do not say yet
+/// how they meet their neighbours (`Chunk::unshaped_mark`). BDS does not work it out for a
+/// chunk whose names are of today.
+pub const KEY_UNSHAPED: &[u8] = b"unastar_unshaped";
+
 /// Chunk version we write, and always wrote; BDS 1.26.51 writes 42.
 pub const CHUNK_VERSION: u8 = 41;
 
@@ -107,6 +112,13 @@ pub fn structures_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
 /// Build the key of our note that an old BDS made the chunk.
 pub fn of_bds_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     let mut key = KEY_OF_BDS.to_vec();
+    key.extend_from_slice(&chunk_index(pos, dim));
+    key
+}
+
+/// Build the key of our note about blocks from an older game.
+pub fn unshaped_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
+    let mut key = KEY_UNSHAPED.to_vec();
     key.extend_from_slice(&chunk_index(pos, dim));
     key
 }

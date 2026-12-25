@@ -354,6 +354,9 @@ impl WorldProvider for LevelDBWorldProvider {
                     }
 
                     chunk.name_old_skulls();
+                    if let Some([mark]) = get(keys::unshaped_key(pos, dim))?.as_deref() {
+                        chunk.read_unshaped_mark(*mark);
+                    }
 
                     let mut column = ChunkColumn::new(chunk);
                     // Actors live under `actorprefix<id>` records listed by the
@@ -464,6 +467,7 @@ impl WorldProvider for LevelDBWorldProvider {
             .collect();
 
         let known = col.chunk.known_structures().map(<[_]>::to_vec);
+        let unshaped = col.chunk.unshaped_mark();
 
         self.blocking(move |db| {
             let mut batch = WriteBatch::new();
@@ -489,6 +493,13 @@ impl WorldProvider for LevelDBWorldProvider {
 
             if let Some(known) = known {
                 put_structures(db, &mut batch, pos, dim, &known)?;
+            }
+
+            let unshaped_key = keys::unshaped_key(pos, dim);
+            if let Some(mark) = unshaped {
+                batch.put(&unshaped_key, &[mark]);
+            } else if db.get(&unshaped_key)?.is_some() {
+                batch.delete(&unshaped_key);
             }
 
             // Version
@@ -821,12 +832,10 @@ mod tests {
             &keys::chunk_key(short, 0, &[keys::KEY_2D_DATA]),
             &[0; 700],
         );
-        // Blocks by number, of which there is none.
+        // Blocks by number that end too early.
         let numbers = ChunkPos::new(3, 1);
         put_old_chunk(&provider, numbers);
-        let mut section = [0; 6145];
-        section[1] = 254;
-        put(&provider, &keys::subchunk_key(numbers, 0, 0), &section);
+        put(&provider, &keys::subchunk_key(numbers, 0, 0), &[0; 6144]);
         let actor = ChunkPos::new(4, 1);
         put_old_chunk(&provider, actor);
         put(

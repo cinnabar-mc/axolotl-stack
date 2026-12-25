@@ -2,8 +2,8 @@
 
     BDS_RUNTIME=<slot> BDS_PORT=<port> python tools/bds-sweep/old_chunks.py OUT
 
-One scene stands in six pairs of chunks of a flat world BDS saved: fences over a chunk border, panes,
-walls, a stair corner and a zombie head. A copy is changed on disk (a LevelDB log with the changes is laid
+One scene stands in eight pairs of chunks of a flat world BDS saved: fences over a chunk border, panes,
+walls, a stair corner, a zombie head and a chest. A copy is changed on disk (a LevelDB log with the changes is laid
 beside the closed database), BDS opens it with a ticking area over each pair, a block is set in all pairs but the
 last, and what BDS saved then is printed beside what it was given:
 
@@ -14,6 +14,10 @@ last, and what BDS saved then is printed beside what it was given:
               metadata; the head is a `skull` whose actor says that it is a zombie's
     v22       the same as a chunk of 1.17: nothing below y 0, Data2D for Data3D
     v40-idle  v40, and nobody sets a block
+    numbers   blocks by number, as before 1.2.13, with some a block never had
+    vals      the same by name and data value, as before 1.13
+
+The chest of the v40 pairs holds items as older games saved them.
 
 OUT gets `old_chunks.json` with the scene's blocks before and after. With `--fixture` the records of the two
 v40 chunks and what BDS made of them go to crates/unastar/src/server/game/testdata/bds-old-chunks.json.
@@ -34,7 +38,7 @@ import leveldb_read  # noqa: E402
 from subchunk_fixture import WORDS, Console, cell, palette_entry, start, subchunk  # noqa: E402
 
 LEVEL = 'old-chunks'
-PAIRS = {'today': 2, 'ours': 6, 'v40': 10, 'v22': 14, 'served': 22, 'v40-idle': 18}
+PAIRS = {'today': 2, 'ours': 6, 'v40': 10, 'v22': 14, 'served': 22, 'v40-idle': 18, 'numbers': 26, 'vals': 30}
 Z = 4
 VERSION_1_18_30 = 0x1120A01
 METADATA = (0x3F, 0x40, 0x41)
@@ -47,8 +51,84 @@ SCENE = [
     *((f'setblock {{{x}}} 4 {{12}} cobblestone_wall', ()) for x in (3, 4, 5)),
     ('setblock {3} 4 {3} oak_stairs ["weirdo_direction"=0]', ()),
     ('setblock {4} 4 {3} oak_stairs ["weirdo_direction"=2]', ()),
+    ('setblock {6} 4 {3} chest', ()),
     ('setblock {8} 4 {12} zombie_head ["facing_direction"=1]', ()),
 ]
+
+
+# (number, data value, name in 1.12), a row of blocks along x at y 4, z 1 of the last two pairs.
+NUMBERED = [(5, 2, 'planks'), (3, 5, 'dirt'), (1, 15, 'stone'), (35, 14, 'wool'), (210, 0, 'allow'), (211, 0, 'deny'),
+            (212, 0, 'border_block'), (217, 0, 'structure_void'), (242, 0, 'camera'),
+            (2, 3, 'grass'), (17, 14, 'log'), (5, 9, 'planks'), (139, 0, 'cobblestone_wall'), (166, 0, None), (230, 0, None)]
+
+
+def old_block(name: str, version: int = 0x1120A01, **states) -> tuple:
+    rows = [(k, (1, v) if isinstance(v, bool) else (3, v) if isinstance(v, int) else (8, v)) for k, v in sorted(states.items())]
+    return 10, [('name', (8, f'minecraft:{name}')), ('states', (10, rows)), ('version', (3, version))]
+
+
+# What the chest of the v40 pairs holds: name (or number), data value, block.
+ITEMS = [
+    ('planks', 0, old_block('planks', wood_type='birch')),
+    ('planks', 2, None),
+    ('planks', 2, old_block('planks', wood_type='oak')),
+    (5, 2, None),
+    (264, 0, None),
+    ('wool', 14, None),
+    ('never_was', 0, old_block('seaLantern')),
+    ('log', 0, old_block('log', old_log_type='spruce', pillar_axis='y')),
+    ('stone_block_slab', 0, old_block('stone_block_slab', stone_slab_type='brick', top_slot_bit=False)),
+    ('birch_planks', 0, old_block('planks', wood_type='acacia')),
+    ('fence', 0, old_block('fence', wood_type='acacia')),
+    ('skull', 2, None),
+    ('potion', 5, None),
+    ('planks', 0, (10, [('name', (8, 'minecraft:planks')), ('val', (2, 3))])),
+    ('diamond_sword', 10, None),
+    ('record_13', 0, None),
+    ('never_was', 0, None),
+    ('wood', 0, old_block('wood', wood_type='jungle', stripped_bit=False, pillar_axis='y')),
+    ('spawn_egg', 11, None),
+    ('bed', 14, None),
+    ('wooden_door', 0, None),
+    ('wool', 0, old_block('wool', color='red')),
+    ('diamond', 0, old_block('wool', color='red')),
+]
+
+
+def old_items() -> list:
+    out = []
+    for slot, (name, data, block) in enumerate(ITEMS):
+        head = ('id', (2, name)) if isinstance(name, int) else ('Name', (8, f'minecraft:{name}'))
+        rows = [head, ('Count', (1, 3)), ('Damage', (2, data)), ('Slot', (1, slot))]
+        out.append(rows + ([('Block', block)] if block else []))
+    return out
+
+
+def numbered_section() -> bytes:
+    numbers, data = bytearray(4096), bytearray(2048)
+    for x in range(16):
+        for z in range(16):
+            numbers[x << 8 | z << 4 | 3] = 1
+    for x, (number, value, _) in enumerate(NUMBERED):
+        cell = x << 8 | 1 << 4 | 4
+        numbers[cell] = number
+        data[cell >> 1] |= value << (4 * (cell & 1))
+    return bytes([0]) + bytes(numbers) + bytes(data) + bytes(4096)
+
+
+def named_section() -> bytes:
+    rows = [('air', 0), ('stone', 0), *((name, value) for _, value, name in NUMBERED if name)]
+    words = [0] * 512
+    for x in range(16):
+        for z in range(16):
+            cell = x << 8 | z << 4 | 3
+            words[cell >> 3] |= 1 << (4 * (cell & 7))
+    for x, _ in enumerate(rows[2:]):
+        cell = x << 8 | 1 << 4 | 4
+        words[cell >> 3] |= (x + 2) << (4 * (cell & 7))
+    assert len(rows) <= 16
+    entries = (le_nbt.write('', (10, [('name', (8, f'minecraft:{name}')), ('val', (2, value))])) for name, value in rows)
+    return bytes([8, 1, 4 << 1]) + struct.pack('<512I', *words) + struct.pack('<i', len(rows)) + b''.join(entries)
 
 
 def place(text: str, chunk: int) -> str:
@@ -153,6 +233,14 @@ def changes(db: dict[bytes, bytes]) -> dict[bytes, bytes | None]:
                 continue
             for tag in METADATA if variant != 'served' else ():
                 out[key(chunk, tag)] = None
+            if variant in ('numbers', 'vals'):
+                for tag in (0x2C, 0x2B, 0x31):
+                    out[key(chunk, tag)] = None
+                out[key(chunk, 0x76)] = bytes([4 if variant == 'numbers' else 9])
+                out[key(chunk, 0x2F, -4)] = None
+                out[key(chunk, 0x2F, 0)] = numbered_section() if variant == 'numbers' else named_section()
+                out[key(chunk, 0x2D)] = struct.pack('<h', 5) * 256 + bytes([1]) * 256
+                continue
             if variant in ('ours', 'served'):
                 out[key(chunk, 0x2C)] = bytes([41])
                 continue
@@ -163,7 +251,9 @@ def changes(db: dict[bytes, bytes]) -> dict[bytes, bytes | None]:
                     old = None if below else old_section(value)
                     out[key(chunk, 0x2F, index)] = bytes([8, old[1]]) + old[3:] if variant == 'v22' and old else old
             if actors := db.get(key(chunk, 0x31)):
-                rows = [(name, (kind, [(k, (1, 2) if k == 'SkullType' else v) for k, v in actor]))
+                def old(k, v):
+                    return (1, 2) if k == 'SkullType' else (9, (10, old_items())) if k == 'Items' else v
+                rows = [(name, (kind, [(k, old(k, v)) for k, v in actor]))
                         for name, (kind, actor) in le_nbt.read_all(actors)]
                 out[key(chunk, 0x31)] = b''.join(le_nbt.write(name, tag) for name, tag in rows)
             if variant == 'v22':
@@ -179,11 +269,15 @@ def scene(db: dict[bytes, bytes], first: int) -> dict[str, str]:
     out = {}
     spots = [(x, 4, 8) for x in range(12, 20)] + [(x, 4, 5) for x in (12, 13, 14)]
     spots += [(x, 4, 12) for x in (3, 4, 5, 8)] + [(3, 4, 3), (4, 4, 3)]
+    spots += [(x, 4, 1) for x in range(len(NUMBERED))]
     spots += [(1, y, 1) for y in (-64, -63, -62, -61, -1, 0, 2, 3)]
     for x, y, z in spots:
         value = db.get(key(first + (x >> 4), 0x2F, y >> 4))
         if value is None:
             out[f'{x},{y},{z}'] = 'no section'
+            continue
+        if value[0] == 0 or value[0] == 8 and b'val' in value:
+            out[f'{x},{y},{z}'] = 'old'
             continue
         if value[0] == 8:
             value = bytes([9, value[1], 0]) + value[2:]
@@ -235,6 +329,17 @@ def main() -> int:
     result = {pair: {'given': scene(given, first), 'saved': scene(after, first),
                      'records': {'given': records(given, first), 'saved': records(after, first)}}
               for pair, first in PAIRS.items()}
+    for pair in ('numbers', 'vals'):
+        rows = [row for row in NUMBERED if pair == 'numbers' or row[2]]
+        result[pair]['row'] = {f'{number}:{value} {name}': result[pair]['saved'][f'{x},4,1']
+                               for x, (number, value, name) in enumerate(rows)}
+        print(pair, json.dumps(result[pair]['row'], indent=1))
+    items = [actor for _, tag in le_nbt.read_all(after[key(PAIRS['v40'], 0x31)])
+             if (actor := le_nbt.plain(tag))['id'] == 'Chest'][0]['Items']
+    result['items'] = [[str(ITEMS[item['Slot']]), item['Name'], item['Damage'], item.get('Block'),
+                        item.get('tag')] for item in items]
+    for row in result['items']:
+        print(row)
     result['built'] = scene(before, PAIRS['v40'])
     (out / 'old_chunks.json').write_text(json.dumps(result, indent=1) + '\n', encoding='utf-8')
     if '--fixture' in sys.argv:
@@ -243,7 +348,12 @@ def main() -> int:
                    if (value := given.get(key(chunk, tag, index))) is not None} for chunk in (first, first + 1)]
         path = Path(__file__).resolve().parents[2] / 'crates/unastar/src/server/game/testdata/bds-old-chunks.json'
         path.write_text(json.dumps({'source': 'BDS 1.26.51, tools/bds-sweep/old_chunks.py --fixture', 'at': [first, Z],
-                                    'chunks': chunks, 'saved': result['v40']['saved']}, indent=1) + '\n', 'utf-8')
+                                    'chunks': chunks, 'saved': result['v40']['saved'], 'items': [
+                                        {'slot': item['Slot'], 'name': item['Name'], 'data': item['Damage'],
+                                         'block': (item.get('Block') or {}).get('name'), 'tag': item.get('tag')} for item in items],
+                                    # The light behind the numbers is not kept.
+                                    **{pair: {'section': given[key(PAIRS[pair], 0x2F, 0)][:6145 if pair == 'numbers' else None].hex(),
+                                              'saved': list(result[pair]['row'].values())} for pair in ('numbers', 'vals')}}, indent=1) + '\n', 'utf-8')
     for pair in PAIRS:
         given, saved = result[pair]['given'], result[pair]['saved']
         print('==', pair, 'blocks unlike those that were built:')

@@ -158,6 +158,15 @@ def data_values(file):
             table.setdefault("version", state["version"])
             assert state["version"] == table["version"]
         table.setdefault("blocks", {})[name] = rows
+    # Blocks of Education Edition, which have a number but no row. BDS reads all five as they
+    # are here (tools/bds-sweep/old_chunks.py).
+    for name in ("allow", "deny", "border_block", "structure_void", "camera"):
+        name = f"minecraft:{name}"
+        assert name not in table["blocks"]
+        states = {"wall_post_bit": False} if name == "minecraft:border_block" else {}
+        if states:
+            states |= {f"wall_connection_type_{side}": "none" for side in ("east", "north", "south", "west")}
+        table["blocks"][name] = {0: {"name": name, "states": states}}
     return table
 
 
@@ -193,11 +202,21 @@ def take(step, name, states):
 
 def upgrade(table, name, states, version):
     """A version that several steps share says not which of them were taken, so all are."""
-    shared = {step["version"] for step in table if sum(s["version"] == step["version"] for s in table) > 1}
-    for step in table:
-        if version < step["version"] or (version == step["version"] and version in shared):
+    for step, shared, names in with_names(table):
+        if name in names and (version < step["version"] or (version == step["version"] and shared)):
             name, states = take(step, name, states)
     return name, states
+
+
+def with_names(table, made={}):
+    """Each step, whether another has its version, and the names it changes."""
+    if id(table) not in made:
+        versions = [step["version"] for step in table]
+        parts = ("renamed", "added", "removed", "changed", "flattened", "states")
+        made[id(table)] = [
+            (step, versions.count(step["version"]) > 1, {name for part in parts for name in step[part]}) for step in table
+        ]
+    return made[id(table)]
 
 
 def palette(file):

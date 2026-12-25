@@ -174,17 +174,25 @@ pub fn upgrade(block: &mut OldBlock, version: i32) {
 }
 
 /// The block of today of the 1.12 block `name` (with its namespace) and data value
-/// `data`, which older saves have too. `None` for a value it never had.
+/// `data`, which older saves have too. A value it never had is 0, as BDS reads it
+/// (`tools/bds-sweep/old_chunks.py`). `None` for a block 1.12 did not have.
 pub fn with_data_value(name: &str, data: i32) -> Option<OldBlock> {
     let table = &UPGRADES.data_values;
-    let mut block = table.blocks.get(name)?.get(&data)?.clone();
+    let rows = table.blocks.get(name)?;
+    let mut block = rows.get(&data).or_else(|| rows.get(&0))?.clone();
     upgrade(&mut block, table.version);
     Some(block)
 }
 
-/// The block of today of a block number, from before blocks were saved by name.
-pub fn numbered(number: u8, data: u8) -> Option<OldBlock> {
-    with_data_value(UPGRADES.numbers.get(&number)?, i32::from(data))
+/// The block of today of a block number, from before blocks were saved by name. A number
+/// no block had is air, as BDS reads it.
+pub fn numbered(number: u8, data: u8) -> OldBlock {
+    let name = UPGRADES.numbers.get(&number);
+    let block = name.and_then(|name| with_data_value(name, i32::from(data)));
+    block.unwrap_or_else(|| OldBlock {
+        name: "minecraft:air".to_owned(),
+        states: LegacyStates::new(),
+    })
 }
 
 /// The item of today of the item `name` (with its namespace) with the data value `data`,
@@ -305,16 +313,19 @@ mod tests {
 
     #[test]
     fn every_number_and_data_value_is_a_block_of_today() {
-        let mut found = 0;
+        let air = old("minecraft:air", &[]);
+        let mut empty = Vec::new();
         for (number, data) in (0..=u8::MAX).flat_map(|n| (0..16).map(move |data| (n, data))) {
-            if let Some(block) = numbered(number, data) {
-                assert!(is_of_today(&block), "{number}:{data}: {block:?}");
-                found += 1;
+            let block = numbered(number, data);
+            assert!(is_of_today(&block), "{number}:{data}: {block:?}");
+            if block == air && data == 0 {
+                empty.push(number);
             }
         }
-        assert!(found > 1500, "{found}");
-        assert_eq!(numbered(35, 14), Some(old("minecraft:red_wool", &[])));
-        assert_eq!(numbered(1, 15), None);
+        // 166 and 230 were never given to a block.
+        assert_eq!(empty, [0, 166, 230]);
+        assert_eq!(numbered(35, 14), old("minecraft:red_wool", &[]));
+        assert_eq!(numbered(1, 15), old("minecraft:stone", &[]));
     }
 
     #[test]

@@ -39,7 +39,10 @@ use zuri_nbt::{NBTTag, tag};
 
 use crate::entity::components::Inventory;
 use crate::item::ItemStack;
-use crate::item::enchant::{block_lists, item_tag, with_block_lists, with_item_tag};
+use crate::item::enchant::{
+    block_lists, durability_damage, item_tag, with_block_lists, with_durability_damage,
+    with_item_tag,
+};
 use crate::registry::{BlockRegistry, ItemRegistry};
 
 /// A block whose actor is a container this server simulates.
@@ -396,7 +399,7 @@ impl BlockContainer {
     fn read_items(&mut self, list: &tag::List, items: &ItemRegistry, blocks: &BlockRegistry) {
         for tag in &list.0 {
             let read = match tag {
-                NBTTag::Compound(entry) if is_empty_entry(entry) => continue,
+                NBTTag::Compound(entry) if is_no_item(&entry.0) => continue,
                 NBTTag::Compound(entry) => self.read_item(entry, items, blocks),
                 _ => None,
             };
@@ -647,9 +650,22 @@ pub(crate) fn block_of(stack: &ItemStack) -> Option<NBTTag> {
     Some(crate::server::game::block_actors::block_tag(block, state))
 }
 
-/// The name and data value a saved item has today. Before 1.6 its name was a number,
-/// `id`. An item whose name is still not known is what its `Block` is called today, if
-/// that is an item. `None` for no item.
+/// Whether an item compound stands for an empty slot. Before 1.6 an item had a number,
+/// `id`, and 0 was none.
+pub(crate) fn is_no_item(fields: &HashMap<String, NBTTag>) -> bool {
+    let nameless = match (fields.get("Name"), fields.get("id")) {
+        (Some(NBTTag::String(name)), _) => name.0.is_empty(),
+        (None, Some(NBTTag::Short(number))) => number.0 == 0,
+        (name, _) => name.is_none(),
+    };
+    nameless || matches!(fields.get("Count"), Some(NBTTag::Byte(count)) if count.0 == 0)
+}
+
+/// The name and data value a saved item has today; `None` for no item.
+///
+/// As BDS 1.26.51 reads a chest of older items (`server/game/testdata/
+/// bds-old-chunks.json`): the item is that of its `Block`, whatever its name and data value
+/// say; without one they tell. (An item BDS does not know is gone there. It stays here.)
 pub(crate) fn item_of_today(
     fields: &HashMap<String, NBTTag>,
     items: &ItemRegistry,
@@ -665,17 +681,35 @@ pub(crate) fn item_of_today(
     };
     let (name, data) = block_upgrade::item(name, i32::from(data));
     let data = i16::try_from(data).unwrap_or_default();
-    if items.item_type(&name).is_none()
-        && let Some(block) = fields.get("Block")
-        && let Ok(state) =
-            crate::server::game::block_actors::state_of(BlockRegistry::vanilla(), block)
-        && let Some(block) = BlockRegistry::vanilla().get_by_runtime_id(state)
-        && block.string_id != added::UNKNOWN
-        && items.item_type(&block.string_id).is_some()
+    let blocks = BlockRegistry::vanilla();
+    let block_of = |state: u32| Some(blocks.get_by_runtime_id(state)?.string_id.as_str());
+    if let Some(block) = fields.get("Block")
+        && let Ok(state) = crate::server::game::block_actors::state_of(blocks, block)
+        && let Some(block) = block_of(state)
+        && block != added::UNKNOWN
+        && items.item_type(block).is_some()
+        // One that is saved with a block of another name has that name for itself.
+        && crate::registry::item::item_block_state(blocks, &name).and_then(block_of) != Some(block)
     {
-        return Some((block.string_id.clone(), 0));
+        return Some((block.to_owned(), 0));
     }
     Some((name, data))
+}
+
+/// `stack`, read from a record with the data value `data`: of an item that wears it is the
+/// wear, which BDS keeps in the item's `tag` today.
+pub(crate) fn with_saved_data(stack: ItemStack, data: i16) -> ItemStack {
+    let wears = |stack: &ItemStack| {
+        let item = stack.item();
+        item.is_some_and(|item| crate::server::game::durability::max_durability(item.entry()) > 0)
+    };
+    if data <= 0 || !wears(&stack) {
+        return stack.with_damage(data);
+    }
+    match durability_damage(&stack) {
+        0 => with_durability_damage(&stack, i32::from(data)),
+        _ => stack,
+    }
 }
 
 /// The blocks an adventure player may place an item on and destroy with it
@@ -695,12 +729,6 @@ fn listed_blocks(entry: &tag::Compound, key: &str) -> Vec<String> {
     blocks.0.iter().filter_map(name).collect()
 }
 
-/// Whether an item compound stands for an empty slot.
-fn is_empty_entry(entry: &tag::Compound) -> bool {
-    matches!(entry.0.get("Count"), Some(NBTTag::Byte(count)) if count.0 == 0)
-        || matches!(entry.0.get("Name"), Some(NBTTag::String(name)) if name.0.is_empty())
-}
-
 /// The stack an item compound names, `None` for an empty one or no item. One the
 /// registry does not know keeps its name ([`ItemRegistry::saved_type`]).
 pub fn item_from_nbt(
@@ -712,15 +740,16 @@ pub fn item_from_nbt(
         Some(NBTTag::Byte(count)) => count.0,
         _ => return None,
     };
-    if count == 0 {
+    if is_no_item(&entry.0) {
         return None;
     }
     let (name, damage) = item_of_today(&entry.0, items)?;
-    let stack = items.saved_stack(&name, count, blocks)?.with_damage(damage);
+    let stack = items.saved_stack(&name, count, blocks)?;
     let stack = match entry.0.get("tag") {
         Some(NBTTag::Compound(user)) => with_item_tag(&stack, user.clone()),
         _ => stack,
     };
+    let stack = with_saved_data(stack, damage);
     let (place_on, destroy) = (
         listed_blocks(entry, CAN_PLACE_ON),
         listed_blocks(entry, CAN_DESTROY),
@@ -776,7 +805,7 @@ mod tests {
                     ("Damage", short(9)),
                 ],
                 "minecraft:iron_sword",
-                9,
+                0,
             ),
             (
                 vec![
@@ -796,6 +825,9 @@ mod tests {
             entry.0.insert("Count".into(), byte(3));
             let read = item_from_nbt(&entry, &VANILLA, blocks()).unwrap();
             assert_eq!((read.item_id(), read.damage, read.count), (name, damage, 3));
+            // What a tool wears is in its tag.
+            let wear = if name.ends_with("_sword") { 9 } else { 0 };
+            assert_eq!(durability_damage(&read), wear, "{name}");
         }
         assert!(item_from_nbt(&saved(&[("Count", byte(1))]), &VANILLA, blocks()).is_none());
     }

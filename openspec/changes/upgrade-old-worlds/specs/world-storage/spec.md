@@ -30,8 +30,12 @@ The LevelDB provider SHALL read chunks saved by Bedrock Edition 1.0 and later: t
 - **WHEN** a chunk from before 1.0 is asked for
 - **THEN** `load_column` returns `Err(StorageError::Deserialization(_))`, not `Ok(None)`
 
+#### Scenario: Nothing is lost
+- **WHEN** a chunk of any of these games is loaded into the running server, edited elsewhere, saved and loaded again
+- **THEN** both block layers, the block actors and what actors carry are what was read, under the names of today
+
 #### Scenario: Fences of an old chunk
 - **WHEN** two neighbouring chunks saved with the names of 1.18.30 are loaded
 - **THEN** their fences, panes, stairs, walls and heads have the states BDS 1.26.51 gives them
 
-Evidence: crates/unastar/src/storage/leveldb_world.rs (tests `a_chunk_from_before_1_16_100_is_read_and_moved`, `an_old_chunk_that_cannot_be_read_is_not_missing`), crates/unastar/src/server/game/upgraded.rs (test `old_chunks_become_what_bds_makes_of_them`), crates/unastar-data/src/block_upgrade.rs (test `old_states_become_those_the_recorded_palettes_have`)
+Evidence: crates/unastar/src/storage/leveldb_world.rs (tests `a_chunk_from_before_1_16_100_is_read_and_moved`, `an_old_chunk_that_cannot_be_read_is_not_missing`), crates/unastar/src/server/game/upgraded/tests.rs (`old_chunks_become_what_bds_makes_of_them`, `every_kind_of_saved_chunk_is_saved_as_it_was_read`), crates/unastar-data/src/block_upgrade.rs (test `old_states_become_those_the_recorded_palettes_have`)

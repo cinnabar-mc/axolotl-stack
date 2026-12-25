@@ -20,7 +20,7 @@ use std::sync::LazyLock;
 
 use unastar_data::{added, block_upgrade};
 
-use crate::registry::block::{BlockRegistry, SavedStateValue, tells_neighbours};
+use crate::registry::block::{BlockRegistry, SavedStateValue, Unshaped};
 
 const TAG_END: u8 = 0;
 const TAG_BYTE: u8 = 1;
@@ -147,12 +147,12 @@ fn put_string(out: &mut Vec<u8>, text: &str) {
 }
 
 /// Read the palette entry at `*offset`, advance past it and return its
-/// runtime state. `unshaped` is set when the entry is from before the game saved how such
+/// runtime state. `unshaped` is added to when the entry is from before the game saved how such
 /// a block meets its neighbours ([`BlockRegistry::saved_block`]).
 pub(super) fn read_palette_entry(
     data: &[u8],
     offset: &mut usize,
-    unshaped: &mut bool,
+    unshaped: &mut Unshaped,
 ) -> Result<u32, String> {
     let mut reader = Reader {
         data,
@@ -168,17 +168,17 @@ pub(super) fn read_palette_entry(
     let states = match states {
         Saved::States(states) => states,
         Saved::Data(data) => {
-            // A value the block never had would be lost: nothing of today has room for it.
-            let lost = || format!("block `{name}` never had the data value {data}");
-            let block = block_upgrade::with_data_value(name, i32::from(data)).ok_or_else(lost)?;
-            *unshaped |= block.states.keys().any(|key| tells_neighbours(key));
-            return registry.state_of_today(&block).ok_or_else(lost);
+            let unknown = || format!("unknown block `{name}` with the data value {data}");
+            let block =
+                block_upgrade::with_data_value(name, i32::from(data)).ok_or_else(unknown)?;
+            unshaped.add(Unshaped::of_all(block.states.keys()));
+            return registry.state_of_today(&block).ok_or_else(unknown);
         }
     };
     let (state, is_unshaped) = registry
         .saved_block(name, &states, version)
         .map_err(|error| error.to_string())?;
-    *unshaped |= is_unshaped;
+    unshaped.add(is_unshaped);
     Ok(state)
 }
 
@@ -337,7 +337,8 @@ mod tests {
 
     fn read(bytes: &[u8]) -> Result<(u32, usize), String> {
         let mut offset = 0;
-        read_palette_entry(bytes, &mut offset, &mut false).map(|state| (state, offset))
+        read_palette_entry(bytes, &mut offset, &mut Unshaped::default())
+            .map(|state| (state, offset))
     }
 
     fn state(name: &str, property: &str, value: unastar_data::blocks::StateValue) -> u32 {
@@ -485,22 +486,25 @@ mod tests {
                 log.len()
             ))
         );
-        assert!(read(&with_data("minecraft:log", 99)).is_err());
+        // A value it never had is 0, as on BDS.
+        let odd = read(&with_data("minecraft:log", 99)).unwrap().0;
+        assert_eq!(odd, of("minecraft:oak_log"));
+        assert!(read(&with_data("minecraft:never_was", 0)).is_err());
 
         // A fence did not say where it has arms, one of today does.
-        let mut unshaped = false;
+        let mut unshaped = Unshaped::default();
         let fence = entry(
             "minecraft:fence",
             &[("wood_type", SavedStateValue::Str("oak"))],
         );
         let fence = with_version(fence, 17_563_649);
         read_palette_entry(&fence, &mut 0, &mut unshaped).unwrap();
-        assert!(unshaped);
+        assert!(unshaped.arms && !unshaped.walls);
         let mut today = Vec::new();
         write_palette_entry(&mut today, of("minecraft:oak_fence"));
-        let mut unshaped = false;
+        let mut unshaped = Unshaped::default();
         read_palette_entry(&today, &mut 0, &mut unshaped).unwrap();
-        assert!(!unshaped);
+        assert!(!unshaped.any());
     }
 
     #[test]

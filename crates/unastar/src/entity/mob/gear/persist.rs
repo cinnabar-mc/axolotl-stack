@@ -34,7 +34,7 @@ use super::inventory::MobInventory;
 use super::{
     CanPickUpLoot, GearItem, GearSlot, MobEquipment, PendingEquip, spawn::roll_loot_pickup,
 };
-use crate::block_entity::{block_of, item_of_today};
+use crate::block_entity::{block_of, is_no_item, item_of_today, with_saved_data};
 use crate::entity::mob::ai::admire::OwesTrade;
 use crate::entity::mob::components::{BarterConfig, PickupItemsGoal};
 use crate::item::ItemStack;
@@ -258,7 +258,7 @@ pub(in crate::entity::mob) fn read_item(
         None => 0,
         Some(_) => return Err(wrong("an item with a Byte Count")),
     };
-    if item_id.is_empty() || count == 0 {
+    if is_no_item(fields) || count == 0 {
         return Ok((ItemStack::empty(), false));
     }
     if !matches!(fields.get("Damage"), None | Some(NBTTag::Short(_))) {
@@ -276,13 +276,12 @@ pub(in crate::entity::mob) fn read_item(
     };
     let mut stack =
         saved_stack(world, &item_id, count).ok_or(GearDecodeError::UnknownItem(item_id))?;
-    stack.damage = damage;
     match fields.get("tag") {
         None => {}
         Some(NBTTag::Compound(item_tag)) => stack = with_item_tag(&stack, item_tag.clone()),
         Some(_) => return Err(wrong("an item with a compound tag")),
     }
-    Ok((stack, picked_up))
+    Ok((with_saved_data(stack, damage), picked_up))
 }
 
 fn items<'a>(

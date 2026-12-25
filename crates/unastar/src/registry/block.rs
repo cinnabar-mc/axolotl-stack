@@ -219,12 +219,47 @@ pub enum UnknownBlockState {
     NotKept { name: String, reason: String },
 }
 
-/// Whether the state `key` is one of those that say, since 1.26.50, how a block meets
-/// those beside it: the arms of fences and panes, the corner of stairs. BDS works them
-/// out for a chunk that has none, and not what a wall says of itself, which is older
-/// (`server/game/testdata/bds-old-chunks.json`).
-pub(crate) fn tells_neighbours(key: &str) -> bool {
-    key.starts_with("minecraft:connection_") || key == "minecraft:corner"
+/// The kinds of blocks of a chunk that do not say yet how they meet those beside them,
+/// because the game that saved them did not save it. BDS works it out for each kind that
+/// is missing, and leaves what was saved (`server/game/testdata/bds-old-chunks.json`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Unshaped {
+    /// The arms of fences and panes and the corners of stairs, saved since 1.26.50.
+    pub arms: bool,
+    /// What walls and border blocks meet, saved since 1.16.
+    pub walls: bool,
+}
+
+impl Unshaped {
+    /// The kind whose state `key` is.
+    pub(crate) fn of(key: &str) -> Self {
+        Self {
+            arms: key.starts_with("minecraft:connection_") || key == "minecraft:corner",
+            walls: key.starts_with("wall_connection_type_") || key == "wall_post_bit",
+        }
+    }
+
+    /// The kind of all of `keys`.
+    pub(crate) fn of_all<'a>(keys: impl IntoIterator<Item = &'a String>) -> Self {
+        let mut all = Self::default();
+        keys.into_iter().for_each(|key| all.add(Self::of(key)));
+        all
+    }
+
+    pub(crate) fn add(&mut self, other: Self) {
+        self.arms |= other.arms;
+        self.walls |= other.walls;
+    }
+
+    pub(crate) fn any(self) -> bool {
+        self.arms || self.walls
+    }
+
+    /// Whether `entry` is of one of these kinds.
+    pub(crate) fn includes(self, entry: &BlockEntry) -> bool {
+        let mut kinds = entry.data.properties.iter().map(|p| Self::of(p.name));
+        kinds.any(|kind| kind.arms && self.arms || kind.walls && self.walls)
+    }
 }
 
 /// Whether a block of this name is of a pack, not of the game.
@@ -525,19 +560,19 @@ impl BlockRegistry {
     /// A block nobody knows, of a pack that is gone or of a newer game, is a state that
     /// stands for it and keeps name, states and version ([`added::placeholder`]).
     ///
-    /// Also whether the older game had no word for how the block meets its neighbours
-    /// (the arms of a fence, the corner of stairs), so that it has to be worked out.
+    /// Also what the older game had no word for of how the block meets its neighbours, so
+    /// that it has to be worked out.
     pub fn saved_block(
         &self,
         name: &str,
         states: &[(&str, SavedStateValue<'_>)],
         version: Option<i32>,
-    ) -> Result<(u32, bool), UnknownBlockState> {
+    ) -> Result<(u32, Unshaped), UnknownBlockState> {
         if !is_of_a_pack(name) {
             let is_current =
                 version.is_none_or(|version| version >= block_upgrade::CURRENT_VERSION);
             if is_current && let Ok(state) = self.state_by_properties(name, states) {
-                return Ok((state, false));
+                return Ok((state, Unshaped::default()));
             }
             if let Some(found) = self.upgraded(name, states, version.unwrap_or(0)) {
                 return Ok(found);
@@ -561,7 +596,8 @@ impl BlockRegistry {
             version: version.unwrap_or(0),
         };
         let saved = added::placeholder(saved).map_err(|e| not_kept(e.to_string()))?;
-        Ok((self.defined(saved).unwrap_or(saved), false))
+        let state = self.defined(saved).unwrap_or(saved);
+        Ok((state, Unshaped::default()))
     }
 
     /// The state of today of a block the game had, `None` for one that is not known
@@ -571,7 +607,7 @@ impl BlockRegistry {
         name: &str,
         states: &[(&str, SavedStateValue<'_>)],
         version: i32,
-    ) -> Option<(u32, bool)> {
+    ) -> Option<(u32, Unshaped)> {
         let mut old = OldBlock {
             name: name.to_owned(),
             states: BTreeMap::new(),
@@ -590,11 +626,8 @@ impl BlockRegistry {
         }
         block_upgrade::upgrade(&mut old, version);
         let state = self.state_of_today(&old)?;
-        let new = |key: &String| states.iter().all(|(old, _)| old != key);
-        let unshaped = old
-            .states
-            .keys()
-            .any(|key| tells_neighbours(key) && new(key));
+        let new = |key: &&String| states.iter().all(|(old, _)| old != key);
+        let unshaped = Unshaped::of_all(old.states.keys().filter(new));
         Some((state, unshaped))
     }
 
