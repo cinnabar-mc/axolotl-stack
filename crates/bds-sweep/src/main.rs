@@ -698,6 +698,7 @@ fn player_reads(name: McpePacketName) -> bool {
             | McpePacketName::InventoryTransactionPacket
             | McpePacketName::ItemStackResponsePacket
             | McpePacketName::UpdateTradePacket
+            | McpePacketName::UpdateEquipPacket
             | McpePacketName::PlayerEnchantOptionsPacket
             | McpePacketName::ContainerOpenPacket
             | McpePacketName::ContainerClosePacket
@@ -3357,6 +3358,10 @@ impl Player {
             McpePacketData::UpdateTradePacket(trade) => {
                 self.inventory_window = Some((trade.container_id, trade.type_));
                 self.stacks.trade(&trade.data.0)?;
+            }
+            // Nor has the one of a mount.
+            McpePacketData::UpdateEquipPacket(equip) => {
+                self.inventory_window = Some((equip.container_id, equip.type_));
             }
             McpePacketData::ItemStackResponsePacket(answer) => {
                 self.stacks.answer(&answer);

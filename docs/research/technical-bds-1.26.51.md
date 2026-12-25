@@ -59,7 +59,7 @@ the rate of the ticks before would give 182 ± 12, by chance 91 ± 9.
 - In a turn it ages by one with a chance of one in three (the first turn: 105 of 320). On grass and stone it goes out with the step after age 3, on netherrack it
   never ages.
 
-Ours (`fire/mod.rs`): the first turn after 30 to 39 ticks, and the random tick speed is not looked at.
+Ours: the same (`fire/mod.rs`).
 
 **A record** goes from the jukebox into the hopper below 1,442 ticks after a hopper put it in ("11", 71 seconds), 16 of 16; the comparator beside reads it
 until then [`order_rest`, `jukebox`].
@@ -229,11 +229,12 @@ Not tried: a knockback, a jump, a glide or an item thrown while a speed is claim
 | by the recipe book (`auto`), paid from the slots called hotbar | `Consumeditemnotallowed`; called hotbar and inventory in one, `Success` |
 | a stack is swapped with an empty slot | `Failedtovalidatedstslot`; an empty slot with a stack `Failedtovalidatesrcslot` |
 
-**A closed screen gives nothing back.** What is left in the player's own grid (slots 28 to 31), in a table's (32 to 40) or on the cursor stays in these
-slots, unseen, until the same screen is opened again; then it can be taken. A client clears the grid itself before it closes. `/clear` empties the
+**A closed screen gives nothing back.** What is left in the player's own grid (slots 28 to 31), in a table's (32 to 40), in the slots of a trade or on the cursor
+stays in these slots, unseen, until the same screen is opened again; then it can be taken. 64 sticks on a trade screen lasted there over 44 blocks of distance, the
+villager's death, the next villager and the player's own death with `keepInventory` on [`trade_left`]. A client clears the grid itself before it closes. `/clear` empties the
 cursor and not the grids.
 
-Ours does the same, but swaps with empty slots.
+Ours does the same.
 
 ## How high mobs sit (riders)
 
@@ -253,6 +254,35 @@ seventy pairs, put on with the ride component; `wire` holds the seat BDS sends a
   or plain spider does not exist on BDS.
 
 Ours: the same (`entity/riding/seats.rs`).
+
+## Mounts that jump, camels and caravans (for #169)
+
+**How long the jump key is held** [`camel`: a ridden camel and a ridden horse, the key held 1, 2, 5, 8, 9, 10, 11, 14, 20 and 40 inputs, two sessions]. With
+`n` = the inputs held less one, the charge is `10 n` for `n` below 10 and `80 + 20 / (n - 9)` from 10 on, whole numbers; the jump has the share
+`0.4 + 0.4 × charge / 90` of its full strength, and all of it from a charge of 90. So 1 input gives 0.40, 2 give 0.44, 9 give 0.76, **10 and 11 all of it, 14 only 0.78
+and 40 only 0.76**: who holds on too long jumps lower. The jump comes in the input after the key was let go, two or three ticks later by the server's clock.
+
+| | Full strength | How it is added |
+|---|---|---|
+| Camel, dash | 1.8 ahead (20 × its movement of 0.09) and 0.6 up | on top of its speed: from a stand the first step is 1.8 and 0.5216 (0.6 less the 0.0784 it rests with), out of a walk 1.998 |
+| Horse, jump | its `horse.jump_strength` up | its speed upwards becomes that: 0.854 for one horse, 0.614 for the other |
+
+A full dash carries a standing camel 10.15 blocks in 25 ticks. It walks 0.198 a tick under a rider that holds forward. In the air the flat speed drops to 0.91 a tick, 0.546 in the
+first one, with 0.009 of steering.
+
+**The rest** after a dash is 55 ticks (`cooldown_time` 2.75). A key held during it charges only from its end on: a camel asked every 12 ticks for ten inputs dashed at
+tick 62, 122 and 182, the second and third time with the charge of 5 or 6 inputs instead of all ten.
+
+**A caravan** [`caravan`: twelve grown llamas, the first on a player's lead, two sessions] is ten llamas long (`entity_count`), the led one included; the other two stayed where they were. The
+row stands 2 blocks apart (1.9 to 2.2), and mostly 2.4 to 2.9 while it walks with the player; the led llama stays 7.4 to 7.9 behind. Nobody joins in the order they stood in.
+
+**A llama's slots** [`llama_chest`: tame llamas of strength 1, 3 and 5 with a rider that opens the screen, two sessions]. The container has 16 slots at every strength. Slot 0
+(`HorseEquipContainer`) takes a carpet and nothing else, a saddle neither; without a chest nothing goes into the others. With one, slots 1 to 3 × strength (`LevelEntityContainer`) take
+anything, and slot 3 × strength + 1 is refused. The rider is sent `UpdateEquip` (type 12, `size` 0) with one entry, slot 0 and the carpet, and an `InventoryContent` of 2 slots without a chest and
+of **2 + 3 × strength** with one, the last of which nobody can use. A refused place is answered `Cannotplaceitem`. (The first `UpdateEquip` of a server also has `Aux` 32767 in the
+accepted item, the later ones do not.)
+
+Ours: the same (`entity/mob/mounts/steer.rs`, `screen.rs`), by the ticks the server heard the key in, not by the inputs it was sent.
 
 ## R1. Two pistons, one gap
 
@@ -315,12 +345,17 @@ answer to a request]:
 - An offer holds `buyA`, `buyB`, `sell` (item compounds with `Damage` 32767 for what is bought), `buyCountA` and `buyCountB` (the price
   of the pack), `demand`, `maxUses`, `netId`, both price multipliers, `rewardExp`, `tier`, `traderExp`, `uses`. `TierExpRequirements`
   stands beside them. `buyA.Count` is the price now.
+- **BDS sells the offers of tiers the villager has not reached** [`locked_offers`: a fresh fletcher, asked for seven offers of all five tiers and paid in full, sold every
+  one, two sessions]. Only the client's screen locks them. The trades count for its experience: the next screen shows tier 2.
 - Uses count up at once (1, 6, 16); at 16 of 16 the offer is refused (`Invalidcraftresult`). The tier the screen shows follows the
   trader's experience: 0 up to 5 trades of 2, 1 from 10 points on, 2 from 70.
 - **After a restock** uses are 0 and `demand` is the uses less what was left (16 of 16: 16; 2 of 12: 0, never below).
 - **Price** = floor(base + base × demand × multiplier): 32 sticks at demand 16 cost 57.
 - **Hero of the Village** at level I to V takes off floor(base × (0.3 + 0.0625 × (level - 1))), at least 1, and leaves at least 1: 32 without demand costs
   23, 21, 19, 17, 15; an offer for 2 or 3 emeralds costs 1 or 2 at every level.
+- **A cured villager** [`cure`: a fletcher killed by a zombie, risen, given Weakness and a golden apple by the player, two sessions] asks 6 less for the first thing of every
+  offer, whatever its price, and at least 1: 32 sticks become 26, 14 string 8, 8 hooks 2, 3 emeralds 1. (6 is the multiplier 0.05 × 125, cut off.) Its trade, tier, offers and uses are those
+  it had. The cure took 4,597 and 5,349 ticks from the apple on.
 - How a trade is asked for: from the slots, `Place` into `trade2_ingredient1` slot 4, then `CraftRecipe` with the offer's `netId`, `Consume`
   from that slot and `Take` from the created output (slot 50); by a click on the offer, `CraftRecipeAuto`, `Consume` from the inventory and
   `Take`. Both `Success`. Two trades in one request work from the slots and not with `CraftRecipeAuto` (`Consumedtoomuchfromslot`).
@@ -457,11 +492,11 @@ Ours: the same, blow by blow (`vehicle/damage.rs`).
 
 [`vehicle_falls`]
 
-A husk, a pig and a survival player dropped from 5, 10 and 20 blocks, the floor taken from under them:
+A husk and a survival player dropped from 5, 10 and 20 blocks and a pig from 5 and 10, the floor taken from under them:
 
 | | in a boat | in a minecart | alone |
 |---|---|---|---|
-| loses health | never | never | 2, 7 and 16 of 20 (a pig of 10 dies from 20) |
+| loses health | never | never | 2, 7 and 16 |
 | the vehicle | stays whole | stays whole | |
 | lands after (5, 10, 20 blocks) | 17, 24 and 36 ticks | 16, 23 and 33 ticks | 12, 17 and 24 ticks |
 
@@ -590,7 +625,7 @@ Ours: the same in waves, times, places, bell, bar and villagers (`mob/raid/`).
 - **A lost raid** (one session): when the last villager is dead the bar reads `%raid.name - %raid.defeat` for 600 ticks and keeps standing at the health the raiders have
   left.
 
-Ours (#204): nobody joins, a raid is not saved, the horn sounds once a wave, and the bar of a lost raid stands at 0 for 200 ticks.
+Ours: the same, but for what makes raiders join, where ours follows the recorded looks (`mob/raid/mod.rs`).
 
 ### A bell without a raid
 
@@ -652,7 +687,7 @@ Ours: the same (`server/game/power/`).
 - Ice with fewer frosted neighbours goes faster: a block without any cracks at every step, in a field about half of them at the first (the edge, and one in three of
   the others). When a block melts it takes lonely neighbours along, whatever their stage.
 
-Ours (#211): the same rules, but the first step waits 60 to 120 ticks, and the random tick speed is not looked at.
+Ours: the same (`block_update/frosted_ice.rs`).
 
 ### Light from the side
 
