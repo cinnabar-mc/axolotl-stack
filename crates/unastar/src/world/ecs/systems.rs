@@ -368,6 +368,8 @@ pub fn apply_loaded_columns(
     mut caches: Query<&mut ChunkNetCache>,
 ) {
     let started = Instant::now();
+    #[cfg(test)]
+    loads.wait_for_terrain(manager.provider().is_some());
     let drained = loads.drain(manager.dimension());
     for (pos, encoded) in drained.reencoded {
         if let Some(entity) = manager.get_by_coords(pos.0, pos.1)
@@ -376,6 +378,13 @@ pub fn apply_loaded_columns(
             cache.install(encoded);
         }
     }
+    #[cfg(test)]
+    let started = if loads.waits.on() {
+        // All of it, however long that takes.
+        Instant::now() + Duration::from_secs(3600)
+    } else {
+        started
+    };
     while started.elapsed() < SPAWN_BUDGET {
         let Some(loaded) = loads.next_ready() else {
             break;
