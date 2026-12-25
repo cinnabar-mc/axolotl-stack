@@ -166,6 +166,10 @@ send the same text with `tellraw <player> {"rawtext":[{"text":"bds-sweep:..."}]}
 | `bds-sweep:attack RUNTIME_ID` | Attack using the synchronized held stack |
 | `bds-sweep:interact RUNTIME_ID` | Interact with the actor using the synchronized held stack (the first use after the plugin changed the hand is refused and makes BDS resend the slot) |
 | `bds-sweep:drop hotbar SLOT COUNT` | Closed-screen Drop from hotbar index 0..8; count 1 is Q, a full stack is ctrl-Q |
+| `bds-sweep:request ACTION ; ACTION ; \| ACTION ;` | Item stack requests spelled out, against whatever window is open: `take N FROM TO`, `place N FROM TO`, `swap A B`, `drop N FROM`, `destroy N FROM`, `consume N FROM`, `craft RECIPE TIMES`, `auto RECIPE TIMES`, `creative ID TIMES`, `optional RECIPE STRING`, `create N`; `\|` starts another request in the same packet. A slot is `CONTAINER:SLOT` (`hotbar:0`, `inventory:9`, `level:3`, `trade1:4`, `cursor:0`, `created:50`, `dynamic#ID:0`; names in `crates/bds-sweep/src/requests.rs`), with `@N`, `@self` or `@prev` for a network id other than the last one the server gave it |
+| `bds-sweep:open-inventory` | Open the own inventory window |
+| `bds-sweep:command /LINE ;` | A slash command of the player's own (`CommandRequest`) |
+| `bds-sweep:permissions ACTOR LEVEL FLAGS` | `RequestPermissions` for the player with this actor id |
 | `bds-sweep:drop inventory SLOT COUNT` | Open the inventory, wait for its server-allocated window ID, then Drop from native inventory index 0..35 |
 | `bds-sweep:close-inventory` | Close the tracked native inventory window |
 | `bds-sweep:walk DX DY DZ DYAW TICKS FLAGS [DPITCH]` | For the next `TICKS` inputs, move the reported position by (`DX`, `DY`, `DZ`) and turn yaw and head yaw by `DYAW` (pitch by `DPITCH`), all in thousandths of a block or degree per input; `FLAGS` bit 0 adds forward movement (`Up`, move vector (0, 1)), bit 1 `VerticalCollision`; the body moves by the steps unsimulated (no velocity), and the simulated movement resumes after the walk |

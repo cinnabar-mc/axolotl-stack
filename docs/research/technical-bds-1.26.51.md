@@ -165,3 +165,22 @@ stands up when it goes.
 
 So one block at head height makes the player crawl, two that fill its whole height push it out. The sessions differ only in the
 input a block arrives at (4 of 31 scenarios, one input).
+
+## How high mobs sit (riders)
+
+A rider's feet stand at the mount's origin plus the seat position of its definition, turned with the mount's body [`riders`:
+seventy pairs, put on with the ride component; `wire` holds the seat BDS sends a viewer, actor data key 56].
+
+- **Grown humanoid monsters sit 0.5 lower than the seat**: zombie, husk, drowned, skeleton, stray, wither skeleton, piglin,
+  pillager, vindicator, evoker (an earlier run: bogged). BDS lowers the seat it sends, too: 0.6 on a zombie or skeleton horse (seat 1.1), 0.04 on a spider
+  (0.54), 1.525 on a ravager (2.025), -0.7 in a minecart or boat (-0.2).
+- **Everyone else sits on the seat itself**: every baby, villagers, witches, cows, pigs, sheep, chickens,
+  wolves, spiders, creepers.
+- Mounts that come with a rider do the same: the zombie on its horse 0.6, the skeleton on its spider 0.04, the strider's child 1.7.
+- In a minecart the feet come out 0.35 higher than the seat says, in a boat 0.375: an empty one's position is that far over its floor.
+- A mount refuses whoever is not in its seat's `family_types`: a wild horse, a chicken, a pig and a plain spider take babies of
+  the undead only, a zombie horse the same and the zombie it is made with (family `zombie_rider`; an ordinary grown zombie is
+  refused), a skeleton horse zombies and skeletons, a camel nobody but players. So a grown zombie or a skeleton on a horse, chicken
+  or plain spider does not exist on BDS.
+
+Ours: riders that are mobs sit on the seat (`entity/riding/seats.rs`), so grown zombies, skeletons and illagers sit 0.5 too high.

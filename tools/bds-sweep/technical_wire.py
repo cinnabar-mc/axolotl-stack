@@ -1,0 +1,159 @@
+"""What BDS sent a scripted client in a `technical.py` group, added to the run's scenarios as cases of its own.
+
+    python tools/bds-sweep/technical_wire.py riders|trading RUN.json
+
+`riders`: the seat a viewer is told of (actor data key 56) per mount and rider. `trading`: every trade screen
+(`UpdateTrade`) and every answer to a request, by the mark before it. Needs `bds-sweep-dump` built
+(`BDS_SWEEP_BIN`). Run it on both runs before `technical.py fixture`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+DUMP = Path(os.environ.get('BDS_SWEEP_BIN', REPO / 'target' / 'debug')).resolve() / 'bds-sweep-dump.exe'
+
+
+def dump(run: Path, names: str, player: str = 'BDSSweep') -> list[str]:
+    """The client's packets of these names, one decoded packet a line."""
+    capture = run.with_suffix('') / player / 'packets.jsonl'
+    done = subprocess.run([str(DUMP), str(capture), '--input-tick', '--name', names], capture_output=True, check=True)
+    return done.stdout.decode('utf-8', 'replace').splitlines()
+
+
+def riders(run: Path) -> dict:
+    lines = dump(run, 'SetActorLink,SetActorData,AddActor')
+    kind, runtime, mount, seat, baby = {}, {}, {}, {}, {}
+    for line in lines:
+        if 'AddActorPacket(AddActorPacket' in line:
+            unique = re.search(r'actor_unique_id: (-?\d+)', line)[1]
+            own = re.search(r'actor_runtime_id: (\d+)', line)[1]
+            kind[own], runtime[unique] = re.search(r'actor_type: "minecraft:([^"]+)"', line)[1], own
+    for line in lines:
+        if 'SetActorLinkPacket(' in line:
+            under, rider = (runtime.get(i) for i in re.findall(r'actor_unique_id: (-?\d+)', line)[:2])
+            mount[rider] = under
+    for line in lines:
+        if 'SetActorLinkPacket(' in line:
+            continue
+        own = re.search(r'actor_runtime_id: (\d+)', line)[1]
+        if at := re.search(r'id: 56, payload: \w+\(\w+ \{ type_: \w+, value: Vec3 \{ x: ([-\d.e]+), y: ([-\d.e]+), z: ([-\d.e]+)', line):
+            seat[own] = [round(float(n), 4) for n in at.groups()]
+        if flags := re.search(r'id: 0, payload: \w+\(\w+ \{ type_: \w+, value: (-?\d+)', line):
+            baby[own] = bool(int(flags[1]) >> 11 & 1)
+    rows = sorted({(kind[under], kind[rider] + (' (baby)' if baby.get(rider) else ''), json.dumps(seat.get(rider)))
+                   for rider, under in mount.items() if rider and under})
+    return {'wire': [[0, f'{rider} on {under}', json.loads(at)] for under, rider, at in rows]}
+
+
+class Network:
+    """Network little-endian NBT (varint integers and lengths) as plain values."""
+
+    def __init__(self, data: bytes):
+        self.data, self.at = data, 0
+
+    def take(self, n: int) -> bytes:
+        self.at += n
+        return self.data[self.at - n:self.at]
+
+    def varint(self) -> int:
+        value = shift = 0
+        while True:
+            byte = self.take(1)[0]
+            value |= (byte & 0x7F) << shift
+            if not byte & 0x80:
+                return value
+            shift += 7
+
+    def zigzag(self) -> int:
+        value = self.varint()
+        return (value >> 1) ^ -(value & 1)
+
+    def text(self) -> str:
+        return self.take(self.varint()).decode('utf-8', 'replace')
+
+    def value(self, tag: int):
+        if tag in (3, 4):
+            return self.zigzag()
+        if tag == 1:
+            return struct.unpack('<b', self.take(1))[0]
+        if tag == 2:
+            return struct.unpack('<h', self.take(2))[0]
+        if tag == 5:
+            return round(struct.unpack('<f', self.take(4))[0], 6)
+        if tag == 6:
+            return struct.unpack('<d', self.take(8))[0]
+        if tag == 8:
+            return self.text()
+        if tag == 9:
+            inner = self.take(1)[0]
+            return [self.value(inner) for _ in range(self.zigzag())]
+        if tag == 10:
+            out = {}
+            while inner := self.take(1)[0]:
+                name = self.text()
+                out[name] = self.value(inner)
+            return out
+        raise ValueError(f'tag {tag} at {self.at}')
+
+    def root(self):
+        tag = self.take(1)[0]
+        self.text()
+        return self.value(tag)
+
+
+def trading(run: Path) -> dict:
+    screens, answers, label = [], [], 'start'
+    for line in dump(run, 'UpdateTrade,ItemStackResponse,Text,ContainerClose,ItemStackRequest'):
+        if mark := re.search(r'bds-sweep:mark trading ([^"\\]*)', line):
+            label = mark[1].strip()
+        elif 'UpdateTradePacket(' in line:
+            fields = {name: re.search(rf'\b{name}: ([^,]+),', line)[1] for name in
+                      ('container_id', 'type_', 'size', 'trader_tier', 'use_new_trade_screen', 'using_economy_trade')}
+            name = re.search(r'display_name: \w*\(?"([^"]*)"', line)
+            screens.append([label, 'screen', {**fields, 'display_name': name and name[1], 'data': Network(blob(line)).root()}])
+        elif 'ItemStackResponsePacket(' in line:
+            for result, own in re.findall(r'result: (\w+), client_request_id: \w+ \{ id: (-?\d+)', line):
+                answers.append([label, 'answer', result])
+        elif 'ContainerClosePacket(' in line:
+            answers.append([label, 'close from ' + ('BDS' if ' s2c ' in line else 'the client'),
+                            re.search(r'server_initiated_close: (\w+)', line)[1]])
+    return {'screens': screens, 'answers': answers}
+
+
+def blob(line: str) -> bytes:
+    """The bytes of a `Nbt(b"...")` in a decoded line."""
+    text = re.search(r'data: Nbt\(b"((?:[^"\\]|\\.)*)"\)', line)[1]
+    out, i = bytearray(), 0
+    plain = {'n': 10, 'r': 13, 't': 9, '0': 0, '\\': 92, '"': 34, "'": 39}
+    while i < len(text):
+        if text[i] != '\\':
+            out += text[i].encode()
+            i += 1
+        elif text[i + 1] == 'x':
+            out.append(int(text[i + 2:i + 4], 16))
+            i += 4
+        else:
+            out.append(plain[text[i + 1]])
+            i += 2
+    return bytes(out)
+
+
+def main() -> None:
+    kind, run = sys.argv[1], Path(sys.argv[2])
+    cases = json.loads(run.read_text(encoding='utf-8'))
+    for name, rows in {'riders': riders, 'trading': trading}[kind](run).items():
+        cases[name] = {'rows': rows}
+        print(name, len(rows))
+    run.write_text(json.dumps(cases, indent=1), encoding='utf-8')
+
+
+if __name__ == '__main__':
+    main()

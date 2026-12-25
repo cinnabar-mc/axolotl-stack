@@ -85,6 +85,20 @@ class Cell {
   order(name, text) {
     this.run(`tellraw ${name} {"rawtext":[{"text":"bds-sweep:${text}"}]}`);
   }
+  // A line in every client's capture, so that a packet's place between two is known.
+  mark(label) {
+    this.note('mark', label);
+    this.run(`tellraw @a {"rawtext":[{"text":"bds-sweep:mark ${this.name} ${label}"}]}`);
+  }
+  // What a player carries, slot by slot (the empty ones left out), and its experience.
+  carried(name) {
+    const player = this.player(name);
+    const box = attempt(() => player?.getComponent('minecraft:inventory')?.container);
+    if (!box) return 'gone';
+    const held = {};
+    for (let i = 0; i < box.size; i++) if (box.getItem(i)) held[i] = stack(box.getItem(i));
+    return held;
+  }
   entities(box = this.scenario.entities) {
     const [low, high] = box;
     const from = this.at(low);
@@ -92,6 +106,9 @@ class Cell {
       location: from,
       volume: { x: high[0] - low[0] + 1 - 1e-3, y: high[1] - low[1] + 1 - 1e-3, z: high[2] - low[2] + 1 - 1e-3 },
     });
+  }
+  stackOf(entity) {
+    return stack(attempt(() => entity.getComponent('minecraft:item')?.itemStack));
   }
   note(kind, value) {
     this.rows.push([this.t, kind, value]);
