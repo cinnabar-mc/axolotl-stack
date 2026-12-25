@@ -42,6 +42,10 @@ impl Strikes {
     /// Takes in the new ones at tick `now`: whether that is more than
     /// `tolerance` bears.
     fn settle(&mut self, now: u64, tolerance: Tolerance) -> bool {
+        if self.standing == 0 {
+            // The time to the first forgiven one runs from the first.
+            self.at = now;
+        }
         let every = u64::from(tolerance.forgiven_every);
         let forgiven = now.saturating_sub(self.at) / every;
         self.at += forgiven * every;
@@ -218,6 +222,22 @@ mod tests {
         };
         assert!(!after(u64::from(TOLERANCE.forgiven_every)));
         assert!(after(u64::from(TOLERANCE.forgiven_every) / 2));
+    }
+
+    /// The first strike stands for a whole interval, whenever it comes.
+    #[test]
+    fn forgiving_starts_with_the_first_strike() {
+        for start in [0, 7, 19, 20, 1234] {
+            let mut strikes = strikes();
+            let mut settle = |now, new| {
+                strikes.new = new;
+                strikes.settle(now, TOLERANCE)
+            };
+            let every = u64::from(TOLERANCE.forgiven_every);
+            assert!(!settle(start, TOLERANCE.strikes));
+            assert!(settle(start + every - 1, 1), "from tick {start}");
+            assert!(!settle(start + every, 0), "from tick {start}");
+        }
     }
 
     /// A client that floods fills no log: one line in [`LOG_EVERY`] ticks, and
