@@ -43,7 +43,7 @@ use super::block_update::tests::{describe, rows, state};
 use super::capture_replay::Replay;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
-    DroppedItem, GameMode, HeldSlot, MainInventory, Position, Rotation,
+    DroppedItem, FallingBlock, GameMode, HeldSlot, MainInventory, Position, Rotation,
 };
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -65,7 +65,7 @@ const DIFFERS: &[(&str, &str)] = &[
     ),
     (
         "brown_mushroom",
-        "placed over air and in daylight on soils BDS refuses (no light levels)",
+        "placed over air and in daylight on soils BDS refuses (placement does not check light)",
     ),
     (
         "chorus_flower",
@@ -85,7 +85,7 @@ const DIFFERS: &[(&str, &str)] = &[
     ),
     (
         "red_mushroom",
-        "placed over air and in daylight on stone, where BDS's does not stay (no light levels)",
+        "placed over air and in daylight on stone, where BDS's does not stay (placement does not check light)",
     ),
     ("scaffolding", "placed over air, where BDS's does not stay"),
     ("seagrass", "placed over air, where BDS's does not stay"),
@@ -1290,7 +1290,8 @@ impl Arena {
     }
 
     /// Put the floor back and drop what the last click left behind: block
-    /// actors, item drops and scheduled block checks (a coral block's would
+    /// actors, item drops, blocks that began to fall (they would stand in the
+    /// way of a later click) and scheduled block checks (a coral block's would
     /// reach a later click on the same spot).
     fn clear(&mut self) {
         let world = self.0.world();
@@ -1313,12 +1314,12 @@ impl Arena {
                 chunk.inner.remove_block_entity(pos.x, pos.y, pos.z);
             }
         }
-        let drops: Vec<Entity> = world
-            .query_filtered::<Entity, With<DroppedItem>>()
+        let left: Vec<Entity> = world
+            .query_filtered::<Entity, Or<(With<DroppedItem>, With<FallingBlock>)>>()
             .iter(world)
             .collect();
-        for drop in drops {
-            world.despawn(drop);
+        for entity in left {
+            world.despawn(entity);
         }
         world.remove_resource::<super::block_use::ScheduledBlocks>();
         self.0.clear();
