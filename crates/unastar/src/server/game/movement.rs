@@ -43,8 +43,8 @@ use crate::entity::components::{
 };
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::player_life::authority::{
-    Elytra, LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion, Situation,
-    WorldTerrain, movement_effects_of, movement_gear_of,
+    Elytra, Judgement, LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion,
+    Situation, Trust, WorldTerrain, movement_effects_of, movement_gear_of,
 };
 use crate::entity::player_life::environment::{FallStep, PlayerFall};
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles};
@@ -418,7 +418,13 @@ fn process_auth_input(
     let situation = condition
         .as_ref()
         .map_or_else(Situation::default, |condition| {
-            situation_of(condition, flying || world.trusted)
+            let mut situation = situation_of(condition, flying || world.trusted);
+            if flying {
+                // It closes an elytra, and none opens before it ends (BDS 1.26.51,
+                // `fly_*` of `corpus-elytra.json`).
+                situation.elytra = Elytra::None;
+            }
+            situation
         });
     let outcome = if riding {
         crate::entity::riding::seats::seated(old_pos)
@@ -509,6 +515,10 @@ fn process_auth_input(
         }
     }
     if let Some(mut moves) = moves {
+        // Only a copy that moves glides: one that rides, or is not there, tells nothing.
+        if outcome.judgement != Judgement::Trusted(Trust::Unsimulated) {
+            moves.glided(input.tick, state.gliding, outcome.glide.is_some());
+        }
         moves.record(
             Move {
                 delta: new_pos - old_pos,

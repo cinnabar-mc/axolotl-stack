@@ -262,6 +262,35 @@ fn unloaded_terrain_freezes_the_body() {
     let changes = step(&mut body, &walk(1.0), &Void);
     assert!(changes.frozen);
     assert_eq!(body.feet, [0.5, 70.0, 0.5]);
+    // A key pressed there and held on is one press: the elytra it opened stays open.
+    let mut body = Body::at([0.5, 70.0, 0.5]);
+    body.elytra = true;
+    let press = Controls {
+        jump: true,
+        ..Controls::default()
+    };
+    step(&mut body, &press, &Void);
+    step(&mut body, &press, &Flat::stone(0.0));
+    assert!(body.gliding);
+}
+
+/// Slowness VII and more leave no speed, and turn none around.
+#[test]
+fn no_slowness_walks_backwards() {
+    let floor = Flat::stone(0.0);
+    for slowness in [6, 7, 8, u8::MAX] {
+        for speed in [0, 2, u8::MAX] {
+            let mut body = standing(0.0);
+            (body.speed, body.slowness) = (speed, slowness);
+            body.follow_speed();
+            for _ in 0..20 {
+                step(&mut body, &walk(1.0), &floor);
+            }
+            let went = body.feet[2] - 0.5;
+            assert_eq!(went > 0.0, slowness < 7, "{speed}, {slowness}: {went}");
+            assert!(went >= 0.0, "{speed}, {slowness}: {went}");
+        }
+    }
 }
 
 #[test]

@@ -488,6 +488,44 @@ mod tests {
         );
     }
 
+    /// The server's copy of a player walks as fast as the attribute its client is told,
+    /// also under a slowness that leaves no speed.
+    #[test]
+    fn the_copy_walks_at_the_attribute() {
+        use crate::entity::effects::{
+            MOVEMENT_SLOWDOWN_MODIFIER, MOVEMENT_SPEED_MODIFIER, SLOWNESS_PER_LEVEL,
+            SPEED_PER_LEVEL,
+        };
+        let modifier = |(name, id): (&'static str, &'static str), amount| WireModifier {
+            id,
+            name,
+            amount,
+            operation: 2,
+            operand: 2,
+            serializable: false,
+        };
+        for speed in [0u8, 1, 2, 5] {
+            for slowness in [0u8, 1, 2, 6, 7, 8, 100, u8::MAX] {
+                let effects = EffectModifiers {
+                    movement: vec![
+                        modifier(MOVEMENT_SPEED_MODIFIER, SPEED_PER_LEVEL * f32::from(speed)),
+                        modifier(
+                            MOVEMENT_SLOWDOWN_MODIFIER,
+                            SLOWNESS_PER_LEVEL * f32::from(slowness),
+                        ),
+                    ],
+                    health_boost: 0.0,
+                };
+                let told = movement(&effects, 0, false).current_value;
+                let walks = unastar_rules::movement::walk_speed(0, 0.0, speed, slowness);
+                assert!(
+                    (told - walks).abs() < 1.0e-6 && walks >= 0.0,
+                    "speed {speed}, slowness {slowness}: told {told}, walks {walks}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn effect_modifiers_are_listed_as_bds_sends_them() {
         use crate::entity::effects::{
