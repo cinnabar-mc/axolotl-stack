@@ -251,6 +251,36 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         Ok(())
     }
 
+    fn show_form(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        form: String,
+    ) -> wasmtime::Result<Result<u32, String>> {
+        let entity = self.player_entity(&self_)?;
+        let form = match form.parse::<crate::server::game::forms::Form>() {
+            Ok(form) => form,
+            Err(error) => return Ok(Err(error.to_string())),
+        };
+        let form_id = self
+            .world_mut()
+            .get_resource_or_init::<crate::server::game::forms::FormIds>()
+            .allocate();
+        self.pending_actions.push(PluginAction::ShowForm {
+            entity,
+            plugin_id: self.plugin_id.clone(),
+            form_id,
+            form,
+        });
+        Ok(Ok(form_id))
+    }
+
+    fn close_forms(&mut self, self_: Resource<wit_types::Player>) -> wasmtime::Result<()> {
+        let entity = self.player_entity(&self_)?;
+        self.pending_actions
+            .push(PluginAction::CloseForms { entity });
+        Ok(())
+    }
+
     fn drop(&mut self, rep: Resource<wit_types::Player>) -> wasmtime::Result<()> {
         self.entity_map.remove(&rep.rep());
         Ok(())
@@ -478,13 +508,16 @@ fn create_store(
 }
 
 /// Whether `event` goes to the plugin with `manifest`: it must subscribe to the
-/// event's kind, and a fired timer goes only to the plugin that set it.
+/// event's kind, and a fired timer or an answered form goes only to the plugin
+/// that set or showed it.
 fn is_delivered_to(event: &ServerEvent, manifest: &PluginManifest) -> bool {
     if !manifest.subscriptions.contains(&event.kind()) {
         return false;
     }
     match event {
-        ServerEvent::Timer { plugin_id, .. } => *plugin_id == manifest.id,
+        ServerEvent::Timer { plugin_id, .. } | ServerEvent::FormResponse { plugin_id, .. } => {
+            *plugin_id == manifest.id
+        }
         _ => true,
     }
 }
@@ -1000,6 +1033,23 @@ impl PluginManager {
                         .call_on_player_swing(&mut plugin.store, handle)
                         .map(|_| false)
                 }
+                ServerEvent::FormResponse {
+                    entity,
+                    form_id,
+                    answer,
+                    ..
+                } => {
+                    let handle = make_player_handle(plugin.store, *entity);
+                    plugin
+                        .bindings
+                        .call_on_form_response(
+                            &mut plugin.store,
+                            handle,
+                            *form_id,
+                            answer.as_deref(),
+                        )
+                        .map(|_| false)
+                }
                 ServerEvent::Timer { id, .. } => plugin
                     .bindings
                     .call_on_timer(&mut plugin.store, *id)
@@ -1235,10 +1285,16 @@ mod tests {
                 false,
             ),
             ("on-timer", "(param \"timer-id\" u64)", "i64", false),
+            (
+                "on-form-response",
+                "(param \"player\" (borrow $player)) (param \"form-id\" u32) (param \"answer\" (option string))",
+                "i32 i32 i32 i32 i32",
+                false,
+            ),
         ];
         let mut wat = String::from(
             r#"(component $root
-            (import "unastar:plugin/types@0.2.0" (instance $types
+            (import "unastar:plugin/types@0.3.0" (instance $types
                 (export "player" (type (sub resource)))
                 (type $pos (record (field "x" s32) (field "y" s32) (field "z" s32)))
                 (export "block-pos" (type (eq $pos)))
@@ -1248,7 +1304,7 @@ mod tests {
             (alias export $types "block-pos" (type $pos))
             (alias export $types "vec3" (type $vec))
             (core func $player-drop (canon resource.drop $player))
-            (import "unastar:plugin/host@0.2.0" (instance $host
+            (import "unastar:plugin/host@0.3.0" (instance $host
                 (alias outer $root $pos (type $host-pos))
                 (export "get-tick-id" (func (result u64)))
                 (export "set-block" (func (param "pos" $host-pos) (param "block-id" u32)))))
@@ -1286,6 +1342,9 @@ mod tests {
                     "i32.const 0 i32.const 0 i32.const 0 i32.const {} call $set-block",
                     marker + 100
                 )
+            } else if name == "on-form-response" {
+                // The form's id and whether it was answered, as a position.
+                format!("local.get 1 local.get 2 i32.const 0 i32.const {marker} call $set-block")
             } else if name == "on-timer" || name == "on-unload" {
                 format!("i32.const 0 i32.const 0 i32.const 0 i32.const {marker} call $set-block")
             } else if returns_bool && trap {
@@ -1336,7 +1395,7 @@ mod tests {
                 id: PluginId("test".into()),
                 name: "test".into(),
                 version: "1".into(),
-                api_version: "0.2.0".into(),
+                api_version: "0.3.0".into(),
                 capabilities: Default::default(),
                 subscriptions: [crate::ecs::events::EventKind::PlayerChat].into(),
                 limits: PluginLimits::default(),
@@ -1424,12 +1483,52 @@ mod tests {
         }
     }
 
+    #[test]
+    fn an_answered_form_reaches_only_the_plugin_that_showed_it() {
+        use crate::ecs::events::EventKind;
+        let engine = engine();
+        let mut manager = PluginManager {
+            plugins: HashMap::new(),
+            pending: vec![
+                pending(&engine, manifest("owner", &[EventKind::FormResponse]), 1),
+                pending(&engine, manifest("other", &[EventKind::FormResponse]), 2),
+            ],
+            engine,
+            tps: TpsMeter::default(),
+        };
+        let mut world = bevy_ecs::world::World::new();
+        world.insert_resource(crate::ecs::resources::TickCounter { current: 42 });
+        world.insert_resource(crate::ecs::events::ActionQueue::default());
+        let entity = world.spawn_empty().id();
+        let mut events = crate::ecs::events::EventBuffer::default();
+        for (form_id, answer) in [(7, Some("true".to_string())), (8, None)] {
+            events.push(ServerEvent::FormResponse {
+                entity,
+                plugin_id: PluginId("owner".into()),
+                form_id,
+                answer,
+            });
+        }
+        world.insert_resource(events);
+        manager.tick(&mut world);
+        let called: Vec<((i32, i32, i32), u32)> = world
+            .resource_mut::<crate::ecs::events::ActionQueue>()
+            .drain()
+            .into_iter()
+            .filter_map(|action| match action {
+                PluginAction::SetBlock { position, block_id } => Some((position, block_id)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(called, [((7, 1, 0), 1), ((8, 0, 0), 1)]);
+    }
+
     fn manifest(id: &str, subscriptions: &[crate::ecs::events::EventKind]) -> PluginManifest {
         PluginManifest {
             id: PluginId(id.into()),
             name: id.into(),
             version: "1".into(),
-            api_version: "0.2.0".into(),
+            api_version: "0.3.0".into(),
             capabilities: Default::default(),
             subscriptions: subscriptions.iter().copied().collect(),
             limits: PluginLimits::default(),
@@ -1693,7 +1792,7 @@ mod tests {
                 id: PluginId("test".into()),
                 name: "test".into(),
                 version: "1".into(),
-                api_version: "0.2.0".into(),
+                api_version: "0.3.0".into(),
                 capabilities: Default::default(),
                 subscriptions: [subscription].into(),
                 limits: PluginLimits::default(),

@@ -278,6 +278,9 @@ impl GameServer {
             McpePacketData::SetDefaultGameTypePacket(pk) => {
                 super::client_packets::settings::default_game_type_requested(world, entity, &pk);
             }
+            McpePacketData::ModalFormResponsePacket(pk) => {
+                super::forms::answered(world, entity, &pk);
+            }
             McpePacketData::SetPlayerInventoryOptionsPacket(pk) => {
                 super::client_packets::screens::inventory_changed(world, entity, &pk);
             }

@@ -25,6 +25,16 @@ pub enum PluginAction {
         position: (i32, i32, i32),
         block_id: u32,
     },
+    /// Shown when the plugin's call returned (`server::game::forms`).
+    ShowForm {
+        entity: Entity,
+        plugin_id: crate::plugin::PluginId,
+        form_id: u32,
+        form: crate::server::game::forms::Form,
+    },
+    CloseForms {
+        entity: Entity,
+    },
 }
 
 /// Event kind for subscription filtering (host-side only).
@@ -47,6 +57,7 @@ pub enum EventKind {
     PlayerInteractBlock,
     PlayerItemUse,
     PlayerSwing,
+    FormResponse,
 }
 
 /// Internal event representation carrying Entity references.
@@ -126,6 +137,14 @@ pub enum ServerEvent {
     PlayerSwing {
         entity: Entity,
     },
+    /// A player answered a form (JSON), or it was closed. Delivered only to
+    /// `plugin_id`, the plugin that showed it.
+    FormResponse {
+        entity: Entity,
+        plugin_id: crate::plugin::PluginId,
+        form_id: u32,
+        answer: Option<String>,
+    },
 }
 
 impl ServerEvent {
@@ -147,6 +166,7 @@ impl ServerEvent {
             ServerEvent::PlayerInteractBlock { .. } => EventKind::PlayerInteractBlock,
             ServerEvent::PlayerItemUse { .. } => EventKind::PlayerItemUse,
             ServerEvent::PlayerSwing { .. } => EventKind::PlayerSwing,
+            ServerEvent::FormResponse { .. } => EventKind::FormResponse,
         }
     }
 }

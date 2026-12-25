@@ -59,6 +59,14 @@ impl Plugin for ExamplePlugin {
             return true;
         }
 
+        if message == "!warp" {
+            let form = r#"{"type":"modal","title":"Warp","content":"Go to spawn?","button1":"Go","button2":"Stay"}"#;
+            if let Err(error) = player.show_form(form) {
+                host::log(LogLevel::Error, &format!("Form refused: {error}"));
+            }
+            return true;
+        }
+
         if message == "!players" {
             let players = host::list_players();
             player.send_message(&format!("Online: {}", players.join(", ")));
@@ -70,6 +78,12 @@ impl Plugin for ExamplePlugin {
         }
 
         true
+    }
+
+    fn on_form_response(player: &Player, _form_id: u32, answer: Option<String>) {
+        if answer.as_deref() == Some("true") {
+            player.teleport(host::get_spawn());
+        }
     }
 
     fn on_block_break(player: &Player, pos: BlockPos, _block_id: u32) -> bool {

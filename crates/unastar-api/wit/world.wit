@@ -1,4 +1,4 @@
-package unastar:plugin@0.2.0;
+package unastar:plugin@0.3.0;
 
 world unastar-plugin {
     import types;
@@ -24,4 +24,7 @@ world unastar-plugin {
     export on-player-item-use: func(player: borrow<player>);
     export on-player-swing: func(player: borrow<player>);
     export on-timer: func(timer-id: u64);
+    /// A form this plugin showed was answered: the JSON of the answer, checked
+    /// against the form, or none when it was closed.
+    export on-form-response: func(player: borrow<player>, form-id: u32, answer: option<string>);
 }

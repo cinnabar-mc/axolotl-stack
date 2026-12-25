@@ -34,6 +34,7 @@ pub(crate) mod explosion;
 pub(crate) mod falling;
 pub(crate) mod fire;
 mod flower_pots;
+pub mod forms;
 pub(crate) mod golem_statue;
 mod golems;
 pub(crate) mod growth;
