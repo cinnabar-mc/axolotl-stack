@@ -36,6 +36,7 @@ pub mod gear;
 pub mod interaction;
 pub mod leash;
 pub mod life;
+pub mod mounts;
 pub mod native;
 pub mod net;
 pub mod persistence;
@@ -249,8 +250,9 @@ pub fn spawn_mob(
 /// whose filters see it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Inherited<'a> {
-    /// A component group of the baby's definition, such as a parent's coat.
-    pub group: Option<&'a str>,
+    /// Component groups of the baby's definition: a parent's coat and
+    /// markings, and a strength.
+    pub groups: [Option<&'a str>; 3],
     /// A pet's baby belongs to the pet's owner, so it is born tame.
     pub owner: Option<life::pets::PetOwner>,
 }
@@ -334,9 +336,11 @@ fn spawn_mob_with(
     }
     attach_definition(world, entity, Arc::clone(&archetype.definition))
         .expect("a freshly spawned mob exists and has no definition stack");
-    if let Some(group) = inherited
-        .group
-        .and_then(|name| archetype.definition.group(name))
+    for group in inherited
+        .groups
+        .into_iter()
+        .flatten()
+        .filter_map(|name| archetype.definition.group(name))
     {
         queue_group_change(world, entity, GroupChange::Add(group))
             .expect("the group comes from the mob's own definition");

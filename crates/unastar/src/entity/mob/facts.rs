@@ -34,6 +34,7 @@ const OVERWORLD_DIMENSION: i32 = 0;
 pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasNametag
+        | BuiltinTest::InCaravan
         | BuiltinTest::InOverworld
         | BuiltinTest::TargetDistance
         | BuiltinTest::WeatherAtPosition => subject == Subject::Self_,
@@ -91,6 +92,9 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
         }
         BuiltinTest::OnHotBlock => Fact::Bool(on_magma(world, entity)?),
         BuiltinTest::TakingFireDamage => Fact::Bool(taking_fire_damage(world, entity)),
+        BuiltinTest::InCaravan => {
+            Fact::Bool(world.get::<super::ai::caravan::InCaravan>(entity).is_some())
+        }
         BuiltinTest::HasTarget => Fact::Bool(world.get::<AttackTarget>(entity).is_some()),
         BuiltinTest::TargetDistance => {
             let target = Candidate::of(world, world.get::<AttackTarget>(entity)?.0)?;

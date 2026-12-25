@@ -28,7 +28,8 @@ pub enum ItemNameError {
 
 /// An item a component matches: `wheat`, `minecraft:wheat` or `bucket:0`.
 /// A trailing numeric segment is the legacy aux value; omitted means any.
-/// A legacy name without one (`fish`, `muttonRaw`) means today's item.
+/// A legacy name without one (`fish`, `muttonRaw`) means today's item, and
+/// `carpet`, once one item in sixteen colours, each of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemMatcher {
     pub identifier: Arc<str>,
@@ -62,8 +63,23 @@ impl ItemMatcher {
     }
 
     pub fn matches(&self, item_id: &str, aux: i16) -> bool {
-        self.identifier.as_ref() == item_id && self.aux.is_none_or(|want| want == aux)
+        match self.aux {
+            Some(want) => self.identifier.as_ref() == item_id && want == aux,
+            None => self.identifier.as_ref() == item_id || is_colour_of(item_id, &self.identifier),
+        }
     }
+}
+
+/// Whether `item` is one of the colours of the old item `family`.
+fn is_colour_of(item: &str, family: &str) -> bool {
+    let own = |name: &'static str| name.strip_prefix("minecraft:");
+    let dyes = || constants::DYE_ITEMS.into_iter().filter_map(own);
+    constants::DYED_FAMILIES.contains(&family)
+        && item
+            .strip_prefix("minecraft:")
+            .zip(family.strip_prefix("minecraft:"))
+            .and_then(|(item, family)| item.strip_suffix(family)?.strip_suffix('_'))
+            .is_some_and(|colour| dyes().any(|dye| dye.strip_suffix("_dye") == Some(colour)))
 }
 
 /// The item a legacy `name` stands for; `None` when `name` is a current item

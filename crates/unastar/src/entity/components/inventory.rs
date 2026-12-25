@@ -501,6 +501,15 @@ pub enum ScreenKind {
     Station(StationScreen),
     /// The trade screen of this mob (`server::game::trading`).
     Trade(Entity),
+    /// A mount's saddle, armour and chest (`mob::mounts::screen`).
+    Mount(MountScreen),
+}
+
+/// The mount a window shows and how many slots it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MountScreen {
+    pub mount: Entity,
+    pub slots: u8,
 }
 
 /// The container block a window shows: the clicked block, its kind and the

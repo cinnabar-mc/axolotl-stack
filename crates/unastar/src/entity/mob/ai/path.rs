@@ -28,7 +28,7 @@ use crate::entity::navigation::{
     NavigationScratch, WalkBlockRole, WalkNavigation, WalkPathOutcome, WalkPathRequest,
     find_walk_path,
 };
-use crate::entity::systems::physics::contact::standing_top;
+use crate::entity::systems::physics::contact::{lava_feet, standing_top};
 use crate::entity::systems::physics::{
     BlockSource, LayeredBlocks, cell_liquid, collect_block_boxes, collides_with_blocks,
 };
@@ -383,6 +383,39 @@ pub fn settle(
     top.is_finite().then(|| DVec3::new(centre.x, top, centre.z))
 }
 
+/// [`settle`] for `body`: lava that carries it is ground.
+fn settle_body(
+    blocks: &impl BlockSource,
+    body: &PhysicsBody,
+    column: IVec3,
+    start_y: i32,
+    (min_y, max_y): (i32, i32),
+    boxes: &mut Vec<Aabb>,
+) -> Option<DVec3> {
+    let on_lava = |cell: IVec3| {
+        let feet = lava_feet(blocks, body, cell)?;
+        Some(DVec3::new(
+            f64::from(cell.x) + 0.5,
+            feet,
+            f64::from(cell.z) + 0.5,
+        ))
+    };
+    if body.blocks.lava_depth.is_some() {
+        // Down through the air to the lava, or up from inside it.
+        let start = start_y.clamp(min_y, max_y);
+        let lava = (min_y..=start)
+            .rev()
+            .map(|y| column.with_y(y))
+            .take_while(|cell| !solid(blocks, *cell))
+            .find_map(on_lava);
+        if lava.is_some() {
+            return lava;
+        }
+    }
+    let ground = settle(blocks, column, start_y, min_y, max_y, boxes)?;
+    Some(on_lava(ground.floor().as_ivec3()).unwrap_or(ground))
+}
+
 /// The walkable column below `point` (a player's or mob's feet): its block
 /// column, settled within a few blocks, or the top of a block under it that
 /// carries `body` without a collision shape (scaffolding).
@@ -393,21 +426,16 @@ pub fn ground_below(
     boxes: &mut Vec<Aabb>,
 ) -> Option<DVec3> {
     let block = (point + DVec3::Y * 1.0e-3).floor().as_ivec3();
+    let below = block - IVec3::Y;
     if let Some(top) = blocks
-        .block_at(block - IVec3::Y)
-        .and_then(|state| standing_top(state, body))
+        .block_at(below)
+        .and_then(|state| standing_top(blocks, below, state, body))
     {
-        let corner = (block - IVec3::Y).as_dvec3();
-        return Some(corner + DVec3::new(0.5, top, 0.5));
+        return Some(below.as_dvec3() + DVec3::new(0.5, top, 0.5));
     }
-    settle(
-        blocks,
-        block,
-        block.y,
-        block.y - PATH_MAX_DROP as i32 - 1,
-        block.y + 1,
-        boxes,
-    )
+    let depth = PATH_MAX_DROP as i32 + 1;
+    let reach = (block.y - depth, block.y + 1);
+    settle_body(blocks, body, block, block.y, reach, boxes)
 }
 
 /// Up to [`RANDOM_POS_ATTEMPTS`] random walkable targets within `±xz`
@@ -418,6 +446,7 @@ pub fn ground_below(
 pub fn random_targets(
     blocks: &impl BlockSource,
     table: &PathBlockTable,
+    body: &PhysicsBody,
     rng: &mut StdRng,
     feet: DVec3,
     xz: i32,
@@ -440,14 +469,8 @@ pub fn random_targets(
             continue;
         }
         let column = origin + IVec3::new(dx, 0, dz);
-        let Some(target) = settle(
-            blocks,
-            column,
-            origin.y + dy,
-            origin.y - y,
-            origin.y + y,
-            boxes,
-        ) else {
+        let reach = (origin.y - y, origin.y + y);
+        let Some(target) = settle_body(blocks, body, column, origin.y + dy, reach, boxes) else {
             continue;
         };
         let feet_block = target.floor().as_ivec3();

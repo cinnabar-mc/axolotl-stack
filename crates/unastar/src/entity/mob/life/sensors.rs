@@ -40,6 +40,7 @@ use crate::entity::components::Health;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::Candidate;
 use crate::entity::mob::ai::sensing::can_see;
+use crate::entity::mob::components::riding::RidersDue;
 use crate::entity::mob::components::sensors::EnvironmentTrigger;
 use crate::entity::mob::components::{
     EnvironmentSensorConfig, SelfEvent, TargetNearbySensorConfig, TargetZone, Timer,
@@ -48,10 +49,13 @@ use crate::entity::mob::events::{MobFacts, fire_named};
 use crate::entity::mob::state::{AttackTarget, Dead};
 
 /// System (exclusive, `EntityLogicSet`): fire the events of every passing
-/// environment sensor trigger.
+/// environment sensor trigger. A mob whose riders are still to come
+/// ([`RidersDue`], until later in the tick it spawned in) senses nothing yet:
+/// the camel husk would take itself for one its riders left.
+#[allow(clippy::type_complexity)]
 pub fn tick_environment_sensors(
     world: &mut World,
-    mobs: &mut QueryState<(Entity, &EnvironmentSensorConfig), With<MobKind>>,
+    mobs: &mut QueryState<(Entity, &EnvironmentSensorConfig), (With<MobKind>, Without<RidersDue>)>,
     mut sensing: Local<Vec<(Entity, Arc<[EnvironmentTrigger]>)>>,
 ) {
     sensing.extend(

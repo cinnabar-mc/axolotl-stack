@@ -33,7 +33,7 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 39] = [
+const BREATHERS: [(&str, bool); 48] = [
     ("minecraft:fox", false),
     ("minecraft:panda", false),
     ("minecraft:sniffer", false),
@@ -73,11 +73,20 @@ const BREATHERS: [(&str, bool); 39] = [
     ("minecraft:pufferfish", true),
     ("minecraft:squid", true),
     ("minecraft:glow_squid", true),
+    ("minecraft:camel", false),
+    ("minecraft:camel_husk", true),
+    ("minecraft:llama", false),
+    ("minecraft:trader_llama", false),
+    ("minecraft:horse", false),
+    ("minecraft:donkey", false),
+    ("minecraft:mule", false),
+    ("minecraft:zombie_horse", true),
+    ("minecraft:skeleton_horse", true),
 ];
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 30] = [
+const CLIMBERS: [&str; 32] = [
     "minecraft:fox",
     "minecraft:panda",
     "minecraft:sniffer",
@@ -108,6 +117,8 @@ const CLIMBERS: [&str; 30] = [
     "minecraft:polar_bear",
     "minecraft:sheep",
     "minecraft:villager_v2",
+    "minecraft:camel",
+    "minecraft:camel_husk",
 ];
 
 /// An adult of `identifier` that neither thinks nor teleports.
@@ -777,6 +788,7 @@ fn frozen_mobs_are_hurt_unless_immune_or_in_leather() {
     for (identifier, chest, damage) in [
         ("minecraft:pig", None, Some(1.0)),
         ("minecraft:magma_cube", None, Some(5.0)),
+        ("minecraft:strider", None, Some(5.0)),
         ("minecraft:skeleton", None, None),
         ("minecraft:stray", None, None),
         ("minecraft:polar_bear", None, None),

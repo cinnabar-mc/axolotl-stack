@@ -33,7 +33,7 @@ fn sea(
 }
 
 /// Set whole layers of every chunk.
-fn fill(world: &mut World, layers: std::ops::RangeInclusive<i16>, state: u32) {
+pub(super) fn fill(world: &mut World, layers: std::ops::RangeInclusive<i16>, state: u32) {
     let mut chunks = world.query::<&mut ChunkData>();
     for mut chunk in chunks.iter_mut(world) {
         for y in layers.clone() {
