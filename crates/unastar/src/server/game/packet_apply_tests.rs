@@ -1,12 +1,16 @@
 //! What waits for a player's next input, how much of it and until when. The order itself
 //! is replayed against BDS in `packet_order_replay.rs`.
 
-use jolyne::valentine::types::EnumsItemUseOnActorInventoryTransactionActionType as OnActor;
+use jolyne::valentine::types::{
+    EnumsItemUseInventoryTransactionActionType as Used,
+    EnumsItemUseOnActorInventoryTransactionActionType as OnActor,
+};
 use jolyne::valentine::{InventoryTransactionPacket, McpePacket, MobEquipmentPacket};
 
 use super::*;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::HeldSlot;
+use crate::item::test_support::stack;
 use crate::server::game::capture_replay::{FEET, Replay};
 use crate::server::game::packet_order::MAX_HELD_ACTIONS;
 
@@ -138,6 +142,41 @@ fn the_dead_attack_nobody() {
     h.route(input().into());
     h.tick();
     assert_eq!(slot(&mut h), 3);
+}
+
+/// A block is placed once the plugins have seen it: by then its player holds something
+/// else, and still the block comes from the stack it was clicked with.
+#[test]
+fn a_switch_after_a_click_takes_nothing_else() {
+    let mut h = replay();
+    h.put(0, stack("minecraft:cobblestone", 16));
+    h.put(1, stack("minecraft:dirt", 16));
+    let named = stack("minecraft:cobblestone", 1)
+        .item()
+        .unwrap()
+        .network_id();
+    let mut click = ItemUseInventoryTransaction {
+        action_type: Used::Place,
+        face: 1,
+        ..Default::default()
+    };
+    (click.position.x, click.position.y, click.position.z) = (2, -61, 0);
+    click.item.id = named as i16;
+    h.route(
+        InventoryTransactionPacket {
+            transaction: Transaction::ItemUseInventoryTransaction(Box::new(click)),
+            ..Default::default()
+        }
+        .into(),
+    );
+    h.route(switch(1).into());
+    h.route(input().into());
+    h.tick();
+    assert_eq!(slot(&mut h), 1);
+    let player = h.player;
+    let main = &h.world().get::<MainInventory>(player).unwrap().0;
+    let left = [0, 1].map(|slot| main.item(slot).unwrap().count);
+    assert_eq!(left, [15, 16]);
 }
 
 /// An action that waits holds none of the data its client says an item has.

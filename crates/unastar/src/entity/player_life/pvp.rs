@@ -290,7 +290,7 @@ fn check(
 /// Whether the transaction names the attacker's held hotbar slot and the
 /// item in it (BDS 1.26.51: an attack naming another slot's sword while the
 /// held slot is empty does nothing).
-fn holds_claimed_item(
+pub(crate) fn holds_claimed_item(
     world: &World,
     attacker: Entity,
     transaction: &ItemUseOnActorInventoryTransaction,

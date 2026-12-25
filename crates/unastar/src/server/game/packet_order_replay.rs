@@ -14,8 +14,10 @@ use jolyne::valentine::{
 use tokio::sync::mpsc::Receiver;
 
 use super::tests::{Fixture, Sent, fixture, pair};
+use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::EntityRandom;
-use crate::entity::components::GameMode;
+use crate::entity::components::{GameMode, MainInventory, PlayerSession};
+use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::server::game::packet_apply::WaitForInputs;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
@@ -136,6 +138,17 @@ impl Arena {
         self.server.route_packet(session, McpePacketArgs, borrowed);
     }
 
+    /// One server tick, and the blocks its players placed.
+    fn tick(&mut self) {
+        self.server.tick();
+        let world = self.server.ecs.world_mut();
+        for event in world.resource_mut::<EventBuffer>().drain() {
+            if matches!(event, ServerEvent::BlockPlace { .. }) {
+                crate::server::game::commit_block_event(world, &event);
+            }
+        }
+    }
+
     fn drain(&mut self) -> Vec<McpePacketData> {
         let packets: Vec<McpePacketData> =
             std::iter::from_fn(|| self.bystander.try_recv().ok().map(|packet| packet.data))
@@ -223,25 +236,34 @@ fn compared(events: &[&str]) -> Vec<String> {
 /// Plays one variant's client packets on a new arena; what the bystander saw, in the words
 /// of [`compared`], and how many attacks it heard.
 fn play(race: &Fixture, sent: &[Sent]) -> (Vec<String>, usize) {
-    let mut arena = arena(race, sent);
     let mut heard = 0;
+    let (seen, _) = play_on(arena(race, sent), sent, |packet| {
+        heard += usize::from(is_attack_sound(packet));
+    });
+    (seen, heard)
+}
+
+/// [`play`] on `arena`; every packet the bystander gets from the race tick on is shown to
+/// `watch`. The arena as the race leaves it.
+fn play_on(
+    mut arena: Arena,
+    sent: &[Sent],
+    mut watch: impl FnMut(&McpePacketData),
+) -> (Vec<String>, Arena) {
     let first = sent.first().map_or(0, |packet| packet.rel);
     let mut seen = Vec::new();
     for rel in first..=15 {
         for packet in sent.iter().filter(|packet| packet.rel == rel) {
             arena.route(&packet.player, &packet.packet);
         }
-        arena.server.tick();
+        arena.tick();
         let packets = arena.drain();
         if rel >= 0 {
             seen.extend(arena.outcome(rel, &packets));
-            heard += packets
-                .iter()
-                .filter(|packet| is_attack_sound(packet))
-                .count();
+            packets.iter().for_each(&mut watch);
         }
     }
-    (seen, heard)
+    (seen, arena)
 }
 
 fn is_attack_sound(packet: &McpePacketData) -> bool {
@@ -397,5 +419,76 @@ fn every_attack_is_heard_like_on_bds() {
             });
             assert_eq!(play(&race, sent).1, bds, "{variant}");
         }
+    }
+}
+
+/// What the attacker's hotbar holds in slots 0 and 1, by count.
+fn hotbar(arena: &mut Arena) -> [u8; 2] {
+    let session = arena
+        .sessions
+        .iter()
+        .find(|(label, _)| *label == 'A')
+        .unwrap()
+        .1;
+    let world = arena.server.ecs.world_mut();
+    let mut players = world.query::<(&PlayerSession, &MainInventory)>();
+    let (_, main) = players
+        .iter(world)
+        .find(|(player, _)| player.session_id == session)
+        .unwrap();
+    [0, 1].map(|slot| main.0.item(slot).map_or(0, |stack| stack.count))
+}
+
+/// A use and a placement are done with the slot their packet names, in whatever order it
+/// comes with a switch, and take one of that slot's stack: snowballs or cobblestone in
+/// slot 0 (`old`), eggs or planks in slot 1 (`new`).
+#[test]
+fn uses_and_placements_take_the_slot_they_name_like_on_bds() {
+    let left = |variant: &str| match variant {
+        "E-silent" => [16, 16],
+        variant if variant.contains("-old") => [15, 16],
+        _ => [16, 15],
+    };
+    let race = fixture(include_str!("testdata/pvp-race-switch-use.jsonl"));
+    for (variant, sent) in &race.sent {
+        let thrown = race.majority(variant, |events| {
+            let thrown = events
+                .iter()
+                .filter_map(|event| {
+                    event
+                        .split_once(" spawn ")
+                        .map(|(_, actor)| actor.to_owned())
+                })
+                .filter(|actor| actor != "chicken");
+            thrown.collect::<Vec<_>>()
+        });
+        let mut ours = Vec::new();
+        let (_, mut arena) = play_on(arena(&race, sent), sent, |packet| {
+            if let McpePacketData::AddActorPacket(add) = packet
+                && let Some(actor) = add.actor_type.strip_prefix("minecraft:")
+                && actor != "chicken"
+            {
+                ours.push(actor.to_owned());
+            }
+        });
+        assert_eq!(ours, thrown, "{variant}");
+        assert_eq!(hotbar(&mut arena), left(variant), "{variant}");
+    }
+
+    let race = fixture(include_str!("testdata/pvp-race-switch-place.jsonl"));
+    for (variant, sent) in &race.sent {
+        let (_, mut arena) = play_on(arena(&race, sent), sent, |_| {});
+        let world = arena.server.ecs.world();
+        let placed = world
+            .block_at(IVec3::new(-1, -60, 0))
+            .and_then(|state| BlockRegistry::vanilla().get_by_runtime_id(state))
+            .map(|block| block.string_id.to_string());
+        let named = match variant.as_str() {
+            "E-silent" => "minecraft:air",
+            variant if variant.contains("-old") => "minecraft:cobblestone",
+            _ => "minecraft:oak_planks",
+        };
+        assert_eq!(placed.as_deref(), Some(named), "{variant}");
+        assert_eq!(hotbar(&mut arena), left(variant), "{variant}");
     }
 }

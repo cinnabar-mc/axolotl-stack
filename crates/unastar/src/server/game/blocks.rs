@@ -50,8 +50,14 @@ pub struct WaitingBlockActions {
     actions: Vec<(Entity, BlockAction)>,
 }
 
+/// The slots this tick's placements were clicked with. A placement is carried out once
+/// the plugins have seen it, when its player may have another slot selected.
+#[derive(Resource, Default)]
+pub struct PlacementSlots(Vec<(Entity, (i32, i32, i32), u8)>);
+
 /// A new tick: what waited in the last one is due before anything else.
 pub fn resume_block_actions(world: &mut World) {
+    world.get_resource_or_init::<PlacementSlots>().0.clear();
     let waited = std::mem::take(&mut *world.get_resource_or_init::<WaitingBlockActions>());
     if !waited.actions.is_empty()
         && let Some(mut queue) = world.get_resource_mut::<BlockPacketQueue>()
@@ -812,6 +818,30 @@ pub(crate) fn correct_block(world: &World, entity: Entity, position: (i32, i32, 
 /// Called only after the plugin manager has accepted this queued intent.
 /// Revalidation closes races between packet processing and plugin dispatch.
 pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
+    let mut slot = None;
+    if let ServerEvent::BlockPlace {
+        entity, position, ..
+    } = event
+    {
+        let mut slots = world.get_resource_or_init::<PlacementSlots>();
+        let clicked = slots
+            .0
+            .iter()
+            .position(|(player, at, _)| (player, at) == (entity, position));
+        slot = clicked.map(|clicked| (*entity, slots.0.remove(clicked).2));
+    }
+    match slot {
+        Some((player, slot)) => {
+            super::packet_apply::with_slot(world, player, Some(slot), |world| {
+                carry_out(world, event);
+            });
+        }
+        None => carry_out(world, event),
+    }
+}
+
+/// [`commit_block_event`], with the slot selected that a placement was clicked with.
+fn carry_out(world: &mut World, event: &ServerEvent) {
     match event {
         ServerEvent::BlockBreak {
             entity,
@@ -1595,6 +1625,11 @@ fn handle_block_click(
         .get::<PlayerUuid>(entity)
         .map(|id| id.0.to_string())
         .unwrap_or_default();
+    if let Some(slot) = world.get::<crate::entity::components::HeldSlot>(entity) {
+        let slot = slot.0;
+        let mut slots = world.get_resource_or_init::<PlacementSlots>();
+        slots.0.push((entity, target, slot));
+    }
     if let Some(mut events) = world.get_resource_mut::<EventBuffer>() {
         events.push(ServerEvent::BlockPlace {
             entity,

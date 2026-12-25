@@ -650,7 +650,6 @@ impl GameServer {
 
         // Per-domain packet queues and event buffers
         ecs.world_mut().init_resource::<commands::PendingCommands>();
-        ecs.world_mut().init_resource::<commands::CommandOrder>();
         ecs.world_mut()
             .init_resource::<packet_queues::MovementPacketQueue>();
         ecs.world_mut()
@@ -749,18 +748,19 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 chunks::apply_chunk_requests,
-                commands::apply_chat_and_commands,
                 crate::entity::player_life::spread::answer_first_joins,
             )
                 .in_set(PacketApplySet),
         );
-        // The state a player joining this tick finds the others in, and the command
-        // requests that arrived ahead of their player's inputs (`commands::CommandOrder`).
+        // The state a player joining this tick finds the others in; chat and the players'
+        // commands, which take effect on arrival.
         ecs.schedule_mut().add_systems(
             (
                 crate::entity::player_life::actor_data::announce_players,
-                commands::run_early_commands,
+                commands::apply_chat_and_commands,
+                commands::run_player_commands,
             )
+                .chain()
                 .in_set(PacketApplySet)
                 .before(packet_apply::apply_client_packets),
         );
@@ -794,12 +794,10 @@ impl GameServer {
                 .after(packet_apply::apply_client_packets)
                 .before(commands::run_commands),
         );
-        // Commands that came after an input run with the whole world, after what the
-        // players did.
+        // Console lines and scheduled functions come after what the players did.
         ecs.schedule_mut().add_systems(
             commands::run_commands
                 .in_set(PacketApplySet)
-                .after(commands::apply_chat_and_commands)
                 .after(packet_apply::apply_client_packets),
         );
         // Consolidate per-domain events into main EventBuffer after all domain systems
@@ -807,8 +805,7 @@ impl GameServer {
             packet_queues::consolidate_domain_events
                 .in_set(PacketApplySet)
                 .after(packet_apply::apply_client_packets)
-                .after(chunks::apply_chunk_requests)
-                .after(commands::apply_chat_and_commands),
+                .after(chunks::apply_chunk_requests),
         );
 
         // Target-nearby sensors read where the targets stand before the

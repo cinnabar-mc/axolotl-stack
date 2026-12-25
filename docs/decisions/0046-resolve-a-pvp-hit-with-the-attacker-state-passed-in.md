@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: superseded by 0154
 date: 2026-11-11
 decision-makers: [project owner]
 ---

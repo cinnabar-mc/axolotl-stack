@@ -25,8 +25,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::IntoSystem;
 use jolyne::valentine::types::{
-    InventoryTransactionPacketTransaction as Transaction, ItemUseInventoryTransaction,
-    ItemUseOnActorInventoryTransaction,
+    EnumsHandSlot, InventoryTransactionPacketTransaction as Transaction,
+    ItemUseInventoryTransaction, ItemUseOnActorInventoryTransaction,
 };
 use jolyne::valentine::{
     CerealizerNetworkItemStackDescriptorSerializedData as NamedItem, McpePacketData,
@@ -41,6 +41,7 @@ use super::packet_queues::{
     MovementPacketQueue,
 };
 use crate::ecs::resources::TickCounter;
+use crate::entity::components::{HeldSlot, MainInventory};
 use crate::entity::mob::interaction::actions::{MobActionQueue, apply_mob_actions};
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::{motion, pvp};
@@ -54,8 +55,8 @@ pub enum Step {
     Input(Box<PlayerAuthInputPacket>),
     /// An attack on, or a use of, a mob, a player or another actor.
     Actor(ItemUseOnActorInventoryTransaction),
-    /// A use of the held item in the air.
-    Use(UseRequest),
+    /// A use of the item in the named slot in the air.
+    Use(UseRequest, Option<NamedSlot>),
     /// A click on a block.
     Click(ItemUseInventoryTransaction),
     /// Another hotbar slot is selected, by a switch or by picking a block or an actor.
@@ -82,7 +83,7 @@ impl Step {
             }
             McpePacketData::InventoryTransactionPacket(packet) => {
                 if let Some(request) = super::packets::air_use(&packet.transaction) {
-                    return Some(Self::Use(request));
+                    return Some(Self::Use(request, NamedSlot::of(&packet.transaction)));
                 }
                 match packet.transaction {
                     Transaction::ItemUseInventoryTransaction(click) => {
@@ -261,18 +262,24 @@ fn act(world: &mut World, player: Entity, step: Step) {
             }
             apply_mob_actions(world);
         }
-        Step::Use(request) => {
-            world
-                .get_resource_or_init::<ItemUseQueue>()
-                .0
-                .push((player, request));
-            apply_uses(world);
+        Step::Use(request, slot) => {
+            let slot = slot.and_then(|slot| slot.held_by(world, player));
+            with_slot(world, player, slot, |world| {
+                world
+                    .get_resource_or_init::<ItemUseQueue>()
+                    .0
+                    .push((player, request));
+                apply_uses(world);
+            });
         }
         Step::Click(click) => {
-            if let Some(mut queue) = world.get_resource_mut::<BlockPacketQueue>() {
-                queue.0.push((player, BlockAction::BlockClick(click)));
-            }
-            super::blocks::apply_block_actions(world);
+            let slot = NamedSlot::of_click(&click).and_then(|slot| slot.held_by(world, player));
+            with_slot(world, player, slot, |world| {
+                if let Some(mut queue) = world.get_resource_mut::<BlockPacketQueue>() {
+                    queue.0.push((player, BlockAction::BlockClick(click)));
+                }
+                super::blocks::apply_block_actions(world);
+            });
         }
         Step::Hand(action) => {
             if let Some(mut queue) = world.get_resource_mut::<InventoryPacketQueue>() {
@@ -287,6 +294,67 @@ fn act(world: &mut World, player: Entity, step: Step) {
             apply_moves(world);
         }
     }
+}
+
+/// The hotbar slot a use or a click names, and the item its client sees there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NamedSlot {
+    slot: u8,
+    item: i16,
+}
+
+impl NamedSlot {
+    fn of(transaction: &Transaction) -> Option<Self> {
+        match transaction {
+            Transaction::ItemUseInventoryTransaction(used) => Self::of_click(used),
+            _ => None,
+        }
+    }
+
+    fn of_click(click: &ItemUseInventoryTransaction) -> Option<Self> {
+        let slot = u8::try_from(click.slot)
+            .ok()
+            .filter(|slot| *slot < HOTBAR)?;
+        (click.hand == EnumsHandSlot::Mainhand).then_some(Self {
+            slot,
+            item: click.item.id,
+        })
+    }
+
+    /// The slot, if `player` has that item in it: a use and a placement are done with
+    /// the slot they name, whatever slot is selected (BDS 1.26.51). One that names
+    /// something the player does not have there is done with what it holds.
+    fn held_by(self, world: &World, player: Entity) -> Option<u8> {
+        let inventory = world.get::<MainInventory>(player)?;
+        let there = inventory.0.item(usize::from(self.slot))?.item()?;
+        (there.network_id() == i32::from(self.item)).then_some(self.slot)
+    }
+}
+
+const HOTBAR: u8 = 9;
+
+/// Do `act` as if `player` had `slot` selected.
+pub(super) fn with_slot(
+    world: &mut World,
+    player: Entity,
+    slot: Option<u8>,
+    act: impl FnOnce(&mut World),
+) {
+    let selected = world.get::<HeldSlot>(player).map(|held| held.0);
+    let (Some(slot), Some(selected)) = (slot, selected) else {
+        return act(world);
+    };
+    if slot == selected {
+        return act(world);
+    }
+    let select = |world: &mut World, slot| {
+        if let Some(mut held) = world.get_mut::<HeldSlot>(player) {
+            held.0 = slot;
+        }
+    };
+    select(world, slot);
+    act(world);
+    select(world, selected);
 }
 
 /// The inputs handed over so far, with what each brings along: the state they leave the

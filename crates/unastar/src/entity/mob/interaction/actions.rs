@@ -67,8 +67,12 @@ pub fn apply_mob_actions(world: &mut World) {
             {
                 crate::entity::projectile::reflect::struck_by_player(world, player, target);
             }
+            // As for a hit on a player, one that names another slot or item than the held
+            // one does nothing (BDS 1.26.51, `pvp-race-switch-attack-cow`).
             ActionType::Attack => {
-                crate::entity::mob::combat::player_attack(world, player, target, &transaction)
+                if pvp::holds_claimed_item(world, player, &transaction) {
+                    crate::entity::mob::combat::player_attack(world, player, target, &transaction);
+                }
             }
             ActionType::Interact => crate::entity::mob::interaction::interact::player_interact(
                 world,

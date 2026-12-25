@@ -6,10 +6,8 @@
 //! (`attempts`), each with the attacker's and the victim's state at that
 //! moment, through [`pvp::player_hits_player`]; the victim's pushes, hurt
 //! and death events and health are compared with what BDS sent, tick by
-//! tick. A few packet-level tests route the attack through the server's
-//! queues instead, as the current schedule handles it; the cases that
-//! schedule cannot reproduce are ignored tests that point at the ordering
-//! work (decision 0045).
+//! tick. A few packet-level tests route the attack through the players' queues
+//! instead (`server::game::packet_apply`).
 
 use super::*;
 use crate::entity::components::{
@@ -815,7 +813,8 @@ fn a_silent_attacker_holds_up_nobody_and_hits_once() {
     let (mut h, mut b, c) = duel(None);
     h.world().insert_resource(WaitForInputs);
     let player = h.player;
-    let health = |h: &mut Harness| h.world().get::<Health>(b.entity).unwrap().current;
+    let victim = b.entity;
+    let health = |h: &mut Harness| h.world().get::<Health>(victim).unwrap().current;
     for _ in 0..4 {
         let attack = attack_packet(&mut h, player, VIEWER);
         route_from(&mut h, SESSION, attack);

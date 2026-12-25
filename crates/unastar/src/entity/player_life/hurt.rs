@@ -260,7 +260,7 @@ pub(crate) fn apply_player_hit(
     // Damage wakes a sleeper before the hurt event (BDS 1.26.51:
     // `sleeping-5.txt`).
     super::sleep::wake(world, player, super::sleep::WakeCause::Woken);
-    let until_tick = at + u64::from(HURT_TICKS);
+    let until_tick = now + u64::from(HURT_TICKS);
 
     let (applied, mut dead) = {
         let mut entity = world.entity_mut(player);

@@ -190,10 +190,11 @@ fn a_block_command_is_in_place_for_the_input_sent_after_it_like_bds() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The other half of arrival order: a request that arrives after an input
-/// of the same tick runs after it, so the start finds the old block.
+/// A command comes before every input of its tick, also one its player sent first: the
+/// start finds the block the command set (BDS 1.26.51, 16 of 16;
+/// `docs/research/technical-bds-1.26.51.md`, "The order of one client's packets").
 #[test]
-fn a_command_sent_after_an_input_waits_for_it() {
+fn a_command_comes_before_an_input_sent_ahead_of_it_like_on_bds() {
     let records = records();
     let sent: Vec<&McpePacketData> = records
         .iter()
@@ -209,17 +210,16 @@ fn a_command_sent_after_an_input_waits_for_it() {
     assert!(is_input(start));
 
     let mut h = Harness::new();
-    let air = h.mined_block();
     h.route(start);
     let on_air = h.tick();
 
-    let mut h = Harness::new();
-    h.route(start);
-    h.route(command);
-    assert_eq!(
-        h.tick(),
-        on_air,
-        "the start found the block the command set"
-    );
-    assert_ne!(h.mined_block(), air, "the command ran in the same tick");
+    let starts = |first, second| {
+        let mut h = Harness::new();
+        h.route(first);
+        h.route(second);
+        h.tick()
+    };
+    let in_order = starts(command, start);
+    assert_eq!(starts(start, command), in_order);
+    assert_ne!(in_order, on_air, "on the block the command set");
 }
