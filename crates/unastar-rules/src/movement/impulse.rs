@@ -54,11 +54,7 @@ const LIFT: f64 = 0.75;
 /// Where a rotation (degrees) looks: a unit vector.
 fn view(yaw: f32, pitch: f32) -> [f64; 3] {
     let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
-    [
-        -sin(yaw) * cos(pitch),
-        -sin(pitch),
-        cos(yaw) * cos(pitch),
-    ]
+    [-sin(yaw) * cos(pitch), -sin(pitch), cos(yaw) * cos(pitch)]
 }
 
 /// The glide's steering of `velocity` for the look vector `look` at `pitch`
