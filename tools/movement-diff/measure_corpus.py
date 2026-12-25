@@ -162,6 +162,23 @@ pressed('key_left_with_analog', 'Every vector ahead, with the up and the left ke
 add('move_diagonal_no_analog_slant', 'The move vector (0.2, 1), the analog one zero: its direction, or the keys\'?', [], SWEEP,
     [idle(8), keys(20, (0.2, 1), NONE, NONE, sprint=True)], flags='keys')
 
+# Which flag a sprint goes by, each sent without the other. The sprint key is pressed as a flag, so that no sprint flag
+# comes from the client's keys: ahead, too little forward (which ends a sprint), and ahead again.
+RESTART = [idle(8), keys(12, AHEAD), keys(8, (0, 0.6)), keys(12, AHEAD)]
+
+
+def flagged(name, description, flags_at):
+    add(name, description, [], SWEEP, RESTART, flags='keys',
+        events=[{'after': k - 1, 'press': ['sprintdown', *flags_at(k)]} for k in range(9, 41)])
+
+
+flagged('sprint_by_sprinting', 'A claimed sprint, the claim revoked with StopSprinting while forward is too small, and '
+        'Sprinting sent all along: does it start again?',
+        lambda k: [*(['startsprinting'] if k == 9 else []), *(['stopsprinting'] if k == 21 else []), 'sprinting'])
+flagged('sprint_by_claim', 'A sprint claimed once with StartSprinting, never revoked, and Sprinting never sent: does it '
+        'start, and start again?', lambda k: ['startsprinting'] if k == 9 else [])
+flagged('sprint_never_claimed', 'Sprinting sent from rest with no StartSprinting at all.', lambda k: ['sprinting'])
+
 # With a sideways part too: whether the forward part counts before or after a long vector is scaled to 1.
 SLANTS = ((1, 0.95), (1, 0.8), (1, 0.75), (0.5, 0.8), (0.5, 0.75), (0.2, 0.70710677))
 for claim, flags in CLAIMS.items():
@@ -330,6 +347,10 @@ drop('air_flowing', 'The same with water of depth 3 under the air cell.', 12, tr
                                              for d in range(4))])
 drop('sign', 'Water of depth 3 beside a sign with a source under it.', 8, SIGN, POOL_8)
 drop('sign_dry', 'Water of depth 3 beside a sign with stone under it.', 8, SIGN)
+drop('sign_last', "A sign with a source under it beside the channel's last water (depth 7), as the air cell of "
+     'current_drop_air.', 12, one([1, 100, 12], 'wall_sign', facing_direction=4), POOL_12)
+drop('gate_last', "An open fence gate with a source under it beside the channel's last water.", 12,
+     one([1, 100, 12], 'fence_gate', open_bit=True), POOL_12)
 drop('gate', 'Water of depth 3 beside an open fence gate with a source under it.', 8,
      one([1, 100, 8], 'fence_gate', open_bit=True), POOL_8)
 drop('trapdoor', 'Water of depth 3 beside an open trapdoor with a source under it.', 8,

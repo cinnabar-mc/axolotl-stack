@@ -1,6 +1,6 @@
 # Movement differential: BDS 1.26.51, unastar, bedsim, acacia-physics
 
-- **bds**: BDS 1.26.51, runs col-r1-0, col-r1-1, col-r1-2, cols0-r1-0, cols2-r1-0, cols3-r1-0, crawl-r1-0, crawl-r1-1, diag-r1-0, diag-r1-1, diag-r1-2, diag-r1-4, diag-r2-3, edge-r1-0, edge-r1-1, fine-r1-0, heal-r1-0, heal-r1-1, heal-r1-2, keys-r1-0, knock-r1-0, look-r1-0, more-r1-0, more-r1-1, neg0-r1-0, neg1-r1-0, neg2-r1-0, pitch-r1-0, swim-r1-0, tunnel-r1-0, water-r1-0
+- **bds**: BDS 1.26.51, runs col-r1-0, col-r1-1, col-r1-2, cols0-r1-0, cols2-r1-0, cols3-r1-0, crawl-r1-0, crawl-r1-1, diag-r1-0, diag-r1-1, diag-r1-2, diag-r1-4, diag-r2-3, edge-r1-0, edge-r1-1, fine-r1-0, heal-r1-0, heal-r1-1, heal-r1-2, keys-r1-0, knock-r1-0, look-r1-0, more-r1-0, more-r1-1, neg0-r1-0, neg1-r1-0, neg2-r1-0, pairs-r1-0, pitch-r1-0, swim-r1-0, tunnel-r1-0, water-r1-0 (reporting 3,3,3 off; neg0-r1-0, neg1-r1-0, neg2-r1-0 -5,-5,-4 off)
 - **unastar**: unastar_rules::movement
 
 | scenario | ticks | unastar = BDS |
@@ -48,8 +48,10 @@
 | current_drop_air_dry | 30 | equal |
 | current_drop_air_flowing | 30 | equal |
 | current_drop_gate | 30 | differs t1 position.x |
+| current_drop_gate_last | 30 | differs t1 position.x |
 | current_drop_sign | 30 | differs t1 position.x |
 | current_drop_sign_dry | 30 | equal |
+| current_drop_sign_last | 30 | differs t1 position.x |
 | current_drop_trapdoor | 30 | equal |
 | diagonal_claimed_a_norm | 48 | differs t9 position.x |
 | diagonal_claimed_b_analog_raw_full | 48 | differs t9 position.x |
@@ -181,6 +183,9 @@
 | slow_fall_bed_5 | 60 | equal |
 | slow_fall_slime_15 | 110 | equal |
 | slow_fall_slime_5 | 60 | equal |
+| sprint_by_claim | 40 | equal |
+| sprint_by_sprinting | 40 | differs t9 position.z |
+| sprint_never_claimed | 40 | differs t9 position.z |
 | surface_breach_d3_then_p0 | 90 | differs t52 position.y |
 | surface_breach_d3_then_p30 | 90 | differs t52 position.y |
 | surface_breach_d3_then_pm70 | 90 | differs t52 position.y |
@@ -276,7 +281,7 @@
 | vector_only_raw | 28 | equal |
 | water_jump_held | 50 | equal |
 | water_sneak_held | 50 | equal |
-| **equal** | 271 | 141 |
+| **equal** | 276 | 142 |
 
 ## Divergences
 
@@ -289,7 +294,9 @@
 - `crawl_under_slab` unastar vs bds: first tick 9 position.z: 7.298 vs 7.2293997 (diff 0.0686, 143865 ULP); 95 of 103 ticks differ; largest tick 103 position.z: 7.7 vs 14.375524 (diff 6.68, 7314367 ULP)
 - `crawl_walk_out` unastar vs bds: first tick 9 position.z: 11.297999 vs 11.2294 (diff 0.0686, 71932 ULP); 55 of 63 ticks differ; largest tick 63 position.z: 11.7 vs 16.691805 (diff 4.99, 4871582 ULP)
 - `current_drop_gate` unastar vs bds: first tick 1 position.x: 0.52599734 vs 0.5 (diff 0.026, 436163 ULP); 30 of 30 ticks differ; largest tick 30 position.z: 8.7 vs 10.390259 (diff 1.69, 1772365 ULP)
+- `current_drop_gate_last` unastar vs bds: first tick 1 position.x: 0.519799 vs 0.5 (diff 0.0198, 332172 ULP); 30 of 30 ticks differ; largest tick 30 position.x: 1.6094896 vs 0.5 (diff 1.11, 13501377 ULP)
 - `current_drop_sign` unastar vs bds: first tick 1 position.x: 0.52599734 vs 0.5 (diff 0.026, 436163 ULP); 30 of 30 ticks differ; largest tick 30 position.z: 8.7 vs 10.390259 (diff 1.69, 1772365 ULP)
+- `current_drop_sign_last` unastar vs bds: first tick 1 position.x: 0.519799 vs 0.5 (diff 0.0198, 332172 ULP); 30 of 30 ticks differ; largest tick 30 position.x: 1.6094896 vs 0.5 (diff 1.11, 13501377 ULP)
 - `diagonal_claimed_a_norm` unastar vs bds: first tick 9 position.x: -7.4307036 vs -7.4099145 (diff 0.0208, 43598 ULP); 40 of 48 ticks differ; largest tick 48 position.x: -1.5781499 vs 0.19840598 (diff 1.78, 2115316673 ULP)
 - `diagonal_claimed_b_analog_raw_full` unastar vs bds: first tick 9 position.x: -7.4307036 vs -7.4099145 (diff 0.0208, 43598 ULP); 40 of 48 ticks differ; largest tick 48 position.x: -1.5781499 vs 0.19840598 (diff 1.78, 2115316673 ULP)
 - `diagonal_claimed_b_raw_full` unastar vs bds: first tick 9 position.x: -7.4307036 vs -7.4099145 (diff 0.0208, 43598 ULP); 40 of 48 ticks differ; largest tick 48 position.x: -1.5781499 vs 0.19840598 (diff 1.78, 2115316673 ULP)
@@ -353,6 +360,8 @@
 - `share_start_key_only_slant` unastar vs bds: first tick 9 position.x: -7.407635 vs -7.42895 (diff 0.0213, 44700 ULP); 120 of 128 ticks differ; largest tick 103 position.z: -0.42697307 vs -1.5218673 (diff 1.09, 15216725 ULP)
 - `share_swim_keep` unastar vs bds: first tick 30 velocity.y: -0.0050143823 vs -1.3519544e-05 (diff 0.005, 71400880 ULP); 56 of 85 ticks differ; largest tick 85 position.z: 13.000771 vs 13.759424 (diff 0.759, 795506 ULP)
 - `share_tap_0` unastar vs bds: first tick 47 position.z: -3.7433224 vs -3.7212722 (diff 0.0221, 92485 ULP); 58 of 104 ticks differ; largest tick 104 position.z: 0.42989016 vs 1.5621856 (diff 1.13, 15457059 ULP)
+- `sprint_by_sprinting` unastar vs bds: first tick 9 position.z: -7.402 vs -7.3726 (diff 0.0294, 61656 ULP); 32 of 40 ticks differ; largest tick 40 position.z: -1.5427878 vs -0.06642905 (diff 1.48, 37580318 ULP)
+- `sprint_never_claimed` unastar vs bds: first tick 9 position.z: -7.402 vs -7.3726 (diff 0.0294, 61656 ULP); 32 of 40 ticks differ; largest tick 40 position.z: -1.5427878 vs -0.06642905 (diff 1.48, 37580318 ULP)
 - `surface_breach_d3_then_p0` unastar vs bds: first tick 52 position.y: 102.69475 vs 102.68499 (diff 0.00976, 1279 ULP); 39 of 90 ticks differ; largest tick 81 position.y: 102.231026 vs 102.17272 (diff 0.0583, 7642 ULP)
 - `surface_breach_d3_then_p30` unastar vs bds: first tick 52 position.y: 102.65632 vs 102.68499 (diff 0.0287, 3758 ULP); 7 of 90 ticks differ; largest tick 58 position.y: 101.62901 vs 101.70951 (diff 0.0805, 10551 ULP)
 - `surface_breach_d3_then_pm70` unastar vs bds: first tick 52 position.y: 102.75114 vs 102.68499 (diff 0.0661, 8670 ULP); 39 of 90 ticks differ; largest tick 86 position.y: 104.321884 vs 103.546875 (diff 0.775, 101582 ULP)

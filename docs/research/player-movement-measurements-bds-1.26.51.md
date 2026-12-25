@@ -10,7 +10,7 @@ Only a magma block's burn and natural regeneration come an input or two apart, i
 "Ours" is `unastar_rules::movement` on `fix/movement-round-8` (`5b05d679`). Nothing here is implemented yet.
 [`tools/movement-diff/report-measure.md`](../../tools/movement-diff/report-measure.md) lists every scenario with the
 first tick at which ours differs and by how much. (There ours gets the move vector and the sprint key alone, so the
-`vector_*`, `key_*` and `share_*` rows also show what it does not read.)
+`vector_*`, `key_*`, `share_*` and `sprint_*` rows also show what it does not read.)
 
 A client that reports 3 blocks off is not always far enough: where BDS bounced a player and ours did not, the two came
 within 0.1 of each other, and BDS took the reported height. The scenarios with fast launches (`column_launch_*`,
@@ -37,7 +37,9 @@ The sprint, by the vector BDS uses (scaled to length 1 first if it is longer):
 | Question | BDS | Scenarios |
 |---|---|---|
 | Smallest forward part that keeps a sprint | 0.70710677; one `f32` step less (0.7071067) ends it | `share_keep_*` |
-| Smallest that starts one the client claims (`StartSprinting` with `Sprinting`) | the same | `share_start_claimed_*` |
+| Smallest that starts one while the client sends `Sprinting` | the same | `share_start_claimed_*` |
+| `Sprinting` alone from rest, no `StartSprinting` | sprints from that input on | `sprint_never_claimed` |
+| `StartSprinting` alone, `Sprinting` never sent | refused, walks on | `sprint_by_claim` |
 | Forward back at that part after BDS ended a sprint for less, no new `StartSprinting` | sprints again in that input, on the ground, in the air and swimming (16 of 16) | `share_keep_all_1`, `_analog_1`, `_slant`, `share_swim_keep`, `share_jump_keep` |
 | Smallest that starts a double tap | the same | `share_tap_*` |
 | In a sprinting swim and over sprint jumps | the same | `share_swim_keep`, `share_jump_keep` |
@@ -45,19 +47,21 @@ The sprint, by the vector BDS uses (scaled to length 1 first if it is longer):
 | The sprint key held, neither `StartSprinting` nor `Sprinting` sent | never sprints, straight ahead either | `*_key_only_*` |
 
 So **every diagonal sprints**, with the vectors at 0.7071 each or at 1, and at the full 0.2806 a tick (0.1984 on
-each axis); turning into a diagonal, jumping, swimming and double-tapping too (`diagonal_*`). BDS answers an
-accepted claim with the sprinting flag and the movement attribute at 0.13. A refused claim gets the attribute at
+each axis); turning into a diagonal, jumping, swimming and double-tapping too (`diagonal_*`). BDS answers a
+sprint's start with the sprinting flag and the movement attribute at 0.13. A refused one gets the attribute at
 0.1 again and no flag; a sprint that ends gets the flag taken away and the attribute at 0.1.
 
-**Open: which flag is the claim.** The client in those restarts still sent `Sprinting` and had not taken its
-`StartSprinting` back with a `StopSprinting`; no run has one without the other. So BDS starts a sprint on `Sprinting`,
-or on a claim until it is revoked: the runs do not say which. A sprint once started needs neither flag again
-(`key_up_no_vector` sends both on its first input only). Two scenarios that send each flag alone would settle it.
+**The flag that starts a sprint is `Sprinting`.** Sent alone it starts one, and starts it again after a
+`StopSprinting` (`sprint_by_sprinting`); `StartSprinting` alone starts nothing, though never revoked. A sprint once
+started does not need the flag any more: `key_up_no_vector` sends it on its first input only and sprints to the end.
+Only a double tap starts without it.
 
 **Ours differs:** a sprint starts and lasts only from 0.8 forward, so a client whose diagonal is normalised to
 0.7071 is simulated walking (0.2159 a tick) from the first diagonal input. The 0.8 came from our own scripted
 client, which claimed a sprint only from there on; `random_14` and `random_a30`, which it was fitted on, have half
-a forward vector. Ours also starts a sprint from the held key alone, and the server reads `move_vector`.
+a forward vector. Ours also starts a sprint from the held key alone; the server
+reads `move_vector`, and judges a sprint by the held key or `StartSprinting` where BDS goes by `Sprinting`, which the
+server takes only for an input it trusts.
 
 **What the game client sends is not proven.** No capture in this repository has a real client's
 `PlayerAuthInput` with two keys held. All 15,736 committed ones come from scripted clients and none has both
@@ -111,9 +115,9 @@ a source under it (`current_drop_air`), and further for water of depth 3 (`curre
 or an open fence gate in that cell there is no pull**, though neither stops a body (`current_drop_sign`, `_gate`); nor
 with an open trapdoor. Ours asks only for collision boxes, so it is pulled sideways at a sign and a gate.
 
-The two sets differ in more than the block: the air cells lie beside the channel's last water (depth 7), the sign,
-gate and trapdoor beside water of depth 3, which would flow into an empty cell. That the block stops the pull, and not
-the depth, is the likely reading but not separated; a sign beside water of depth 7 would do it.
+The block stops the pull, not the depth of the current's water: beside the channel's last water (depth 7), where an
+empty cell pulls, a sign and a gate stop it as they do beside water of depth 3 (`current_drop_sign_last`,
+`_gate_last`).
 
 Falling water beside a wall pushes a player in it straight down by 0.014 an input, as strongly as a current pushes
 sideways: in a walled shaft it sinks at 0.095 a tick instead of 0.025, and rises at 0.105 instead of 0.175 with the
