@@ -165,7 +165,8 @@ impl LiquidTarget for Live<'_> {
             LiquidKind::Water => blocks::pop_block(self.0, pos, state),
             // Lava burns it: nothing drops.
             LiquidKind::Lava => {
-                blocks::write_block(self.0, pos, *crate::world::chunk::blocks::AIR, false)
+                blocks::write_block(self.0, pos, *crate::world::chunk::blocks::AIR, false);
+                blocks::break_other_half(self.0, pos, state);
             }
         }
     }
