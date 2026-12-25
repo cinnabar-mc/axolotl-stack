@@ -939,7 +939,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 **owner**
 
 - `changesetting`: the settings are only stored: BDS sends nothing when they change and their effect on the running world is not measured
-- `save`: hold does not pause the world's writes, and query lists unastar's own world files (worlds/default)
+- `save`: what BDS writes while held, and what query and resume answer before the hold's own save is done, are not measured (unastar writes nothing to the world's files, answers query as when nothing is held, and lets resume end the hold); query lists unastar's own world files (worlds/default)
 
 ### Commands provisional values
 
@@ -1250,6 +1250,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a pulled actor gets a tenth of the way to its owner and a lift fitted to one captured cow: `player.fishing`
 - a rider gets off to the mount's right, left, then behind and ahead, onto ground at most 1 up or 3 down, with a teleport of cause 0: `mobs.riding`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`
+- a running smelt is saved every 80 ticks, so a reload may take it back by up to 4 seconds: `crafting.smelting`
+- a save hold that keeps 4096 chunks waiting to be written ends by itself, and is warned about every 5 minutes: both ours: `world.persistence`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
 - a splash potion or tipped arrow of a player that may not hurt someone gives it no effect at all, a good one neither: `player.abilities_permissions`
 - a stretched lead sends LeashDestroyed with data 1 and plays lead.break at the holder (seen in a BDS run whose recording is not committed): `mobs.leads`
@@ -1324,6 +1326,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - someone under the open sky within 3 blocks draws a strike: `world.weather`
 - specific_enchants puts every listed enchantment on, also ones that exclude each other: `crafting.loot_tables`
 - survival work costing 40 levels or more is refused: BDS did work costing 35, where it stops is not captured: `crafting.anvil`
+- the autosave budget (4 chunks copied per tick, every player and up to 64 changed chunks in the last tick of a save, 32 writes at once) is ours: `world.persistence`
+- the autosave interval (60 s from the end of one save to the start of the next) is ours: `world.persistence`
 - the chest recipe, taken with /recipe, returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - the hook is removed more than 32 blocks from its owner and 1,200 ticks after it stuck in a block: `player.fishing`
 - the hook stays out while its owner sleeps: `player.fishing`

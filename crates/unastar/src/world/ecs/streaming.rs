@@ -649,6 +649,12 @@ impl ColumnLoads {
         self.saves
     }
 
+    /// Whether no unloaded column is being written or waits, after a failed
+    /// write, to come back into the world.
+    pub fn unloads_settled(&self) -> bool {
+        self.saves == 0 && self.held.is_empty()
+    }
+
     /// Whether every load and save has finished and every loaded column was
     /// taken.
     pub fn is_idle(&self) -> bool {
@@ -1117,7 +1123,7 @@ async fn ready(
 
 /// Runs a background job on the server's runtime, or on a shared private
 /// runtime when the world lives outside any runtime (tools and tests).
-fn spawn_job(
+pub(crate) fn spawn_job(
     runtime: Option<&tokio::runtime::Handle>,
     job: impl Future<Output = ()> + Send + 'static,
 ) {

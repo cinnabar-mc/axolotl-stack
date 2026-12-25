@@ -81,9 +81,11 @@ pub(crate) fn chunk_entity_components(
 
 /// Components of a chunk entity for an unloaded column whose write failed:
 /// its edits and actors come back, it stays dirty, and its unload is retried
-/// after a backoff (see [`ChunkPendingUnload::after_failed_save`]).
+/// after a backoff (see [`ChunkPendingUnload::after_failed_save`]). Storage
+/// still has the records the write was to delete, so the chunk goes on
+/// listing them.
 pub(crate) fn held_column_components(
-    held: HeldColumn,
+    mut held: HeldColumn,
     grace_ticks: u32,
 ) -> (
     ChunkEntityComponents,
@@ -95,11 +97,13 @@ pub(crate) fn held_column_components(
         failed_saves: held.failed_saves.saturating_sub(1),
     }
     .after_failed_save(grace_ticks);
+    let not_deleted = std::mem::take(&mut held.column.removed_actors);
     let (mut components, restore) = chunk_entity_components(
         ChunkPosition::new(held.pos.0, held.pos.1),
         held.column,
         true,
     );
+    components.4.stored.extend(not_deleted);
     components.5.mark_dirty();
     (components, restore, retry)
 }

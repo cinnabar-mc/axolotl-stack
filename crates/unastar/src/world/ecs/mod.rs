@@ -40,13 +40,14 @@ pub mod systems;
 
 pub use components::{
     ChunkActorStore, ChunkData, ChunkFlags, ChunkPendingUnload, ChunkPosition, ChunkState,
-    ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore,
+    ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore, SaveInFlight,
 };
 pub use events::{BlockBroadcastEvent, BlockChanged, PlayerDespawnedEvent, PlayerSpawnedEvent};
 pub use loader::ChunkLoader;
 pub use manager::{ChunkManager, ChunkManagerWorldExt, restore_held_columns};
 pub use streaming::{ChunkNetCache, ColumnLoads, EncodedColumn, SendWindow, StreamStats};
 pub use systems::{
-    AwaitingSpawnStatus, ChunkLoadConfig, ColumnRequest, LastPublisherState, on_block_changed,
-    register_chunk_systems, request_column, world_to_chunk_coords, world_to_local_coords,
+    AwaitingSpawnStatus, ChunkLoadConfig, ColumnRequest, LastPublisherState, UnloadWritesPaused,
+    on_block_changed, register_chunk_systems, request_column, world_to_chunk_coords,
+    world_to_local_coords,
 };
