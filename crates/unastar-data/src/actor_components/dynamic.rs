@@ -168,6 +168,9 @@ defaults! {
     max_turn -> f32 = p::MOVEMENT_BASIC_MAX_TURN;
     sway_amplitude -> f32 = p::MOVEMENT_SWAY_AMPLITUDE;
     sway_frequency -> f32 = p::MOVEMENT_SWAY_FREQUENCY;
+    start_speed -> f32 = p::MOVEMENT_GLIDE_START_SPEED;
+    speed_when_turning -> f32 = p::MOVEMENT_GLIDE_SPEED_WHEN_TURNING;
+    flying_speed -> f32 = p::FLYING_SPEED;
     drag_factor -> f32 = p::WATER_MOVEMENT_DRAG_FACTOR;
     allow_name_tag_renaming -> bool = p::NAMEABLE_ALLOW_NAME_TAG_RENAMING;
     always_show -> bool = p::NAMEABLE_ALWAYS_SHOW;
@@ -885,6 +888,52 @@ pub struct MovementSway {
     pub sway_frequency: f32,
 }
 
+/// `minecraft:movement.hover`: the move control of a mob that hovers.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementHover {
+    /// Maximum turn per tick, in degrees.
+    #[serde(default = "max_turn")]
+    pub max_turn: f32,
+}
+
+/// `minecraft:movement.fly`: the move control of a mob that flies.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementFly {
+    /// Maximum turn per tick, in degrees.
+    #[serde(default = "max_turn")]
+    pub max_turn: f32,
+    #[serde(default = "start_speed")]
+    pub start_speed: f32,
+    #[serde(default = "speed_when_turning")]
+    pub speed_when_turning: f32,
+}
+
+/// `minecraft:movement.glide`: the move control of a mob that glides (the
+/// phantom).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementGlide {
+    /// Maximum turn per tick, in degrees.
+    #[serde(default = "max_turn")]
+    pub max_turn: f32,
+    /// Speed the glide starts at.
+    #[serde(default = "start_speed")]
+    pub start_speed: f32,
+    /// Speed the mob adjusts to when it turns quickly.
+    #[serde(default = "speed_when_turning")]
+    pub speed_when_turning: f32,
+}
+
+/// `minecraft:flying_speed`, in blocks per tick.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlyingSpeed {
+    #[serde(default = "flying_speed")]
+    pub value: f32,
+}
+
 /// `minecraft:nameable`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -974,6 +1023,19 @@ pub struct NavigationGeneric(pub NavigationWalk);
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(transparent)]
 pub struct NavigationFloat(pub NavigationWalk);
+
+/// `minecraft:navigation.hover`: the fields of `minecraft:navigation.walk`,
+/// for a mob that paths through the air and stays up (the bee, the allay).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(transparent)]
+pub struct NavigationHover(pub NavigationWalk);
+
+/// `minecraft:navigation.fly`: the fields of `minecraft:navigation.walk`,
+/// for a mob that paths through the air and comes down when it has nowhere
+/// to go (the parrot).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(transparent)]
+pub struct NavigationFly(pub NavigationWalk);
 
 /// `minecraft:offspring` (1.26): the offspring half of the old breedable
 /// fields.
@@ -2188,6 +2250,7 @@ dynamic_bodies!(
     EquipItem,
     Equipment,
     Explode,
+    FlyingSpeed,
     FollowRange,
     Genetics,
     Health,
@@ -2204,14 +2267,19 @@ dynamic_bodies!(
     MobEffectImmunity,
     Movement,
     MovementBasic,
+    MovementFly,
     MovementGeneric,
+    MovementGlide,
+    MovementHover,
     MovementJump,
     MovementSkip,
     MovementSway,
     Nameable,
     NavigationClimb,
     NavigationFloat,
+    NavigationFly,
     NavigationGeneric,
+    NavigationHover,
     NavigationWalk,
     Offspring,
     PushableByBlock,
