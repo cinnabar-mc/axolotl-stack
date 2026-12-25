@@ -289,6 +289,27 @@ Overworld. The same from the console, `as` the player and `in` any dimension:
 - **`/execute in` scales relative coordinates.** At (80.5, -60, 160.5), `execute at @s in nether run tp @s ~ ~130 ~` leads to
   (10.06, 70, 20.06), and back again to (80.5, -60, 160.5). The height is not scaled.
 
+## Q18: spawning in the Nether (`spawning`, part)
+
+Normal difficulty, five creative players at once, each in a glass cell in another biome, view distance 6, tick distance 4. Fixture:
+`crates/unastar/src/entity/spawning/testdata/bds-nether-spawns.json`. New actors in the first four minutes with nothing removed /
+in 307 s of 17 s pieces with every mob removed between them:
+
+| Biome | Left alone, 240 s | Removed, 307 s |
+|---|---|---|
+| nether wastes (`hell`) | 34 zombified piglins, 3 piglins, 3 striders, 1 enderman, 1 ghast | 120, 98, 7, 4, 3 |
+| crimson forest | 10 piglins, 5 hoglins, 2 zombified piglins, 1 strider | 30, 51, 4, 54 |
+| warped forest | 57 endermen, 4 striders | 120, 75 |
+| soul sand valley | 73 skeletons, 6 striders, 5 ghasts, 1 enderman | 183, 83, 14, 11 |
+| basalt deltas | 41 magma cubes, 13 striders | not counted, 58, 1 ghast |
+
+- **Groups** (one kind within 70 ms and 14 blocks): hoglins 4 at a time (12 of 19, never 3); piglins up to 4 (24 of 48); striders 1 to 5,
+  mostly 2; zombified piglins, endermen and skeletons mostly alone, 2 now and then, never more than 3; ghasts always alone.
+- **Distance** from the player, level: 11 to 44 blocks for those that do not teleport; none was seen farther out.
+- The rates between removals are higher than those left alone: the population limits work in the Nether as well.
+
+Open: caps with a full Overworld, fortresses, zombified piglins from portals.
+
 ## Q19: dimensions without players (`idle`)
 
 A ticking area in each dimension with a cow and two hoppers over a chest, 64 dirt in the upper one, the only player in the

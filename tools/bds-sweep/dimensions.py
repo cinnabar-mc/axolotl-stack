@@ -1366,6 +1366,68 @@ def end(args: argparse.Namespace) -> None:
             print(label, 'after', where(s, f'@a[name={PLAYER}]'), flush=True)
 
 
+def dragon(args: argparse.Namespace) -> None:
+    """The dragon fight from the first arrival (Q21): flight, healing by the
+    crystals, their loss, a player at the exit portal, the death, and four
+    crystals on the exit portal. The marks say which."""
+    boss = '@e[type=ender_dragon]'
+    with Session('dragon', args.out, snapshot=True, difficulty='normal') as s:
+        s.cmd(*QUIET, 'gamerule mobgriefing true', 'gamerule naturalregeneration false')
+        s.join(PLAYER)
+        if args.old:
+            s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        s.cmd(f'effect {PLAYER} resistance 100000 4 true', f'effect {PLAYER} slow_falling 100000 0 true')
+        s.load('the_end', 0, 0, 4)
+        s.mark('arrive')
+        here = f'execute as {PLAYER} in the_end run tp @s'
+        s.cmd(f'{here} 60.5 80 0.5 90 0')
+        time.sleep(1.0)
+        # A place to watch from, 60 blocks out.
+        s.cmd('execute in the_end run fill 58 79 -2 62 79 2 glass', f'{here} 60.5 80 0.5 90 0')
+        s.ask('querytarget @e[type=ender_crystal]', TARGETS)
+        time.sleep(60)
+        s.mark('hurt')
+        s.cmd(f'damage {boss} 60 entity_attack')
+        time.sleep(25)
+        for number in range(10):
+            s.mark(f'crystal-{number}')
+            s.cmd('execute in the_end positioned 0 90 0 run kill @e[type=ender_crystal,c=1]')
+            time.sleep(4)
+        s.mark('hurt-without-crystals')
+        s.cmd(f'damage {boss} 30 entity_attack')
+        time.sleep(15)
+        # Beside the exit portal: it lands, breathes, charges.
+        s.mark('at-the-portal')
+        s.cmd('execute in the_end run fill 6 66 -1 8 66 1 obsidian', f'{here} 7.5 68 0.5 90 0')
+        time.sleep(100)
+        print('dragon', where(s, boss), flush=True)
+        s.mark('fireballs')
+        s.cmd('execute in the_end run fill 38 70 38 42 70 42 obsidian', f'{here} 40.5 72 40.5 135 0')
+        time.sleep(60)
+        s.mark('dies')
+        s.cmd(f'damage {boss} 400 entity_attack')
+        time.sleep(20)
+        s.mark('dead')
+        s.cmd('execute in the_end run testfor @e[type=xp_orb]')
+        time.sleep(5)
+        # The four crystals of the respawn: at the middle of each side of the portal's rim.
+        top = next(y for y in range(75, 50, -1) if 'nd Portal' in block_at(s, 'the_end', 1, y, 0))
+        if args.old:
+            return
+        s.cmd(f'{here} 5.5 {top + 1} 5.5 135 30', f'give {PLAYER} end_crystal 4')
+        time.sleep(4)
+        s.order(PLAYER, 'select 0')
+        for number, (x, z) in enumerate(((3, 0), (0, 3), (-3, 0), (0, -3))):
+            s.mark(f'respawn-{number}')
+            s.cmd(f'{here} {x * 5 / 3 + 0.5} {top + 1} {z * 5 / 3 + 0.5} {({3: 90, -3: 270}.get(x) or {3: 180, -3: 0}[z])} 30')
+            time.sleep(2)
+            s.order(PLAYER, f'use-on {x} {top} {z} 1')
+            time.sleep(1.5)
+        s.cmd(f'{here} 40.5 72 40.5 135 0')
+        time.sleep(45)
+        s.mark('end')
+
+
 def compass(args: argparse.Namespace) -> None:
     """Lodestone and recovery compasses across dimensions (Q13)."""
     with Session('compass', args.out, snapshot=True, difficulty='peaceful') as s:
@@ -1535,6 +1597,72 @@ def idle(args: argparse.Namespace) -> None:
             time.sleep(8)
 
 
+# Actors prepared beside a portal, twice: `go` is put into it, `stay` is not.
+# {who} is the name, {at} a selector for it, {x} {y} {z} its place.
+KEPT = {
+    'cow': ['summon cow {who} {x} {y} {z}', 'damage {at} 4 override', 'effect {at} speed 600 1', 'effect {at} fire_resistance 300 0'],
+    'baby': ['summon pig {who} {x} {y} {z} minecraft:entity_born'],
+    'zombie': ['summon zombie {who} {x} {y} {z}', 'replaceitem entity {at} slot.armor.head 0 iron_helmet', 'replaceitem entity {at} slot.weapon.mainhand 0 iron_sword'],
+    'cart': ['summon chest_minecart {who} {x} {y} {z}', 'replaceitem entity {at} slot.inventory 3 diamond 17'],
+    'tnt': ['summon tnt {who} {x} {y} {z}'],
+    'stand': ['summon armor_stand {who} {x} {y} {z}', 'replaceitem entity {at} slot.armor.chest 0 iron_chestplate'],
+    'sheep': ['summon sheep {who} {x} {y} {z}', 'tag {at} add marked', 'scoreboard players set {at} trips 5'],
+    'rider': ['summon boat {who} {x} {y} {z}', 'summon pig {who}_pig {x} {y} {z}', 'ride @e[name={who}_pig] start_riding {at}'],
+}
+
+
+def kept(args: argparse.Namespace) -> None:
+    """What an actor keeps through a nether portal (Q7): the saved records of
+    travellers and of twins that stayed, compared by `kept-table`."""
+    with Session('kept', args.out, snapshot=True, difficulty='easy') as s:
+        s.cmd(*QUIET, 'gamerule tntexplodes false', 'scoreboard objectives add trips dummy', 'time set midnight',
+              'gamerule dodaylightcycle false')
+        s.load_chunks('overworld', 0, 0, 9, 3)
+        s.load('nether', 8, 3)
+        s.await_loaded('overworld', [(x * 16, z * 16) for x in range(10) for z in range(4)])
+        lit(s, 'nether', (4, 70, 2))
+        for i, (kind, lines) in enumerate(KEPT.items()):
+            x = 6 + 16 * i
+            place(s, 'overworld', (x, -60, 8), 'x', 2, 3, {}, (0, 0))
+            for who, z in ((f'go_{kind}', 13), (f'stay_{kind}', 25)):
+                s.cmd(f'fill {x - 1} -60 {z - 1} {x + 3} -59 {z + 1} glass', f'fill {x} -60 {z} {x + 2} -59 {z} air')
+                if kind != 'tnt':
+                    s.cmd(*(line.format(who=who, at=f'@e[name={who}]', x=x + 1, y=-60, z=z) for line in lines))
+        time.sleep(3)
+        s.cmd(*(line.format(who=f'{way}_tnt', at='', x=6 + 16 * list(KEPT).index('tnt') + 1, y=-60, z=z)
+                for way, z in (('go', 13), ('stay', 25)) for line in KEPT['tnt']))
+        time.sleep(0.5)
+        for i, kind in enumerate(KEPT):
+            s.cmd(f'tp @e[name=go_{kind}] {6 + 16 * i + 1} -60 8')
+        time.sleep(1)
+        for kind in KEPT:
+            print(kind, 'went to', where(s, f'@e[name=go_{kind}]'), 'the other', where(s, f'@e[name=stay_{kind}]'), flush=True)
+        print('the pig of the boat', where(s, '@e[name=go_rider_pig]'), flush=True)
+        # Both again after three seconds, for the scoreboard and the tag.
+        s.cmd('testfor @e[tag=marked]', 'scoreboard players test @e[name=go_sheep] trips 5 5')
+        time.sleep(1)
+
+
+def kept_table(args: argparse.Namespace) -> None:
+    """Prints where the saved records of the twins of `kept` differ."""
+    import le_nbt
+    import saved_world
+
+    actors = {}
+    for key, value in saved_world.SavedWorld(args.capture / 'world').db.items():
+        if key.startswith(b'actorprefix'):
+            record = le_nbt.plain(le_nbt.read(value)[1])
+            actors[record.get('CustomName', '')] = record
+    for kind in [*KEPT, 'rider_pig']:
+        go, stay = actors.get(f'go_{kind}'), actors.get(f'stay_{kind}')
+        if not go or not stay:
+            print(kind, 'missing:', 'traveller' if not go else 'twin')
+            continue
+        print(kind, 'dimension of the traveller', go.get('LastDimensionId'), {
+            key: (go.get(key), stay.get(key)) for key in sorted({*go, *stay})
+            if go.get(key) != stay.get(key) and key not in ('internalComponents', 'CustomName', 'Pos', 'UniqueID')})
+
+
 def pillars(args: argparse.Namespace) -> None:
     """The obsidian pillars of the End island for other seeds, saved."""
     for seed in args.seeds.split(','):
@@ -1606,17 +1734,17 @@ def main() -> int:
     commands = parser.add_subparsers(dest='command', required=True)
     for name, run in {'travel': travel, 'answers': answers, 'terrain': terrain, 'frames': frames,
                       'travellers': travellers, 'pillars': pillars,
-                      'links': links, 'builds': builds, 'places': places,
+                      'links': links, 'kept': kept, 'builds': builds, 'places': places,
                       'waits': waits, 'bubbles': bubbles, 'stasis': stasis, 'pearl': pearl,
                       'rules': rules, 'water': water,
-                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end,
+                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'dragon': dragon,
                       'compass': compass, 'beds': beds, 'deaths': deaths, 'idle': idle}.items():
         command = commands.add_parser(name, help=run.__doc__)
         command.add_argument('--out', type=Path)
         if run is builds:
             command.add_argument('--part', type=lambda text: tuple(map(int, text.split(':'))), default=(0, len(BUILDS)),
                                  help='FIRST:COUNT of the spots')
-        if run is end:
+        if run in (end, dragon):
             command.add_argument('--old', action='store_true', help='a client that skips refused sub-chunks')
         if run is spawning:
             command.add_argument('--minutes', type=float, default=10)
@@ -1631,6 +1759,9 @@ def main() -> int:
         if run is pillars:
             command.add_argument('--seeds', default='1,-7,8589934597')
         command.set_defaults(run=run)
+    command = commands.add_parser('kept-table', help=kept_table.__doc__)
+    command.add_argument('capture', type=Path)
+    command.set_defaults(run=kept_table)
     command = commands.add_parser('exchange', help=exchange.__doc__)
     command.add_argument('capture', type=Path)
     command.add_argument('--mark', help='only these marks (comma separated)')
