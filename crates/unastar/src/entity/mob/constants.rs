@@ -1722,7 +1722,8 @@ pub const BREEZE_HEAD_TURN: f32 = 30.0;
 pub const BREEZE_INHALE_SOUND: &str = "charge";
 pub const BREEZE_JUMP_SOUND: &str = "jump";
 pub const BREEZE_LAND_SOUND: &str = "land";
-/// The creaking's sound as it hits; provisional like [`MOB_SHOOT_SOUND`].
+/// The sound of a creaking and of a ravager as they hit: measured for the
+/// ravager, provisional like [`MOB_SHOOT_SOUND`] for the creaking.
 pub const MOB_ATTACK_SOUND: &str = "attack";
 
 // --- Foxes, pandas and sniffers (`mob::ai::{fox, pounce, panda, dig}`) -------

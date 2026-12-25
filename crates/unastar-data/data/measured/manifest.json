@@ -6155,6 +6155,29 @@
     }
    ]
   },
+  "block_picks": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "block_picks.json",
+     "rows": 381,
+     "sha256": "48c08a790340fdf10a1d8bfffabe093924eebf09b9056202fb0fa1ccd9a9e6d7"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at dad9733a39d41dadca5961778658b9bc17f4732c",
+   "method": "every block whose own name /give refuses (and a few it knows), set by /setblock (or by the script API where it does not know the name) with its default states two blocks from a creative player with an empty inventory, and picked (BlockPickRequest) without and then with data: what is in the inventory four ticks later. no_item: nothing came of either pick. not_placed: the name is refused, or the block is another one a tick later, so it could not be picked.",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "picks-20261225T074329Z",
+     "items": 381
+    },
+    {
+     "dir": "picks-20261225T074432Z",
+     "items": 381
+    }
+   ]
+  },
   "block_updates": {
    "bds_version": "1.26.51",
    "files": [
@@ -7742,13 +7765,161 @@
     }
    ]
   },
+  "stack_sizes": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "stack_sizes.json",
+     "rows": 1660,
+     "sha256": "551d9a683d62f4b4c763744fbe22070c22b5c2aa77c860e7e24d487e5e05e16c"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at e83292594c6ad2dccdaa9e7efa5ca8c4250af817",
+   "method": "/give of 65 to an empty inventory for every item /give knows: the count in the first slot; the script API says the same for every one. gives_instead: the item a group name hands out.",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "stack_sizes-20261225T062804Z",
+     "items": 1660
+    },
+    {
+     "dir": "stack_sizes-20261225T062830Z",
+     "items": 1660
+    }
+   ]
+  },
   "technical": {
    "bds_version": "1.26.51",
    "files": [
     {
+     "path": "technical/areas.json",
+     "rows": 12,
+     "sha256": "46a1c37a4499cb4a2951ce08d1b3e4661c043a40fd40f51610157d318485b0ee"
+    },
+    {
+     "path": "technical/away.json",
+     "rows": 3,
+     "sha256": "56671d85f8781e60c8d63d819b30b02ec485e8dce8bb4ef4fbd095962e3c372e"
+    },
+    {
+     "path": "technical/beacons.json",
+     "rows": 6,
+     "sha256": "ea671ef2e505b6e71ee4fd12521c50f04f27249710f0d364b72ab1d71164c990"
+    },
+    {
+     "path": "technical/boat_reports.json",
+     "rows": 58,
+     "sha256": "4455acce78eeaa1192f328505154062a7b80b597dfa5da9771445e1c808254f7"
+    },
+    {
+     "path": "technical/boat_spots.json",
+     "rows": 44,
+     "sha256": "4fa760163583deffa6d6841c1b464fa9e4f26ff9378e679b29a5ec98b979aa1a"
+    },
+    {
+     "path": "technical/boats.json",
+     "rows": 22,
+     "sha256": "30af23d68d187f128abca9390e5f1857a5ea9708b757d033e492c78eaaa7a739"
+    },
+    {
+     "path": "technical/border.json",
+     "rows": 2,
+     "sha256": "2a1634fd97841309cb5c2e2a9c28bba302069c0b7a8b12cd7431ef3531665ccb"
+    },
+    {
+     "path": "technical/carts.json",
+     "rows": 25,
+     "sha256": "b69bc2418d84f65e17c6513e4a338a3ffa3fd84b729d306808c3986556ad0afb"
+    },
+    {
+     "path": "technical/chunks.json",
+     "rows": 1,
+     "sha256": "dfcfb5dc82779779f5328b173debd9e55f71aaccdf28fd850222248b15b5b04e"
+    },
+    {
+     "path": "technical/chunks_player.json",
+     "rows": 1,
+     "sha256": "6025a058d66174d4bccaf0afce841fc642a2702a0c98a555f1e18f3c4efa78dd"
+    },
+    {
+     "path": "technical/claims.json",
+     "rows": 12,
+     "sha256": "9fb426526621d4fb18380eaf46c3f58f8383fc77b60f02ff0d532a876d36d04d"
+    },
+    {
+     "path": "technical/conduits.json",
+     "rows": 16,
+     "sha256": "def8f9f832f84476ad61fed5fd2e10f958096aaa37e8a188cf6ea9a5aad945dd"
+    },
+    {
+     "path": "technical/crafts.json",
+     "rows": 28,
+     "sha256": "6709531311d85c1e6072a8d4f10ce8a3c40fc35bc32c0fa20eaa115129508be4"
+    },
+    {
+     "path": "technical/distance.json",
+     "rows": 11,
+     "sha256": "658e853fda2cd6891aaec8cf706ebb57b322ec61efe9cdd7b864ca52a68ea32b"
+    },
+    {
+     "path": "technical/entities.json",
+     "rows": 1,
+     "sha256": "be639f97e0b00c6cbb5840b6f48014c6ac600b71a5f09fd21c1b75ba18f4f720"
+    },
+    {
+     "path": "technical/fire_ages_3.json",
+     "rows": 120,
+     "sha256": "5ccf90255d6cde2da8c55b08aca909184fcb063ffc647195ea9a966dd8a02048"
+    },
+    {
+     "path": "technical/flyers.json",
+     "rows": 18,
+     "sha256": "a4f05356200150255e386c147a79b8a62ef1e377fcb01fdd00308472960ef900"
+    },
+    {
+     "path": "technical/frost.json",
+     "rows": 5,
+     "sha256": "e0432a19e5eea7bf82a3256752339311236a566994fcf115d231925abff83ed5"
+    },
+    {
+     "path": "technical/hoppers.json",
+     "rows": 59,
+     "sha256": "732dfc0828a68bd96e5e2446415cfd42ed3087953a4d746735be3a4b821a6d15"
+    },
+    {
+     "path": "technical/order.json",
+     "rows": 1,
+     "sha256": "1ff0a255629b99797bef65b9bb5da8dea5a8e51487efc4407f489885ac99be21"
+    },
+    {
+     "path": "technical/order_player.json",
+     "rows": 1,
+     "sha256": "182c7de22d370bd9744d150ec5accd6ac5929746b8b1c847885fc150f29e6679"
+    },
+    {
+     "path": "technical/order_redstone.json",
+     "rows": 1,
+     "sha256": "3046d429d449f3a21adf22858491b26b4c89f40dcda3df5fb7c42f5012cb7518"
+    },
+    {
+     "path": "technical/order_ticks.json",
+     "rows": 36,
+     "sha256": "52c672e18a03793ec91697a44d07ffeeeb2d4802aad2ae3cd2bf36dbac7e6455"
+    },
+    {
      "path": "technical/races.json",
      "rows": 48,
      "sha256": "76180e172b942a2e37b0b9b6bbd052845983523304c862414abd4848f3834f85"
+    },
+    {
+     "path": "technical/raid_bell.json",
+     "rows": 2,
+     "sha256": "eaaf3b094da1bc4ee2723acfab47c3a98f21800c46d566aab85472922e5f72c9"
+    },
+    {
+     "path": "technical/raid_normal.json",
+     "rows": 2,
+     "sha256": "3ee2f38fe27bea3fc22536fa9a6992e182c8d1d6005074d3cc6969a7334bb2da"
     },
     {
      "path": "technical/random_ticks.json",
@@ -7756,13 +7927,73 @@
      "sha256": "0ac73416dec18248c822303bb4860f5c3994ff0fc64b08c80b60c16353488e2d"
     },
     {
+     "path": "technical/ravager.json",
+     "rows": 18,
+     "sha256": "49cd6af90858a0cd79ba6269686204dd0fde25cc3e9c9a41c030e1c082b3649b"
+    },
+    {
      "path": "technical/restart.json",
      "rows": 3,
      "sha256": "c41a5a55fed276d5a114dcad3ae0c0ab578398ea0be19c0f18503b50283b95c7"
+    },
+    {
+     "path": "technical/riders.json",
+     "rows": 71,
+     "sha256": "8989aa0e7bf4ea91c647aee4dbf63a5713d6a687c81231158b7e5dc15338ff8b"
+    },
+    {
+     "path": "technical/rights.json",
+     "rows": 1,
+     "sha256": "418e5961b563338b51eed690a9e5a8306a1b951b33cfc9e8abe5122bcc3bdb50"
+    },
+    {
+     "path": "technical/shape.json",
+     "rows": 6,
+     "sha256": "18c816617c28c182e82d959f73e80b134fd89cbb26ffe05aef4ecc34cde83704"
+    },
+    {
+     "path": "technical/tnt_carts.json",
+     "rows": 17,
+     "sha256": "ebe97d10b76f19ecb484cf27d4bbdcfa4437209affb618ec4c11670a71ba2883"
+    },
+    {
+     "path": "technical/trading.json",
+     "rows": 3,
+     "sha256": "a07a85a2d82a3672e35f4d6a2280a56eb0080d93dac7ca65375cd26455b08e54"
+    },
+    {
+     "path": "technical/trample.json",
+     "rows": 214,
+     "sha256": "aa5f59026196af2e521c76947a082e3815f2db9bf81b517b1d72daac4424c3e3"
+    },
+    {
+     "path": "technical/trample_off.json",
+     "rows": 214,
+     "sha256": "1b16056dbca8833709aed90389eca4b6a86156d7b577b0d01706f2ecabacf59d"
+    },
+    {
+     "path": "technical/vehicle_hits.json",
+     "rows": 25,
+     "sha256": "01c9a49bba6ad177673cf8d42a21484a3d24bc3e65643e93fb5bd60b37b3c580"
+    },
+    {
+     "path": "technical/vehicle_spawns.json",
+     "rows": 52,
+     "sha256": "2915bd2efe378912b711b8f94d23aed0234e6f5e858caa138a4951da7370e95a"
+    },
+    {
+     "path": "technical/vehicle_sums.json",
+     "rows": 112,
+     "sha256": "997feba77e7224e2c72bd57202a3b6809a16bbc1620e9df33a26e166ceef2598"
+    },
+    {
+     "path": "technical/village_player.json",
+     "rows": 12,
+     "sha256": "94dee211d4aebc46356179d4a4034455f3220d9f3e3f02b808e033957f685cdb"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py) at e88b0de5503af036995f9a7655cb745fbfc8f3df",
-   "method": "areas: the same in ticking areas without a player, in each dimension // away: a place with every kind of timed work whose player leaves at tick 130 (to 9 or 60 chunks away, or not at all) and is back at 330 // boat_reports: a client that reports its boat 0.05 to 2 blocks from the server's place, at rest and rowing, on water and stone; and the corrections it gets // boat_spots: a boat summoned at 44 spots of a block, beside walls and above the floor // boats: a client rows a boat on water, land, stone and three ices by keys and paddles, 80 inputs each: place, speed and yaw by the number of inputs (boat_model.py), the vehicle corrections of two trials // border: a hopper line, a minecart, an item and a flying machine crossing out of the chunks that tick at x 16; the far side joins at tick 350 // carts: empty and ridden minecarts over powered, unpowered and detector rails, slopes, a curve, off the end, over an edge and pushed, tick by tick // chunks: the order of command blocks in 5 x 5 chunks of a ticking area, each tick // chunks_player: the same in 7 x 7 chunks around a player, who moves two chunks at tick 80 // distance: the first tick each kind of work showed in a chunk, by its distance from the player (simulation distance 4) // entities: the order of command block minecarts, while others are made, killed, moved and leave the area // flyers: a one-way flying machine in six directions, slime and honey, both phases // hoppers: hoppers over, under, beside and facing containers, blocks and minecarts, locked at ten phases // order: seven instruments at different points of a tick (script, tick function, command blocks in three chunks, command block minecarts) note the first tick they see each change; values are the script's tick counter // order_player: the same instruments watch what a player places, breaks, drops and opens // order_redstone: the same instruments watch redstone components; each gives a circuit its input on both phases of the clock // order_ticks: still water woken for the tick a cell beside it is cleared by a piston (block actor) or by TNT a circuit lights // races: two pistons pushing a stone and a dirt into one gap in the same tick, by axis, building order and power order // random_ticks: what 16 x 16 bare farmland lost in moisture (and cells turned to dirt) in 100 ticks at speed 40, by the chunk's highest sub-chunk and the field's own // restart: the same place as away, the server stopped at tick 63 of the first session and started again // riders: mobs put on mounts with the ride component: the seat, whether the mount took them, their feet against the mount's; wire: the seat a viewer is sent (actor data key 56) // rights: commands of two clients without an XUID after /op, permission requests, /deop, leaving and coming back; scheduled functions of an operator that is deopped or gone // shape: the chunks that tick around a player as rows dz: first..last dx, at six simulation distances (one session each), from the middle and the corner of its chunk and one chunk further // tnt_carts: TNT minecarts dropped from 1 to 10 blocks, driven into obsidian, over an activator rail, in fire and lava, hurt, killed and beside an explosion // trading: a fletcher and one customer: every trade screen (UpdateTrade data) and every answer to a request, what the customer carries, its experience // vehicle_hits: a survival player hits boats and minecarts by hand, sword and axe at several paces, and in creative: when they break, what drops // vehicle_spawns: where /summon puts boats, minecarts, a pig and an armor stand, and what /kill leaves of them // vehicle_sums: blows of known strength at known ticks on every boat and minecart, without a player: at which blow one breaks // village_player: whether a villager with a bed and a fletching table beside it takes the trade (profession 4), by how far away the player stands; four villages a session",
+   "harness": "tools/bds-sweep (technical.py) at 5efa5c79d1b9f8b9ea1ddc7d1cc3a277d49cd247",
+   "method": "areas: the same in ticking areas without a player, in each dimension // away: a place with every kind of timed work whose player leaves at tick 130 (to 9 or 60 chunks away, or not at all) and is back at 330 // beacons: a player pays through the beacon's screen for every power on 1 to 4 layers of iron, a second one stands at the edge of its reach; the beam covered and free; effects read every tick // boat_reports: a client that reports its boat 0.05 to 2 blocks from the server's place, at rest and rowing, on water and stone; and the corrections it gets // boat_spots: a boat summoned at 44 spots of a block, beside walls and above the floor // boats: a client rows a boat on water, land, stone and three ices by keys and paddles, 80 inputs each: place, speed and yaw by the number of inputs (boat_model.py), the vehicle corrections of two trials // border: a hopper line, a minecart, an item and a flying machine crossing out of the chunks that tick at x 16; the far side joins at tick 350 // carts: empty and ridden minecarts over powered, unpowered and detector rails, slopes, a curve, off the end, over an edge and pushed, tick by tick // chunks: the order of command blocks in 5 x 5 chunks of a ticking area, each tick // chunks_player: the same in 7 x 7 chunks around a player, who moves two chunks at tick 80 // claims: a player walks a hundred inputs and reports every place 0.01 short, a speed of four blocks forward, both, a lag growing by 0.01 an input, and the speed while standing: its place and speed on BDS, its corrections, and what a second player is sent // conduits: a conduit in a tank with 15 to 42 blocks of frame of each kind, a player in its water and one dry or in the rain, a player in a puddle at the edge of its reach, mobs in the water around it; effects, health and blows read every tick // crafts: one player asks for the same craft (two gold ingots into 18 nuggets) in one request, two requests and two packets, pays or takes too little, swaps with an empty slot, and leaves things in the grid and on the cursor: what it carries every tick // distance: the first tick each kind of work showed in a chunk, by its distance from the player (simulation distance 4) // entities: the order of command block minecarts, while others are made, killed, moved and leave the area // flyers: a one-way flying machine in six directions, slime and honey, both phases // frost: a player with boots of Frost Walker 0, I and II walks 40 ticks over a pool, by day, by night and under a roof, random tick speed 0; a letter a cell for the ice and its age, every tick it changes // hoppers: hoppers over, under, beside and facing containers, blocks and minecarts, locked at ten phases // order: seven instruments at different points of a tick (script, tick function, command blocks in three chunks, command block minecarts) note the first tick they see each change; values are the script's tick counter // order_player: the same instruments watch what a player places, breaks, drops and opens // order_redstone: the same instruments watch redstone components; each gives a circuit its input on both phases of the clock // order_ticks: still water woken for the tick a cell beside it is cleared by a piston (block actor) or by TNT a circuit lights // races: two pistons pushing a stone and a dirt into one gap in the same tick, by axis, building order and power order // raid_bell: the same village without a raid: the player rings the bell at 400 and at 1800, a pillager that cannot move stands 24 blocks away from 1400 to 2300: the villagers' places once a second, the bell // raid_normal: a raid on normal difficulty in a village of three beds, three villagers and a bell; half of every wave is killed 160 ticks after it came, the rest 40 later: raiders with their places as they come, the villagers' places once a second, the bell, the player's effects, fireworks; raid: the boss bar, horn, bell and effects the player's client is sent, in its inputs from Bad Omen on // random_ticks: what 16 x 16 bare farmland lost in moisture (and cells turned to dirt) in 100 ticks at speed 40, by the chunk's highest sub-chunk and the field's own // ravager: a ravager against a player with and without a shield up and with its back turned, stunned among mobs, and its roar among cows at growing distances: health every tick, places of who is thrown, and all the attacked player's client was sent (seen: flags as +N and -N, sounds, events, pushes, the wear of the shield); the places of player and ravager are left out // restart: the same place as away, the server stopped at tick 63 of the first session and started again // riders: mobs put on mounts with the ride component: the seat, whether the mount took them, their feet against the mount's; wire: the seat a viewer is sent (actor data key 56) // rights: commands of two clients without an XUID after /op, permission requests, /deop, leaving and coming back; scheduled functions of an operator that is deopped or gone // shape: the chunks that tick around a player as rows dz: first..last dx, at six simulation distances (one session each), from the middle and the corner of its chunk and one chunk further // tnt_carts: TNT minecarts dropped from 1 to 10 blocks, driven into obsidian, over an activator rail, in fire and lava, hurt, killed and beside an explosion // trading: a fletcher and one customer: every trade screen (UpdateTrade data) and every answer to a request, what the customer carries, its experience // trample: a ravager that stands still beside, over and under blocks of each kind, 0.02 off their cells (touched), 0.4 (stood in) or 0.9 (stood deep in) inside them, at growing distances from leaves, and pushed along: how many of the 40 around it are left, what lies there; three of them are in its reach. Mushrooms, vines, canes, cacti and the like fall by themselves // trample_off: the group trample with mobGriefing off // vehicle_hits: a survival player hits boats and minecarts by hand, sword and axe at several paces, and in creative: when they break, what drops // vehicle_spawns: where /summon puts boats, minecarts, a pig and an armor stand, and what /kill leaves of them // vehicle_sums: blows of known strength at known ticks on every boat and minecart, without a player: at which blow one breaks // village_player: whether a villager with a bed and a fletching table beside it takes the trade (profession 4), by how far away the player stands; four villages a session",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -7780,6 +8011,14 @@
     {
      "dir": "away-20261225T051317Z",
      "items": 3
+    },
+    {
+     "dir": "beacons-20261225T075118Z",
+     "items": 6
+    },
+    {
+     "dir": "beacons-20261225T082058Z",
+     "items": 6
     },
     {
      "dir": "boat_reports-20261225T064545Z",
@@ -7838,6 +8077,30 @@
      "items": 1
     },
     {
+     "dir": "claims-20261225T081828Z",
+     "items": 12
+    },
+    {
+     "dir": "claims-20261225T081946Z",
+     "items": 12
+    },
+    {
+     "dir": "conduits-20261225T080828Z",
+     "items": 16
+    },
+    {
+     "dir": "conduits-20261225T081330Z",
+     "items": 16
+    },
+    {
+     "dir": "crafts-20261225T090928Z",
+     "items": 28
+    },
+    {
+     "dir": "crafts-20261225T091151Z",
+     "items": 28
+    },
+    {
      "dir": "distance-20261225T050539Z",
      "items": 11
     },
@@ -7860,6 +8123,14 @@
     {
      "dir": "flyers-20261225T050954Z",
      "items": 18
+    },
+    {
+     "dir": "frost-20261225T080323Z",
+     "items": 5
+    },
+    {
+     "dir": "frost-20261225T083409Z",
+     "items": 5
     },
     {
      "dir": "hoppers-20261225T054708Z",
@@ -7918,12 +8189,36 @@
      "items": 48
     },
     {
+     "dir": "raid_bell-20261225T073212Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_bell-20261225T090646Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_normal-20261225T072754Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_normal-20261225T090122Z",
+     "items": 2
+    },
+    {
      "dir": "random_ticks-20261225T051006Z",
      "items": 12
     },
     {
      "dir": "random_ticks-20261225T051101Z",
      "items": 12
+    },
+    {
+     "dir": "ravager-20261225T083911Z",
+     "items": 18
+    },
+    {
+     "dir": "ravager-20261225T084128Z",
+     "items": 18
     },
     {
      "dir": "restart-20261225T050445Z",
@@ -7972,6 +8267,22 @@
     {
      "dir": "trading-20261225T055753Z",
      "items": 3
+    },
+    {
+     "dir": "trample-20261225T085031Z",
+     "items": 214
+    },
+    {
+     "dir": "trample-20261225T085110Z",
+     "items": 214
+    },
+    {
+     "dir": "trample_off-20261225T091649Z",
+     "items": 214
+    },
+    {
+     "dir": "trample_off-20261225T091716Z",
+     "items": 214
     },
     {
      "dir": "vehicle_hits-20261225T070258Z",

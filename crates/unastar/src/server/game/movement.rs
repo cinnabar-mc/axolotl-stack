@@ -45,7 +45,7 @@ use crate::entity::player_life::environment::PlayerFall;
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles, has_elytra};
 use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::Riding;
-use crate::entity::vehicle::steer::{SteerReport, SteerReports};
+use crate::entity::vehicle::steer::{RiderPaces, SteerReport, SteerReports, in_time};
 use crate::protection::settling::{Moment, Nearby};
 use crate::protection::{Exploit, Guard};
 use crate::server::game::types::BlockRegistryResource;
@@ -114,6 +114,7 @@ pub struct RidingInputs<'w, 's> {
     riders: Query<'w, 's, (), With<Riding>>,
     steering: Option<ResMut<'w, SteerReports>>,
     drivers: Option<ResMut<'w, crate::entity::mob::mounts::steer::DriverInputs>>,
+    paces: Local<'s, RiderPaces>,
 }
 
 /// ECS system: drain movement packet queue and apply state changes.
@@ -242,7 +243,7 @@ pub fn apply_movement(
                 }
                 // What it says of the vehicle or mount it rides, to be judged
                 // there.
-                if riding.riders.contains(entity) {
+                if riding.riders.contains(entity) && in_time(&mut riding.paces, entity, now) {
                     if let Some(steering) = riding.steering.as_mut() {
                         steering.push(entity, SteerReport::of(&pk));
                     }

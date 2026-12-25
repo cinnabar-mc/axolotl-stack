@@ -20,8 +20,8 @@
 //! on BDS.
 //!
 //! Block states and block actors turn with the box ([`turn`]). [INFERENCE] A
-//! save keeps the block actors and the mobs in the box, and a load puts them
-//! back, as the `.mcstructure` format has room for and the lang describes; the
+//! save keeps the block actors and the mobs, dropped items, orbs and falling blocks
+//! in the box, and a load puts them back, as the `.mcstructure` format has room for and the lang describes; the
 //! capture has neither. Integrity drops blocks at random from the seed, with a
 //! random of our own.
 //!
@@ -498,6 +498,44 @@ mod tests {
         assert_eq!(both.len(), 2);
         let want = DVec3::new(12.0 - first.x, first.y, 4.0 - first.z);
         assert!(both[1].distance(want) < 1e-3, "{both:?}, want {want}");
+    }
+
+    /// Items and orbs in the box are kept with it: a load makes new ones and
+    /// leaves those that lie there alone.
+    #[test]
+    fn items_and_orbs_are_saved_and_loaded() {
+        use crate::entity::components::transform::Position;
+        use crate::entity::components::{ItemEntityStack, RuntimeId};
+        use crate::entity::spawn_item_drop;
+        use crate::entity::xp_orb::{XpOrb, spawn_orb};
+        use crate::item::test_support::stack;
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        let at = DVec3::new(1.5, 70.0, 2.25);
+        spawn_item_drop(h.world(), at, stack("minecraft:diamond", 5), None).unwrap();
+        spawn_orb(h.world(), at, 7);
+        assert!(h.run(op, "/structure save loot 0 70 0 3 72 3").is_success());
+        assert!(
+            h.run(op, "/structure load loot 8 70 8 180_degrees")
+                .is_success()
+        );
+        let world = h.world();
+        let mut items = world.query::<(&ItemEntityStack, &Position, &RuntimeId)>();
+        let mut items: Vec<_> = items
+            .iter(world)
+            .map(|(stack, at, id)| (stack.0.item_id().to_owned(), stack.0.count, at.0, id.0))
+            .collect();
+        items.sort_by(|a, b| a.2.x.total_cmp(&b.2.x));
+        assert_eq!(items.len(), 2);
+        for item in &items {
+            assert_eq!((item.0.as_str(), item.1), ("minecraft:diamond", 5));
+        }
+        assert_eq!(items[0].2, at);
+        let want = DVec3::new(12.0 - at.x, at.y, 12.0 - at.z);
+        assert!(items[1].2.distance(want) < 1e-3, "{items:?}, want {want}");
+        assert_ne!(items[0].3, items[1].3, "a new actor");
+        let mut orbs = world.query::<&XpOrb>();
+        assert!(orbs.iter(world).map(|orb| orb.value).eq([7, 7]));
     }
 
     /// The edge of the numbers is far from everything loaded.

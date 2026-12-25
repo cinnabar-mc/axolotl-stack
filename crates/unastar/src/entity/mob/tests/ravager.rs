@@ -3,28 +3,35 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::actor_flags;
+use jolyne::valentine::types::EnumsActorEvent;
+use jolyne::valentine::{McpePacketData, actor_flags};
 
 use super::drowned::summon;
 use super::facets::{Arena, floor};
 use super::pets::{flag, wait};
-use super::raiders::{GROUND, PILLAGER, health, hit, still, tough_player};
+use super::raiders::{GROUND, PILLAGER, RAVAGER, health, hit, still, tough_player, without};
 use super::villager::fire;
-use crate::entity::components::{GameMode, OffhandSlot, PlayerState, Rotation, Velocity};
+use crate::entity::components::{
+    GameMode, OffhandSlot, PlayerInput, PlayerState, Rotation, Velocity,
+};
 use crate::entity::definition::components::MovementConfig;
-use crate::entity::mob::components::ravager::KnockbackRoarGoal;
-use crate::entity::mob::components::{MeleeAttackGoal, RandomStrollGoal};
+use crate::entity::mob::components::ravager::{KnockbackRoarGoal, TramplesConfig};
+use crate::entity::mob::components::{
+    HurtByTargetGoal, MeleeAttackGoal, MountPathingGoal, NearestAttackableTargetGoal,
+    RandomStrollGoal,
+};
+use crate::entity::mob::life::trample::reaches;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::*;
 use crate::entity::riding::riders_of;
 use crate::entity::systems::BlockSource;
+use crate::registry::block::StateValue;
+use crate::registry::collision::Aabb;
 use crate::server::game::item_use::shield::SneakTicks;
 use crate::server::game::world_stack;
 use crate::world::chunk::blocks::AIR;
 use crate::world::rules::{Difficulty, GameRule, GameRules};
 use unastar_data::actor_components::body::ActorDamageCause;
-
-const RAVAGER: &str = "minecraft:ravager";
 
 fn ravager(a: &mut Arena) -> Entity {
     let mob = a.adult(RAVAGER, GROUND);
@@ -32,30 +39,65 @@ fn ravager(a: &mut Arena) -> Entity {
     mob
 }
 
-/// `behavior.delayed_attack`: the hit lands 7 ticks after the swing began, and
-/// the next swing begins when the 15 ticks of this one are over.
+/// `behavior.delayed_attack` as on BDS 1.26.51: the swing sounds a tick after it
+/// began, the hit lands in the 6th with its actor event and its own sound, and
+/// the next swing begins after 31.
 #[test]
 fn a_ravagers_hit_lands_half_way_through_its_swing() {
     let mut a = floor(401, Difficulty::Normal, GameMode::Survival);
     let player = tough_player(&mut a);
     let mob = ravager(&mut a);
     let before = health(&mut a, player);
-    let (mut began, mut hurt) = (None, None);
     let place = GROUND + DVec3::X * 2.2;
+    let (mut swings, mut hurt) = (Vec::new(), None);
+    let mut shown = Vec::new();
+    let mut swinging = false;
+    a.packets();
     for tick in 0..200u64 {
         a.move_player(place);
         a.ticks(1);
-        if began.is_none() && flag(&mut a, mob, actor_flags::DELAYED_ATTACK) {
-            began = Some(tick);
+        let swings_now = flag(&mut a, mob, actor_flags::DELAYED_ATTACK);
+        if swings_now && !swinging {
+            swings.push(tick);
         }
-        if health(&mut a, player) < before {
+        swinging = swings_now;
+        for packet in a.packets() {
+            match packet {
+                McpePacketData::ActorEventPacket(event)
+                    if event.event_id == EnumsActorEvent::StartAttacking =>
+                {
+                    shown.push(("event", tick));
+                }
+                McpePacketData::LevelSoundEventPacket(sound)
+                    if &*sound.sound_event == "attack.strong" =>
+                {
+                    shown.push(("swing", tick));
+                }
+                McpePacketData::LevelSoundEventPacket(sound) if &*sound.sound_event == "attack" => {
+                    shown.push(("blow", tick));
+                }
+                _ => {}
+            }
+        }
+        if hurt.is_none() && health(&mut a, player) < before {
             hurt = Some(tick);
+            assert_eq!(before - health(&mut a, player), 12.0);
+        }
+        if swings.len() == 2 {
             break;
         }
     }
-    let (began, hurt) = (began.expect("it swings"), hurt.expect("it hits"));
-    assert_eq!(hurt - began, 7);
-    assert_eq!(before - health(&mut a, player), 12.0);
+    let [began, next] = swings[..] else {
+        panic!("it swings again: {swings:?}");
+    };
+    assert_eq!(hurt.expect("it hits") - began, 6);
+    assert_eq!(next - began, 31);
+    shown.retain(|(_, tick)| *tick < next);
+    let blow = began + 6;
+    assert_eq!(
+        shown,
+        [("swing", began + 1), ("event", blow), ("blow", blow)]
+    );
     a.move_player(GROUND + DVec3::X * 14.0);
     a.world().entity_mut(mob).remove::<MeleeAttackGoal>();
     a.ticks(2);
@@ -167,6 +209,82 @@ fn a_ravager_tramples_plants_and_leaves() {
     }
 }
 
+/// The blocks beside a ravager that stands still in `measured/technical/trample.json`:
+/// 101 kinds at two or three distances, and leaves at eleven. Three cells lie
+/// beside its box; where BDS took some of the three they are flowers it sets
+/// aside by their place, and where it took all around, they had fallen.
+#[test]
+fn a_ravager_breaks_what_bds_breaks_beside_it() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/trample.json"
+    ))
+    .unwrap();
+    let mut a = floor(407, Difficulty::Normal, GameMode::Creative);
+    let mob = still(&mut a, RAVAGER, GROUND);
+    let listed = a.world().get::<TramplesConfig>(mob).unwrap().clone();
+    let registry = crate::registry::BlockRegistry::vanilla();
+    let (mut broken, mut kept) = (0, 0);
+    for (name, case) in fixture["cases"].as_object().unwrap() {
+        let (block, how) = name.split_once(", ").unwrap_or(("oak_leaves", name));
+        let beside = ["touched", "stood in", "stood deep in"].contains(&how);
+        if !beside && !how.ends_with("from its side") {
+            continue;
+        }
+        let value = |what: &str| {
+            let rows = case["rows"].as_array().unwrap().iter();
+            let rows = rows.chain(case["only"][0].as_array().into_iter().flatten());
+            rows.filter(|row| row[1] == what).last().map(|row| &row[2])
+        };
+        let gone = value("gone").unwrap().as_array().unwrap().len();
+        if gone != 0 && gone != 3 {
+            continue;
+        }
+        // `wheat ["growth"=7]`
+        let (kind, property) = block.split_once(" [").unwrap_or((block, ""));
+        let entry = registry.get_by_name(&format!("minecraft:{kind}")).unwrap();
+        let mut state = entry.default_state_id;
+        if let Some((key, number)) = property.trim_end_matches(']').split_once('=') {
+            let number = StateValue::Int(number.parse().unwrap());
+            let key = key.trim_matches('"');
+            state = entry.with_state_value(state, key, number).unwrap();
+        }
+        let middle = value("box").unwrap();
+        let [x, z] = [0, 1].map(|axis| middle[axis].as_f64().unwrap());
+        let body = Aabb::from_feet(DVec3::new(x, 0.0, z), 1.95, 2.2);
+        let ours = (-1..=1)
+            .filter(|&z| listed.0.contains(state) && reaches(body, IVec3::new(2, 0, z), state))
+            .count();
+        assert_eq!(ours, gone, "{name}");
+        broken += usize::from(gone == 3);
+        kept += usize::from(gone == 0);
+    }
+    assert!(broken > 70 && kept > 60, "{broken} broken, {kept} kept");
+}
+
+/// A shield that is hit is pushed 1.2 along, and half as far when the block
+/// stuns the ravager (BDS 1.26.51).
+#[test]
+fn a_block_that_stuns_pushes_half_as_far() {
+    let mut a = floor(408, Difficulty::Normal, GameMode::Survival);
+    let player = tough_player(&mut a);
+    a.move_player(GROUND + DVec3::X * 2.2);
+    let mut seen = [false; 2];
+    for _ in 0..30 {
+        let mob = still(&mut a, RAVAGER, GROUND);
+        a.world().get_mut::<PlayerInput>(player).unwrap().velocity = DVec3::ZERO;
+        combat::roar::blocked(a.world(), mob, player);
+        let push = a.world().get::<PlayerInput>(player).unwrap().velocity;
+        a.ticks(1);
+        let stunned = flag(&mut a, mob, actor_flags::STUNNED);
+        let bds = if stunned { 0.6 } else { 1.2 };
+        assert!((push.x - bds).abs() < 1e-3, "{push}, stunned {stunned}");
+        assert!((push.y - 0.4).abs() < 1e-3, "{push}");
+        seen[usize::from(stunned)] = true;
+        a.world().despawn(mob);
+    }
+    assert_eq!(seen, [true; 2]);
+}
+
 /// `addrider`, `rideable`: the riders of a raid come seated, and are raiders by
 /// their own definition.
 #[test]
@@ -219,4 +337,63 @@ fn a_ravager_lives_and_dies_by_its_definition() {
         "{drops:?}"
     );
     assert_eq!(a.take_orbs().iter().sum::<u32>(), 20);
+}
+
+/// `behavior.look_at_player`, `behavior.look_at_entity`: a ravager turns its head
+/// to a player and to a cow within its 45 degrees of view, not to one beside it.
+#[test]
+fn a_ravager_looks_at_what_is_before_it() {
+    let ahead = 4.0 * DVec3::new(18f64.to_radians().sin(), 0.0, 18f64.to_radians().cos());
+    for (cow, place, looks) in [
+        (false, ahead, true),
+        (false, DVec3::X * 4.0, false),
+        (true, ahead, true),
+        (true, DVec3::X * 4.0, false),
+    ] {
+        let mut a = floor(407, Difficulty::Normal, GameMode::Creative);
+        let mob = ravager(&mut a);
+        if cow {
+            a.move_player(GROUND - DVec3::splat(14.0).with_y(0.0));
+            still(&mut a, "minecraft:cow", GROUND + place);
+        } else {
+            a.move_player(GROUND + place);
+        }
+        let mut farthest = 0.0f32;
+        let looked = (0..2400).any(|_| {
+            a.ticks(1);
+            let yaw = a.world().get::<Rotation>(mob).unwrap().head_yaw;
+            farthest = farthest.max(yaw.abs());
+            (yaw + 18.0).abs() < 1.0
+        });
+        assert_eq!(looked, looks, "a cow: {cow}, at {place}");
+        assert!(looks || farthest < 1.0, "it turned {farthest}");
+    }
+}
+
+/// `behavior.mount_pathing`: a ravager that sees nobody to fight itself takes its
+/// pillager to the player that one is after.
+#[test]
+fn a_ravager_takes_its_rider_to_its_target() {
+    for goal in [true, false] {
+        let mut a = floor(408, Difficulty::Normal, GameMode::Survival);
+        tough_player(&mut a);
+        let player = GROUND + DVec3::X * 11.0;
+        a.move_player(player);
+        let event = "minecraft:spawn_with_pillager_rider";
+        let mob = summon(&mut a, RAVAGER, event, GROUND, 0.0);
+        a.world().entity_mut(mob).remove::<(
+            HurtByTargetGoal,
+            NearestAttackableTargetGoal,
+            RandomStrollGoal,
+        )>();
+        if !goal {
+            without::<MountPathingGoal>(&mut a, mob);
+        }
+        let came = (0..800).any(|_| {
+            a.ticks(1);
+            a.feet(mob).distance(player) < 5.0
+        });
+        assert_eq!(came, goal, "it is at {}", a.feet(mob));
+        assert_eq!(riders_of(a.world(), mob).len(), 1);
+    }
 }

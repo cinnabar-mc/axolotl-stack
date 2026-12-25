@@ -1,7 +1,7 @@
 //! Blocks a projectile breaks by hitting them: chorus flowers, which drop
 //! themselves, decorated pots, which fall apart into what a pickaxe makes of
 //! them, and pointed dripstone, by tridents only; and those that only feel the
-//! hit ([`touch`]).
+//! hit ([`touch`]), or are lit by one that burns.
 //!
 //! `projectilesCanBreakBlocks` turns it off. A player's projectile breaks what
 //! the player may break, a mob's what `mobGriefing` allows, and nobody's (a
@@ -10,9 +10,10 @@
 //! is measured on BDS 1.26.51.
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use unastar_data::actor_identifiers::ActorType;
 
+use super::enchanted::ArrowEnchants;
 use super::incendiary::BEFORE_FACE;
 use crate::entity::components::{GameMode, Player, Velocity};
 use crate::entity::mob::MobKind;
@@ -20,6 +21,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
 use crate::server::game::blocks::destroy_block_by;
 use crate::server::game::client_packets::permissions::{Ability, may};
+use crate::server::game::item_use::on_block;
 use crate::world::rules::GameRules;
 use crate::world::weather::rule_on;
 
@@ -80,9 +82,16 @@ pub(super) fn strike(
     true
 }
 
-/// `projectile`, flying along `flight`, hit a block at `at` that it did not
-/// break: a target gives power and a big dripleaf tips over.
-pub(super) fn touch(world: &mut World, projectile: Entity, at: DVec3, flight: DVec3) {
+/// `projectile` of `owner`, flying along `flight`, hit a block at `at` that it did
+/// not break: a target gives power, a big dripleaf tips over and a flaming arrow
+/// or a fireball lights a campfire (Java Edition), where its owner may build.
+pub(super) fn touch(
+    world: &mut World,
+    projectile: Entity,
+    owner: Option<Entity>,
+    at: DVec3,
+    flight: DVec3,
+) {
     let Some(kind) = world
         .get::<MobKind>(projectile)
         .map(|kind| kind.0.actor_type)
@@ -95,6 +104,19 @@ pub(super) fn touch(world: &mut World, projectile: Entity, at: DVec3, flight: DV
     let arrow = matches!(kind, ActorType::Arrow | ActorType::ThrownTrident);
     crate::server::game::redstone::target::struck(world, cell, at, arrow);
     crate::server::game::block_update::stepped::shot(world, cell);
+    let burns = matches!(kind, ActorType::Fireball | ActorType::SmallFireball)
+        || world
+            .get::<ArrowEnchants>(projectile)
+            .is_some_and(|enchants| enchants.flame);
+    if burns && is_campfire(world, cell) && allowed(world, owner) {
+        on_block::light_at(world, cell);
+    }
+}
+
+fn is_campfire(world: &World, pos: IVec3) -> bool {
+    let block = world.block_at(pos);
+    let block = block.and_then(|state| world.registry().block_id(state));
+    matches!(block, Some(BlockId::CAMPFIRE | BlockId::SOUL_CAMPFIRE))
 }
 
 fn allowed(world: &World, owner: Option<Entity>) -> bool {

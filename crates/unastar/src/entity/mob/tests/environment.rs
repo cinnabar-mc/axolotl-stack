@@ -618,6 +618,8 @@ fn mobs_follow_a_player_up_scaffolding() {
     for identifier in [
         "minecraft:endermite",
         "minecraft:silverfish",
+        "minecraft:fox",
+        "minecraft:rabbit",
         "minecraft:zombie",
     ] {
         let mut a = floor(308, Difficulty::Normal, GameMode::Survival);
@@ -631,6 +633,10 @@ fn mobs_follow_a_player_up_scaffolding() {
         a.move_player(DVec3::new(12.5, 67.0, 12.5));
         let player = a.player;
         let mob = a.adult(identifier, DVec3::new(8.5, SURFACE, 12.5));
+        if ["minecraft:fox", "minecraft:rabbit"].contains(&identifier) {
+            // Neither would come by itself.
+            super::row_facets::borrow_hunt(&mut a, mob, "minecraft:endermite");
+        }
         let climbs = identifier != "minecraft:zombie";
         assert_eq!(
             a.world()

@@ -43,6 +43,10 @@ use crate::entity::mob::state::{Dead, MeleeAttackedOnce};
 use crate::registry::collision::Aabb;
 use crate::world::rules::Difficulty;
 
+/// Ticks a delayed attack rests after its swing; the next begins in the tick
+/// after (BDS 1.26.51's ravager swings for 15 ticks and again 31 after it began).
+const SWING_PAUSE_TICKS: i32 = 15;
+
 /// Runtime state of the melee goal.
 #[derive(Debug, Default)]
 pub struct MeleeState {
@@ -53,7 +57,7 @@ pub struct MeleeState {
     /// The target position the current path was computed for (x, box
     /// bottom, z); zero before the first path.
     last_target: DVec3,
-    /// How many ticks ago a delayed attack began, while it lasts.
+    /// How many ticks ago a delayed attack began, until the next may begin.
     swing: Option<i32>,
     /// The stomp reach's clock while a stomp goal runs.
     pub(super) stomp: Option<StompClock>,
@@ -257,14 +261,17 @@ impl GoalContext<'_> {
             return;
         };
         let now = began + 1;
-        if now == hit_ticks && in_reach && self.notices(target) {
-            self.effects.attack = Some(target.entity);
+        if now == 1 {
             self.effects.sounds.extend(sound.map(Arc::from));
         }
-        self.states.melee.swing = (now < goal.cooldown_ticks).then_some(now);
-        if now >= goal.cooldown_ticks {
+        if now == hit_ticks && in_reach && self.notices(target) {
+            self.effects.attack = Some(target.entity);
+        }
+        if now == goal.cooldown_ticks {
             self.effects.flags.push((DELAYED_ATTACK, false));
         }
+        let rests = goal.cooldown_ticks + SWING_PAUSE_TICKS;
+        self.states.melee.swing = (now < rests).then_some(now);
     }
 
     /// What a hit reaches: the mob's box, wider by the goal's reach. `None`

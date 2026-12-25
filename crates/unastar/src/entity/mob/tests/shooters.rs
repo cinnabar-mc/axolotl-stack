@@ -24,8 +24,9 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::fire;
 use crate::entity::mob::components::{
-    FloatWanderGoal, KnockbackPower, MeleeAttackGoal, OnHurt, RandomLookAroundGoal,
-    RandomStrollGoal, RangedAttackGoal, TargetNearbySensorConfig, TeleportConfig,
+    FloatWanderGoal, KnockbackPower, MeleeAttackGoal, NearestAttackableTargetGoal, OnHurt,
+    PrioritizedTargetGoal, RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal,
+    TargetNearbySensorConfig, TeleportConfig,
 };
 use crate::entity::mob::interaction::actions::MobActionQueue;
 use crate::entity::mob::state::{AttackTarget, Dead, LastHurt};
@@ -259,8 +260,9 @@ fn a_ghast_only_flies_where_it_fits() {
 
 /// `follow_range`: a mob whose target goal authors no `within_radius` keeps
 /// its target within its follow range (the blaze's 48, the ghast's, iron
-/// golem's and enderman's 64, the dolphin's 48 and the 1,024 of the bee and the
-/// turtle), one without the component within 16. (BDS
+/// golem's and enderman's 64, the dolphin's 48, the breeze's 32 and the 1,024 of
+/// the bee and the turtle; the piglins' and the ravager's 64 once their own
+/// radius is gone), one without the component within 16. (BDS
 /// 1.26.51's enderman kept chasing a player 17 to 40 blocks away.)
 #[test]
 fn mobs_keep_their_target_within_their_follow_range() {
@@ -273,6 +275,11 @@ fn mobs_keep_their_target_within_their_follow_range() {
         ("minecraft:bee", 52.0, true),
         ("minecraft:dolphin", 40.0, true),
         ("minecraft:turtle", 52.0, true),
+        ("minecraft:breeze", 28.0, true),
+        ("minecraft:breeze", 36.0, false),
+        ("minecraft:piglin", 52.0, true),
+        ("minecraft:piglin_brute", 52.0, true),
+        ("minecraft:ravager", 52.0, true),
         (SKELETON, 24.0, false),
     ] {
         let mut a = quiet(14, Difficulty::Normal, GameMode::Creative);
@@ -281,6 +288,12 @@ fn mobs_keep_their_target_within_their_follow_range() {
         a.world()
             .entity_mut(mob)
             .remove::<(RandomStrollGoal, TeleportConfig)>();
+        // These look for targets within a radius of their own, which goes first.
+        if identifier.contains("piglin") || identifier == "minecraft:ravager" {
+            a.world()
+                .entity_mut(mob)
+                .remove::<(NearestAttackableTargetGoal, PrioritizedTargetGoal)>();
+        }
         let cow = dummy(&mut a, COW, home + DVec3::X * 12.0);
         a.ticks(1);
         combat::hurt_mob(a.world(), mob, plain_hit(1.0, Some(cow)));

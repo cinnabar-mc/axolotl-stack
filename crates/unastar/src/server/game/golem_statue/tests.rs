@@ -12,6 +12,7 @@ use crate::entity::mob::gear::{GearSlot, put_in_slot};
 use crate::server::game::capture_replay::Replay;
 use crate::server::game::item_use::on_block::use_on_block;
 use crate::server::game::{block_use, world_stack};
+use crate::world::weather::lightning;
 
 /// On the replay's stone floor, in reach of the player.
 const SPOT: IVec3 = IVec3::new(2, -60, 0);
@@ -165,6 +166,37 @@ fn a_golem_turns_into_a_statue_and_back() {
     h.tick();
     assert!(h.world().get::<Timer>(golem).is_some(), "it ages again");
     assert!(h.world().get::<PlaceBlockGoal>(golem).is_none());
+}
+
+/// Lightning takes the oxidation off a statue, which keeps its golem and its pose;
+/// a waxed one stays as it is, like other waxed copper.
+#[test]
+fn lightning_cleans_a_statue_but_not_a_waxed_one() {
+    for stage in ["", "exposed_", "weathered_", "oxidized_"] {
+        for waxed in [false, true] {
+            let mut h = Replay::new();
+            let wax = if waxed { "waxed_" } else { "" };
+            let name = format!("{wax}{stage}copper_golem_statue");
+            h.set(SPOT, &format!("minecraft:{name}"));
+            block_actors::give_default(h.world(), SPOT);
+            let feet = SPOT.as_dvec3() + DVec3::new(3.5, 0.0, 0.5);
+            let golem = spawn_mob(h.world(), GOLEM, feet, 0.0, SpawnCause::Spawned).unwrap();
+            take_in(h.world(), SPOT, golem);
+            h.world().despawn(golem);
+            set_pose(h.world(), SPOT, |_| 2);
+            let top = SPOT.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
+            lightning::summon(h.world(), top);
+            let left = if waxed {
+                name.as_str()
+            } else {
+                "copper_golem_statue"
+            };
+            assert_eq!(block(&mut h), left, "{name}");
+            assert_eq!(pose_at(&mut h), 2, "{name}");
+            let actor = block_actors::read(h.world(), SPOT).unwrap();
+            assert!(saved_golem(&actor).is_some(), "{name}");
+        }
+    }
 }
 
 /// A statue nobody turned into gives a new golem; one whose saved golem is

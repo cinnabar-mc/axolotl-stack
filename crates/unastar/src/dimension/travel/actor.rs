@@ -56,18 +56,29 @@ use unastar_data::actor_identifiers::ActorType;
 /// in it stays, and so does the pig), not the wither, nothing bound to its
 /// dimension, and not what lies still in a block or hangs on somebody.
 pub(in crate::dimension) fn may_go(world: &World, actor: Entity) -> bool {
+    let wither = world
+        .get::<MobKind>(actor)
+        .is_some_and(|kind| kind.0.actor_type == ActorType::Wither);
+    !wither && may_be_sent(world, actor) && rides_alone(world, actor)
+}
+
+/// Whether `actor` neither rides nor is ridden.
+fn rides_alone(world: &World, actor: Entity) -> bool {
+    world.get::<Riding>(actor).is_none() && riders_of(world, actor).is_empty()
+}
+
+/// Whether a command may send `actor`, which is no player, to another dimension:
+/// a mob, an item or an orb that is not bound to where it is.
+pub(super) fn may_be_sent(world: &World, actor: Entity) -> bool {
     let Ok(entity) = world.get_entity(actor) else {
         return false;
     };
-    let wither = entity
-        .get::<MobKind>()
-        .is_some_and(|kind| kind.0.actor_type == ActorType::Wither);
-    !(wither
-        || entity.contains::<Dead>()
+    let goes = entity.contains::<MobKind>()
+        || entity.contains::<DroppedItem>()
+        || entity.contains::<XpOrb>();
+    goes && !(entity.contains::<Dead>()
         || entity.contains::<StaysInDimension>()
-        || entity.contains::<Riding>()
         || entity.contains::<PendingRiders>()
-        || !riders_of(world, actor).is_empty()
         || entity.contains::<Stuck>()
         || entity.contains::<AreaEffectCloud>()
         || entity.contains::<ThrownEye>()
@@ -227,7 +238,11 @@ impl Kind {
 /// holds it back that was not so when it set out.
 fn pack(world: &mut World, actor: Entity, arrival: Arrival) -> Option<Packed> {
     world.get_entity_mut(actor).ok()?.take::<Departing>()?;
-    if !may_go(world, actor) {
+    let goes = match arrival {
+        Arrival::At { .. } => may_be_sent(world, actor) && rides_alone(world, actor),
+        _ => may_go(world, actor),
+    };
+    if !goes {
         return None;
     }
     if world.get::<Leashed>(actor).is_some() {
@@ -319,7 +334,7 @@ fn unpack(world: &mut World, packed: Packed) -> Result<(), Box<Packed>> {
                 mob
             }
             Err(error) => {
-                tracing::error!(id, %error, "An actor could not go through a portal; it stays");
+                tracing::error!(id, %error, "An actor could not change dimension; it stays");
                 return Err(Box::new(Packed {
                     was,
                     arrival,
@@ -364,9 +379,12 @@ fn unpack(world: &mut World, packed: Packed) -> Result<(), Box<Packed>> {
             actor
         }
     };
-    world
-        .entity_mut(actor)
-        .insert((Position(feet), velocity, runtime_id, CameThrough::NOW));
+    let mut placed = world.entity_mut(actor);
+    placed.insert((Position(feet), velocity, runtime_id));
+    match arrival {
+        Arrival::At { yaw, pitch, .. } => placed.insert(Rotation::new(yaw, pitch)),
+        _ => placed.insert(CameThrough::NOW),
+    };
     if let Some(tags) = tags {
         world.entity_mut(actor).insert(tags);
     }

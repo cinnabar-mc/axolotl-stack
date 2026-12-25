@@ -970,3 +970,30 @@ fn a_hook_on_the_ground_does_not_stay_forever() {
     assert_eq!(pond.hooks(), 0);
     assert!(pond.hook().is_none());
 }
+
+/// `transient`: a hook that is out is saved with no chunk, whatever else floats
+/// beside it is.
+#[test]
+fn a_hook_is_not_saved() {
+    use crate::entity::mob::persistence::snapshot_chunks;
+    let mut pond = Pond::new();
+    let hook = pond.cast(&cast_named("water 1"));
+    pond.float(hook);
+    let at = pond.at(hook);
+    let world = pond.world();
+    let snowball = "minecraft:snowball";
+    spawn_mob(world, snowball, at + DVec3::Y, 0.0, SpawnCause::Spawned).unwrap();
+    let chunks: Vec<Entity> = {
+        let manager = world.resource::<ChunkManager>();
+        (-1..=1)
+            .flat_map(|x| (-1..=1).map(move |z| (x, z)))
+            .filter_map(|(x, z)| manager.get_by_coords(x, z))
+            .collect()
+    };
+    let saved: usize = snapshot_chunks(world, &chunks, false)
+        .into_iter()
+        .filter_map(|snapshot| snapshot.column)
+        .map(|column| column.actors.len())
+        .sum();
+    assert_eq!(saved, 1, "the snowball alone");
+}

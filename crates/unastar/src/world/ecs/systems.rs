@@ -1095,8 +1095,15 @@ pub fn flush_pending_viewers(
     chunk_manager.pending_viewers = still_pending;
 }
 
-/// System: Update ChunkStateFlags::TICKING: chunks within the simulation
-/// distance of a player and chunks of ticking areas tick.
+/// Whether a chunk `x` and `z` chunks from a player's ticks at a simulation
+/// distance: a diamond with cut tips, on BDS 1.26.51
+/// (`unastar-data/data/measured/technical/shape.json`).
+fn ticks_beside(x: i32, z: i32, distance: i32) -> bool {
+    x.abs().max(z.abs()) <= distance && x.abs() + z.abs() <= distance + 1
+}
+
+/// System: Update ChunkStateFlags::TICKING: the chunks around a player
+/// ([`ticks_beside`]) and those of ticking areas tick.
 ///
 /// OPTIMIZED (Phase 2): Uses bitflags mutation instead of component insert/remove,
 /// avoiding all archetype thrashing. Reuses a persistent HashSet via ChunkTickingState
@@ -1130,7 +1137,9 @@ pub fn update_chunk_ticking(
 
         for x in (cx - sim_dist)..=(cx + sim_dist) {
             for z in (cz - sim_dist)..=(cz + sim_dist) {
-                ticking_state.should_tick.insert((x, z));
+                if ticks_beside(x - cx, z - cz, sim_dist) {
+                    ticking_state.should_tick.insert((x, z));
+                }
             }
         }
     }
@@ -1292,6 +1301,34 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
 
 #[cfg(test)]
 mod tests {
+    /// The chunks that tick around a player at each distance BDS was asked
+    /// for (`measured/technical/shape.json`).
+    #[test]
+    fn a_player_ticks_the_chunks_it_ticks_on_bds() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../unastar-data/data/measured/technical/shape.json"
+        ))
+        .unwrap();
+        let cases = fixture["cases"].as_object().unwrap();
+        for (name, case) in cases {
+            let distance: i32 = name.trim_start_matches("distance ").parse().unwrap();
+            // The player stands in chunk 0, 0 at first.
+            let bds = case["rows"][0][2].as_object().unwrap();
+            for x in -distance - 2..=distance + 2 {
+                let span = bds.get(&x.to_string()).map(|span| {
+                    let (low, high) = span.as_str().unwrap().split_once("..").unwrap();
+                    low.parse::<i32>().unwrap()..=high.parse().unwrap()
+                });
+                for z in -distance - 2..=distance + 2 {
+                    let ticks = span.as_ref().is_some_and(|span| span.contains(&z));
+                    let ours = super::ticks_beside(x, z, distance);
+                    assert_eq!(ours, ticks, "{name}: {x}, {z}");
+                }
+            }
+        }
+        assert_eq!(cases.len(), 6);
+    }
+
     use super::*;
 
     #[test]
