@@ -43,17 +43,20 @@ pub(super) fn item(world: &World, pos: IVec3) -> Option<ItemStack> {
     Some(bed.with_damage(colour))
 }
 
-/// The translation key of a bed item (`item.bed.red.name`, as BDS 1.26.51 names a
-/// picked one). The colours have the words of the wool with the same data value.
+/// The translation key of the item of a bed (`item.bed.red.name`, as BDS 1.26.51 names a
+/// picked one) or a banner (`item.banner.black.name`), whose colours count the other way.
+/// The colours have the words of the wool with the same data value.
 pub(crate) fn name(item: &ItemStack) -> Option<String> {
-    if item.item_id() != BED {
-        return None;
-    }
+    let (kind, colour) = match item.item_id() {
+        BED => ("bed", item.damage),
+        "minecraft:banner" => ("banner", 15_i16.saturating_sub(item.damage)),
+        _ => return None,
+    };
     let wools = unastar_data::legacy_names::vanilla();
-    let (wool, _) = wools.item("wool", i32::from(item.damage))?;
+    let (wool, _) = wools.item("wool", i32::from(colour))?;
     let word = unastar_data::block_names::name_key(&unastar_data::item_identity::qualify(wool))?
         .strip_prefix("tile.wool.")?
         .strip_suffix(".name")?;
-    let key = format!("item.bed.{word}.name");
+    let key = format!("item.{kind}.{word}.name");
     unastar_data::lang::en_us().get(&key).map(|_| key)
 }

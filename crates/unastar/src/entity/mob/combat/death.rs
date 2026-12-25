@@ -29,6 +29,7 @@ use crate::entity::definition::apply_pending_definition;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
+use crate::entity::mob::boss::wither;
 use crate::entity::mob::combat::send_actor_event;
 use crate::entity::mob::components::{ExperienceRewardConfig, LootConfig};
 use crate::entity::mob::events::{held_item, is_family};
@@ -65,6 +66,9 @@ pub fn last_hit_by_player(world: &World, mob: Entity) -> bool {
     if let Some(dying) = world.get::<Dying>(mob) {
         return dying.killed_by_player;
     }
+    if let Some(fading) = world.get::<wither::Fading>(mob) {
+        return fading.killed_by_player;
+    }
     let now = world.resource::<TickCounter>().current;
     let recent = |tick: u64| now.saturating_sub(tick) < constants::LAST_HIT_BY_PLAYER_TICKS;
     world
@@ -83,8 +87,13 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     if crate::entity::dragon::falls(world, mob) {
         return;
     }
-    let now = world.resource::<TickCounter>().current;
     let killed_by_player = last_hit_by_player(world, mob);
+    if wither::fades(world, mob, killed_by_player) {
+        struck_down(world, mob);
+        remembered(world, mob);
+        return;
+    }
+    let now = world.resource::<TickCounter>().current;
     let absorbed = feed_catalyst(world, mob);
     world.entity_mut(mob).insert((
         Dead,
@@ -94,12 +103,37 @@ pub fn begin_death(world: &mut World, mob: Entity) {
             absorbed,
         },
     ));
+    struck_down(world, mob);
+    leave_things(world, mob, killed_by_player);
+    remembered(world, mob);
+}
+
+/// The long death of a wither is over: it leaves what it had now, and its experience and
+/// itself go in the next tick.
+pub(in crate::entity::mob) fn end_fading(world: &mut World, mob: Entity, killed_by_player: bool) {
+    let now = world.resource::<TickCounter>().current;
+    let absorbed = feed_catalyst(world, mob);
+    world.entity_mut(mob).insert(Dying {
+        remove_at_tick: now + 1,
+        killed_by_player,
+        absorbed,
+    });
+    send_actor_event(world, mob, EnumsActorEvent::Death, 0);
+    leave_things(world, mob, killed_by_player);
+}
+
+/// `mob` is seen to die.
+fn struck_down(world: &mut World, mob: Entity) {
     by_actor(world, mob, GameEvent::EntityDie);
     send_actor_event(world, mob, EnumsActorEvent::Death, 0);
     // What an event of this tick changed counts: a pig or sheep sheared right
     // before the blow already gave its saddle or wool.
     apply_pending_definition(world, mob);
     super::regeneration::reward_killer(world, mob);
+}
+
+/// `mob` drops what it had.
+fn leave_things(world: &mut World, mob: Entity, killed_by_player: bool) {
     // Everything it leaves falls from its feet.
     if let Some(feet) = world.get::<Position>(mob).map(|position| position.0) {
         let feet = crate::entity::riding::above_floor(world, mob, feet);
@@ -114,6 +148,10 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     crate::entity::mob::gear::inventory::drop_inventory(world, mob, true);
     crate::entity::mob::mounts::storage::drop_chest(world, mob);
     crate::entity::mob::gear::body::drop_on_death(world, mob);
+}
+
+/// What the death of `mob` means to others.
+fn remembered(world: &mut World, mob: Entity) {
     tell_killer(world, mob);
     crate::entity::mob::life::celebrate::hunted(world, mob);
     crate::entity::effects::parting::died(world, mob);
