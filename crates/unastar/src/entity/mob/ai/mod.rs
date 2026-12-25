@@ -111,7 +111,7 @@ pub use self::climb::sync_wall_climbing;
 pub use self::flight::FlightBudget;
 pub(crate) use self::fly::solid;
 pub use self::melee::{StompClock, StompStep, tick_stomp_attacks};
-pub use self::path::PathBlockTable;
+pub use self::path::{PathBlockTable, WalkBudget};
 pub use self::vex::tick_charge_hits;
 pub(crate) use self::wither::SkullShot;
 

@@ -726,6 +726,8 @@ impl GameServer {
             .add_observer(crate::world::weather::lightning::rods_loaded);
         ecs.world_mut()
             .init_resource::<crate::entity::mob::ai::FlightBudget>();
+        ecs.world_mut()
+            .init_resource::<crate::entity::mob::ai::WalkBudget>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut()

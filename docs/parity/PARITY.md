@@ -397,6 +397,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a use while a boost runs does nothing and costs nothing: `minecraft:pig/boostable`, `minecraft:strider/boostable`
 - a vehicle finds what it pushes 0.2 beside its box, once a tick: `minecraft:boat/pushable_by_entity`, `minecraft:chest_boat/pushable_by_entity`, `minecraft:chest_minecart/pushable_by_entity`, `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:hopper_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
 - a vehicle stops at and rests on every stackable actor, of another kind too: `minecraft:boat/is_stackable`, `minecraft:chest_boat/is_stackable`, `minecraft:chest_minecart/is_stackable`, `minecraft:hopper_minecart/is_stackable`, `minecraft:minecart/is_stackable`, `minecraft:tnt_minecart/is_stackable`
+- a village lives with a player within 136 blocks (villagers take jobs): BDS's took one with a player 128 blocks away and none with one 144 away: `minecraft:villager_v2/dweller`
 - a villager looks at the clock every 10 ticks and follows a new hour between min_delay_secs and max_delay_secs later, evenly drawn: `minecraft:villager_v2/scheduler`
 - a villager looks for a mate one tick in 500, within 8 blocks and 3 up or down, and they stay together for 300 ticks (Java Edition 1.13): `minecraft:villager_v2/behavior.make_love`
 - a villager needs a bed before it takes a job site: `minecraft:villager_v2/dweller`
@@ -991,6 +992,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 Limits and storage rules of our own server, on purpose. BDS is not asked about them, and they keep no row from `verified`.
 
+- 512 search nodes with weights, then a search without; all walkers share 8192 nodes a tick: `minecraft:iron_golem/preferred_path`, `minecraft:villager_v2/preferred_path`
 - a path keeps at most 1024 search nodes, so a bee does not find its way around a wall of about 30 by 10 blocks: `minecraft:bee/navigation.hover`
 - a path keeps at most 1024 search nodes, so a parrot does not find its way around a wall of about 30 by 10 blocks: `minecraft:parrot/navigation.fly`
 - a path keeps at most 1024 search nodes, so an allay does not find its way around a wall of about 30 by 10 blocks: `minecraft:allay/navigation.hover`
@@ -2165,6 +2167,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player's feet are 0.4 below its seat (actor data key 56 is the seat + 1.22001), as public BDS 1.26.51 captures send it for a horse and a donkey: `mobs.riding`
 - a predicting client gets CorrectPlayerMovePrediction for the vehicle when it has its mount more than 0.5 blocks and three ticks of its speed from the server's, at most every 10 ticks, and no moves of its own mount until it stops predicting it, when one update says everything: `mobs.riding`
 - a pulled actor gets a tenth of the way to its owner and a lift fitted to one captured cow: `player.fishing`
+- a raid goes on with a player within 136 blocks of its middle: BDS's stood still with the player 600 blocks away, the distance is that of villagers taking jobs, itself only known to be between 128 and 144: `mobs.raids`
 - a raid stands still while the middle of its village or all its villagers are not loaded, is saved under a name of ours (`unastar_raids`), and is lost if the village is no village 60 seconds after it is loaded again: `mobs.raids`
 - a recipe-book craft for several crafts, several stacks or at the crafting table follows the one recorded craft (one log, four planks); the counts a request gives with its ingredients are not compared: `crafting.recipe_book`
 - a request that dyes several boxes or bundles with different contents at once is refused; each alone keeps its own: `crafting.recipe_book`
@@ -2183,6 +2186,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a ticking chunk has one column looked at every 16 ticks on average: water freezes and snow settles in block light under 10; ice and snow melt above 11: `world.weather`
 - a ticking chunk is struck once in 100000 ticks at a lightning level over 0.9, only where it rains: `world.weather`
 - a tier the trader reached shows on the next screen at once, and on the trader 40 ticks after the customer left, with 200 ticks of regeneration (Minecraft Wiki): `crafting.trading`
+- a village lives with a player within 136 blocks (villagers take jobs): BDS's took one with a player 128 blocks away and none with one 144 away: `mobs.villages`
 - a visitor has none of the six member abilities: `player.abilities_permissions`
 - a visitor picks items up, hatches chicks from the eggs it throws and gets experience from bottles, but its water puts out no fire: `player.abilities_permissions`
 - a wait of 100 to 600 ticks before Lure (the four captured waits with Lure III, 80 and three times 20 ticks, fit it better than 100 to 900): `player.fishing`
@@ -2376,6 +2380,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - after a crash what is built and who is there decides which of record and chunks is right: ours; decision 0132 lists the windows that stay: `mobs.end_fight`
 - at most 128 fires tick in one server tick (our safety limit): `world.fire`
 - at most 128 stored actors of a chunk come into the world a tick: ours: `world.persistence`
+- at most 32 raiders with those that joined or ride: `mobs.raids`
 - at most 64 actors change dimension in a tick: `world.dimensions`
 - at most 64 raids at a time and 64 heroes of one: limits of ours: `mobs.raids`
 - how many violations a client may have standing before `on_violation = "kick"` disconnects it, and how fast they are forgiven (docs/guides/protection.md): honest clients on bad connections were not measured: `platform.server_config`

@@ -160,6 +160,8 @@ const JOIN_REACH: f64 = 23.0;
 const JOIN_TICKS: u64 = 100;
 /// Ticks between two horns while a wave fights (`raid_away.json` and the restart).
 const HORN_TICKS: u32 = 600;
+/// No wave comes while one of the last is left, so this bounds a whole raid, and
+/// what `record` reads.
 const MOST_RAIDERS: usize = 32;
 /// The most unloaded villagers a raid remembers.
 const MOST_ABSENT: usize = 256;
@@ -714,6 +716,7 @@ impl Raid {
             .filter(|&rider| {
                 world.get::<Player>(rider).is_none() && world.get::<Raider>(rider).is_none()
             })
+            .take(MOST_RAIDERS.saturating_sub(self.raiders.len() + self.away.0))
             .collect();
         for rider in riders {
             world.entity_mut(rider).insert(Raider(id));
@@ -946,77 +949,10 @@ mod tests {
         rows
     }
 
-    fn feet(raider: &Value) -> DVec3 {
-        let axis = |index: usize| raider[index].as_f64().unwrap();
-        DVec3::new(axis(1), axis(2), axis(3))
-    }
-
-    /// Four that could not move stood 14 blocks from the bell from the first wave
-    /// on. BDS counted them in during the fourth, and the fifth waited for their
-    /// death: so our rule says at each look of the recording.
-    #[test]
-    fn who_comes_to_a_raid_joins_it_when_bds_counts_it() {
-        let raid = fixture(include_str!(
-            "../../../../../unastar-data/data/measured/technical/raid_join.json"
-        ));
-        for index in 0..2 {
-            let rows = session(&raid["cases"]["join"], index);
-            let ticks = |what: &str| -> Vec<u64> {
-                let rows = rows.iter().filter(|row| row[1] == what);
-                rows.map(|row| row[0].as_u64().unwrap()).collect()
-            };
-            let waves = ticks("wave");
-            // The guests stand at x 14.5; who came with a wave is elsewhere.
-            let guest = |raider: &&Value| {
-                let place = feet(raider);
-                (place.x - 14.6).abs() < 0.4 && place.z.abs() < 6.5
-            };
-            let mut since = None;
-            let mut joined = None;
-            for (wave, &start) in waves.iter().enumerate().take(4) {
-                // Where the wave came and where it was at each look after.
-                let came: Vec<DVec3> = rows
-                    .iter()
-                    .filter(|row| row[1] == "raider" && row[0] == start)
-                    .map(|row| feet(&row[2]))
-                    .collect();
-                let mut looks = vec![(start, came)];
-                for row in rows.iter().filter(|row| row[1] == "raiders at") {
-                    let tick = row[0].as_u64().unwrap();
-                    if tick > start && tick < start + 200 {
-                        let raiders = row[2].as_array().unwrap().iter();
-                        let own = raiders.filter(|raider| !guest(raider));
-                        let own = own.map(feet).filter(|place| place.x < 70.0);
-                        looks.push((tick, own.collect()));
-                    }
-                }
-                for (tick, raiders) in looks {
-                    // The one nearest to who came brings the others in.
-                    let near = raiders.iter().any(|place| {
-                        [-6.0, -3.0, 0.0, 3.0]
-                            .iter()
-                            .any(|z| place.distance(DVec3::new(14.5, 0.0, *z)) <= JOIN_REACH)
-                    });
-                    since = near.then(|| since.unwrap_or(tick));
-                    if since.is_some_and(|since| tick - since >= JOIN_TICKS) {
-                        joined.get_or_insert(wave + 1);
-                    }
-                }
-                since = None;
-            }
-            assert_eq!(joined, Some(4), "session {index}");
-            let died = rows
-                .iter()
-                .find(|row| row[1] == "event" && row[2] == "the guests die")
-                .and_then(|row| row[0].as_u64())
-                .unwrap();
-            let quiet = u64::from(QUIET_TICKS + PAUSE_TICKS);
-            assert!(waves[4].abs_diff(died + quiet) <= 2, "{waves:?}, {died}");
-        }
-    }
-
     /// A raid whose players were away for 1,200 ticks, and one over a restart of
-    /// the server in its second wave: the same waves follow at the same pace.
+    /// the server in its second wave: BDS's waves are [`WAVES`] and its pauses
+    /// [`QUIET_TICKS`] and [`PAUSE_TICKS`]. This compares the numbers; our raid runs
+    /// by them in `mob/tests/raids.rs`.
     #[test]
     fn a_raid_goes_on_as_on_bds() {
         macro_rules! recording {

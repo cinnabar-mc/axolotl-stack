@@ -258,6 +258,16 @@ pub(crate) struct NavigationScratch {
     local_boxes: Vec<Aabb>,
     heights: Vec<f64>,
     intervals: Vec<(f64, f64)>,
+    /// The nodes the last request kept, all its searches together
+    /// (`mob::ai::path::find_path`).
+    pub spent: usize,
+}
+
+impl NavigationScratch {
+    /// The nodes the last search kept.
+    pub fn nodes_kept(&self) -> usize {
+        self.nodes.len()
+    }
 }
 
 /// Search an eight-connected walking graph best first: an open node's
@@ -287,15 +297,19 @@ pub(crate) fn find_walk_path(
     output: &mut WalkNavigation,
     permitted: impl Fn(u32, WalkBlockRole) -> bool,
 ) -> WalkPathOutcome {
-    find_weighed_path(blocks, body, request, scratch, output, permitted, |_, _| {
-        0.0
-    })
+    let ahead = |feet: DVec3, goal: DVec3| PATH_ESTIMATE_WEIGHT * feet.distance(goal);
+    let weigh = |_: DVec3, _: WalkMovement| 0.0;
+    find_weighed_path(
+        blocks, body, request, scratch, output, permitted, weigh, ahead,
+    )
 }
 
 /// A valid geometric route is required even when start and goal share a cell.
 /// No nearest-reachable target or unchecked straight-line fallback is returned.
 /// A step to some feet costs its length and what `weigh` adds for it, zero or
-/// more.
+/// more; `ahead` guesses what the rest of the way costs from some feet to the
+/// node searched for.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn find_weighed_path(
     blocks: &impl BlockSource,
     body: &PhysicsBody,
@@ -304,6 +318,7 @@ pub(crate) fn find_weighed_path(
     output: &mut WalkNavigation,
     permitted: impl Fn(u32, WalkBlockRole) -> bool,
     weigh: impl Fn(DVec3, WalkMovement) -> f64,
+    ahead: impl Fn(DVec3, DVec3) -> f64,
 ) -> WalkPathOutcome {
     output.clear();
     scratch.nodes.clear();
@@ -457,7 +472,7 @@ pub(crate) fn find_weighed_path(
                     }
                 };
                 search.scratch.open.push(Open {
-                    estimate: cost + PATH_ESTIMATE_WEIGHT * to.distance(request.goal),
+                    estimate: cost + ahead(to, request.goal),
                     order: pushed,
                     node,
                 });

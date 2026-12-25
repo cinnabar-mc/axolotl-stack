@@ -30,6 +30,7 @@ use crate::entity::mob::components::pet_night::{
 use crate::entity::mob::constants::LOOK_AT_PLAYER_HEAD_TURN;
 use crate::entity::mob::events::{MobFacts, fire_named};
 use crate::entity::mob::life::pets;
+use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::sleep::{Sleeping, bed_foot};
 use crate::world::rules::WorldTime;
@@ -265,7 +266,7 @@ impl GoalContext<'_> {
 }
 
 /// `mob` drops its present for `to`, with the goal's chance, and is done with it.
-pub(super) fn give(world: &mut World, mob: Entity, to: Entity) {
+pub(crate) fn give(world: &mut World, mob: Entity, to: Entity) {
     let Some(goal) = world.get::<DropItemForGoal>(mob).cloned() else {
         return;
     };
@@ -288,6 +289,8 @@ pub(super) fn give(world: &mut World, mob: Entity, to: Entity) {
     if let Some(event) = &goal.on_drop {
         fire_named(world, mob, event, Some(to), "behavior.drop_item_for");
     }
+    // Saved with what it dropped, or a crash could have it drop another.
+    mark_exchanged(world, mob);
 }
 
 /// `player` wakes: the pets that lay by it are told.
