@@ -277,10 +277,7 @@ pub(super) fn landed(
     if !channels {
         return;
     }
-    let owner = world
-        .get::<ProjectileFlight>(projectile)
-        .and_then(|flight| flight.owner)
-        .filter(|owner| world.get_entity(*owner).is_ok());
+    let owner = super::answers_for(world, projectile);
     if let (Target::Actor(actor), Some(owner)) = (target, owner)
         && !may_hurt(world, owner, actor)
     {

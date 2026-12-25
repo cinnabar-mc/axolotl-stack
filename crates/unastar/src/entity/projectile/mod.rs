@@ -140,6 +140,16 @@ pub struct ProjectileFlight {
     pub critical: bool,
 }
 
+/// Who answers for what `projectile` does: its owner, or an entity that is not there
+/// when its record names one who has not come back since it was loaded. Such an owner
+/// is gone, not nobody (`nature::zones::owner_may_change`).
+pub(super) fn answers_for(world: &World, projectile: Entity) -> Option<Entity> {
+    use crate::entity::mob::persistence::loose::SavedOwner;
+    let owner = world.get::<ProjectileFlight>(projectile)?.owner;
+    let away = || world.get::<SavedOwner>(projectile).is_some();
+    owner.or_else(|| away().then_some(Entity::PLACEHOLDER))
+}
+
 /// A projectile that stuck in a block (`on_hit.stick_in_ground`), since
 /// this server tick. It no longer moves or hits.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
