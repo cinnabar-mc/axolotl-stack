@@ -110,7 +110,7 @@ use content::Content;
 pub(crate) use growth::pollinate;
 pub use inventory::RequestIdAssignments;
 pub(crate) use inventory::actor_pick::ActorPickItems;
-pub(crate) use inventory::stations::StationRules;
+pub(crate) use inventory::stations::{StationRules, repair::Repairs};
 pub(crate) use inventory::{
     FatalInventoryRequest, close_block_window, close_every_window, send_armour_slot, send_offhand,
     send_window,
@@ -445,8 +445,8 @@ fn restore_items(
     let mut ui = PlayerUi::default();
     ui.set_cursor(cursor);
     // No window is open now: what a crafting grid or station held goes back to
-    // the inventory. A stack that does not fit waits in its UI slot: a grid's or a
-    // trade's until its screen opens, a station's until any screen closes.
+    // the inventory. A stack that does not fit waits in its UI slot
+    // until its screen opens.
     for (slot, item) in std::mem::take(&mut saved.ui).into_iter().enumerate() {
         let item = item.restore(items)?;
         if slot == crate::entity::components::CURSOR_SLOT || item.is_empty() {
@@ -1482,7 +1482,6 @@ impl GameServer {
                 dimension::portal::end::close,
                 dimension::portal::end::tick,
                 dimension::portal::gateway::search,
-                fire::tick_fires,
                 growth::sniffer_egg::tick_eggs,
                 crate::world::weather::ground::tick_ground,
                 crate::world::weather::lightning::tick_lightning,
@@ -3279,8 +3278,8 @@ mod tests {
 
             let chunk_loader = world.get::<ChunkLoader>(entity).expect("chunk loader");
             assert_eq!(chunk_loader.position(), (0, 0));
-            // The view disk of radius 2: dx² + dz² <= 9.
-            assert_eq!(chunk_loader.queue_len(), 29);
+            // The whole view of radius 2.
+            assert_eq!(chunk_loader.queue_len(), 25);
             assert_eq!(chunk_loader.queue().first(), Some(&(0, 0)));
             assert!(
                 chunk_loader.has_pending(),
@@ -3392,12 +3391,13 @@ mod tests {
             },
             ..ServerConfig::default()
         });
-        // The view disk: dx² + dz² <= (radius + 1)². It is there before the
+        // The view. It is there before the
         // player joins, encoded too: a column waits only three seconds for its
         // request, and a busy machine may take longer to prepare them all.
-        let in_view = |(x, z): (i32, i32)| x * x + z * z <= (radius + 1) * (radius + 1);
-        let view: Vec<_> = (-radius - 1..=radius + 1)
-            .flat_map(|x| (-radius - 1..=radius + 1).map(move |z| (x, z)))
+        let in_view =
+            |(x, z): (i32, i32)| crate::world::ecs::ChunkLoader::is_in_view_range(x, z, radius);
+        let view: Vec<_> = (-radius..=radius)
+            .flat_map(|x| (-radius..=radius).map(move |z| (x, z)))
             .filter(|&c| in_view(c))
             .collect();
         let world = server.ecs.world_mut();

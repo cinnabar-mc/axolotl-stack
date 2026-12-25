@@ -135,6 +135,12 @@ pub(crate) trait Circuit: PowerSource {
     }
     /// Play `sound` at `pos` for the players near it.
     fn sound(&mut self, _sound: &str, _pos: Vec3) {}
+    /// The observers that may watch `pos`, by the face they watch with in the order of
+    /// [`FACES`], whose chunk has yet to have its turn in the running tick: its clock
+    /// is a tick behind, and what they wait for comes a tick sooner.
+    fn late_watchers(&self, _pos: IVec3) -> u8 {
+        0
+    }
     /// Whether power primes TNT (the `tntExplodes` game rule).
     fn tnt_explodes(&self) -> bool {
         true
@@ -180,8 +186,11 @@ pub(crate) struct Redstone {
     /// The state before an outside change since the last step: hidden from
     /// the update of the tick it was made in.
     pending: HashMap<IVec3, u32>,
-    /// Outside changes since the last step, with the tick they count from.
-    changed: Vec<(IVec3, u64)>,
+    /// Outside changes since the last step, with the tick they count from and the
+    /// observers a tick behind ([`Circuit::late_watchers`]).
+    changed: Vec<(IVec3, u64, u8)>,
+    /// While an update decides: observers see what it does when it is done.
+    deciding: bool,
     comparators: HashMap<IVec3, u8>,
     /// Observer outputs as the circuit sees them (taken from the observer's
     /// state with the other outputs of an update).
@@ -350,9 +359,9 @@ impl Redstone {
     /// A block changed outside the circuit (a player, a command, a block
     /// update): `old` stays what the update of this tick sees, a dust that
     /// went included ([`Self::dust`]).
-    pub(crate) fn outside_change(&mut self, pos: IVec3, old: u32) {
+    pub(crate) fn outside_change(&mut self, pos: IVec3, old: u32, late_watchers: u8) {
         self.pending.entry(pos).or_insert(old);
-        self.changed.push((pos, self.now));
+        self.changed.push((pos, self.now, late_watchers));
     }
 
     /// The target or trapped chest at `pos` gives `power` from the next update
@@ -429,7 +438,14 @@ impl Redstone {
 
     /// Track a changed block's part in circuits and wake the observers
     /// watching it; `from` is the tick the change counts from.
-    fn track(&mut self, world: &(impl Circuit + ?Sized), table: &Table, pos: IVec3, from: u64) {
+    fn track(
+        &mut self,
+        world: &(impl Circuit + ?Sized),
+        table: &Table,
+        pos: IVec3,
+        from: u64,
+        late: u8,
+    ) {
         let kind = world
             .block_at(pos)
             .map_or(Kind::None, |state| table.get(state).kind);
@@ -459,13 +475,28 @@ impl Redstone {
         if !matches!(kind, Kind::Consumer(Consumer::Piston { .. })) {
             self.pistons.removed(pos);
         }
-        for face in FACES {
+        if !self.deciding {
+            self.wake_watchers(world, table, pos, from, late);
+        }
+    }
+
+    /// The observers that watch `pos` see its change in tick `from`; the `late` ones
+    /// ([`Circuit::late_watchers`]) by the clock of their chunk, a tick earlier.
+    fn wake_watchers(
+        &mut self,
+        world: &(impl Circuit + ?Sized),
+        table: &Table,
+        pos: IVec3,
+        from: u64,
+        late: u8,
+    ) {
+        for (bit, face) in FACES.into_iter().enumerate() {
             let watcher = pos - face.offset();
             if let Some(state) = world.block_at(watcher)
                 && let Kind::Observer { facing, .. } = table.get(state).kind
                 && facing == face
             {
-                self.wake_observer(watcher, from);
+                self.wake_observer(watcher, from.saturating_sub(u64::from(late >> bit & 1)));
             }
         }
     }
@@ -522,7 +553,7 @@ impl Redstone {
         }
         world.write(pos, state);
         self.written.push(pos);
-        self.track(world, table, pos, self.now);
+        self.track(world, table, pos, self.now, world.late_watchers(pos));
     }
 
     /// The positions the circuit changed in its last step; the caller runs
@@ -674,13 +705,14 @@ impl Redstone {
             }
         }
         if let Some(table) = &self.table {
-            for (pos, from) in &self.changed {
-                for face in FACES {
+            for (pos, from, late) in &self.changed {
+                for (bit, face) in FACES.into_iter().enumerate() {
                     let watcher = *pos - face.offset();
                     let kind = world.block_at(watcher).map(|state| table.get(state).kind);
                     if matches!(kind, Some(Kind::Observer { facing, .. }) if facing == face)
                         && !self.observer_busy.contains(&watcher)
                     {
+                        let from = from.saturating_sub(u64::from(late >> bit & 1));
                         let ticks = (from + 2).saturating_sub(self.now);
                         out.push((watcher, Wait::PulseOn, ticks));
                     }
@@ -716,7 +748,7 @@ impl Redstone {
                 .chain(self.decided.acted_on.keys())
                 .copied()
                 .collect(),
-            frontier: self.changed.iter().map(|(pos, _)| *pos).collect(),
+            frontier: self.changed.iter().map(|(pos, ..)| *pos).collect(),
             ..Self::default()
         };
         all.discover(world, &table);
@@ -883,13 +915,13 @@ impl Redstone {
         &mut self,
         world: &(impl Circuit + ?Sized),
         table: &Table,
-        changed: &[(IVec3, u64)],
+        changed: &[(IVec3, u64, u8)],
     ) {
-        for (pos, from) in changed {
+        for (pos, from, late) in changed {
             self.frontier.push(*pos);
             // A change of the block itself is news.
             self.unseen.remove(pos);
-            self.track(world, table, *pos, *from);
+            self.track(world, table, *pos, *from, *late);
             let is_repeater = |state: Option<u32>| {
                 state.is_some_and(|state| matches!(table.get(state).kind, Kind::Repeater { .. }))
             };

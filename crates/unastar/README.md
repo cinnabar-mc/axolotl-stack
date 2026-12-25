@@ -272,7 +272,7 @@ therefore never wait on terrain that is not coming.
 Chunk streaming (`world::ecs::streaming`) reads, generates and encodes columns in
 the background and never on the tick. Each column is encoded once per revision and
 the encoding is shared by every player and sub-chunk answer. Each player's view is
-the disk `dx² + dz² <= (r + 1)²`, sent nearest first, and columns a moving player
+the columns up to `r` along each axis with the corners cut off, as BDS streams them, sent nearest first, and columns a moving player
 reaches within two seconds are loaded before they enter it. Sending is not capped
 per tick: a send window of unacknowledged columns and a 512 KiB budget on what the
 RakNet session still holds bound it. That is an intended deviation from BDS's
@@ -1627,9 +1627,9 @@ counter; ItemStackRequest crafting then uses the 3x3 grid. Crafts from the recip
 (`CraftRecipeAuto`) take their ingredients from anywhere in the inventory; the server works
 out the result, creates several results one by one and refuses a request that leaves some. A craft of one
 result in the grid may leave some: the rest is gone, as on BDS. Closing a screen leaves the
-items on the cursor, in both crafting grids and in the slots of a trade where they are, until
-such a screen is opened again; station items return to the inventory, and what does not fit is
-thrown. Leaving the world gives everything back.
+items on the cursor, in both crafting grids, in the slots of a trade and in a station where they
+are, until such a screen is opened again. Leaving the world gives everything back; what does not
+fit is thrown.
 
 Anvils, grindstones, smithing tables, enchanting tables, stonecutters and
 cartography tables open the same way (`server/game/inventory/stations/`; maps in

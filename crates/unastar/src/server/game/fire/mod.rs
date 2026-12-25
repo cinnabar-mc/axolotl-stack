@@ -23,15 +23,19 @@
 //! - An age on its own is not sent to clients: BDS sends none, so a client
 //!   only learns the age a fire starts with.
 //!
+//! - **In its chunk's turn**, among the other blocks that wait there, the one that
+//!   began to wait earlier first (`measured/technical/order_fire.json`,
+//!   [`chunk_work`]).
+//!
 //! **Cost.** Every fire waits in [`FireTicks`] once, and a server tick runs
 //! at most [`MAX_TICKS`] of them: a burning forest burns slower instead of
-//! stalling the server. Fire burns within the simulation distance only: in a
-//! chunk that does not tick it sleeps until the chunk ticks again, so a
+//! stalling the server. Fire burns within the simulation distance only: one whose
+//! turn comes in a chunk that does not tick has it when the chunk ticks again, so a
 //! forest fire never outruns the players. A fire's wait is saved with its
 //! chunk (`super::waits`); one of a world saved without it waits again after
 //! its next random tick ([`random_tick`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 
@@ -44,10 +48,10 @@ use super::block_update::support::{Face, face_covered};
 use super::block_update::{NEIGHBOURS, world_changed};
 use super::blocks::together::together;
 use super::blocks::{set_block, write_block};
+use super::chunk_work::{self, ChunkOrder, ChunkWaits, Column, Due, column_of};
 use super::random_ticks;
 use crate::dimension::portal::PortalWork;
 use crate::dimension::{self, FireRule};
-use crate::ecs::TickCounter;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, StateValue};
@@ -62,10 +66,6 @@ const TICK_DELAY: RangeInclusive<u64> = 30..=39;
 /// The most fires one server tick runs (a safety limit, not BDS's); each
 /// reads some 200 blocks. About 4400 fires burn at full speed under it.
 const MAX_TICKS: usize = 128;
-/// What a fire waits for whose chunk does not tick.
-const ASLEEP: u64 = u64::MAX;
-/// How often the chunks with sleeping fires are looked at.
-const WAKE_INTERVAL: u64 = 20;
 /// The highest age.
 const MAX_AGE: i32 = 15;
 /// Fire with nothing to burn stays up to this age.
@@ -121,12 +121,12 @@ fn age_of(state: u32) -> Option<i32> {
 /// Fires waiting for their tick, each position once.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct FireTicks {
-    due: BTreeMap<u64, Vec<IVec3>>,
-    /// Fires whose tick came while their chunk did not tick, by chunk.
-    asleep: BTreeMap<(i32, i32), Vec<IVec3>>,
-    /// The tick each position in `due` waits for, [`ASLEEP`] for one in `asleep`.
-    /// An entry there that says otherwise is left over from a fire that went out.
+    pub(super) waits: ChunkWaits,
+    /// The tick each position in `waits` waits for, by the clock of its chunk. A wait
+    /// that says otherwise is left over from a fire that went out.
     waiting: HashMap<IVec3, u64>,
+    /// The last tick some ran in, and how many.
+    ran: (u64, usize),
 }
 
 impl FireTicks {
@@ -136,17 +136,17 @@ impl FireTicks {
         }
     }
 
-    /// A new fire at `pos` has its first tick `now`, whatever an older one there
+    /// A new fire at `pos` has its first tick at `at`, whatever an older one there
     /// still waited for.
-    fn light(&mut self, pos: IVec3, now: u64) {
-        if self.waiting.get(&pos) != Some(&now) {
-            self.put(pos, now);
+    fn light(&mut self, pos: IVec3, at: u64) {
+        if self.waiting.get(&pos) != Some(&at) {
+            self.put(pos, at);
         }
     }
 
     fn put(&mut self, pos: IVec3, at: u64) {
         self.waiting.insert(pos, at);
-        self.due.entry(at).or_default().push(pos);
+        self.waits.add(pos, at);
     }
 
     #[cfg(test)]
@@ -154,27 +154,34 @@ impl FireTicks {
         self.waiting.contains_key(&pos)
     }
 
-    /// Take at most `limit` of the positions due at `now`, longest due first.
-    fn take(&mut self, now: u64, limit: usize) -> Vec<IVec3> {
-        let mut taken = Vec::new();
-        while taken.len() < limit
-            && let Some(mut first) = self.due.first_entry()
-            && *first.key() <= now
-        {
-            let at = *first.key();
-            let positions = first.get_mut();
-            let count = positions.len().min(limit - taken.len());
-            for pos in positions.drain(..count) {
-                if self.waiting.get(&pos) == Some(&at) {
-                    self.waiting.remove(&pos);
-                    taken.push(pos);
-                }
-            }
-            if positions.is_empty() {
-                first.remove();
+    /// The first wait of `chunk` that is over, while the tick `now` has room for more
+    /// fires.
+    fn first(&self, chunk: Column, now: u64) -> Option<Due> {
+        if self.ran.0 == now && self.ran.1 >= MAX_TICKS {
+            return None;
+        }
+        self.waits.first(chunk, now)
+    }
+
+    /// Take the first fire of `chunk` whose tick is over by `now` and ends before
+    /// `until`.
+    fn take(&mut self, chunk: Column, now: u64, until: Due) -> Option<IVec3> {
+        loop {
+            let (at, _) = self.first(chunk, now)?;
+            let pos = self.waits.pop(chunk, now, until)?;
+            if self.waiting.get(&pos) == Some(&at) {
+                self.waiting.remove(&pos);
+                let before = if self.ran.0 == now { self.ran.1 } else { 0 };
+                self.ran = (now, before + 1);
+                return Some(pos);
             }
         }
-        taken
+    }
+
+    pub(super) fn unloaded(&mut self, chunk: Column) {
+        for pos in self.waits.unloaded(chunk) {
+            self.waiting.remove(&pos);
+        }
     }
 }
 
@@ -182,10 +189,7 @@ impl FireTicks {
 /// queues also have the turns of fires that went out, so each block is asked for the
 /// one that counts.
 pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
-    let (Some(ticks), Some(now)) = (
-        world.get_resource::<FireTicks>(),
-        world.get_resource::<TickCounter>(),
-    ) else {
+    let Some(ticks) = world.get_resource::<FireTicks>() else {
         return Vec::new();
     };
     let burns = |pos: IVec3| {
@@ -197,56 +201,16 @@ pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
         .waiting
         .iter()
         .filter(|(pos, _)| burns(**pos))
-        .map(|(pos, &at)| match at {
-            ASLEEP => (*pos, 1),
-            at => (*pos, at.saturating_sub(now.current)),
-        })
+        .map(|(pos, at)| (*pos, at.saturating_sub(chunk_work::time_at(world, *pos))))
         .collect()
 }
 
 /// Have the fires of a chunk that loaded tick once those ticks are over.
 pub(super) fn resume(world: &mut World, waiting: &[(IVec3, u64)]) {
-    let Some(now) = world.get_resource::<TickCounter>().map(|now| now.current) else {
-        return;
-    };
-    if let Some(mut fires) = world.get_resource_mut::<FireTicks>() {
-        for &(pos, ticks) in waiting {
+    for &(pos, ticks) in waiting {
+        let now = chunk_work::time_at(world, pos);
+        if let Some(mut fires) = world.get_resource_mut::<FireTicks>() {
             fires.schedule(pos, now + ticks);
-        }
-    }
-}
-
-/// Whether the chunk `column` ticks; `None` when it is not loaded.
-fn chunk_ticks(world: &World, (x, z): (i32, i32)) -> Option<bool> {
-    let chunk = world.get_resource::<ChunkManager>()?.get_by_coords(x, z)?;
-    let flags = world.get::<ChunkStateFlags>(chunk);
-    Some(flags.is_some_and(ChunkStateFlags::is_ticking))
-}
-
-/// Wake the fires of the chunks that tick again and forget those of chunks
-/// that were unloaded (a random tick finds them when they come back).
-fn wake_sleepers(world: &mut World) {
-    let columns: Vec<_> = world
-        .resource::<FireTicks>()
-        .asleep
-        .keys()
-        .copied()
-        .filter(|column| chunk_ticks(world, *column) != Some(false))
-        .collect();
-    for column in columns {
-        let mut ticks = world.resource_mut::<FireTicks>();
-        let mut fires = ticks.asleep.remove(&column).unwrap_or_default();
-        fires.retain(|pos| {
-            let asleep = ticks.waiting.get(pos) == Some(&ASLEEP);
-            if asleep {
-                ticks.waiting.remove(pos);
-            }
-            asleep
-        });
-        if chunk_ticks(world, column) == Some(true) {
-            for pos in fires {
-                wait(world, pos);
-            }
         }
     }
 }
@@ -267,16 +231,22 @@ impl Default for FireRandom {
 /// ([`crate::dimension::portal`]).
 pub(crate) fn note_fire(
     changed: On<BlockChanged>,
-    tick: Res<TickCounter>,
+    order: Option<Res<ChunkOrder>>,
     mut ticks: ResMut<FireTicks>,
     mut portals: ResMut<PortalWork>,
 ) {
     let event = changed.event();
     if BLOCKS.fire.contains(&event.new_block) {
+        // In the turn of its own chunk what begins to wait waits a tick at least: a
+        // forest does not burn down in one.
+        let at = order.map_or(0, |order| {
+            let (clock, chunk) = (order.clock(), column_of(event.block_pos));
+            clock.of(chunk) + u64::from(clock.works(chunk))
+        });
         if BLOCKS.fire.contains(&event.old_block) {
-            ticks.schedule(event.block_pos, tick.current);
+            ticks.schedule(event.block_pos, at);
         } else {
-            ticks.light(event.block_pos, tick.current);
+            ticks.light(event.block_pos, at);
         }
         portals.lit(event.block_pos);
     }
@@ -284,7 +254,7 @@ pub(crate) fn note_fire(
 
 /// Have the fire at `pos` tick after a fresh delay, unless it already waits.
 fn wait(world: &mut World, pos: IVec3) {
-    let now = world.resource::<TickCounter>().current;
+    let now = chunk_work::time_at(world, pos);
     let speed = u64::from(random_ticks::tick_speed(world)).max(1);
     let delay = world.resource_mut::<FireRandom>().0.gen_range(TICK_DELAY);
     let delay = delay.div_ceil(speed);
@@ -382,40 +352,35 @@ pub(crate) fn punch(world: &mut World, pos: IVec3, face: i32) {
     }
 }
 
-/// System (exclusive: edits chunks): run the fires whose tick has come.
-pub(crate) fn tick_fires(world: &mut World) {
-    by_itself(world, |world| together(world, run_due_fires));
+/// The first fire of `chunk` whose tick has come.
+pub(super) fn first(world: &World, chunk: Column, now: u64) -> Option<Due> {
+    world.get_resource::<FireTicks>()?.first(chunk, now)
 }
 
-fn run_due_fires(world: &mut World) {
-    let now = world.resource::<TickCounter>().current;
-    if now.is_multiple_of(WAKE_INTERVAL) {
-        wake_sleepers(world);
-    }
-    let due = world.resource_mut::<FireTicks>().take(now, MAX_TICKS);
-    if due.is_empty() {
+/// Run the fires of `chunk` whose tick has come before `until`.
+pub(super) fn tick_chunk(world: &mut World, chunk: Column, now: u64, until: Due) {
+    if first(world, chunk, now).is_none_or(|due| due >= until) {
         return;
     }
+    by_itself(world, |world| {
+        together(world, |world| run_due_fires(world, chunk, now, until));
+    });
+}
+
+fn run_due_fires(world: &mut World, chunk: Column, now: u64, until: Due) {
     let burns = rule_on(world, "doFireTick") && random_ticks::tick_speed(world) > 0;
     let difficulty = world
         .get_resource::<crate::world::rules::Difficulty>()
         .copied()
         .unwrap_or_default()
         .wire() as i32;
-    // Its own for this tick: the fires lit meanwhile draw from the resource.
+    // Its own for this turn: the fires lit meanwhile draw from the resource.
     let mut rng = StdRng::seed_from_u64(world.resource_mut::<FireRandom>().0.r#gen());
-    for pos in due {
+    while let Some(pos) = world.resource_mut::<FireTicks>().take(chunk, now, until) {
         // Gone, or not loaded: a random tick wakes the fire later.
         let Some(age) = world.block_at(pos).and_then(age_of) else {
             continue;
         };
-        let column = world_to_chunk_coords(pos.x, pos.z);
-        if chunk_ticks(world, column) != Some(true) {
-            let mut ticks = world.resource_mut::<FireTicks>();
-            ticks.waiting.insert(pos, ASLEEP);
-            ticks.asleep.entry(column).or_default().push(pos);
-            continue;
-        }
         wait(world, pos);
         if burns {
             tick_fire(world, pos, age, difficulty, &mut rng);

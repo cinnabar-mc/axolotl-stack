@@ -430,3 +430,59 @@ fn every_orientation_faces_where_its_name_starts() {
         }
     });
 }
+
+/// What has no fixed pattern: two worn pickaxes make one, paper and powder make
+/// rockets. One of each is used, and nothing else goes.
+#[test]
+fn repairs_fireworks_and_copies_are_crafted_too() {
+    use crate::item::enchant::{durability_damage, with_durability_damage};
+    with_world(GameMode::Survival, |h| {
+        crafter(h, &[]);
+        let worn = with_durability_damage(&stack("minecraft:wooden_pickaxe", 1), 50);
+        for slot in [1, 7] {
+            let worn = worn.clone().into_slot();
+            assert!(command_set_container_slot(h.world(), AT, slot, worn));
+        }
+        power(h);
+        assert_eq!(held(h, AT), []);
+        assert_eq!(thrown(h), [("minecraft:wooden_pickaxe".to_owned(), 1)]);
+        let world = h.world();
+        let mended: Vec<_> = world
+            .query::<(Entity, &ItemEntityStack)>()
+            .iter(world)
+            .map(|(item, stack)| (item, durability_damage(&stack.0)))
+            .collect();
+        let [(item, damage)] = mended[..] else {
+            panic!("{mended:?}");
+        };
+        assert!((0..50).contains(&damage), "{damage}");
+        world.despawn(item);
+
+        h.tick(10);
+        put(h, 0, "minecraft:paper", 2);
+        for slot in [3, 4, 5] {
+            put(h, slot, "minecraft:gunpowder", 1);
+        }
+        power(h);
+        assert_eq!(held(h, AT), [(0, "minecraft:paper".to_owned(), 1)]);
+        let rockets = thrown(h);
+        let [(name, count)] = &rockets[..] else {
+            panic!("{rockets:?}");
+        };
+        assert_eq!(name, "minecraft:firework_rocket");
+        assert!(*count > 0);
+
+        // One worn pickaxe alone, or with another item, makes nothing.
+        h.tick(10);
+        put(h, 0, "minecraft:stick", 1);
+        assert!(command_set_container_slot(
+            h.world(),
+            AT,
+            1,
+            worn.into_slot()
+        ));
+        power(h);
+        assert_eq!(held(h, AT).len(), 2);
+        assert_eq!(thrown(h).len(), 1);
+    });
+}
