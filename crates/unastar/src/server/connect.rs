@@ -109,8 +109,6 @@ pub async fn accept_join_sequence(
     // proved it holds the login's key.
     let packs = reasoned(secure.finish_handshake(server_key)).await?;
     let identity = packs.login().identity.clone();
-    // The validated login client data: the skin and platform the player list shows.
-    let client_data = packs.login().client_data.clone();
 
     // 4. Resource packs (from the listener config)
     let start_game_state = reasoned(packs.negotiate_packs()).await?;
@@ -208,31 +206,35 @@ pub async fn accept_join_sequence(
     // opens the StartGame batch with the count, the player's own list entry
     // and the clock state (member join fixtures 00011-00013).
     let reservation = world.roster.reserve(session_id);
-    let own = {
+    join_params.before_start_game = {
         let _turn = SKIN_CONVERSION
             .acquire()
             .await
             .expect("the semaphore is never closed");
-        crate::server::game::roster::RosterEntry::new(
+        // Dropped once it is in its packet: a large skin is megabytes, and writing the
+        // packet takes as much twice more.
+        let own = crate::server::game::roster::RosterEntry::new(
             identity.uuid(),
             session_id as i64,
             identity.display_name(),
             identity.xuid(),
-            &client_data,
+            &start_game_state.login().client_data,
             reservation.colour(),
+        );
+        crate::server::game::roster::before_start_game(
+            world.state.sleeping_players(reservation.online()),
+            &own,
+            world.state.time(),
         )
     };
-    join_params.before_start_game = crate::server::game::roster::before_start_game(
-        world.state.sleeping_players(reservation.online()),
-        &own,
-        world.state.time(),
-    );
 
     // 7. Join. The streamed spawn returns at the client's radius request, before
     // it initializes: the chunk systems send the view, the chunks they have and
     // `PlayStatus(PlayerSpawn)`, and keep streaming while the client loads (BDS
     // order). The play receive path enforces `SetLocalPlayerAsInitialized`.
     let play = reasoned(start_game_state.start_game_streamed(join_params)).await?;
+    // The game loop's copy: the skin and platform the player list shows.
+    let client_data = play.client_data().clone();
     Ok(AcceptedJoin {
         play,
         identity,

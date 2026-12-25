@@ -61,6 +61,7 @@ those of the login in `crates/jolyne/src/auth`.
 | Decoding a pack answer: 64 KiB × 48 | 3 MiB | |
 | The login's client data, kept while the player is connected; a second copy until it has spawned | 3 MiB each | |
 | The player's own list entry: images decoded (1.75), geometry written again (2.2) | 4.5 MiB | |
+| Sending that entry to the player itself: its packet encoded, then compressed, 4.5 each | 9 MiB | |
 | Writing that geometry again: 512 KiB × 73 = 37 MiB, rounded up | | 40 MiB, one join at a time |
 | Decoded packets: a session's own reserve | 4 MiB | |
 | Decoded packets: from the shared pool | 96 MiB + 2 KiB | 256 MiB |
@@ -69,14 +70,17 @@ What one connection holds at once, in MiB:
 
 - **Before the login is answered: 19** (RakNet 2 + batch 4 + verifying 13; in the encryption
   handshake after it 2 + 7.5 + 1.2 + 3 = 13.7).
-- **While it joins: 21.2** (2 + 7.5 + 1.2 + client data 3 + 3 + list entry 4.5).
+- **While it joins: 19.7** (2 + 1.2 + client data 3 + list entry 4.5 + sending it 9), and nothing is
+  read meanwhile. Afterwards, waiting for the client, 18.2 (2 + 7.5 + 1.2 + 3 + the sent packet 4.5).
 - **Joined: 117** (2 + 7.5 + reserve 4 + pool 96 + client data 3 + list entry 4.5), and 3 more
   until the tick loop has spawned the player.
 
 **All sessions: `max_players` × 22 MiB + 424 MiB**, so 864 MiB with the default 20 players. 22 is the
 most a connection holds outside the shared limits (7.5 + 4 + 3 + 3 + 4.5), 424 is 128 + 256 + 40,
-and the connection gate admits `max_players` connections, joining ones included. The tick thread adds
-one packet at a time while it converts it (at most 96 MiB), or one player's geometry.
+and the connection gate admits `max_players` connections, joining ones included. A connection that
+ended keeps its place until the tick loop has despawned its player, so the sum also holds while ticks
+stall and clients leave and return. The tick thread adds one packet at a time while it converts it (at
+most 96 MiB), or one player's geometry.
 
 Batches may be 4 MiB because a login may: a 512x512 skin with a cape, 100 KB of geometry and eight
 animation frames is 3.0 MB. A split-screen guest sends the same during its host's play
@@ -112,7 +116,8 @@ messages (it was 128), about 50 seconds of an honest client.
 - **NetherNet** (axelerator): the transport's own buffers have no byte limit. jolyne's limits on a
   login hold there too; after it, jolyne's default of 16 MiB per batch.
 - **Packet handlers**: what one allocates while it applies a packet, and what it stores.
-- **Outbound queues**: 1,024 packets per player, by count. What a client can make others receive is
+- **Outbound queues**: 1,024 packets per player, by count, and the buffer the last batch was
+  compressed from, if it is no larger than 1 MiB. What a client can make others receive is
   capped per packet instead: 64 emotes in a list, 256 bytes of text in an emote, 64 in an arm swing.
   A chat message may be 65,536 characters, as in BDS.
 - RakNet's own tables (sequence windows, acknowledgements), under 0.5 MiB a connection.

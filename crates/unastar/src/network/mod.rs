@@ -9,7 +9,7 @@ use jolyne::stream::{Play, Server as ServerRole};
 use jolyne::valentine::types::EnumsConnectionDisconnectFailReason;
 use jolyne::valentine::{EnumsPacketViolationSeverity, McpePacket, McpePacketArgs, McpePacketData};
 use jolyne::{BedrockStream, JolyneError};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{OwnedSemaphorePermit, broadcast, mpsc};
 use tracing::{info, trace, warn};
 
 // Re-export types
@@ -53,7 +53,9 @@ fn terminates_connection(packet: &McpePacket) -> bool {
 /// - `flush()` sends all queued packets as a single batch on tick
 ///
 /// Reads one packet at a time and only while `budget` and the inbound queue have room for
-/// it ([`inbound`]); outbound packets keep flowing while a packet waits.
+/// it ([`inbound`]); outbound packets keep flowing while a packet waits. `place`, the
+/// connection's under the player limit, goes to the tick loop with `Disconnected`.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_network_loop<T: jolyne::stream::Transport>(
     stream: BedrockStream<Play, ServerRole, T>,
     session_id: SessionId,
@@ -62,6 +64,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
     budget: SessionBudget,
     mut outbound_rx: mpsc::Receiver<McpePacket>,
     mut tick_rx: broadcast::Receiver<()>,
+    place: Option<OwnedSemaphorePermit>,
 ) {
     let mut stream = stream;
     let mut gate = InboundGate::new(inbound_tx, budget, stream.metrics().packets_in);
@@ -212,7 +215,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
     // loop drops on `Disconnected` is all this session will ever send.
     drop(gate);
     let _ = event_tx
-        .send(NetworkEvent::Disconnected { session_id })
+        .send(NetworkEvent::Disconnected { session_id, place })
         .await;
     info!(session_id, "Network task ended");
 }

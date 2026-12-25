@@ -569,23 +569,27 @@ async fn network_tick(
                     }
                 }
             }
-            NetworkEvent::Disconnected { session_id } => disconnected.push(session_id),
+            NetworkEvent::Disconnected { session_id, place } => {
+                disconnected.push((session_id, place));
+            }
         }
     }
     let mut route = |session_id, (packet_args, packet): InboundPacket| {
         server.route_packet(session_id, packet_args, *packet);
     };
     events_processed += inbound.drain_tick(&mut route);
-    for &session_id in &disconnected {
-        inbound.close(session_id);
+    for (session_id, _) in &disconnected {
+        inbound.close(*session_id);
     }
     game_tick(server);
     inbound.release_routed();
-    for session_id in disconnected {
+    for (session_id, place) in disconnected {
         if save_on_disconnect && server.save_player(session_id).await {
             info!(session_id, "Player data saved on disconnect");
         }
         server.despawn_player(session_id);
+        // Nothing of the session is left: another connection may take its place.
+        drop(place);
     }
     events_processed
 }
@@ -718,7 +722,6 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                     next_session_id += 1;
 
                     tokio::spawn(async move {
-                        let _connection_permit = permit;
                         match accept_join_sequence(
                             crate::server::connect::JoinWorld {
                                 template: &template,
@@ -802,6 +805,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                     budget,
                                     outbound_rx,
                                     tick_rx,
+                                    Some(permit),
                                 )
                                 .await;
                             }
@@ -1083,11 +1087,17 @@ mod network_tick_tests {
 
         /// The network task ends: its queue closes, then `Disconnected` follows.
         fn leave(&mut self) {
+            self.leave_place(None);
+        }
+
+        /// [`Self::leave`], handing over the connection's place.
+        fn leave_place(&mut self, place: Option<tokio::sync::OwnedSemaphorePermit>) {
             let (closed, _) = mpsc::channel(1);
             drop(std::mem::replace(&mut self.packets, closed));
             self.events
                 .try_send(NetworkEvent::Disconnected {
                     session_id: SESSION,
+                    place,
                 })
                 .unwrap();
         }
@@ -1157,6 +1167,34 @@ mod network_tick_tests {
                 "the save sees the 64 packets applied this tick and none of the rest"
             );
             assert!(h.inbound.is_empty());
+        });
+    }
+
+    /// While ticks stall, a connection that ended still counts against the player limit:
+    /// the tick loop holds what it sent until it has despawned the player.
+    #[test]
+    fn a_leaving_session_keeps_its_place_until_it_is_despawned() {
+        on_big_stack(|| async {
+            let mut h = harness();
+            let gate = Arc::new(Semaphore::new(1));
+            h.send(turn_to(3.0)).await;
+            h.leave_place(gate.clone().try_acquire_owned().ok());
+            assert_eq!(gate.available_permits(), 0, "no tick has run");
+
+            let during = gate.clone();
+            network_tick(
+                &mut h.server,
+                &mut h.event_rx,
+                &mut h.inbound,
+                true,
+                move |server| {
+                    server.tick();
+                    assert_eq!(during.available_permits(), 0, "the player is not saved yet");
+                },
+            )
+            .await;
+            assert!(!h.joined());
+            assert_eq!(gate.available_permits(), 1);
         });
     }
 

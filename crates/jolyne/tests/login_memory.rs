@@ -193,6 +193,25 @@ fn a_login_takes_no_more_memory_than_stated() {
         &client.jwt(ES384, &wrong_type),
         false,
     );
+    // As an array, a struct has no names: the third place of an animation is a number.
+    // DEL grows most, and text before it decides when the error's buffer doubles.
+    for plain in [0, room / 8, room / 4] {
+        let text = "a".repeat(plain) + &"\x7f".repeat(room - 1024 - plain);
+        for (name, list) in [
+            (
+                "an animation as an array",
+                format!(r#"[[1,"Image","{text}"]]"#),
+            ),
+            (
+                "a text for an animation",
+                format!(r#"[{{"x":{{"Image":1}}}},"{text}"]"#),
+            ),
+        ] {
+            let data = client_data(json!({}));
+            let data = format!(r#"{{"AnimatedImageData":{list},{}"#, &data[1..]);
+            check(name, &auth, &client.jwt(ES384, &data), false);
+        }
+    }
     let escaped = format!(
         r#"{{"SkinData":"{}{}"}}"#,
         "a".repeat(room * 3 / 4),
@@ -232,6 +251,15 @@ fn a_login_takes_no_more_memory_than_stated() {
             auth.len()
         );
         check(name, &auth, &small, false);
+    }
+
+    // Texts in the place of a number and of an object.
+    for plain in [0, 2 * 1024, 5 * 1024] {
+        let text = |bytes: usize| "a".repeat(plain) + &"\x7f".repeat(bytes - plain);
+        let auth = format!(r#"{{"AuthenticationType":"{}"}}"#, text(65_000));
+        check("text for the type", &auth, &small, false);
+        let auth = client.auth(&format!(r#","extraData":"{}""#, text(47_000)));
+        check("text for extraData", &auth, &small, false);
     }
 
     // A provider token is not verified yet when its header is read.

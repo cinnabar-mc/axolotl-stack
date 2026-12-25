@@ -42,6 +42,10 @@ Before decoding a client packet the server SHALL charge its session the most mem
 - **WHEN** a session with queued packets ends
 - **THEN** its share of the pool is free again after that tick
 
+#### Scenario: Clients that leave while ticks stall
+- **WHEN** a connection ends and no tick has run since
+- **THEN** it still counts against the player limit, until the tick loop has saved and despawned its player
+
 #### Scenario: Large honest packets
 - **WHEN** a client sends a skin change with a 512x512 image and 300 KiB of other skin data, or one request for every sub-chunk at render distance 32
 - **THEN** the packet fits in a batch and in the session's budget
@@ -50,7 +54,7 @@ Before decoding a client packet the server SHALL charge its session the most mem
 - **WHEN** a client sends a packet whose charge is over 96 MiB and 2 KiB
 - **THEN** it is not decoded, and the client receives a `Disconnect` with reason `Badpacket` and message "Packet too large."
 
-Evidence: crates/unastar/src/network/inbound.rs (`packet_cost`, `SessionBudget`, `InboundGate`, `InboundQueues::release_routed`, `connection_options`, `raknet_config`), crates/unastar/src/network/inbound/tests.rs (`floods_stay_within_the_budget_and_other_sessions_are_routed_each_tick`, `a_session_that_ends_gives_back_its_room`, `honest_large_packets_fit`), crates/unastar/src/network/tests.rs (`a_stalled_tick_stops_reads_and_keeps_the_connection`, `packets_that_can_never_fit_are_refused_with_a_reason`), crates/unastar/tests/inbound_packet_cost.rs (`the_charge_covers_the_memory_of_every_kind_of_packet`), [decision 0078](../../../../../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)
+Evidence: crates/unastar/src/network/inbound.rs (`packet_cost`, `SessionBudget`, `InboundGate`, `InboundQueues::release_routed`, `connection_options`, `raknet_config`), crates/unastar/src/network/inbound/tests.rs (`floods_stay_within_the_budget_and_other_sessions_are_routed_each_tick`, `a_session_that_ends_gives_back_its_room`, `honest_large_packets_fit`), crates/unastar/src/network/tests.rs (`a_stalled_tick_stops_reads_and_keeps_the_connection`, `packets_that_can_never_fit_are_refused_with_a_reason`), crates/unastar/src/server/runtime.rs (`a_leaving_session_keeps_its_place_until_it_is_despawned`), crates/unastar/tests/inbound_packet_cost.rs (`the_charge_covers_the_memory_of_every_kind_of_packet`), [decision 0078](../../../../../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)
 
 ### Requirement: Batches and packets are bounded in size
 A server connection SHALL accept batches of at most 4 MiB decompressed, before and after the login is answered. A packet over 2 MiB MUST end the session, except a `SubClientLogin`: a split-screen guest's login is as large as its host's and holds nothing that grows when decoded, so it is charged four bytes per byte.
@@ -63,7 +67,7 @@ A server connection SHALL accept batches of at most 4 MiB decompressed, before a
 - **WHEN** a client in play sends a sub-chunk request of 3 MB
 - **THEN** it is not decoded, and the client receives a `Disconnect` with message "Packet too large."
 
-Evidence: crates/unastar/src/network/inbound.rs (`BATCH_BYTES`, `LARGEST_PACKET_BYTES`, `packet_cost`, `connection_options`), crates/unastar/src/network/inbound/tests.rs (`honest_large_packets_fit`), crates/unastar/src/network/tests.rs (`packets_that_can_never_fit_are_refused_with_a_reason`), crates/unastar/tests/inbound_packet_cost.rs (`the_charge_covers_the_memory_of_every_kind_of_packet`)
+Evidence: crates/unastar/src/network/inbound.rs (`BATCH_BYTES`, `LARGEST_PACKET_BYTES`, `packet_cost`, `connection_options`), crates/unastar/src/network/inbound/tests.rs (`honest_large_packets_fit`), crates/unastar/src/network/tests.rs (`packets_that_can_never_fit_are_refused_with_a_reason`, `a_guests_large_login_does_not_end_its_hosts_session`), crates/unastar/tests/inbound_packet_cost.rs (`the_charge_covers_the_memory_of_every_kind_of_packet`)
 
 ### Requirement: What a client's packet makes others receive is bounded
 A packet the server relays from one client to others waits in the send queue of each of them, after the sender's own budget has been given back. The server SHALL NOT relay an `EmoteList` of more than 64 emotes, an `Emote` whose text fields together exceed 256 bytes, or an arm swing whose source exceeds 64 bytes. The limits are ours; BDS's are not measured.

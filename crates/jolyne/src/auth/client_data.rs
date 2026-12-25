@@ -67,10 +67,11 @@ const MAX_PIECE_TINTS: usize = 128;
 const MAX_TINT_COLOURS: usize = 16;
 
 /// Longest string of the client data outside [`LONG_FIELDS`], as written in the JSON.
-/// A string in the place of a number is repeated in serde's error message, at up to eight
-/// times its memory.
+/// A string in the place of a number is repeated in serde's error message, which can take
+/// 18 times its memory: a DEL becomes six characters, in a buffer that doubles.
 #[cfg(feature = "server")]
 const MAX_STRING_BYTES: usize = 64 * 1024;
+/// Fields that are text in every struct of the client data that has them.
 #[cfg(feature = "server")]
 const LONG_FIELDS: [&[u8]; 5] = [
     b"SkinData",
@@ -100,22 +101,28 @@ fn string_len(rest: &[u8]) -> Option<usize> {
     }
 }
 
-/// Refuses client data with a string over [`MAX_STRING_BYTES`] that does not directly
-/// follow the name of a long field.
+/// Refuses client data with a string over [`MAX_STRING_BYTES`] that is not itself the value
+/// of a long field: `"SkinData":"..."`, with nothing but the colon between them. Serde also
+/// reads a struct written as an array, where a string's place and not a name says which field
+/// it is, so a long string in an array is never let through.
 #[cfg(feature = "server")]
 fn check_string_lengths(json: &[u8]) -> Result<(), AuthError> {
-    let mut before: &[u8] = b"";
+    // The name of the field whose value is the next string.
+    let mut field = None;
     let mut rest = json;
     while let Some(quote) = rest.iter().position(|&byte| byte == b'"') {
         rest = &rest[quote + 1..];
         let (text, after) = string_len(rest)
             .map(|len| rest.split_at(len))
             .ok_or(AuthError::InvalidJson)?;
-        if text.len() > MAX_STRING_BYTES && !LONG_FIELDS.contains(&before) {
+        if text.len() > MAX_STRING_BYTES && !field.is_some_and(|name| LONG_FIELDS.contains(&name)) {
             return Err(invalid("a text field is too long"));
         }
-        before = text;
-        rest = &after[1..];
+        rest = after[1..].trim_ascii_start();
+        field = rest
+            .strip_prefix(b":")
+            .filter(|value| value.trim_ascii_start().starts_with(b"\""))
+            .map(|_| text);
     }
     Ok(())
 }
@@ -879,6 +886,24 @@ pub(crate) mod tests {
             (format!(r#"{{"SkinId":"{long}"}}"#), false),
             (format!(r#"{{"DeviceOS":"{long}"}}"#), false),
             (format!(r#"{{"{long}":1}}"#), false),
+            (format!("{{\"SkinData\" :\n \"{long}\"}}"), true),
+            // Structs as arrays: the place says which field a string is.
+            (
+                format!(r#"{{"AnimatedImageData":[[1,"Image","{long}"]]}}"#),
+                false,
+            ),
+            (
+                format!(r#"{{"PieceTintColors":[[["SkinData","{long}"]]]}}"#),
+                false,
+            ),
+            (format!(r#"[[],"SkinData","{long}"]"#), false),
+            // A long field's name before something else than its text.
+            (
+                format!(r#"{{"AnimatedImageData":[{{"x":{{"Image":1}}}},"{long}"]}}"#),
+                false,
+            ),
+            (format!(r#"{{"Image":["{long}"]}}"#), false),
+            (format!(r#"{{"x":"Image","{long}":1}}"#), false),
             (r#"{"SkinId":"unfinished\"}"#.to_owned(), false),
         ] {
             assert_eq!(ClientData::from_payload(json.as_bytes()).is_ok(), ok);

@@ -30,7 +30,9 @@ packet, which no generated type reports.
   buffers for an `untagged` or `flatten` type) takes up to 72 bytes per character for nested arrays.
   `jsonwebtoken::decode` builds one of `iss` and `aud` whatever the validation says, and one of the
   header's `jwk` before it checks the signature. A struct of plain fields does not grow, except in
-  its error: serde repeats a string found in the place of a number, at up to eight times its size.
+  its error: serde repeats a string found in the place of a number, at up to 18 times its size (a
+  DEL is written as six characters, into a buffer that doubles). Serde also reads a struct written as
+  an array, so a check of what a field may hold must not trust the name before it.
 - **`IgnoredAny` accepts any depth.** `serde_json` skips values without recursing, so JSON it has
   validated can still overflow the stack of a recursive parser that reads it next.
 - **Per-entry overhead is most of a small message.** A one-byte RakNet message waiting in a `BTreeMap`

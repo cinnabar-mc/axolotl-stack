@@ -48,6 +48,10 @@ fn too_large(max: usize) -> ProtocolError {
     failed(format!("decompressed data exceeds max size of {max} bytes"))
 }
 
+/// Largest buffer kept between batches. A batch is larger only when one packet is, such as a
+/// player list with a large skin, and a connection must not keep that for good.
+const MAX_KEPT_SCRATCH: usize = 1024 * 1024;
+
 /// Upper bound on Snappy's output/input ratio (64/3, rounded up).
 const SNAPPY_MAX_EXPANSION: usize = 22;
 
@@ -130,6 +134,9 @@ impl Compression {
         };
         self.scratch.truncate(prefix_len + len);
         std::mem::swap(out, &mut self.scratch);
+        if self.scratch.capacity() > MAX_KEPT_SCRATCH {
+            self.scratch = BytesMut::new();
+        }
         Ok(())
     }
 
@@ -483,6 +490,18 @@ mod tests {
                 .unwrap();
             assert_eq!(output, input);
             assert!(output.capacity() <= max, "{len}: {}", output.capacity());
+        }
+    }
+
+    #[test]
+    fn the_buffer_of_a_large_batch_is_not_kept() {
+        for (len, kept) in [(100_000, true), (3 * MAX_KEPT_SCRATCH, false)] {
+            let mut codec = Compression::new(BatchCompression::Deflate, 7).unwrap();
+            let mut batch = BytesMut::from(&b"\xfe\x00"[..]);
+            batch.resize(len, 7);
+            codec.compress(&mut batch, 2).unwrap();
+            assert_eq!(codec.scratch.capacity() > 0, kept, "{len}");
+            assert!(codec.scratch.capacity() <= MAX_KEPT_SCRATCH);
         }
     }
 

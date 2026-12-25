@@ -15,11 +15,11 @@ use jolyne::valentine::types::{
 };
 use jolyne::valentine::{
     AnimatePacket, BorrowedMcpePacketData, McpePacketName, SubChunkPacket, SubChunkRequestPacket,
-    TextPacket,
+    SubClientLoginPacket, TextPacket,
 };
 use jolyne::{BedrockStream, WorldTemplate};
 use p384::SecretKey;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{Semaphore, broadcast, mpsc};
 use tokio::time::{sleep, timeout};
 
 use super::inbound::{
@@ -132,6 +132,7 @@ async fn session() -> Session {
         budget.clone(),
         outbound_rx,
         tick_rx,
+        Arc::new(Semaphore::new(1)).try_acquire_owned().ok(),
     ));
     Session {
         client,
@@ -272,12 +273,50 @@ fn a_stalled_tick_stops_reads_and_keeps_the_connection() {
         assert!(matches!(
             left,
             Some(NetworkEvent::Disconnected {
-                session_id: SESSION
+                session_id: SESSION,
+                place: Some(_)
             })
         ));
         session.queues.close(SESSION);
         session.queues.release_routed();
         assert_eq!(session.budget.held(), 0);
+    });
+}
+
+/// A split-screen guest logs in over its host's connection, with a skin as large as the
+/// host's own may be: the packet reaches the tick loop, and so does what follows it.
+#[test]
+fn a_guests_large_login_does_not_end_its_hosts_session() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        let login = SubClientLoginPacket {
+            sub_client_connection_request: vec![b'A'; 3_000_000].into(),
+        };
+        session.client.send_packet(login.into()).await.unwrap();
+        let swing = AnimatePacket::default();
+        session.client.send_packet(swing.into()).await.unwrap();
+
+        let mut arrived = Vec::new();
+        timeout(TIMEOUT, async {
+            while arrived.len() < 2 {
+                session.queues.drain_tick(|_, (_, packet)| {
+                    arrived.push(match packet.data {
+                        BorrowedMcpePacketData::SubClientLoginPacket(login) => {
+                            login.sub_client_connection_request.len()
+                        }
+                        BorrowedMcpePacketData::AnimatePacket(_) => 0,
+                        // What the client sent when it joined.
+                        _ => return,
+                    });
+                });
+                session.queues.release_routed();
+                sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("both packets arrive");
+        assert_eq!(arrived, [3_000_000, 0]);
+        assert!(!session.task.is_finished(), "the host is still connected");
     });
 }
 
