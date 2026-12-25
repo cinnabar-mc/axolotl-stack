@@ -24,8 +24,8 @@ use crate::entity::mob::boss::wither::Growing;
 use crate::entity::mob::components::raider::CelebrateGoal;
 use crate::entity::mob::components::spell::SummonEntityGoal;
 use crate::entity::mob::components::{
-    AutoStepConfig, AvoidMobTypeGoal, EnvironmentSensorConfig, FollowMobGoal, FreezingImmune,
-    HighestDamageGoal, HurtByTargetGoal, KnockbackRules, MeleeAttackGoal,
+    AttackConfig, AutoStepConfig, AvoidMobTypeGoal, EnvironmentSensorConfig, FollowMobGoal,
+    FreezingImmune, HighestDamageGoal, HurtByTargetGoal, KnockbackRules, MeleeAttackGoal,
     NearestAttackableTargetGoal, PanicGoal, PrioritizedTargetGoal, RandomHoverGoal,
     RandomLookAroundGoal, RandomStrollGoal, TeleportConfig,
 };
@@ -81,24 +81,28 @@ fn land(a: &mut Arena, projectile: Entity) -> Vec<McpePacketData> {
 }
 
 /// Give `mob` the way `hunter` turns on who hurt it and goes for it, instead of
-/// what it would do itself, and let the player hurt it: it now walks its own way
-/// to the player.
+/// what it would do itself, and its `attack`, without which nobody goes for anyone;
+/// the player just hurt it. It now walks its own way to the player.
 pub(super) fn borrow_hunt(a: &mut Arena, mob: Entity, hunter: &str) {
     let hunter = a.adult(hunter, GROUND);
     let player = a.player;
     let world = a.world();
     let turns = world.get::<HurtByTargetGoal>(hunter).unwrap().clone();
     let goes = world.get::<MeleeAttackGoal>(hunter).unwrap().clone();
+    let deals = world.get::<AttackConfig>(hunter).unwrap().clone();
     world.despawn(hunter);
-    world.entity_mut(mob).insert((turns, goes)).remove::<(
-        AvoidMobTypeGoal,
-        NearestAttackableTargetGoal,
-        PanicGoal,
-        PrioritizedTargetGoal,
-        RandomLookAroundGoal,
-        RandomStrollGoal,
-        SummonEntityGoal,
-    )>();
+    world
+        .entity_mut(mob)
+        .insert((turns, goes, deals))
+        .remove::<(
+            AvoidMobTypeGoal,
+            NearestAttackableTargetGoal,
+            PanicGoal,
+            PrioritizedTargetGoal,
+            RandomLookAroundGoal,
+            RandomStrollGoal,
+            SummonEntityGoal,
+        )>();
     let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
     combat::hurt_mob(world, mob, blow);
 }

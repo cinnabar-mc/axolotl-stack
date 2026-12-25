@@ -1062,8 +1062,12 @@ fn think(
         yaw = rotation.yaw;
     }
     let (jump, jump_power) = match mob.get::<DynamicJump>() {
-        // A skipping mob only moves while it hops (`skip`).
-        Some(skip) if mob.contains::<SkipMovement>() && body.liquid.is_none() => {
+        // A skipping mob only moves while it hops (`skip`), but climbs as any.
+        Some(skip)
+            if mob.contains::<SkipMovement>()
+                && body.liquid.is_none()
+                && body.climb_speed.is_none() =>
+        {
             let hop = states.skip.control(skip, &body, movement);
             (goal_jump || hop.is_some(), hop.unwrap_or(jump_power))
         }

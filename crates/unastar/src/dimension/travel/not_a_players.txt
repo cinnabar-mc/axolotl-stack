@@ -75,6 +75,7 @@ CanPickUpLoot
 CannotBeAttacked
 CaravanHead
 CaravanTail
+CartCommand
 Caught
 CelebrateGoal
 CelebrateHuntConfig
