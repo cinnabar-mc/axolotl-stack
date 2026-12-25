@@ -8,8 +8,8 @@
 //! ([`entity_sensor`]), the pause between attacks ([`attack_cooldown`]), the
 //! piglin's guarded blocks ([`block_sensor`]) and hunt celebrations
 //! ([`celebrate`]), what the wild animals save ([`wild_records`]), who owns a
-//! tamed mob ([`pets`]), where a mob belongs ([`home`]) and mobs that go at
-//! once ([`instant_despawn`]).
+//! tamed mob ([`pets`]), the bee's pollination ([`grows_crop`]), where a mob
+//! belongs ([`home`]) and mobs that go at once ([`instant_despawn`]).
 
 pub mod ageing;
 pub mod anger;
@@ -20,6 +20,7 @@ pub mod celebrate;
 pub mod despawn;
 pub mod entity_sensor;
 pub mod genetics;
+pub mod grows_crop;
 pub mod home;
 pub mod infested;
 pub mod instant_despawn;

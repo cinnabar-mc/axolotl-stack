@@ -38,6 +38,8 @@ pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::OnFire
         | BuiltinTest::OnHotBlock
         | BuiltinTest::TakingFireDamage => matches!(subject, Subject::Self_ | Subject::Other),
+        // The sky is the same for every subject.
+        BuiltinTest::Weather => true,
         _ => false,
     }
 }
@@ -90,10 +92,23 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
                     == Some(want),
             )
         }
+        BuiltinTest::Weather => Fact::Matches(is_weather(world, test.value.as_str()?)),
         // Raids are not implemented: no actor is ever part of one.
         BuiltinTest::IsRaider => Fact::Bool(false),
         _ => return None,
     })
+}
+
+/// `weather`: the state `/weather query` reports, or `precipitation` for any
+/// but clear skies.
+fn is_weather(world: &World, wanted: &str) -> bool {
+    use crate::world::weather::{WeatherState, levels};
+    let (levels, now) = levels(world);
+    match levels.reported(now) {
+        WeatherState::Clear => wanted == "clear",
+        WeatherState::Rain => matches!(wanted, "rain" | "precipitation"),
+        WeatherState::Thunder => matches!(wanted, "thunderstorm" | "precipitation"),
+    }
 }
 
 fn burning(world: &World, entity: Entity) -> bool {

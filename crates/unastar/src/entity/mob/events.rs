@@ -78,7 +78,9 @@ pub fn fire_named(
         .get::<MobKind>(mob)
         .and_then(|kind| kind.0.events.event(&event.0))
     else {
-        tracing::warn!(event = %event.0, source, "a component names an event the mob does not define");
+        // Not worth a warning every tick: the vanilla bee's feeding groups
+        // end on two events it defines under another name.
+        tracing::debug!(event = %event.0, source, "a component names an event the mob does not define");
         return;
     };
     if let Err(error) = fire_event(world, mob, &handle, other) {

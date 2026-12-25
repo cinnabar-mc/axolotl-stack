@@ -63,6 +63,8 @@ const SLIME: &str = "minecraft:slime";
 const MAGMA_CUBE: &str = "minecraft:magma_cube";
 const VEX: &str = "minecraft:vex";
 const BAT: &str = "minecraft:bat";
+const BEE: &str = "minecraft:bee";
+const PHANTOM: &str = "minecraft:phantom";
 const SILVERFISH: &str = "minecraft:silverfish";
 const COW: &str = "minecraft:cow";
 const PIG: &str = "minecraft:pig";
@@ -273,6 +275,8 @@ fn mobs_die_of_exactly_their_authored_health() {
         (IRON_GOLEM, 100.0),
         (BLAZE, 20.0),
         (GHAST, 10.0),
+        (BEE, 10.0),
+        (PHANTOM, 20.0),
         (WOLF, 8.0),
         (CAT, 10.0),
         (OCELOT, 10.0),
@@ -299,7 +303,7 @@ fn mobs_die_of_exactly_their_authored_health() {
 #[test]
 fn mobs_kept_in_lava_die_of_it() {
     for identifier in [
-        DROWNED, SLIME, BAT, POLAR_BEAR, SNOW_GOLEM, WOLF, CAT, OCELOT,
+        DROWNED, SLIME, BAT, POLAR_BEAR, SNOW_GOLEM, WOLF, CAT, OCELOT, BEE, PHANTOM,
     ] {
         let mut a = floor(102, Difficulty::Easy, GameMode::Creative);
         a.set_block(IVec3::new(0, 64, 0), "minecraft:lava");
@@ -359,6 +363,7 @@ fn the_fall_sensor_cancels_only_falls() {
         (IRON_GOLEM, 0.0),
         (BLAZE, 0.0),
         (GHAST, 0.0),
+        (BEE, 0.0),
         (SLIME, 1.0),
     ] {
         for (cause, dealt) in [
@@ -387,6 +392,7 @@ fn undead_with_the_component_burn_at_noon() {
         (STRAY, true),
         (BOGGED, true),
         (DROWNED, true),
+        (PHANTOM, true),
         (PARCHED, false),
         (MAGMA_CUBE, false),
     ] {
@@ -506,6 +512,8 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
         (WOLF, None, &[], 1..=3),
         (CAT, None, &["minecraft:string"], 1..=3),
         (OCELOT, None, &[], 1..=3),
+        (BEE, None, &[], 1..=3),
+        (PHANTOM, None, &["minecraft:phantom_membrane"], 5..=5),
     ];
     for (event, variant) in SIZES {
         // Only the smallest slime and the two larger magma cubes have loot.
@@ -1193,6 +1201,8 @@ fn overlapping_mobs_push_each_other_apart() {
         (BLAZE, ""),
         (WOLF, ""),
         (CAT, ""),
+        (BEE, ""),
+        (PHANTOM, ""),
         // A kitten: an adult may bring kittens of its own.
         (OCELOT, "minecraft:entity_born"),
     ];
@@ -1228,7 +1238,7 @@ fn overlapping_mobs_push_each_other_apart() {
 #[test]
 fn mobs_despawn_far_from_players_and_stay_near_them() {
     for identifier in [
-        DROWNED, VEX, BAT, POLAR_BEAR, BLAZE, GHAST, WOLF, CAT, OCELOT,
+        DROWNED, VEX, BAT, POLAR_BEAR, BLAZE, GHAST, WOLF, CAT, OCELOT, PHANTOM,
     ] {
         let mut a = floor(131, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -1248,7 +1258,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 18] = [
+    let cases: [(&str, &[&str], &str); 20] = [
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1256,6 +1266,8 @@ fn actors_belong_to_their_authored_families() {
         ),
         (VEX, &["vex", "monster", "mob"], "undead"),
         (BAT, &["bat", "mob"], "monster"),
+        (BEE, &["bee", "mob", "arthropod"], "pacified"),
+        (PHANTOM, &["phantom", "undead", "monster", "mob"], "bat"),
         (POLAR_BEAR, &["polarbear", "mob"], "monster"),
         (WOLF, &["wolf", "mob"], "monster"),
         (CAT, &["cat", "mob"], "ocelot"),
@@ -1310,7 +1322,7 @@ fn shown_scale(world: &World, mob: Entity) -> f32 {
 /// smaller box.
 #[test]
 fn babies_are_flagged_half_scale_and_small() {
-    for identifier in [DROWNED, POLAR_BEAR, WOLF, OCELOT] {
+    for identifier in [DROWNED, POLAR_BEAR, WOLF, OCELOT, BEE] {
         let mut a = floor(133, Difficulty::Normal, GameMode::Creative);
         let adult = a.adult(identifier, GROUND);
         let baby = a.spawn(identifier, GROUND - DVec3::X * 4.0, true);
@@ -1764,6 +1776,8 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:vindicator",
         "minecraft:pillager",
         "minecraft:evocation_illager",
+        BEE,
+        PHANTOM,
         "minecraft:wither",
         BREEZE,
         "minecraft:creaking",
@@ -1910,6 +1924,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (MAGMA_CUBE, 5),
         (VEX, 5),
         (BAT, 5),
+        (BEE, 5),
+        (PHANTOM, 5),
         (SILVERFISH, 5),
         (SNOW_GOLEM, 5),
         (IRON_GOLEM, 5),
@@ -1982,6 +1998,7 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
 fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
     for name in [
         "bat",
+        "bee",
         "blaze",
         "bogged",
         "breeze",
@@ -1999,6 +2016,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "magma_cube",
         "mooshroom",
         "parched",
+        "phantom",
         "pillager",
         "piglin",
         "piglin_brute",

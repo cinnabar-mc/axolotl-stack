@@ -597,6 +597,9 @@ pub const INTERACT_SPAWN_ITEM_SPREAD: f64 = 0.1;
 /// (`sweep.py mooshroom`).
 pub const SMOKE_PARTICLE: i32 = 5;
 pub const LARGEEXPLODE_PARTICLE: i32 = 16;
+/// `food`: provisional, from the particle enumeration of the pinned
+/// `bedrock-data`, which has the two measured ids right.
+pub const FOOD_PARTICLE: i32 = 52;
 /// An interaction's particle appears at the middle of the mob's box raised
 /// by the row's `particle_y_offset`. With `particle_offset_towards_interactor`
 /// it moves this far towards the interacting player's eyes, along the
@@ -1464,6 +1467,67 @@ pub const SQUID_TURN_SHARE: f32 = 0.1;
 pub const SQUID_FLEE_TICKS: u64 = 100;
 /// ... while its attacker is within this many blocks.
 pub const SQUID_FLEE_RANGE: f64 = 10.0;
+
+// --- Flyers (`mob::ai::flight`) ---------------------------------------------
+
+/// Search nodes of one flying path. A bound on search work, not a behaviour
+/// value: in open air a flyer needs none (`mob::ai::flight`).
+pub const FLY_NODE_BUDGET: usize = 1024;
+/// Search nodes all flyers of a tick share; a mob that gets none asks again.
+/// A bound on search work, not a behaviour value.
+pub const FLY_NODES_PER_TICK: usize = 8 * FLY_NODE_BUDGET;
+/// A flyer searches at most one path in this many ticks...
+pub const FLY_SEARCH_TICKS: u64 = 4;
+/// ... and waits this long after a search that found nothing.
+pub const FLY_RETRY_TICKS: u64 = 20;
+/// How close to the end of its path a flyer comes, and where its move control
+/// stops pushing. Ours: close enough that a bee in the middle of the cell
+/// beside its hive is within the 0.633 blocks its definition asks for.
+pub const FLY_END_REACH: f64 = 0.1;
+pub const FLY_STOP_DIST: f64 = 0.08;
+/// A flyer slows down to this share of the way left per tick, so that it
+/// stops where it is going instead of circling it. Ours: BDS's hovering mobs
+/// are not measured.
+pub const FLY_SLOWDOWN: f64 = 0.15;
+/// The share of its speed it keeps past a waypoint it only turns at; ours, as
+/// above.
+pub const FLY_TURN_SPEED: f64 = 0.5;
+/// How far below a place the ground is looked for.
+pub const FLY_GROUND_SEARCH: i32 = 16;
+/// 1-in-N chance per tick that `behavior.random_fly`, which authors none,
+/// starts; provisional: Java Edition's random strolls.
+pub const RANDOM_FLY_INTERVAL: i32 = 120;
+/// The share of its fall a mob coming down on its wings keeps; provisional:
+/// Java Edition's parrot.
+pub const FLY_DESCENT_KEPT: f64 = 0.6;
+/// A mob that seeks blocks (`mob::ai::move_to_block`) looks for one at most
+/// once in this many ticks. A bound on search work, not a behaviour value.
+pub const BLOCK_SEARCH_TICKS: u64 = 20;
+
+// --- Gliders (`mob::ai::glide`) ---------------------------------------------
+// Provisional throughout: BDS's phantom is not measured; the values are Java
+// Edition's phantom, whose other numbers its definition repeats.
+
+/// The most a glider turns, degrees a tick.
+pub const GLIDE_TURN: f32 = 4.0;
+/// A turn below this many degrees a tick counts as straight on.
+pub const GLIDE_STEADY_TURN: f32 = 3.0;
+/// Its speed gained a tick going straight, times its top speed over its
+/// speed...
+pub const GLIDE_GAIN: f64 = 0.005;
+/// ... and lost a tick in a turn.
+pub const GLIDE_SLOWING: f64 = 0.025;
+/// The share of the way up or down that is taken off the way across.
+pub const GLIDE_STEEPNESS: f64 = 0.7;
+/// The share of the difference to its heading its motion makes up a tick.
+pub const GLIDE_FOLLOW: f64 = 0.2;
+/// Chance per tick that a circling mob goes on at another angle.
+pub const GLIDE_REANGLE_CHANCE: f64 = 1.0 / 450.0;
+/// Ticks from finding a target to the first dive.
+pub const SWOOP_FIRST_TICKS: u32 = 10;
+/// Ticks between two looks for cats while diving; ours, often enough that no
+/// dive passes one unseen (Java Edition looks every 20).
+pub const SWOOP_CAT_TICKS: u64 = 5;
 
 // --- The wither, the breeze and the creaking (`mob::boss`, `mob::ai::{wither, breeze}`,
 // `server::game::creaking_heart`) ------------------------------------------------------

@@ -310,8 +310,10 @@ impl NativeTraits {
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
-                    // The breeze's is measured (its BDS 1.26.51 summon).
-                    ActorType::Blaze
+                    // The breeze's is measured (its BDS 1.26.51 summon), as is
+                    // the bee's.
+                    ActorType::Bee
+                    | ActorType::Blaze
                     | ActorType::Breeze
                     | ActorType::Ghast
                     | ActorType::IronGolem
