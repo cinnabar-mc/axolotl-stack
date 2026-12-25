@@ -1765,7 +1765,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a feature is the Java-style generator's of the same kind, matched by name; block by block it is not BDS's: `place`
 - a found block no command can name is called tile.<name>.name: `testforblock`
 - a mob that dies keeps its scores, listed by its unique id: `scoreboard`
-- a mob's saddle, armour and numbered equipment slots take one of what they accept, its inventory slots anything, and slot.chest 0 puts a chest on a donkey, mule or llama that has none: BDS answered nine such lines for a horse, a donkey and a llama with commands.generic.exception (protocol/open-rows), whether for the slots or for how they were written is asked again: `replaceitem`
 - a mob, item or orb sent to another dimension by a command keeps what one that goes through a portal keeps, leaves its mount and its riders behind and turns as the command says: `teleport`
 - a negative circle radius answers commands.generic.num.tooSmall [radius, 0]: `tickingarea`
 - a player that joins for the first time, or comes back without a point of its own, stands on whole ground up to spawnRadius blocks from the spawn along x and z, every column alike: `setworldspawn`
@@ -1774,6 +1773,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a saved area beyond the command's limits is kept and listed but loads nothing: `tickingarea`
 - a second layer is written only for a box with liquids, its blocks after the first layer's in the palette: `structure`
 - a summoned fang bites once like an evoker's and is gone after 22 ticks, though it tells clients that it has no end (-1), as on BDS: `summon`
+- a tamed mob's saddle, armour and numbered equipment slots take one of what they accept, its inventory slots anything, and slot.chest 0 puts a chest on a donkey, mule or llama that has none; a slot a mob has not, or that does not take the item, answers commands.generic.exception, which BDS answered for a wild horse, donkey and llama and for a zombie's saddle (protocol/open-rows, open-rows-last): `replaceitem`
 - a ticking area that does not exist yet is waited for: `schedule`
 - air cloned over a waterlogged block leaves its water: `clone`
 - an NPC is in a player's ticking range when the player is sent actors at its place: `dialogue`
@@ -1894,7 +1894,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a choice that does not exist changes nothing: `SetPlayerFurnaceOptionsPacket`, `SetPlayerInventoryOptionsPacket`
 - a client that may run /difficulty changes it from its settings screen, any other is sent the difficulty that stays: `SetDifficultyPacket`
 - a client that may run /gamemode changes its own mode from its settings screen, any other is sent the mode it has: `SetPlayerGameTypePacket`
-- a client's bite (event 57) is relayed with the eaten item as data, network id above 16 bits of data value, as public server software does: `ActorEventPacket`
 - a creaking that crumbles brings none; no recording has one: `SpawnParticleEffectPacket`
 - a death by /damage with the cause override is told as one by /kill: `LegacyTelemetryEventPacket`
 - a disc from a player's hand sounds as one from a hopper (recorded), for whoever sees the jukebox; who comes to one that plays already hears nothing: `RecordStartedPacket`
@@ -1905,7 +1904,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a map the player neither carries nor sees in a frame gets no answer: `MapInfoRequestPacket`
 - a mob's hit, and a shot, name the attacker's type before the push, as a player's melee hit does (Mojang's protocol docs; only melee hits of players are measured): `SetLastHurtByPacket`
 - a player in send range but 128 blocks above or below is moved by the server (recorded: 361 blocks above): `LocatorBarPacket`
-- a player is in a structure while its feet are in one of its pieces; over the outpost at (536, 100) of seed 12345 BDS names it at the heights 70, 152 and 200 alike (protocol/open-rows), so height counts less there: session N1's last probe asks it for others: `CurrentStructureFeaturePacket`
+- a player is in a structure while its feet are in one of its pieces, but in an outpost within the box around it and as high as one gets: BDS names one at the heights 70 to 300 and 30 blocks beside its middle, not at -50, and a trial chamber at -30 and 0, not at 90 (protocol/open-rows, open-rows-last); how far beside an outpost, and whether other structures count like it, is not measured: `CurrentStructureFeaturePacket`
 - a player that is not sent the boss as an actor gets no bar: `BossEventPacket`
 - a player that leaves the game is removed for whoever saw it: `RemoveActorPacket`
 - a player waits 200 ticks at most: `TickingAreasLoadStatusPacket`
@@ -1926,6 +1925,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a sub-chunk is one blob with its block actors, sent as an id beside an empty payload and its height maps (Mojang's sub-chunk notes; not recorded): `ClientCacheStatusPacket`
 - a trader's drink sends its event two ticks before its effects (each recorded once): `ActorEventPacket`
 - a transaction that is refused is answered with the slots or the blocks as they are, which was compared for books and for clicks on blocks (bds-placements*.json) only: `InventoryTransactionPacket`
+- a vanilla client's bite names the item in its hand as network id above 16 bits of data value, as public server software says: `ActorEventPacket`
 - a warden's sonic boom shows a particle at each block of its way and a sculk catalyst one as it blooms: BDS sent none in 869 recordings, but no warden boomed and no catalyst bloomed in them: `SpawnParticleEffectPacket`
 - a witch's magic comes with Java Edition's chance of 0.00075 a tick, which makes 15 of what BDS sent 12 of in 1,020 seconds of witches: `ActorEventPacket`
 - an NPC's commands run at the level gamedirectors, as the NPC: `NpcRequestPacket`
@@ -1991,7 +1991,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the warning for an amount of 0 or over 64 has only the part of BDS's message that was written down, and a drop is refused like a take and a place, which were measured (0, 152, 168): `ItemStackRequestPacket`
 - those who have its compass, in the inventory or the open container, or asked for its number with one, are told of a lodestone and when it comes or goes; any other number is answered as one that is not there: `PositionTrackingDBClientRequestPacket`, `PositionTrackingDBServerBroadcastPacket`
 - using an NPC sends NPC-open, which opens its dialogue: `InteractPacket`
-- what BDS makes of a client's bite with an item in its hand is not measured: it is relayed while the server has the player eating: `ActorEventPacket`
 - what changed in a sub-chunk between the offer of its blob and the answer is sent again after the blob: `ClientCacheBlobStatusPacket`, `ClientCacheMissResponsePacket`
 - what the client chose is kept as BDS keeps it in its player record; BDS answered neither a choice nor one that does not exist, what it wrote is not known: `SetPlayerInventoryOptionsPacket`
 - what the client chose is kept as BDS keeps it in its player record; no recorded client chose anything: `SetPlayerFurnaceOptionsPacket`
@@ -2006,6 +2005,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 
 - 128 requests at once and one more a tick; a map in full again after 100 ticks: `MapInfoRequestPacket`
 - BDS shows forms for scripts only, here plugins do; a form has at most 32 KiB, a player at most 8 open: `ModalFormRequestPacket`
+- a bite names what the server has in the player's hand, where BDS passes on whatever the client names: `ActorEventPacket`
 - a client may owe an answer for 1 MiB or 4096 blobs or sub-chunks; past that it is sent the terrain itself: `ClientCacheStatusPacket`
 - a client's script message has 32 KB at most and takes from the budget of relayed packets: `ScriptMessagePacket`
 - a list over 64 emotes is dropped: `EmoteListPacket`

@@ -461,8 +461,8 @@ mod tests {
             let output = h.run(op, &format!("/ride @s {line}"));
             assert_eq!(output.messages, Vec::from_iter(answer), "{line}");
             let world = h.world();
-            let boats = world
-                .query::<&MobKind>()
+            let mut mobs = world.query::<&MobKind>();
+            let boats = mobs
                 .iter(world)
                 .filter(|kind| &*kind.0.identifier == "minecraft:boat");
             boats_seen.push(boats.count());

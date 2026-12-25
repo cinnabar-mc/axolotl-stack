@@ -309,21 +309,18 @@ fn a_disc_is_heard_until_it_goes_like_bds() {
             z: eighths(JUKEBOX.z),
         }
     );
-    let bds: PlaySoundPacket = decode(&one("PlaySoundPacket"));
-    let bds = PlaySoundPacket {
-        position: sound.position.clone(),
-        server_sound_handle: Some(handle.clone()),
-        ..bds
-    };
+    let mut bds: PlaySoundPacket = decode(&one("PlaySoundPacket"));
+    let record: RecordStartedPacket = decode(&one("RecordStartedPacket"));
+    // One handle for both, as ours.
+    assert_eq!(bds.server_sound_handle, Some(record.server_sound_handle));
+    let middle = |block: &BlockPos| [block.x, block.y, block.z].map(eighths);
+    let at = &bds.position;
+    assert_eq!([at.x, at.y, at.z], middle(&record.block_position));
+    bds.position = sound.position.clone();
+    bds.server_sound_handle = Some(handle.clone());
     assert_eq!(encode(sound), encode(&bds));
-    let bds: RecordStartedPacket = decode(&one("RecordStartedPacket"));
-    let bds = RecordStartedPacket {
-        block_position: started.block_position.clone(),
-        server_sound_handle: handle.clone(),
-        ..bds
-    };
-    assert_eq!(encode(started), encode(&bds));
-    assert_eq!(started.block_position.y, JUKEBOX.y);
+    let at = &started.block_position;
+    assert_eq!(IVec3::new(at.x, at.y, at.z), JUKEBOX);
 
     h.set(JUKEBOX, "minecraft:air");
     h.tick();

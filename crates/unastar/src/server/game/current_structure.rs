@@ -13,17 +13,23 @@
 //! took none. Ours goes by what the chunk knows from its generation
 //! (`world::known_structures`), which in a world of BDS is that record.
 //!
-//! Provisional: a player is in a structure while its feet are in a piece of it. Nobody
-//! was recorded in the box around a structure and beside its pieces.
+//! A player over a trial chamber is in none. An outpost counts for as high as one gets, and
+//! 30 blocks beside its middle, but not under it (`open-rows`, `open-rows-last`).
+//!
+//! Provisional: a player is in another structure while its feet are in a piece of it, and
+//! in an outpost within the box around it. Nobody was recorded in the box around another
+//! structure and beside its pieces.
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use jolyne::valentine::{CurrentStructureFeaturePacket, McpePacket};
 
 use crate::ecs::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{ActorViewers, Player, PlayerSession, Position};
+use crate::world::chunk::Chunk;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
+use crate::world::known_structures::{BlockBox, KnownStructure};
 
 /// Ticks between two of a player's packets.
 const INTERVAL: u64 = 80;
@@ -67,7 +73,7 @@ pub fn tell_players(
         let structure = loaded
             .get_by_coords(x, z)
             .and_then(|chunk| chunks.get(chunk).ok())
-            .and_then(|chunk| chunk.inner.structure_at(feet));
+            .and_then(|chunk| structure_at(&chunk.inner, feet));
         let packet = McpePacket::from(CurrentStructureFeaturePacket {
             current_structure_feature: structure.map_or("", |known| &known.name).into(),
         });
@@ -78,6 +84,20 @@ pub fn tell_players(
             }
         }
     }
+}
+
+const OUTPOST: &str = "minecraft:pillager_outpost";
+
+/// The structure of `chunk` a player with its feet at `feet` is in.
+fn structure_at(chunk: &Chunk, feet: IVec3) -> Option<&KnownStructure> {
+    let over = |bounds: &BlockBox| {
+        let level = feet.min(IVec3::new(i32::MAX, bounds.max.y, i32::MAX));
+        bounds.contains(level)
+    };
+    chunk.structure_at(feet).or_else(|| {
+        let mut known = chunk.known_structures()?.iter();
+        known.find(|structure| &*structure.name == OUTPOST && over(&structure.bounds))
+    })
 }
 
 #[cfg(test)]
@@ -175,5 +195,36 @@ mod tests {
         assert_eq!(in_a_piece["feet in"], "a piece");
         assert_eq!(in_a_piece["name"], told(&mut h, 0));
         assert_eq!(told(&mut h, 20), "");
+    }
+
+    /// An outpost counts beside its pieces and as high as one gets, not under it; a trial
+    /// chamber only where it is (`open-rows`, `open-rows-last`).
+    #[test]
+    fn an_outpost_counts_upwards_like_bds() {
+        let place = |x, y, z| IVec3::new(x, y, z);
+        let around = |low: i32, high: i32| BlockBox {
+            min: place(0, low, 0),
+            max: place(15, high, 15),
+        };
+        let piece = BlockBox {
+            min: place(6, 60, 6),
+            max: place(9, 80, 9),
+        };
+        let named = |name: &str, feet: IVec3| {
+            let mut chunk = Chunk::new(0, 0);
+            let pos = crate::world::ChunkPos { x: 0, z: 0 };
+            let known = KnownStructure::of(pos, name, around(60, 80), [piece]).unwrap();
+            chunk.set_known_structures(vec![known].into());
+            structure_at(&chunk, feet).is_some()
+        };
+        for (feet, outpost, chamber) in [
+            (place(7, 70, 7), true, true),
+            (place(7, 300, 7), true, false),
+            (place(1, 70, 1), true, false),
+            (place(7, 50, 7), false, false),
+        ] {
+            assert_eq!(named(OUTPOST, feet), outpost, "{feet}");
+            assert_eq!(named("minecraft:trial_chambers", feet), chamber, "{feet}");
+        }
     }
 }

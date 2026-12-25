@@ -23,8 +23,8 @@
 //!
 //! - A `LevelSoundEvent` of a client's own ends its connection, without a warning
 //!   (`open-rows-sound`, three of three; [`throw_out`]).
-//! - A bite (`ActorEvent` 57) of a player with nothing in its hand reaches the others and
-//!   the player itself, with the data 0; hearts and a death do not (`open-rows`).
+//! - A bite (`ActorEvent` 57) reaches the others and the player itself, whether it eats or
+//!   not; hearts and a death do not (`open-rows`, `open-rows-last`).
 //!
 //! Every relay takes from its sender's budget ([`limits`]) by its size, and
 //! has a longest size. What a client asks of the world's
@@ -51,7 +51,7 @@ use jolyne::valentine::{
 use valentine::bedrock::codec::BedrockSized;
 
 use super::block_actors::data_packet;
-use super::item_use::{self, ItemUsing, UseKind};
+use super::item_use;
 use super::liquids::live::{Change, Repeats, batch_packets};
 use super::types::block_network_ids;
 use crate::command::exec::kick_player;
@@ -140,44 +140,23 @@ pub fn relay_emote_list(world: &mut World, player: Entity, list: &EmoteListPacke
     send_to_viewers(world, player, list.clone().into());
 }
 
-/// The bites of an eating or drinking player, for its viewers' particles
-/// and sounds. The client says when it bites; that it is eating, and what,
-/// is the server's to know: the event is ignored unless the server has the
-/// player using up the item in its hand, and it names that item (its network
-/// id above 16 bits of data value).
-///
-/// With nothing in its hand the data is 0. The player gets its own event back, as from
-/// BDS 1.26.51 (`open-rows`). Every other `ActorEvent` a client sends is ignored there
-/// and here. What BDS makes of a bite with an item in the hand is not measured: the
-/// form of the data is that of public server software.
+/// A client says that its player takes a bite. BDS 1.26.51 passes that on to those who see
+/// the player and to the player itself, also of one that does not eat, with whatever data
+/// the client sent (`open-rows-last`). Here the event names what the player has in its
+/// hand (the item's network id above 16 bits of data value, as public server software
+/// does it), 0 for nothing: what is bitten is the server's to know. Every other
+/// `ActorEvent` a client sends is ignored there and here.
 pub fn relay_eating(world: &mut World, player: Entity, event: &ActorEventPacket) {
     if event.event_id != EnumsActorEvent::Feed
         || own_runtime_id(world, player, event.target_runtime_id.actor_runtime_id).is_none()
+        || !limits::take(world, player, event.encoded_size())
     {
         return;
     }
-    let data = match item_use::held(world, player) {
-        None => 0,
-        Some((slot, stack)) => {
-            let Some(item) = stack.item() else {
-                return;
-            };
-            let eating = world
-                .get::<ItemUsing>(player)
-                .is_some_and(|using| using.slot == slot && using.item == item.id)
-                && matches!(
-                    item_use::use_kind(&stack, world.resource::<super::books::BookItems>()),
-                    Some(UseKind::Consume(_))
-                );
-            if !eating {
-                return;
-            }
-            (item.network_id() << 16) | i32::from(stack.damage as u16)
-        }
-    };
-    if !limits::take(world, player, event.encoded_size()) {
-        return;
-    }
+    let data = item_use::held(world, player).map_or(0, |(_, stack)| {
+        let item = stack.item().map_or(0, |item| item.network_id());
+        (item << 16) | i32::from(stack.damage as u16)
+    });
     let relayed = McpePacket::from(ActorEventPacket {
         target_runtime_id: event.target_runtime_id.clone(),
         event_id: EnumsActorEvent::Feed,

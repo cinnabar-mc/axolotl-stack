@@ -1059,11 +1059,11 @@ fn bites(packets: &[McpePacketData]) -> Vec<(u64, i32)> {
         .collect()
 }
 
-/// Bites reach the viewers and the player itself, as from BDS: with nothing in the hand
-/// without an item, else only while the server has the player eating, and naming what it
-/// eats. A client that repeats them runs out of relays.
+/// Bites reach the viewers and the player itself, as from BDS, whether it eats or not.
+/// They name what the server has in its hand, whatever the client says. A client that
+/// repeats them runs out of relays.
 #[test]
-fn bites_are_relayed_only_while_eating_and_bounded() {
+fn bites_name_what_is_in_the_hand_and_are_bounded() {
     let mut h = harness(Difficulty::Normal);
     let mut watcher = h.viewer();
     h.drain();
@@ -1083,9 +1083,11 @@ fn bites_are_relayed_only_while_eating_and_bounded() {
     h.world().get_mut::<Hunger>(player).unwrap().food_level = 5;
     let mut viewer = watcher;
 
+    let bread = i32::from(network_id("minecraft:bread")) << 16;
     h.route(bite(SESSION, 123));
     h.tick();
-    assert!(bites(&drain(&mut viewer)).is_empty(), "not eating");
+    assert_eq!(bites(&drain(&mut viewer)), [(SESSION, bread)], "not eating");
+    h.drain();
 
     h.route(InventoryTransactionPacket {
         transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(Box::new(
@@ -1104,7 +1106,6 @@ fn bites_are_relayed_only_while_eating_and_bounded() {
     });
     h.route(bite(SESSION, 123));
     h.tick();
-    let bread = i32::from(network_id("minecraft:bread")) << 16;
     let packets = drain(&mut viewer);
     assert_eq!(bites(&packets), [(SESSION, bread)]);
     assert_eq!(actor_events(&packets, SESSION), [EnumsActorEvent::Feed]);
