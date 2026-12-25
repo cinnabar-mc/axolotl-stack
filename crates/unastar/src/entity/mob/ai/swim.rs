@@ -53,7 +53,7 @@ use crate::registry::collision::Aabb;
 #[derive(Debug, Default)]
 pub struct SwimState {
     /// The next tick a path may be searched.
-    search_at: u64,
+    pub(super) search_at: u64,
     wander_ticks: u32,
     /// Yaw of the current wander.
     wander_yaw: f32,

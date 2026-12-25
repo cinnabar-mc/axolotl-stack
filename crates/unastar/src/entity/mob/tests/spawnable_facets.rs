@@ -1637,6 +1637,13 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         PIG,
         POLAR_BEAR,
         "minecraft:sheep",
+        "minecraft:cod",
+        "minecraft:salmon",
+        "minecraft:tropicalfish",
+        "minecraft:pufferfish",
+        "minecraft:tadpole",
+        "minecraft:squid",
+        "minecraft:glow_squid",
         TNT,
     ] {
         let mut a = floor(142, Difficulty::Normal, GameMode::Creative);

@@ -24,8 +24,8 @@ use tracing::warn;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    ActorViewers, GameMode, HeldSlot, MainInventory, PlayerSession, Position, RuntimeEntityId,
-    RuntimeId,
+    ActorViewers, GameMode, Health, HeldSlot, MainInventory, PlayerSession, Position,
+    RuntimeEntityId, RuntimeId,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -41,7 +41,8 @@ use crate::item::ItemStack;
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{send_slot, world_stack};
 
-/// A player uses their held item on `target`.
+/// A player uses their held item on `target`. Spectators and dead players
+/// use nothing.
 pub fn player_interact(
     world: &mut World,
     player: Entity,
@@ -57,7 +58,7 @@ pub fn player_interact(
     ) else {
         return;
     };
-    if mode == GameMode::Spectator {
+    if mode == GameMode::Spectator || world.get::<Health>(player).is_some_and(Health::is_dead) {
         return;
     }
     if transaction.slot != i32::from(slot) {
@@ -68,7 +69,7 @@ pub fn player_interact(
         return;
     };
     // The bucket takes the mob with it.
-    if crate::server::game::item_use::fish_bucket::take(world, player, target, &held) {
+    if crate::server::game::item_use::fish_bucket::take(world, player, target) {
         return;
     }
     let used = apply_dye(world, player, target, &held)
@@ -570,7 +571,7 @@ fn is_baby(world: &World, entity: Entity) -> bool {
 }
 
 /// Use one of the held item (kept in creative).
-pub(crate) fn use_held_item(world: &mut World, player: Entity, result: Option<ItemStack>) {
+fn use_held_item(world: &mut World, player: Entity, result: Option<ItemStack>) {
     use_held_item_with(world, player, true, result.into_iter().collect());
 }
 

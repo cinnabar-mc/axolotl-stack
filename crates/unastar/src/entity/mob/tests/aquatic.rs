@@ -16,12 +16,16 @@ use crate::entity::components::{
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
-use crate::entity::mob::components::swim::{FlockingConfig, RandomSwimGoal, SwimWanderGoal};
+use crate::entity::mob::components::swim::{
+    FlockingConfig, RandomSwimGoal, SquidFleeGoal, SquidIdleGoal, SquidLeaveGroundGoal,
+    SwimWanderGoal,
+};
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{AvoidMobTypeGoal, Pushable};
 use crate::entity::mob::*;
 use crate::item::ItemStack;
 use crate::item::enchant::{custom_name, with_custom_name};
+use crate::server::game::item_use::fish_bucket::is_fish_bucket;
 use crate::server::game::item_use::on_block::use_on_block;
 use crate::world::rules::Difficulty;
 
@@ -126,6 +130,7 @@ fn water_mob_add_actors_match_the_native_summons() {
 
 /// `random_swim` (and the squids' goals): every water mob gets around its
 /// pool and stays in the water, the swimmers showing `SWIMMING` meanwhile.
+/// The fish do it without their wander, which would move them too.
 #[test]
 fn water_mobs_swim_about_and_stay_in_the_water() {
     for (seed, identifier) in [
@@ -141,6 +146,7 @@ fn water_mobs_swim_about_and_stay_in_the_water() {
     .enumerate()
     {
         let (mut a, mob) = in_pool(seed as u64 + 20, identifier);
+        a.world().entity_mut(mob).remove::<SwimWanderGoal>();
         let squid = matches!(identifier, SQUID | GLOW_SQUID);
         let (mut travelled, mut showed) = (0.0, false);
         let mut last = a.feet(mob);
@@ -288,31 +294,42 @@ fn a_pufferfish_puffs_up_beside_a_player_and_deflates_after() {
     }
 }
 
-/// A hurt squid squirts ink and swims away from who hit it.
+/// A hurt squid squirts ink and swims away from who hit it; one without the
+/// flee goal only squirts ink. Neither drifts: that alone may take it as far.
 #[test]
 fn a_hurt_squid_squirts_ink_and_flees() {
-    let (mut a, squid) = in_pool(70, SQUID);
-    a.world().get_mut::<Health>(squid).unwrap().current = 10.0;
-    a.move_player(MIDDLE - DVec3::X * 2.0);
-    a.ticks(2);
-    a.packets();
-    let from = a.feet(squid);
-    let player = a.player;
-    let eye = a.world().get::<Position>(player).unwrap().0;
-    combat::player_attack(a.world(), player, squid, &Default::default());
-    let runtime_id = a.world().get::<RuntimeId>(squid).unwrap().0 as u64;
-    let inked = a.packets().into_iter().any(|packet| {
-        matches!(packet, McpePacketData::ActorEventPacket(event)
-            if event.event_id == EnumsActorEvent::SquidFleeing
-                && event.target_runtime_id.actor_runtime_id == runtime_id)
-    });
-    assert!(inked, "no ink");
-    a.ticks(100);
-    let to = a.feet(squid);
-    assert!(
-        to.distance(eye) > from.distance(eye) + 1.5,
-        "{from} to {to}, hit from {eye}"
-    );
+    for flees in [true, false] {
+        let (mut a, squid) = in_pool(70, SQUID);
+        // Before its first tick, which reads its goals.
+        a.world()
+            .entity_mut(squid)
+            .remove::<(SquidIdleGoal, SquidLeaveGroundGoal)>();
+        if !flees {
+            a.world().entity_mut(squid).remove::<SquidFleeGoal>();
+        }
+        a.world().get_mut::<Health>(squid).unwrap().current = 10.0;
+        a.move_player(MIDDLE - DVec3::X * 2.0);
+        a.ticks(2);
+        a.packets();
+        let from = a.feet(squid);
+        let player = a.player;
+        let eye = a.world().get::<Position>(player).unwrap().0;
+        combat::player_attack(a.world(), player, squid, &Default::default());
+        let runtime_id = a.world().get::<RuntimeId>(squid).unwrap().0 as u64;
+        let inked = a.packets().into_iter().any(|packet| {
+            matches!(packet, McpePacketData::ActorEventPacket(event)
+                if event.event_id == EnumsActorEvent::SquidFleeing
+                    && event.target_runtime_id.actor_runtime_id == runtime_id)
+        });
+        assert!(inked, "no ink");
+        a.ticks(100);
+        let to = a.feet(squid);
+        assert_eq!(
+            to.distance(eye) > from.distance(eye) + 1.5,
+            flees,
+            "{from} to {to}, hit from {eye}"
+        );
+    }
 }
 
 /// `ageable`: a tadpole that grows up is a frog where frogs can spawn, and
@@ -459,6 +476,100 @@ fn a_bucket_takes_only_fish_in_reach_and_only_with_water() {
     assert_eq!(held(&mut a).item_id(), "minecraft:water_bucket");
     for mob in [cod, squid] {
         assert!(a.world().get_entity(mob).is_ok());
+    }
+}
+
+/// Every bucket in the player's inventory with a fish in it.
+fn full_buckets(a: &mut Arena) -> Vec<ItemStack> {
+    let player = a.player;
+    let inventory = a.world().get::<MainInventory>(player).unwrap();
+    inventory
+        .0
+        .items()
+        .map(|(_, stack)| stack.clone())
+        .filter(|stack| is_fish_bucket(stack.item_id()))
+        .collect()
+}
+
+/// A creative player keeps the water bucket and gets a bucket for every fish
+/// it takes, also beside another of the same item, so no fish is lost: two
+/// tropical fish of different looks both come back.
+#[test]
+fn a_creative_player_gets_a_bucket_for_every_fish() {
+    let mut a = floor(94, Difficulty::Easy, GameMode::Creative);
+    a.move_player(DVec3::new(3.5, SURFACE, 0.5));
+    a.hold("minecraft:water_bucket", 1);
+    let at = DVec3::new(1.5, SURFACE, 0.5);
+    let mut taken = Vec::new();
+    for groups in [
+        [
+            "minecraft:tropicalfish_variant_a",
+            "minecraft:tropicalfish_variant_pattern_4",
+            "minecraft:tropicalfish_base_blue",
+            "minecraft:tropicalfish_pattern_yellow",
+        ],
+        [
+            "minecraft:tropicalfish_variant_b",
+            "minecraft:tropicalfish_variant_pattern_1",
+            "minecraft:tropicalfish_base_red",
+            "minecraft:tropicalfish_pattern_white",
+        ],
+    ] {
+        let fish = with_groups(&mut a, TROPICAL_FISH, at, &groups);
+        taken.push(looks(&mut a, fish));
+        a.interact(fish);
+        assert!(a.world().get_entity(fish).is_err(), "the fish stayed");
+        assert_eq!(held(&mut a).item_id(), "minecraft:water_bucket");
+        assert_eq!(full_buckets(&mut a).len(), taken.len());
+    }
+    assert_ne!(taken[0], taken[1]);
+
+    let player = a.player;
+    let buckets = full_buckets(&mut a);
+    for (z, (bucket, looked)) in (0..).step_by(3).zip(buckets.into_iter().zip(taken)) {
+        hold_stack(&mut a, bucket);
+        assert!(use_on_block(a.world(), player, IVec3::new(1, 63, z), 1));
+        let back = only_mob(&mut a);
+        assert_eq!(looks(&mut a, back), looked);
+        a.world().despawn(back);
+    }
+}
+
+/// With no room for its bucket the fish is dropped in it, not lost.
+#[test]
+fn a_fish_bucket_without_room_is_dropped() {
+    let mut a = floor(95, Difficulty::Easy, GameMode::Creative);
+    a.move_player(DVec3::new(3.5, SURFACE, 0.5));
+    let stone = crate::server::game::world_stack(a.world(), "minecraft:stone", 64).unwrap();
+    let player = a.player;
+    let mut inventory = a.world().get_mut::<MainInventory>(player).unwrap();
+    inventory.0.slots_mut().fill(stone);
+    a.hold("minecraft:water_bucket", 1);
+    let cod = a.adult(COD, DVec3::new(1.5, SURFACE, 0.5));
+    a.interact(cod);
+    assert!(a.world().get_entity(cod).is_err());
+    assert_eq!(a.take_drops(), [("minecraft:cod_bucket".to_owned(), 1)]);
+}
+
+/// A dead player neither takes a fish nor lets one out; the same clicks work
+/// once it lives again.
+#[test]
+fn a_dead_player_uses_no_fish_bucket() {
+    let mut a = floor(96, Difficulty::Easy, GameMode::Survival);
+    a.move_player(DVec3::new(3.5, SURFACE, 0.5));
+    let cod = a.adult(COD, DVec3::new(1.5, SURFACE, 0.5));
+    let player = a.player;
+    let ground = IVec3::new(1, 63, 0);
+    for alive in [false, true] {
+        let health = if alive { 20.0 } else { 0.0 };
+        a.world().get_mut::<Health>(player).unwrap().current = health;
+        a.hold("minecraft:cod_bucket", 1);
+        let world = a.world();
+        assert_eq!(use_on_block(world, player, ground, 1), alive, "let out");
+        a.hold("minecraft:water_bucket", 1);
+        a.interact(cod);
+        let taken = a.world().get_entity(cod).is_err();
+        assert_eq!(taken, alive, "taken");
     }
 }
 

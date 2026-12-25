@@ -15,8 +15,8 @@
 //! only in a slime chunk (`super::slime_chunk`), below
 //! `SLIME_CHUNK_MAX_FEET_Y`; its swamp-surface spawning is not modelled.
 //! A water mob (the fish, the squids) must have its feet in water and has the
-//! plain mob's walk-target value; provisional: BDS's check for them is not
-//! measured.
+//! plain mob's walk-target value, so one block of water is deep enough;
+//! provisional: BDS's check for them, its depth above all, is not measured.
 //!
 //! Raw brightness is [`crate::world::light::brightness`]: the brighter of the
 //! darkened sky light and the block light. The server has no weather (see

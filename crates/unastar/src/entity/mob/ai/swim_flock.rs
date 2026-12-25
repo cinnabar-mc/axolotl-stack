@@ -28,6 +28,7 @@ use std::sync::Arc;
 use super::control::Body;
 use super::nearby::{MobView, Nearby};
 use super::swim::water_at;
+use super::turns::next_turn;
 use crate::entity::components::Velocity;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
@@ -40,7 +41,8 @@ use crate::registry::collision::Aabb;
 pub struct FlockState {
     /// Drawn once: whether this fish swims alone.
     loner: Option<bool>,
-    look_at: u64,
+    /// Its next turn to look; unset before it first swims.
+    look_at: Option<u64>,
     /// Where cohesion pulls to.
     school: Option<DVec3>,
     /// The sum of the members' headings (unit vectors).
@@ -147,8 +149,9 @@ impl FlockState {
         let loner = *self
             .loner
             .get_or_insert_with(|| rng.r#gen::<f32>() < config.loner_chance);
-        if !loner && tick >= self.look_at {
-            self.look_at = tick + FLOCK_SENSE_TICKS;
+        let turn = |from| next_turn(world, mob, from, FLOCK_SENSE_TICKS);
+        if !loner && tick >= *self.look_at.get_or_insert_with(|| turn(tick)) {
+            self.look_at = Some(turn(tick + 1));
             self.look(world, nearby, mob, config, body);
         }
         let shared = (goal + self.heading).normalize_or(goal);

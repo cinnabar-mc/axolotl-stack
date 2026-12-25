@@ -9,8 +9,10 @@
 //! (and the axolotl).
 //!
 //! Provisional, no capture shows a fish being taken: the filling sounds are
-//! the emptying ones' counterparts, the reach is the melee reach, and a
-//! released fish never despawns. The tags BDS keeps in the item (among them
+//! the emptying ones' counterparts, the reach is the melee reach (without a
+//! line of sight, which no use on an actor asks for here), a creative player
+//! gets a bucket for every fish (as in Java Edition), and a released fish
+//! never despawns. The tags BDS keeps in the item (among them
 //! the ones its tooltip names a tropical fish by) are not known; ours is the
 //! mob's saved record (`entity::mob::persistence`).
 
@@ -20,11 +22,10 @@ use jolyne::valentine::actor_data_i_ds as ids;
 use jolyne::valentine::types::DataItemEntryPayload;
 use unastar_data::actor_identifiers::ActorType;
 
-use super::set_slot;
+use super::{can_use, give_or_drop, held, set_slot};
 use crate::entity::components::{GameMode, PhysicsBody, Position};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::constants::MELEE_REACH;
-use crate::entity::mob::interaction::interact::use_held_item;
 use crate::entity::mob::persistence::{bucket_record, release_bucketed};
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, spawn_mob};
@@ -105,12 +106,31 @@ fn shown_name(world: &World, mob: Entity) -> Option<String> {
     }
 }
 
-/// A held water bucket takes the living mob `target` when there is a bucket
-/// for its kind. Returns whether it did; the mob is then gone.
-pub fn take(world: &mut World, player: Entity, target: Entity, held: &ItemStack) -> bool {
-    if held.item_id() != "minecraft:water_bucket" {
-        return false;
+/// Give the player `full` for one of the water buckets `held` in its hotbar
+/// `slot`; a creative player keeps that one. The fish is in `full` and
+/// nowhere else, so a creative player gets it whatever it holds already, and
+/// what does not fit is dropped at the player.
+fn hand_over(world: &mut World, player: Entity, slot: u8, held: &ItemStack, full: ItemStack) {
+    if world.get::<GameMode>(player) != Some(&GameMode::Creative) {
+        let rest = held.grow(-1);
+        if rest.is_empty() {
+            set_slot(world, player, slot, full);
+            return;
+        }
+        set_slot(world, player, slot, rest);
     }
+    give_or_drop(world, player, full);
+}
+
+/// The water bucket the player holds takes the living mob `target` when
+/// there is a bucket for its kind. Returns whether it did; the mob is then
+/// gone.
+pub fn take(world: &mut World, player: Entity, target: Entity) -> bool {
+    let Some((slot, held)) = held(world, player)
+        .filter(|(_, held)| held.item_id() == "minecraft:water_bucket" && can_use(world, player))
+    else {
+        return false;
+    };
     let Some(bucket) = world.get::<MobKind>(target).and_then(|kind| {
         FISH_BUCKETS
             .iter()
@@ -131,15 +151,15 @@ pub fn take(world: &mut World, player: Entity, target: Entity, held: &ItemStack)
     if let Some(name) = shown_name(world, target) {
         stack = with_custom_name(&stack, Some(&name));
     }
-    use_held_item(world, player, Some(stack));
+    hand_over(world, player, slot, &held, stack);
     play(world, player, "fill", bucket);
     world.despawn(target);
     true
 }
 
 /// Empty the held fish bucket `stack` into the first of `cells` that takes
-/// water. Returns `false`, changing nothing, when none does or the mob
-/// cannot spawn.
+/// water. Returns `false`, changing nothing, when none does, the mob cannot
+/// spawn or the player is dead.
 pub fn empty(
     world: &mut World,
     player: Entity,
@@ -154,9 +174,10 @@ pub fn empty(
         return false;
     };
     let actor = bucket.actor.name();
-    if world
-        .get_resource::<MobRegistry>()
-        .is_none_or(|mobs| mobs.get(actor).is_none())
+    if !can_use(world, player)
+        || world
+            .get_resource::<MobRegistry>()
+            .is_none_or(|mobs| mobs.get(actor).is_none())
     {
         return false;
     }

@@ -33,6 +33,7 @@ mod swim;
 mod swim_flock;
 pub(crate) mod swim_squid;
 mod targeting;
+mod turns;
 
 pub(crate) use targeting::{Candidate, untargetable_player};
 

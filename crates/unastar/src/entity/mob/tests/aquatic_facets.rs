@@ -4,6 +4,7 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
+use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::drowned::pool;
 use super::facets::{Arena, SURFACE, floor};
@@ -11,9 +12,10 @@ use crate::ecs::TickCounter;
 use crate::entity::components::{GameMode, Health, PhysicsBody, Position};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::swim::{
-    FlockingConfig, RandomSwimGoal, SwimIdleGoal, SwimWanderGoal,
+    FlockingConfig, RandomSwimGoal, SquidDiveGoal, SquidIdleGoal, SquidLeaveGroundGoal,
+    SquidStrandedGoal, SwimIdleGoal, SwimWanderGoal,
 };
-use crate::entity::mob::components::{AvoidMobTypeGoal, TemptGoal};
+use crate::entity::mob::components::{AvoidMobTypeGoal, KnockbackPower, PanicGoal, TemptGoal};
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::Dead;
@@ -40,6 +42,20 @@ fn punch(a: &mut Arena, mob: Entity) {
     a.move_player(feet - DVec3::X * 2.0);
     let player = a.player;
     combat::player_attack(a.world(), player, mob, &Default::default());
+}
+
+/// A hit from the player that neither harms nor pushes `mob`: a knockback
+/// alone carries a swimmer two blocks.
+fn nudge(a: &mut Arena, mob: Entity) {
+    let hit = combat::Hit {
+        damage: 0.0,
+        cause: ActorDamageCause::EntityAttack,
+        attacker: Some(a.player),
+        by_player: true,
+        knockback_from: None,
+        knockback_power: KnockbackPower::DEFAULT,
+    };
+    combat::hurt_mob(a.world(), mob, hit);
 }
 
 /// Leave a swimmer only the goals a test is about.
@@ -186,22 +202,35 @@ fn a_tadpole_follows_a_slime_ball() {
     }
 }
 
-/// `panic`: a hurt tadpole darts off.
+/// `panic`: a tadpole that is hurt darts off, and without the goal it stays.
 #[test]
 fn a_hurt_tadpole_swims_away() {
-    let mut a = pool(115, GameMode::Survival, false);
-    a.move_player(DVec3::new(-4.5, SURFACE, 12.5));
-    let mob = a.spawn(TADPOLE, DVec3::new(11.5, 66.0, 0.5), true);
-    drift(&mut a, mob);
-    a.ticks(40);
-    let before = a.feet(mob);
-    assert!(before.distance(DVec3::new(11.5, 66.0, 0.5)) < 0.1);
-    punch(&mut a, mob);
-    let fled = (0..100).any(|_| {
-        a.ticks(1);
-        a.feet(mob).distance(before) > 1.5
-    });
-    assert!(fled);
+    let start = DVec3::new(11.5, 66.0, 0.5);
+    for panics in [true, false] {
+        let mut a = pool(115, GameMode::Survival, false);
+        a.move_player(DVec3::new(-4.5, SURFACE, 12.5));
+        let mob = a.spawn(TADPOLE, start, true);
+        drift(&mut a, mob);
+        if !panics {
+            a.world().entity_mut(mob).remove::<PanicGoal>();
+        }
+        a.ticks(40);
+        assert!(a.feet(mob).distance(start) < 0.1, "it moved unhurt");
+        let mut farthest: f64 = 0.0;
+        // Several flights, so that one to a near point does not decide.
+        for _ in 0..5 {
+            nudge(&mut a, mob);
+            for _ in 0..20 {
+                a.ticks(1);
+                farthest = farthest.max(a.feet(mob).distance(start));
+            }
+        }
+        if panics {
+            assert!(farthest > 1.5, "it only got {farthest} blocks away");
+        } else {
+            assert!(farthest < 0.1, "it left by {farthest} without the goal");
+        }
+    }
 }
 
 /// `spawn_egg_interaction`, `is_baby`, `scale` and `ageable`: a squid's egg
@@ -241,25 +270,34 @@ fn a_squid_egg_on_a_squid_makes_a_baby_that_grows_up() {
 }
 
 /// `swim_wander`: with nothing else to do a fish swims on by itself, turning
-/// off from the walls (the salmon's authored speed is a crawl).
+/// off from the walls (the salmon's authored speed is a crawl); without the
+/// goal it stays where it is.
 #[test]
 fn a_wandering_fish_swims_on_and_stays_in_the_water() {
-    for identifier in FISH {
+    for (identifier, wanders) in FISH.into_iter().flat_map(|id| [(id, true), (id, false)]) {
         let mut a = pool(117, GameMode::Creative, false);
         a.move_player(DVec3::new(-4.5, SURFACE, 12.5));
         let mob = a.adult(identifier, DVec3::new(11.5, 66.0, 0.5));
         a.world()
             .entity_mut(mob)
             .remove::<(RandomSwimGoal, SwimIdleGoal, FlockingConfig)>();
+        if !wanders {
+            a.world().entity_mut(mob).remove::<SwimWanderGoal>();
+        }
         let mut last = a.feet(mob);
         let mut travelled = 0.0;
-        for _ in 0..1000 {
+        let ticks = if wanders { 1000 } else { 100 };
+        for _ in 0..ticks {
             a.ticks(1);
             let feet = a.feet(mob);
             travelled += feet.distance(last);
             last = feet;
             assert!((3.0..=20.0).contains(&feet.x) && (-7.0..=8.0).contains(&feet.z));
             assert!((feet.y - 66.0).abs() < 0.1, "{identifier}: {feet}");
+        }
+        if !wanders {
+            assert!(travelled < 0.01, "{identifier} drifted {travelled}");
+            continue;
         }
         let least = if identifier == "minecraft:salmon" {
             0.05
@@ -270,19 +308,45 @@ fn a_wandering_fish_swims_on_and_stays_in_the_water() {
     }
 }
 
-/// `squid_out_of_water`: a stranded squid falls and lies where it fell.
+/// `squid_out_of_water`: a stranded squid falls, lies where it fell and gives
+/// up its course: back in the water it does not swim on, as it does without
+/// the goal.
 #[test]
 fn a_stranded_squid_lies_still() {
-    for identifier in SQUIDS {
-        let mut a = floor(118, Difficulty::Easy, GameMode::Creative);
-        a.move_player(DVec3::new(-10.5, SURFACE, -10.5));
-        let mob = a.adult(identifier, DVec3::new(0.5, SURFACE + 3.0, 0.5));
+    let middle = DVec3::new(11.5, 66.0, 0.5);
+    for (identifier, strands) in SQUIDS.into_iter().flat_map(|id| [(id, true), (id, false)]) {
+        let mut a = pool(118, GameMode::Creative, false);
+        let mob = a.adult(identifier, middle);
+        // Before its first tick, which reads its goals: what it is left
+        // with sets no new course.
+        a.world()
+            .entity_mut(mob)
+            .remove::<(SquidIdleGoal, SquidDiveGoal, SquidLeaveGroundGoal)>();
+        if !strands {
+            a.world().entity_mut(mob).remove::<SquidStrandedGoal>();
+        }
+        // Fleeing from a hit gives it a course; then the player is out of
+        // the flee range.
+        a.move_player(middle - DVec3::X * 2.0);
+        nudge(&mut a, mob);
+        a.ticks(3);
+        a.move_player(DVec3::new(-4.5, SURFACE, 12.5));
+        a.world().get_mut::<Position>(mob).unwrap().0 = DVec3::new(-6.5, SURFACE + 3.0, -6.5);
         a.ticks(60);
         let feet = a.feet(mob);
         assert!(
-            feet.distance(DVec3::new(0.5, SURFACE, 0.5)) < 1.0e-6,
+            feet.distance(DVec3::new(-6.5, SURFACE, -6.5)) < 1.0e-6,
             "{identifier}: {feet}"
         );
+        a.world().get_mut::<Position>(mob).unwrap().0 = middle;
+        // Longer than a stroke takes at its slowest.
+        a.ticks(100);
+        let moved = a.feet(mob).distance(middle);
+        if strands {
+            assert!(moved < 0.01, "{identifier} swam on by {moved}");
+        } else {
+            assert!(moved > 0.5, "{identifier} has no course to give up");
+        }
     }
 }
 

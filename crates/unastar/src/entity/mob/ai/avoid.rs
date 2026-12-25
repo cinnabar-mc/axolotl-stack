@@ -12,6 +12,10 @@
 //! `sprint_distance`, until the path ends, which may be past `max_flee`
 //! (BDS 1.26.51 skeletons fled a wolf to 14 to 18 blocks; `max_flee` is
 //! 10).
+//!
+//! A swimmer that saw no one to avoid looks again on its turn, once in
+//! [`SWIM_SEARCH_TICKS`]; the others look every tick (that skeleton was off
+//! on its third).
 
 use bevy_ecs::prelude::Entity;
 use glam::DVec3;
@@ -19,7 +23,9 @@ use glam::DVec3;
 use super::goals::GoalContext;
 use super::sensing::can_see;
 use super::targeting::Candidate;
+use super::turns::next_turn;
 use crate::entity::mob::components::{AvoidEntry, AvoidMobTypeGoal};
+use crate::entity::mob::constants::SWIM_SEARCH_TICKS;
 use crate::entity::mob::events::MobFacts;
 
 /// Runtime state of the avoid goal.
@@ -27,6 +33,8 @@ use crate::entity::mob::events::MobFacts;
 pub struct AvoidState {
     /// The actor fled from and the entry it matched.
     avoided: Option<(Entity, usize)>,
+    /// The last look found an actor to avoid.
+    alarmed: bool,
 }
 
 impl GoalContext<'_> {
@@ -73,11 +81,25 @@ impl GoalContext<'_> {
         entry.filter.evaluate(&facts)
     }
 
+    /// Whether a swimmer looks for actors to avoid this tick: only when it
+    /// may search a path away from them, and on its turn unless one is near.
+    fn swimmer_looks_out(&self) -> bool {
+        self.swimming()
+            && self.tick >= self.states.swimmer.search_at
+            && (self.states.avoid.alarmed
+                || next_turn(self.world, self.entity, self.tick, SWIM_SEARCH_TICKS) == self.tick)
+    }
+
     pub(super) fn avoid_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<AvoidMobTypeGoal>() else {
             return false;
         };
-        let Some((avoided, entry)) = self.avoid_candidate(goal) else {
+        if self.swims_only() && !self.swimmer_looks_out() {
+            return false;
+        }
+        let found = self.avoid_candidate(goal);
+        self.states.avoid.alarmed = found.is_some();
+        let Some((avoided, entry)) = found else {
             return false;
         };
         let (xz, y) = (goal.avoid_target_xz, goal.avoid_target_y);

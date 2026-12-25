@@ -1101,8 +1101,9 @@ pub const BAT_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
 pub const SWIM_LIFT_FACTOR: f64 = 5.0;
 /// The height difference past which that push no longer grows (same runs).
 pub const SWIM_LIFT_REACH: f64 = 0.25;
-/// A swimmer searches at most one path in this many ticks. A bound on search
-/// work, not a behaviour value.
+/// A swimmer searches at most one path in this many ticks and, with no one
+/// near, looks for actors to avoid once in as many. A bound on search work, not
+/// a behaviour value.
 pub const SWIM_SEARCH_TICKS: u64 = 4;
 /// ... and waits this long after a search that found nothing.
 pub const SWIM_RETRY_TICKS: u64 = 20;
@@ -1110,8 +1111,8 @@ pub const SWIM_RETRY_TICKS: u64 = 20;
 pub const FLOP_JUMP: f64 = 0.4;
 /// Largest sideways speed a flop adds on each axis; provisional: as above.
 pub const FLOP_DRIFT: f64 = 0.05;
-/// A swimmer looks for its school again every this many ticks. A bound on
-/// search work, not a behaviour value.
+/// A swimmer looks for its school again every this many ticks, on its own turn.
+/// A bound on search work, not a behaviour value.
 pub const FLOCK_SENSE_TICKS: u64 = 10;
 /// An effect aura (`minecraft:mob_effect`) renews an effect that has lost
 /// this many ticks; provisional: how often BDS renews it is not measured.
