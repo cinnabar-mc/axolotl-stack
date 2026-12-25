@@ -1409,7 +1409,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **mobs**
 
-- `mobs.game_events`: nothing is heard of: items put on or taken off (equip), mounting and dismounting, gliding, teleports, resting bells and jukeboxes, blocks a dispenser, a mob or a growing plant sets, shears and brushes on blocks
+- `mobs.game_events`: nothing is heard of: items put on or taken off (equip), mounting and dismounting, gliding, teleports, ringing bells, jukeboxes, blocks a dispenser, a mob or a growing plant sets, shears and brushes on blocks
 - `mobs.leads`: the quad_dampened spring pulls like the dampened one and rotation_adjustment is not applied; only walking mobs go after their holder, fliers and swimmers are just pulled; a leashed mob does not leave a vehicle at the hard distance (no riding); no sound or interaction event for a lead taken off or cut
 - `mobs.natural_spawning`: caps, herds, brightness and despawning work for implemented mobs; block identities resolved by name string; sky light does not spread sideways, so covered ground with open sides is dark by day and monsters spawn there; rules with delay_filter, mob_event_filter, player_in_village_filter, spawn_event, is_experimental or biome filters other than tags and snow cover never spawn
 - `mobs.pathfinding`: ground navigation with diagonals, doors, jumps and drops; a target standing in the cell of a door is not pathed to, so not attacked (BDS's zombie walks up to it, bds-1.26.51-melee-door.json); mobs climb ladders and vines they walk into but do not look for them; block identities resolved by name string; swim paths over water cells for the drowned, the fish and the tadpole, their costs unmeasured; no amphibious navigation
