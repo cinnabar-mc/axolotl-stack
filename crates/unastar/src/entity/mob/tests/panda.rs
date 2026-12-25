@@ -152,7 +152,7 @@ fn pandas_sit_and_lazy_ones_lie_down() {
     lasts(&mut a, lazy, actor_flags::LAYING_DOWN, 2000);
     assert_eq!(a.feet(lazy), place, "it does not move lying down");
 
-    let sitter = adult_with_variant(&mut a, PANDA, GROUND + DVec3::Z * 8.0, NORMAL);
+    let sitter = adult_with_variant(&mut a, PANDA, GROUND - DVec3::Z * 8.0, NORMAL);
     a.world().entity_mut(sitter).remove::<RandomStrollGoal>();
     wait(&mut a, 3000, "a sitting panda", |a| {
         flag(a, sitter, actor_flags::SITTING)

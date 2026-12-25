@@ -8,7 +8,7 @@
 //! It hops fast when its goal walks faster than [`SKIP_FAST_MULTIPLIER`]
 //! (fleeing, panicking, tempted) and slowly otherwise (strolling). A
 //! waypoint too high to step onto takes an ordinary jump. In liquids it
-//! moves as any mob.
+//! moves as any mob, and where it climbs too.
 //!
 //! The threshold, the speed and where the delay counts from are provisional
 //! (`mob::constants`): the pack gives the numbers of the two hops, and
