@@ -290,6 +290,8 @@ Two kinds of rows need **no session**:
 
 ### B4. Containers
 
+- **Do too, at a cauldron:** each kind of bottle of healing three times, another potion, water and lava on top, a glass bottle out; 10, 40 and 64 arrows at one, two and three bottles; one dye, a second, the same twice; each
+  piece of leather, horse and wolf armour in dyed and in clear water; a banner of three patterns; a filled red shulker box; rain on a potion. Record level, `BlockActorData`, `LevelEvent` with its data, the hand.
 - **Set up:** script pack for what a hopper or a dispenser does; a client for screens and clicks.
 - **Do:** a shulker box per face, with each kind of block over its lid; filled, broken in creative, by TNT, a piston, `/setblock ... destroy`, a dispenser; washed in a cauldron. Copper chests of every pair of ages
   joined; one half waxed, scraped, aged 1,000 random ticks, by a standing and a sneaking player. A brewing stand with a hopper on each side; its ingredient taken at half; broken full; stopped at half. 1,000 shots of a dispenser with nine kinds of items (R8);
