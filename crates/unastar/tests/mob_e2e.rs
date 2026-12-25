@@ -221,7 +221,7 @@ fn chicken_summon_flap_egg_and_kill_over_loopback() {
 #[ignore = "loopback socket run: use the native lock"]
 fn natural_spawning_populates_new_chunks_over_loopback() {
     run_loopback(Scenario::NaturalSpawning, |config| {
-        // Grass at y = 3 and plains everywhere: cows, sheep, pigs and chickens
+        // Grass at y = -61 and plains everywhere: cows, sheep, pigs and chickens
         // spawn there. Generated inline like the void platform.
         config.world = WorldConfig {
             generator: WorldGenerator::SuperFlat,
