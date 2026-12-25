@@ -501,7 +501,8 @@ ENDERMAN_METHOD = (
     'counted. `tries`: arrows while water covers the floor but for `posts` posts one block wide in its teleport '
     'cube (32 blocks a side): one try lands with the chance `landing`, from the measured rule that it draws a point '
     'in the cube and drops it. `lit`: random teleports in 2000 quiet ticks with a light block of 15 three over '
-    'every cell of its platform, at midnight and under a roof at noon. `climate`: rain in natural biomes.'
+    'every cell of its platform, at midnight and under a roof at noon. `rate`: the same with every pair of time, roof (seven blocks up) and light, counted '
+    'only while it stood on its spot. `climate`: rain in natural biomes.'
 )
 SHOT_AFTER, SHOT_WINDOW = 5, 10
 
@@ -555,6 +556,13 @@ def enderman(sweeps: list[Path]) -> None:
                     out['shots'] += 1
                     out['hit'] += hit
                     out['dodged'] += not hit and (kind == 'tries' or any(moved(mob.get(t), mob.get(t + 1)) for t in window))
+            elif kind == 'rate':
+                time, cover, light = rest.split('-')[:3]
+                out = rows.setdefault(f'rate|{rest}', {'kind': kind, 'time': time, 'roof': cover == 'roof',
+                                                       'lit': light == 'lit', 'ticks': 0, 'teleports': 0})
+                stands = [t for t in there if t not in back and mob.get(t + 1)]
+                out['ticks'] += len(stands)
+                out['teleports'] += sum(moved(mob[t], mob[t + 1]) for t in stands)
             elif kind == 'lit':
                 name = rest.rsplit('-', 1)[0]
                 out = rows.setdefault(f'lit|{name}', {'kind': 'lit', 'case': name, 'ticks': 0, 'teleports': 0})

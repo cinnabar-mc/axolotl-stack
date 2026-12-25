@@ -11,6 +11,8 @@ drowned-ambient`), for the per-tick `effects` job. Run with `--client-capture`.
   noon, with a light block of 15 over every cell, for the rate of its random
   teleports (measured without block light: 0.013 a tick in the dark, 0.05 in
   daylight).
+- `rate`: the same rate at noon and at midnight, open and roofed, with and
+  without the light blocks, counted on its own spot only.
 - `shot`: a dispenser two blocks away shoots 20 arrows, snowballs, eggs, ...
   at it on the open superflat, where one attempt in two lands.
 - `tries`: arrows while nearly no attempt can land: water covers the floor but
@@ -92,6 +94,16 @@ def enderman_more(player: str, climates: dict | None = None) -> list[dict]:
         item(f'lit-night-{n}', 2000, idle, [PLATFORM, lamp], [undo(PLATFORM), undo(lamp)], spot=HIGH)
         item(f'lit-roof-{n}', 2000, idle, [PLATFORM, lamp, roof, 'time set 6000'],
              [undo(PLATFORM), undo(lamp), undo(roof)], spot=HIGH)
+
+    # Every pair of time, roof and light; back on its spot every 20 ticks, so
+    # that nearly all ticks are spent there.
+    still = [{'t': 5 + 20 * k, 'commands': [put_back(HIGH)]} for k in range(100)]
+    for time, clock in (('noon', 6000), ('night', 18000)):
+        for cover in ('open', 'roof'):
+            for light in ('lit', 'dark'):
+                extra = ([lamp] if light == 'lit' else []) + ([roof] if cover == 'roof' else [])
+                item(f'rate-{time}-{cover}-{light}-0', 2000, still, [PLATFORM, *extra, f'time set {clock}'],
+                     [undo(line) for line in [PLATFORM, *extra]], spot=HIGH)
 
     def volley(shoot: list[str], stop: list[str], spot=HOME, every: int = 30, count: int = 20) -> list[dict]:
         out = []
