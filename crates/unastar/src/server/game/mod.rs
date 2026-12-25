@@ -718,6 +718,8 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<dimension::portal::gateway::Gateways>();
         ecs.world_mut()
+            .add_observer(dimension::portal::gateway::note_loaded);
+        ecs.world_mut()
             .add_observer(dimension::portal::end::note_frame);
         ecs.world_mut().add_observer(fire::note_fire);
         ecs.world_mut()
