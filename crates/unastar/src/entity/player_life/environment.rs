@@ -568,21 +568,19 @@ fn touch_fire(world: &mut World, player: Entity, now: u64, damage: f32, lights: 
     if !hurtable(world, player) {
         return;
     }
-    // Inputs come before the tick in which the hurt window runs down: one that ends in this
-    // tick still holds, and one a touch begins is a tick shorter to the burning.
-    let window = world.get::<HurtTimer>(player).copied();
-    let holds = window.is_some_and(|w| w.until_tick == now && damage <= w.last_damage);
-    if !holds {
-        hurt_player(
-            world,
-            player,
-            &environment_hit(damage, ActorDamageCause::Fire),
-        );
-        if let Some(mut begun) = world.get_mut::<HurtTimer>(player)
-            && window != Some(*begun)
-        {
-            begun.until_tick -= 1;
-        }
+    // Inputs come before the hurt window runs down in a tick, the burning after it: to a
+    // touch every window is a tick longer, the one it meets and the one it begins. What it
+    // deals inside of one, and what armour leaves of it, is for the hit to say.
+    if let Some(mut window) = world.get_mut::<HurtTimer>(player) {
+        window.until_tick += 1;
+    }
+    hurt_player(
+        world,
+        player,
+        &environment_hit(damage, ActorDamageCause::Fire),
+    );
+    if let Some(mut window) = world.get_mut::<HurtTimer>(player) {
+        window.until_tick -= 1;
     }
     if !lights || !hurtable(world, player) {
         return;

@@ -192,18 +192,13 @@ pub fn apply_movement(
     mut starts: Query<&mut InputStart>,
     tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
-    (mut riding, mut pacing, solids): (RidingInputs, Pacing, Solids),
+    (mut riding, mut pacing, solids): (RidingInputs, Pacing, Option<Res<Solids>>),
     mut guard: Guard,
 ) {
     let now = tick.map_or(0, |tick| tick.current);
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
-    let solids = if queue.0.is_empty() {
-        Vec::new()
-    } else {
-        solids.all()
-    };
     let world = MovementWorld {
-        solids: &solids,
+        solids: solids.as_deref().map_or(&[][..], Solids::all),
         chunks: chunks.as_deref(),
         chunk_data: &chunk_data,
         registry: registry.as_deref(),
