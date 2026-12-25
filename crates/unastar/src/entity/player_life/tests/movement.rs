@@ -674,6 +674,22 @@ fn a_swim_starts_in_water_and_ends_in_two_steps() {
             .collect()
     };
     assert_eq!(values(&seen, SESSION), values(&bds, BDS_SUBJECT));
+    // The sprint that ends after the swim lists its movement twice.
+    let twice = |packets: &[McpePacketData]| -> Vec<u64> {
+        let updates = packets.iter().filter_map(|packet| match packet {
+            McpePacketData::UpdateAttributesPacket(update) => Some(update),
+            _ => None,
+        });
+        updates
+            .filter(|update| {
+                let speeds = update.attribute_list.iter();
+                speeds.filter(|a| a.name == "minecraft:movement").count() == 2
+            })
+            .map(|update| update.tick.inputtick)
+            .collect()
+    };
+    assert_eq!(twice(&bds), [852]);
+    assert_eq!(twice(&seen), [852]);
 }
 
 /// A swim asked for on land and a glide asked for on the ground are

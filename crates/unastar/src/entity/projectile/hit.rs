@@ -43,16 +43,16 @@ pub(super) fn on_hit(
 ) -> bool {
     let mut removed = false;
     let broke = target == Target::Block
-        && (super::breaks::strike(world, projectile, owner, at)
+        && (super::breaks::strike(world, projectile, at)
             || super::breaks::prime(world, projectile, owner, at));
     if target == Target::Block && !broke {
-        super::breaks::touch(world, projectile, owner, at, at - origin);
+        super::breaks::touch(world, projectile, at, at - origin);
     }
     if let (Target::Block, Some(lights)) = (target, rules.lights_blocks) {
-        super::incendiary::light_block(world, owner, lights, at, at - origin);
+        super::incendiary::light_block(world, projectile, lights, at, at - origin);
     }
     if rules.douse_fire {
-        super::potion::douse_fire(world, projectile, owner, at);
+        super::potion::douse_fire(world, projectile, at);
     }
     if let Some(range) = rules.grant_xp {
         grant_xp(world, range, at);

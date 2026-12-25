@@ -20,6 +20,7 @@
 //! | `EyeGoal` | Float | eye | the height it rises to |
 //! | `Fireworks` | Compound | rocket | its stars, as its item has them |
 //! | `ShotAtAngle` | Byte | rocket | a crossbow shot it: it flies straight on |
+//! | `OwnerKind` | Byte | all | whose it is: a player's 1, a mob's 2 |
 //! | `ThrownInRun` | Long | pearl | the server run it was thrown in |
 //!
 //! Arrows and pearls: records BDS 1.26.51 saved
@@ -53,8 +54,8 @@ use crate::entity::projectile::enchanted::{ArrowEnchants, show_fire};
 use crate::entity::projectile::launch::set_potion;
 use crate::entity::projectile::pearl::Pearl;
 use crate::entity::projectile::{
-    ArrowPotion, ProjectileConfig, ProjectileFlight, ProjectileItem, ProjectilePotion, Stuck, eye,
-    firework, set_actor_invisible, trident,
+    ArrowPotion, OwnerKind, ProjectileConfig, ProjectileFlight, ProjectileItem, ProjectilePotion,
+    Stuck, eye, firework, set_actor_invisible, trident,
 };
 use crate::item::ItemStack;
 use crate::server::game::world_stack;
@@ -82,6 +83,7 @@ const STUCK_TICKS: &str = "StuckTicks";
 const CRITICAL: &str = "Critical";
 const EYE_GOAL: &str = "EyeGoal";
 const RUN: &str = "ThrownInRun";
+const OWNER_KIND: &str = "OwnerKind";
 
 /// Tells this run of the server from every other.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,6 +138,11 @@ pub(in crate::entity::mob::persistence) fn save(
         (FLIGHT_TICKS, int(flown)),
         (CRITICAL, byte(u8::from(flight.critical))),
     ];
+    match world.get::<OwnerKind>(projectile) {
+        Some(OwnerKind::Player) => out.push((OWNER_KIND, byte(1))),
+        Some(OwnerKind::Mob) => out.push((OWNER_KIND, byte(2))),
+        None => {}
+    }
     let (mut block, mut hit) = ([0; 3], DVec3::ZERO);
     if let Some(stuck) = world.get::<Stuck>(projectile)
         && let (Some(at), Some(rotation)) = (
@@ -253,6 +260,7 @@ pub(in crate::entity::mob::persistence) fn restore(
     let flown = ticks(FLIGHT_TICKS)?.max(PROJECTILE_VISIBLE_TICK);
     let critical = fields.flag(CRITICAL)?;
     let owner = super::read_owner(fields)?;
+    let kind = owner_kind(actor, owner.is_some(), fields)?;
     let run = fields.optional_long(RUN)?;
     let state = State::read(world, actor, fields)?;
 
@@ -261,6 +269,9 @@ pub(in crate::entity::mob::persistence) fn restore(
     if let Some(mut flight) = entity.get_mut::<ProjectileFlight>() {
         flight.launched_tick = now.saturating_sub(flown);
         flight.critical = critical;
+    }
+    if let Some(kind) = kind {
+        entity.insert(kind);
     }
     if let Some(id) = owner {
         entity.insert(SavedOwner {
@@ -289,6 +300,22 @@ pub(in crate::entity::mob::persistence) fn restore(
     set_actor_invisible(world, projectile, false);
     forget_synced_sounds(world, projectile);
     Ok(())
+}
+
+/// What the owner of `projectile` was. BDS's records say it of arrows and tridents
+/// alone, whose `player` is 0 for a mob's.
+fn owner_kind(
+    projectile: ActorType,
+    owned: bool,
+    fields: &Fields<'_>,
+) -> Result<Option<OwnerKind>, ActorDecodeError> {
+    Ok(match fields.byte(OWNER_KIND)? {
+        Some(1) => Some(OwnerKind::Player),
+        Some(2) => Some(OwnerKind::Mob),
+        _ if !owned || !matches!(projectile, ActorType::Arrow | ActorType::ThrownTrident) => None,
+        _ if fields.flag(PLAYER)? => Some(OwnerKind::Player),
+        _ => Some(OwnerKind::Mob),
+    })
 }
 
 /// What only some projectiles have.

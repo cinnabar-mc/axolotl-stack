@@ -83,11 +83,11 @@ pub fn struck_by_player(world: &mut World, player: Entity, projectile: Entity) -
         Velocity(velocity),
         Rotation::with_head_yaw(yaw, pitch, 0.0),
         ProjectileFlight {
-            owner: Some(player),
             bounced_off: None,
             ..flight
         },
     ));
+    super::own(world, projectile, player);
     true
 }
 

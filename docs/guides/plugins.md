@@ -87,6 +87,10 @@ the chat still open, so show it again on `busy`, as the example plugin's `!warp`
 
 These calls change what one client shows and nothing in the world. Each goes out when the callback returns, in the order asked, and is forgotten when
 the player leaves. A wrong value (a number that is not finite, a text too long, an id the server never gave) returns an error and sends nothing.
+So does what is too much: a plugin shows a player 128 things in a tick, forms among them, and a player has 64 data stores and 256 volumes.
+
+A player has two places. `get-feet` is where it stands, `get-eyes` where it looks from, 1.62 above; `get-position`, `teleport`, `get-spawn` and
+`on-player-move` mean the eyes. An actor of `get-near-actors` has its feet.
 
 | Calls | What they do |
 | --- | --- |
@@ -100,8 +104,11 @@ the player leaves. A wrong value (a number that is not finite, a text too long, 
 | `send-script-message` | A message to a script on the client |
 | `set-presence`, `send-party-cookie` | What friends see the player play; the place a party goes to |
 
-The example plugin's `!mark` draws a frame with a sound and a toast, its `!coldcow` shows a cow in another coat. What a client answers to a
-data-driven screen (its closing and its data) reaches no plugin yet.
+The example plugin's `!mark` draws a frame with a sound and a toast, its `!coldcow` shows a cow in another coat. 
+
+Subscribe to `client_message` for `on-client-message`: a screen of yours was closed, the player changed data you gave, a party answered your cookie, or a
+script on the client sent a message (every subscriber hears those). It is what a client claims, checked only against what the player was shown: never give
+rights or items for it without checking them yourself.
 
 `get-tps` reports ticks per second measured over the last 100 server ticks,
 capped at the nominal 20; before two ticks have run it reports 20. `get-game-mode`

@@ -3,7 +3,8 @@
 //! (`crates/unastar-data/data/measured/block_clicks.json`).
 //!
 //! The range, the second between two looks and that spectators do not count are
-//! Java Edition's, not measured. Keys and rewards are missing. A vault waits for
+//! Java Edition's, not measured. What a key
+//! does, and that a vault does not wake for those it paid, is in `utility::vault`. A vault waits for
 //! its next look with a scheduled block tick; one whose wait a restart forgot
 //! goes on when a block beside it changes.
 
@@ -17,6 +18,8 @@ use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::blocks::write_block;
 use crate::server::game::scheduled::{is_scheduled, schedule};
+use crate::server::game::utility::{pay_from_vault, rewarded_by_vault};
+use crate::world::scoreboard::PlayerUniqueId;
 
 const EVERY: u64 = 20;
 const STATE: &str = "vault_state";
@@ -47,6 +50,9 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
     if entry.block_id() != BlockId::VAULT {
         return false;
     }
+    if pay_from_vault(world, pos, entry, state) {
+        return true;
+    }
     if !is_scheduled(world, pos) {
         schedule(world, pos, EVERY);
     }
@@ -55,7 +61,8 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
         Some(StateValue::Str("active")) => (SLEEPS, "inactive"),
         _ => return true,
     };
-    let near = player_within(world, pos.as_dvec3() + 0.5, range);
+    let paid = rewarded_by_vault(world, pos);
+    let near = player_within(world, pos.as_dvec3() + 0.5, range, &paid);
     if near == (turned == "active")
         && let Some(next) = entry.with_state_value(state, STATE, StateValue::Str(turned))
     {
@@ -64,12 +71,18 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
     true
 }
 
-fn player_within(world: &mut World, middle: DVec3, range: f64) -> bool {
-    let mut players =
-        world.query_filtered::<(&Position, &GameMode, &Health), bevy_ecs::prelude::With<Player>>();
-    players.iter(world).any(|(at, mode, health)| {
+/// Whether a player other than those of `but` is within `range` of `middle`.
+fn player_within(world: &mut World, middle: DVec3, range: f64, but: &[i64]) -> bool {
+    let mut players = world.query_filtered::<(
+        &Position,
+        &GameMode,
+        &Health,
+        Option<&PlayerUniqueId>,
+    ), bevy_ecs::prelude::With<Player>>();
+    players.iter(world).any(|(at, mode, health, id)| {
         let feet = at.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
         *mode != GameMode::Spectator
+            && !id.is_some_and(|id| but.contains(&id.0))
             && health.current > 0.0
             && feet.distance_squared(middle) <= range * range
     })

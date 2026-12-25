@@ -311,7 +311,8 @@ pub(super) fn landed(
     };
     let cell = struck.floor().as_ivec3();
     if sky::storm_over(world, cell) && sky::open_to_sky(world, cell) {
-        lightning::summon_for(world, struck, owner);
+        let doer = super::doer(world, projectile);
+        lightning::summon_for(world, struck, owner, doer);
         play_level_sound(world, None, struck, "item.trident.thunder", -1);
     }
 }

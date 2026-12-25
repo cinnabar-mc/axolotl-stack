@@ -46,7 +46,7 @@ const EVICT_TICKS: u64 = 200;
 pub(super) const CIRCUIT_TICKS: u64 = 2;
 /// The most blocks that start in one tick; the rest go first in the next. Ours,
 /// as many as the commands a function may run (`functionCommandLimit`).
-const MAX_STARTS: usize = 10_000;
+pub(super) const MAX_STARTS: usize = 10_000;
 /// The longest text and the most parameters kept of an answer: a selector's
 /// names can be longer than a saved string may be.
 const MAX_OUTPUT_BYTES: usize = 4096;
@@ -154,7 +154,7 @@ pub(crate) struct Ran {
     pub last_output: Option<Output>,
 }
 
-fn enabled(world: &World) -> bool {
+pub(super) fn enabled(world: &World) -> bool {
     world
         .get_resource::<GameRules>()
         .is_none_or(GameRules::command_blocks_enabled)

@@ -485,9 +485,9 @@ pub fn launch_with(
         Rotation::with_head_yaw(yaw, pitch, 0.0),
     ));
     if let Some(mut flight) = entity.get_mut::<ProjectileFlight>() {
-        flight.owner = Some(thrower);
         flight.critical = spec.critical;
     }
+    super::own(world, projectile, thrower);
     remember_owner(world, projectile, thrower);
     let mut entity = world.entity_mut(projectile);
     if let Some(item) = spec.item {

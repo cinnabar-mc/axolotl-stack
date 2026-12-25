@@ -42,6 +42,7 @@ use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, tag};
 
 use super::ProjectileFlight;
 use super::launch::{gaussian, heading, view_direction};
+use super::neighbours::Neighbours;
 use super::segment_entry;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
@@ -391,9 +392,7 @@ pub(crate) fn shoot(
     let Some((rocket, _)) = set_off(world, fireworks, start, None, velocity, true) else {
         return false;
     };
-    if let Some(mut flight) = world.get_mut::<ProjectileFlight>(rocket) {
-        flight.owner = Some(shooter);
-    }
+    super::own(world, rocket, shooter);
     remember_owner(world, rocket, shooter);
     true
 }
@@ -475,18 +474,62 @@ pub fn launch_from_hand(world: &mut World, player: Entity, stack: &ItemStack) ->
 /// over.
 type Flown = (Entity, Option<Entity>, u64, bool);
 
+/// Whom a shot rocket may meet.
+pub type Meets = (
+    Entity,
+    &'static Position,
+    Option<&'static PhysicsBody>,
+    Option<&'static GameMode>,
+    Has<Player>,
+);
+pub type Living = (
+    Or<(
+        With<Player>,
+        (With<MobKind>, With<PhysicsBody>, With<Health>),
+    )>,
+    Without<Dead>,
+);
+
+/// Reused per-tick buffers.
+#[derive(Default)]
+pub struct Scratch {
+    due: Vec<Flown>,
+    neighbours: Neighbours,
+    near: Vec<Entity>,
+}
+
+/// The living actors of this tick, by chunk.
+struct Targets<'a, 'w> {
+    living: &'a mut QueryState<Meets, Living>,
+    scratch: &'w mut Scratch,
+}
+
 /// System (exclusive): fly every rocket one tick and explode those whose
 /// time is over.
 pub fn tick_rockets(
     world: &mut World,
     rockets: &mut QueryState<(Entity, &Rocket, &ProjectileFlight)>,
-    mut due: Local<Vec<Flown>>,
+    living: &mut QueryState<Meets, Living>,
+    mut scratch: Local<Scratch>,
 ) {
     let now = world.resource::<TickCounter>().current;
+    let mut due = std::mem::take(&mut scratch.due);
     due.extend(rockets.iter(world).map(|(rocket, state, flight)| {
         let age = now.saturating_sub(flight.launched_tick);
         (rocket, state.rider, age, age >= state.life)
     }));
+    // Once for all rockets, and only when a crossbow shot one of them.
+    if rockets.iter(world).any(|(_, rocket, _)| rocket.shot) {
+        let met = living.iter(world).map(|(actor, at, body, _, player)| {
+            let aabb = box_of(at, body, player);
+            (actor, at.0, aabb.max.x - aabb.min.x)
+        });
+        scratch.neighbours.gather(met);
+    }
+    let mut targets = Targets {
+        living,
+        scratch: &mut scratch,
+    };
     for (rocket, rider, age, spent) in due.drain(..) {
         if spent {
             explode(world, rocket);
@@ -501,7 +544,7 @@ pub fn tick_rockets(
                 follow(world, rocket, rider);
                 Met::Nothing
             }
-            None => fly(world, rocket, shot),
+            None => fly(world, rocket, shot, &mut targets),
         };
         if age == 0 {
             let at = match rider {
@@ -521,6 +564,7 @@ pub fn tick_rockets(
             explode(world, rocket);
         }
     }
+    targets.scratch.due = due;
 }
 
 /// Keep a rocket at its player's eyes, with its velocity and, as BDS reports
@@ -547,7 +591,7 @@ enum Met {
 }
 
 /// Fly a free or `shot` rocket one tick.
-fn fly(world: &mut World, rocket: Entity, shot: bool) -> Met {
+fn fly(world: &mut World, rocket: Entity, shot: bool, targets: &mut Targets<'_, '_>) -> Met {
     let (Some(feet), Some(velocity)) = (
         world.get::<Position>(rocket).map(|p| p.0),
         world.get::<Velocity>(rocket).map(|v| v.0),
@@ -572,7 +616,7 @@ fn fly(world: &mut World, rocket: Entity, shot: bool) -> Met {
     let struck = shot
         .then(|| {
             let middle = feet + DVec3::Y * (height / 2.0);
-            first_met(world, rocket, middle, moved.moved)
+            first_met(world, rocket, middle, moved.moved, targets)
         })
         .flatten();
     let end = struck.map_or_else(|| moved.aabb.feet(), |share| feet + moved.moved * share);
@@ -591,28 +635,42 @@ fn fly(world: &mut World, rocket: Entity, shot: bool) -> Met {
 
 /// How far along `way` from `from` a shot rocket meets the first living actor
 /// but its shooter, as a share of the way.
-fn first_met(world: &mut World, rocket: Entity, from: DVec3, way: DVec3) -> Option<f64> {
+fn first_met(
+    world: &World,
+    rocket: Entity,
+    from: DVec3,
+    way: DVec3,
+    targets: &mut Targets<'_, '_>,
+) -> Option<f64> {
     let shooter = world
         .get::<ProjectileFlight>(rocket)
         .and_then(|flight| flight.owner);
-    let mut players = world
-        .query_filtered::<(Entity, &Position, Option<&GameMode>), (With<Player>, Without<Dead>)>();
-    let mut mobs = world.query_filtered::<(Entity, &Position, &PhysicsBody), (With<MobKind>, With<Health>, Without<Dead>)>();
-    let world: &World = world;
-    let players = players
-        .iter(world)
-        .filter(|(player, _, mode)| {
-            Some(*player) != shooter && mode.is_none_or(GameMode::has_collision)
+    let reach = DVec3::splat(SHOT_REACH);
+    let path = Aabb::new(from.min(from + way), from.max(from + way)).inflate(reach);
+    let Scratch {
+        neighbours, near, ..
+    } = &mut *targets.scratch;
+    neighbours.around(&path, near);
+    near.iter()
+        .filter(|actor| Some(**actor) != shooter)
+        .filter_map(|actor| {
+            // One that died or left since they were gathered is met no more.
+            let (_, at, body, mode, player) = targets.living.get(world, *actor).ok()?;
+            if player && mode.is_some_and(|mode| !mode.has_collision()) {
+                return None;
+            }
+            let aabb = box_of(at, body, player);
+            segment_entry(&aabb.inflate(reach), from, way)
         })
-        .map(|(_, eyes, _)| crate::server::game::player_box(eyes.0));
-    let mobs = mobs
-        .iter(world)
-        .filter(|(mob, ..)| Some(*mob) != shooter)
-        .map(|(_, feet, body)| Aabb::from_feet(feet.0, body.width, body.height));
-    players
-        .chain(mobs)
-        .filter_map(|aabb| segment_entry(&aabb.inflate(DVec3::splat(SHOT_REACH)), from, way))
         .min_by(f64::total_cmp)
+}
+
+/// The box a rocket meets of an actor.
+fn box_of(at: &Position, body: Option<&PhysicsBody>, player: bool) -> Aabb {
+    match body.filter(|_| !player) {
+        Some(body) => Aabb::from_feet(at.0, body.width, body.height),
+        None => crate::server::game::player_box(at.0),
+    }
 }
 
 /// The rocket goes off: its event, its stars' sounds and damage, and it is

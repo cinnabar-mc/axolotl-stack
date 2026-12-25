@@ -22,10 +22,10 @@ use unastar_data::commands::CommandPermission;
 
 /// Makes the player somebody who may not use operator blocks, or takes that
 /// back.
-type Change = fn(&mut World, Entity);
+pub(super) type Change = fn(&mut World, Entity);
 
 /// The players who may not, and the way back to one who may.
-fn outsiders() -> [(&'static str, Change, Change); 6] {
+pub(super) fn outsiders() -> [(&'static str, Change, Change); 6] {
     fn operator(world: &mut World, player: Entity) {
         set_access(world, player, Access::from(true));
     }
@@ -75,7 +75,7 @@ fn outsiders() -> [(&'static str, Change, Change); 6] {
 }
 
 /// The answer to `packet` for the player, whose budget is full.
-fn answer(bench: &mut Bench, packet: &CommandBlockUpdatePacket) -> Result<(), Refusal> {
+pub(super) fn answer(bench: &mut Bench, packet: &CommandBlockUpdatePacket) -> Result<(), Refusal> {
     let player = bench.0.player;
     bench.world().entity_mut(player).remove::<RelayBudget>();
     command_block_update(bench.world(), player, packet)

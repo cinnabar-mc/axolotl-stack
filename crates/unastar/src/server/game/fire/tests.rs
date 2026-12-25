@@ -186,39 +186,39 @@ fn fires_keep_the_pace_of_the_random_tick_speed_like_bds() {
         })
         .collect();
 
-    let mut h = field(14);
-    rule(&mut h, "/gamerule randomtickspeed 3");
-    let world = h.world();
-    let mut burning: Vec<IVec3> = (0..256)
-        .map(|i| IVec3::new(i % 16, FLOOR + 1, i / 16))
-        .collect();
-    for pos in &burning {
-        put(world, *pos, "fire");
-    }
-    let aged = |world: &World, fires: &[IVec3]| {
-        let old = fires
-            .iter()
-            .filter(|pos| world.block_at(**pos).and_then(age_of) != Some(0));
-        old.count()
-    };
+    // As many at once as a tick runs, so that none waits for another.
     let (mut first, mut out) = (0, Vec::new());
-    let mut between = Vec::new();
-    burn_until(world, 5000, |world, tick| {
-        match tick {
-            1 => first = aged(world, &burning),
-            2..=10 => between.push(aged(world, &burning)),
-            _ => {}
+    for seed in [14, 17] {
+        let mut h = field(seed);
+        rule(&mut h, "/gamerule randomtickspeed 3");
+        let world = h.world();
+        let mut burning: Vec<IVec3> = (0..MAX_TICKS as i32)
+            .map(|i| IVec3::new(i % 16, FLOOR + 1, i / 16))
+            .collect();
+        for pos in &burning {
+            put(world, *pos, "fire");
         }
-        burning.retain(|pos| {
-            let stays = is(world, *pos, "fire");
-            if !stays {
-                out.push(tick);
+        let mut aged = Vec::new();
+        burn_until(world, 5000, |world, tick| {
+            if tick <= 10 {
+                let old = burning
+                    .iter()
+                    .filter(|pos| world.block_at(**pos).and_then(age_of) != Some(0));
+                aged.push(old.count());
             }
-            stays
+            burning.retain(|pos| {
+                let stays = is(world, *pos, "fire");
+                if !stays {
+                    out.push(tick);
+                }
+                stays
+            });
+            burning.is_empty()
         });
-        burning.is_empty()
-    });
-    assert!(between.iter().all(|aged| *aged == first), "{between:?}");
+        assert!(aged.iter().all(|now| *now == aged[0]), "{aged:?}");
+        first += aged[0];
+    }
+    assert_eq!(out.len(), 2 * MAX_TICKS);
     let next = runs.iter().flatten().map(|(tick, _)| *tick);
     assert!(next.clone().all(|tick| tick == 1 || tick > 10));
     let share = first as f64 / 256.0 - bds_first as f64 / 160.0;
@@ -584,8 +584,31 @@ fn fire_sleeps_while_its_chunk_does_not_tick() {
     assert!(ticks.asleep.is_empty() && !ticks.is_waiting(lonely));
 }
 
-/// A fire that was in an unloaded chunk when its tick came, or was loaded
-/// from disk, burns on after a random tick.
+/// A fire lit where one went out is saved with its own turn and not with the old one's,
+/// and one that went out with none.
+#[test]
+fn only_the_turn_of_a_fire_that_burns_is_saved() {
+    let mut h = field(11);
+    let world = h.world();
+    let [again, out] = [5, 9].map(|x| IVec3::new(x, FLOOR + 1, 5));
+    *world.resource_mut::<FireTicks>() = FireTicks::default();
+    for pos in [again, out] {
+        put(world, pos, "fire");
+        world.resource_mut::<FireTicks>().put(pos, 7);
+        put(world, pos, "air");
+    }
+    put(world, again, "fire");
+    let now = world.resource::<TickCounter>().current;
+    world.resource_mut::<FireTicks>().put(again, now + 30);
+    assert_eq!(left(world), [(again, 30)]);
+    // It takes that turn after a reload, too.
+    *world.resource_mut::<FireTicks>() = FireTicks::default();
+    resume(world, &[(again, 30)]);
+    assert_eq!(left(world), [(again, 30)]);
+}
+
+/// A fire that was loaded from a world that did not save its wait burns on after a
+/// random tick.
 #[test]
 fn a_random_tick_wakes_a_fire_without_a_tick() {
     let mut h = field(10);

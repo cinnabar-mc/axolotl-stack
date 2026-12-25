@@ -709,8 +709,8 @@ fn unknown_screen_close_reasons_end_the_connection_like_bds() {
         panic!("one violation");
     };
     let closed: ServerboundDataDrivenScreenClosedPacket = decode(sent);
-    let (world, sender, mut own, mut other) = pair(1);
-    screen_closed(&world, sender, &closed);
+    let (mut world, sender, mut own, mut other) = pair(1);
+    screen_closed(&mut world, sender, &closed);
     let McpePacket {
         data: McpePacketData::PacketViolationWarningPacket(warning),
         ..
@@ -736,9 +736,9 @@ fn unknown_screen_close_reasons_end_the_connection_like_bds() {
     assert_eq!(runs.len(), 15);
     for run in runs {
         let reason = run["reason"].as_str().unwrap();
-        let (world, sender, mut own, _) = pair(1);
+        let (mut world, sender, mut own, _) = pair(1);
         screen_closed(
-            &world,
+            &mut world,
             sender,
             &ServerboundDataDrivenScreenClosedPacket {
                 form_id: 7,

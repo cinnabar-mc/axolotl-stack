@@ -100,13 +100,15 @@ fn a_source_out_of_sight_is_not_a_loss_of_power() {
             };
             assert_eq!(structure_block_update(h.world(), op, &packet), Ok(()));
         }
-        let repeater = state(
-            "minecraft:unpowered_repeater",
-            &[
-                ("minecraft:cardinal_direction", StateValue::Str("east")),
-                ("repeater_delay", StateValue::Int(3)),
-            ],
-        );
+        let [repeater, passes_on] = ["un", ""].map(|not| {
+            state(
+                &format!("minecraft:{not}powered_repeater"),
+                &[
+                    ("minecraft:cardinal_direction", StateValue::Str("east")),
+                    ("repeater_delay", StateValue::Int(3)),
+                ],
+            )
+        });
         let between = POWERED + IVec3::X;
         let stone = state("minecraft:stone", &[]);
         set_block(h.world(), between - IVec3::Y, stone, false);
@@ -118,9 +120,8 @@ fn a_source_out_of_sight_is_not_a_loss_of_power() {
 
         let away = unload(&mut h);
         tick(&mut h, 60);
-        // The repeater went out: without the hold the block would know.
-        let out = h.world().block_at(between);
-        assert_eq!(out, Some(repeater), "{block}");
+        // What reads a chunk that is not loaded stays as it is.
+        assert_eq!(h.world().block_at(between), Some(passes_on), "{block}");
         load(&mut h, 1, away);
         tick(&mut h, 80);
         assert!(!ran(&mut h), "{block} ran again for the same power");

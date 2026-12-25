@@ -104,16 +104,18 @@ pub(crate) fn emits(view: &impl View, pos: IVec3, toward: Face) -> (u8, bool) {
 }
 
 /// Whether what `pos` reads lies in a chunk that is not loaded: a block beside it, or
-/// the one behind a conductor beside it. Such a part of a circuit stays as it is.
+/// one that a conductor beside it gets power from, behind it or, at a corner of a
+/// chunk, at its sides. Such a part of a circuit stays as it is.
 pub(crate) fn cut_off(view: &impl View, pos: IVec3) -> bool {
     SIDES.into_iter().any(|side| {
         let beside = pos + side.offset();
-        match view.state(beside) {
-            None => true,
-            Some(state) => {
-                view.table().get(state).conductor && view.state(beside + side.offset()).is_none()
-            }
-        }
+        let Some(state) = view.state(beside) else {
+            return true;
+        };
+        view.table().get(state).conductor
+            && SIDES
+                .into_iter()
+                .any(|from| view.state(beside + from.offset()).is_none())
     })
 }
 

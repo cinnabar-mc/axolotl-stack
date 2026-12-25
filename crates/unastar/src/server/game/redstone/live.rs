@@ -266,9 +266,14 @@ fn note_unloaded(
 
 /// What of the circuits is saved with their chunks (`crate::server::game::waits`).
 pub(crate) fn left(world: &World) -> Vec<Waiting> {
-    world
+    let mut all = world
         .get_resource::<Redstone>()
-        .map_or_else(Vec::new, |redstone| redstone.left(world))
+        .map_or_else(Vec::new, |redstone| redstone.left(world));
+    // Of a chunk that loaded since the last step.
+    if let Some(moves) = world.get_resource::<UnfinishedMoves>() {
+        all.extend(&moves.waiting);
+    }
+    all
 }
 
 /// Give the next step what was saved of the circuits in a chunk that loaded.

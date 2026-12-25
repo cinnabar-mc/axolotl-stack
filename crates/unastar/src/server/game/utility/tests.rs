@@ -35,6 +35,7 @@ mod cauldrons;
 mod hives;
 mod keepers;
 mod shelves;
+mod vaults;
 
 const CAPTURE: &str = include_str!("testdata/bds-1.26.51-utility.json");
 /// Where the tests put their block: the player reaches it, but not what drops
@@ -1353,6 +1354,40 @@ fn powder_snow_fills_a_cauldron_and_mixing_empties_it() {
     arena.click(AT, TOP);
     assert_eq!(arena.state(AT, level), StateValue::Int(2));
     assert_eq!(arena.held().unwrap().item_id(), "minecraft:bucket");
+}
+
+/// A click with a block takes the disc out of a jukebox; the empty jukebox then
+/// swallows the next one, and no block is placed either time.
+#[test]
+fn a_jukebox_gives_its_disc_to_a_hand_that_holds_a_block() {
+    use crate::entity::components::ItemEntityStack;
+    let mut arena = Arena::with("minecraft:jukebox");
+    let discs = |arena: &mut Arena| {
+        let world = arena.world();
+        world
+            .query::<&ItemEntityStack>()
+            .iter(world)
+            .filter(|stack| stack.0.item_id() == "minecraft:music_disc_cat")
+            .count()
+    };
+    arena.hold_stack(crate::item::test_support::stack(
+        "minecraft:music_disc_cat",
+        1,
+    ));
+    arena.click(AT, TOP);
+    assert!(arena.held().is_none(), "the disc is in");
+    let cobblestone = |arena: &mut Arena| {
+        crate::server::game::world_stack(arena.world(), "minecraft:cobblestone", 5).unwrap()
+    };
+    let stones = cobblestone(&mut arena);
+    arena.hold_stack(stones);
+    for click in ["with the disc in", "empty"] {
+        arena.click(AT, TOP);
+        assert_eq!(discs(&mut arena), 1, "{click}");
+        assert_eq!(arena.held().unwrap().count, 5, "{click}");
+        let above = at(arena.world(), AT + IVec3::Y).unwrap().0;
+        assert_eq!(above.string_id, "minecraft:air", "{click}");
+    }
 }
 
 /// Water washes the colour off a shulker box, which keeps what it holds, until

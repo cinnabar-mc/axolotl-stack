@@ -1574,7 +1574,8 @@ fn interact_with_block(
 /// Blocks whose click is used up though nothing happens: no block is placed
 /// against them unless the player sneaks (BDS 1.26.51,
 /// `measured/block_surroundings.json`).
-fn takes_no_block(world: &World, entity: Entity, clicked: IVec3) -> Option<bool> {
+fn takes_no_block(world: &mut World, entity: Entity, clicked: IVec3) -> Option<bool> {
+    held_block(world, entity)?;
     let block = world
         .get_resource::<super::types::BlockRegistryResource>()?
         .0
@@ -1587,7 +1588,8 @@ fn takes_no_block(world: &World, entity: Entity, clicked: IVec3) -> Option<bool>
             | BlockId::JUKEBOX
             | BlockId::VAULT
     );
-    (answers && held_block(world, entity).is_some()).then_some(false)
+    // A jukebox gives its disc back first, whatever the hand holds.
+    (answers && !super::jukebox::holds_disc(world, clicked)).then_some(false)
 }
 
 /// Whether the click's item is the stack in the player's selected hotbar
