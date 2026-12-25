@@ -19,6 +19,7 @@
 mod bds_send_range;
 pub mod bundles;
 pub mod components;
+pub mod cushion;
 pub mod definition;
 pub mod dragon;
 pub mod effects;
@@ -27,6 +28,7 @@ pub mod evocation_fang;
 pub mod geometry;
 pub(crate) mod goal_selector;
 pub mod item_drop;
+pub mod loose_harm;
 pub mod mob;
 pub(crate) mod navigation;
 pub mod painting;

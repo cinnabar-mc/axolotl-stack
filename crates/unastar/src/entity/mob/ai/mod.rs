@@ -145,6 +145,7 @@ use crate::entity::components::{
     ActiveEffect, DroppedItem, EffectType, OnGround, PhysicsBody, Player, Position, Rotation,
     Velocity,
 };
+use crate::entity::cushion::Cushion;
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::attributes::AttributeId;
 use crate::entity::definition::components::MovementConfig;
@@ -1695,7 +1696,7 @@ pub struct Pusher {
 /// velocities change: players are moved by their own client. Riders take no
 /// part: their own mount would push them, and they it. Vehicles push by
 /// their own presets (`entity::vehicle::push`), and an armor stand pushes
-/// nobody (provisional).
+/// nobody (provisional), nor does a cushion.
 #[allow(clippy::type_complexity)]
 pub fn push_mobs(
     mut mobs: Query<
@@ -1713,6 +1714,7 @@ pub fn push_mobs(
             Without<Riding>,
             Without<Vehicle>,
             Without<ArmorStand>,
+            Without<Cushion>,
         ),
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,

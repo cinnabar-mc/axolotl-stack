@@ -46,6 +46,7 @@ pub use seats::{SeatData, seat_data, seat_riders};
 
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, PlayerState, Position, Rotation};
+use crate::entity::cushion;
 use crate::entity::geometry::feet_position;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::{RideableConfig, SelfEvent};
@@ -325,6 +326,7 @@ pub fn mount(
     fire(world, mount, rider, |config| config.on_enter.clone());
     // Who is put there (a loaded or summoned rider) is not heard getting on.
     if boarding == Boarding::Asked {
+        cushion::sound(world, mount, "mount");
         by_actor(world, rider, GameEvent::EntityMount);
     }
     Ok(())
@@ -382,6 +384,9 @@ pub fn dismount(world: &mut World, rider: Entity, leave: Leave) -> bool {
         fire(world, mount, rider, |config| config.on_exit.clone());
     }
     if matches!(leave, Leave::Asked | Leave::Unseated) {
+        if let Some(mount) = mount {
+            cushion::sound(world, mount, "dismount");
+        }
         by_actor(world, rider, GameEvent::EntityDismount);
         stand_beside(world, rider, &place, seated.falling);
         // Off onto the top of a living mount: the server's copy falls through

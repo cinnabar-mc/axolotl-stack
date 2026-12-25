@@ -371,6 +371,7 @@ fn keeps_tags(world: &World, mob: Entity) -> bool {
     let mob = world.entity(mob);
     mob.contains::<crate::entity::vehicle::Vehicle>()
         || mob.contains::<crate::entity::end_crystal::EndCrystal>()
+        || mob.contains::<crate::entity::cushion::Cushion>()
         || mob.contains::<crate::entity::mob::life::shulker::Shell>()
 }
 
