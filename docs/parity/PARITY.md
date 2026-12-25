@@ -13,7 +13,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 54 | 8 | 22 | 49 | 4 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 519 | 1581 | 1660 | 276 | 46 | 48.0% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 511 | 1545 | 1660 | 276 | 90 | 48.5% |
 | [Blocks](#blocks) | 1477 | 0 | 199 | 679 | 432 | 167 | 84.8% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 61 | 187 | 1135 | 789 | 175 | 88.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
@@ -134,36 +134,36 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| pushable_by_block | 117 | 2 | 65 | 49 | 1 | 0 | 42.7% |
-| pushable_by_entity | 109 | 0 | 61 | 48 | 0 | 0 | 44.0% |
-| collision_box | 124 | 0 | 53 | 33 | 37 | 1 | 56.9% |
-| physics | 125 | 0 | 52 | 57 | 15 | 1 | 58.1% |
-| type_family | 124 | 1 | 51 | 71 | 0 | 1 | 57.7% |
-| conditional_bandwidth_optimization | 116 | 51 | 0 | 58 | 6 | 1 | 55.7% |
-| nameable | 93 | 0 | 43 | 50 | 0 | 0 | 53.8% |
-| health | 94 | 1 | 41 | 19 | 32 | 1 | 54.8% |
-| is_hidden_when_invisible | 92 | 1 | 40 | 0 | 51 | 0 | 55.4% |
-| movement | 92 | 0 | 41 | 24 | 27 | 0 | 55.4% |
-| hurt_on_condition | 87 | 0 | 40 | 46 | 0 | 1 | 53.5% |
-| jump.static | 79 | 0 | 40 | 37 | 2 | 0 | 49.4% |
-| breathable | 84 | 1 | 35 | 48 | 0 | 0 | 57.1% |
-| behavior.look_at_player | 69 | 0 | 33 | 36 | 0 | 0 | 52.2% |
-| navigation.walk | 66 | 0 | 33 | 32 | 1 | 0 | 50.0% |
-| experience_reward | 80 | 0 | 32 | 48 | 0 | 0 | 60.0% |
+| pushable_by_block | 117 | 2 | 64 | 49 | 1 | 1 | 43.1% |
+| pushable_by_entity | 109 | 0 | 60 | 48 | 0 | 1 | 44.4% |
+| collision_box | 124 | 0 | 52 | 33 | 37 | 2 | 57.4% |
+| physics | 125 | 0 | 51 | 57 | 15 | 2 | 58.5% |
+| type_family | 124 | 1 | 50 | 71 | 0 | 2 | 58.2% |
+| conditional_bandwidth_optimization | 116 | 50 | 0 | 58 | 6 | 2 | 56.1% |
+| nameable | 93 | 0 | 42 | 50 | 0 | 1 | 54.3% |
+| health | 94 | 1 | 40 | 19 | 32 | 2 | 55.4% |
+| is_hidden_when_invisible | 92 | 1 | 39 | 0 | 51 | 1 | 56.0% |
+| movement | 92 | 0 | 40 | 24 | 27 | 1 | 56.0% |
+| hurt_on_condition | 87 | 0 | 39 | 46 | 0 | 2 | 54.1% |
+| jump.static | 79 | 0 | 39 | 37 | 2 | 1 | 50.0% |
+| breathable | 84 | 1 | 34 | 48 | 0 | 1 | 57.8% |
+| behavior.look_at_player | 69 | 0 | 32 | 36 | 0 | 1 | 52.9% |
+| navigation.walk | 66 | 0 | 32 | 32 | 1 | 1 | 50.8% |
+| experience_reward | 80 | 0 | 31 | 48 | 0 | 1 | 60.8% |
 | spawn_rules | 59 | 4 | 27 | 28 | 0 | 0 | 47.5% |
-| loot | 78 | 0 | 29 | 48 | 0 | 1 | 62.3% |
+| loot | 78 | 0 | 28 | 48 | 0 | 2 | 63.2% |
 | behavior.float | 49 | 0 | 27 | 22 | 0 | 0 | 44.9% |
-| despawn | 76 | 0 | 27 | 49 | 0 | 0 | 64.5% |
-| movement.basic | 65 | 0 | 27 | 36 | 2 | 0 | 58.5% |
-| behavior.random_stroll | 64 | 0 | 26 | 38 | 0 | 0 | 59.4% |
+| despawn | 76 | 0 | 26 | 49 | 0 | 1 | 65.3% |
+| movement.basic | 65 | 0 | 26 | 36 | 2 | 1 | 59.4% |
+| behavior.random_stroll | 64 | 0 | 25 | 38 | 0 | 1 | 60.3% |
 | leashable | 43 | 0 | 25 | 18 | 0 | 0 | 41.9% |
-| behavior.random_look_around | 55 | 0 | 24 | 31 | 0 | 0 | 56.4% |
 | leashable_to | 42 | 0 | 24 | 18 | 0 | 0 | 42.9% |
 | offspring | 43 | 0 | 24 | 19 | 0 | 0 | 44.2% |
+| behavior.random_look_around | 55 | 0 | 23 | 31 | 0 | 1 | 57.4% |
 | damage_sensor | 39 | 0 | 23 | 15 | 1 | 0 | 41.0% |
 | behavior.panic | 37 | 0 | 22 | 15 | 0 | 0 | 40.5% |
-| interact | 32 | 0 | 22 | 9 | 1 | 0 | 31.2% |
 | ambient_sound_interval | 32 | 0 | 21 | 7 | 4 | 0 | 34.4% |
+| behavior.tempt | 31 | 0 | 21 | 10 | 0 | 0 | 32.3% |
 
 ### Entities gaps
 
