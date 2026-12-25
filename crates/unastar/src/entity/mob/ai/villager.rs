@@ -11,7 +11,9 @@
 //! - Asleep, it lies in its bed until it is woken (`village::bed`) or the
 //!   schedule takes the goal away.
 //! - At work it fires `on_arrival` once, which restocks its trades, and stays
-//!   `active_time` ticks. Rain on the site keeps it away.
+//!   `active_time` ticks. Rain on the site keeps it away. Every
+//!   `sound_delay_min` to `sound_delay_max` ticks its job site is heard
+//!   ([`WORK_SOUNDS`]).
 //! - An alarmed one (`village::alarm`) goes to its bed, or the nearest place of
 //!   its village, and stays there (`behavior.hide`).
 //! - At the bell it stands with whoever else mingles there and looks at them.
@@ -21,6 +23,8 @@
 //! What it does on the way and how close it goes are choices of ours: no
 //! villager of BDS is captured. The hours, speeds and durations are the
 //! packs'.
+
+use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -32,8 +36,8 @@ use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::raider::{CheerSurvivalGoal, HideGoal};
 use crate::entity::mob::components::trader::{DrinkMilkGoal, TradeInterestGoal};
 use crate::entity::mob::components::village::{
-    DwellingRestrictionGoal, LookAtTradingPlayerGoal, MingleGoal, SleepGoal, TradeWithPlayerGoal,
-    WorkComposterGoal, WorkGoal,
+    DwellerConfig, DwellingRestrictionGoal, LookAtTradingPlayerGoal, MingleGoal, SleepGoal,
+    TradeWithPlayerGoal, WorkComposterGoal, WorkGoal,
 };
 use crate::entity::mob::components::village_life::{
     FertilizeFarmGoal, HarvestFarmGoal, MakeLoveGoal, ReceiveLoveGoal, ShareItemsGoal,
@@ -60,6 +64,21 @@ const CHAT_RADIUS: f64 = 6.0;
 const NO_WAY_TICKS: u64 = 200;
 /// Ticks a walk to a place may take before it is given up.
 const WALK_TICKS: u32 = 1200;
+/// What is heard of each trade at work. Provisional: the sounds the job sites
+/// make for a player; a leatherworker's cauldron has none.
+const WORK_SOUNDS: [(&str, &str); 11] = [
+    ("armorer", "block.blastfurnace.fire_crackle"),
+    ("butcher", "block.smoker.smoke"),
+    ("cartographer", "block.cartography_table.use"),
+    ("cleric", "potion.brewed"),
+    ("fisherman", "block.barrel.open"),
+    ("fletcher", "block.fletching_table.use"),
+    ("librarian", "item.book.put"),
+    ("mason", "block.stonecutter.use"),
+    ("shepherd", "block.loom.use"),
+    ("toolsmith", "block.smithing_table.use"),
+    ("weaponsmith", "block.grindstone.use"),
+];
 /// Ticks a villager waits for the bed it lay down in to be its own.
 const LIE_DOWN_TICKS: u32 = 3;
 
@@ -83,6 +102,8 @@ pub struct VillagerState {
     mingle: Errand,
     hide: Errand,
     composter: Composter,
+    /// The tick its work is heard next.
+    sound_at: Option<u64>,
 }
 
 /// A farmer's use of its composter in this stretch of work.
@@ -208,7 +229,7 @@ impl GoalContext<'_> {
     }
 
     /// The place of its village nearest to a villager without a bed.
-    fn nearest_place(&self) -> Option<IVec3> {
+    pub(super) fn nearest_place(&self) -> Option<IVec3> {
         let member = self.config::<Member>()?;
         let village = self.world.get_resource::<Villages>()?.get(member.village)?;
         let feet = self.body.feet.floor().as_ivec3();
@@ -226,7 +247,7 @@ impl GoalContext<'_> {
     }
 
     /// Stage a path toward `place`: onto it when `onto`, else beside it.
-    fn stage_errand(&mut self, place: IVec3, onto: bool) -> bool {
+    pub(super) fn stage_errand(&mut self, place: IVec3, onto: bool) -> bool {
         let feet = self.body.feet;
         let way = middle(place) - feet;
         let length = way.length();
@@ -357,6 +378,7 @@ impl GoalContext<'_> {
                     self.effects.events.extend(arrival);
                     self.effects.worked = true;
                     self.states.villager.composter = Composter::default();
+                    self.states.villager.sound_at = None;
                 }
                 _ => {}
             }
@@ -369,6 +391,7 @@ impl GoalContext<'_> {
                 self.look
                     .look_at(place.as_dvec3() + DVec3::splat(0.5), RAID_HEAD_TURN);
                 self.compost(place);
+                self.sound_of_work();
             }
             Goal::Mingle => self.chat(place, speed),
             _ => {}
@@ -394,6 +417,30 @@ impl GoalContext<'_> {
             state.next = None;
             self.effects.farm = Some(FarmWork::Compost(place));
         }
+    }
+
+    /// The job site is heard now and then while it works there.
+    fn sound_of_work(&mut self) {
+        let Some((least, most)) =
+            work_goal(self.world.entity(self.entity)).and_then(|goal| goal.sound_ticks)
+        else {
+            return;
+        };
+        let tick = self.tick;
+        let due = self.states.villager.sound_at;
+        if due.is_none_or(|due| tick >= due) {
+            self.states.villager.sound_at = Some(tick + self.rng.gen_range(least..=most));
+        }
+        if due.is_none_or(|due| tick < due) {
+            return;
+        }
+        let trade = self
+            .config::<DwellerConfig>()
+            .and_then(|dweller| dweller.profession.as_deref());
+        let sound = WORK_SOUNDS.iter().find(|(name, _)| Some(*name) == trade);
+        self.effects
+            .sounds
+            .extend(sound.map(|(_, sound)| Arc::from(*sound)));
     }
 
     pub(super) fn errand_stop(&mut self, goal: Goal) {

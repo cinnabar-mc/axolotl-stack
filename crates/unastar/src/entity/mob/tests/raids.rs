@@ -20,7 +20,7 @@ use super::facets::{Arena, SURFACE};
 use super::pets::wait;
 use super::rabbit::field;
 use super::raiders::{GROUND, hit, still, tough_player, without};
-use super::villager::{UNSKILLED, look, put, put_bed, villager};
+use super::villager::{UNSKILLED, fire, look, put, put_bed, villager};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
     ActiveEffect, EffectType, Effects, GameMode, Health, PlayerUuid, Position,
@@ -414,6 +414,41 @@ fn a_raid_ends_with_the_village_or_with_its_time() {
     }
 }
 
+/// `behavior.celebrate`: every kind of raider jumps for joy, and stops after its
+/// half a minute.
+#[test]
+fn every_raider_celebrates() {
+    let mut a = field(82, GameMode::Creative, 2, |_| None);
+    let kinds = [
+        "vindicator",
+        "pillager",
+        "evocation_illager",
+        "witch",
+        "ravager",
+    ];
+    let raiders: Vec<Entity> = (0..5)
+        .zip(kinds)
+        .map(|(index, kind)| {
+            let place = GROUND + DVec3::X * (6.0 * f64::from(index) - 12.0);
+            let raider = a.adult(&format!("minecraft:{kind}"), place);
+            fire(&mut a, raider, "minecraft:start_celebrating");
+            assert!(a.world().get::<CelebrateGoal>(raider).is_some(), "{kind}");
+            raider
+        })
+        .collect();
+    let mut highest = [0.0f64; 5];
+    for _ in 0..700 {
+        a.ticks(1);
+        for (high, raider) in highest.iter_mut().zip(&raiders) {
+            *high = high.max(a.feet(*raider).y - SURFACE);
+        }
+    }
+    for ((high, raider), kind) in highest.iter().zip(&raiders).zip(kinds) {
+        assert!(*high > 0.3, "{kind} jumps, {high} high");
+        assert!(a.world().get::<CelebrateGoal>(*raider).is_none(), "{kind}");
+    }
+}
+
 /// As a raid begins the village's bell rings and who hears it hides
 /// (`behavior.hide`): the villager goes to its bed and stays there while raiders
 /// are about. After the victory it lets fireworks off for 30 seconds
@@ -468,7 +503,21 @@ fn villagers_hide_from_a_raid_and_celebrate_its_end() {
 #[test]
 fn illagers_near_a_raid_join_it() {
     let (mut a, village, _) = village(77, GameMode::Creative);
-    let near = still(&mut a, "minecraft:vindicator", GROUND + DVec3::X * 10.0);
+    let kinds = [
+        "vindicator",
+        "pillager",
+        "evocation_illager",
+        "witch",
+        "ravager",
+    ];
+    let all: Vec<Entity> = (0..5)
+        .zip(kinds)
+        .map(|(index, kind)| {
+            let place = GROUND + DVec3::new(10.0, 0.0, 4.0 * f64::from(index));
+            still(&mut a, &format!("minecraft:{kind}"), place)
+        })
+        .collect();
+    let near = all[0];
     let far = still(&mut a, "minecraft:vindicator", GROUND + DVec3::X * 50.0);
     let cow = still(&mut a, "minecraft:cow", GROUND + DVec3::X * 12.0);
     assert!(begin(a.world(), BED));
@@ -480,7 +529,10 @@ fn illagers_near_a_raid_join_it() {
     a.ticks(600);
     let raids = a.world().resource::<Raids>();
     let raiders = raids.on(village).unwrap().raiders().to_vec();
-    assert_eq!(raiders.len(), 5);
+    assert_eq!(raiders.len(), 4 + kinds.len());
+    for (mob, kind) in all.iter().zip(kinds) {
+        assert!(raiders.contains(mob), "{kind}");
+    }
     for (mob, joins) in [(near, true), (far, false), (cow, false)] {
         assert_eq!(raiders.contains(&mob), joins);
         assert_eq!(a.world().get::<Raider>(mob).is_some(), joins);
@@ -601,12 +653,15 @@ fn a_witch_heals_raiders() {
 /// `behavior.move_to_village`: a raider goes to the places of the village.
 #[test]
 fn raiders_go_through_the_village() {
-    let (mut a, _, _) = village(74, GameMode::Creative);
-    let feet = GROUND + DVec3::X * 34.0;
-    let event = "minecraft:spawn_for_raid";
-    let raider = summon(&mut a, "minecraft:vindicator", event, feet, 0.0);
-    without::<NearestAttackableTargetGoal>(&mut a, raider);
-    wait(&mut a, 1_500, "it reaches the bed", |a| {
-        a.feet(raider).distance(BED.as_dvec3()) < 5.0
-    });
+    for kind in ["vindicator", "evocation_illager", "witch", "ravager"] {
+        let (mut a, _, _) = village(74, GameMode::Creative);
+        let feet = GROUND + DVec3::X * 34.0;
+        let event = "minecraft:spawn_for_raid";
+        let identifier = format!("minecraft:{kind}");
+        let raider = summon(&mut a, &identifier, event, feet, 0.0);
+        without::<NearestAttackableTargetGoal>(&mut a, raider);
+        wait(&mut a, 1_500, kind, |a| {
+            a.feet(raider).distance(BED.as_dvec3()) < 5.0
+        });
+    }
 }

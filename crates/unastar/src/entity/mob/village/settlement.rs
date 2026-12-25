@@ -17,8 +17,8 @@
 //! [`Claims`](super::poi::Claims) of loaded villagers, people with their
 //! [`Member`] component, both through component hooks, so what is unloaded,
 //! dies or turns into something else is out of its village at once. Only a
-//! golem that unloads stays counted, by its unique id, until it is back or the
-//! village ends: or a village would replace every golem it lost sight of.
+//! golem or cat that unloads stays counted, by its unique id, until it is back
+//! or the village ends: or a village would replace every one it lost sight of.
 //!
 //! The numbers are public accounts of Bedrock (the Minecraft Wiki and the
 //! `village_bounding_boxes` pack); what a bed in between does is not in them.
@@ -48,7 +48,7 @@ const JOIN: IVec3 = IVec3::new(32, 52, 32);
 const MAX_SPAN: i32 = 256;
 /// No block lies farther out.
 const FARTHEST: i32 = 40_000_000;
-/// The most unloaded golems remembered.
+/// The most unloaded golems and cats remembered.
 const MAX_AWAY: usize = 1024;
 
 /// A box of blocks, both corners included.
@@ -143,6 +143,8 @@ pub enum Role {
     Villager,
     /// An iron golem of the village.
     Defender,
+    /// A cat in the village.
+    Cat,
 }
 
 /// The mob belongs to a village. One that is gone counts as none.
@@ -173,7 +175,7 @@ fn left(mut world: DeferredWorld<'_>, context: HookContext) {
     {
         crate::entity::mob::raid::villager_unloaded(&mut world, member.village, id);
     }
-    let away = unloaded.filter(|_| member.role == Role::Defender);
+    let away = unloaded.filter(|_| member.role != Role::Villager);
     let Some(mut villages) = world.get_resource_mut::<Villages>() else {
         return;
     };
@@ -184,7 +186,7 @@ fn left(mut world: DeferredWorld<'_>, context: HookContext) {
     if let Some(id) = away
         && villages.away.len() < MAX_AWAY
     {
-        villages.away.insert(id, member.village);
+        villages.away.insert(id, member);
     }
 }
 
@@ -220,15 +222,14 @@ pub fn enrol(world: &mut World, mob: Entity, member: Option<Member>) {
     }
 }
 
-/// The golem `mob`, whose record names it `id`, is loaded again: it belongs to
-/// the village that still counts it.
+/// The golem or cat `mob`, whose record names it `id`, is loaded again: it
+/// belongs to the village that still counts it.
 pub(super) fn returned(world: &mut World, mob: Entity, id: i64) {
-    let village = world
+    let member = world
         .get_resource_mut::<Villages>()
         .and_then(|mut villages| villages.away.remove(&id));
-    if let Some(village) = village {
-        let role = Role::Defender;
-        enrol(world, mob, Some(Member { village, role }));
+    if member.is_some() {
+        enrol(world, mob, member);
     }
 }
 
@@ -239,6 +240,7 @@ pub struct Village {
     bounds: Bounds,
     villagers: Vec<Entity>,
     defenders: Vec<Entity>,
+    cats: Vec<Entity>,
     pub standings: Standings,
     /// Who hurt its villagers a moment ago.
     pub aggressors: Vec<Aggressor>,
@@ -268,6 +270,7 @@ impl Village {
         match role {
             Role::Villager => &mut self.villagers,
             Role::Defender => &mut self.defenders,
+            Role::Cat => &mut self.cats,
         }
     }
 
@@ -303,8 +306,8 @@ pub struct Villages {
     /// The village of each claimed place, if it has one, and how many
     /// villagers claim it (a bell is everyone's).
     places: HashMap<IVec3, (Option<VillageId>, u32)>,
-    /// The golems that are unloaded, by unique id.
-    away: HashMap<i64, VillageId>,
+    /// The golems and cats that are unloaded, by unique id.
+    away: HashMap<i64, Member>,
     next: u32,
 }
 
@@ -381,7 +384,18 @@ impl Villages {
     /// How many iron golems the village has, unloaded ones too.
     pub fn golems(&self, id: VillageId) -> usize {
         let here = self.get(id).map_or(0, |village| village.defenders.len());
-        here + self.away.values().filter(|&&of| of == id).count()
+        here + self.unloaded(id, Role::Defender)
+    }
+
+    /// How many cats are in the village, tamed ones and unloaded ones too.
+    pub fn cats(&self, id: VillageId) -> usize {
+        let here = self.get(id).map_or(0, |village| village.cats.len());
+        here + self.unloaded(id, Role::Cat)
+    }
+
+    fn unloaded(&self, village: VillageId, role: Role) -> usize {
+        let member = Member { village, role };
+        self.away.values().filter(|&&away| away == member).count()
     }
 
     /// A villager claims `place`, which joins a village in reach.
@@ -417,6 +431,7 @@ impl Villages {
             bounds,
             villagers: Vec::new(),
             defenders: Vec::new(),
+            cats: Vec::new(),
             standings: Standings::default(),
             aggressors: Vec::new(),
             census: Census::default(),
@@ -476,7 +491,8 @@ impl Villages {
             .retain(|_, village| !village.places.is_empty());
         if self.villages.len() != before {
             let villages = &self.villages;
-            self.away.retain(|_, of| villages.contains_key(of));
+            self.away
+                .retain(|_, member| villages.contains_key(&member.village));
         }
     }
 

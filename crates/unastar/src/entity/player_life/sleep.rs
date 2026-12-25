@@ -653,6 +653,11 @@ pub(crate) fn bed_stands(world: &World, head: IVec3) -> bool {
     world.block_at(head).is_none() || bed_with_head(world, head).is_some()
 }
 
+/// The foot of the bed with its head at `head`.
+pub(crate) fn bed_foot(world: &World, head: IVec3) -> Option<IVec3> {
+    bed_with_head(world, head).map(Bed::foot)
+}
+
 /// The block beside the bed with its head at `head` that who lay in it stands up
 /// at, as a player does.
 pub(crate) fn beside_bed(world: &World, head: IVec3) -> Option<IVec3> {
@@ -775,6 +780,9 @@ pub fn wake(world: &mut World, player: Entity, cause: WakeCause) {
     }
     if let Some(bed) = bed {
         set_occupied(world, bed.head, bed.head_state, false);
+    }
+    if matches!(cause, WakeCause::Woken | WakeCause::Morning) {
+        crate::entity::mob::ai::pet_night::owner_woke(world, player);
     }
 }
 

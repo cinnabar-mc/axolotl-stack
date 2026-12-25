@@ -73,7 +73,7 @@ const LOOKS_PER_TICK: usize = 8;
 const WATCH_REACH: f64 = 136.0;
 /// Ticks until a look that found the columns around it unread is repeated.
 const LOOK_AGAIN_TICKS: u64 = 5;
-/// How far a village's golem strays before it belongs to it no longer.
+/// How far a village's golem or cat strays before it belongs to it no longer.
 const GOLEM_LEASH: i32 = 16;
 /// The family of villagers that never work.
 const NITWIT: &str = "nitwit";
@@ -110,7 +110,7 @@ pub fn becomes(kind: &MobArchetype, profession: &str) -> Option<EventHandle> {
 }
 
 /// System (exclusive, `EntityLogicSet`): villagers whose time has come look
-/// for a bed, a job site and a bell, and golems for their village.
+/// for a bed, a job site and a bell, and golems and cats for their village.
 #[allow(clippy::type_complexity)]
 pub fn tick_dwellers(
     world: &mut World,
@@ -125,8 +125,8 @@ pub fn tick_dwellers(
     for (mob, config, next) in dwellers.iter(world) {
         let looks = match config.role {
             DwellerRole::Inhabitant => config.can_find_poi,
-            DwellerRole::Defender => true,
-            DwellerRole::Other => false,
+            DwellerRole::Defender | DwellerRole::Passive => true,
+            DwellerRole::Hostile => false,
         };
         if !looks {
             continue;
@@ -150,7 +150,11 @@ pub fn tick_dwellers(
     for (mob, config) in due.drain(..) {
         let done = match config.role {
             DwellerRole::Defender => {
-                stand_guard(world, mob);
+                stay_near(world, mob, Role::Defender);
+                true
+            }
+            DwellerRole::Passive => {
+                stay_near(world, mob, Role::Cat);
                 true
             }
             _ => look_around(world, mob, &config),
@@ -307,8 +311,8 @@ fn home(world: &World, claims: Claims, feet: IVec3) -> Option<VillageId> {
     bed.or_else(|| villages.at(feet))
 }
 
-/// The golem `mob` belongs to the village it stands in.
-fn stand_guard(world: &mut World, mob: Entity) {
+/// The golem or cat `mob` belongs to the village it stands in.
+fn stay_near(world: &mut World, mob: Entity, role: Role) {
     let Some(feet) = world.get::<Position>(mob).map(|p| p.0.floor().as_ivec3()) else {
         return;
     };
@@ -322,14 +326,7 @@ fn stand_guard(world: &mut World, mob: Entity) {
         .map(|member| member.village)
         .filter(stays)
         .or_else(|| villages.at(feet));
-    enrol(
-        world,
-        mob,
-        village.map(|village| Member {
-            village,
-            role: Role::Defender,
-        }),
-    );
+    enrol(world, mob, village.map(|village| Member { village, role }));
 }
 
 /// `mob` works at a site of `profession` from now on.

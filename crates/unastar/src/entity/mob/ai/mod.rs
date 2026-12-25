@@ -63,6 +63,7 @@ mod owner;
 mod panda;
 mod path;
 mod patrol;
+pub(crate) mod pet_night;
 mod pickup;
 pub(crate) mod play_dead;
 mod potion;
@@ -92,6 +93,7 @@ pub(crate) mod targeting;
 mod timer_flags;
 pub(crate) mod transport;
 mod turns;
+mod village_walks;
 mod villager;
 pub(crate) mod warden;
 
@@ -311,6 +313,8 @@ struct Deferred {
     beds: Vec<(Entity, super::village::bed::BedWork)>,
     /// Villagers finding a mate and having children.
     loves: Vec<(Entity, super::village::love::LoveWork)>,
+    /// Presents pets drop `(pet, whom for)`.
+    gifts: Vec<(Entity, Entity)>,
     /// Food thrown to others.
     shares: Vec<(Entity, share::ShareWork)>,
     /// Work on fields and at composters.
@@ -526,6 +530,9 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.loves.drain(..) {
         super::village::love::finish(world, entity, work);
+    }
+    for (pet, to) in deferred.gifts.drain(..) {
+        pet_night::give(world, pet, to);
     }
     for (entity, work) in deferred.shares.drain(..) {
         share::finish(world, entity, work);
@@ -1422,6 +1429,7 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .loves
         .extend(effects.love.map(|work| (entity, work)));
+    deferred.gifts.extend(effects.gift.map(|to| (entity, to)));
     deferred
         .shares
         .extend(effects.share.map(|work| (entity, work)));
@@ -1449,6 +1457,13 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .transport
         .extend(effects.transport.into_iter().map(|work| (entity, work)));
+    if let Some(owner) = effects.lies_by {
+        let mut pet = world.entity_mut(entity);
+        match owner {
+            Some(owner) => pet.insert(pet_night::LiesByOwner(owner)),
+            None => pet.remove::<pet_night::LiesByOwner>(),
+        };
+    }
     if let Some(offers) = effects.offers {
         let mut mob = world.entity_mut(entity);
         match offers {
