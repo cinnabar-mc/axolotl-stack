@@ -20,6 +20,7 @@ mod idle;
 mod input_tick;
 mod moved;
 mod movement;
+mod no_number;
 mod parting;
 mod power;
 mod protection;

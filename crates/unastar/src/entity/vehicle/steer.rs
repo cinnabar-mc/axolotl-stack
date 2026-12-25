@@ -76,7 +76,7 @@ pub struct SteerReport {
 
 impl SteerReport {
     /// The report in `packet`, whose own position and keys are finite
-    /// (`server::game::movement` refuses the others).
+    /// (`server::game::packets` drops the others).
     pub fn of(packet: &PlayerAuthInputPacket) -> Self {
         let has = |flag| packet.input_data.contains(&flag);
         Self {

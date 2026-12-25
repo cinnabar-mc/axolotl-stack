@@ -211,9 +211,6 @@ pub fn apply_movement(
                 // inputs only turn it, and its viewers see it there. The
                 // tick still follows them, for the packets about it, and a
                 // flight ends (the other states ended when it lay down).
-                if !auth_input_is_finite(&pk) {
-                    continue;
-                }
                 if let Ok((position, mut rotation, mut state, mut latest, ..)) =
                     players.get_mut(entity)
                 {
@@ -396,20 +393,6 @@ fn process_auth_input(
     else {
         return None;
     };
-
-    // NaN compares false with everything, so a non-finite value would slip past the delta
-    // check below and poison the stored position, rotation or input for good.
-    if !auth_input_is_finite(pk) {
-        tracing::warn!(
-            entity = ?entity,
-            position = ?pk.position,
-            rotation = ?pk.player_rotation,
-            head_yaw = pk.player_head_rotation,
-            move_vector = ?pk.move_vector,
-            "Rejected non-finite PlayerAuthInput"
-        );
-        return None;
-    }
 
     // The flight this input asks for, in a game mode that can fly (applied
     // once the input is accepted): a flying player's input is trusted.
@@ -637,34 +620,11 @@ fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
 /// Turn a pitch and yaws no head can have into ones it can ([`pitch_in_range`],
 /// [`yaw_in_range`]), before anything reads them: the server's copy, a riptide's
 /// launch, and the player's [`Rotation`], by which it throws, shoots, clicks and
-/// steers, and which its viewers are told. What is no number stays none.
+/// steers, and which its viewers are told.
 fn bring_angles_into_range(pk: &mut jolyne::valentine::PlayerAuthInputPacket) {
     pk.player_rotation.x = pitch_in_range(pk.player_rotation.x);
     pk.player_rotation.y = yaw_in_range(pk.player_rotation.y);
     pk.player_head_rotation = yaw_in_range(pk.player_head_rotation);
-}
-
-/// Whether every value the server takes from a `PlayerAuthInput` (position, rotation,
-/// head yaw, move vector and the velocity a trusted input reports) is finite.
-fn auth_input_is_finite(pk: &jolyne::valentine::PlayerAuthInputPacket) -> bool {
-    [
-        pk.position.x,
-        pk.position.y,
-        pk.position.z,
-        pk.pos_delta.x,
-        pk.pos_delta.y,
-        pk.pos_delta.z,
-        pk.player_rotation.x,
-        pk.player_rotation.y,
-        pk.player_head_rotation,
-        pk.move_vector.x,
-        pk.move_vector.y,
-        pk.pos_delta.x,
-        pk.pos_delta.y,
-        pk.pos_delta.z,
-    ]
-    .iter()
-    .all(|value| value.is_finite())
 }
 
 /// Process a PlayerAction packet: sprint/sneak state, StartBreak event.
@@ -829,49 +789,5 @@ mod tests {
         let huge = auth_input([0.5, 70.0, 0.5], [f32::MIN, f32::MAX], 1.0e9);
         let (_, [pitch, yaw, head_yaw]) = apply(&mut world, player, huge);
         assert!(pitch.abs() <= 90.0 && yaw.abs() <= 180.0 && head_yaw.abs() <= 180.0);
-    }
-
-    #[test]
-    fn non_finite_positions_and_rotations_are_rejected() {
-        let (mut world, player) = movement_world();
-        let inputs = [
-            auth_input([f32::NAN, 70.0, 0.5], [0.0, 0.0], 0.0),
-            auth_input([0.5, f32::INFINITY, 0.5], [0.0, 0.0], 0.0),
-            auth_input([0.5, 70.0, f32::NEG_INFINITY], [0.0, 0.0], 0.0),
-            auth_input([0.5, 71.0, 0.5], [f32::NAN, 0.0], 0.0),
-            auth_input([0.5, 71.0, 0.5], [0.0, f32::INFINITY], 0.0),
-            auth_input([0.5, 71.0, 0.5], [0.0, 0.0], f32::NAN),
-        ];
-        for input in inputs {
-            let (pos, rotation) = apply(&mut world, player, input);
-            assert_eq!(pos, START);
-            assert_eq!(rotation, [20.0, 10.0, 10.0]);
-            assert_eq!(
-                forwarded_block_actions(&mut world),
-                0,
-                "rejected inputs act on no block"
-            );
-        }
-        let mut moving = PlayerAuthInputPacket {
-            position: Vec3 {
-                x: 0.5,
-                y: 71.0,
-                z: 0.5,
-            },
-            ..Default::default()
-        };
-        moving.move_vector.x = f32::NAN;
-        let mut falling = moving.clone();
-        falling.move_vector.x = 0.0;
-        falling.pos_delta.y = f32::NAN;
-        for input in [moving, falling] {
-            let (pos, _) = apply(
-                &mut world,
-                player,
-                MovementInput::AuthInput(Box::new(input)),
-            );
-            assert_eq!(pos, START);
-        }
-        assert!(world.resource::<MovementEvents>().0.is_empty());
     }
 }

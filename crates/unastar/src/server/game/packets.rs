@@ -14,7 +14,7 @@ use crate::network::{InboundPacket, SessionId};
 use bevy_ecs::prelude::Entity;
 use jolyne::valentine::{
     BorrowedMcpePacket, BorrowedMcpePacketData, McpePacket, McpePacketArgs, McpePacketData,
-    McpePacketName,
+    McpePacketName, PlayerAuthInputPacketView,
 };
 use valentine::bedrock::codec::BedrockSized;
 
@@ -88,6 +88,16 @@ impl GameServer {
             return;
         }
         if exchange::drops(world, entity, packet.packet_id()) {
+            return;
+        }
+        // Before it counts as an input for anything.
+        if let BorrowedMcpePacketData::PlayerAuthInputPacket(input) = &packet.data
+            && has_no_number(input)
+        {
+            debug!(
+                session_id,
+                "Dropped a PlayerAuthInput with a number that is none"
+            );
             return;
         }
 
@@ -470,6 +480,26 @@ fn air_use(
         },
         _ => None,
     }
+}
+
+/// Whether one of the numbers the server goes by in `input` is NaN or infinite. BDS
+/// 1.26.51 throws an input whose pitch is NaN away whole, without an answer: the player
+/// neither moves nor turns, and goes on with its old speed with the next good one
+/// (`tools/movement-diff/corpus-nan.json`). That is all that is measured. The other
+/// numbers here are held to the same, for none of them can be simulated; what nothing
+/// reads (the camera, the sticks, the vehicle's rotation) costs no honest client its input.
+fn has_no_number(input: &PlayerAuthInputPacketView) -> bool {
+    let (rotation, keys) = (&input.player_rotation, &input.move_vector);
+    let (position, delta) = (&input.position, &input.pos_delta);
+    [
+        [rotation.x, rotation.y, input.player_head_rotation],
+        [position.x, position.y, position.z],
+        [delta.x, delta.y, delta.z],
+        [keys.x, keys.y, 0.0],
+    ]
+    .iter()
+    .flatten()
+    .any(|number| !number.is_finite())
 }
 
 /// A client whose input was malformed: its later packets are ignored.

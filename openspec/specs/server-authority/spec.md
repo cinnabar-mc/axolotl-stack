@@ -266,6 +266,11 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **THEN** it glides as at a pitch of 40, the one from -90 to 90 with the same sine, gets no faster than an honest glide and never above where it began
 - **AND** a yaw or head yaw more than a whole turn off is wrapped, and throws, shots, clicks and viewers go by the same angles
 
+#### Scenario: A number that is none
+- **WHEN** a client sends an input whose rotation, place, speed or keys have a NaN or infinite number
+- **THEN** the input is dropped before it counts as one: it moves and turns nobody, carries out no block action, advances no break, takes none of the player's time and is not answered
+- **AND** the next good input goes on with the speed the player had
+
 #### Scenario: A body that is very fast
 - **WHEN** a copy has any velocity, up to the largest number there is
 - **THEN** one input moves it at most 32 blocks along an axis and reads a bounded number of blocks
