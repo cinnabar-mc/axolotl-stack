@@ -1,22 +1,21 @@
 // M8: what hoglins and piglins shun, in the Nether: one at the block, a lane of 20 to flee along; how far off it is every
-// ten ticks. The control has stone there.
+// ten ticks. The control has stone there. A mob looks 8 blocks far, so no lane has another's block nearer than that.
 export const options = { settle: 40, areas: [], rules: ['dofiretick false', 'mobgriefing false'] };
 export const scenarios = {};
 const START = 300;
 const TICKS = 600;
 const BLOCKS = {
-  stone: ['stone'], 'warped fungus': ['warped_fungus', 'warped_nylium'], 'a pot with warped fungus': ['flower_pot'], 'crimson fungus': ['crimson_fungus', 'crimson_nylium'],
+  stone: ['stone'], 'warped fungus': ['warped_fungus', 'warped_nylium'], 'an empty flower pot': ['flower_pot'], 'crimson fungus': ['crimson_fungus', 'crimson_nylium'],
   portal: ['portal'], 'respawn anchor': ['respawn_anchor'], 'soul fire': ['soul_fire', 'soul_soil'], 'soul torch': ['soul_torch'], 'soul lantern': ['soul_lantern'], 'soul campfire': ['soul_campfire'],
 };
 let n = 0;
 for (const kind of ['hoglin', 'piglin', 'piglin_brute'])
-  for (const [name, [block, below]] of Object.entries(BLOCKS))
-    for (const again of [0, 1]) {
+  for (const [name, [block, below]] of Object.entries(BLOCKS)) {
       const lane = n++;
-      scenarios[`${kind}, ${name}, ${again}`] = {
+      scenarios[`${kind}, ${name}`] = {
         dimension: 'nether',
         unloaded: true,
-        origin: [4 + 28 * (lane % 4), 100, 4 + 6 * Math.floor(lane / 4)],
+        origin: [4 + 28 * (lane % 4), 100, 4 + 20 * Math.floor(lane / 4)],
         ticks: START + TICKS,
         each(c, tick) {
           const t = tick - START;

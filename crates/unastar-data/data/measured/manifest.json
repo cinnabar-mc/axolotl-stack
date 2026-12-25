@@ -7474,6 +7474,37 @@
     }
    ]
   },
+  "mob_barter": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/barter.json",
+     "rows": 520,
+     "sha256": "a1174383555c5159a0860a17f955b3c6170ee17cb9b7453d0d9b9870773f5e50"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 1eb7d7c531437c3e68ca3939fd1d24f0c44b968f",
+   "method": "grown piglins in glass cells in the Nether, each given an ingot on the floor every 200 ticks: the ticks from the taking to the goods, how often how many of each item came, what one hurt by nobody or by a cow (before, as it takes the ingot, 60 ticks later) does, and whether it takes other things and holds them",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "barter-20261225T202039Z",
+     "items": 520
+    },
+    {
+     "dir": "barter-20261225T202210Z",
+     "items": 520
+    },
+    {
+     "dir": "barter_struck-20261225T202635Z",
+     "items": 520
+    },
+    {
+     "dir": "barter_struck-20261225T202750Z",
+     "items": 520
+    }
+   ]
+  },
   "mob_biomes": {
    "bds_version": "1.26.51",
    "files": [
@@ -7564,6 +7595,29 @@
     {
      "dir": "spoils-20261225T111444Z",
      "items": 107
+    }
+   ]
+  },
+  "mob_crossbows": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/crossbows.json",
+     "rows": 19,
+     "sha256": "16487a577816a924d8c70ec7a5572d2fe113b3a648d9e6a07140ebec9eb9c051"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 1eb7d7c531437c3e68ca3939fd1d24f0c44b968f",
+   "method": "a pillager 3 to 12 blocks from an iron golem and a piglin (in the Nether) from a wither skeleton, none of which can walk, for 1,300 ticks with a plain or an enchanted crossbow: the tick of the first shot after it appeared, how many shots, the ticks there were between two, and what the arrows cost; an arrow over 3 blocks is gone before a script sees it",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "crossbows-20261225T202904Z",
+     "items": 19
+    },
+    {
+     "dir": "crossbows-20261225T203030Z",
+     "items": 19
     }
    ]
   },

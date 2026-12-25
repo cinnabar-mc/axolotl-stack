@@ -1,0 +1,23 @@
+{
+ "crossbows": {
+  "piglin, 3 blocks, plain": {"first":[],"shots":[0,0],"between":[],"hits":{}},
+  "piglin, 5 blocks, multishot": {"first":[51],"shots":[0,3],"between":[46],"hits":{"4":2}},
+  "piglin, 5 blocks, piercing 4": {"first":[50,51],"shots":[2,4],"between":[46],"hits":{"4":4}},
+  "piglin, 5 blocks, plain": {"first":[51],"shots":[3,0],"between":[46],"hits":{"3":1,"4":1}},
+  "piglin, 5 blocks, quick charge 1": {"first":[46],"shots":[0,2],"between":[41],"hits":{"3":1,"4":1}},
+  "piglin, 5 blocks, quick charge 2": {"first":[40],"shots":[2,0],"between":[36],"hits":{"4":2}},
+  "piglin, 5 blocks, quick charge 3": {"first":[],"shots":[0,0],"between":[],"hits":{}},
+  "piglin, 7 blocks, plain": {"first":[],"shots":[0,0],"between":[],"hits":{}},
+  "pillager, 12 blocks, plain": {"first":[],"shots":[0,0],"between":[],"hits":{}},
+  "pillager, 3 blocks, plain": {"first":[],"shots":[0,0],"between":[],"hits":{"3":12,"4":44}},
+  "pillager, 5 blocks, multishot": {"first":[49,49],"shots":[28,28],"between":[46],"hits":{"3":8,"4":48}},
+  "pillager, 5 blocks, piercing 4": {"first":[57,57],"shots":[27,27],"between":[46],"hits":{"3":15,"4":39}},
+  "pillager, 5 blocks, plain": {"first":[57,57],"shots":[27,27],"between":[46],"hits":{"3":13,"4":41}},
+  "pillager, 5 blocks, quick charge 1": {"first":[50,50],"shots":[31,31],"between":[41],"hits":{"3":16,"4":46}},
+  "pillager, 5 blocks, quick charge 2": {"first":[43,43],"shots":[35,35],"between":[36],"hits":{"3":21,"4":49}},
+  "pillager, 5 blocks, quick charge 3": {"first":[36,36],"shots":[41,41],"between":[31],"hits":{"3":27,"4":55}},
+  "pillager, 7 blocks, plain": {"first":[55,55],"shots":[28,28],"between":[46],"hits":{"3":16,"4":38}},
+  "pillager, 8 blocks, plain": {"first":[53,53],"shots":[28,28],"between":[46],"hits":{"3":15,"4":36}},
+  "pillager, 9 blocks, plain": {"first":[],"shots":[0,0],"between":[],"hits":{}}
+ }
+}

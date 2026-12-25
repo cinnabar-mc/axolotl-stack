@@ -56,7 +56,7 @@ use crate::entity::projectile::launch::set_potion;
 use crate::entity::projectile::{
     Anchor, ArrowPotion, ProjectileConfig, ProjectileRules, heading, homing, own,
 };
-use crate::server::game::item_use::ranged::{Drawn, drawn, shot_yaws};
+use crate::server::game::item_use::ranged::{Drawn, drawn};
 use crate::world::rules::Difficulty;
 
 /// `shooter` shoots at `target` (its ranged goal's timer ran out this tick).
@@ -78,11 +78,11 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
         return;
     };
     let shot = choose(world, shooter, target, &config);
-    // What a loaded crossbow gives its arrows, read before it is unloaded.
+    // What a loaded crossbow gives its arrow, read before it is unloaded. There is one arrow: a
+    // BDS 1.26.51 mob's Multishot adds none.
     let crossbow = crate::entity::mob::ai::crossbow::loaded(world, shooter);
     let bow = mainhand(world, shooter).filter(|held| drawn(held.item_id()) == Some(Drawn::Bow));
     let enchants = crossbow.as_ref().or(bow).and_then(ArrowEnchants::of);
-    let yaws: &[f32] = crossbow.as_ref().map_or(&[0.0], shot_yaws);
     let muzzle = Muzzle {
         feet,
         height,
@@ -91,14 +91,7 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
         power: config.power,
         from: None,
     };
-    let mut launched = None;
-    for &yaw in yaws {
-        let Some(rules) = launch_shot(world, shooter, &shot, &muzzle, yaw, enchants.clone()) else {
-            break;
-        };
-        launched = Some(rules);
-    }
-    let Some(rules) = launched else {
+    let Some(rules) = launch_shot(world, shooter, &shot, &muzzle, enchants) else {
         return;
     };
 
@@ -171,7 +164,7 @@ pub fn shoot_from(
         power: None,
         from: Some(from),
     };
-    if launch_shot(world, shooter, &shot, &muzzle, 0.0, None).is_none() {
+    if launch_shot(world, shooter, &shot, &muzzle, None).is_none() {
         return;
     }
     let sound = world
@@ -191,14 +184,12 @@ pub(in crate::entity::mob) fn shoot_skull(world: &mut World, wither: Entity, sku
 const BLACK_SKULL: &str = "minecraft:wither_skull";
 const BLUE_SKULL: &str = "minecraft:wither_skull_dangerous";
 
-/// Launch one projectile of `shot`, turned `yaw` degrees from its target,
-/// with what the weapon's enchantments give an arrow. Returns its rules.
+/// Launch the projectile of `shot` with what the weapon's enchantments give an arrow. Returns its rules.
 fn launch_shot(
     world: &mut World,
     shooter: Entity,
     shot: &Shot,
     muzzle: &Muzzle,
-    yaw: f32,
     enchants: Option<ArrowEnchants>,
 ) -> Option<Arc<ProjectileRules>> {
     let &Muzzle {
@@ -244,13 +235,7 @@ fn launch_shot(
     let start =
         from.unwrap_or_else(|| feet + forward + DVec3::Y * (height * anchor + rules.offset.y));
     // A shot with a start of its own leaves from there, not from the feet.
-    let straight = aim_direction(from.unwrap_or(feet), start, aim, power, rules.gravity);
-    let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
-    let mut direction = DVec3::new(
-        straight.x * cos - straight.z * sin,
-        straight.y,
-        straight.x * sin + straight.z * cos,
-    );
+    let mut direction = aim_direction(from.unwrap_or(feet), start, aim, power, rules.gravity);
     let difficulty = world
         .get_resource::<Difficulty>()
         .copied()

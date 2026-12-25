@@ -9,7 +9,8 @@
 //! it stops walking, else it walks toward it. The reload is the authored
 //! interval (scaled between its bounds by the target's distance over the
 //! range) plus [`RANGED_RELOAD_EXTRA_TICKS`]; the first shot waits one tick
-//! more. When the timer runs out the mob shoots if it sees the target in
+//! more, or [`LOADED_CROSSBOW_FEWER_TICKS`] less with a crossbow that was just
+//! loaded. When the timer runs out the mob shoots if it sees the target in
 //! range, else it restarts the reload. The shot itself is made after the
 //! mob's tick (`mob::combat::ranged`).
 //!
@@ -24,9 +25,9 @@
 use super::goals::GoalContext;
 use super::targeting::Candidate;
 use crate::entity::mob::components::{
-    ChargedAttack, FloatNavigation, RangedAttackGoal, ShooterConfig,
+    ChargeHeldItemGoal, ChargedAttack, FloatNavigation, RangedAttackGoal, ShooterConfig,
 };
-use crate::entity::mob::constants::RANGED_RELOAD_EXTRA_TICKS;
+use crate::entity::mob::constants::{LOADED_CROSSBOW_FEWER_TICKS, RANGED_RELOAD_EXTRA_TICKS};
 use crate::entity::mob::life::shulker::Shell;
 
 /// Runtime state of the ranged goal.
@@ -159,9 +160,14 @@ impl GoalContext<'_> {
             return;
         }
         let reload = Self::ranged_reload(goal, distance);
+        let first = if self.config::<ChargeHeldItemGoal>().is_some() {
+            reload - LOADED_CROSSBOW_FEWER_TICKS
+        } else {
+            reload + 1
+        };
         let ranged = &mut self.states.ranged;
         let Some(cooldown) = ranged.cooldown else {
-            ranged.cooldown = Some(reload + 1);
+            ranged.cooldown = Some(first);
             return;
         };
         let cooldown = cooldown - 1;

@@ -974,6 +974,10 @@ pub const RANGED_WEAPONS: [&str; 1] = ["minecraft:bow"];
 /// the first shot one tick later still after the target is taken
 /// (measured: `sweep.py ranged`, every difficulty).
 pub const RANGED_RELOAD_EXTRA_TICKS: i32 = 1;
+/// How much sooner than its reload a mob shoots the crossbow it has just loaded: BDS 1.26.51
+/// pillagers shoot every 46 ticks, 5 fewer a level of Quick Charge (measured: `crossbows`), of
+/// which a player's loading takes 25. Which part of the rest is before the loading is not known.
+pub const LOADED_CROSSBOW_FEWER_TICKS: i32 = 2;
 /// The projectile starts this far from the shooter's feet, horizontally,
 /// toward the target's feet (measured: the BDS 1.26.51 off-axis, diagonal
 /// and raised shots land on it to 1e-6) …

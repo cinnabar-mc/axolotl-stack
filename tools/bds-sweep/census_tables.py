@@ -1,6 +1,6 @@
 """Tables of the census of the mobs (docs/research/verification-backlog.md, M2) that need more than the script pack's own rows.
 
-    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns | biomes
+    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns | biomes | crossbows | barter | witches
 
 `cadence` reads the packets of the last two `cadence` runs, `records` and `drawn` the saved actors of the last two `records` runs (labels
 `records` and `records_many`; `technical/scenarios/records.py`). Each writes one file of `crates/unastar-data/data/measured/mobs/`.
@@ -433,5 +433,108 @@ def biomes() -> None:
     print(len(out), 'places,', sum(len(groups) for kinds in out.values() for groups in kinds.values()), 'groups')
 
 
+def every_run(name: str, count: int = 2):
+    """(run, scene, its rows) of the last runs of `name`."""
+    for source in runs(name, count):
+        for scene, case in json.loads(source.read_text(encoding='utf-8')).items():
+            if case.get('errors'):
+                raise SystemExit(f'{source.name}, {scene}: {case["errors"][:3]}')
+            yield source, scene, case['rows']
+
+
+def crossbows() -> None:
+    """When a pillager and a piglin that stand shoot, and what an arrow costs (M8)."""
+    table: dict[str, dict] = {}
+    for _, scene, rows in every_run('crossbows'):
+        shots = [tick for tick, what, _ in rows if what == 'arrow']
+        hits = Counter(value[0] for _, what, value in rows if what == 'hurt')
+        born = next(tick for tick, what, _ in rows if what == 'stands') - 1
+        row = table.setdefault(scene, {'first': [], 'shots': [], 'between': [], 'hits': Counter()})
+        row['first'] += [shots[0] - born] if shots else []
+        row['shots'].append(len(shots))
+        row['between'] = sorted({*row['between'], *(b - a for a, b in zip(shots, shots[1:]))})
+        row['hits'] += hits
+    for row in table.values():
+        row['hits'] = dict(sorted(row['hits'].items()))
+    text = '{\n' + lines('crossbows', table) + '\n}\n'
+    commit('mob_crossbows', 'mobs/crossbows.json', text, len(table), runs('crossbows'),
+           'a pillager 3 to 12 blocks from an iron golem and a piglin (in the Nether) from a wither skeleton, none of which can walk, for 1,300 ticks with a plain or an enchanted crossbow: the tick of the first shot '
+           'after it appeared, how many shots, the ticks there were between two, and what the arrows cost; an arrow over 3 blocks is gone before a script sees it')
+    for scene, row in table.items():
+        print(scene, row)
+
+
+def barter() -> None:
+    """What piglins do with gold and what they give for it (M8)."""
+    goods: dict[str, Counter] = defaultdict(Counter)
+    after: Counter = Counter()
+    struck: dict[str, Counter] = defaultdict(Counter)
+    other: dict[str, set] = defaultdict(set)
+    for label in ('barter', 'barter_struck'):
+        for _, scene, rows in every_run(label):
+            name, *rest = scene.split(', ')
+            told = [(what, value) for _, what, value in rows if what in ('gives', 'end', 'holds')]
+            if name == 'gold ingot' and (not rest or rest[0].isdigit()):
+                for what, value in told:
+                    if what == 'gives':
+                        after[value[0]] += 1
+                        for stack in value[1]:
+                            item, many = stack.split('*')
+                            goods[item][int(many)] += 1
+            elif name == 'gold ingot':
+                gave = [what for what, _ in told if what != 'holds']
+                for i, (what, value) in enumerate((w, v) for w, v in told if w != 'holds'):
+                    if what == 'end':
+                        struck[rest[0]]['gives' if i and gave[i - 1] == 'gives' else 'keeps' if value[0] == 'taken' else 'leaves it'] += 1
+            else:
+                other[scene] |= {('in the off hand' if 'slot.weapon.offhand' in value else 'in no hand') if what == 'holds' else value[0] for what, value in told if what != 'gives'}
+    text = '{\n' + ',\n'.join([
+        ' "ticks": ' + json.dumps(dict(after)),
+        lines('goods', {item: dict(sorted(counts.items())) for item, counts in goods.items()}),
+        lines('hurt', {name: dict(sorted(row.items())) for name, row in struck.items()}),
+        lines('other', {name: sorted(row) for name, row in other.items()})]) + '\n}\n'
+    commit('mob_barter', 'mobs/barter.json', text, sum(after.values()), [*runs('barter'), *runs('barter_struck')],
+           'grown piglins in glass cells in the Nether, each given an ingot on the floor every 200 ticks: the ticks from the taking to the goods, how often how many of each item came, what one hurt by nobody or by a cow '
+           '(before, as it takes the ingot, 60 ticks later) does, and whether it takes other things and holds them')
+    print(sum(after.values()), 'trades', dict(after))
+    for name, row in struck.items():
+        print(name, dict(row))
+
+
+def witches() -> None:
+    """When a witch throws and drinks (M8)."""
+    table: dict[str, dict] = {}
+    for _, _, rows in every_run('witches'):
+        for _, name, told in rows:
+            scene = name.rsplit(', ', 1)[0]
+            row = table.setdefault(scene, {'throws': [], 'player': Counter(), 'drinks': [], 'got': Counter(), 'left': Counter()})
+            row['throws'].append([tick for tick, what, _ in told if what == 'throws'])
+            has: set = set()
+            since = None
+            for tick, what, value in told:
+                if what == 'player has':
+                    now = {one.split()[0] for one in value}
+                    row['player'].update(now - has)
+                    has = now
+                elif what == 'holds a potion':
+                    if value:
+                        since = tick
+                    elif since:
+                        row['drinks'].append([since, tick - since])
+                        since = None
+                elif what == 'witch' and isinstance(value, dict):
+                    row['got'].update(set(value['effects']) - {'poison'} - row.setdefault('_', set()))
+                    row['_'] = set(value['effects'])
+                elif what == 'lies there' and tick > 1:
+                    row['left'].update(value)
+            row.pop('_', None)
+    text = '{\n' + lines('witches', {scene: {key: dict(sorted(value.items())) if isinstance(value, Counter) else value for key, value in row.items()} for scene, row in table.items()}) + '\n}\n'
+    commit('mob_witches', 'mobs/witches.json', text, len(table), runs('witches'),
+           'a witch that cannot walk 3 to 10 blocks from a still survival player for 254 ticks: the ticks its potions appeared at, what the player got from them, the ticks it held a potion of its own from and for how long, '
+           'what that gave it, and what potions lay there afterwards; set alight, hurt to 8 health, or killed as it drinks')
+    for scene, row in table.items():
+        print(scene, {key: value if key != 'throws' else value[:3] for key, value in row.items()})
+
+
 if __name__ == '__main__':
-    {'touches': touches, 'hands': hands, 'despawns': despawns, 'biomes': biomes, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()
+    {'crossbows': crossbows, 'barter': barter, 'witches': witches, 'touches': touches, 'hands': hands, 'despawns': despawns, 'biomes': biomes, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()

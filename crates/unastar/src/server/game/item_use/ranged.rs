@@ -446,7 +446,7 @@ fn load_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack)
 }
 
 /// The degrees each arrow of `crossbow`'s shot is turned by.
-pub(crate) fn shot_yaws(crossbow: &ItemStack) -> &'static [f32] {
+fn shot_yaws(crossbow: &ItemStack) -> &'static [f32] {
     if crossbow.enchantment_level(Enchantment::Multishot) > 0 {
         &MULTISHOT_YAWS
     } else {
