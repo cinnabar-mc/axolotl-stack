@@ -543,12 +543,43 @@ fn single_block(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
     } else {
         quote!()
     };
+    // BDS completes a plant of two blocks whose lower one is placed.
+    let upper = candidates
+        .iter()
+        .map(|(id, _)| upper_half(palette, origin, *id))
+        .collect::<Result<Vec<_>>>()?;
+    let upper = match upper.as_slice() {
+        [Some(upper)] => {
+            let upper = em.block(*upper);
+            quote!(if bb::air(ctx.get(pos.above())) { ctx.set(pos.above(), #upper); })
+        }
+        halves if halves.iter().all(Option::is_none) => quote!(),
+        _ => {
+            return Err(Error::data(
+                origin,
+                "places_block with several blocks, one of them the lower half of a plant",
+            ));
+        }
+    };
     Ok(quote! {
         #(#checks)*
         #draw
         let block = #(#pick)*;
-        if #changes ctx.set(pos, block) { Some(pos) } else { None }
+        if #changes ctx.set(pos, block) { #upper Some(pos) } else { None }
     })
+}
+
+/// The upper half of a two block plant whose lower half `id` is.
+fn upper_half(palette: &crate::blocks::BlockPalette, origin: &str, id: u32) -> Result<Option<u32>> {
+    const HALF: &str = "upper_block_bit";
+    let upper = match palette
+        .describe(id)
+        .and_then(|(_, _, state)| state.get(HALF))
+    {
+        Some(crate::blocks::StateValue::Int(0)) => crate::blocks::StateValue::Int(1),
+        _ => return Ok(None),
+    };
+    complex::with_state(palette, origin, id, HALF, &upper).map(Some)
 }
 
 /// Offsets of the horizontal neighbours in the order of the `direction` state

@@ -362,7 +362,7 @@ pub struct MangroveTrunk {
 /// `mangrove_trunk.branches`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MangroveBranches {
-    /// Chance per trunk log below the top.
+    /// Chance the packs give per trunk log; BDS does not heed it (`MANGROVE_BRANCH`).
     pub chance: Chance,
     /// Vertical offset of the branch start above its log.
     pub length: IntRange,
@@ -698,6 +698,9 @@ const DECO_FEATURE: u8 = 2;
 /// Vanilla mangrove roots turn sideways/diagonal with this probability (not
 /// part of the pack data).
 const ROOT_SKEW: f32 = 0.2;
+
+/// Chance of a mangrove's log to have a branch.
+const MANGROVE_BRANCH: f32 = 0.5;
 
 /// Fixed-capacity stack vector.
 struct Buf<T: Copy + Default, const N: usize> {
@@ -1138,8 +1141,7 @@ fn footprint(plan: &mut Plan, at: BlockPos, width: i32, block: u32, flags: u8) -
     Some(())
 }
 
-/// Upright column of `height` layers. The bottom layer never gets vines
-/// (classic jungle trunks start their vines one block up).
+/// Upright column of `height` layers, all with vines where the tree has them.
 fn column(
     plan: &mut Plan,
     origin: BlockPos,
@@ -1149,8 +1151,7 @@ fn column(
     flags: u8,
 ) -> Option<()> {
     for i in 0..height {
-        let f = if i == 0 { flags & !DECO_VINES } else { flags };
-        footprint(plan, origin.offset(0, i, 0), width, block, f)?;
+        footprint(plan, origin.offset(0, i, 0), width, block, flags)?;
     }
     Some(())
 }
@@ -1477,10 +1478,11 @@ fn acacia(
     Some(())
 }
 
-/// Mangrove trunk: a column; each log below the top may (`branch_chance`)
-/// start a branch `branch_length` above it that climbs diagonally for
-/// `branch_steps` logs in a random direction. Every branch end and the top
-/// carry the canopy.
+/// Mangrove trunk, Java's branching one: every log but the top one has a branch with
+/// a chance of one half (the packs say 100 %, which BDS does not heed: 7.1 and 19.4
+/// logs a tree). A branch climbs one block a step from its log until its steps or
+/// the tree's height end; its first step places nothing. Leaves gather at each of
+/// its logs, above its end and two below that.
 fn mangrove(
     rng: &mut BedrockRandom,
     t: &MangroveTrunk,
@@ -1488,22 +1490,28 @@ fn mangrove(
     plan: &mut Plan,
 ) -> Option<()> {
     let h = t.height.sample(rng).max(1);
-    column(plan, origin, h, t.width, t.log.y, DECO_VINES)?;
-    if let Some(b) = &t.branches {
-        for i in 0..h - 1 {
-            if !b.chance.roll(rng) {
-                continue;
-            }
-            let (dx, dz) = random_dir(rng).delta();
-            let mut at = origin.offset(0, i + b.length.sample(rng), 0);
-            let steps = b.steps.sample(rng);
-            for _ in 0..steps {
-                at = at.offset(dx, 1, dz);
-                plan.log(at, t.log.y, DECO_VINES)?;
-            }
-            if steps > 0 {
-                plan.attach(at.above(), false)?;
-            }
+    for i in 0..h {
+        footprint(plan, origin.offset(0, i, 0), t.width, t.log.y, DECO_VINES)?;
+        let Some(b) = t.branches.as_ref().filter(|_| i < h - 1) else {
+            continue;
+        };
+        if !rng.probability(MANGROVE_BRANCH) {
+            continue;
+        }
+        let (dx, dz) = random_dir(rng).delta();
+        let length = b.length.sample(rng);
+        let first = (length - b.length.sample(rng) - 1).max(0);
+        let last = (first + b.steps.sample(rng)).min(h);
+        let mut end = origin.offset(0, i + first, 0);
+        for step in first.max(1)..last {
+            let at = BlockPos::new(end.x + dx, origin.y + i + step, end.z + dz);
+            plan.log(at, t.log.y, DECO_VINES)?;
+            plan.attach(at, false)?;
+            end = at.above();
+        }
+        if end.y - origin.y - i > 1 {
+            plan.attach(end, false)?;
+            plan.attach(end.offset(0, -2, 0), false)?;
         }
     }
     plan.attach(origin.offset(0, h, 0), false)
@@ -2232,10 +2240,11 @@ fn poplar_canopy<W: BlockWorld>(
     }
 }
 
-/// Vines and hanging blocks on the leaves of `canopy` inside `bounds` (the
-/// box of the leaves this tree placed): per leaf and free side, a vine column
-/// with the decoration chance; under a leaf with air below, the hanging
-/// block with its chance.
+/// Vines and hanging blocks on the leaves of `canopy` inside `bounds` (the box of
+/// the leaves this tree placed), in Java's order: first per leaf and free side a
+/// column of vines with the decoration chance, then under the leaves, taken in a
+/// random order, the hanging block with its chance, where two blocks are free and
+/// none of the eight beside it has one.
 fn decorate_canopy<W: BlockWorld>(
     ctx: &mut Ctx<'_, W>,
     canopy: &Canopy,
@@ -2243,6 +2252,7 @@ fn decorate_canopy<W: BlockWorld>(
 ) {
     let (vines, hanging) = canopy.decorations();
     let (lo, hi) = bounds;
+    let mut leaves = Vec::new();
     for y in (lo.y..=hi.y).rev() {
         for x in lo.x..=hi.x {
             for z in lo.z..=hi.z {
@@ -2263,22 +2273,40 @@ fn decorate_canopy<W: BlockWorld>(
                         }
                     }
                 }
-                if let Some((block, chance)) = hanging
-                    && chance.roll(ctx.rng)
-                    && bb::air(ctx.get(at.below()))
-                {
-                    ctx.set(at.below(), block);
+                if hanging.is_some() {
+                    leaves.push(at);
                 }
             }
         }
     }
+    let Some((block, chance)) = hanging else {
+        return;
+    };
+    for i in (1..leaves.len()).rev() {
+        leaves.swap(i, ctx.rng.next_int(i as i32 + 1) as usize);
+    }
+    let mut hung: Vec<BlockPos> = Vec::new();
+    for leaf in leaves {
+        let at = leaf.below();
+        let near = |other: &BlockPos| {
+            other.y == at.y && (other.x - at.x).abs() <= 1 && (other.z - at.z).abs() <= 1
+        };
+        if !hung.iter().any(near)
+            && chance.roll(ctx.rng)
+            && bb::air(ctx.get(at))
+            && bb::air(ctx.get(at.below()))
+        {
+            hung.push(at);
+            ctx.set(at, block);
+        }
+    }
 }
 
-/// Column of up to `steps` blocks from `start`, stopping at the first
+/// Column of a block at `start` and up to `steps` more, stopping at the first
 /// non-air cell.
 fn hang<W: BlockWorld>(ctx: &mut Ctx<'_, W>, start: BlockPos, block: u32, step: i32, steps: i32) {
     let mut at = start;
-    for _ in 0..steps {
+    for _ in 0..=steps {
         if !bb::air(ctx.get(at)) {
             break;
         }

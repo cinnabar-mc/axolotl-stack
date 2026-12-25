@@ -669,8 +669,9 @@ fn parse_trunk(
                 Some(v) => {
                     let b = Obj::new(origin, v)?;
                     let chance = percent_chance(origin, b.req("branch_chance")?)?;
-                    let length = range_tokens(origin, b.req("branch_length")?)?;
-                    let steps = range_tokens(origin, b.req("branch_steps")?)?;
+                    // Both ends in, as in Java and by the number of logs on BDS.
+                    let length = closed_range_tokens(origin, b.req("branch_length")?)?;
+                    let steps = closed_range_tokens(origin, b.req("branch_steps")?)?;
                     b.finish()?;
                     quote!(Some(features::tree::MangroveBranches { chance: #chance, length: #length, steps: #steps }))
                 }
