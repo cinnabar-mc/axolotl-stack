@@ -72,7 +72,7 @@ const less = (a, b) => Object.fromEntries([...new Set([...Object.keys(a), ...Obj
 const plus = (a, b) => less(a, Object.fromEntries(Object.entries(b).map(([kind, n]) => [kind, -n])));
 
 // The words of a slot, in the client's vocabulary (crates/bds-sweep/src/requests.rs).
-const SLOTS = { inv: 'combined', hotbar: 'hotbar', inventory: 'inventory', cursor: 'cursor', armor: 'armor', offhand: 'offhand', grid: 'grid', chest: 'level', barrel: 'barrel', shulker: 'shulker', 'furnace-input': 'furnace', 'furnace-fuel': 'furnace-fuel', 'furnace-output': 'furnace-result', anvil: 'anvil', 'anvil-more': 'anvil-material', grindstone: 'grindstone', 'grindstone-more': 'grindstone-more', created: 'created' };
+const SLOTS = { inv: 'combined', hotbar: 'hotbar', inventory: 'inventory', cursor: 'cursor', armor: 'armor', offhand: 'offhand', grid: 'grid', chest: 'level', barrel: 'barrel', shulker: 'shulker', 'furnace-input': 'furnace', 'furnace-fuel': 'furnace-fuel', 'furnace-output': 'furnace-result', anvil: 'anvil', 'anvil-more': 'anvil-material', grindstone: 'grindstone', 'grindstone-more': 'grindstone-more', enchanting: 'enchanting', lapis: 'lapis', created: 'created' };
 // What a request names, looked up in what the player has: like `Sheet` in conservation/requests.rs.
 class Sheet {
   constructor(c, name) {
@@ -108,6 +108,8 @@ const request = (c, name, text) => {
   for (const part of text.split(' ; ')) {
     const [how, ...rest] = part.split(' ');
     const much = (word, from) => (word === 'all' ? sheet.find(from, 1)?.slot.n || 1 : Number(word));
+    // BDS ends the connection of who asks for none or for more than 64: the rest of the list would be played by nobody.
+    if (rest[0] !== 'all' && ['take', 'place', 'drop', 'consume'].includes(how) && !(Number(rest[0]) >= 1 && Number(rest[0]) <= 64)) return false;
     if (how === 'take' || how === 'place') {
       const n = much(rest[0], rest[1]);
       const [from, to] = [sheet.find(rest[1], n), sheet.find(rest[2], 0)];
@@ -127,6 +129,9 @@ const request = (c, name, text) => {
       out.push(`${how} ${n} ${from.text}`);
       sheet.move(from, undefined, n);
     } else if (how === 'craft' && RECIPES[rest[0]]) out.push(`craft ${RECIPES[rest[0]]} ${rest[1]}`);
+    else if (how === 'offer') out.push(`craft enchant:${rest[0]} 1`);
+    else if (how === 'rename') out.push(part);
+    else if (how === 'grind') out.push(`grind ${sheet.find(rest[0], 1).text}`);
     else return false;
   }
   c.order(name, `request ${out.join(' ; ')} ;`);
@@ -167,9 +172,12 @@ const ACTIONS = {
   'let-go': (c, who) => (c.order(who, 'release-item'), true),
   // The client comes back by itself.
   respawn: () => false,
-  leave: (c, who) => (c.order(who, 'quit'), true),
-  join: (c, who) => (c.ask('join', who, NAMES.indexOf(who)), true),
+  leave: (c, who) => (c.order(who, 'quit'), (c.away[who] = Infinity), true),
+  join: (c, who) => (c.ask('join', who, NAMES.indexOf(who)), (c.away[who] = c.t + 300), true),
   request,
+  // The stacks they name are those the client was sent whole: asked for a little before (`each`).
+  'swap-old': (c, who, rest) => (c.order(who, `old-swap ${rest}`), true),
+  'claim-old': (c, who, rest) => (c.order(who, `old-claim ${rest}`), true),
 };
 export const scenarios = {
   [`seed ${shared.seed}`]: {
@@ -178,6 +186,9 @@ export const scenarios = {
     build(c) {
       c.windows = Object.fromEntries(NAMES.map((name) => [name, {}]));
       c.next = 0;
+      // Until when each is expected to be gone, and since when it is missing.
+      c.away = {};
+      c.missing = {};
       c.credit = {};
       c.done = {};
       NAMES.forEach((name) => (c.ask('console', `op ${name}`), c.run(`gamemode survival ${name}`, false)));
@@ -198,9 +209,18 @@ export const scenarios = {
         tally[0] += 1;
         if (attempt(() => c.player(who)) || word === 'join') tally[1] += Number(!!ACTIONS[word]?.(c, who, rest));
       }
+      for (const [at, who, action] of STEPS.slice(c.next, c.next + 40)) if (at === t + 6 && /^(swap|claim)-old/.test(action) && attempt(() => c.player(who))) c.order(who, 'resync');
       if (t % 100 === 20 && t < LAST) NAMES.forEach((name) => c.run(`effect ${name} haste 10 255 true`, false));
+      for (const name of NAMES) {
+        if (attempt(() => c.player(name))) c.missing[name] = undefined;
+        else if (!(c.away[name] > t)) {
+          c.missing[name] ??= t;
+          // Its session has to be gone first (about ten seconds).
+          if (t - c.missing[name] === 220 && t < LAST) (c.note('was thrown out', [name, c.missing[name]]), ACTIONS.join(c, name));
+        }
+      }
       if (t % 40 === 0) c.note('left over', less(count(c), c.credit));
-      if (t === LAST + 20) NAMES.forEach((name) => c.order(name, 'close-inventory'));
+      if (t === LAST + 20) NAMES.filter((name) => attempt(() => c.player(name))).forEach((name) => c.order(name, 'close-inventory'));
       if (t === LAST + 40) {
         c.note('left over before the holders are broken', less(count(c), c.credit));
         found(c, HOLDERS).forEach(({ x, y, z }) => c.run(`setblock ${x} ${y} ${z} air destroy`, false));

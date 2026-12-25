@@ -485,6 +485,21 @@ the same, minecarts, pigs and armor stands stand where they were asked to.
 
 With the back turned the shield does nothing: 12 damage, the ordinary push of 0.4, no wear.
 
+### What a ravager tramples
+
+[`trample`: a ravager that stands still among 40 blocks of a kind, three of them in its reach; at growing distances from leaves, and pushed along]
+
+- It breaks a block of its list (`break_blocks` of the pack) in the first tick in which **its box, grown by 0.1 to the sides, meets the block's own
+  shape**: leaves 0.09 away go, at 0.1 they stay. It need not move or have a target.
+- **The shape, not the cell**: beside their cells it breaks leaves, wheat, carrots, potatoes, beetroot, azaleas, snow layers, pumpkins, melons, bushes, lily
+  pads, big dripleaves and chorus flowers, but no sapling, stem, fern, dead bush, berry bush, turtle egg, bamboo or nether fungus; those go when it stands in
+  their cells. Flowers and grass are moved off their middle by their place, so of three in a row one or two go.
+- Leaves 0.05 over its head and under its feet stay; those its head is in go.
+- They drop what they drop when nobody breaks them by hand (wheat and seeds, saplings and sticks from leaves, one snowball a layer; grass and berries nothing).
+- **Old names mean the blocks they once were**: `sapling` neither cherry nor mangrove, `red_flower` neither wither rose nor torchflower nor eyeblossom,
+  `double_plant` not the pitcher plant. Nether wart, torchflower and pitcher crops, dry grass, petals, webs and roots are not in the list and stay.
+- A cow, a hoglin and an iron golem break nothing.
+
 ## Beacons, conduits, frost and light from the side (for #211)
 
 ### Beacons
