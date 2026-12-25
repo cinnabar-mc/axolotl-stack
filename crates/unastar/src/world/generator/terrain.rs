@@ -34,6 +34,7 @@ use crate::world::chunk::BlockStateSpace;
 use crate::world::chunk::{Chunk, blocks};
 #[cfg(feature = "bedrock-worldgen")]
 use crate::world::generator::proto::DenseBlocks;
+use crate::world::known_structures::KnownStructure;
 use unastar_noise::features::java_blocks::states;
 use unastar_noise::java_biomes::JavaBiome;
 use unastar_noise::overworld_settings;
@@ -387,6 +388,13 @@ impl Generator for JavaGenerator {
 
     fn decorates(&self) -> bool {
         self.options.generate_structures || self.options.biome_features
+    }
+
+    fn structures_in(&self, pos: ChunkPos) -> Vec<KnownStructure> {
+        if !self.options.generate_structures {
+            return Vec::new();
+        }
+        self.structures.known_in(self.seed, self, pos)
     }
 
     fn decorates_in_order(&self) -> bool {

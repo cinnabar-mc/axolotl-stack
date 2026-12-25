@@ -15,7 +15,9 @@ use super::{MountPlace, Riders, Riding, Seated, falls, mount_of, place_of, rider
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{OnGround, PhysicsBody, Player, Position, Rotation, Velocity};
+use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::death::RewardMolang;
 use crate::entity::mob::components::RideableConfig;
 use crate::entity::mob::components::riding::Seat;
@@ -28,6 +30,26 @@ use crate::registry::collision::Aabb;
 /// player's seat 1.22001 above the authored one, which is its eyes at the
 /// wire's 1.62001 above feet 0.4 below the seat.
 const PLAYER_SINK: f64 = 0.4;
+/// How far a grown humanoid monster's feet are below its seat, and which those
+/// are: BDS 1.26.51 lowers the seat it sends as well
+/// (`unastar-data/data/measured/technical/riders.json`). Every other mob, babies
+/// of these too, stands on the seat itself. The bogged is from an earlier run
+/// and the parched taken to be like it.
+const MONSTER_SINK: f64 = 0.5;
+const SINKING: [&str; 12] = [
+    "minecraft:bogged",
+    "minecraft:drowned",
+    "minecraft:evocation_illager",
+    "minecraft:husk",
+    "minecraft:parched",
+    "minecraft:piglin",
+    "minecraft:pillager",
+    "minecraft:skeleton",
+    "minecraft:stray",
+    "minecraft:vindicator",
+    "minecraft:wither_skeleton",
+    "minecraft:zombie",
+];
 /// The turn a seat that locks nothing is sent with: the default of a seat's
 /// `lock_rider_rotation`. Public BDS 1.26.51.1 captures (JSPrismarine's) show
 /// it for a horse, a donkey, a pig and a minecart, which author none; no
@@ -68,6 +90,17 @@ fn seat_of(world: &World, rider: Entity) -> Option<Seat> {
         .copied()
 }
 
+/// How far below its seat a mob that rides has its feet.
+fn sink_of(world: &World, rider: Entity) -> f64 {
+    let grown = world
+        .get::<ActorFlags>(rider)
+        .is_none_or(|flags| !flags.get(actor_flags::BABY).unwrap_or(false));
+    let sinks = world
+        .get::<MobKind>(rider)
+        .is_some_and(|kind| SINKING.contains(&&*kind.0.identifier));
+    if grown && sinks { MONSTER_SINK } else { 0.0 }
+}
+
 /// How `seat` of `mount` turns `rider`, in degrees.
 fn turn_of(world: &World, mount: Entity, rider: Entity, seat: &Seat) -> Option<f32> {
     let config = world.get::<RideableConfig>(mount)?;
@@ -96,7 +129,7 @@ pub fn seat_data(world: &World, rider: Entity) -> SeatData {
     let rise = if world.get::<Player>(rider).is_some() {
         f64::from(unastar_rules::movement::NETWORK_OFFSET) - PLAYER_SINK
     } else {
-        0.0
+        -sink_of(world, rider)
     };
     // Summed as 32-bit floats: a horse's seat at 1.1 is sent at 2.3200102.
     let [x, y, z] = seat.position.as_vec3().to_array();
@@ -115,8 +148,11 @@ pub fn seated(position: DVec3) -> Outcome {
         position,
         on_ground: true,
         jumped: false,
+        velocity: DVec3::ZERO,
         correction: None,
         judgement: Judgement::Trusted(Trust::Unsimulated),
+        glide: None,
+        late_push: false,
     }
 }
 
@@ -219,6 +255,7 @@ fn sit(
     turn: f32,
     place: &MountPlace,
 ) -> Option<(DVec3, DVec3)> {
+    let sink = sink_of(world, rider);
     let mut rider = world.entity_mut(rider);
     let mut at = place.feet
         + DVec3::Y * place.seat_rise
@@ -226,6 +263,8 @@ fn sit(
     let player = rider.contains::<Player>();
     if player {
         at.y += PLAYER_EYE_HEIGHT - PLAYER_SINK;
+    } else {
+        at.y -= sink;
     }
     if let Some(mut position) = rider.get_mut::<Position>()
         && position.0 != at

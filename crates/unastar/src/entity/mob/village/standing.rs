@@ -11,7 +11,11 @@
 //! as a village lasts only while one of them is loaded. Two that come back
 //! with different memories agree on the one that changed more often.
 //!
-//! Provisional: the values are those of the Minecraft Wiki and its archives,
+//! What a blow at a villager and its death cost, and that -30 is the least, was
+//! seen on BDS 1.26.51 in one session. A golem somebody summoned or built is no
+//! member of the village: its death costs nothing there either.
+//!
+//! Provisional: the other values are those of the Minecraft Wiki and its archives,
 //! which do not agree whether they are Bedrock's; the published components
 //! (`dweller`, `behavior.defend_village_target`) only say that standings
 //! exist. How long an aggressor is remembered is Java Edition 1.13's.
@@ -39,9 +43,9 @@ const MAX_AGGRESSORS: usize = 16;
 pub const MAX_STANDINGS: usize = 32;
 
 const HURT_VILLAGER: i32 = -1;
-const KILLED_VILLAGER: i32 = -2;
 const HURT_CHILD: i32 = -3;
-const KILLED_CHILD: i32 = -5;
+/// Of whatever age. The deadly blow counts as this alone.
+const KILLED_VILLAGER: i32 = -2;
 const KILLED_GOLEM: i32 = -10;
 /// What a player gains when a villager reaches its second, third, fourth and
 /// fifth tier by their trades.
@@ -161,11 +165,10 @@ pub fn after_hit(world: &mut World, target: Entity, hit: &Hit, killed: bool) {
     }
     let change = match (member.role, child, killed) {
         (Role::Villager, false, false) => HURT_VILLAGER,
-        (Role::Villager, false, true) => KILLED_VILLAGER,
+        (Role::Villager, _, true) => KILLED_VILLAGER,
         (Role::Villager, true, false) => HURT_CHILD,
-        (Role::Villager, true, true) => KILLED_CHILD,
         (Role::Defender, _, true) => KILLED_GOLEM,
-        (Role::Defender, _, false) => return,
+        (Role::Defender, _, false) | (Role::Cat, ..) => return,
     };
     if let Some(player) = player {
         village.standings.change(player, change);
@@ -228,7 +231,7 @@ mod tests {
     fn standings_stay_in_range_and_the_better_informed_memory_wins() {
         let mut village = Standings::default();
         for _ in 0..50 {
-            village.change(player(1), KILLED_CHILD);
+            village.change(player(1), HURT_CHILD);
         }
         assert_eq!(village.of(player(1)), -LIMIT);
         assert!(village.any_hostile());

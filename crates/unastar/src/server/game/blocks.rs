@@ -85,6 +85,9 @@ pub fn apply_block_actions(world: &mut World) {
                     breaking.push(entity);
                 }
             }
+            BlockAction::HeldInputActions(block_actions) => {
+                apply_input_block_actions(world, entity, &block_actions, false);
+            }
             BlockAction::BlockClick(use_item) => {
                 handle_block_click(world, entity, &use_item);
             }
@@ -105,7 +108,20 @@ fn process_auth_input_block_actions(
     player_entity: Entity,
     block_actions: &[jolyne::valentine::PlayerBlockActionData],
 ) -> bool {
-    breaking_hit_sound(world, player_entity);
+    apply_input_block_actions(world, player_entity, block_actions, true)
+}
+
+/// [`process_auth_input_block_actions`] of an input that may not be `played`
+/// (`movement::InputPace`): that one adds no progress, so what it predicts is refused.
+fn apply_input_block_actions(
+    world: &mut World,
+    player_entity: Entity,
+    block_actions: &[jolyne::valentine::PlayerBlockActionData],
+    played: bool,
+) -> bool {
+    if played {
+        breaking_hit_sound(world, player_entity);
+    }
     let mut predicted = None;
     // A creative start breaks at once; a prediction in the same input is
     // the client's own prediction of that break.
@@ -230,7 +246,20 @@ fn process_auth_input_block_actions(
     {
         state.completing = Some(position);
     }
-    advance_breaking(world, player_entity, predicted)
+    if played {
+        return advance_breaking(world, player_entity, predicted);
+    }
+    // It would have been progress: as fast breaking is counted where it is refused.
+    let breaks = world
+        .get::<BreakingState>(player_entity)
+        .is_some_and(BreakingState::is_breaking);
+    if breaks && !Protection::of(world).allows(Exploit::FastBreaking) {
+        crate::protection::violations::report_fast_breaking(world, player_entity);
+    }
+    if let Some((position, face)) = predicted {
+        refuse_prediction(world, player_entity, position, face);
+    }
+    false
 }
 
 /// Items with which a creative player breaks nothing: the start breaks
@@ -822,6 +851,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             // the tick's batch.
             together::together(world, |world| {
                 set_block(world, pos, *block_id, false);
+                super::redstone::door_placed(world, pos, *block_id);
                 to_block(world, pos, *block_id, GameEvent::BlockPlace, Some(*entity));
                 if let Some((above, upper_state)) = upper {
                     set_block(world, above, upper_state, false);
@@ -1450,6 +1480,15 @@ fn handle_block_click(
         return;
     }
     if main_hand_selected
+        && crate::entity::mob::interaction::interact::use_spawn_egg_on_spawner(
+            world,
+            entity,
+            clicked_pos,
+        )
+    {
+        return;
+    }
+    if main_hand_selected
         && block_at(world, clicked).is_some_and(|block| block != *blocks::AIR)
         && crate::entity::mob::interaction::interact::use_spawn_egg_on_block(
             world,
@@ -1487,6 +1526,9 @@ fn handle_block_click(
                 eye: world
                     .get::<crate::entity::components::Position>(entity)
                     .map_or(glam::DVec3::ZERO, |position| position.0),
+                sneaking: world
+                    .get::<crate::entity::components::PlayerState>(entity)
+                    .is_some_and(|state| state.sneaking),
             };
             super::placement::resolve_placement(world, held_entry, &input)
         });
@@ -1552,18 +1594,54 @@ fn interact_with_block(
     super::block_update::stepped::touched(world, clicked);
     let held = held_item(world, entity).filter(|stack| !stack.is_empty());
     let held_id = held.as_ref().map(|stack| stack.item_id().to_owned());
+    // What a click changes in a column where the player may not build is refused
+    // like a placement there. Doors, containers, bells, vaults and the like stay
+    // open: which BDS leaves so is not measured.
+    if changes_a_block(world, clicked) && !zones::may_change(world, entity, clicked) {
+        return None;
+    }
     super::signs::used(world, entity, clicked, held_id.as_deref())
         .or_else(|| super::flower_pots::used(world, entity, clicked, face))
         .or_else(|| super::operator_blocks::used(world, entity, clicked))
         .or_else(|| {
             caused_by(world, entity, |world| {
                 super::block_use::used(world, entity, clicked)
-                    .or_else(|| super::dragon_egg::used(world, clicked))
+                    .or_else(|| super::dragon_egg::used(world, entity, clicked))
                     .or_else(|| super::utility::used(world, entity, clicked, (face, point)))
             })
         })
         .or_else(|| crate::entity::mob::interaction::leash::use_fence(world, entity, clicked))
         .or_else(|| crate::entity::player_life::sleep::used(world, entity, clicked))
+        .or_else(|| takes_no_block(world, entity, clicked))
+}
+
+/// Whether the block at `pos` is one that a click fills, turns or sends away: a flower
+/// pot, the dragon egg and those of [`super::utility::changed_by_click`].
+fn changes_a_block(world: &World, pos: IVec3) -> bool {
+    super::flower_pots::is_pot(world, pos)
+        || super::dragon_egg::is_egg(world, pos)
+        || super::utility::changed_by_click(world, pos)
+}
+
+/// Blocks whose click is used up though nothing happens: no block is placed
+/// against them unless the player sneaks (BDS 1.26.51,
+/// `measured/block_surroundings.json`).
+fn takes_no_block(world: &mut World, entity: Entity, clicked: IVec3) -> Option<bool> {
+    held_block(world, entity)?;
+    let block = world
+        .get_resource::<super::types::BlockRegistryResource>()?
+        .0
+        .block_id(block_at(world, (clicked.x, clicked.y, clicked.z))?)?;
+    let answers = matches!(
+        block,
+        BlockId::CAULDRON
+            | BlockId::COMPOSTER
+            | BlockId::LECTERN
+            | BlockId::JUKEBOX
+            | BlockId::VAULT
+    );
+    // A jukebox gives its disc back first, whatever the hand holds.
+    (answers && !super::jukebox::holds_disc(world, clicked)).then_some(false)
 }
 
 /// Whether the click's item is the stack in the player's selected hotbar
@@ -1711,6 +1789,16 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
     together::together(world, |world| {
         write_block(world, pos, block_runtime_id, place_sound);
         super::block_update::world_changed(world, pos, true);
+    });
+}
+
+/// The block at `pos` goes to another of its states: its neighbours look at it,
+/// but it does not look for its own hold again as a block set there does. BDS
+/// 1.26.51 switches a lever that hangs on nothing, and it stays.
+pub(crate) fn switch_block(world: &mut World, pos: IVec3, state: u32) {
+    together::together(world, |world| {
+        write_block(world, pos, state, false);
+        super::block_update::world_changed(world, pos, false);
     });
 }
 

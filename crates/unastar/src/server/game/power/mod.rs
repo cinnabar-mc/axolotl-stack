@@ -42,6 +42,8 @@ struct Power {
     /// Whether it worked at its last look; `None` before the first one after
     /// its chunk loaded, which makes no sound.
     works: Option<bool>,
+    /// The monster a conduit attacks.
+    prey: Option<Entity>,
 }
 
 /// The beacons and conduits of the loaded chunks.
@@ -73,14 +75,14 @@ impl PowerBlocks {
     }
 
     /// Take out at most [`LOOKS_PER_TICK`] blocks due at `now`.
-    fn take_due(&mut self, now: u64) -> Vec<(IVec3, Option<bool>)> {
+    fn take_due(&mut self, now: u64) -> Vec<(IVec3, Power)> {
         let mut due = Vec::new();
         while due.len() < LOOKS_PER_TICK
             && let Some(&(at, pos)) = self.queue.first()
             && at <= now
         {
             let pos = IVec3::from_array(pos);
-            due.push((pos, self.blocks.get(&pos).and_then(|power| power.works)));
+            due.extend(self.blocks.get(&pos).map(|power| (pos, *power)));
             self.remove(pos);
         }
         due
@@ -119,6 +121,7 @@ fn watch_blocks(
         let placed = Power {
             due: 0,
             works: Some(false),
+            prey: None,
         };
         powers.set(change.block_pos, placed);
     } else if gives_power(&registry.0, change.old_block) {
@@ -149,6 +152,7 @@ fn watch_chunks(
                 let loaded = Power {
                     due: 0,
                     works: None,
+                    prey: None,
                 };
                 powers.set(pos, loaded);
             }
@@ -161,7 +165,15 @@ fn watch_chunks(
 pub(crate) fn tick_power_blocks(world: &mut World) {
     let now = world.resource::<TickCounter>().current;
     let due = world.resource_mut::<PowerBlocks>().take_due(now);
-    for (pos, worked) in due {
+    for (
+        pos,
+        Power {
+            works: worked,
+            mut prey,
+            ..
+        },
+    ) in due
+    {
         let kind = world
             .block_at(pos)
             .and_then(|state| world.registry().block_id(state));
@@ -169,7 +181,7 @@ pub(crate) fn tick_power_blocks(world: &mut World) {
             Some(BlockId::BEACON) => (beacon::INTERVAL, beacon::look(world, pos), beacon::SOUNDS),
             Some(BlockId::CONDUIT) => (
                 conduit::INTERVAL,
-                conduit::look(world, pos),
+                conduit::look(world, pos, &mut prey),
                 conduit::SOUNDS,
             ),
             // Its chunk is gone.
@@ -187,6 +199,7 @@ pub(crate) fn tick_power_blocks(world: &mut World) {
         let next = Power {
             due: now + wait,
             works: Some(works),
+            prey,
         };
         world.resource_mut::<PowerBlocks>().set(pos, next);
     }

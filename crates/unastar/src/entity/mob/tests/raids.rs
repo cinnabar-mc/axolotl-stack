@@ -3,6 +3,8 @@
 //! fights is in [`raiders`](super::raiders), [`illagers`](super::illagers),
 //! [`evoker`](super::evoker) and [`witch`](super::witch).
 
+use std::collections::HashSet;
+
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::McpePacketData;
@@ -20,8 +22,10 @@ use super::rabbit::field;
 use super::raiders::{GROUND, hit, still, tough_player, without};
 use super::villager::{UNSKILLED, look, put, put_bed, villager};
 use crate::ecs::resources::TickCounter;
+use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
-    ActiveEffect, EffectType, Effects, GameMode, Health, PlayerUuid, Position,
+    ActiveEffect, EffectType, Effects, GameMode, Health, Player, PlayerUuid, Position, Rotation,
+    RuntimeEntityId,
 };
 use crate::entity::effects;
 use crate::entity::mob::ai::MobBrain;
@@ -30,12 +34,15 @@ use crate::entity::mob::components::NearestAttackableTargetGoal;
 use crate::entity::mob::components::raider::{CelebrateGoal, CheerSurvivalGoal, MoveToVillageGoal};
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::raid::omen::RAID_OMEN_TICKS;
-use crate::entity::mob::raid::{End, PAUSE_TICKS, Phase, Raider, Raids, begin, record};
+use crate::entity::mob::raid::{
+    End, PAUSE_TICKS, Phase, QUIET_TICKS, Raider, Raids, begin, record, tick_raids,
+};
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::village::alarm::Alarmed;
 use crate::entity::mob::village::settlement::{Member, VillageId, Villages};
 use crate::entity::mob::*;
 use crate::entity::projectile::firework::Rocket;
+use crate::entity::riding::Riding;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
 use crate::world::rules::Difficulty;
 
@@ -231,9 +238,14 @@ fn a_village_that_beats_every_wave_has_a_hero() {
             came[0] += u32::from(kind == "minecraft:pillager");
             came[1] += u32::from(kind == "minecraft:vindicator");
             came[2] += u32::from(kind == "minecraft:ravager");
-            let way = a.feet(raider) - BED.as_dvec3();
-            assert!(way.x.abs() < 70.0 && way.z.abs() < 70.0, "{way}");
+            let way = (a.feet(raider) - BED.as_dvec3()).with_y(0.0).length();
+            assert!((40.0..82.0).contains(&way), "{way}");
         }
+        let places: HashSet<IVec3> = raiders
+            .iter()
+            .map(|&raider| a.feet(raider).floor().as_ivec3())
+            .collect();
+        assert!(places.len() >= 3, "they stand apart: {places:?}");
         assert_eq!(came, [pillagers, vindicators, ravagers], "wave {wave}");
         if wave == 1 {
             // Long enough for the bar to be sent while they all live.
@@ -243,7 +255,9 @@ fn a_village_that_beats_every_wave_has_a_hero() {
             let blow = hit(10_000.0, ActorDamageCause::EntityAttack, Some(player));
             hurt_mob(a.world(), raider, blow);
         }
-        a.ticks(2);
+        a.ticks(u64::from(QUIET_TICKS) - 2);
+        assert_eq!(phase(&mut a, village), Some(Phase::Fighting));
+        a.ticks(3);
         assert_eq!(has(&mut a, "village_hero"), wave == 3, "after wave {wave}");
         match phase(&mut a, village) {
             Some(Phase::Gathering { of, .. }) => assert!(wave < 3 && of == PAUSE_TICKS),
@@ -251,7 +265,9 @@ fn a_village_that_beats_every_wave_has_a_hero() {
             other => panic!("after wave {wave}: {other:?}"),
         }
     }
-    a.ticks(250);
+    a.ticks(560);
+    assert!(phase(&mut a, village).is_some(), "its end is shown");
+    a.ticks(50);
     assert_eq!(phase(&mut a, village), None, "it is over");
     let packets = a.packets();
     let hero = effect("village_hero");
@@ -265,10 +281,116 @@ fn a_village_that_beats_every_wave_has_a_hero() {
         })
         .collect();
     assert!(bar.iter().all(|bar| bar.event_type == BarEvent::Add));
-    assert!((12..=15).contains(&bar.len()), "{} bars", bar.len());
+    assert!((31..=45).contains(&bar.len()), "{} bars", bar.len());
     assert_eq!(&*bar[0].name, "%raid.name");
     assert_eq!(&*bar.last().unwrap().name, "%raid.name - %raid.victory");
     assert!(bar.iter().any(|bar| bar.health_percent == 1.0));
+}
+
+/// Who was sent the bar at each of 44 places BDS 1.26.51 put a player at
+/// (`raid_watchers.json`, two sessions). Its village had its middle 11 blocks west of
+/// the bell the places count from.
+#[test]
+fn the_bar_reaches_as_far_as_on_bds() {
+    use serde_json::Value;
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/raid_watchers.json"
+    ))
+    .unwrap();
+    let (mut a, village, _) = village(86, GameMode::Creative);
+    assert!(begin(a.world(), BED));
+    let villages = a.world().resource::<Villages>();
+    let middle = villages.get(village).unwrap().bounds().centre();
+    let mut ours = std::collections::BTreeMap::new();
+    for session in recording["cases"]["raid: watchers"]["only"]
+        .as_array()
+        .unwrap()
+    {
+        let row = session.as_array().unwrap().iter();
+        let mut row = row.filter(|row| row[1] == "bars sent to the walker at");
+        let places = row.next().unwrap()[2].as_object().unwrap();
+        assert_eq!(places.len(), 44);
+        for (place, bars) in places {
+            let reached = *ours.entry(place.clone()).or_insert_with(|| {
+                let axes: Vec<i32> = place.split(' ').map(|axis| axis.parse().unwrap()).collect();
+                let block = middle + IVec3::new(axes[0] + 11, axes[1], axes[2]);
+                a.move_player(block.as_dvec3() + DVec3::new(0.5, 0.0, 0.5));
+                // No wave comes meanwhile.
+                let mut raids = a.world().resource_mut::<Raids>();
+                let raid = raids.on_mut(village).unwrap();
+                raid.phase = Phase::Gathering { left: 300, of: 300 };
+                a.packets();
+                a.ticks(20);
+                let bars = a.packets().into_iter();
+                bars.filter(|packet| matches!(packet, McpePacketData::BossEventPacket(_)))
+                    .count()
+            });
+            assert_eq!(reached, usize::from(bars.as_u64().unwrap() > 0), "{place}");
+        }
+    }
+}
+
+/// Of five players BDS 1.26.51 made the two heroes who had killed a raider, one of
+/// them with a single kill from 100 blocks away; who hit one or stood by got nothing
+/// (`raid_heroes.json`, two sessions).
+#[test]
+fn who_killed_a_raider_is_a_hero() {
+    use serde_json::Value;
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/raid_heroes.json"
+    ))
+    .unwrap();
+    let (mut a, village, _) = village(87, GameMode::Survival);
+    let killer = tough_player(&mut a);
+    a.world()
+        .entity_mut(killer)
+        .insert(PlayerUuid(Uuid::from_u128(1)));
+    a.world().insert_resource(Difficulty::Easy);
+    let mut player = |number: u128, away: f64| {
+        a.world()
+            .spawn((
+                Player,
+                PlayerUuid(Uuid::from_u128(number)),
+                Position(GROUND + DVec3::new(away, PLAYER_EYE_HEIGHT, 0.0)),
+                Rotation::default(),
+                GameMode::Survival,
+                Health::new(10_000.0),
+                RuntimeEntityId(number as i64),
+            ))
+            .id()
+    };
+    let (far, hitter, beside) = (player(1002, 100.0), player(1003, 3.0), player(1004, 5.0));
+    assert!(begin(a.world(), BED));
+    for wave in 0..3 {
+        let raiders = next_wave(&mut a, village);
+        for (index, &raider) in raiders.iter().enumerate() {
+            let cause = ActorDamageCause::EntityAttack;
+            hurt_mob(a.world(), raider, hit(1.0, cause, Some(hitter)));
+            let by = if (wave, index) == (0, 0) { far } else { killer };
+            hurt_mob(a.world(), raider, hit(10_000.0, cause, Some(by)));
+        }
+        a.ticks(u64::from(QUIET_TICKS) + 1);
+    }
+    let hero = effect("village_hero");
+    let mut is_hero = |player: Entity| {
+        let effects = a.world().get::<Effects>(player);
+        effects.is_some_and(|effects| effects.has(hero))
+    };
+    for session in recording["cases"]["watchers"]["only"].as_array().unwrap() {
+        for (name, player) in [
+            ("effects", killer),
+            ("effects of FarOne", far),
+            ("effects of Hitter", hitter),
+            ("effects of Beside", beside),
+        ] {
+            let mut rows = session.as_array().unwrap().iter();
+            let theirs = rows.any(|row| {
+                let mut effects = row[2].as_array().into_iter().flatten();
+                row[1] == name && effects.any(|effect| effect == "village_hero 0")
+            });
+            assert_eq!(is_hero(player), theirs, "{name}");
+        }
+    }
 }
 
 /// Unload `mob` with its chunk, whose blocks are there again at once; its record.
@@ -368,9 +490,9 @@ fn a_raid_ends_with_the_village_or_with_its_time() {
         for &raider in &raiders {
             without::<NearestAttackableTargetGoal>(&mut a, raider);
         }
-        // Beside a player they do not despawn once they may.
+        // Near a player they do not despawn once they may, and it sees the bar.
         let there = a.feet(raiders[0]);
-        a.move_player(there + DVec3::X * 3.0);
+        a.move_player(GROUND + (there - GROUND) * 0.7);
         if defeat {
             a.world().despawn(resident);
         } else {
@@ -380,6 +502,21 @@ fn a_raid_ends_with_the_village_or_with_its_time() {
         let expected = if defeat { End::Defeat } else { End::Expired };
         let over = phase(&mut a, village);
         assert!(matches!(over, Some(Phase::Over { end, .. }) if end == expected));
+        if defeat {
+            // As on BDS the bar of a lost raid stays where it stood: here nobody
+            // was hurt.
+            a.packets();
+            a.ticks(25);
+            let shares: Vec<f32> = a
+                .packets()
+                .iter()
+                .filter_map(|packet| match packet {
+                    McpePacketData::BossEventPacket(bar) => Some(bar.health_percent),
+                    _ => None,
+                })
+                .collect();
+            assert!(!shares.is_empty() && shares.iter().all(|share| *share == 1.0));
+        }
         for &raider in &raiders {
             let mob = a.world().entity(raider);
             assert!(!mob.contains::<Raider>() && !mob.contains::<Persistent>());
@@ -417,11 +554,13 @@ fn villagers_hide_from_a_raid_and_celebrate_its_end() {
     a.world().insert_resource(Difficulty::Easy);
     assert!(a.world().get::<Alarmed>(resident).is_none());
     assert!(begin(a.world(), BED));
+    a.ticks(1);
     let raids = a.world().resource::<Raids>();
     assert_eq!(raids.on(village).unwrap().waves, 3);
     let alarmed = a.world().get::<Alarmed>(resident).copied();
     let now = a.world().resource::<TickCounter>().current;
-    assert_eq!(alarmed.expect("it heard the bell").until, now + 600);
+    let until = alarmed.expect("it heard the bell").until;
+    assert!((now + 599..=now + 600).contains(&until), "{until}, {now}");
     wait(&mut a, 500, "it is at its bed", |a| {
         a.feet(resident).distance(BED.as_dvec3()) < 3.0
     });
@@ -434,7 +573,7 @@ fn villagers_hide_from_a_raid_and_celebrate_its_end() {
         for raider in raiders {
             kill_mob(a.world(), raider);
         }
-        a.ticks(2);
+        a.ticks(u64::from(QUIET_TICKS) + 1);
     }
     assert!(a.world().get::<Alarmed>(resident).is_none());
     a.ticks(2);
@@ -448,27 +587,200 @@ fn villagers_hide_from_a_raid_and_celebrate_its_end() {
     assert!(rockets > 0, "no fireworks");
 }
 
-/// `can_join_raid`: an illager that comes into a village under attack is of the
-/// raid, one outside is not, and nobody joins before the first wave.
+/// `can_join_raid`: an illager in a village under attack is of the raid once a
+/// raider was near it for 100 ticks, and so are those near that one; not one that
+/// nobody comes near, nor one outside, nor a cow.
 #[test]
 fn illagers_near_a_raid_join_it() {
     let (mut a, village, _) = village(77, GameMode::Creative);
-    let near = still(&mut a, "minecraft:vindicator", GROUND + DVec3::X * 10.0);
+    let kinds = [
+        "vindicator",
+        "pillager",
+        "evocation_illager",
+        "witch",
+        "ravager",
+    ];
+    let all: Vec<Entity> = (0..5)
+        .zip(kinds)
+        .map(|(index, kind)| {
+            let place = GROUND + DVec3::new(10.0, 0.0, 4.0 * f64::from(index));
+            still(&mut a, &format!("minecraft:{kind}"), place)
+        })
+        .collect();
     let far = still(&mut a, "minecraft:vindicator", GROUND + DVec3::X * 50.0);
     let cow = still(&mut a, "minecraft:cow", GROUND + DVec3::X * 12.0);
     assert!(begin(a.world(), BED));
-    a.ticks(30);
-    assert!(a.world().get::<Raider>(near).is_none(), "not yet");
-    next_wave(&mut a, village);
-    a.ticks(25);
+    let wave = next_wave(&mut a, village);
+    for &raider in &wave {
+        without::<MobBrain>(&mut a, raider);
+    }
+    a.ticks(300);
+    for (mob, kind) in all.iter().zip(kinds) {
+        assert!(
+            a.world().get::<Raider>(*mob).is_none(),
+            "{kind}: nobody near"
+        );
+    }
+    let place = GROUND + DVec3::X * 20.0;
+    a.world().get_mut::<Position>(wave[0]).unwrap().0 = place;
+    a.ticks(90);
+    assert!(a.world().get::<Raider>(all[0]).is_none(), "not at once");
+    a.ticks(300);
     let raids = a.world().resource::<Raids>();
     let raiders = raids.on(village).unwrap().raiders().to_vec();
-    assert_eq!(raiders.len(), 5);
-    for (mob, joins) in [(near, true), (far, false), (cow, false)] {
-        assert_eq!(raiders.contains(&mob), joins);
-        assert_eq!(a.world().get::<Raider>(mob).is_some(), joins);
+    assert_eq!(raiders.len(), wave.len() + kinds.len());
+    for (mob, kind) in all.iter().zip(kinds) {
+        assert!(raiders.contains(mob), "{kind}");
+        assert!(a.world().get::<Persistent>(*mob).is_some(), "{kind}");
     }
-    assert!(a.world().get::<Persistent>(near).is_some());
+    for mob in [far, cow] {
+        assert!(!raiders.contains(&mob) && a.world().get::<Raider>(mob).is_none());
+    }
+}
+
+/// Our raid with everybody where BDS 1.26.51 had them (`raid_join.json`, two
+/// sessions): four that cannot move stand 14 blocks from the bell from the first
+/// wave on. Those of the first three waves do not bring them in, the fourth does,
+/// and then the next pause waits for their death.
+#[test]
+fn guests_join_a_raid_when_bds_counts_them() {
+    use serde_json::Value;
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/raid_join.json"
+    ))
+    .unwrap();
+    let case = &recording["cases"]["join"];
+    // The recording counts from the bell.
+    let place = |raider: &Value| {
+        let axis = |index: usize| raider[index].as_f64().unwrap();
+        DVec3::new(axis(1), SURFACE + axis(2), axis(3))
+    };
+    for session in 0..2 {
+        let rows = || {
+            let own = case["only"][session].as_array().unwrap();
+            case["rows"].as_array().unwrap().iter().chain(own)
+        };
+        let tick = |row: &Value| row[0].as_u64().unwrap();
+        let mut waves: Vec<u64> = rows().filter(|row| row[1] == "wave").map(tick).collect();
+        waves.sort_unstable();
+        let (mut a, village, _) = village(84, GameMode::Creative);
+        assert!(begin(a.world(), BED));
+        let guests = [
+            ("minecraft:vindicator", -6.0),
+            ("minecraft:pillager", -3.0),
+            ("minecraft:ravager", 0.0),
+            ("minecraft:witch", 3.0),
+        ]
+        .map(|(kind, z)| still(&mut a, kind, DVec3::new(14.5, SURFACE, z)));
+        let is_guest = |at: &DVec3| (at.x - 14.6).abs() < 0.4 && at.z.abs() < 6.5;
+        for (wave, &start) in waves.iter().enumerate().take(4) {
+            let raiders = next_wave(&mut a, village);
+            for &raider in &raiders {
+                without::<MobBrain>(&mut a, raider);
+            }
+            // Where BDS had them as they came and at each look.
+            let came = rows().filter(|row| row[1] == "raider" && row[0] == start);
+            let mut looks = vec![(start, came.map(|row| place(&row[2])).collect::<Vec<_>>())];
+            looks[0].1.truncate(raiders.len());
+            for row in rows().filter(|row| row[1] == "raiders at") {
+                if tick(row) > start && tick(row) < start + 200 {
+                    let all = row[2].as_array().unwrap().iter().map(place);
+                    let own = all.filter(|at| !is_guest(at) && at.x < 70.0);
+                    looks.push((tick(row), own.collect()));
+                }
+            }
+            looks.sort_by_key(|look| look.0);
+            // The last of a wave fell 201 ticks after it came.
+            looks.push((start + 201, Vec::new()));
+            let mut now = start;
+            for (at, places) in looks {
+                a.ticks(at - now);
+                now = at;
+                for (index, &raider) in raiders.iter().enumerate() {
+                    if a.world().get::<Raider>(raider).is_none() {
+                        continue;
+                    }
+                    match places.get(index) {
+                        Some(&at) => a.world().get_mut::<Position>(raider).unwrap().0 = at,
+                        None => {
+                            kill_mob(a.world(), raider);
+                        }
+                    }
+                }
+            }
+            a.ticks(u64::from(QUIET_TICKS) + 30);
+            for &guest in &guests {
+                let joined = a.world().get::<Raider>(guest).is_some();
+                assert_eq!(joined, wave == 3, "session {session}, wave {}", wave + 1);
+            }
+        }
+        a.ticks(300);
+        assert_eq!(phase(&mut a, village), Some(Phase::Fighting));
+        for guest in guests {
+            kill_mob(a.world(), guest);
+        }
+        wait(&mut a, QUIET_TICKS + 5, "the pause", |a| {
+            matches!(phase(a, village), Some(Phase::Gathering { .. }))
+        });
+    }
+}
+
+/// A raid counts at most as many as its record holds: riders beyond that ride on
+/// without it, and the raid is read again.
+#[test]
+fn a_raid_with_many_riders_can_be_read_again() {
+    let (mut a, village, _) = village(85, GameMode::Creative);
+    assert!(begin(a.world(), BED));
+    let wave = next_wave(&mut a, village);
+    for _ in 0..40 {
+        let rider = still(&mut a, "minecraft:chicken", GROUND);
+        a.world().entity_mut(rider).insert(Riding(wave[0]));
+    }
+    tick_raids(a.world());
+    let raids = a.world().resource::<Raids>();
+    assert_eq!(raids.on(village).unwrap().raiders().len(), 32);
+    let record = record::save(a.world()).expect("a raid");
+    let now = a.world().resource::<TickCounter>().current;
+    assert!(record::load(&record, now).is_some());
+}
+
+/// `raid.horn` sounds with a wave and every 600 ticks while one of it lives. With
+/// no player near nothing goes on, and the raid is where it was when one is back.
+#[test]
+fn the_horn_sounds_again_and_a_raid_without_players_waits() {
+    let (mut a, village, _) = village(83, GameMode::Creative);
+    let horns = |a: &mut Arena| {
+        a.packets()
+            .iter()
+            .filter(|packet| {
+                matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+                    if sound.sound_event == "raid.horn")
+            })
+            .count()
+    };
+    assert!(begin(a.world(), BED));
+    a.ticks(50);
+    a.move_player(GROUND + DVec3::X * 600.0);
+    a.ticks(21);
+    let before = phase(&mut a, village);
+    a.ticks(200);
+    assert_eq!(phase(&mut a, village), before, "nobody is near");
+    a.move_player(GROUND);
+    a.ticks(30);
+    assert_ne!(phase(&mut a, village), before);
+
+    let wave = next_wave(&mut a, village);
+    for &raider in &wave {
+        without::<MobBrain>(&mut a, raider);
+    }
+    // They stand 52 blocks off or more: the player goes where the horn is heard.
+    let place = GROUND + DVec3::X * 30.0;
+    for &raider in &wave {
+        a.world().get_mut::<Position>(raider).unwrap().0 = place;
+    }
+    horns(&mut a);
+    a.ticks(1_250);
+    assert_eq!(horns(&mut a), 2);
 }
 
 /// A saved raid waits until its village is there again and goes on with its
@@ -584,12 +896,17 @@ fn a_witch_heals_raiders() {
 /// `behavior.move_to_village`: a raider goes to the places of the village.
 #[test]
 fn raiders_go_through_the_village() {
-    let (mut a, _, _) = village(74, GameMode::Creative);
-    let feet = GROUND + DVec3::X * 34.0;
-    let event = "minecraft:spawn_for_raid";
-    let raider = summon(&mut a, "minecraft:vindicator", event, feet, 0.0);
-    without::<NearestAttackableTargetGoal>(&mut a, raider);
-    wait(&mut a, 1_500, "it reaches the bed", |a| {
-        a.feet(raider).distance(BED.as_dvec3()) < 5.0
-    });
+    for kind in ["vindicator", "evocation_illager", "witch", "ravager"] {
+        let (mut a, _, _) = village(74, GameMode::Creative);
+        // An evoker keeps 8 blocks from any player.
+        a.move_player(GROUND - DVec3::X * 20.0);
+        let feet = GROUND + DVec3::X * 34.0;
+        let event = "minecraft:spawn_for_raid";
+        let identifier = format!("minecraft:{kind}");
+        let raider = summon(&mut a, &identifier, event, feet, 0.0);
+        without::<NearestAttackableTargetGoal>(&mut a, raider);
+        wait(&mut a, 1_500, kind, |a| {
+            a.feet(raider).distance(BED.as_dvec3()) < 5.0
+        });
+    }
 }

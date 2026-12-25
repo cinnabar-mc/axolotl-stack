@@ -358,6 +358,15 @@ fn loot(chunks: &[Chunk], table: &str) -> usize {
         .count()
 }
 
+/// Whether one of `chunks` says that a piece of `structure` reaches into it.
+fn know(chunks: &[Chunk], structure: &str) -> bool {
+    let known = chunks.iter().filter_map(|chunk| chunk.known_structures());
+    let mut names = known
+        .flatten()
+        .map(|known| known.name.strip_prefix("minecraft:"));
+    names.any(|name| name == Some(structure))
+}
+
 /// Where BDS has a fortress we have one, and where it has a bastion a bastion.
 #[test]
 fn fortresses_and_bastions_stand_where_bds_has_them() {
@@ -376,6 +385,7 @@ fn fortresses_and_bastions_stand_where_bds_has_them() {
                 let (x, z) = (pos.x, pos.z);
                 println!("{structure} at ({x}, {z}): {there} {block}, {chests} chests");
                 assert!(there > 100, "no {structure} at ({x}, {z})");
+                assert!(know(&chunks, structure), "({x}, {z}) has no name");
             }
         }
     });
@@ -401,6 +411,7 @@ fn end_cities_stand_on_the_outer_islands() {
         ] {
             assert!(blocks.contains_key(block), "a city without {block}");
         }
+        assert!(know(&chunks, "end_city"));
     });
 }
 

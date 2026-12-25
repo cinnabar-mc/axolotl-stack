@@ -1,0 +1,665 @@
+# Technical behaviour of BDS 1.26.51, measured
+
+Answers to [technical-behaviours-to-confirm.md](technical-behaviours-to-confirm.md), black-box, on plain BDS 1.26.51
+with `tools/bds-sweep/technical.py`: a script pack builds every contraption from commands and reads its blocks, containers
+and entities each tick; most groups need no client. Every group was played twice. Fixtures:
+`crates/unastar-data/data/measured/technical/<group>.json`, named in brackets below: per scenario the rows
+`[tick, what, value]` of everything that changed; `rows` are the same in both runs, `only` holds what differed.
+Ticks are 1/20 s. "Ours" says where unastar differs today, for whoever builds it.
+
+## L1. The order of a tick
+
+Seven instruments (script callback, tick function, command blocks in three chunks, two command block minecarts) noted
+the first tick in which each saw a change; a change lies between the last that missed it and the first that saw it.
+
+1. The script callback (where the probe reads).
+2. Console commands and what players sent: clicks, breaks, drops [`order_player`].
+3. **The chunks, one after the other.** Each chunk does all of its own work before the next one starts,
+   as in [`order`, `order_redstone`, `order_ticks`]:
+   1. random ticks;
+   2. repeating command blocks;
+   3. scheduled ticks: sand looking down, water, coral, fire;
+   4. block actors: hoppers, furnaces, campfires, pistons starting and landing;
+   5. what the last circuit update decided: dust, repeaters, comparators, lamps, rails, trapdoors, dispensers, lit TNT.
+4. Entities: movement, landing sand, items onto plates, TNT going off.
+5. **The circuit update**, every second tick: it reads its inputs here. What it decides is carried out in step 3 of the next
+   tick. So an input given before step 5 of an update tick counts, one given after it (by a tick function) waits two ticks
+   (`order_redstone`, `input`). Bulbs and pistons follow a tick after lamps.
+6. Functions listed in `tick.json`.
+
+That a scheduled tick comes before the block actors and before the circuit's results of the same chunk and tick was tried
+with still water due in the very tick a piston leaves the cell beside it, or TNT there is lit: it finds the cell still full and
+flows five ticks later (`order_ticks`, wake 8 for TNT, wake 9 for the piston). The order of the last two (4 and 5) follows
+only from a piston starting a tick after its power arrives.
+
+**Order of the chunks.** Around a player it is shuffled, and shuffled again **every 20 ticks** and when the set of chunks
+changes; in between it stays the same [`chunks_player`: five orders in 80 ticks, each kept for 20]. In ticking areas without
+a player the order is fixed: by z, then x, except in one tick of every 20, which has another order [`chunks`].
+
+**Order of the block actors in a chunk**: random, drawn anew at least every 10 ticks (R1). **Pistons and hoppers share this one order**
+[`order_rest`, `shared`: a chest over a hopper gets one item about the tick in which a piston carries the chest off; the hopper has it
+when its turn came first]. In the one tick in which both are due the hopper came first 80 times of 160 (five sessions, other cells
+each time); an item that is there a turn earlier goes to the hopper every time (48 of 48 a session), one a tick later never.
+
+**Scheduled ticks that are due in one tick: the one scheduled earlier goes first**, always [`order_rest`, 16 of 16]. Coral (which waits 45 ticks) dies in the
+very tick in which water (which waits 5) comes beside it; a tick earlier the water saves it. Water that wants into the cell of sand that lost its
+ground in that tick still finds the sand, and flows five ticks after it has left. For works with a fixed wait this is the same as an order by kind, the
+longest wait first; the two cannot be told apart. A block set beside living coral starts its 45 ticks anew.
+
+**Campfires take part in the random order of the block actors** [`order_campfire`: a piston breaks the fire in the very tick its food is done]: the food
+came off first 16 times of 30. It comes off 599 ticks after the click that laid it shows in the inventory, always.
+
+**Fire has its turn with the scheduled ticks.** Of eight instruments the command blocks of its own chunk see a new age a tick later, those of the next
+chunk, the carts and the tick function in the same tick [`order_fire`, all seven ages in two sessions]. Against a piston it comes first [`order_burn`: wool set
+beside a fire in the tick a piston starts to carry it off]: it burned before the piston in 154 cells of 944 (four sessions); if fire always came first,
+the rate of the ticks before would give 182 ± 12, by chance 91 ± 9.
+
+- **A fire's first turn is in the tick it is lit**, the next ones every **(30 to 39) / `randomTickSpeed` ticks, rounded up** [`fire_ages_3`: 10, 11, 12 and 13 ticks,
+  13, 48, 54 and 57 times]. At speed 10 every 3 or 4 ticks, at 100 every tick, **at speed 0 never**, though `doFireTick` is on (two sessions at 0 and 1).
+- In a turn it ages by one with a chance of one in three (the first turn: 105 of 320). On grass and stone it goes out with the step after age 3, on netherrack it
+  never ages.
+
+Ours (`fire/mod.rs`): the first turn after 30 to 39 ticks, and the random tick speed is not looked at.
+
+**A record** goes from the jukebox into the hopper below 1,442 ticks after a hopper put it in ("11", 71 seconds), 16 of 16; the comparator beside reads it
+until then [`order_rest`, `jukebox`].
+
+**Order of the entities.** Newest first, whatever chunk they are in [`entities`]. Making, killing or moving others within the area
+keeps it. When one leaves the area by `/tp`, the order changes to one grouped by chunk, oldest first within each, and making a
+new entity brings the first order back. Both runs agree tick by tick, but no rule was found that covers all of it.
+
+Ours: the same order (`server/game/chunk_work.rs`, decision 0151). Fire still runs over the whole world after the entities, stored commands
+after the circuit, and the order of the entities is our own.
+
+## L2. The edge of the simulation distance
+
+**The chunks that tick around a player are a diamond with cut tips**, not a disk and not a square: with simulation distance
+`r`, chunk (dx, dz) from the player's own ticks when |dx| + |dz| ≤ r + 1 and neither is above `r`. That is 57 chunks at 4, 109
+at 6, 361 at 12 [`shape`, distances 4, 5, 6, 8, 10 and 12, no exception]. Where in its chunk the player stands does not matter.
+
+**Nothing goes on halfway.** In a chunk that ticks everything goes on, out to the last one: random ticks, command blocks, falling
+sand, redstone, pistons, hoppers, furnaces, water, items, mobs, TNT [`distance`, all of them the same at every distance].
+Commands and scripts cannot reach a chunk that does not tick, even one the player sees ("outside of the world").
+
+What happens to work in progress when the player leaves for 200 ticks and comes back [`away`], against a player that stays:
+
+| Work | Chunk still loaded, not ticking (player 9 chunks away) | Chunk unloaded (60 chunks away) |
+|---|---|---|
+| The circuit (a pulse in a ring of repeaters, a repeater's delay) | **goes on**: after the return the ring is where it would have been, and lamps due meanwhile are lit at once | stops and goes on where it was, a repeater's rest delay included |
+| Pistons, observers, dispensers | stop; go on where they were | the same |
+| Scheduled ticks (coral, sand, water) | their time runs on: all overdue ones fire in the first tick back | the same, a tick after loading |
+| Hopper cooldown, furnace | stop; go on with what was left; nothing is caught up | the same (saved) |
+| Items, minecarts, falling sand, TNT | stop in the air; go on with their speed and fuse | a minecart keeps its speed; falling sand and TNT start again from rest, TNT 0.49 higher; the fuse goes on |
+
+Ours: the same chunks (`update_chunk_ticking`); redstone in chunks that do not tick was not compared.
+
+## L3. Across the border
+
+The border between chunks that tick and chunks that do not behaves the same beside a player and beside a ticking area; the
+first chunk outside is always loaded [`border`].
+
+- **Hopper line**: the last hopper that ticks pushes on into the first that does not. All five items gathered there; none was lost;
+  the line went on when the far side joined in.
+- **Flying machine** (12 ticks a block, below): its front half was pushed out over the border, its rear half stayed. It stands there
+  complete, and **does not start again** when the far side ticks: the pulse that would have moved it is gone.
+- **Item** thrown over the border: it stops in the first chunk outside with its speed and flies on afterwards.
+- **Minecart** at full speed: it stops in the first 0.4 blocks outside and goes on with its speed afterwards.
+
+## L4. Saving and loading
+
+A place with every kind of timed work, eight phases of each, was stopped in the middle with `stop` and started again
+[`restart`]; tick 1 is the first with the chunk loaded.
+
+| Work | After the restart |
+|---|---|
+| Scheduled ticks (coral 45 ticks, water, sand) | go on with exactly the ticks that were left |
+| Hopper cooldown, furnace | go on (an ingot after 29 ticks before and 171 after the stop) |
+| A repeater whose delay is running | **starts its delay again**: all eight phases lit their lamp in the same tick, 9 after loading |
+| A pulse running around a ring of repeaters, a clock of two observers | go on |
+| A powered piston that has not moved yet | moves 2 ticks after loading |
+| A piston in the middle of a move | is through with it: the block has landed in the first tick |
+| An observer about to pulse | pulses at once, for two ticks; one that was pulsing is off |
+| A dispenser that was triggered | fires at tick 2 or 6, by whether the circuit had seen its power |
+| Falling sand | falls on from where it was, from rest |
+| TNT | keeps its fuse; stands 0.49 higher |
+| A minecart | keeps its speed |
+
+So an unloaded chunk and a restarted server differ in one thing only: the repeater's running delay.
+
+Ours: block ticks waiting (`ScheduledBlocks`), liquid ticks and circuit state are not saved.
+
+## L5. Ticking areas without players
+
+In the Overworld, the Nether and the End alike, everything of L2's list goes on in every chunk of the area, its corners
+included, random ticks as well, and nothing in the chunk next to it [`areas`]. No mob spawned in 890 ticks at midnight on
+bare ground with `domobspawning` on, and the six zombies and six cows in the Overworld's area were all still there.
+
+Ours: ticking areas load and tick without a player as well; no test compares them with this.
+
+## L6. Random ticks
+
+Per chunk and tick BDS picks **`randomtickspeed` × floor(2.5 × (n + 1))** random blocks, where `n` is the index of the highest
+sub-chunk that holds a block (0 is y -64 to -49). The picks spread evenly over the height from the bottom to that sub-chunk,
+as in [`random_ticks`, ten heights, 1,000 ticks at speed 40 on bare farmland, which dries by one a pick]:
+
+| Highest sub-chunk | 0 | 1 | 2 | 3 | 4 | 5 | 7 | 10 | 15 | 22 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| floor(2.5 (n + 1)) | 2 | 5 | 7 | 10 | 12 | 15 | 20 | 27 | 40 | 57 |
+| measured | 1.97 | 4.93 | 6.87 | 9.81 | 11.91 | 15.05 | 19.81 | 26.77 | 39.26 | 57.80 |
+
+A block built high above a farm changes the farm's speed: from 1/2048 a block and tick with nothing above y -49, to
+between 1/1755 and 1/1638 elsewhere. Fields in sub-chunk 5 grow as fast as fields in sub-chunk 0 of the same chunk.
+Every chunk that ticks gets them, at every distance from the player (`distance`).
+
+Ours: the same number, spread the same way (`random_ticks.rs`, `picks`).
+
+## A flying machine that works
+
+`technical/machines.js` (`flyer`), eight blocks in two rows, `a` along the way and `u` up; `S` slime or honey:
+
+```
+u=1   .  S  S  Q  O        Q sticky piston facing back, O observer watching ahead (its back powers Q)
+u=0   O  P  S  S  .        P piston facing ahead, O observer watching behind (its back powers P)
+a    0  1  2  3 ...        row u=1 is S S Q O at a = 0..3, row u=0 is O P S S at a = 0..3
+```
+
+A block set behind the lower observer starts it. It moves one block every 12 ticks in all six directions, alike with slime and
+honey and from both phases of the clock [`flyers`]: 4 ticks after the input the front half is pushed (2 ticks), its observer
+lands powered and fires the sticky piston, whose return 8 ticks after the push pulls the rear half (2 ticks), and so on.
+
+## A block closes on a player (for #131)
+
+Thirty scenarios in the movement harness's format (`tools/movement-diff/corpus-blocks-on-a-player.json`): a door shut on a
+standing player, two stones or slabs set on or beside it, two falling sand, each under a roof 2.0 over the floor and in the
+open, with the jump key held and with no keys. Traces:
+`crates/bds-sweep/testdata/bds-1.26.51-movement-blocks-on-a-player.json` (positions, velocities, harm, poses), a second session
+in `...-checks.json`; both played with the harness of `parity/measure-movement`.
+
+**The player never crawls.** Its box stays 1.8 high in all thirty. The harness does record a crawl: the control played in the same
+sessions, one stone at eye height over a standing player (`crawl_block_overhead`), crawls from the first input after the block and
+stands up when it goes.
+
+| What | BDS |
+|---|---|
+| a door shut over the player's edge | nothing moves it; it jumps as before (0.2 under the roof, 1.25 in the open), and in the open it can jump out of the south-facing door onto its top (`door_closes_south_west_open_jump` ends 2.0 up) |
+| two stones, or a bottom and a top slab, beside it, overlapping by 0.18 | pushed out sideways by 0.1 an input, from the first input after the block, until it is free |
+| two stones on it | pushed out diagonally, 0.0707 an input on both axes, until it is free (0.93 on each); one suffocation hit of 2 on the way, except when it jumps in the open |
+| two sand falling onto it | the same from the input the second one lands |
+| jump held while it is pushed | the jumps go on and the push with them |
+
+So one block at head height makes the player crawl, two that fill its whole height push it out. The sessions differ only in the
+input a block arrives at (4 of 31 scenarios, one input).
+
+## A client that lies about its place and its speed (register of glitches, decision 0114)
+
+`technical/scenarios/claims.js`, fixture `technical/claims.json`, played twice. A client walks forward on flat ground for 100
+inputs and reports, instead of what its inputs lead to, a place that is short of it, a `pos_delta` of 4 blocks forward, or both. A
+second client records what it is told. The rows `wire: ...` count from the first input that moves; both sessions gave the same
+places (in one row the first record is a step later).
+
+| The client reports | Where BDS puts it | Corrections | BDS's own speed for it |
+|---|---|---|---|
+| the truth | where its inputs lead | none | 0.2159 |
+| every place 0.01 short | pulled to the reported place: behind the honest walk by 0, 0.005, 0.0127, 0.0142, 0.0108, 0.0081 ..., from about the tenth input by 0.01, and no more to the end | none | 0.2159, at most 0.2163 |
+| the true place, 4 blocks as `pos_delta` | as the honest walk | none | 0.2159 |
+| **both** | as 0.01 short alone, to the last digit | **none** | **0.2159, at most 0.2163** |
+| 0.01 shorter with every input, and the 4 blocks | pulled after the reported place without reaching it | at the 11th input it moves, every 16 inputs from there, every 6 from the 75th | 0.2044 to 0.2156 |
+| standing still, and the 4 blocks | where it stands | none | 0 |
+
+- **The reported `pos_delta` does nothing**: BDS works out every input from its own speed, and only the reported place counts, by
+  the pull of 0.005 an input that is known from offsets (docs/quirks/bds.md, "player movement pull"). The same with the claim and
+  without it.
+- **The others are told no speed at all.** They get one `MovePlayer` (mode normal) an input with the place BDS has, not the reported one, and no
+  `SetActorMotion`, in every row of the table.
+- The lie that grows costs the liar: 0.55 blocks behind the honest walk after 95 inputs.
+- A correction carries BDS's place and speed (`pos_delta` [0, -0.0784, 0.1119], the speed after the ground's drag).
+
+Not tried: a knockback, a jump, a glide or an item thrown while a speed is claimed.
+
+## Asking for a craft (D15)
+
+[`crafts`: one player asks for the same craft, two gold ingots into 18 nuggets, in 28 ways; two sessions, alike in every answer]
+
+| What is asked | BDS |
+|---|---|
+| fill the grid, craft, pay, take: in one request, in two of a packet, in two packets; the own slots called hotbar or both in one | `Success` |
+| 9 of the 18 nuggets are taken, or none | **`Success`; the ingots are used up and the rest is gone**: it lies nowhere, and asking for it next is `Failedtovalidatesrcslot` |
+| the grid is not paid for, or half | `Expecteditemslotnotfullyconsumed`; the ingots stay in the grid |
+| the result is taken twice | `Failedtovalidatesrcslot`, nothing happens |
+| by the recipe book (`auto`), paid from the slots called hotbar | `Consumeditemnotallowed`; called hotbar and inventory in one, `Success` |
+| a stack is swapped with an empty slot | `Failedtovalidatedstslot`; an empty slot with a stack `Failedtovalidatesrcslot` |
+
+**A closed screen gives nothing back.** What is left in the player's own grid (slots 28 to 31), in a table's (32 to 40) or on the cursor stays in these
+slots, unseen, until the same screen is opened again; then it can be taken. A client clears the grid itself before it closes. `/clear` empties the
+cursor and not the grids.
+
+Ours does the same, but swaps with empty slots.
+
+## How high mobs sit (riders)
+
+A rider's feet stand at the mount's origin plus the seat position of its definition, turned with the mount's body [`riders`:
+seventy pairs, put on with the ride component; `wire` holds the seat BDS sends a viewer, actor data key 56].
+
+- **Grown humanoid monsters sit 0.5 lower than the seat**: zombie, husk, drowned, skeleton, stray, wither skeleton, piglin,
+  pillager, vindicator, evoker (an earlier run: bogged). BDS lowers the seat it sends, too: 0.6 on a zombie or skeleton horse (seat 1.1), 0.04 on a spider
+  (0.54), 1.525 on a ravager (2.025), -0.7 in a minecart or boat (-0.2).
+- **Everyone else sits on the seat itself**: every baby, villagers, witches, cows, pigs, sheep, chickens,
+  wolves, spiders, creepers.
+- Mounts that come with a rider do the same: the zombie on its horse 0.6, the skeleton on its spider 0.04, the strider's child 1.7.
+- In a minecart the feet come out 0.35 higher than the seat says, in a boat 0.375: an empty one's position is that far over its floor.
+- A mount refuses whoever is not in its seat's `family_types`: a wild horse, a chicken, a pig and a plain spider take babies of
+  the undead only, a zombie horse the same and the zombie it is made with (family `zombie_rider`; an ordinary grown zombie is
+  refused), a skeleton horse zombies and skeletons, a camel nobody but players. So a grown zombie or a skeleton on a horse, chicken
+  or plain spider does not exist on BDS.
+
+Ours: the same (`entity/riding/seats.rs`).
+
+## R1. Two pistons, one gap
+
+Two pistons that push into the same block in the same tick: one moves, the other stays put (its push is blocked) [`races`]. **Which
+one is chance**: 46 to 50 in 96 races, alike along x, y and z, whichever was built first and whichever got its power first. Block
+actors of one chunk have no fixed order on BDS, and the order is drawn anew all the time: two hoppers under one double chest that
+were given one item every 10 ticks won 960 contests like a tossed coin, neighbours independent [`contests`].
+
+Observers, dust and repeaters have one: L1, step 3. What the committed circuit sweeps show stays as it is
+(`measured/redstone/`), the five observers that pulsed a tick early included.
+
+## R5. Hoppers
+
+All from [`hoppers`], every tick read.
+
+- **Hoppers act on every second tick only**, all on the same phase: an item put in on an even or the odd tick before it moves in
+  the same tick. After a move a hopper waits 8 ticks, so 2.5 items a second.
+- **One turn does both**: it pushes one item out and pulls one in. In a row each hopper hands on its first item 8 ticks after it got it.
+- Two hoppers that face each other throw one item to and fro every 8 ticks.
+- It takes the first filled slot of the container above, puts into the first slot that has room, the fitting stacks and the empty
+  slots in one pass from slot 0 (a dirt went to the free slot 1, not to the 63 in slot 5), and works through its own slots from the first.
+- A side hopper may fill it in the same tick in which it pulls from above: two items in one tick. A dropped stack is taken whole.
+- **Two hoppers under one double chest**: which of them gets the single item is chance, again each time.
+- A full hopper goes on pulling what still stacks; a full target stops only the pushing.
+- **Power**: the lock shows with the circuit (`toggle_bit`), 2 or 3 ticks after the block of redstone. A move due before that goes
+  through. The cooldown runs on while it is locked: the first move after the release comes on the next even tick.
+- **Into other blocks**: furnaces and brewing stands take an ingredient from above and not from the side; shulker boxes, barrels,
+  dispensers, droppers, crafters, jukeboxes, decorated pots and chiseled bookshelves take from both; composters from above only; not
+  into ender chests, lecterns or beehives.
+- A hopper pulls from a **chest minecart** above it like from a chest.
+- A **hopper minecart** pulls one item every 2 ticks (four times a hopper's rate) from the chest above, and a hopper below it
+  empties it at the usual 8 ticks.
+
+Ours: the same clock, cooldown and random order (`chunk_work/tests/machines.rs`, four of the scenes). A hopper minecart takes one every
+other tick, as here. Not compared yet: two hoppers under one double chest, and a cooldown that runs on under power.
+
+## Villagers (for #175)
+
+**A village needs a player.** A villager with a bed and a fletching table beside it takes the trade 50 to 120 ticks later when the player
+stands up to 128 blocks away, and never within 900 ticks when it stands 144 or more away, in chunks that tick all the same
+[`village_player`, eleven distances; one of 14 villagers inside that range did not take it]. In a ticking area without a player
+villagers walk, find beds and sleep, but take no job.
+
+**One evening, night and morning** [`night`, a villager with 14 of 20 health and a bed 6 blocks away, the clock from 11600 on]:
+
+| When | What a viewer is sent |
+|---|---|
+| it reaches the bed, about 1,250 ticks later (clock about 12900) | it stands on the bed 0.6 up, at the bed's middle line; box 1.0 wide and 0.3 high (actor data 53, 54), flag 76 (`SLEEPING`) on, nothing else |
+| asleep | its place and yaw do not change; its health stays 14 |
+| the clock reaches 24000 | health 20 at once; box 0.6 by 1.9, flag 76 off; it stands 0.5 up beside the pillow, and drops to the floor in four ticks |
+
+The bed's `occupied_bit` never changes, and no bed position is sent.
+
+**The trade screen** [`trading`: a fletcher and one customer, twice; `screens` holds every `UpdateTrade` whole, `answers` every
+answer to a request]:
+
+- `UpdateTrade`: container id counted up, container type 15, size 0, `trader_tier` 0 to 4, both screen flags true, the display name
+  the translation key (`entity.villager.fletcher`), and all ten offers of all five tiers, reached or not. It comes when the screen
+  opens and never while it is open: a sold trade, a used-up offer and a new tier show the next time.
+- An offer holds `buyA`, `buyB`, `sell` (item compounds with `Damage` 32767 for what is bought), `buyCountA` and `buyCountB` (the price
+  of the pack), `demand`, `maxUses`, `netId`, both price multipliers, `rewardExp`, `tier`, `traderExp`, `uses`. `TierExpRequirements`
+  stands beside them. `buyA.Count` is the price now.
+- Uses count up at once (1, 6, 16); at 16 of 16 the offer is refused (`Invalidcraftresult`). The tier the screen shows follows the
+  trader's experience: 0 up to 5 trades of 2, 1 from 10 points on, 2 from 70.
+- **After a restock** uses are 0 and `demand` is the uses less what was left (16 of 16: 16; 2 of 12: 0, never below).
+- **Price** = floor(base + base × demand × multiplier): 32 sticks at demand 16 cost 57.
+- **Hero of the Village** at level I to V takes off floor(base × (0.3 + 0.0625 × (level - 1))), at least 1, and leaves at least 1: 32 without demand costs
+  23, 21, 19, 17, 15; an offer for 2 or 3 emeralds costs 1 or 2 at every level.
+- How a trade is asked for: from the slots, `Place` into `trade2_ingredient1` slot 4, then `CraftRecipe` with the offer's `netId`, `Consume`
+  from that slot and `Take` from the created output (slot 50); by a click on the offer, `CraftRecipeAuto`, `Consume` from the inventory and
+  `Take`. Both `Success`. Two trades in one request work from the slots and not with `CraftRecipeAuto` (`Consumedtoomuchfromslot`).
+- A trade pays 3 to 6 experience as an orb, more when it reaches a tier (19 trades and 2 tiers gave 94 and 104).
+- A price paid with nothing taken is a `Success`: the sticks are gone, the use counts, and nobody has the emerald.
+- An amount above 64 in any action is a malformed packet, and BDS drops the player.
+
+## Rights (for #180)
+
+Two clients without an XUID on a server with `online-mode=false`, played three times; every try is a command of the player's own that sets a block
+[`rights`]. BDS says "Missing id, won't persist permissions on disk" at every `/op` of such a player.
+
+| Way | BDS |
+|---|---|
+| **An operator sends `RequestPermissions` with level operator for a member** | **works**: the member runs operator commands at once |
+| the same with level custom and every ability | works as well: operator commands run |
+| the same with level member | takes them away again |
+| a member asks for operator for itself | nothing changes |
+| an operator types `/op` for another player | refused, as measured before |
+| a scheduled function of an operator that is deopped before it is due | **runs**: its `setblock` stands |
+| a scheduled function of an operator that has left | **runs** |
+| a function scheduled by a player that is no operator | not scheduled |
+| whose rights and place it has | nobody's: `execute as @s` and `execute at @s` do nothing in it, also when the player stays |
+| `/op` inside a function, scheduled or run by the operator itself | does nothing |
+| an operator without XUID leaves, another client joins under its name | no operator |
+| the operator itself comes back, same identity | no operator either: the right was only in memory |
+
+Ours (#180) refuses the first two and stops the scheduled ones, on purpose (decision 0111, point 2).
+
+## Vehicles (for #172 and #184)
+
+### V1. Rowing a boat
+
+**BDS moves the boat itself, from the keys its driver holds** (the move of `PlayerAuthInput`): one step for every input that arrives, none in a
+tick without one, two in a tick with two. The paddle flags do nothing without a key, the vehicle's yaw the client reports is not read, and
+the place it reports is only compared. `tools/bds-sweep/boat_model.py` is the step as code; it follows every trial for 80 inputs to within
+0.001 blocks and 0.01 degrees, and both runs agree to the last digit when counted in inputs [`boats`].
+
+One input, with `f` = 0.9 on water, 0.6 on grass, stone and other plain ground, 0.98 on ice and packed ice, 0.989 on blue ice (the block's friction):
+
+1. speed × f, turning speed × f;
+2. the keys add a push and a turn (below); turning speed × f; the yaw turns by it;
+3. the push goes along the **new** yaw (back: against it); speed × f; the boat moves by its speed.
+
+| Keys held | Push | Turn, degrees |
+|---|---|---|
+| forward | 0.07975 | 0 |
+| back | 0.009625 | 0 |
+| left or right alone | 0.039875 | 1.19625 |
+| forward with left or right | 0.0625625 | 1.0717 |
+| back with left or right | 0.00525 | 0.13125 |
+
+- **Every tenth input is a stroke**, the first one too: 0.00275 more push (left or right alone: 0.001375 more, and 0.04125 more turn).
+- **A slow boat turns harder**: with a side key held and less than 0.1 of speed after the first ×f, the push is × f and the turn × 1.6. That is every
+  turn from rest, and a boat spinning on ice over and over.
+- Right turns to larger yaw, left to smaller. Without keys only the two drags are left.
+
+What comes of it, in blocks an input: 0.379 at best on water (7.6 a second), 0.075 on grass and stone, 1.77 after 60 inputs on ice and
+packed ice, 2.37 on blue ice, 0.048 back on water; 5.68 degrees an input with one side key on water, 5.08 with forward. On ice above one block an
+input BDS now and then moves the boat 0.06 to 0.09 less than its speed in one input, and goes on at the same speed.
+
+The boat floats with its feet 0.38 to 0.45 under the top of the water block and bobs. It is sent 0.375 above its feet; its driver's feet
+are 0.225 under the place that is sent.
+
+**What BDS does with the place the client reports** [`boat_reports`: the client reports the server's last place and so much more, at rest and
+while rowing, on water and stone]:
+
+| Off by, on an axis | BDS |
+|---|---|
+| up to 0.1 | takes the reported place, up, down and aside, at rest and while rowing: a client that adds 0.05 to 0.1 every time walks its boat off; no correction |
+| 0.5 | keeps its own; at rest the boat creeps towards the reported place for about ten inputs and rests for seven (a push of 0.003 to 0.0045 an input, through the same two drags); a correction every 16 inputs |
+| 0.9, 1, 2 | keeps its own and does not creep; a correction every 6 inputs |
+
+At 0.11 it is between the first two: the creep brings the boat within 0.1 every few inputs, and then the report is taken. Where between 0.5 and 0.9 the
+second line ends is not measured. The correction is `CorrectPlayerMovePrediction` for the vehicle, with BDS's place, speed, yaw and turning speed at that
+input. A rowing client that reports the place of the last correction is corrected every 6 inputs.
+
+Ours: the same step and the same rule for the place across; the height is always the server's
+([0148](../decisions/0148-row-a-boat-on-the-server-from-its-drivers-keys.md)). The waves are missing.
+
+### V2. Minecarts on rails
+
+Two runs agree to the last digit [`carts`: place and speed every tick, empty, with a pig and with a zombie]. Speeds in blocks a tick;
+each line is one tick, in this order; `v` is the speed along the rail.
+
+| Where | Empty | With a rider (pig or zombie) |
+|---|---|---|
+| flat rail, detector rail, curve | v × 0.96 | v × 0.997 |
+| powered rail | (v + 0.06) × 0.96 | (v + 0.045) × 0.997 |
+| from rest on a powered rail with a solid block behind | 0.02 × 0.96 | 0.015 × 0.997 |
+| golden rail without power | v × 0.5 × 0.96, and 0 when v was under 0.03 | v × 0.5 × 0.997 |
+| slope | v × 0.95 going up, × 1.05 going down, then the factor above, then 0.0078125 towards the foot | the same |
+| most a cart moves in a tick | 0.4 | 0.4 |
+
+The 0.4 cuts the move, not the speed: `v` goes on growing on powered rails (0.92 after eight of them, 0.6 with a rider before it was
+braked) and is used up later, so a cart runs at 0.4 long after its last powered rail.
+
+- A cart on a flat rail stands 0.15 above the block. On a slope its height is 0.15 plus the way up.
+- A ridden cart moves by three quarters of its speed on rails and by all of it off them: in the tick after its last rail it goes 0.4 where the one
+  before took it 0.357. The numbers above are of what it moves by.
+- One powered rail carries an empty cart 7.7 blocks, six carry it 21.9; with a rider the one is still at a third of full speed after 36.
+- Six powered rails and a slope of five: an empty cart gets 3.4 up, rolls back and swings; with a rider it goes over at full speed.
+- A curve takes the cart from west to south within two ticks, at its speed; its yaw jumps with it (79, 45, 106.2, 90).
+- From rest on a slope it starts by itself: 0.0078, 0.0157, 0.0236 a tick, and after ten blocks down it runs at the 0.4.
+- **Off the end of the rail** onto the ground it drops the 0.15 at once, keeps its speed for one tick and halves it every tick after.
+  Over an edge it keeps its speed along and falls 0.04 a tick faster each tick, with no drag on either; from the landing on the speed
+  halves again.
+- A push (0.5 or 1.5) adds to the speed like a rail does: the first moves are 0.4, the rest is used up later.
+- Against a block it stops with its side 0.01 before it (0.49 from its middle) and does not bounce.
+
+### V3. Punching boats and minecarts
+
+[`vehicle_sums`: blows of known strength at known ticks, from a script; `vehicle_hits`: a survival player hits one by hand every 5, 12, 20, 30 and
+45 ticks, and every 12 with a sword or an axe; what a client is sent of it]
+
+Every boat and minecart starts with **40** and breaks at 0 or below.
+
+| | Boats, chest boats | Minecarts of every kind |
+|---|---|---|
+| a blow takes | 10 × its damage | 8 × its damage |
+| it mends | 1 a tick, up to 40, in the tick of the blow already | 1 a tick, only while it has less than 20 |
+| blows of 1 every tick, every 2, every 5 | breaks at the 5th, 5th, 7th | at the 6th, 6th, 8th |
+| every 8, every 9 | at the 16th, 31st | never |
+| every 10 or slower | never | never: it stays between 12 and 20 |
+| one blow of 4, of 5 | breaks, breaks | stands, breaks |
+
+- What is left goes to the client as actor data 1, a count from 9 down to 0 after each blow as 11, and 12 changes its sign with every blow.
+- So a sword or an axe breaks either with one blow, only a wooden axe needs two for a minecart; by hand a boat has to be hit more than twice a second.
+- Broken in survival it leaves itself as one item (`oak_boat`, `minecart`); in creative one blow does it and nothing is left.
+
+Ours: the same, blow by blow (`vehicle/damage.rs`).
+
+### V4. Falling in a boat or a minecart
+
+[`vehicle_falls`]
+
+A husk, a pig and a survival player dropped from 5, 10 and 20 blocks, the floor taken from under them:
+
+| | in a boat | in a minecart | alone |
+|---|---|---|---|
+| loses health | never | never | 2, 7 and 16 of 20 (a pig of 10 dies from 20) |
+| the vehicle | stays whole | stays whole | |
+| lands after (5, 10, 20 blocks) | 17, 24 and 36 ticks | 16, 23 and 33 ticks | 12, 17 and 24 ticks |
+
+The rider stays seated. A TNT minecart is the exception, by itself: from 4 blocks on it goes off (V5).
+
+### V5. TNT minecarts
+
+[`tnt_carts`, two runs]
+
+| What | BDS |
+|---|---|
+| dropped from 1, 2 and 3 blocks | lies there |
+| dropped from 4, 5 and 10 | goes off in the tick it lands |
+| driven into obsidian after 2, 4 and 8 powered rails (speeds up to 0.92) | nothing: a crash does not light it |
+| on a powered activator rail | goes off 81 ticks later |
+| fire or lava set in its block | goes off 81 ticks later; fire beside it does nothing |
+| hurt by 1 | nothing; hurt by 20 or `/kill`: it drops itself as an item and does not go off |
+| beside an explosion 3 blocks away | is thrown and goes off 15 to 17 ticks later |
+
+Ours: the same.
+
+### V6. Where /summon puts a boat
+
+**BDS takes the place asked for as the place a client sees, 0.375 above the feet** [`vehicle_spawns`]: in the air and over water the boat's feet
+are 0.375 lower than asked, and nothing moves it aside. On the ground that is inside the block, and the boat is pushed out: up to
+the floor and aside until it overlaps two blocks on an axis instead of three [`boat_spots`]: with its middle between 0.3 and 0.7 of a block it
+goes to 0.7 on x (to 0.3 beside a wall in the east), and on z to the nearer of 0.3 and 0.7, from the very middle to 0.7. That is the 0.2 aside of a
+boat summoned at whole coordinates, whose middle is 0.5. Outside of 0.3 to 0.7, or asked for 0.3 or more above the floor, it is not moved aside. Yaw does not matter, chest boats do
+the same, minecarts, pigs and armor stands stand where they were asked to.
+
+`/kill` leaves the item of every minecart (chest minecarts too) and nothing of a boat or an armor stand.
+
+## Raids, ravagers and bells (for #204 and #214)
+
+### The ravager's blow, a shield, the stun and the roar
+
+[`ravager`: a scripted player it comes for, with and without a shield held up, and a ravager stunned among other mobs; all a second client is sent]
+
+| Tick | A blow |
+|---|---|
+| 0 | the swing begins: actor flag 85 for 15 ticks, sound `attack.strong` a tick later |
+| 6 | it lands: actor event `StartAttacking`, sound `attack`; 12 damage and an ordinary push (0.4 along, 0.4 up) |
+| 31 | the next swing |
+
+**A shield that is up** takes the whole blow:
+
+- the player loses nothing and is **pushed 1.2 along and 0.4 up** (three times an ordinary push along, no more up); it shows flags 74 and 75 for
+  that tick, `item.shield.block` sounds, and the shield wears by **13**, the damage and one;
+- 32 of 69 blocked blows **stunned** the ravager (the definition gives both answers the same weight); then the push is **0.6** along, not 1.2;
+- stunned (flag 83) it stands for **42 ticks**, then roars; after a block that does not stun it swings again after 31.
+
+**The roar** (flag 84, sound `roar`) lasts **20 ticks**; about ten ticks in, `LevelEvent` 2022 plays 1.1 over its feet and everyone in reach is hit at once:
+6 damage and a push of 1.2 away from it and 0.4 up, the same at every distance.
+
+- **Reach**: whose box touches its own box grown by 4 blocks on every side, up too. Cows 4.5 and 5 away on one axis are hit, 5.5 not; at (5, 5) yes, 7.07 away;
+  at (5.5, 5.5) not; 6 above it yes.
+- Illagers are pushed and not hurt; cows, villagers, zombies and players both; an armor stand breaks.
+- A raised shield takes it like a blow: no damage, 7 wear, and the whole push of 1.2.
+- `mobGriefing false` changes nothing about it.
+
+11 to 30 ticks later the ravager has a target again.
+
+With the back turned the shield does nothing: 12 damage, the ordinary push of 0.4, no wear.
+
+### What a ravager tramples
+
+[`trample`: a ravager that stands still among 40 blocks of a kind, three of them in its reach; at growing distances from leaves, and pushed along]
+
+- It breaks a block of its list (`break_blocks` of the pack) in the first tick in which **its box, grown by 0.1 to the sides, meets the block's own
+  shape**: leaves 0.09 away go, at 0.1 they stay. It need not move or have a target.
+- **The shape, not the cell**: beside their cells it breaks leaves, wheat, carrots, potatoes, beetroot, azaleas, snow layers, pumpkins, melons, bushes, lily
+  pads, big dripleaves and chorus flowers, but no sapling, stem, fern, dead bush, berry bush, turtle egg, bamboo or nether fungus; those go when it stands in
+  their cells. Flowers and grass are moved off their middle by their place, so of three in a row one or two go.
+- Leaves 0.05 over its head and under its feet stay; those its head is in go.
+- They drop what they drop when nobody breaks them by hand (wheat and seeds, saplings and sticks from leaves, one snowball a layer; grass and berries nothing).
+- **Old names mean the blocks they once were**: `sapling` neither cherry nor mangrove, `red_flower` neither wither rose nor torchflower nor eyeblossom,
+  `double_plant` not the pitcher plant. Nether wart, torchflower and pitcher crops, dry grass, petals, webs and roots are not in the list and stay.
+- A cow, a hoglin and an iron golem break nothing.
+- **With `mobGriefing false` it breaks nothing** [`trample_off`]. (Mushrooms, vines, canes, cacti, hanging roots and small dripleaves fall in both groups: they
+  could not stand where the scene put them.)
+
+### A raid
+
+[`raid_normal`, `raid_easy`, `raid_hard`: a village of three beds, three villagers and a bell on flat ground, a player who gets Bad Omen in it and
+kills every wave 200 ticks after it came; no zombie or golem near]
+
+| Tick (normal) | What |
+|---|---|
+| 0 | Bad Omen in the village |
+| 2 | it is gone; **Raid Omen I for 600 ticks**; sounds `apply_effect.bad_omen`, a tick later `apply_effect.raid_omen` |
+| 601 | Raid Omen is over, the raid begins: the bar (`BossEvent` Add, red, on the player's own id, text `raid.name`) at 0 |
+| 603 | the bell of the village rings, and again every 63 to 100 ticks (31 gaps) until the wave is there; no villager is near it |
+| 620 to 700 | every villager runs into its house and stays at its bed until the raid is won, over all waves |
+| 904 | the bar is full after **300 ticks**; the first wave stands there, `raid.horn` sounds where it is |
+| each wave | the bar shows the **health** the raiders have left of what the wave came with (a ravager and a pillager of the third wave: 0.721); with two or fewer left it reads `%raid.name - %raid.progress N` |
+| 41 after the last raider of a wave died | the bar fills again, the bell rings again |
+| 301 after that, 342 or 343 after the death (all eight pauses) | the next wave |
+| 41 or 42 after the last raider of the last wave died | victory: `%raid.name - %raid.victory` at 0 for 600 ticks, then no more bar packets (nothing takes it away) |
+| the same tick | Hero of the Village I for 48,000 ticks |
+| 45 later, for 600 ticks | the villagers come out and let off fireworks, one every 10 to 60 ticks among three |
+
+- A wave appears together, 52 to 72 blocks from the bell, each raider on a block of its own up to nine blocks from the others, on the ground.
+- **The waves**, the same in both sessions of each difficulty and as in #204: 4 pillagers; 3 pillagers and 2 vindicators; 3 pillagers and a ravager;
+  3 pillagers and 3 witches; 4 vindicators, an evoker, a ravager and a ravager with a pillager on it; 5 pillagers, 2 vindicators and an evoker;
+  6 vindicators, 2 evokers, a witch, a ravager with a pillager and one with an evoker on it. **Easy has the first three, normal five, hard all seven**, at the
+  same ticks.
+- Two sessions agree in every raider and within one tick in every step; where a wave comes and when the bell rings differ.
+
+Ours: the same in waves, times, places, bell, bar and villagers (`mob/raid/`).
+
+### Who joins a raid, a raid without players, and a restart
+
+- **Raiders that were summoned beside a raid can join it, and then the next wave waits for them** [`raid_join`: a vindicator, a pillager, a ravager and a witch
+  that cannot move stand 14 blocks from the bell from the first wave on]. Waves 2, 3 and 4 come on time although they stand there, and the bar does not
+  count them. During wave 4 they are counted in, with their health on both sides of the bar (174 of 324), and wave 5 waits until they are dead. A zombie, and
+  a vindicator 70 blocks from the bell, never count. Both sessions alike.
+  **What makes them join is not known.** It is not the time: three that stood there for up to 3,000 ticks never joined while the raiders of the wave were 60
+  blocks away. It is not one distance to a raider of the wave either: frozen ones joined when one came from 11 to 7 blocks near, those of wave 4 with
+  the nearest at 17 to 22, but not in wave 1 with one at 20. Free ones that attack joined within 30 to 190 ticks. One raider of the wave 12
+  blocks from the bell did not bring in three that stood 22 blocks from it (single sessions of `raids.js`, modes `guests` and `near`, not committed).
+- **Without a player near the raid stands still** [`raid_away`: 600 blocks off for 1,200 ticks during wave 2, two sessions]: the five raiders are where they were,
+  the bar goes on when the player is back, and the next waves come as always. The bar is not taken away meanwhile: it is just not sent.
+- **A raid is saved** [`raid_restart`: the server stops during wave 2]. After the start the same raiders are there, the bar is full again within ten ticks,
+  waves 3, 4 and 5 follow at their usual times, then the victory and Hero of the Village.
+- **The horn sounds again every 600 ticks** while a wave lives, from the place of one of its raiders.
+- **A lost raid** (one session): when the last villager is dead the bar reads `%raid.name - %raid.defeat` for 600 ticks and keeps standing at the health the raiders have
+  left.
+
+Ours (#204): nobody joins, a raid is not saved, the horn sounds once a wave, and the bar of a lost raid stands at 0 for 200 ticks.
+
+### A bell without a raid
+
+[`raid_bell`: the same village; the player rings the bell, once in peace and once with a pillager that cannot move 24 blocks away; two sessions]
+
+- Rung by a player it sends **every villager home**, also from 32 blocks away, at a run: within 20 ticks the first time, after 60 to 80 the second, in
+  both sessions. Each stays at its bed for about 600 ticks from its arrival and then goes on with its day.
+- **The pillager alone changes nothing**: no villager hides in the 400 ticks it stood there before the bell rang, and nobody rings it.
+
+Ours: the same, for a bell within 32 blocks; whether BDS has such a limit was not tried (`mob/village/alarm.rs`).
+
+## Beacons, conduits, frost and light from the side (for #211)
+
+### Beacons
+
+[`beacons`: a player pays through the screen on 1 to 4 layers of iron, a second one stands at the edge]
+
+- **The powers a payment is taken for**: 1 layer speed, haste; 2 resistance and jump boost as well; 3 strength as well; 4 regeneration as well, also as the
+  only power. Any other gets `PrimaryEffectUnavailable`, effect 0 `UnknownPrimaryEffect`, a second power on fewer than four layers
+  `SecondaryEffectUnavailable`; the ingot then stays in the payment slot, also when the window closes, and is there at the next beacon.
+- On four layers the second power is regeneration I or the first one again (level II). Any other second power is paid for (`Success`) and never given: speed and haste gives speed alone.
+- They are given every 80 ticks for **220, 260, 300 and 340 ticks** on 1 to 4 layers, to everyone in reach at once, first at the next beat after the payment.
+- **The reach is a square**: 21, 31, 41 and 51 blocks from the beacon's corner of lowest x and z to the player's place, on both axes at once and
+  to all four sides (tried on 1 and 4 layers: 20.9 and 50.9 yes, 21.1 and 51.1 no; 31 and 41 follow).
+- Stone over the beam ends it at the next beat, and the last power runs out; under glass and under bedrock it goes on. A block missing from the lowest layer
+  of a pyramid of one does the same as stone.
+
+Ours: the same (`server/game/power/`).
+
+### Conduits
+
+[`conduits`: a tank with 15 to 42 blocks of frame, a player in its water and one dry above it]
+
+- 16 blocks make it work, 15 do not; prismarine, bricks, dark prismarine and sea lanterns count, a prismarine slab does not. One stone in the
+  three by three by three of water around it stops it.
+- **Conduit Power I for 260 ticks every 40**, the first in the tick after the frame is whole, to who stands in water or in rain; the dry player gets none.
+- **Reach**: 32, 48, 64 and 96 blocks with 16, 21, 28 and 42 blocks of frame, 16 for every whole seven: a wet player whose place is 31.5 (47.5, 63.5, 95.5)
+  from the conduit's corner gets it, one at 32.5 (48.5, 64.5, 96.5) not. Along one axis, five blocks up.
+- **It attacks with all 42 only**, 41 hurt nobody: 4 damage (`magic`) every 40 ticks to **one** mob, the same until it is dead, and 80 ticks after
+  the last blow the next one. Two sessions with a guardian and a drowned 3 blocks away and a drowned at 4.2: guardian, far drowned; near drowned, far
+  drowned, guardian. So it is not the nearest, it is chance. A cow, a salmon and a zombie on dry ground are left alone.
+
+### Frost Walker
+
+[`frost`: a player walks over a pool]
+
+- **It freezes a square, not a circle**: every water block at the height of its feet within 2 blocks and one a level on both axes, 7 by 7 at level I and 9 by 9 at level II, each time it
+  enters a new block, on the ground beside the water too. Boots without it freeze nothing.
+- The two sessions agree in every square; the tick a row freezes in moves by one with the client's inputs.
+
+**How the ice melts** [`melting_1`, `melting_20`, `melting_night`: a field of 11 by 11 and 36 single blocks, two sessions each]
+
+- It takes four steps (three cracks, then water). **Every step takes 20 to 40 ticks, the first one too**, at `randomTickSpeed` 1. Single blocks are water after 90 to 148
+  ticks, the last block of a field after 185 to 245.
+- **The wait is divided by the random tick speed**, as a fire's is: at speed 20 single blocks are gone in 8 ticks and the field in 14 to 19; at speed 0 it never
+  melts (one session of 600 ticks).
+- **It needs light**: under the sky at noon and under sea lanterns, day or night, it melts; under a stone roof, and under the sky at midnight, nothing changes in
+  600 to 3,000 ticks.
+- Ice with fewer frosted neighbours goes faster: a block without any cracks at every step, in a field about half of them at the first (the edge, and one in three of
+  the others). When a block melts it takes lonely neighbours along, whatever their stage.
+
+Ours (#211): the same rules, but the first step waits 60 to 120 ticks, and the random tick speed is not looked at.
+
+### Light from the side
+
+[`side_light`: a hall of stone, 21 deep, open at one end, at noon; openings 1, 2 and 4 high, 1 and 7 wide, all alike, two sessions]
+
+- The sky light falls by one a block: 14 in the first block under the roof, 0 from the 15th on. A daylight detector gives this very number.
+- **Wheat grows in the first six blocks (14 to 9), never deeper.** It stands everywhere.
+- A red mushroom pops off in the first two (14 and 13) and stands from 12 on.
+
+Ours (#211) spreads it alike.

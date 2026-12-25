@@ -4,7 +4,11 @@
 //! - Network/server settings
 //! - World generator/bounds settings
 //! - Spawn rules (including optional previous-position spawning)
+//!
+//! BDS's `server.properties` fills in what the file does not set
+//! ([`properties`]).
 
+use crate::command::exec::PermissionLevel;
 use crate::protection::GameplayConfig;
 use crate::server::ServerConfig;
 use crate::world::{WorldBounds, WorldConfig, WorldGenerator};
@@ -12,8 +16,12 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+mod properties;
 #[cfg(test)]
 mod tests;
+
+pub use properties::LevelSeed;
+use properties::Properties;
 
 /// The crate sample is the source of truth for newly created configuration files.
 pub const DEFAULT_CONFIG_TOML: &str = include_str!("../../unastar.toml");
@@ -41,6 +49,10 @@ pub struct UnastarConfig {
     pub autosave: AutosaveConfig,
     #[serde(alias = "spawn")]
     pub spawn_rules: Vec<SpawnRule>,
+    /// The seed `server.properties` gives a new world, when this file has none
+    /// (`crate::server::world_seed`).
+    #[serde(skip)]
+    pub level_seed: Option<LevelSeed>,
 }
 
 impl Default for UnastarConfig {
@@ -52,37 +64,82 @@ impl Default for UnastarConfig {
             gameplay: GameplayConfig::default(),
             autosave: AutosaveConfig::default(),
             spawn_rules: vec![SpawnRule::default()],
+            level_seed: None,
         }
     }
 }
 
 impl UnastarConfig {
+    /// The config at `path`, written first when there is none, with the
+    /// `server.properties` of the working directory (where BDS's other files,
+    /// such as `permissions.json`, are too).
     #[allow(clippy::result_large_err)]
     pub fn load_or_create(path: impl AsRef<Path>) -> Result<Self, ConfigError> {
+        Self::load_beside(path, "server.properties")
+    }
+
+    /// [`Self::load_or_create`] with the `server.properties` at `properties`.
+    #[allow(clippy::result_large_err)]
+    pub fn load_beside(
+        path: impl AsRef<Path>,
+        properties: impl AsRef<Path>,
+    ) -> Result<Self, ConfigError> {
         let path = path.as_ref().to_path_buf();
+        let beside = properties.as_ref();
+        let properties = Properties::read(beside)?;
+        let mut online_mode_from = path.as_path();
 
         let contents = match std::fs::read_to_string(&path) {
             Ok(s) => s,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::write(&path, DEFAULT_CONFIG_TOML).map_err(|source| {
-                    ConfigError::WriteDefault {
-                        path: path.clone(),
-                        source,
-                    }
+                let new = match &properties {
+                    Some(properties) => properties.yield_to(DEFAULT_CONFIG_TOML)?,
+                    None => DEFAULT_CONFIG_TOML.to_string(),
+                };
+                std::fs::write(&path, &new).map_err(|source| ConfigError::WriteDefault {
+                    path: path.clone(),
+                    source,
                 })?;
-                DEFAULT_CONFIG_TOML.to_string()
+                new
             }
             Err(source) => return Err(ConfigError::Read { path, source }),
         };
 
-        let cfg: Self =
-            toml_edit::de::from_str(&contents).map_err(|source| ConfigError::Parse {
-                path: path.clone(),
-                source,
-            })?;
+        let malformed = |source| ConfigError::Parse {
+            path: path.clone(),
+            source,
+        };
+        let mut cfg: Self = toml_edit::de::from_str(&contents).map_err(malformed)?;
+        if let Some(properties) = properties {
+            let mut document: toml_edit::DocumentMut = contents
+                .parse()
+                .map_err(|error: toml_edit::TomlError| malformed(error.into()))?;
+            let report = properties.apply(&mut document)?;
+            report.log();
+            if report.takes("online-mode") {
+                online_mode_from = beside;
+            }
+            cfg = toml_edit::de::from_document(document).map_err(malformed)?;
+            cfg.level_seed = report.seed;
+        }
 
         cfg.validate().map_err(ConfigError::Validation)?;
+        if let Some(warning) = cfg.offline_warning(online_mode_from) {
+            tracing::warn!("{warning}");
+        }
         Ok(cfg)
+    }
+
+    /// What to say at every start that lets anybody in under any name, with the
+    /// file that turned the sign-in off.
+    fn offline_warning(&self, from: &Path) -> Option<String> {
+        (!self.server.online_mode).then(|| {
+            format!(
+                "{} turns `online_mode` off: nobody has to sign in, so anybody can join under \
+                 any player's name and gets what that player has",
+                from.display()
+            )
+        })
     }
 
     pub fn server_config(&self) -> ServerConfig {
@@ -98,10 +155,13 @@ impl UnastarConfig {
             block_network_ids: self.server.block_network_ids,
             protection: self.gameplay.resolve(),
             operators: self.server.operators.clone(),
+            default_player_permission_level: self.server.default_player_permission_level,
             online_mode: self.server.online_mode,
             allow_list: self.server.allow_list,
+            level_name: self.server.level_name.clone(),
+            player_idle_timeout: self.server.player_idle_timeout,
+            simulation_distance: self.server.tick_distance,
             // Use defaults for new fields not in config file yet
-            simulation_distance: defaults.simulation_distance,
             chunk_unload_ticks: defaults.chunk_unload_ticks,
             world: self.world,
         }
@@ -118,6 +178,11 @@ impl UnastarConfig {
         if self.server.max_chunk_radius < 1 {
             return Err("`server.max_chunk_radius` must be >= 1".into());
         }
+        if !(4..=12).contains(&self.server.tick_distance) {
+            return Err("`server.tick_distance` must be 4..=12".into());
+        }
+        check_level_name(&self.server.level_name)
+            .map_err(|expected| format!("`server.level_name` must be {expected}"))?;
         if let Some(entry) = self
             .server
             .operators
@@ -135,6 +200,14 @@ impl UnastarConfig {
                  no rights, because somebody else can take one: type `op {entry}` on the server \
                  console while the player is online; {kept}"
             ));
+        }
+        if self.server.default_player_permission_level == PermissionLevel::Operator {
+            return Err(
+                "`server.default_player_permission_level` must be \"member\" or \"visitor\": \
+                 everybody who joins would be an operator. List operators by XUID in \
+                 `server.operators`"
+                    .into(),
+            );
         }
         self.gameplay.validate()?;
         if !(1..=9).contains(&self.server.compression_level) {
@@ -196,6 +269,19 @@ impl UnastarConfig {
     }
 }
 
+/// Refuses a world name that is not the name of one folder; the error says
+/// what it may be. The characters are those BDS excludes.
+fn check_level_name(name: &str) -> Result<(), &'static str> {
+    const EXPECTED: &str = "a folder's name, without any of /\\?*<>|\":;` and control characters";
+    let excluded = |c: char| c.is_control() || "/\\?*<>|\":;`".contains(c);
+    // Windows drops dots and spaces at the end: two names would be one folder.
+    let ends = name.ends_with(['.', ' ']) || name.starts_with(' ');
+    if name.is_empty() || name.len() > 200 || ends || name.contains(excluded) {
+        return Err(EXPECTED);
+    }
+    Ok(())
+}
+
 /// Refuses a rectangle without a chunk; `name` is its key.
 fn check_bounds(name: &str, bounds: WorldBounds) -> Result<(), String> {
     match bounds {
@@ -223,6 +309,23 @@ fn check_java_templates(name: &str) -> Result<(), String> {
          from the Java server jar: build with `--features java-worldgen` and \
          UNASTAR_JAVA_SERVER_JAR=<path to the Java Edition 1.21.11 server.jar>"
     ))
+}
+
+/// The compression a client is told to use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompressionAlgorithm {
+    Zlib,
+    Snappy,
+}
+
+impl From<CompressionAlgorithm> for jolyne::proto::batch::BatchCompression {
+    fn from(algorithm: CompressionAlgorithm) -> Self {
+        match algorithm {
+            CompressionAlgorithm::Zlib => Self::Deflate,
+            CompressionAlgorithm::Snappy => Self::Snappy,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -255,15 +358,33 @@ pub struct ServerConfigFile {
     pub encryption_enabled: bool,
     /// Require clients to accept advertised resource packs.
     pub require_resource_packs: bool,
+    /// The world's name: its folder below `worlds/` (BDS `level-name`).
+    pub level_name: String,
+    /// Chunks around every player that tick, 4 to 12 (BDS `tick-distance`).
+    pub tick_distance: i32,
+    /// Minutes after which a player who does nothing is kicked; 0 never (BDS
+    /// `player-idle-timeout`).
+    pub player_idle_timeout: u32,
+    /// Tell clients not to use Vibrant Visuals (BDS
+    /// `disable-client-vibrant-visuals`).
+    pub disable_client_vibrant_visuals: bool,
     /// Block state numbering on the wire: "hashed" (BDS default) or "sequential".
     pub block_network_ids: crate::registry::block::BlockNetworkIds,
     /// Deflate level (1-9) of outgoing batches. Lower levels compress
     /// faster (terrain streams sooner) and send more bytes.
     pub compression_level: u32,
+    /// How outgoing batches are compressed (BDS `compression-algorithm`):
+    /// "zlib" or "snappy".
+    pub compression_algorithm: CompressionAlgorithm,
+    /// Bytes from which a batch is compressed (BDS `compression-threshold`).
+    pub compression_threshold: u16,
     /// XUIDs of the players granted operator permission (`/tp`, `/summon`)
     /// when they join. Any other entry, a name too, fails to load. Without
     /// `online_mode` no login proves an XUID, so nobody is granted it.
     pub operators: Vec<String>,
+    /// What players without a level of their own may do: "member" or "visitor",
+    /// who only looks around (BDS `default-player-permission-level`).
+    pub default_player_permission_level: PermissionLevel,
     /// Only players in `allowlist.json` may join (BDS `allow-list`);
     /// `/allowlist on|off` changes it while the server runs.
     pub allow_list: bool,
@@ -283,9 +404,16 @@ impl Default for ServerConfigFile {
             allow_legacy_auth: true,
             encryption_enabled: true,
             require_resource_packs: false,
+            level_name: "default".into(),
+            tick_distance: 6,
+            player_idle_timeout: 0,
+            disable_client_vibrant_visuals: false,
             block_network_ids: crate::registry::block::BlockNetworkIds::Hashed,
             compression_level: 4,
+            compression_algorithm: CompressionAlgorithm::Zlib,
+            compression_threshold: 1,
             operators: Vec::new(),
+            default_player_permission_level: PermissionLevel::Member,
             allow_list: false,
         }
     }
@@ -495,6 +623,14 @@ pub enum ConfigError {
         path: PathBuf,
         #[source]
         source: toml_edit::de::Error,
+    },
+    /// A value of `server.properties` its key cannot have.
+    #[error("`{path}`: `{key}` must be {expected}, not `{value}`")]
+    Property {
+        path: PathBuf,
+        key: String,
+        value: String,
+        expected: &'static str,
     },
     #[error("{0}")]
     Validation(String),

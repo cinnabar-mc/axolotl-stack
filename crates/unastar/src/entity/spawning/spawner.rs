@@ -8,6 +8,9 @@
 //! - With `MaxNearbyEntities` (6) of the kind around it, it stops. After mobs
 //!   came or there were too many, it waits `MinSpawnDelay` to `MaxSpawnDelay`
 //!   (200 to 800) ticks again; when no place was good it tries again soon.
+//! - When mobs came, BDS 1.26.51 sends the cage's `BlockEvent` 1 with 0
+//!   (`docs/research/unsent-packets-bds-1.26.51.md`); once for all of them is
+//!   ours.
 //! - `doMobSpawning` does not concern it. Peaceful has no monsters from it.
 //!
 //! The block actor holds the mob (`EntityIdentifier`) and may hold the values
@@ -21,6 +24,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use jolyne::valentine::{BlockEventPacket, McpePacket};
 use rand::Rng;
 use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::{NBTTag, tag};
@@ -36,6 +40,7 @@ use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::registry::block::BlockId;
 use crate::registry::collision::Aabb;
 use crate::server::game::block_actors;
+use crate::server::game::block_update::trial_spawner;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkStateFlags, world_to_chunk_coords};
 use crate::world::rules::Difficulty;
 
@@ -51,6 +56,8 @@ const FIRST_DELAY: i32 = 20;
 const MOST_AT_ONCE: i32 = 16;
 const MOST_NEARBY: i32 = 64;
 const FARTHEST: i32 = 16;
+/// The block event of a spawner that brought mobs.
+const BROUGHT: i32 = 1;
 
 /// The spawners in the columns players came near to.
 #[derive(Resource, Debug, Default)]
@@ -224,6 +231,63 @@ fn places(world: &mut World) -> Vec<(ActorType, DVec3)> {
         .collect()
 }
 
+/// A new `actor` at `feet`; `None` without room for it there, an error when this
+/// server cannot spawn it at all.
+fn put(world: &mut World, actor: ActorType, feet: DVec3) -> Result<Option<Entity>, ()> {
+    let mob = spawn_mob(world, actor.name(), feet, 0.0, SpawnCause::Spawned).map_err(|error| {
+        tracing::warn!(actor = actor.name(), %error, "a spawner's mob cannot spawn");
+    })?;
+    let stuck = world.get::<PhysicsBody>(mob).is_some_and(|body| {
+        collides_with_blocks(world, Aabb::from_feet(feet, body.width, body.height))
+    });
+    if stuck {
+        world.despawn(mob);
+        return Ok(None);
+    }
+    Ok(Some(mob))
+}
+
+/// One `actor` for the trial spawner at `cage`, up to `around` blocks from it, in any
+/// light; `None` when the place drawn has no room, or on peaceful for a monster.
+pub(crate) fn bring_one(
+    world: &mut World,
+    actor: ActorType,
+    cage: IVec3,
+    around: i32,
+) -> Option<Entity> {
+    let monster = world
+        .get_resource::<NaturalSpawnRules>()
+        .and_then(|rules| rules.category(actor))
+        .is_none_or(|category| category == Category::Monster);
+    if monster && world.get_resource::<Difficulty>() == Some(&Difficulty::Peaceful) {
+        return None;
+    }
+    let feet = cage.as_dvec3() + near_by(world, f64::from(around));
+    put(world, actor, feet).ok().flatten()
+}
+
+/// The spawner at `pos` holds `mob` from now on; whether there is one.
+pub(crate) fn hold(world: &mut World, pos: IVec3, mob: &str) -> bool {
+    let block = world
+        .block_at(pos)
+        .and_then(|state| world.registry().block_id(state));
+    match block {
+        Some(BlockId::MOB_SPAWNER) => {
+            let mut actor = block_actors::read(world, pos)
+                .unwrap_or_else(|| tag::Compound(block_actors::header("MobSpawner", pos)));
+            let mob = block_actors::string(mob);
+            actor.0.insert("EntityIdentifier".into(), mob);
+            if let Some(stored) = block_actors::write(world, pos, actor) {
+                let packet = block_actors::data_packet(pos, &stored);
+                block_actors::broadcast(world, pos, &packet, None);
+            }
+        }
+        Some(BlockId::TRIAL_SPAWNER) => trial_spawner::hold(world, pos, mob),
+        _ => return false,
+    }
+    true
+}
+
 /// The spawner `cage` is due: whether it waits its full time now, because mobs
 /// came or enough are around.
 fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> bool {
@@ -247,13 +311,15 @@ fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> 
         cage.pos.as_dvec3() - around,
         cage.pos.as_dvec3() + 1.0 + around,
     );
-    let mut came = false;
+    // Whether mobs came, and whether no more are wanted.
+    let (mut came, mut enough) = (false, false);
     for _ in 0..cage.count {
         let kin = |(kind, at): &&(ActorType, DVec3)| {
             *kind == actor && at.clamp(area.min, area.max) == *at
         };
         if mobs.iter().filter(kin).count() >= cage.nearby as usize {
-            return true;
+            enough = true;
+            break;
         }
         let feet = cage.pos.as_dvec3() + near_by(world, around);
         let allowed = world.resource::<NaturalSpawnRules>().native_blocks.allows(
@@ -265,22 +331,30 @@ fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> 
         if !allowed {
             continue;
         }
-        let mob = match spawn_mob(world, actor.name(), feet, 0.0, SpawnCause::Spawned) {
-            Ok(mob) => mob,
-            Err(error) => {
-                tracing::warn!(actor = actor.name(), %error, "a spawner's mob cannot spawn");
-                return true;
+        match put(world, actor, feet) {
+            Ok(Some(_)) => {
+                mobs.push((actor, feet));
+                came = true;
             }
-        };
-        let stuck = world.get::<PhysicsBody>(mob).is_some_and(|body| {
-            collides_with_blocks(world, Aabb::from_feet(feet, body.width, body.height))
-        });
-        if stuck {
-            world.despawn(mob);
-            continue;
+            Ok(None) => {}
+            Err(()) => {
+                enough = true;
+                break;
+            }
         }
-        mobs.push((actor, feet));
-        came = true;
     }
-    came
+    if came {
+        tell(world, cage.pos);
+    }
+    came || enough
+}
+
+/// Tells the clients that see the cage that it brought its mobs.
+fn tell(world: &World, cage: IVec3) {
+    let brought = McpePacket::from(BlockEventPacket {
+        block_position: block_actors::block_pos(cage),
+        event_type: BROUGHT,
+        event_value: 0,
+    });
+    block_actors::broadcast(world, cage, &brought, None);
 }

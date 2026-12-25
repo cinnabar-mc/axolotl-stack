@@ -14,9 +14,12 @@ use unastar_noise::structures::context::StructureContext;
 #[cfg(feature = "bedrock-worldgen")]
 use unastar_noise::structures::manager::PlacementRule;
 use unastar_noise::structures::manager::StructureManager;
+use unastar_noise::structures::transform::BoundingBox;
 
 use super::JavaDimension;
 use super::features::{DimensionDecoration, dimension_decoration};
+use crate::world::ChunkPos;
+use crate::world::known_structures::{BlockBox, KnownStructure};
 
 /// Native generator primitives that must not query structure placement.
 ///
@@ -81,6 +84,32 @@ impl JavaStructures {
     pub(crate) fn placed_by(mut self, rule: PlacementRule) -> Self {
         self.manager = self.manager.placed_by(rule);
         self
+    }
+
+    /// The structures that reach into the chunk at `pos`.
+    pub fn known_in<S: NativeStructureSource>(
+        &self,
+        seed: i64,
+        source: &S,
+        pos: ChunkPos,
+    ) -> Vec<KnownStructure> {
+        let block_box = |from: BoundingBox| BlockBox {
+            min: glam::IVec3::new(from.min_x, from.min_y, from.min_z),
+            max: glam::IVec3::new(from.max_x, from.max_y, from.max_z),
+        };
+        let context = self.context(seed, source);
+        let reaching = self.manager.references(&context, pos.x, pos.z);
+        reaching
+            .iter()
+            .filter_map(|(starts, index)| {
+                let start = &starts[*index];
+                let pieces = start
+                    .pieces
+                    .iter()
+                    .map(|piece| block_box(piece.placed_bbox()));
+                KnownStructure::of(pos, start.def().name, block_box(start.bbox), pieces)
+            })
+            .collect()
     }
 
     /// A statically dispatched context over the generator's native primitives.

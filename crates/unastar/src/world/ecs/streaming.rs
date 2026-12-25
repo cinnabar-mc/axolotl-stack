@@ -693,6 +693,9 @@ pub struct ColumnLoads {
     retries: HashMap<(i32, i32), LoadRetry>,
     /// Calls of [`Self::drain`]: one a tick.
     drains: u64,
+    /// What a tick waits for in tests ([`tick_waits`]).
+    #[cfg(test)]
+    pub(crate) waits: tick_waits::Waits,
 }
 
 impl Default for ColumnLoads {
@@ -710,6 +713,8 @@ impl Default for ColumnLoads {
             held: Vec::new(),
             retries: HashMap::new(),
             drains: 0,
+            #[cfg(test)]
+            waits: tick_waits::Waits::default(),
         }
     }
 }
@@ -848,6 +853,8 @@ impl ColumnLoads {
         ids: BlockNetworkIds,
         stats: &StreamStats,
     ) {
+        #[cfg(test)]
+        self.waits.reencoding();
         let tx = self.tx.clone();
         let stats = stats.clone();
         spawn_job(runtime, async move {
@@ -1069,6 +1076,9 @@ impl ColumnLoads {
         true
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tick_waits;
 
 /// One unload write in flight. It always reports back: when the write ends,
 /// or, if the job is dropped first (its task panicked or the runtime shut

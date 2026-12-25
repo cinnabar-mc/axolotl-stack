@@ -1,5 +1,6 @@
 //! Server configuration.
 
+use crate::command::exec::PermissionLevel;
 use crate::entity::components::GameMode;
 use crate::protection::Protection;
 use crate::world::WorldConfig;
@@ -26,12 +27,19 @@ pub struct ServerConfig {
     pub protection: Protection,
     /// XUIDs of the players given operator permission on join.
     pub operators: Vec<String>,
+    /// The level of players without one of their own, never operator (BDS
+    /// `default-player-permission-level`).
+    pub default_player_permission_level: PermissionLevel,
     /// Whether players are authenticated with Xbox Live (`/allowlist on`
     /// refuses without it, like BDS).
     pub online_mode: bool,
     /// Whether only allowlisted players may join (BDS `allow-list`).
     pub allow_list: bool,
-    /// Simulation distance in chunks.
+    /// The world's name (BDS `level-name`).
+    pub level_name: String,
+    /// Minutes after which a player who does nothing is kicked; 0 never.
+    pub player_idle_timeout: u32,
+    /// Simulation distance in chunks (BDS `tick-distance`).
     /// Chunks within this range of ANY player get random ticks and entity updates.
     /// Independent of the view distance a client is granted.
     pub simulation_distance: i32,
@@ -54,8 +62,11 @@ impl Default for ServerConfig {
             block_network_ids: crate::registry::block::BlockNetworkIds::Hashed,
             protection: Protection::default(),
             operators: Vec::new(),
+            default_player_permission_level: PermissionLevel::Member,
             online_mode: false,
             allow_list: false,
+            level_name: "default".into(),
+            player_idle_timeout: 0,
             simulation_distance: 6,  // 2 more than default view
             chunk_unload_ticks: 100, // 5 second grace period
             world: WorldConfig::default(),

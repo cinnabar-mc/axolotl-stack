@@ -19,9 +19,11 @@ use crate::world::generator::{
     DecorationRegion, Generator, JavaGenerator, NativeBiome, ProtoChunk, QuartBiomes, SpawnPoint,
     WorldGenRegion,
 };
+use crate::world::known_structures::KnownStructure;
 use std::ops::Range;
 use unastar_noise::overworld_biome_source::find_bedrock;
 
+mod known;
 mod locate;
 
 /// BDS-data-driven surfaces/carvers/features over the shared noise terrain.
@@ -33,6 +35,8 @@ pub struct BedrockGenerator {
     // structure queries. Cache eviction affects work only, never generated output.
     noise_heights: ChunkCache<[i32; 256]>,
     surface_heights: ChunkCache<[i32; 256]>,
+    /// The structures that start in a chunk (`known`): a start reaches into many.
+    starts: ChunkCache<Vec<known::Start>>,
 }
 
 impl BedrockGenerator {
@@ -43,6 +47,7 @@ impl BedrockGenerator {
             decorator: Decorator::new(seed),
             noise_heights: ChunkCache::new(128),
             surface_heights: ChunkCache::new(128),
+            starts: ChunkCache::new(512),
         }
     }
 
@@ -276,5 +281,9 @@ impl Generator for BedrockGenerator {
 
     fn finder(&self) -> Option<&dyn crate::world::generator::Finder> {
         Some(self)
+    }
+
+    fn structures_in(&self, pos: ChunkPos) -> Vec<KnownStructure> {
+        self.known_structures(pos)
     }
 }

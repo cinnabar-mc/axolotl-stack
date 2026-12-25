@@ -19,6 +19,7 @@ use unastar::registry::block::StateValue;
 use unastar::world::ChunkPos;
 use unastar::world::block_entity::BlockEntity;
 use unastar::world::chunk::{BlockStateSpace, Chunk};
+use unastar::world::generator::bedrock::BedrockGenerator;
 use unastar::world::generator::bedrock::adapter::RegionWorld;
 use unastar::world::generator::bedrock::generated::{self, bb, props};
 use unastar::world::generator::bedrock::rng::BedrockRandom;
@@ -26,7 +27,9 @@ use unastar::world::generator::bedrock::structures::{self, Piece, Structure, Tab
 use unastar::world::generator::bedrock::world::{BlockPos, BlockWorld, Ctx, NoiseSource};
 use unastar::world::generator::proto::DenseBlocks;
 use unastar::world::generator::region::SLOT_OFFSETS;
-use unastar::world::generator::{DecorationRegion, JavaDimension, ProtoChunk, QuartBiomes};
+use unastar::world::generator::{
+    DecorationRegion, Generator, JavaDimension, ProtoChunk, QuartBiomes,
+};
 use unastar_packs::nbt;
 use unastar_packs::packs::{Family, PackStack};
 
@@ -1191,6 +1194,34 @@ impl BlockWorld for Sparse {
     fn above_top_solid(&mut self, _: i32, _: i32) -> i32 {
         MIN_Y
     }
+}
+
+/// The chunk a camp or a ruin of BDS starts in knows the structure by its name:
+/// monsters, `/locate` and the saved record go by that.
+#[test]
+fn chunks_know_the_camps_and_ruins_of_bds() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/bds_1_26_51_jigsaw_structures.json")).unwrap();
+    on_a_big_stack(move || {
+        let places = fixture["structures"].as_array().unwrap();
+        let mut known = 0;
+        for seed in [12345, 1] {
+            let generator = BedrockGenerator::new(seed);
+            for place in places.iter().filter(|place| place["seed"] == seed) {
+                let [x, z] = [0, 1].map(|axis| place["located"][axis].as_i64().unwrap() as i32);
+                let at = ChunkPos::new((x + 8) >> 4, (z + 8) >> 4);
+                let found = generator.structures_in(at);
+                let names: Vec<&str> = found.iter().map(|found| &*found.name).collect();
+                if names.iter().any(|name| place["structure"] == *name) {
+                    known += 1;
+                } else {
+                    println!("{} at ({x}, {z}) is {names:?}", place["structure"]);
+                }
+            }
+        }
+        println!("{known} of {} structures known", places.len());
+        assert!(known * 10 >= places.len() * 9);
+    });
 }
 
 /// 30 camps and two trail ruins BDS generated: the start is in the chunk

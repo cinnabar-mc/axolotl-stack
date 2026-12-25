@@ -7,8 +7,8 @@ use unastar_data::blocks::{BlockData, StateValue};
 
 use super::rules::SpawnEntry;
 use crate::entity::mob::constants::{
-    MATERIAL_ICE, MATERIAL_LAVA, MATERIAL_WATER, SPAWN_FULL_TICK_RANGE, SPAWN_OPEN_MATERIALS,
-    SPAWN_SHORT_TICK_RANGE, SPAWN_SHORT_TICK_RANGE_DISTANCE,
+    MATERIAL_BUBBLES, MATERIAL_ICE, MATERIAL_LAVA, MATERIAL_WATER, SPAWN_FULL_TICK_RANGE,
+    SPAWN_OPEN_MATERIALS, SPAWN_SHORT_TICK_RANGE, SPAWN_SHORT_TICK_RANGE_DISTANCE,
 };
 use crate::entity::systems::physics::BlockSource;
 use crate::registry::BlockRegistry;
@@ -131,17 +131,19 @@ pub(super) fn spawn_position_ok(
         return false;
     }
     let feet_material = material(world, blocks, feet);
-    if (feet_material == MATERIAL_WATER) != entry.underwater
+    // Water too, for whose rule does not refuse it (`disallow_spawns_in_bubble`).
+    let bubbles = feet_material == MATERIAL_BUBBLES;
+    if (bubbles || feet_material == MATERIAL_WATER) != entry.underwater
         || (feet_material == MATERIAL_LAVA) != entry.lava
     {
         return false;
     }
-    let ground_name = blocks
-        .get_by_runtime_id(ground)
-        .map(|entry| entry.string_id.as_str());
+    if entry.avoids_bubbles && bubbles {
+        return false;
+    }
     if matches!(
-        ground_name,
-        Some("minecraft:bedrock" | "minecraft:invisible_bedrock" | "minecraft:barrier")
+        blocks.block_id(ground),
+        Some(BlockId::BEDROCK | BlockId::INVISIBLE_BEDROCK | BlockId::BARRIER)
     ) {
         return false;
     }

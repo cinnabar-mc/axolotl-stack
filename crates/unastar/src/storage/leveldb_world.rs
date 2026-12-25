@@ -5,18 +5,21 @@
 use async_trait::async_trait;
 use bleveldb::options::Compression;
 use bleveldb::{DB, Options, ReadOptions, WriteBatch};
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 use tokio::task;
 
-use crate::storage::keys;
+use crate::dimension::{Dimension, DimensionRules};
 use crate::storage::leveldb::Database;
 use crate::storage::provider::{
     ChunkColumn, StorageError, StorageResult, StoredActor, WorldProvider,
 };
+use crate::storage::{bds_structures, keys};
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::DATA3D_HEIGHTMAP_LEN;
-use crate::world::{Chunk, ChunkPos};
+use crate::world::known_structures::{Known, KnownStructure};
+use crate::world::{Chunk, ChunkPos, known_structures};
 
 /// LevelDB-based world provider.
 ///
@@ -59,6 +62,149 @@ impl LevelDBWorldProvider {
             .await
             .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
     }
+}
+
+/// The height of the dimension with the key id `dim`, whose sections a column's
+/// Data3D has.
+fn height_of(dim: i32) -> Range<i32> {
+    Dimension::try_from(dim).map_or(Chunk::STORAGE, |dimension| {
+        DimensionRules::vanilla(dimension).build
+    })
+}
+
+/// Whether the chunk at `pos` has a key that says BDS saved it: the hash of its
+/// metadata, or our note ([`keys::of_bds_key`]).
+fn has_key_of_bds(
+    get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
+    pos: ChunkPos,
+    dim: i32,
+) -> StorageResult<bool> {
+    let hash = keys::chunk_key(pos, dim, &[keys::KEY_METADATA_HASH]);
+    Ok(get(hash)?.is_some() || get(keys::of_bds_key(pos, dim))?.is_some())
+}
+
+/// Whether the chunk at `pos` is stored with a version we never wrote. So a chunk of a
+/// BDS from before the hash is known, until we save it.
+fn has_version_of_bds(
+    get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
+    pos: ChunkPos,
+    dim: i32,
+) -> StorageResult<bool> {
+    let version = get(keys::version_key(pos, dim))?;
+    Ok(version.is_some_and(|version| version != [keys::CHUNK_VERSION]))
+}
+
+/// The structures the chunk at `pos` was saved with. Those of the kinds BDS lists
+/// are in BDS's record, which BDS spawns by and may change; the others in ours. A
+/// chunk BDS made never has them guessed from the seed: another generator made it.
+/// `None` for a chunk of ours from before the records.
+fn structures(
+    db: &DB,
+    options: &ReadOptions,
+    pos: ChunkPos,
+    dim: i32,
+) -> StorageResult<Option<Known>> {
+    let get = |key: Vec<u8>| db.get(&key, options).map_err(StorageError::Database);
+    let unreadable = |whose: &str| {
+        tracing::warn!(
+            chunk = ?(pos.x, pos.z),
+            whose,
+            "The record of the chunk's structures is unreadable"
+        );
+    };
+    let ours = get(keys::structures_key(pos, dim))?.and_then(|record| {
+        let known = known_structures::decode(pos, &record);
+        if known.is_none() {
+            unreadable("ours");
+        }
+        known
+    });
+    let Some(record) = get(keys::bds_structures_key(pos, dim))? else {
+        // Ours has the kinds of BDS too when it was written before BDS's record was.
+        if ours.is_some() {
+            return Ok(ours);
+        }
+        let by_bds = has_key_of_bds(get, pos, dim)? || has_version_of_bds(get, pos, dim)?;
+        return Ok(by_bds.then(Known::default));
+    };
+    let Some(mut known) = bds_structures::decode(pos, &record) else {
+        unreadable("of BDS");
+        return Ok(Some(ours.unwrap_or_default()));
+    };
+    let listed = known.len();
+    for structure in ours.iter().flat_map(|ours| ours.iter()) {
+        if known[..listed]
+            .iter()
+            .all(|of_bds| of_bds.name != structure.name)
+        {
+            known.push(structure.clone());
+        }
+    }
+    Ok(Some(known.into()))
+}
+
+/// What to write over BDS's record in `stored`, one that can be read, when the chunk at
+/// `pos` is saved knowing `known`. `None` leaves what is there, byte for byte, as it
+/// says the same. `hold_back`: a chunk without a record gets the one that keeps BDS
+/// from adding structures.
+fn new_bds_record(
+    pos: ChunkPos,
+    stored: Option<&[u8]>,
+    known: &[KnownStructure],
+    hold_back: bool,
+) -> Option<Vec<u8>> {
+    let content = |record: &[u8]| bds_structures::content(pos, record);
+    let record = bds_structures::encode(pos, known);
+    let known = record.as_deref().map(content).unwrap_or_default();
+    let changed = match stored {
+        Some(stored) => content(stored) != known,
+        None => hold_back || !known.is_empty(),
+    };
+    changed.then(|| record.unwrap_or_else(|| bds_structures::NOTHING.to_vec()))
+}
+
+/// Puts the structures `known` of the chunk at `pos` into `batch`: those BDS lists into
+/// BDS's record, the others into ours. A record of BDS that cannot be read stays for
+/// who can read it, and ours has them all.
+fn put_structures(
+    db: &Database,
+    batch: &mut WriteBatch,
+    pos: ChunkPos,
+    dim: i32,
+    known: &[KnownStructure],
+) -> StorageResult<()> {
+    let get = |key: Vec<u8>| db.get(&key);
+    let key = keys::bds_structures_key(pos, dim);
+    let stored = db.get(&key)?;
+    let readable = stored
+        .as_deref()
+        .is_none_or(|record| bds_structures::decode(pos, record).is_some());
+    let ours: Vec<_> = known
+        .iter()
+        .filter(|structure| !readable || !bds_structures::lists(structure))
+        .cloned()
+        .collect();
+    batch.put(
+        &keys::structures_key(pos, dim),
+        &known_structures::encode(&ours),
+    );
+    if !readable {
+        return Ok(());
+    }
+    // A chunk BDS made has what its seed says already, and no record BDS made in the
+    // End was seen.
+    let mut hold_back = stored.is_none()
+        && !matches!(Dimension::try_from(dim), Ok(Dimension::TheEnd))
+        && !has_key_of_bds(get, pos, dim)?;
+    if hold_back && has_version_of_bds(get, pos, dim)? {
+        // This save takes the version away.
+        batch.put(&keys::of_bds_key(pos, dim), &[1]);
+        hold_back = false;
+    }
+    if let Some(record) = new_bds_record(pos, stored.as_deref(), known, hold_back) {
+        batch.put(&key, &record);
+    }
+    Ok(())
 }
 
 #[async_trait]
@@ -117,7 +263,7 @@ impl WorldProvider for LevelDBWorldProvider {
                                 )
                             })
                         } else {
-                            chunk.decode_biomes_disk(&data)
+                            chunk.decode_biomes_disk_of(&data, &height_of(dim))
                         };
                         decoded.map_err(|e| {
                             StorageError::Deserialization(format!(
@@ -147,6 +293,10 @@ impl WorldProvider for LevelDBWorldProvider {
                                 )));
                             }
                         }
+                    }
+
+                    if let Some(known) = structures(db, &read_opts, pos, dim)? {
+                        chunk.set_known_structures(known);
                     }
 
                     let mut column = ChunkColumn::new(chunk);
@@ -203,7 +353,7 @@ impl WorldProvider for LevelDBWorldProvider {
         let finalisation_key = keys::finalisation_key(pos, dim);
 
         // Encode chunk data
-        let biome_data = col.chunk.encode_biomes_disk();
+        let biome_data = col.chunk.encode_biomes_disk_of(&height_of(dim));
         let biome_key = keys::biome_key(pos, dim);
         let block_entities_key = keys::block_entities_key(pos, dim);
         let actor_digest_key = keys::entity_ids_key(pos, dim);
@@ -243,6 +393,8 @@ impl WorldProvider for LevelDBWorldProvider {
             .map(|(y_index, record)| (keys::subchunk_key(pos, dim, y_index), record))
             .collect();
 
+        let known = col.chunk.known_structures().map(<[_]>::to_vec);
+
         self.blocking(move |db| {
             let mut batch = WriteBatch::new();
 
@@ -254,6 +406,10 @@ impl WorldProvider for LevelDBWorldProvider {
 
             // Biomes
             batch.put(&biome_key, &biome_data);
+
+            if let Some(known) = known {
+                put_structures(db, &mut batch, pos, dim, &known)?;
+            }
 
             // Subchunks
             for (key, data) in subchunk_entries {
@@ -428,6 +584,212 @@ mod tests {
         );
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A chunk BDS made has the structures BDS wrote, or none, never ones to be
+    /// guessed; its record stays when the chunk is saved again.
+    #[tokio::test]
+    async fn a_chunk_of_bds_has_the_structures_bds_wrote() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        for recorded in bds_structures::tests::recorded() {
+            let (pos, dim) = (recorded.pos(), recorded.dimension);
+            let bytes = recorded.bytes();
+            let key = keys::bds_structures_key(pos, dim);
+            put(&provider, &keys::version_key(pos, dim), &[41]);
+            put(&provider, &key, &bytes);
+            let loaded = provider.load_column(pos, dim).await?.unwrap();
+            let written = bds_structures::decode(pos, &bytes).unwrap();
+            assert!(!written.is_empty());
+            assert_eq!(loaded.chunk.known_structures(), Some(&written[..]));
+            provider.save_column(pos, dim, &loaded).await?;
+            assert_eq!(provider.db.get(&key).unwrap(), Some(bytes));
+            let again = provider.load_column(pos, dim).await?.unwrap();
+            assert_eq!(again.chunk.known_structures(), Some(&written[..]));
+        }
+        let pos = ChunkPos::new(50, 50);
+        put(&provider, &keys::version_key(pos, 0), &[41]);
+        let unknown = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(unknown.chunk.known_structures(), None);
+        let hash = keys::chunk_key(pos, 0, &[keys::KEY_METADATA_HASH]);
+        put(&provider, &hash, &[0; 8]);
+        let by_bds = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(by_bds.chunk.known_structures(), Some(&[][..]));
+        // Nothing holds BDS back in a chunk it made.
+        provider.save_column(pos, 0, &by_bds).await?;
+        let key = keys::bds_structures_key(pos, 0);
+        assert_eq!(provider.db.get(&key).unwrap(), None);
+        Ok(())
+    }
+
+    /// BDS adds the structures of its seed to a chunk without a record, so one of ours
+    /// that has none says so, once, and where BDS has any.
+    #[tokio::test]
+    async fn a_chunk_of_ours_without_structures_says_so_to_bds() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(4, -9);
+        let mut column = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+        let of_bds = |dim| provider.db.get(&keys::bds_structures_key(pos, dim));
+        // Nobody knows yet what the chunk has.
+        provider.save_column(pos, 0, &column).await?;
+        assert_eq!(of_bds(0).unwrap(), None);
+        column.chunk.set_known_structures(Known::default());
+        for (dim, record) in [
+            (0, Some(bds_structures::NOTHING)),
+            (1, Some(bds_structures::NOTHING)),
+            (2, None),
+        ] {
+            provider.save_column(pos, dim, &column).await?;
+            assert_eq!(of_bds(dim).unwrap().as_deref(), record);
+        }
+        Ok(())
+    }
+
+    /// A chunk saved while its record of BDS could not be read has the structures once
+    /// it can be, and keeps those only our record names.
+    #[tokio::test]
+    async fn a_record_of_bds_is_not_hidden_by_ours() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let recorded = &bds_structures::tests::recorded()[0];
+        let (pos, dim) = (recorded.pos(), recorded.dimension);
+        let good = recorded.bytes();
+        let written = bds_structures::decode(pos, &good).unwrap();
+        // Of a version we do not know.
+        let mut unknown = good.clone();
+        unknown[0] = 9;
+        let key = keys::chunk_key(pos, dim, &[keys::KEY_BDS_STRUCTURES]);
+        put(&provider, &keys::version_key(pos, dim), &[41]);
+        put(&provider, &key, &unknown);
+        let loaded = provider.load_column(pos, dim).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), Some(&[][..]));
+        provider.save_column(pos, dim, &loaded).await?;
+        assert_eq!(provider.db.get(&key).unwrap(), Some(unknown));
+
+        put(&provider, &key, &good);
+        let mut loaded = provider.load_column(pos, dim).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), Some(&written[..]));
+
+        let mut all = written.clone();
+        all.push(known_structures::KnownStructure {
+            name: "minecraft:mineshaft".into(),
+            ..written[0].clone()
+        });
+        loaded.chunk.set_known_structures(all.clone().into());
+        provider.save_column(pos, dim, &loaded).await?;
+        let loaded = provider.load_column(pos, dim).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), Some(&all[..]));
+        Ok(())
+    }
+
+    /// A record of BDS that cannot be read keeps its bytes also when the chunk knows
+    /// structures of the kinds in it, which our record has then.
+    #[tokio::test]
+    async fn an_unreadable_record_of_bds_is_never_written_over() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(3, 4);
+        let known = known_structures::tests::reaching(pos);
+        let key = keys::bds_structures_key(pos, 1);
+        put(&provider, &key, &[9; 40]);
+        let mut column = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+        column.chunk.set_known_structures(known.clone().into());
+        for _ in 0..2 {
+            provider.save_column(pos, 1, &column).await?;
+            assert_eq!(provider.db.get(&key).unwrap(), Some(vec![9; 40]));
+            column = provider.load_column(pos, 1).await?.unwrap();
+            assert_eq!(column.chunk.known_structures(), Some(&known[..]));
+        }
+        Ok(())
+    }
+
+    /// A chunk of a BDS from before the hash is known by its version, and is not taken
+    /// for ours after we saved it either.
+    #[tokio::test]
+    async fn a_chunk_of_an_old_bds_is_not_ours() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(-8, 1);
+        put(&provider, &keys::version_key(pos, 0), &[22]);
+        for _ in 0..3 {
+            let loaded = provider.load_column(pos, 0).await?.unwrap();
+            assert_eq!(loaded.chunk.known_structures(), Some(&[][..]));
+            provider.save_column(pos, 0, &loaded).await?;
+            let record = provider.db.get(&keys::bds_structures_key(pos, 0));
+            assert_eq!(record.unwrap(), None);
+        }
+        Ok(())
+    }
+
+    /// The structures of a chunk are kept under a key of ours. An unreadable
+    /// record is as none, and saving a chunk that knows none leaves it alone.
+    /// Those BDS lists are under BDS's key and not under ours, and BDS's word counts.
+    #[tokio::test]
+    async fn structures_are_kept_beside_the_chunk() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(-2, 7);
+        let mut column = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+        for dim in [0, 1] {
+            for known in [Vec::new(), known_structures::tests::reaching(pos)] {
+                column.chunk.set_known_structures(known.clone().into());
+                provider.save_column(pos, dim, &column).await?;
+                let loaded = provider.load_column(pos, dim).await?.unwrap();
+                assert_eq!(loaded.chunk.known_structures(), Some(&known[..]));
+            }
+        }
+        let ours = known_structures::tests::reaching(pos).pop().unwrap();
+        let shipwreck = known_structures::KnownStructure {
+            name: "minecraft:shipwreck".into(),
+            ..ours.clone()
+        };
+        let both = [ours, shipwreck];
+        column.chunk.set_known_structures(both.to_vec().into());
+        provider.save_column(pos, 0, &column).await?;
+        let loaded = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), Some(&both[..]));
+        let (key, of_bds) = (
+            keys::structures_key(pos, 0),
+            keys::bds_structures_key(pos, 0),
+        );
+        let written = provider.db.get(&key).unwrap().unwrap();
+        let written = known_structures::decode(pos, &written).unwrap();
+        assert_eq!(written[..], both[1..]);
+        assert!(provider.db.get(&of_bds).unwrap().is_some());
+
+        // BDS took the fortress away.
+        let mut batch = WriteBatch::new();
+        batch.delete(&of_bds);
+        provider.db.write(&batch).unwrap();
+        let loaded = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), Some(&both[1..]));
+
+        // Made again without one, the chunk has the record that holds BDS back.
+        provider.save_column(pos, 0, &column).await?;
+        let mut other = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+        other.chunk.set_known_structures(Known::default());
+        provider.save_column(pos, 0, &other).await?;
+        let nothing = provider.db.get(&of_bds).unwrap();
+        assert_eq!(nothing.as_deref(), Some(bds_structures::NOTHING));
+        let loaded = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), Some(&[][..]));
+
+        // A world saved before BDS's record was written has all in ours.
+        let mut batch = WriteBatch::new();
+        batch.delete(&of_bds);
+        provider.db.write(&batch).unwrap();
+        put(&provider, &key, &known_structures::encode(&both));
+        let loaded = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), Some(&both[..]));
+
+        put(&provider, &key, &[1, 9, 9]);
+        let loaded = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), None);
+        provider.save_column(pos, 0, &loaded).await?;
+        let kept = provider.db.get(&key).unwrap();
+        assert_eq!(kept.as_deref(), Some(&[1, 9, 9][..]));
+        Ok(())
     }
 
     /// A stored subchunk the loader can't decode fails the column load, so the

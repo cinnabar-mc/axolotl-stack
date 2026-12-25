@@ -780,3 +780,53 @@ regions lie on the lane machine in `C:/Users/jvigu/bds/runtime-1.26.51/captures/
    seeds like the bastions'. Of 21 end cities looked at, this one alone showed a dragon head and an elytra; four more showed a brewing stand, so their ships may have been cut off by the 8 x 8 chunks looked at. No mobs are in the files.
 5. **The End, seed 12345**, both areas whole in `bds_1_26_51_seed_12345_end_outer.json`: `chorus`, chunks 68..75 x 10..17 (2,129 chorus plants, 273 flowers, all of them `age` 5), and
    `islands`, chunks 72..79 x -10..-3, where only 3,828 end stone blocks stand; 53 of the 128 chunks are empty.
+
+## The structures BDS saves with a chunk (tag 119)
+
+Read from copies of 72 worlds plain BDS 1.26.51 saved. None has a record of tag 57,
+the spawn areas of older versions. Some chunks with a structure have one of tag 119
+instead; saving an edited chunk of a flat world deletes that key. The layout is in
+[bds_structures.rs](../../crates/unastar/src/storage/bds_structures.rs), and every
+one of about two thousand records fitted it.
+
+- Listed: `minecraft:fortress`, `minecraft:pillager_outpost`, `minecraft:trail_ruins`,
+  `minecraft:trial_chambers` and the abandoned camps. Later, kind by kind
+  (`crates/unastar-data/data/measured/structure_records.json`): also `minecraft:monument`,
+  `minecraft:swamp_hut`, `minecraft:desert_pyramid`, `minecraft:jungle_pyramid` and
+  `minecraft:igloo`, and none for villages, mansions, mineshafts, strongholds, ancient
+  cities, shipwrecks, ocean ruins, buried treasure, ruined portals, bastions and end cities.
+- A record has the box around the structure and the boxes of its pieces, all cut to the
+  chunk. A chunk that only the box around it reaches has a record without pieces.
+- 24 boxes are inside out (the greatest corner below the least) and hold nothing.
+
+**BDS spawns by the record**, not by the seed (`structure_record` of the technical sweep). A record written by hand onto a
+plain floor of nether brick brought the fortress's five kinds, where there were none before, and BDS kept it. Records deleted
+from a real fortress were there again after the next session. So the server writes the record for its own chunks too.
+
+**To a saved chunk without a record BDS adds what its own seed has there**, whoever made the chunk. An empty record is deleted
+at the next save; a name with one box that is inside out stays. So a chunk of ours without any of these kinds gets that
+record, 88 bytes, once. It is not left out for the Bedrock-style generator, as its placement was never compared with BDS's.
+The End gets none: no record was seen there. Played once: without a record 4 of 25 chunks got a fortress of the other seed and
+6 of 25 its trial chambers, with the box 0 of 24 and 0 of 24, and the box stayed. Monuments, outposts, trail ruins, swamp huts
+and camps came to no saved chunk, with or without it (one place each). BDS turns the order of the boxes round at every save,
+so records are compared by what they say.
+
+## Where a fortress's mobs come
+
+From the same recordings, normal difficulty, every mob taken away as it came: a real fortress of seed 12345 with a player at
+(41, 70, 826), and a floor of 97 x 97 with a netherrack roof whose chunks each got a record of one piece.
+
+- **In the middle of a piece.** On the floor every herd stood on one of two blocks of its chunk, the middle of the floor and
+  of the roof's top. In the fortress 212 of 214 blazes and wither skeletons stood in the middle of a piece as the record cuts
+  it to the chunk, on a floor inside it; two stood a block beside. The middle of the box around the fortress saw none.
+  Fixture: `crates/unastar/src/entity/spawning/testdata/bds-fortress-spots.json` (the chunks whose record we have).
+- **No brick needed**: soul soil, soul sand and netherrack did as well when they were in the middle of a piece. Q18's "very
+  nearly only on its bricks" and its "none nearer than 32 blocks" come from where those few places are.
+- **Not nearer than 24 blocks**, like other mobs.
+- **How often**: chunks with one piece had 11 to 14 herds in 2,400 ticks, where the rate of a chunk's turn (11 in 2,000 a
+  tick) gives 13. Chunks with two pieces had 8 to 14 and one with five 11 and 16, so a turn is for one piece. Now and then two
+  pieces of a chunk had a herd in the same tick (12 of 186 times), which is not copied.
+- **Which kind** (herds on the floor, both runs): blaze 239, wither skeleton 232, magma cube 253, skeleton 289 and zombified
+  piglin 372, of which the biome brings some of the last two. On the brick alone 209, 215, 231, 241 and 239: as frequent as one
+  another. In the fortress magma cubes came less often, 52 times against 139 blazes: perhaps for want of room.
+- **Herds**: zombified piglins alone, the others 2 (678) or 3 (315).

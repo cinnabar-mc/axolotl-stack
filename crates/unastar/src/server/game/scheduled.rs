@@ -4,60 +4,58 @@
 //! buttons, which pop back up).
 //!
 //! A block may wait more than once; each wait counts. What comes due in a chunk
-//! that is not loaded goes on in the tick after the chunk is back
-//! ([`wake_chunk`]). A restart forgets every wait: a block that must not stand
-//! still for good after one also goes on by something else (a random tick, a
-//! change beside it). Whoever schedules without end must bound its work itself,
+//! that does not tick, or is not loaded, comes in the chunk's first tick back
+//! ([`chunk_work`]). Waits are saved with their chunk (`super::waits`); a block
+//! of a world saved without them waits anew if its state shows that it does
+//! ([`wait_of`]), or goes on by something else (a random tick, a change beside it).
+//! Whoever schedules without end must bound its work itself,
 //! as scaffolding does; the queue is as long as the blocks that wait.
 //!
-//! Liquids, redstone, fire and falling blocks keep queues of their own: BDS
-//! orders those differently.
+//! Liquids and falling blocks keep queues of their own, which take turns with this
+//! one ([`chunk_work`]); so do redstone and fire, which run apart.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
 
-use super::block_use::pop_up_button;
+use super::block_update::frosted_ice::LOADED_LOOK;
+use super::block_update::stepped;
+use super::block_use::{button_wait, pop_up_button};
+use super::chunk_work::{self, Column, Due, Waits};
+use super::redstone::daylight;
 use super::types::BlockRegistryResource;
 use crate::entity::systems::BlockSource;
-use crate::registry::block::BlockId;
-use crate::world::ecs::{ChunkData, world_to_chunk_coords};
+use crate::registry::block::{BlockEntry, BlockId};
 
 /// Most scaffolding checked in one tick. Each may leave an item or a falling
 /// block, so a large scaffold coming down is spread over the ticks after it.
 const MAX_SCAFFOLD_CHECKS: usize = 256;
-/// Most waits kept for chunks that are not loaded; more are forgotten (a safety
-/// limit, some megabytes).
-const MAX_ASLEEP: usize = 1 << 17;
 
-/// Block ticks waiting for their time (of [`ScheduledBlocks::now`]).
+/// Block ticks waiting for their time (that of their chunk,
+/// [`chunk_work::time_at`]).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct ScheduledBlocks {
-    now: u64,
-    due: BTreeMap<u64, Vec<IVec3>>,
-    /// How many ticks each position of `due` waits for.
+    pub(super) waits: Waits,
+    /// How many ticks each position of `waits` waits for.
     waiting: HashMap<IVec3, u32>,
-    /// What came due while its chunk was not loaded, by chunk.
-    asleep: HashMap<(i32, i32), Vec<IVec3>>,
-    sleepers: usize,
 }
 
 impl ScheduledBlocks {
-    fn add(&mut self, pos: IVec3, ticks: u64) {
-        self.due.entry(self.now + ticks).or_default().push(pos);
+    fn add(&mut self, pos: IVec3, at: u64) {
+        self.waits.add(pos, at);
         *self.waiting.entry(pos).or_default() += 1;
     }
 
-    /// Begin the next tick; the positions due in it, the longest waiting first.
-    fn next(&mut self) -> Vec<IVec3> {
-        self.now += 1;
-        let later = self.due.split_off(&(self.now + 1));
-        let due: Vec<IVec3> = std::mem::replace(&mut self.due, later)
-            .into_values()
-            .flatten()
-            .collect();
-        for pos in &due {
+    /// Take what is due in `chunk` at `now`, before `until`.
+    fn take(&mut self, chunk: Column, now: u64, until: Due) -> Vec<IVec3> {
+        let due = self.waits.take(chunk, now, until);
+        self.forget(&due);
+        due
+    }
+
+    fn forget(&mut self, taken: &[IVec3]) {
+        for pos in taken {
             if let Some(waits) = self.waiting.get_mut(pos) {
                 *waits -= 1;
                 if *waits == 0 {
@@ -65,23 +63,27 @@ impl ScheduledBlocks {
                 }
             }
         }
-        due
     }
 
-    fn sleep(&mut self, pos: IVec3) {
-        if self.sleepers < MAX_ASLEEP {
-            self.sleepers += 1;
-            let chunk = world_to_chunk_coords(pos.x, pos.z);
-            self.asleep.entry(chunk).or_default().push(pos);
-        }
+    pub(super) fn unloaded(&mut self, chunk: Column) {
+        let forgotten = self.waits.unloaded(chunk);
+        self.forget(&forgotten);
     }
 }
 
-/// Look at the block at `pos` again in `ticks` ticks.
+/// How many scaffolds were checked in the running tick, all chunks together.
+#[derive(Resource, Debug, Default)]
+struct ScaffoldChecks {
+    tick: u64,
+    count: usize,
+}
+
+/// Look at the block at `pos` again in `ticks` ticks, at least one.
 pub(crate) fn schedule(world: &mut World, pos: IVec3, ticks: u64) {
+    let now = chunk_work::time_at(world, pos);
     world
         .get_resource_or_insert_with(ScheduledBlocks::default)
-        .add(pos, ticks);
+        .add(pos, now + ticks.max(1));
 }
 
 /// Whether the block at `pos` waits for a tick.
@@ -91,32 +93,62 @@ pub(crate) fn is_scheduled(world: &World, pos: IVec3) -> bool {
         .is_some_and(|scheduled| scheduled.waiting.contains_key(&pos))
 }
 
-/// Observer: what came due in a chunk while it was away goes on.
-pub(crate) fn wake_chunk(
-    added: On<Add, ChunkData>,
-    chunks: Query<&ChunkData>,
-    scheduled: Option<ResMut<ScheduledBlocks>>,
-) {
-    let (Ok(chunk), Some(mut scheduled)) = (chunks.get(added.entity), scheduled) else {
-        return;
-    };
-    let at = (chunk.inner.x, chunk.inner.z);
-    for pos in scheduled.asleep.remove(&at).unwrap_or_default() {
-        scheduled.sleepers -= 1;
-        scheduled.add(pos, 1);
+/// The ticks the block `state` of `entry` waits for at first, as far as its state
+/// shows it: a pressed button, a tilting leaf, frosted ice, a daylight detector, a
+/// vault and a trial spawner.
+pub(super) fn wait_of(entry: &BlockEntry, state: u32) -> Option<u64> {
+    button_wait(entry, state)
+        .or_else(|| stepped::tilt_wait(entry, state))
+        .or_else(|| (entry.block_id() == BlockId::FROSTED_ICE).then_some(LOADED_LOOK))
+        .or_else(|| {
+            matches!(entry.block_id(), BlockId::VAULT | BlockId::TRIAL_SPAWNER).then_some(1)
+        })
+        .or_else(|| daylight::is_detector(entry).then_some(1))
+}
+
+/// The blocks that wait for a look, and the ticks until it (`super::waits`).
+pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
+    world
+        .get_resource::<ScheduledBlocks>()
+        .map_or_else(Vec::new, |blocks| blocks.waits.left(world))
+}
+
+/// Look at the blocks of a chunk that loaded once those ticks are over, at each
+/// that does not wait already.
+pub(super) fn resume(world: &mut World, waiting: impl IntoIterator<Item = (IVec3, u64)>) {
+    for (pos, ticks) in waiting {
+        if !is_scheduled(world, pos) {
+            schedule(world, pos, ticks);
+        }
     }
 }
 
-/// System (exclusive: edits chunks), once a server tick: the blocks whose time
-/// has come.
-pub(crate) fn tick_scheduled_blocks(world: &mut World) {
+/// The first wait of `chunk` that is over.
+pub(super) fn first(world: &World, chunk: Column, now: u64) -> Option<Due> {
+    world
+        .get_resource::<ScheduledBlocks>()?
+        .waits
+        .first(chunk, now)
+}
+
+/// The blocks of `chunk` whose time has come before `until`.
+pub(super) fn tick_chunk(world: &mut World, chunk: Column, now: u64, until: Due) {
     let due = world
         .get_resource_or_insert_with(ScheduledBlocks::default)
-        .next();
+        .take(chunk, now, until);
+    if due.is_empty() {
+        return;
+    }
+    let mut checks = world.get_resource_or_init::<ScaffoldChecks>();
+    if checks.tick != now {
+        *checks = ScaffoldChecks {
+            tick: now,
+            count: 0,
+        };
+    }
     let mut scaffolds = HashSet::new();
     for pos in due {
         let Some(state) = world.block_at(pos) else {
-            world.resource_mut::<ScheduledBlocks>().sleep(pos);
             continue;
         };
         let Some(entry) = world
@@ -129,7 +161,9 @@ pub(crate) fn tick_scheduled_blocks(world: &mut World) {
             if !scaffolds.insert(pos) {
                 continue;
             }
-            if scaffolds.len() > MAX_SCAFFOLD_CHECKS {
+            let mut checks = world.resource_mut::<ScaffoldChecks>();
+            checks.count += 1;
+            if checks.count > MAX_SCAFFOLD_CHECKS {
                 schedule(world, pos, 1);
                 continue;
             }
@@ -146,6 +180,7 @@ mod tests {
     use crate::command::exec::test_support::Harness;
     use crate::registry::BlockRegistry;
     use crate::registry::block::StateValue;
+    use crate::world::ecs::ChunkData;
     use crate::world::ecs::ChunkManager;
 
     const BUTTON: IVec3 = IVec3::new(1, 64, 1);
@@ -175,13 +210,12 @@ mod tests {
         let chunk = chunk.expect("the harness has it loaded");
         let away = world.entity_mut(chunk).take::<ChunkData>().unwrap();
         for _ in 0..5 {
-            tick_scheduled_blocks(world);
+            chunk_work::tick_chunks(world);
         }
-        assert!(!is_scheduled(world, BUTTON), "it came due");
         world.entity_mut(chunk).insert(away);
         assert_eq!(world.block_at(BUTTON), Some(button(1)));
         assert!(is_scheduled(world, BUTTON));
-        tick_scheduled_blocks(world);
+        chunk_work::tick_chunks(world);
         assert_eq!(world.block_at(BUTTON), Some(button(0)));
         assert!(!is_scheduled(world, BUTTON));
     }

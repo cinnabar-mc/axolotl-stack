@@ -22,7 +22,7 @@ use super::cache::ShardedCache;
 use super::morton;
 use super::provider::{ChunkColumn, StorageError, StorageResult, StoredActor, WorldProvider};
 use crate::world::block_entity::BlockEntity;
-use crate::world::{Chunk, ChunkPos};
+use crate::world::{Chunk, ChunkPos, known_structures};
 
 /// Magic bytes at start of each chunk entry.
 const MAGIC: &[u8; 4] = b"BLAZ";
@@ -39,16 +39,20 @@ const INDEX_ENTRY_LEN: usize = 20;
 /// write.
 const MAX_UNFINISHED_ENTRY: u64 = 64 << 20;
 
+/// Version 5 appends the length and the record of the structures that reach into
+/// the chunk (`world::known_structures`), length 0 when they are not known.
 /// Version 4 appends the chunk's actors: count, then per actor its unique ID,
 /// NBT length and fixed-LE actor NBT.
 /// Version 3 appends length-prefixed concatenated fixed-LE block-entity NBT.
 /// Version 2 stores Data3D biomes; version 1's network biomes are skipped.
-const FORMAT_VERSION: u8 = 4;
+const FORMAT_VERSION: u8 = 5;
 
 /// First format version carrying block entities.
 const BLOCK_ENTITIES_VERSION: u8 = 3;
 /// First format version carrying actors.
 const ACTORS_VERSION: u8 = 4;
+/// First format version carrying structures.
+const STRUCTURES_VERSION: u8 = 5;
 
 /// First format version whose biome field is a Data3D value.
 const DATA3D_BIOMES_VERSION: u8 = 2;
@@ -638,6 +642,14 @@ impl BlazeDBProvider {
             out.extend_from_slice(&actor.nbt);
         }
 
+        let structures = col
+            .chunk
+            .known_structures()
+            .map(known_structures::encode)
+            .unwrap_or_default();
+        out.extend_from_slice(&(structures.len() as u32).to_le_bytes());
+        out.extend_from_slice(&structures);
+
         Ok(out)
     }
 
@@ -755,6 +767,19 @@ impl BlazeDBProvider {
                     nbt: nbt.to_vec(),
                 });
                 cursor += len;
+            }
+        }
+        if version >= STRUCTURES_VERSION {
+            let truncated = || StorageError::Deserialization("Truncated structure data".into());
+            let len = data.get(cursor..cursor + 4).ok_or_else(truncated)?;
+            let len = u32::from_le_bytes(len.try_into().unwrap()) as usize;
+            cursor += 4;
+            let end = cursor.checked_add(len).ok_or_else(truncated)?;
+            let record = data.get(cursor..end).ok_or_else(truncated)?;
+            cursor = end;
+            // One that is unknown or unreadable is asked of the generator again.
+            if let Some(known) = known_structures::decode(ChunkPos::new(x, z), record) {
+                column.chunk.set_known_structures(known);
             }
         }
         if cursor != data.len() {
@@ -1000,9 +1025,9 @@ mod tests {
         }
     }
 
-    /// Bytes after the subchunk records of an entry without block entities
-    /// or actors: empty block-entity length plus zero actor count.
-    const EMPTY_TAIL_LEN: usize = 8;
+    /// Bytes after the subchunk records of an entry without block entities,
+    /// actors or structures: a length, a count and a length of zero.
+    const EMPTY_TAIL_LEN: usize = 12;
 
     fn test_column(pos: ChunkPos) -> ChunkColumn {
         let mut chunk = Chunk::new(pos.x, pos.z);
@@ -1186,6 +1211,78 @@ mod tests {
             assert!(BlazeDBProvider::deserialize_chunk(0, 0, version, &valid[..len]).is_err());
         }
         assert!(BlazeDBProvider::deserialize_chunk(0, 0, FORMAT_VERSION + 1, &valid).is_err());
+    }
+
+    /// An entry as format `version` laid it out, put together here and not cut
+    /// from what is written today.
+    fn older(version: u8, column: &ChunkColumn, block_entity: &[u8]) -> Vec<u8> {
+        let biomes = column.chunk.encode_biomes_disk();
+        let mut data = (biomes.len() as u32).to_le_bytes().to_vec();
+        data.extend_from_slice(&biomes);
+        let sections = column.chunk.stored_sections();
+        let sections: Vec<_> = sections
+            .filter_map(|(y, record)| Some((y, record?)))
+            .collect();
+        data.push(sections.len() as u8);
+        for (y, record) in sections {
+            data.push(y as u8);
+            data.extend_from_slice(&(record.len() as u32).to_le_bytes());
+            data.extend_from_slice(&record);
+        }
+        if version >= 3 {
+            data.extend_from_slice(&(block_entity.len() as u32).to_le_bytes());
+            data.extend_from_slice(block_entity);
+        }
+        if version >= 4 {
+            data.extend_from_slice(&1u32.to_le_bytes());
+            data.extend_from_slice(&77i64.to_le_bytes());
+            data.extend_from_slice(&3u32.to_le_bytes());
+            data.extend_from_slice(&[10, 0, 0]);
+        }
+        data
+    }
+
+    /// Columns written by every older version read as they did.
+    #[test]
+    fn columns_of_every_older_version_load() {
+        let mut column = test_column(ChunkPos::new(0, 0));
+        column.chunk.set_biome(7);
+        let chest = BlockEntity::generated([1, 70, 2], "Chest", &[], None, None);
+        let mut nbt = Vec::new();
+        chest.write_disk_nbt(&mut nbt).unwrap();
+        for version in 2..=4 {
+            let data = older(version, &column, &nbt);
+            let loaded = BlazeDBProvider::deserialize_chunk(0, 0, version, &data)
+                .unwrap_or_else(|error| panic!("version {version}: {error}"));
+            assert_eq!(loaded.chunk.get_block(1, 0, 2), 42);
+            assert_eq!(loaded.chunk.biome_at(0, 0, 0), Some(7));
+            let chests = usize::from(version >= 3);
+            assert_eq!(loaded.chunk.block_entities().len(), chests);
+            let actors: Vec<i64> = loaded.actors.iter().map(|actor| actor.unique_id).collect();
+            assert_eq!(actors, vec![77; usize::from(version >= 4)]);
+            assert_eq!(loaded.chunk.known_structures(), None);
+        }
+    }
+
+    /// What a chunk knows of its structures is kept, and so is that it knows
+    /// nothing; an entry of version 4 has none.
+    #[test]
+    fn structures_round_trip_inside_the_chunk_entry() {
+        let pos = ChunkPos::new(4, -1);
+        let mut column = test_column(pos);
+        let load = |column: &ChunkColumn| {
+            let data = BlazeDBProvider::serialize_chunk(column).expect("serialize");
+            BlazeDBProvider::deserialize_chunk(4, -1, FORMAT_VERSION, &data).expect("version 5")
+        };
+        assert_eq!(load(&column).chunk.known_structures(), None);
+        for known in [Vec::new(), known_structures::tests::reaching(pos)] {
+            column.chunk.set_known_structures(known.clone().into());
+            assert_eq!(load(&column).chunk.known_structures(), Some(&known[..]));
+        }
+        let data = BlazeDBProvider::serialize_chunk(&test_column(pos)).expect("serialize");
+        let older = &data[..data.len() - 4];
+        let loaded = BlazeDBProvider::deserialize_chunk(4, -1, ACTORS_VERSION, older).unwrap();
+        assert_eq!(loaded.chunk.known_structures(), None);
     }
 
     #[test]

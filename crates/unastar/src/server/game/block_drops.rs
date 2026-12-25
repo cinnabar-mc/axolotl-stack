@@ -22,7 +22,7 @@ use rand::Rng;
 use tracing::warn;
 use unastar_rules::ids::Enchantment;
 
-use super::items::world_stack;
+use super::items::{saved_stack, world_stack};
 use super::loot::LootContext;
 use super::mining::can_harvest;
 use super::types::{BlockRegistryResource, ItemRegistryResource};
@@ -32,6 +32,7 @@ use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::StateValue;
+use crate::registry::tables::Tables;
 use crate::world::rules::GameRules;
 use unastar_rules::loot::{LootDrop, roll};
 
@@ -93,11 +94,14 @@ pub(crate) fn unheld_drops(world: &mut World, block_runtime_id: u32) -> Vec<Item
 }
 
 /// What a block that water breaks drops: what it drops when it loses its hold,
-/// but for a snow layer, of which BDS 1.26.51 leaves nothing
+/// but for a snow layer and a straw bed, of which BDS 1.26.51 leaves nothing
 /// (`measured/liquids/blocks.json`; a piston breaking one gives its snowball,
 /// `measured/pistons/pistons_blocks.json`).
 pub(crate) fn washed_drops(world: &mut World, block_runtime_id: u32) -> Vec<ItemStack> {
-    if is_block(world, block_runtime_id, BlockId::SNOW_LAYER) {
+    if [BlockId::SNOW_LAYER, BlockId::STRAW_BED]
+        .into_iter()
+        .any(|block| is_block(world, block_runtime_id, block))
+    {
         return Vec::new();
     }
     unheld_drops(world, block_runtime_id)
@@ -131,15 +135,23 @@ fn resolve_drops(
         .string_id
         .strip_prefix("minecraft:")
         .unwrap_or(&block.string_id);
-    let table = unastar_data::loot::get(&format!("blocks/{name}"));
+    // A block of a pack names its table, or drops itself.
+    let own = unastar_data::added::of(block_runtime_id)
+        .and_then(|block| block.facts(block_runtime_id).loot.as_deref());
+    let tables = Tables::of(world);
+    let table = match own {
+        Some(own) => tables.loot_table(own),
+        None => tables.loot_table(&format!("blocks/{name}")),
+    };
     let upper = block.state_value(block_runtime_id, "upper_block_bit") == Some(StateValue::Byte(1));
     let Some(table) = table else {
         if upper {
             return Vec::new();
         }
-        return world_stack(world, &block.string_id, 1)
-            .into_iter()
-            .collect();
+        // One whose pack is gone leaves its item, which works again with the pack.
+        let gone = unastar_data::added::of(block_runtime_id).is_some_and(|b| b.is_placeholder);
+        let itself = if gone { saved_stack } else { world_stack };
+        return itself(world, &block.string_id, 1).into_iter().collect();
     };
     let ctx = LootContext {
         tool,
@@ -147,8 +159,9 @@ fn resolve_drops(
         ..LootContext::default()
     };
     let rolled = {
+        let tables = Tables::of(world);
         let mut rng = world.get_resource_or_init::<EntityRandom>();
-        roll(unastar_data::loot::vanilla(), table, &ctx, &mut rng.0)
+        roll(tables.loot, table, &ctx, &mut rng.0)
     };
     match rolled {
         Ok(drops) => loot_stacks(world, drops)
@@ -616,9 +629,8 @@ mod tests {
     #[test]
     fn blocks_water_breaks_drop_like_bds() {
         use unastar_data::liquids::Reaction;
-        // Gaps of their parity rows: one half of a large fern gave two seeds,
-        // and a straw bed nothing where it gives its item here.
-        const GAPS: [&str; 2] = ["minecraft:large_fern", "minecraft:straw_bed"];
+        // Its two seeds are taken for one of each half (its parity row).
+        const NOT_ALIKE: [&str; 1] = ["minecraft:large_fern"];
         let mut world = world();
         let broken: std::collections::BTreeMap<_, _> = unastar_data::liquids::blocks()
             .iter()
@@ -641,7 +653,7 @@ mod tests {
                 wrong.push(name);
             }
         }
-        assert_eq!(wrong, GAPS);
+        assert_eq!(wrong, NOT_ALIKE);
     }
 
     /// Every sampled cell of the BDS 1.26.51 drop sweep whose drops are fixed:

@@ -79,11 +79,12 @@ use crate::entity::components::{PlayerUuid, Position};
 use crate::entity::mob::persistence::loose::kept::Ages;
 use crate::entity::mob::persistence::{
     ChunkSnapshot, Exchanged, MobUniqueId, Unsaved, actors_to_encode, chunks_awaiting_mob_writes,
-    chunks_with_exchanges, encode_ahead, home_chunk, note_exchanges, snapshot_in_passing,
-    unsaved_chunks,
+    chunks_with_exchanges, encode_ahead, home_chunk, note_exchanges, note_waits,
+    snapshot_in_passing, unsaved_chunks,
 };
 use crate::server::game::roster::OnlineRoster;
 use crate::server::game::types::PlayerStores;
+use crate::server::game::waits::Waits;
 use crate::server::game::{maps, player_record};
 use crate::storage::{ChunkColumn, PlayerData, WorldProvider};
 use crate::world::ChunkPos;
@@ -92,6 +93,7 @@ use crate::world::ecs::{
     ChunkActorStore, ChunkManager, ChunkPosition, ChunkStateFlags, ColumnLoads, SaveInFlight,
     UnloadWritesPaused,
 };
+use crate::world::inhabitants::FirstHome;
 use crate::world::level_data;
 
 const TICKS_PER_SECOND: u64 = 20;
@@ -170,6 +172,8 @@ pub struct Autosave {
     actors: HashMap<ActorRef, u64>,
     /// Causes of failed writes logged since the last pass without one.
     reported: HashSet<String>,
+    /// While [`Self::run`] runs: what waits in the dimensions it asked.
+    waits: HashMap<Dimension, Arc<Waits>>,
 }
 
 /// One round of saving everything that changed.
@@ -382,6 +386,7 @@ impl Autosave {
             queued: Mutex::default(),
             actors: HashMap::new(),
             reported: HashSet::new(),
+            waits: HashMap::new(),
         }
     }
 
@@ -396,7 +401,40 @@ impl Autosave {
         }
     }
 
+    /// What waits in the current dimension. Nothing in a world changes while this
+    /// runs, so each is asked once a tick.
+    fn waits(&mut self, world: &World) -> Arc<Waits> {
+        let waits = self.waits.entry(Dimension::of(world));
+        waits
+            .or_insert_with(|| Arc::new(Waits::reckon(world)))
+            .clone()
+    }
+
+    /// The loaded chunks of every dimension with something to write; none when
+    /// nothing stores them.
+    fn unsaved(&mut self, world: &mut World) -> Vec<(ActorRef, Unsaved)> {
+        if world_provider(world).is_none() {
+            return Vec::new();
+        }
+        let mut all = Vec::new();
+        for dimension in dimension::opened(world) {
+            let chunks = dimension::within(world, dimension, |world| {
+                let waits = self.waits(world);
+                unsaved_chunks(world, &waits)
+            });
+            let chunks = chunks.unwrap_or_default().into_iter();
+            all.extend(chunks.map(|(chunk, why)| (ActorRef::new(dimension, chunk), why)));
+        }
+        all
+    }
+
     fn run(&mut self, world: &mut World) {
+        self.waits.clear();
+        self.run_pass(world);
+        self.waits.clear();
+    }
+
+    fn run_pass(&mut self, world: &mut World) {
         while let Ok(finished) = self.rx.try_recv() {
             self.finished(world, finished);
         }
@@ -487,13 +525,15 @@ impl Autosave {
         self.actors.retain(|chunk, _| chunk.get(world).is_some());
         self.untouched.clear();
         let (mut queue, mut with_actors) = (VecDeque::new(), Vec::new());
-        for (chunk, why) in unsaved(world) {
+        for (chunk, why) in self.unsaved(world) {
             match why {
                 Unsaved::Edited => queue.push_back(chunk),
                 Unsaved::Actors => with_actors.push(chunk),
                 // Exchanged ones have their turn right before the players
                 // (`close`), whichever they are by then.
-                Unsaved::Exchanged | Unsaved::Untouched => {}
+                // A backup goes on with what waited, too.
+                Unsaved::Waiting if self.state == SaveState::Saving => queue.push_back(chunk),
+                Unsaved::Exchanged | Unsaved::Waiting | Unsaved::Untouched => {}
             }
         }
         queue.extend(with_actors);
@@ -551,23 +591,29 @@ impl Autosave {
     }
 
     /// The pass has written every chunk it began with. First come the chunks in
-    /// which something may have changed hands, then this copies in one tick all players and the chunks in which something may have changed
-    /// hands since they were copied, so that what is stored of both is from one
-    /// moment; or, if those are too many for one tick, sends them through the
-    /// budget first. What only grew or flowed since is left to the next pass.
+    /// which something may have changed hands, then this copies in one tick all
+    /// players and the chunks in which something may have changed hands since they
+    /// were copied, so that what is stored of both is from one moment; or, if those
+    /// are too many for one tick, sends them through the budget first. What only grew or flowed since is left to the next pass.
     fn close(&mut self, world: &mut World) {
-        let Some(pass) = &mut self.pass else {
+        if self.pass.is_none() {
             return;
-        };
-        let mut changed: Vec<ActorRef> = unsaved(world)
+        }
+        let mut changed: Vec<ActorRef> = self
+            .unsaved(world)
             .into_iter()
             .filter(|&(_, why)| why == Unsaved::Exchanged)
             .map(|(chunk, _)| chunk)
             .collect();
+        homes_first(world, &mut changed);
+        let Some(pass) = &mut self.pass else {
+            return;
+        };
         if !std::mem::replace(&mut pass.last, true) {
             let mut later = std::mem::take(&mut pass.later);
             later.retain(|chunk| !changed.contains(chunk));
             later.extend(&changed);
+            homes_first(world, &mut later);
             if !later.is_empty() {
                 pass.queue = later.into();
                 return;
@@ -763,7 +809,9 @@ impl Autosave {
         };
         let here = Dimension::of(world);
         let ages = self.pass.as_ref().map_or(Ages::Fresh, |pass| pass.ages);
-        let snapshots = snapshot_in_passing(world, chunks, ages);
+        let hold = self.pass.as_ref().is_some_and(|pass| pass.hold);
+        let waits = self.waits(world);
+        let snapshots = snapshot_in_passing(world, chunks, ages, &waits);
         let next = crossed_into(world, &snapshots);
         // One an actor went into would have to be written next, but it waits for
         // the players. Then the chunk the actor left waits with it.
@@ -780,6 +828,8 @@ impl Autosave {
             pos,
             column,
             mobs,
+            aged,
+            stores_waits,
         } in snapshots
         {
             let Some(column) = column else {
@@ -796,9 +846,12 @@ impl Autosave {
                 flags.clear_dirty();
             }
             let saved = ActorRef::new(here, chunk);
-            if !dirty && self.actors.get(&saved) == Some(&fingerprint) {
+            // The files a hold leaves have what waits as it is now.
+            let old = dirty || hold && aged;
+            if !old && self.actors.get(&saved) == Some(&fingerprint) {
                 continue;
             }
+            note_waits(&mut entity, stores_waits);
             entity.insert(SaveInFlight);
             let actors: Vec<i64> = column.actors.iter().map(|actor| actor.unique_id).collect();
             if let Some(mut store) = entity.get_mut::<ChunkActorStore>() {
@@ -1023,7 +1076,8 @@ impl Autosave {
             self.release_files(world);
         }
         if self.interval.is_some() && self.state == SaveState::Running {
-            self.untouched = unsaved(world)
+            self.untouched = self
+                .unsaved(world)
                 .into_iter()
                 .filter(|&(_, why)| why == Unsaved::Untouched)
                 .map(|(chunk, _)| chunk)
@@ -1057,6 +1111,16 @@ fn in_their_dimensions(
     }
 }
 
+/// Put the chunks somebody was generated with before all others of `chunks`, to
+/// which these people may have walked: stored without the first home they would come
+/// a second time after a crash ([`FirstHome`]).
+fn homes_first(world: &World, chunks: &mut [ActorRef]) {
+    chunks.sort_by_key(|chunk| {
+        let chunk = chunk.get(world);
+        !chunk.is_some_and(|chunk| chunk.contains::<FirstHome>())
+    });
+}
+
 /// [`chunks_with_exchanges`] among chunks of any dimension.
 fn with_exchanges(world: &mut World, chunks: &[ActorRef]) -> HashSet<ActorRef> {
     let mut found = HashSet::new();
@@ -1088,21 +1152,6 @@ fn encode_ahead_in(world: &mut World, chunks: &[ActorRef], most: usize) -> usize
         }
     });
     encoded
-}
-
-/// The loaded chunks of every dimension with something to write; none when
-/// nothing stores them.
-fn unsaved(world: &mut World) -> Vec<(ActorRef, Unsaved)> {
-    if world_provider(world).is_none() {
-        return Vec::new();
-    }
-    let mut all = Vec::new();
-    for dimension in dimension::opened(world) {
-        let chunks = dimension::within(world, dimension, unsaved_chunks);
-        let chunks = chunks.unwrap_or_default().into_iter();
-        all.extend(chunks.map(|(chunk, why)| (ActorRef::new(dimension, chunk), why)));
-    }
-    all
 }
 
 /// Whether no write of an unloaded chunk is in flight or failed without its

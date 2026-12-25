@@ -24,10 +24,11 @@ use tracing::{debug, error, trace, warn};
 use crate::command::exec::TickingAreas;
 use crate::entity::components::{ChunkRadius, Player, PlayerSession, Position};
 use crate::entity::mob::persistence::{
-    Unsaved, chunks_awaiting_mob_writes, restore_some_actors, snapshot_chunks, unload_mob,
+    Unsaved, chunks_awaiting_mob_writes, restore_some_actors, snapshot_with, unload_mob,
     unsaved_chunks,
 };
 use crate::registry::block::BlockNetworkIds;
+use crate::server::game::waits::Waits;
 use crate::storage::ChunkColumn;
 use crate::world::ecs::manager::{chunk_entity_components, restore_held_columns};
 use crate::world::ecs::streaming::{
@@ -38,6 +39,7 @@ use crate::world::ecs::{
     BlobCache, ChunkData, ChunkLoader, ChunkManager, ChunkPendingUnload, ChunkPosition, ChunkState,
     ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore, SaveInFlight,
 };
+use crate::world::inhabitants::{MovingIn, move_in};
 use jolyne::valentine::types::BlockPos;
 use jolyne::valentine::{
     McpePacket, NetworkChunkPublisherUpdatePacket, PlayStatusPacket, PlayStatusPacketStatus,
@@ -326,13 +328,14 @@ fn spawn_column(
     commands: &mut Commands,
     manager: &mut ChunkManager,
     pos: (i32, i32),
-    column: ChunkColumn,
+    mut column: ChunkColumn,
     encoded: Arc<EncodedColumn>,
     stored: bool,
 ) {
     if manager.contains_coords(pos.0, pos.1) {
         return;
     }
+    let inhabitants = column.chunk.take_inhabitants();
     let position = ChunkPosition::new(pos.0, pos.1);
     let (mut components, actors) = chunk_entity_components(position, column, stored);
     components.6 = ChunkNetCache::new(encoded);
@@ -340,6 +343,9 @@ fn spawn_column(
     // Stored actors are restored by `restore_loaded_chunk_actors`.
     if let Some(actors) = actors {
         spawned.insert(actors);
+    }
+    if !stored && !inhabitants.is_empty() {
+        spawned.insert(MovingIn(inhabitants));
     }
     let entity = spawned.id();
     manager.insert(position, entity);
@@ -362,6 +368,8 @@ pub fn apply_loaded_columns(
     mut caches: Query<&mut ChunkNetCache>,
 ) {
     let started = Instant::now();
+    #[cfg(test)]
+    loads.wait_for_terrain(manager.provider().is_some());
     let drained = loads.drain(manager.dimension());
     for (pos, encoded) in drained.reencoded {
         if let Some(entity) = manager.get_by_coords(pos.0, pos.1)
@@ -370,6 +378,13 @@ pub fn apply_loaded_columns(
             cache.install(encoded);
         }
     }
+    #[cfg(test)]
+    let started = if loads.waits.on() {
+        // All of it, however long that takes.
+        Instant::now() + Duration::from_secs(3600)
+    } else {
+        started
+    };
     while started.elapsed() < SPAWN_BUDGET {
         let Some(loaded) = loads.next_ready() else {
             break;
@@ -929,12 +944,15 @@ pub fn process_chunk_unloads(world: &mut World) {
             (grace.tick() && !awaiting.contains(&pos.as_tuple())).then_some(entity)
         })
         .collect();
+    // Nothing but chunks leaves the world here: one reckoning does for all of them.
+    let mut waits = None;
     let paused = world.contains_resource::<UnloadWritesPaused>();
     if paused {
         let unsaved: HashSet<Entity> = if expired.is_empty() {
             HashSet::new()
         } else {
-            unsaved_chunks(world)
+            let waits = waits.insert(Waits::reckon(world));
+            unsaved_chunks(world, waits)
                 .into_iter()
                 .filter(|&(_, why)| why != Unsaved::Untouched)
                 .map(|(chunk, _)| chunk)
@@ -960,7 +978,8 @@ pub fn process_chunk_unloads(world: &mut World) {
         if paused {
             discard_untouched(world, batch);
         }
-        unload_expired_chunks(world, batch);
+        let waits = waits.get_or_insert_with(|| Waits::reckon(world));
+        unload_expired_chunks(world, batch, waits);
     }
     report_held_chunks(world);
 }
@@ -1006,12 +1025,12 @@ fn report_held_chunks(world: &mut World) {
 
 /// Start writing the chunks whose grace period ran out and remove them (and
 /// their mobs) from the world.
-fn unload_expired_chunks(world: &mut World, expired: &[Entity]) {
+fn unload_expired_chunks(world: &mut World, expired: &[Entity], waits: &Waits) {
     let failed_saves: HashMap<Entity, u32> = expired
         .iter()
         .filter_map(|&chunk| Some((chunk, world.get::<ChunkPendingUnload>(chunk)?.failed_saves)))
         .collect();
-    for snapshot in snapshot_chunks(world, expired, true) {
+    for snapshot in snapshot_with(world, expired, true, waits) {
         let pos = snapshot.pos;
         if let Some(column) = snapshot.column {
             let failed = failed_saves.get(&snapshot.chunk).copied().unwrap_or(0);
@@ -1095,8 +1114,15 @@ pub fn flush_pending_viewers(
     chunk_manager.pending_viewers = still_pending;
 }
 
-/// System: Update ChunkStateFlags::TICKING: chunks within the simulation
-/// distance of a player and chunks of ticking areas tick.
+/// Whether a chunk `x` and `z` chunks from a player's ticks at a simulation
+/// distance: a diamond with cut tips, on BDS 1.26.51
+/// (`unastar-data/data/measured/technical/shape.json`).
+fn ticks_beside(x: i32, z: i32, distance: i32) -> bool {
+    x.abs().max(z.abs()) <= distance && x.abs() + z.abs() <= distance + 1
+}
+
+/// System: Update ChunkStateFlags::TICKING: the chunks around a player
+/// ([`ticks_beside`]) and those of ticking areas tick.
 ///
 /// OPTIMIZED (Phase 2): Uses bitflags mutation instead of component insert/remove,
 /// avoiding all archetype thrashing. Reuses a persistent HashSet via ChunkTickingState
@@ -1130,7 +1156,9 @@ pub fn update_chunk_ticking(
 
         for x in (cx - sim_dist)..=(cx + sim_dist) {
             for z in (cz - sim_dist)..=(cz + sim_dist) {
-                ticking_state.should_tick.insert((x, z));
+                if ticks_beside(x - cx, z - cz, sim_dist) {
+                    ticking_state.should_tick.insert((x, z));
+                }
             }
         }
     }
@@ -1274,8 +1302,10 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
             stage_marker("chunks: stream"),
             stream_chunks,
             stage_marker("chunks: restore actors"),
-            restore_loaded_chunk_actors, // Mobs stored with chunks loaded above
-            send_spawn_status,           // after the first view and chunks
+            // The mobs stored with the chunks loaded above, and those generated with
+            // their structures.
+            (restore_loaded_chunk_actors, move_in).chain(),
+            send_spawn_status, // after the first view and chunks
             handle_radius_changes,
             stage_marker("chunks: unloads"),
             schedule_chunk_unloads,
@@ -1292,6 +1322,34 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
 
 #[cfg(test)]
 mod tests {
+    /// The chunks that tick around a player at each distance BDS was asked
+    /// for (`measured/technical/shape.json`).
+    #[test]
+    fn a_player_ticks_the_chunks_it_ticks_on_bds() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../unastar-data/data/measured/technical/shape.json"
+        ))
+        .unwrap();
+        let cases = fixture["cases"].as_object().unwrap();
+        for (name, case) in cases {
+            let distance: i32 = name.trim_start_matches("distance ").parse().unwrap();
+            // The player stands in chunk 0, 0 at first.
+            let bds = case["rows"][0][2].as_object().unwrap();
+            for x in -distance - 2..=distance + 2 {
+                let span = bds.get(&x.to_string()).map(|span| {
+                    let (low, high) = span.as_str().unwrap().split_once("..").unwrap();
+                    low.parse::<i32>().unwrap()..=high.parse().unwrap()
+                });
+                for z in -distance - 2..=distance + 2 {
+                    let ticks = span.as_ref().is_some_and(|span| span.contains(&z));
+                    let ours = super::ticks_beside(x, z, distance);
+                    assert_eq!(ours, ticks, "{name}: {x}, {z}");
+                }
+            }
+        }
+        assert_eq!(cases.len(), 6);
+    }
+
     use super::*;
 
     #[test]

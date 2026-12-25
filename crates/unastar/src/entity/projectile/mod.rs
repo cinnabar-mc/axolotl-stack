@@ -94,6 +94,10 @@ pub mod wind;
 
 use bevy_ecs::prelude::*;
 
+use crate::entity::components::Player;
+use crate::entity::mob::persistence::loose::{SavedOwner, remember_owner};
+use crate::server::game::nature::zones::Doer;
+
 pub(crate) use config::check_spawns;
 pub use config::{
     Anchor, ImpactDamage, OnSpawn, ParticleOnHit, ProjectileConfig, ProjectileError,
@@ -138,6 +142,52 @@ pub struct ProjectileFlight {
     /// A fully drawn bow or a crossbow shot: speed damage gets the
     /// critical bonus.
     pub critical: bool,
+}
+
+/// What the owner of a projectile is. It stays when the owner dies, leaves or is not
+/// in the world the projectile was loaded into or went to; one without it was
+/// nobody's.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub enum OwnerKind {
+    Player,
+    Mob,
+}
+
+/// `projectile` is `owner`'s, which is in the world, from now on, also in its record:
+/// one that was returned never goes back to who shot it.
+pub(crate) fn own(world: &mut World, projectile: Entity, owner: Entity) {
+    let kind = if world.get::<Player>(owner).is_some() {
+        OwnerKind::Player
+    } else {
+        OwnerKind::Mob
+    };
+    let mut entity = world.entity_mut(projectile);
+    entity.insert(kind);
+    if let Some(mut flight) = entity.get_mut::<ProjectileFlight>() {
+        flight.owner = Some(owner);
+    }
+    entity.remove::<SavedOwner>();
+    remember_owner(world, projectile, owner);
+}
+
+/// Who is behind the blocks `projectile` changes. An owner of a kind nobody kept (a
+/// record of another server) counts as a player that is gone.
+pub(crate) fn doer(world: &World, projectile: Entity) -> Doer {
+    let owner = world
+        .get::<ProjectileFlight>(projectile)
+        .and_then(|flight| flight.owner);
+    if let Some(owner) = owner.filter(|owner| world.get_entity(*owner).is_ok()) {
+        return Doer::of(world, owner);
+    }
+    match world.get::<OwnerKind>(projectile) {
+        Some(OwnerKind::Player) => Doer::Player(None),
+        Some(OwnerKind::Mob) => Doer::Mob,
+        None if owner.is_some() || world.get::<SavedOwner>(projectile).is_some() => {
+            Doer::Player(None)
+        }
+        None => Doer::Nobody,
+    }
 }
 
 /// A projectile that stuck in a block (`on_hit.stick_in_ground`), since

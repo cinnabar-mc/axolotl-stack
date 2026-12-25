@@ -401,8 +401,8 @@ pub(super) fn take_from_ground(
     let mob_rid = world.get::<RuntimeId>(mob)?.0;
     let mut stack = world.get_mut::<ItemEntityStack>(item)?;
     let count = count.min(stack.0.count);
-    let mut taken = stack.0.clone();
-    taken.count = count;
+    // The rest keeps the stack's id: one of both, or a player gets it twice.
+    let taken = stack.0.clone().with_count(count).with_net_id(0);
     stack.0.count -= count;
     let emptied = stack.0.count == 0;
     if emptied {

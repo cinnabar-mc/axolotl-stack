@@ -1117,7 +1117,9 @@ fn no_request_makes_or_loses_an_item() {
                 ..super::request(id, Vec::new(), &[])
             });
             let mut after = everything(&bench);
-            for (kind, units) in tally(outcome.drops.iter()) {
+            // What a craft in the grid made and nobody took is gone, as on BDS.
+            let elsewhere = outcome.drops.iter().chain(&outcome.wasted);
+            for (kind, units) in tally(elsewhere) {
                 *after.entry(kind).or_default() += units;
             }
             assert_eq!(after, before, "round {round}: {actions:?}");

@@ -36,6 +36,7 @@ use crate::command::context::{CommandSource, Dimension, SourceKind};
 use crate::command::parser::parse_checked_overloads;
 use crate::command::prelude::*;
 use crate::entity::components::{Player, Rotation};
+use crate::entity::systems::BlockSource;
 use crate::world::scoreboard::{ScoreHolder, Scoreboard};
 
 arg_enum! {
@@ -527,7 +528,7 @@ fn step(
             chained,
             ..
         } => {
-            let spec = BlockSpec::resolve(&block, None)?;
+            let spec = BlockSpec::resolve(ctx.world.registry(), &block, None)?;
             test(
                 ctx,
                 contexts,
@@ -548,7 +549,7 @@ fn step(
             chained,
             ..
         } => {
-            let spec = BlockSpec::resolve(&block, Some(&block_states))?;
+            let spec = BlockSpec::resolve(ctx.world.registry(), &block, Some(&block_states))?;
             test(
                 ctx,
                 contexts,

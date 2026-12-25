@@ -18,8 +18,8 @@ use crate::entity::mob::components::block_seat::SitOnBlockGoal;
 use crate::entity::mob::components::color::color_of;
 use crate::entity::mob::components::{
     AvoidMobTypeGoal, BreedableConfig, FollowOwnerGoal, Gait, KnockbackPower, LeapAtTargetGoal,
-    MeleeAttackGoal, OcelotAttackGoal, RandomLookAroundGoal, RandomStrollGoal, TameableConfig,
-    TeleportToOwnerGoal, TrustingConfig,
+    MeleeAttackGoal, OcelotAttackGoal, RandomLookAroundGoal, RandomStrollGoal, SittableConfig,
+    TameableConfig, TeleportToOwnerGoal, TrustingConfig,
 };
 use crate::entity::mob::life::pets;
 use crate::entity::mob::state::{Dead, InLove};
@@ -590,5 +590,25 @@ fn a_second_cat_leaves_a_taken_seat_alone() {
         assert!(on_the_seat(&mut a, first), "it was pushed off");
         let brain = a.world().get::<MobBrain>(second).unwrap();
         assert!(!brain.seeks_a_seat(), "it wants the same seat");
+    }
+}
+
+/// The pack's ocelot still has the group of the tame ocelots of old
+/// (`minecraft:ocelot_tame`), but no event of its definition adds it: whichever
+/// one fires, an ocelot is nobody's and does not sit or follow.
+#[test]
+fn no_event_tames_an_ocelot() {
+    let mut a = yard(46, GameMode::Creative);
+    let definition = unastar_data::actor_definitions::get(OCELOT).unwrap();
+    let events: Vec<&str> = definition.events.keys().map(String::as_str).collect();
+    assert!(events.contains(&"minecraft:on_trust"), "{events:?}");
+    for event in events {
+        let ocelot = adult(&mut a, OCELOT, GROUND);
+        super::villager::fire(&mut a, ocelot, event);
+        let world = a.world();
+        assert!(!pets::is_tamed(world, ocelot), "{event}");
+        assert!(world.get::<SittableConfig>(ocelot).is_none(), "{event}");
+        assert!(world.get::<FollowOwnerGoal>(ocelot).is_none(), "{event}");
+        world.despawn(ocelot);
     }
 }

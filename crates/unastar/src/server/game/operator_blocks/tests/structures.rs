@@ -86,6 +86,35 @@ fn the_button_saves_and_loads() {
     assert_eq!(bench.block(beside + IVec3::X), "minecraft:gold_block");
 }
 
+/// The Detect button of the editor sends the server nothing: the client looks for the
+/// corner blocks itself. So it has to be told the mode and the name of each.
+#[test]
+fn a_corner_block_tells_its_viewers_its_name() {
+    let mut bench = structure_bench();
+    bench.0.drain();
+    bench.send(press(EnumsStructureBlockType::Corner, "house"));
+    let told = bench
+        .0
+        .drain()
+        .into_iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::BlockActorDataPacket(packet) => {
+                let data = packet.actor_data_tags.0;
+                let reader = crate::world::block_entity::NetworkReader;
+                match NBTTag::read(&mut data.as_ref(), reader).unwrap() {
+                    NBTTag::Compound(actor) => actor.0.get("structureName").cloned(),
+                    _ => None,
+                }
+            }
+            _ => None,
+        });
+    let name = NBTTag::String("house".to_owned().into());
+    assert_eq!(told.last(), Some(name));
+    let mode = bench.state(HERE, "structure_block_type");
+    assert_eq!(mode, Some(StateValue::Str("corner")));
+    assert!(structures(&mut bench).is_empty(), "it saves nothing");
+}
+
 /// Power saves once each time it comes, in the mode redstone has.
 #[test]
 fn redstone_presses_the_button() {

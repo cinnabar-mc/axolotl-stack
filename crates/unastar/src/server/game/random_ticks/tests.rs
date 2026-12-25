@@ -547,34 +547,39 @@ impl RngCore for Counting {
     }
 }
 
-/// The bare fields of `technical/random_ticks.json`, which dry by one a random
-/// tick: 1,000 ticks at speed 40 with the chunk's highest block in ten sub-chunks,
-/// on the lowest and on the sixth. BDS drew as many ticks as [`picks`] says, spread
-/// evenly over the height.
+/// Bare farmland dries by one a random tick: what a field of 256 lost in ten
+/// times 100 ticks at speed 40, by the height of its chunk's highest block, is
+/// BDS's within the noise of two sessions.
 #[test]
 fn a_chunk_gets_as_many_random_ticks_as_on_bds() {
-    const SPEED: f64 = 40.0;
-    let path = format!(
-        "{}/../unastar-data/data/measured/technical/random_ticks.json",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let file: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let cases = file["cases"].as_object().unwrap();
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/random_ticks.json"
+    ))
+    .unwrap();
+    let cases = fixture["cases"].as_object().unwrap();
     assert_eq!(cases.len(), 12);
     for (name, case) in cases {
-        let top = name.strip_prefix("top").unwrap().split('_').next().unwrap();
-        let sections = top.parse::<u32>().unwrap() + 1;
-        // Both runs: what they share and what each has alone.
-        let lost = |rows: &Value| -> f64 {
-            let rows = rows.as_array().unwrap().iter();
-            rows.map(|row| row[2][0].as_f64().unwrap()).sum()
-        };
-        let runs = case["only"].as_array().unwrap();
-        let measured = lost(&case["rows"]) + runs.iter().map(lost).sum::<f64>() / 2.0;
-        let share = 256.0 / (4096.0 * f64::from(sections));
-        let ours = 1000.0 * SPEED * f64::from(super::picks(sections)) * share;
-        let off = (measured / ours - 1.0).abs();
-        assert!(off < 0.04, "{name}: BDS {measured}, ours {ours}");
+        let top: u32 = name
+            .trim_start_matches("top")
+            .split('_')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let sections = top + 1;
+        // Per tick and block at speed 1.
+        let rate = f64::from(super::picks(sections)) / f64::from(sections * 4096);
+        let ours = rate * 40.0 * 100.0 * 256.0;
+        for session in 0..2 {
+            let rows = case["rows"].as_array().unwrap().iter();
+            let rows = rows.chain(case["only"][session].as_array().unwrap());
+            let lost: Vec<f64> = rows.map(|row| row[2][0].as_f64().unwrap()).collect();
+            assert_eq!(lost.len(), 10, "{name}");
+            let mean = lost.iter().sum::<f64>() / 10.0;
+            // Four standard errors of the mean of ten counts.
+            let noise = 4.0 * (ours / 10.0).sqrt();
+            assert!((mean - ours).abs() < noise, "{name}: {mean} for {ours}");
+        }
     }
 }
 
@@ -661,7 +666,7 @@ impl LitTarget for Foreign {
     }
 }
 
-/// Random ticks do nothing in a world whose registry is not the vanilla one
+/// Random ticks do nothing in a world whose registry has not the vanilla blocks
 /// (the same runtime id may be another block there).
 #[test]
 fn random_ticks_skip_a_registry_that_is_not_vanilla() {
@@ -692,6 +697,41 @@ fn random_ticks_skip_a_registry_that_is_not_vanilla() {
         tick_subchunk(&mut foreign, IVec3::ZERO, 64, &mut rng);
     }
     assert!(untouched(&foreign.0));
+}
+
+/// A pack's block comes after the vanilla ones and turns nothing off: wheat grows
+/// beside it.
+#[test]
+fn wheat_grows_on_a_server_with_a_block_of_a_pack() {
+    use crate::registry::addons::tests::with_marble;
+    use crate::server::game::capture_replay::Replay;
+    use crate::world::rules::GameRules;
+    let mut h = Replay::with_addons(with_marble(false));
+    let blocks = &h
+        .world()
+        .resource::<super::super::types::BlockRegistryResource>()
+        .0;
+    assert!(blocks.has_added() && blocks.has_vanilla());
+    assert!(!BlockRegistry::new().has_vanilla());
+    let wheat = id("minecraft:wheat");
+    let crop = IVec3::new(3, -59, 1);
+    let set = crate::server::game::blocks::set_block;
+    set(h.world(), crop - IVec3::Y, id("minecraft:farmland"), false);
+    set(h.world(), crop, wheat, false);
+    // A light of its own, whatever the hour.
+    set(h.world(), crop + IVec3::X, id("minecraft:glowstone"), false);
+    let speed = unastar_data::game_rules::GameRuleValue::Int(4096);
+    let mut rules = h.world().resource_mut::<GameRules>();
+    rules.set_value("randomtickspeed", speed).unwrap();
+    // One tick in about 25 grows it.
+    let grew = (0..1_000).any(|_| {
+        h.tick();
+        h.world().block_at(crop) != Some(wheat)
+    });
+    assert!(grew);
+    let now = h.world().block_at(crop).unwrap();
+    let block = BlockRegistry::vanilla().get_by_runtime_id(now).unwrap();
+    assert_eq!(block.string_id, "minecraft:wheat", "it grew, and stands");
 }
 
 /// How many cells of the ticked sub-chunk hold `state`.

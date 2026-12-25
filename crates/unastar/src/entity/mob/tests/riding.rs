@@ -20,7 +20,7 @@ use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::*;
 use crate::entity::riding::{
-    Boarding, Leave, Refusal, Seated, can_ride, dismount, mount, mount_of, riders_of,
+    Boarding, Leave, Refusal, Seated, can_ride, dismount, mount, mount_of, riders_of, seat_data,
 };
 use crate::item::enchant::durability_damage;
 use crate::server::game::item_use::{ItemUseQueue, UseRequest};
@@ -71,9 +71,15 @@ fn seat(a: &mut Arena, mount: Entity) -> DVec3 {
     a.feet(mount) + DVec3::Y * position.y + ahead * position.z
 }
 
+/// A grown skeleton sits half a block below the seat, everybody else here on it.
 pub(super) fn assert_seated(a: &mut Arena, rider: Entity, on: Entity) {
     assert_eq!(mount_of(a.world(), rider), Some(on));
-    let (at, seat) = (a.feet(rider), seat(a, on));
+    let undead = ["skeleton", "stray", "bogged", "parched"];
+    let sinks = undead
+        .iter()
+        .any(|kind| identifier(a, rider).ends_with(kind));
+    let sink = if sinks { 0.5 } else { 0.0 };
+    let (at, seat) = (a.feet(rider), seat(a, on) - DVec3::Y * sink);
     assert!(at.distance(seat) < 1e-6, "{at} is not on {seat}");
 }
 
@@ -371,6 +377,75 @@ fn vanilla_seats_take_only_their_families() {
         let second = can_ride(world, babies[1], on);
         assert_eq!(second, Err(Refusal::Full), "{identifier}");
     }
+}
+
+/// Every pair of `measured/technical/riders.json`: whether BDS 1.26.51 seats
+/// the rider, how high its feet are over the mount's, and the seat it sends.
+#[test]
+fn mobs_sit_as_high_as_on_bds() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/riders.json"
+    ))
+    .unwrap();
+    let cases = fixture["cases"].as_object().unwrap();
+    let sent = |rider: &str, on: &str| {
+        let (kind, baby) = match rider.strip_prefix("baby_") {
+            Some(kind) => (kind, " (baby)"),
+            None if rider == "villager" => ("villager_v2", ""),
+            None => (rider, ""),
+        };
+        let name = format!("{kind}{baby} on {on}");
+        let rows = cases["wire"]["rows"].as_array().unwrap();
+        let row = rows.iter().find(|row| row[1] == *name)?;
+        row[2][1].as_f64()
+    };
+    let (mut seated, mut refused) = (0, 0);
+    for (name, case) in cases {
+        let Some((rider, on)) = name.split_once(" on ") else {
+            continue;
+        };
+        let row = |what: &str| {
+            let rows = case["rows"].as_array().unwrap();
+            let only = case["only"][0].as_array();
+            let mut all = rows.iter().chain(only.into_iter().flatten());
+            all.rfind(|row| row[1] == what).map(|row| &row[2])
+        };
+        // The session found no zombie villager to seat.
+        if rider == "zombie_villager" {
+            continue;
+        }
+        let taken = row("taken").unwrap() == true;
+        let mut a = floor(14, Difficulty::Normal, GameMode::Creative);
+        let mount_of_case = a.adult(&format!("minecraft:{on}"), DVec3::new(4.5, SURFACE, 4.5));
+        let aside = DVec3::new(-6.5, SURFACE, -6.5);
+        let mob = match rider.strip_prefix("baby_") {
+            Some(kind) => spawn(
+                &mut a,
+                &format!("minecraft:{kind}<minecraft:as_baby>"),
+                aside,
+            ),
+            None if rider == "villager" => a.adult("minecraft:villager_v2", aside),
+            None => a.adult(&format!("minecraft:{rider}"), aside),
+        };
+        let ours = mount(a.world(), mob, mount_of_case, Boarding::Placed);
+        assert_eq!(ours.is_ok(), taken, "{name}: {ours:?}");
+        if !taken {
+            refused += 1;
+            continue;
+        }
+        let height = a.feet(mob).y - a.feet(mount_of_case).y;
+        let bds = row("riders").unwrap()[0][3].as_f64().unwrap();
+        assert!((height - bds).abs() < 1e-3, "{name}: {height} for {bds}");
+        if let Some(bds) = sent(rider, on) {
+            let shown = f64::from(seat_data(a.world(), mob).offset[1]);
+            assert!((shown - bds).abs() < 1e-3, "{name}: sent {shown} for {bds}");
+        }
+        seated += 1;
+    }
+    assert!(
+        seated > 40 && refused > 15,
+        "{seated} seated, {refused} not"
+    );
 }
 
 /// A mount's landing hurts its rider by the rider's own rule, unless falls do

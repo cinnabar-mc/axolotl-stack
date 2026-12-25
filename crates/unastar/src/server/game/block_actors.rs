@@ -369,6 +369,11 @@ pub(crate) fn placed(
     {
         super::utility::dress_banner(&mut compound, held);
     }
+    if entry.block_id() == BlockId::BED
+        && let Some(held) = held
+    {
+        super::utility::dress_bed(&mut compound, held);
+    }
     if entry.block_id() == BlockId::DECORATED_POT
         && let Some(held) = held
     {
@@ -542,7 +547,7 @@ pub(crate) fn state_of(
         })
         .collect::<Result<Vec<_>, _>>()?;
     registry
-        .state_by_properties(&name.0, &states)
+        .saved_state(&name.0, &states)
         .map_err(|error| error.to_string())
 }
 

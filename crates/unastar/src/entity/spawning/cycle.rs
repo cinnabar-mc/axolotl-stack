@@ -14,11 +14,14 @@
 //! ([`crate::world::light::brightness`]: the brighter of the block light and
 //! the sky light after the time of day darkened it). While it rains, an entry
 //! with `adjust_for_weather` judges the brightness under a sky darkened by
-//! [`RAIN_DARKEN`]. No position is in a bubble column, so
-//! `disallow_spawns_in_bubble` never rejects. `difficulty_filter` compares
+//! [`RAIN_DARKEN`]. `disallow_spawns_in_bubble` rejects a position in a bubble
+//! column. `difficulty_filter` compares
 //! with the world [`Difficulty`]; on
 //! Peaceful only entries whose filter admits Peaceful spawn (vanilla
 //! monster rules start at Easy).
+//!
+//! A structure has kinds of its own ([`structure`]), which come next to the
+//! biome's.
 //!
 //! Each herd member then passes its native class's spawn check
 //! (`spawn_check.rs`) and must not overlap block collision.
@@ -58,6 +61,8 @@ use crate::world::ecs::systems::{world_to_chunk_coords, world_to_local_coords};
 use crate::world::ecs::{ChunkData, ChunkLoadConfig, ChunkManager, ChunkStateFlags};
 use crate::world::light::{brightness, brightness_with_darken};
 use crate::world::rules::{Difficulty, GameRules};
+
+mod structure;
 
 const MIN_Y: i32 = Chunk::STORAGE.start;
 /// One above the highest block of any dimension (the spawn column search
@@ -169,6 +174,7 @@ fn run(world: &mut World, rules: &NaturalSpawnRules) {
         }
         if random_int(world, SPAWN_TICK_ROLL) <= SPAWN_TICK_ROLL_MAX {
             spawn_in_chunk(world, rules, &tick, coords);
+            structure::spawn_in_chunk(world, rules, &tick, coords);
         }
     }
 }
@@ -225,7 +231,7 @@ fn populate(
         weather_brightness: 0,
         pos,
     };
-    spawn_cluster(world, rules, tick, conditions);
+    spawn_cluster(world, rules, tick, conditions, Pool::Biome);
     true
 }
 
@@ -252,7 +258,7 @@ fn spawn_in_chunk(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx
         return;
     }
     if found {
-        spawn_cluster(world, rules, tick, conditions);
+        spawn_cluster(world, rules, tick, conditions, Pool::Biome);
     }
     if material(world, &tick.blocks, pos) != MATERIAL_LEAVES {
         conditions.surface = false;
@@ -266,7 +272,7 @@ fn spawn_in_chunk(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx
         let above = material(world, &tick.blocks, pos + IVec3::Y);
         conditions.water = above == MATERIAL_WATER;
         conditions.lava = above == MATERIAL_LAVA;
-        spawn_cluster(world, rules, tick, conditions);
+        spawn_cluster(world, rules, tick, conditions, Pool::Biome);
     }
 }
 
@@ -296,11 +302,21 @@ pub(super) fn dry_surface(world: &World, tick: &Tick, x: i32, z: i32) -> Option<
     })
 }
 
+/// Where a cluster's kind is drawn from.
+#[derive(Clone, Copy)]
+enum Pool<'r> {
+    /// The rules of the biome.
+    Biome,
+    /// What spawns inside a structure.
+    Structure(&'r [SpawnEntry]),
+}
+
 fn spawn_cluster(
     world: &mut World,
     rules: &NaturalSpawnRules,
     tick: &Tick,
     mut conditions: Conditions,
+    pool: Pool<'_>,
 ) {
     let blocks = &tick.blocks;
     let Some((ground, _)) = block(world, blocks, conditions.pos) else {
@@ -331,7 +347,7 @@ fn spawn_cluster(
     if slab_half(blocks, ground) == Some(false) {
         return;
     }
-    let Some(entry) = draw_entry(world, rules, tick, &lookup) else {
+    let Some(entry) = draw_entry(world, rules, tick, &lookup, pool) else {
         return;
     };
     let herd = draw_herd(world, entry);
@@ -450,21 +466,24 @@ pub(super) fn spawn_herd(
     !spawned.is_empty()
 }
 
-/// The weighted draw among the biome's entries whose conditions hold.
+/// The weighted draw among the entries of `pool` whose conditions hold.
 fn draw_entry<'r>(
     world: &mut World,
     rules: &'r NaturalSpawnRules,
     tick: &Tick,
     lookup: &Conditions,
+    pool: Pool<'r>,
 ) -> Option<&'r SpawnEntry> {
-    let biome = biome_at(world, lookup.pos)?;
-    let candidates: Vec<&SpawnEntry> = rules
-        .pools
-        .get(&biome)?
-        .iter()
-        .map(|&index| &rules.entries[index])
-        .filter(|entry| can_spawn_in_conditions(entry, lookup, tick))
-        .collect();
+    let mut candidates: Vec<&SpawnEntry> = match pool {
+        Pool::Biome => rules
+            .pools
+            .get(&biome_at(world, lookup.pos)?)?
+            .iter()
+            .map(|&index| &rules.entries[index])
+            .collect(),
+        Pool::Structure(entries) => entries.iter().collect(),
+    };
+    candidates.retain(|entry| can_spawn_in_conditions(entry, lookup, tick));
     let total: u32 = candidates.iter().map(|entry| entry.weight).sum();
     let mut roll = if total == 0 {
         0

@@ -78,12 +78,14 @@ pub(crate) use kick::kick_player;
 pub use mobevent::MobEvents;
 pub use op::{OperatorList, PermissionLevel, UnknownPermissionLevel};
 pub(crate) use op::{give_level, same_account};
+pub use packstack::{ActivePack, ActivePacks};
 pub use recipe::{
     UnlockedRecipes, join_packet as recipes_join_packet, newly_unlocked_packet, unlockable_recipes,
 };
 pub(crate) use replaceitem::play_equip_sound;
 pub use scoreboard::join_packets as scoreboard_join_packets;
 pub(crate) use setblock::box_loaded;
+pub(crate) use sound::play_sound;
 pub use stop::StopRequested;
 pub use structure::{StructureTemplate, Structures};
 pub use teleport::move_entity;

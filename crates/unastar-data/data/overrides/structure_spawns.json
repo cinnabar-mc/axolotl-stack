@@ -1,0 +1,220 @@
+{
+ "source": {
+  "form": "Spawn rules in the packs' own format, for what BDS spawns inside a generated structure and no pack names.",
+  "minecraft:fortress": "BDS 1.26.51, docs/research/dimensions-bds-1.26.51.md, 'Where a fortress's mobs come': on a floor of nether brick or netherrack with a fortress's record, 993 herds of blazes, wither skeletons, magma cubes and skeletons were of 2 (68%) or 3 and as frequent as one another and as single zombified piglins; none came nearer than 24 blocks.",
+  "minecraft:swamp_hut": "PROVISIONAL, not measured on BDS: Java Edition's list for the hut (Minecraft Wiki, 'Swamp Hut'), witches alone. The distance is a fortress's.",
+  "minecraft:monument": "PROVISIONAL, not measured on BDS: Java Edition's list for the monument (Minecraft Wiki, 'Ocean Monument'), guardians by two to four. The distance is a fortress's."
+ },
+ "structures": {
+  "minecraft:fortress": [
+   {
+    "format_version": "1.8.0",
+    "minecraft:spawn_rules": {
+     "description": {
+      "identifier": "minecraft:blaze",
+      "population_control": "monster"
+     },
+     "conditions": [
+      {
+       "minecraft:spawns_underground": {},
+       "minecraft:difficulty_filter": {
+        "min": "easy",
+        "max": "hard"
+       },
+       "minecraft:distance_filter": {
+        "min": 24,
+        "max": 128
+       },
+       "minecraft:weight": {
+        "default": 10
+       },
+       "minecraft:herd": {
+        "min_size": 2,
+        "max_size": 3
+       }
+      }
+     ]
+    }
+   },
+   {
+    "format_version": "1.8.0",
+    "minecraft:spawn_rules": {
+     "description": {
+      "identifier": "minecraft:wither_skeleton",
+      "population_control": "monster"
+     },
+     "conditions": [
+      {
+       "minecraft:spawns_underground": {},
+       "minecraft:difficulty_filter": {
+        "min": "easy",
+        "max": "hard"
+       },
+       "minecraft:distance_filter": {
+        "min": 24,
+        "max": 128
+       },
+       "minecraft:weight": {
+        "default": 10
+       },
+       "minecraft:herd": {
+        "min_size": 2,
+        "max_size": 3
+       }
+      }
+     ]
+    }
+   },
+   {
+    "format_version": "1.8.0",
+    "minecraft:spawn_rules": {
+     "description": {
+      "identifier": "minecraft:zombie_pigman",
+      "population_control": "monster"
+     },
+     "conditions": [
+      {
+       "minecraft:spawns_underground": {},
+       "minecraft:difficulty_filter": {
+        "min": "easy",
+        "max": "hard"
+       },
+       "minecraft:distance_filter": {
+        "min": 24,
+        "max": 128
+       },
+       "minecraft:weight": {
+        "default": 10
+       },
+       "minecraft:herd": {
+        "min_size": 1,
+        "max_size": 1
+       }
+      }
+     ]
+    }
+   },
+   {
+    "format_version": "1.8.0",
+    "minecraft:spawn_rules": {
+     "description": {
+      "identifier": "minecraft:magma_cube",
+      "population_control": "monster"
+     },
+     "conditions": [
+      {
+       "minecraft:spawns_underground": {},
+       "minecraft:difficulty_filter": {
+        "min": "easy",
+        "max": "hard"
+       },
+       "minecraft:distance_filter": {
+        "min": 24,
+        "max": 128
+       },
+       "minecraft:weight": {
+        "default": 10
+       },
+       "minecraft:herd": {
+        "min_size": 2,
+        "max_size": 3
+       }
+      }
+     ]
+    }
+   },
+   {
+    "format_version": "1.8.0",
+    "minecraft:spawn_rules": {
+     "description": {
+      "identifier": "minecraft:skeleton",
+      "population_control": "monster"
+     },
+     "conditions": [
+      {
+       "minecraft:spawns_underground": {},
+       "minecraft:difficulty_filter": {
+        "min": "easy",
+        "max": "hard"
+       },
+       "minecraft:distance_filter": {
+        "min": 24,
+        "max": 128
+       },
+       "minecraft:weight": {
+        "default": 10
+       },
+       "minecraft:herd": {
+        "min_size": 2,
+        "max_size": 3
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "minecraft:swamp_hut": [
+   {
+    "format_version": "1.8.0",
+    "minecraft:spawn_rules": {
+     "description": {
+      "identifier": "minecraft:witch",
+      "population_control": "monster"
+     },
+     "conditions": [
+      {
+       "minecraft:spawns_underground": {},
+       "minecraft:difficulty_filter": {
+        "min": "easy",
+        "max": "hard"
+       },
+       "minecraft:distance_filter": {
+        "min": 24,
+        "max": 128
+       },
+       "minecraft:weight": {
+        "default": 10
+       },
+       "minecraft:herd": {
+        "min_size": 1,
+        "max_size": 1
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "minecraft:monument": [
+   {
+    "format_version": "1.8.0",
+    "minecraft:spawn_rules": {
+     "description": {
+      "identifier": "minecraft:guardian",
+      "population_control": "monster"
+     },
+     "conditions": [
+      {
+       "minecraft:spawns_underground": {},
+       "minecraft:spawns_underwater": {},
+       "minecraft:difficulty_filter": {
+        "min": "easy",
+        "max": "hard"
+       },
+       "minecraft:distance_filter": {
+        "min": 24,
+        "max": 128
+       },
+       "minecraft:weight": {
+        "default": 10
+       },
+       "minecraft:herd": {
+        "min_size": 2,
+        "max_size": 4
+       }
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

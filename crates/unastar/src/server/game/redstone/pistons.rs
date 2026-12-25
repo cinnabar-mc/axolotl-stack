@@ -20,7 +20,7 @@
 //! - Which blocks move, break or hold is measured per block
 //!   (`unastar_data::pistons`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glam::{IVec3, Vec3};
 use unastar_data::pistons::Movement;
@@ -29,10 +29,12 @@ use zuri_nbt::{NBTTag, tag};
 use super::Circuit;
 use super::kinds::{Consumer, FACES, Facts, Glue, Kind, Table, piston_facing_value};
 use super::piston_actors::{ActorPush, Motion};
+use super::turns::ByChunk;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::block_actors;
 use crate::server::game::block_update::support::Face;
+use crate::server::game::chunk_work::Column;
 
 /// The most blocks one piston moves.
 pub(crate) const PUSH_LIMIT: usize = 12;
@@ -74,6 +76,13 @@ pub(crate) struct Pistons {
     due: BTreeMap<u64, Vec<(IVec3, bool)>>,
     /// Moves ending: (piston, extended).
     ends: BTreeMap<u64, Vec<(IVec3, bool)>>,
+    /// The pistons in `due`: one that waits in a chunk that does not tick is decided
+    /// about in every update.
+    awaited: HashSet<IVec3>,
+    /// The moves that start and end in the running tick, by the chunk whose turn they
+    /// come in ([`Self::begin`]).
+    starting: ByChunk<(IVec3, bool)>,
+    ending: ByChunk<(IVec3, bool)>,
     /// Blocks in motion by destination.
     moving: HashMap<IVec3, Moving>,
     /// The moves actors feel (`super::piston_actors`), dropped after their
@@ -516,14 +525,9 @@ impl Pistons {
         if now <= arm.busy_until || arm.extended == powered {
             return;
         }
-        if self
-            .due
-            .get(&(now + 1))
-            .is_some_and(|due| due.iter().any(|(at, _)| *at == pos))
-        {
-            return;
+        if self.awaited.insert(pos) {
+            self.due.entry(now + 1).or_default().push((pos, powered));
         }
-        self.due.entry(now + 1).or_default().push((pos, powered));
     }
 
     /// What the moves under way do to actors at `now`.
@@ -532,6 +536,26 @@ impl Pistons {
             .iter()
             .filter_map(|motion| motion.push(now))
             .collect()
+    }
+
+    /// Forget what is not where it `stays`. The actors of a move tell the rest
+    /// ([`Self::finish`]), and a piston that had yet to start is decided about anew.
+    pub(crate) fn forget(&mut self, stays: impl Fn(&IVec3) -> bool) {
+        self.arms.retain(|pos, _| stays(pos));
+        self.moving.retain(|pos, _| stays(pos));
+        self.awaited.retain(&stays);
+        for queue in [&mut self.due, &mut self.ends] {
+            queue.retain(|_, these| {
+                these.retain(|(pos, _)| stays(pos));
+                !these.is_empty()
+            });
+        }
+    }
+
+    /// How many moves are yet to start and yet to end.
+    #[cfg(test)]
+    pub(crate) fn queued(&self) -> [usize; 2] {
+        [&self.due, &self.ends].map(|queue| queue.values().map(Vec::len).sum())
     }
 
     /// Forget a piston that is no longer there.
@@ -574,7 +598,12 @@ impl Pistons {
     /// Two pistons that push into one cell in the same tick: either may go first,
     /// each as often as the other (`technical/races.json`: 46 to 50, whichever was
     /// placed or powered first).
-    fn draw_first(world: &mut (impl Circuit + ?Sized), table: &Table, due: &mut [(IVec3, bool)]) {
+    #[cfg(test)]
+    pub(crate) fn draw_first(
+        world: &mut (impl Circuit + ?Sized),
+        table: &Table,
+        due: &mut [(IVec3, bool)],
+    ) {
         if due.len() < 2 {
             return;
         }
@@ -607,49 +636,82 @@ impl Pistons {
         }
     }
 
-    /// Start the moves due at `now`; returns the positions written.
-    pub(crate) fn start_due(
+    /// Tick `now` begins: forget the moves actors felt in both their ticks, and sort
+    /// those that start and end now by chunk.
+    pub(crate) fn begin(&mut self, now: u64) {
+        self.motions.retain(|motion| motion.start + 1 >= now);
+        let at = |queue: &mut BTreeMap<u64, Vec<(IVec3, bool)>>| {
+            ByChunk::new(queue.remove(&now).unwrap_or_default(), |(pos, _)| *pos)
+        };
+        self.starting = at(&mut self.due);
+        self.ending = at(&mut self.ends);
+    }
+
+    /// Whether a piston of `chunk` starts or ends a move in the running tick.
+    pub(crate) fn move_in(&self, chunk: Column) -> bool {
+        self.starting.has(chunk) || self.ending.has(chunk)
+    }
+
+    /// Take the moves of `chunk` that start in the running tick, all of them without
+    /// one. Each is for [`Self::start`].
+    pub(crate) fn take_starting(&mut self, chunk: Option<Column>) -> Vec<(IVec3, bool)> {
+        self.starting.take(chunk)
+    }
+
+    /// The pistons still to move at `now` stand in chunks that do not tick: they go on
+    /// once those do.
+    pub(crate) fn put_off(&mut self, now: u64) {
+        for (left, queue) in [
+            (&mut self.starting, &mut self.due),
+            (&mut self.ending, &mut self.ends),
+        ] {
+            let late = left.take(None);
+            if !late.is_empty() {
+                queue.entry(now + 1).or_default().extend(late);
+            }
+        }
+    }
+
+    /// Start the move of the piston at `pos`; returns the positions written.
+    pub(crate) fn start(
         &mut self,
         registry: &BlockRegistry,
         world: &mut (impl Circuit + ?Sized),
         table: &Table,
+        (pos, extend): (IVec3, bool),
         now: u64,
     ) -> Vec<IVec3> {
         let mut written = Vec::new();
-        self.motions.retain(|motion| motion.start + 1 >= now);
-        let mut due = self.due.remove(&now).unwrap_or_default();
-        Self::draw_first(world, table, &mut due);
-        for (pos, extend) in due {
-            let Some(state) = world.block_at(pos) else {
-                continue;
-            };
-            let Kind::Consumer(Consumer::Piston { facing, sticky }) = table.get(state).kind else {
-                self.arms.remove(&pos);
-                continue;
-            };
-            if extend {
-                self.extend(
-                    registry,
-                    world,
-                    table,
-                    pos,
-                    facing,
-                    sticky,
-                    now,
-                    &mut written,
-                );
-            } else {
-                self.retract(
-                    registry,
-                    world,
-                    table,
-                    pos,
-                    facing,
-                    sticky,
-                    now,
-                    &mut written,
-                );
-            }
+        self.awaited.remove(&pos);
+        let Some(state) = world.block_at(pos) else {
+            return written;
+        };
+        let Kind::Consumer(Consumer::Piston { facing, sticky }) = table.get(state).kind else {
+            self.arms.remove(&pos);
+            return written;
+        };
+        if extend {
+            self.extend(
+                registry,
+                world,
+                table,
+                pos,
+                facing,
+                sticky,
+                now,
+                &mut written,
+            );
+        } else {
+            self.retract(
+                registry,
+                world,
+                table,
+                pos,
+                facing,
+                sticky,
+                now,
+                &mut written,
+            );
         }
         written
     }
@@ -868,18 +930,18 @@ impl Pistons {
         actors
     }
 
-    /// Land the blocks of the moves ending at `now`; returns the positions
-    /// written.
+    /// Land the blocks of the moves in `chunk` that end in the running tick, of all
+    /// without one; returns the positions written.
     pub(crate) fn end_due(
         &mut self,
         registry: &BlockRegistry,
         world: &mut (impl Circuit + ?Sized),
         table: &Table,
-        now: u64,
+        chunk: Option<Column>,
     ) -> Vec<IVec3> {
         let mut written = Vec::new();
         let moving_block = table.blocks.moving_block;
-        for (piston, extended) in self.ends.remove(&now).unwrap_or_default() {
+        for (piston, extended) in self.ending.take(chunk) {
             // BDS's order: the piston's actor, the landed blocks, their
             // actors.
             if let Some(state) = world.block_at(piston)

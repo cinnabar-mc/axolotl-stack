@@ -4,7 +4,8 @@
 //! hashed mode derives the same value itself: 32-bit FNV-1a over the little-endian
 //! NBT compound `{name, states}` with the state properties in key order (the
 //! algorithm gophertunnel implements). Every canonical state must agree, or a
-//! hashed-mode client resolves the wrong block or none.
+//! hashed-mode client resolves the wrong block or none; only
+//! `minecraft:unknown` has a reserved value.
 
 use unastar_data::blocks::{ALL_BLOCKS, StateValue};
 
@@ -54,12 +55,13 @@ fn every_state_hash_is_fnv1a_of_its_little_endian_state_nbt() {
                 }
             }
             nbt.extend_from_slice(&[0, 0]);
-            assert_eq!(
-                fnv1a_32(&nbt),
-                expected,
-                "{} state {runtime_id}",
-                block.identifier
-            );
+            // The one BDS sends another for: a client reads this as unknown.
+            let hash = if block.identifier == "minecraft:unknown" {
+                0xffff_fffe
+            } else {
+                fnv1a_32(&nbt)
+            };
+            assert_eq!(hash, expected, "{} state {runtime_id}", block.identifier);
             checked += 1;
         }
     }

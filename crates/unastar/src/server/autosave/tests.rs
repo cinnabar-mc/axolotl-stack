@@ -4,6 +4,8 @@
 mod leave;
 mod loose;
 
+mod restarts;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -703,7 +705,9 @@ fn a_crash_leaves_no_raid_without_its_raiders() {
             let Some(raids) = live.world().get_resource::<raid::Raids>() else {
                 continue;
             };
-            assert_eq!(raid::raiders_here_and_away(raids), (0, 4), "{ticks}");
+            // Some may be back already.
+            let (here, away) = raid::raiders_here_and_away(raids);
+            assert_eq!(here + away, 4, "{ticks}");
             saved += 1;
             live.tick_until("the raiders are back", |live| {
                 let raids = live.world().resource::<raid::Raids>();
@@ -712,6 +716,156 @@ fn a_crash_leaves_no_raid_without_its_raiders() {
             .await;
         }
         assert!(saved > 0, "no pass had the raid");
+    });
+}
+
+/// A cat drops its morning present at any tick of a pass: after a crash there is
+/// the present or a cat that still has one to give, never both and never none.
+#[test]
+fn a_crash_leaves_one_present_of_a_cat() {
+    use crate::entity::components::{DroppedItem, ItemEntityStack};
+    use crate::entity::definition::apply_pending_definitions;
+    use crate::entity::mob::ai::{MobBrain, pet_night};
+    use crate::entity::mob::components::SelfEvent;
+    use crate::entity::mob::components::pet_night::DropItemForGoal;
+    use crate::entity::mob::events::fire_named;
+    on_big_stack(|| async {
+        for ticks in 0..6 {
+            let directory = tempfile::tempdir().unwrap();
+            let mut live = Live::on_disk(directory.path()).await;
+            let chunks = [0, 1, 2].map(|x| live.load_chunk(x, 0));
+            let player = live.join().await;
+            let world = live.world();
+            let at = middle((0, 0));
+            let cat = spawn_mob(world, "minecraft:cat", at, 0.0, SpawnCause::Spawned).unwrap();
+            let slept = SelfEvent("minecraft:pet_slept_with_owner".into());
+            fire_named(world, cat, &slept, None, "test");
+            apply_pending_definitions(world);
+            // Only the test has it give.
+            world.entity_mut(cat).remove::<MobBrain>();
+            live.autosave().saves_per_tick = 1;
+            live.pass().await;
+            for chunk in chunks {
+                live.touch(chunk);
+            }
+            live.begin_pass().await;
+            for _ in 0..ticks {
+                live.tick().await;
+            }
+            let world = live.world();
+            world.get_mut::<DropItemForGoal>(cat).unwrap().chance = 1.0;
+            pet_night::give(world, cat, player);
+            live.finish_pass().await;
+            drop(live);
+
+            let mut live = Live::on_disk(directory.path()).await;
+            live.load_chunk(0, 0);
+            live.tick_until("the cat is back", |live| !live.mobs().is_empty())
+                .await;
+            let world = live.world();
+            let gives = world.query::<&DropItemForGoal>().iter(world).count();
+            let mut items = world.query_filtered::<&ItemEntityStack, With<DroppedItem>>();
+            let presents: usize = items.iter(world).count();
+            assert_eq!(gives + presents, 1, "{ticks}: {gives} to give");
+        }
+    });
+}
+
+/// Somebody generated with one chunk walks into the next before either was saved,
+/// and the server crashes at some tick of the pass: a chunk that is generated again
+/// and brings them again must not find them stored next door.
+#[test]
+fn a_crash_does_not_bring_generated_people_twice() {
+    use crate::entity::components::Position;
+    use crate::world::inhabitants::{Inhabitant, settle};
+    on_big_stack(|| async {
+        let mut kept = 0;
+        for ticks in 0..12 {
+            let directory = tempfile::tempdir().unwrap();
+            let mut live = Live::on_disk(directory.path()).await;
+            // The chunk next door is the older one, and somebody built there.
+            let next = live.load_chunk(1, 0);
+            let home = live.load_chunk(0, 0);
+            live.touch(next);
+            let cow = Inhabitant {
+                identifier: "minecraft:cow",
+                event: None,
+                feet: middle((0, 0)),
+                yaw: 0.0,
+            };
+            settle(live.world(), home, vec![cow]);
+            let cow = live.mobs()[0];
+            live.world().get_mut::<Position>(cow).unwrap().0 = middle((1, 0));
+            live.autosave().saves_per_tick = 1;
+            live.begin_pass().await;
+            for _ in 0..ticks {
+                live.tick().await;
+            }
+            drop(live);
+
+            let mut live = Live::on_disk(directory.path()).await;
+            let home = live.load_chunk(0, 0);
+            live.load_chunk(1, 0);
+            for _ in 0..3 {
+                live.tick().await;
+            }
+            let flags = live.world().get::<ChunkStateFlags>(home).unwrap();
+            let again = usize::from(flags.is_untouched());
+            let stored = live.mobs().len();
+            assert!(
+                stored + again <= 1,
+                "after {ticks} ticks: {stored}, {again}"
+            );
+            kept += stored;
+        }
+        assert!(kept > 0, "no pass got that far");
+    });
+}
+
+/// With more changed chunks than the closing tick copies, the chunk somebody was
+/// generated with is the first of a catch-up round, and among those the last tick
+/// copies.
+#[test]
+fn a_first_home_is_not_left_out_of_a_full_closing_tick() {
+    use crate::world::inhabitants::{Inhabitant, settle};
+    on_big_stack(|| async {
+        for catches_up in [true, false] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut live = Live::on_disk(directory.path()).await;
+            let most = MAX_CLOSING_CHUNKS as i32 + 8;
+            let chunks: Vec<Entity> = (0..most).map(|x| live.load_chunk(x % 9, x / 9)).collect();
+            let home = *chunks.last().unwrap();
+            for &chunk in &chunks {
+                live.touch(chunk);
+            }
+            let cow = Inhabitant {
+                identifier: "minecraft:cow",
+                event: None,
+                feet: middle(((most - 1) % 9, (most - 1) / 9)),
+                yaw: 0.0,
+            };
+            settle(live.world(), home, vec![cow]);
+            // As in a round after the first.
+            live.world()
+                .resource_scope(|world, mut autosave: Mut<Autosave>| {
+                    autosave.begin(world);
+                    let pass = autosave.pass.as_mut().unwrap();
+                    pass.queue.clear();
+                    pass.last = true;
+                    pass.catch_ups = if catches_up { 0 } else { MAX_CATCH_UPS };
+                    autosave.close(world);
+                });
+            if catches_up {
+                let autosave = live.autosave();
+                let queue = &autosave.pass.as_ref().unwrap().queue;
+                assert!(queue.len() > MAX_CLOSING_CHUNKS);
+                assert_eq!(queue.front(), Some(&at_home(home)));
+            } else {
+                assert!(!live.is_dirty(home), "the last tick left it out");
+                let left = chunks.iter().filter(|&&chunk| live.is_dirty(chunk)).count();
+                assert!(left > 0, "all of them fitted");
+            }
+        }
     });
 }
 

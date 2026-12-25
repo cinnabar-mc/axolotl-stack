@@ -15,7 +15,22 @@ pub const KEY_FINALISATION: u8 = b'6'; // 0x36
 pub const KEY_ENTITY_IDS: &[u8] = b"digp";
 pub const KEY_ENTITY_DATA: &[u8] = b"actorprefix";
 
-/// Chunk version we write.
+/// The structures of a chunk as BDS saves them (`super::bds_structures`).
+pub const KEY_BDS_STRUCTURES: u8 = b'w'; // 0x77
+
+/// The hash of a chunk's metadata, which every chunk saved by BDS 1.26.51 has and
+/// none of ours. When BDS began to write it is not known.
+pub const KEY_METADATA_HASH: u8 = b'?'; // 0x3f
+
+/// Ours, which BDS ignores: the structures that reach into a chunk
+/// (`world::known_structures`).
+pub const KEY_STRUCTURES: &[u8] = b"unastar_structures";
+
+/// Ours, which BDS ignores: an old BDS made the chunk, and only the version said so
+/// that we wrote over.
+pub const KEY_OF_BDS: &[u8] = b"unastar_of_bds";
+
+/// Chunk version we write, and always wrote; BDS 1.26.51 writes 42.
 pub const CHUNK_VERSION: u8 = 41;
 
 /// Encode chunk index bytes (x, z, dim).
@@ -36,6 +51,11 @@ pub fn chunk_key(pos: ChunkPos, dim: i32, suffix: &[u8]) -> Vec<u8> {
     let mut key = chunk_index(pos, dim);
     key.extend_from_slice(suffix);
     key
+}
+
+/// Build the key of BDS's record of a chunk's structures.
+pub fn bds_structures_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
+    chunk_key(pos, dim, &[KEY_BDS_STRUCTURES])
 }
 
 /// Build the version key for a chunk.
@@ -61,6 +81,20 @@ pub fn block_entities_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
 /// Build the finalisation key.
 pub fn finalisation_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     chunk_key(pos, dim, &[KEY_FINALISATION])
+}
+
+/// Build the key of the structures that reach into a chunk.
+pub fn structures_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
+    let mut key = KEY_STRUCTURES.to_vec();
+    key.extend_from_slice(&chunk_index(pos, dim));
+    key
+}
+
+/// Build the key of our note that an old BDS made the chunk.
+pub fn of_bds_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
+    let mut key = KEY_OF_BDS.to_vec();
+    key.extend_from_slice(&chunk_index(pos, dim));
+    key
 }
 
 /// Build the entity IDs key for a chunk (digp prefix).

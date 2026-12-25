@@ -18,9 +18,9 @@
 //! away, when the trader is hurt, or when it may not trade any more
 //! (`behavior.trade_with_player`).
 //!
-//! No BDS capture has a trade: the packet's fields are the protocol's, what
-//! goes in them follows public servers (Geyser), and the experience a trade
-//! gives and what ends one follow the Minecraft Wiki.
+//! The offers, prices, tiers and the experience of a trade are those of BDS
+//! 1.26.51 (`measured/technical/trading.json`), which does not send the screen
+//! again while it is open. What ends a trade follows the Minecraft Wiki.
 
 use std::cell::Cell;
 
@@ -33,7 +33,6 @@ use tracing::warn;
 use zuri_nbt::encoding::NetworkLittleEndian;
 use zuri_nbt::{NBTTag, tag};
 
-use super::inventory::return_ui_items;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{ContainerWindows, GameMode, Player, PlayerSession, ScreenKind};
@@ -51,6 +50,7 @@ use crate::entity::mob::village::love::Willing;
 use crate::entity::mob::village::standing;
 use crate::entity::xp_orb::spawn_experience;
 use crate::item::ItemStack;
+use crate::protection::{Exploit, Protection};
 
 /// `ContainerType` of a trade window.
 pub(crate) const TRADE_WINDOW: u8 = 15;
@@ -71,7 +71,8 @@ pub struct OpenOffer {
     /// What one trade takes: each item and its count.
     pub costs: Vec<(Cost, u8)>,
     pub gives: ItemStack,
-    /// The trader has reached the offer's tier.
+    /// The trader has reached the offer's tier, or the world sells the others
+    /// too ([`Exploit::LockedOffers`]).
     pub unlocked: bool,
     /// Trades left, counted down by the requests of one packet.
     pub uses_left: Cell<u32>,
@@ -183,7 +184,7 @@ fn offers_packet(world: &World, mob: Entity, container_id: u8) -> Option<UpdateT
         container_id,
         type_: TRADE_WINDOW,
         size: 0,
-        trader_tier: trades.tier as i32,
+        trader_tier: trades.reached_tier() as i32,
         entity_unique_id: ActorUniqueId {
             actor_unique_id: wire_actor_id(world, mob),
         },
@@ -218,6 +219,7 @@ pub(crate) fn open_offers(world: &World, player: Entity) -> Vec<OpenOffer> {
     if customer.player != player || !may_trade(world, mob, player) {
         return Vec::new();
     }
+    let any_tier = Protection::of(world).allows(Exploit::LockedOffers);
     trades
         .offers
         .iter()
@@ -232,7 +234,7 @@ pub(crate) fn open_offers(world: &World, player: Entity) -> Vec<OpenOffer> {
                     .chain(also)
                     .collect(),
                 gives: offer.gives.clone(),
-                unlocked: offer.tier <= trades.tier,
+                unlocked: any_tier || offer.tier <= trades.reached_tier(),
                 uses_left: Cell::new(offer.uses_left()),
             }
         })
@@ -338,7 +340,7 @@ pub(crate) fn close_ended_trades(
     }
 }
 
-/// Close `player`'s trade screen; the items in it go back to the player.
+/// Close `player`'s trade screen; the items in it stay in its slots.
 fn close(world: &mut World, player: Entity) {
     let Some(container_id) = world
         .get_mut::<ContainerWindows>(player)
@@ -353,5 +355,4 @@ fn close(world: &mut World, player: Entity) {
             server_initiated_close: true,
         }));
     }
-    return_ui_items(world, player);
 }

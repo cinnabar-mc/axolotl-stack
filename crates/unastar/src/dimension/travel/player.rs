@@ -76,6 +76,7 @@ use crate::server::game::effects::SentVisibleEffects;
 use crate::server::game::elytra::GlideTicks;
 use crate::server::game::forms::OpenForms;
 use crate::server::game::hunger::FoodTimer;
+use crate::server::game::idle::LastActive;
 use crate::server::game::item_use::fishing::CastHook;
 use crate::server::game::item_use::{ItemUsing, shield::SneakTicks};
 use crate::server::game::join::preload::WaitsForAreas;
@@ -84,8 +85,10 @@ use crate::server::game::lodestone::{Asked, Requests};
 use crate::server::game::maps::MapViews;
 use crate::server::game::roster::RosterEntry;
 use crate::server::game::sculk::shrieker::WardenWarning;
+use crate::server::game::shown::Shown;
 use crate::server::game::{
-    FatalInventoryRequest, MalformedInput, PlayerEnchanting, RequestIdAssignments, blocks, signs,
+    FatalInventoryRequest, InputPace, MalformedInput, PlayerEnchanting, RequestIdAssignments,
+    blocks, signs,
 };
 use crate::world::ecs::{
     AwaitingSpawnStatus, BlobCache, ChunkLoader, LastPublisherState, world_to_chunk_coords,
@@ -135,7 +138,9 @@ carried! {
     given_access: GivenAccess,
     relay_budget: RelayBudget,
     kicked: Kicked,
+    last_active: LastActive,
     malformed_input: MalformedInput,
+    input_pace: InputPace,
     violations: Violations,
     fatal_request: FatalInventoryRequest,
     // How it lives.
@@ -206,6 +211,7 @@ carried! {
     next_skin_change: NextSkinChange,
     blob_cache: BlobCache,
     open_forms: OpenForms,
+    shown: Shown,
     waits_for_areas: WaitsForAreas,
     map_views: MapViews,
     asked_lodestones: Asked,

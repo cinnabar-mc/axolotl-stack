@@ -10,7 +10,8 @@ use unastar_rules::ids::Enchantment;
 
 use super::facets::{Arena, SURFACE, floor};
 use crate::entity::components::{
-    GameMode, Health, Hunger, MainInventory, PlayerInput, Position, Rotation,
+    ArmourInventory, GameMode, Health, Hunger, MainInventory, PlayerInput, PlayerState, Position,
+    Rotation,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
@@ -107,19 +108,31 @@ fn lunge_throws_a_jabbing_player_ahead_for_food_and_wear() {
     let ahead = 2.0 * 0.458 * f64::from(10.0_f32).to_radians().cos();
     assert!((velocity - DVec3::Z * ahead).length() < 1e-3, "{velocity}");
     assert_eq!(wear(&mut a), 1);
+    // The definition's 4 a level, some of it already taken from the food.
+    let hunger = a.world().get::<Hunger>(player).unwrap();
+    let left = hunger.food_level as f32 + hunger.saturation;
+    let paid = hunger.exhaustion + 4.0 * (25.0 - left);
+    assert!((paid - 8.0).abs() < 0.2, "{hunger:?}");
     // Not with an empty stomach.
     a.world().get_mut::<Hunger>(player).unwrap().food_level = 6;
     a.ticks(30);
     a.world().get_mut::<PlayerInput>(player).unwrap().velocity = DVec3::ZERO;
     request(&mut a, UseRequest::AttackAir);
     assert_eq!(wear(&mut a), 1);
-    // Nor while the server's copy glides, whatever the client says.
+    // Nor in a glide.
     a.world().get_mut::<Hunger>(player).unwrap().food_level = 20;
     a.ticks(30);
     let eye = a.world().get::<Position>(player).unwrap().0;
     let mut motion = PlayerMotion::spawned(eye);
     motion.body.gliding = true;
-    a.world().entity_mut(player).insert(motion);
+    let mut armour = ArmourInventory::default();
+    let elytra = world_stack(a.world(), "minecraft:elytra", 1).unwrap();
+    armour.set_chestplate(elytra).unwrap();
+    let state = PlayerState {
+        gliding: true,
+        ..PlayerState::default()
+    };
+    a.world().entity_mut(player).insert((motion, armour, state));
     request(&mut a, UseRequest::AttackAir);
     assert_eq!(wear(&mut a), 1);
 }

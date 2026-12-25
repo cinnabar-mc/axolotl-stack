@@ -23,6 +23,8 @@ use glam::{DVec3, IVec3};
 use rand::Rng;
 
 use super::{give_or_drop, held, set_slot};
+use unastar_rules::ids::Enchantment;
+
 use crate::entity::EntityRandom;
 use crate::entity::components::GameMode;
 use crate::entity::mob::constants::{
@@ -50,6 +52,7 @@ use crate::server::game::vibration::{GameEvent, at_block};
 
 /// The bottom face of a block click (protocol order).
 const DOWN: u8 = 0;
+const UP: u8 = 1;
 
 /// Use the held item on the clicked block. Returns whether the item did
 /// something (then nothing is placed).
@@ -135,6 +138,8 @@ fn apply(world: &mut World, ctx: &Use, entry: &ItemEntry) -> bool {
         crate::entity::mob::armor_stand::place::ITEM => stand_up(world, ctx),
         id if crate::entity::vehicle::place::places(world, id) => set_down(world, ctx, id),
         "minecraft:end_crystal" => place_crystal(world, ctx),
+        id if crate::entity::cushion::places(id) => lay_cushion(world, ctx, id),
+        _ if has_fire_aspect(ctx.stack) => kindle(world, ctx),
         _ => false,
     }
 }
@@ -184,6 +189,17 @@ impl Use<'_> {
         block_at(world, (pos.x, pos.y, pos.z))
             .and_then(|id| self.registry.get_by_runtime_id(id))
             .is_some_and(|b| b.block_id() == BlockId::AIR)
+    }
+
+    /// The clicked block, a `kind`, once it burns; `None` when it does already.
+    fn lit(&self, kind: Lightable) -> Option<u32> {
+        let (property, value) = match kind {
+            Lightable::Campfire => ("extinguished", 0),
+            Lightable::Candle => ("lit", 1),
+        };
+        self.block
+            .with_state_value(self.state, property, StateValue::Byte(value))
+            .filter(|lit| *lit != self.state)
     }
 
     fn default_state(&self, name: &str) -> Option<u32> {
@@ -286,6 +302,16 @@ fn place_crystal(world: &mut World, ctx: &Use) -> bool {
     true
 }
 
+/// Cushion: it lies on top of the clicked block (`entity::cushion`).
+fn lay_cushion(world: &mut World, ctx: &Use, item: &str) -> bool {
+    if ctx.face != UP || !crate::entity::cushion::place_on(world, ctx.player, item, ctx.clicked) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    true
+}
+
 /// Minecart and boat items: the vehicle on the clicked rail, water or ground
 /// (`entity::vehicle::place`).
 fn set_down(world: &mut World, ctx: &Use, item: &str) -> bool {
@@ -369,24 +395,9 @@ fn flatten(world: &mut World, ctx: &Use) -> bool {
         ctx.block_name(),
         "minecraft:campfire" | "minecraft:soul_campfire"
     ) {
-        let Some(out) = ctx
-            .block
-            .with_state_value(ctx.state, "extinguished", StateValue::Byte(1))
-            .filter(|out| *out != ctx.state)
-        else {
+        if !put_out_clicked(world, ctx, Some(ctx.player)) {
             return false;
-        };
-        // BDS sends the campfire's actor data after its block and plays the
-        // sound at the block's corner (tool-use capture).
-        set_block(world, ctx.clicked, out, false);
-        at_block(world, ctx.clicked, GameEvent::BlockChange, Some(ctx.player));
-        announce_campfire(world, ctx.clicked);
-        ctx.sound(
-            Some(ctx.player),
-            ctx.clicked.as_dvec3(),
-            "extinguish.fire",
-            -1,
-        );
+        }
         wear_and_answer(world, ctx);
         return true;
     }
@@ -559,9 +570,34 @@ enum Lightable {
     Candle,
 }
 
+/// What the block `name` is of these.
+fn lightable(name: &str) -> Option<Lightable> {
+    match name {
+        "minecraft:campfire" | "minecraft:soul_campfire" => Some(Lightable::Campfire),
+        name if name.ends_with("candle") || name.ends_with("candle_cake") => {
+            Some(Lightable::Candle)
+        }
+        _ => None,
+    }
+}
+
 /// Whether the item `id` lights what it is used on.
 pub(crate) fn is_fire_starter(id: &str) -> bool {
     matches!(id, "minecraft:flint_and_steel" | "minecraft:fire_charge")
+}
+
+/// Whether `stack` lights blocks by its Fire Aspect, as weapons and enchanted
+/// books do (Minecraft Wiki "Fire Aspect", Bedrock; not measured).
+pub(crate) fn has_fire_aspect(stack: &ItemStack) -> bool {
+    stack.enchantment_level(Enchantment::FireAspect) > 0
+}
+
+/// Fire Aspect on a block: it lights TNT, campfires and candles as flint and
+/// steel does, and sets no fire beside anything else.
+fn kindle(world: &mut World, ctx: &Use) -> bool {
+    let tnt = ctx.block.block_id() == BlockId::TNT;
+    (tnt || lightable(ctx.block_name()).is_some_and(|kind| ctx.lit(kind).is_some()))
+        && ignite(world, ctx)
 }
 
 /// Take a light's cost: flint and steel wears by one, which the client
@@ -569,6 +605,7 @@ pub(crate) fn is_fire_starter(id: &str) -> bool {
 /// (`testdata/bds-flint-and-steel.jsonl`); a fire charge is used up.
 fn pay_for_light(world: &mut World, ctx: &Use, flint: bool) {
     if flint {
+        // An enchanted book has nothing to wear and stays.
         wear_held_predicted(world, ctx.player, 1);
     } else {
         use_one(world, ctx);
@@ -579,7 +616,7 @@ fn pay_for_light(world: &mut World, ctx: &Use, flint: bool) {
 /// fire to the air next to the clicked face (soul fire on soul sand and
 /// soul soil). Flint and steel wears, a fire charge is used up.
 fn ignite(world: &mut World, ctx: &Use) -> bool {
-    let flint = ctx.stack.item_id() == "minecraft:flint_and_steel";
+    let flint = ctx.stack.item_id() != "minecraft:fire_charge";
     // TNT is lit where it stands, the primed TNT carrying the player
     // (BDS 1.26.51 `data/measured/explosions/tnt_lit.json`: the fuse sound,
     // a fire charge's event, the inventory, the click's block updates).
@@ -591,31 +628,15 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
         answer(world, ctx);
         return true;
     }
-    let lightable = match ctx.block_name() {
-        "minecraft:campfire" | "minecraft:soul_campfire" => Some(Lightable::Campfire),
-        name if name.ends_with("candle") || name.ends_with("candle_cake") => {
-            Some(Lightable::Candle)
-        }
-        _ => None,
-    };
-    let lit = match lightable {
-        Some(Lightable::Campfire) => {
-            ctx.block
-                .with_state_value(ctx.state, "extinguished", StateValue::Byte(0))
-        }
-        Some(Lightable::Candle) => {
-            ctx.block
-                .with_state_value(ctx.state, "lit", StateValue::Byte(1))
-        }
-        None => None,
-    }
-    .filter(|lit| *lit != ctx.state);
+    let lightable = lightable(ctx.block_name());
+    let lit = lightable.and_then(|kind| ctx.lit(kind));
     // A lit candle and a waterlogged one take nothing: no fire above it, no
-    // sound (BDS 1.26.51 `data/measured/candles/candles_lit.json`).
+    // sound (BDS 1.26.51 `data/measured/candles/candles_lit.json`). A campfire in
+    // water does not either.
     let waterlogged = crate::server::game::blocks::layer_at(world, ctx.clicked)
         .and_then(|layer| ctx.registry.liquid_state(layer))
         .is_some_and(|liquid| liquid.kind == LiquidKind::Water);
-    if lightable == Some(Lightable::Candle) && (lit.is_none() || waterlogged) {
+    if lightable.is_some() && waterlogged || lightable == Some(Lightable::Candle) && lit.is_none() {
         return false;
     }
     let (pos, state) = match lit {
@@ -706,6 +727,32 @@ pub(crate) fn wax_at(world: &mut World, pos: IVec3) -> bool {
         copper::wax(ctx.block.id)
             .is_some_and(|waxed| change_copper(world, ctx, waxed, LEVEL_EVENT_WAX_ON))
     })
+}
+
+/// Put out the clicked campfire, for `player` if one does it; whether it burned.
+fn put_out_clicked(world: &mut World, ctx: &Use, player: Option<Entity>) -> bool {
+    let out = ctx
+        .block
+        .with_state_value(ctx.state, "extinguished", StateValue::Byte(1))
+        .filter(|out| *out != ctx.state);
+    let Some(out) = out else {
+        return false;
+    };
+    // BDS sends the campfire's actor data after its block and plays the
+    // sound at the block's corner (tool-use capture).
+    set_block(world, ctx.clicked, out, false);
+    at_block(world, ctx.clicked, GameEvent::BlockChange, player);
+    announce_campfire(world, ctx.clicked);
+    ctx.sound(player, ctx.clicked.as_dvec3(), "extinguish.fire", -1);
+    true
+}
+
+/// Water put out the campfire at `pos`, if one burns there. That it looks and
+/// sounds as with a shovel is not measured.
+pub(crate) fn put_out(world: &mut World, pos: IVec3) {
+    without_player(world, pos, |world, ctx| {
+        ctx.block_name().ends_with("campfire") && put_out_clicked(world, ctx, None)
+    });
 }
 
 /// Light the campfire or candle at `pos` with no player; whether it is lit now

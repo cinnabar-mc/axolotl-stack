@@ -31,20 +31,20 @@ Not one is in the recordings; plain BDS with the vanilla packs has nothing that 
 | Packet | What would trigger it | Here |
 |---|---|---|
 | `ModalFormRequest`, `ModalFormResponse`, `ClientboundCloseForm` | forms of a script | built for plugins ([decision 0145](../decisions/0145-show-forms-as-the-clients-json-and-check-the-answers.md)) |
-| `ScriptMessage` | a script or a client mod | ignored |
-| `ClientboundDataDrivenUI*` (show, close, reload), `ClientboundDataStore` | data-driven screens of a script | no; plugins have forms |
-| `PrimitiveShapes`, `ClientboundTextureShift`, `GraphicsOverrideParameter`, `ClientboundUpdateSoundData`, `PlayerUpdateEntityOverrides` | a script draws shapes, shifts textures, changes rendering, sounds or properties for one player | no plugin asks for it yet |
-| `AddVolumeEntity`, `RemoveVolumeEntity` | a pack with volumes | no pack of ours has one |
+| `ScriptMessage` | a script or a client mod | built for plugins, both ways |
+| `ClientboundDataDrivenUI*` (show, close, reload), `ClientboundDataStore` | data-driven screens of a script | built for plugins (`plugin/manager/shown.rs`) |
+| `PrimitiveShapes`, `ClientboundTextureShift`, `GraphicsOverrideParameter`, `ClientboundUpdateSoundData`, `PlayerUpdateEntityOverrides` | a script draws shapes, shifts textures, changes rendering, sounds or properties for one player | built for plugins, `ToastRequest` too |
+| `AddVolumeEntity`, `RemoveVolumeEntity` | a pack with volumes | built for plugins |
 | `FeatureRegistry` | probably a pack with features and generation on the client | no |
 | `ServerboundPackSettingChange` | the player changes a pack's own setting | ignored |
 | `CameraAimAssistActorPriority`, `ClientCameraAimAssist` | a camera preset with aim assist | ignored |
-| `ServerPresenceInfo`, `SendPartyDestinationCookie` | a server with presence or party settings | no |
+| `ServerPresenceInfo`, `SendPartyDestinationCookie` | a server with presence or party settings; which ones is not documented | plugins can send them |
 | `AutomationClientConnect` | `/wsserver` or `/connect` with cheats and websockets on | ignored from a client |
 
 ## Open: what BDS does is not known
 
 `SimpleEvent`, `UpdateClientOptions`, `ClientMovementPredictionSync`, `SubClientLogin` (a client sends them; ours ignores each, and a test
-shows that nothing comes of it), `SetScoreboardIdentity`, `ToastRequest`, `ChangeMobProperty`, `AwardAchievement`, `RecordStarted`. The scenarios
+shows that nothing comes of it), `SetScoreboardIdentity`, `ChangeMobProperty`, `AwardAchievement`, `RecordStarted`. The scenarios
 are in [verification-backlog.md](verification-backlog.md), session N1.
 
 ## What the same recordings say about packets we send already
@@ -65,8 +65,8 @@ are in [verification-backlog.md](verification-backlog.md), session N1.
 
 A second player of one console logs in over the first one's connection. Nothing below exists here:
 
-1. **Sub-client ids.** The header of every game packet has a sender and a target sub-client (two bits each). `jolyne` has to keep them when
-   it reads and writes, so that a packet reaches the right player; today a connection is one player.
+1. **Sub-client ids.** The header of every game packet has a sender and a target sub-client (two bits each). `jolyne` keeps them when
+   it reads and writes, but nothing above it looks at them: today a connection is one player.
 2. **A login inside a session.** `SubClientLogin` carries a second signed identity. It needs the checks of the first login (signature, XUID,
    the account's lease of [decision 0113](../decisions/0113-lease-an-account-to-one-session.md), the skin limits), and a refusal that ends only the sub-client.
 3. **Several players per session.** Sessions map to one entity in the join, the send queue, the budgets and the leave path; limits
@@ -74,4 +74,4 @@ A second player of one console logs in over the first one's connection. Nothing 
 4. **Shared chunks.** The players of a connection share a chunk cache, and what BDS sends once or per sub-client was never recorded.
 
 First step: a recording of a real console, or a client of ours that logs in twice, against BDS. It touches the transport, authentication and
-persistence at once, so it is a lane of its own.
+persistence at once, so it is a lane of its own: [the proposal](../../openspec/changes/split-screen/proposal.md).

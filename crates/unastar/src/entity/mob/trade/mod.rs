@@ -13,20 +13,24 @@
 //!
 //! # Prices
 //!
-//! Only the first item wanted changes its price (none of this is captured
-//! from BDS; the published component names the parts, the Minecraft Wiki and
-//! Java Edition the arithmetic):
+//! Only the first item wanted changes its price, as BDS 1.26.51 shows it
+//! (`measured/technical/trading.json`, and `cure.json` for what a cure leaves):
 //!
 //! `count + ⌊count × multiplier × max(0, demand)⌋ − ⌊multiplier × gossip⌋ − hero`,
 //! at least 1 and at most a stack, where `gossip` is what cures left on the
 //! trader (the minor kind once, the major kind [`MAJOR_GOSSIP_WEIGHT`]
 //! times) and `hero` is 30% of the count and 6.25% more for each level of
-//! Hero of the Village after the first, at least 1.
+//! Hero of the Village after the first, at least 1. The component's
+//! `hero_demand_discount` has no part in BDS's prices.
+//!
+//! A cure also earns the traders within [`NEIGHBOUR_REACH`] blocks minor gossip
+//! (`nearby_cured_discount`).
 //!
 //! # Restocking and tiers
 //!
 //! `minecraft:trade_resupply`, which a villager's work gives it, clears the
-//! uses and moves each demand by the uses made less those left. A trader that
+//! uses and moves each demand by the uses made less those left, never below 0
+//! (measured). A trader that
 //! has the experience for its next tier reaches it [`LEVEL_UP_TICKS`] after
 //! its customer left, with ten seconds of regeneration.
 
@@ -52,7 +56,7 @@ use super::interaction::interact::broadcast_actor_event;
 use super::state::Dead;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
-use crate::entity::components::{ActiveEffect, EffectType, Effects};
+use crate::entity::components::{ActiveEffect, EffectType, Effects, Position};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
@@ -60,6 +64,9 @@ use crate::server::game::maps::leads_somewhere;
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{LootContext, loot_stacks};
 
+/// How far from a cured villager others hear of it. Provisional: the component
+/// says "nearby".
+const NEIGHBOUR_REACH: f64 = 16.0;
 /// How much a point of major positive gossip counts beside a minor one.
 const MAJOR_GOSSIP_WEIGHT: i32 = 5;
 /// Hero of the Village: the share of a price it takes off, and the share each
@@ -162,7 +169,8 @@ impl Trades {
         for offer in &mut self.offers {
             let used = i32::try_from(offer.uses).unwrap_or(i32::MAX);
             let left = i32::try_from(offer.uses_left()).unwrap_or(i32::MAX);
-            offer.demand = offer.demand.saturating_add(used).saturating_sub(left);
+            let demand = offer.demand.saturating_add(used).saturating_sub(left);
+            offer.demand = demand.max(0);
             offer.uses = 0;
         }
     }
@@ -181,6 +189,16 @@ impl Trades {
         self.requirements
             .get(self.tier + 1)
             .is_some_and(|needed| self.experience >= *needed)
+    }
+
+    /// The tier its experience is enough for, which its screen shows and sells
+    /// before the villager celebrates it.
+    pub fn reached_tier(&self) -> usize {
+        let earned = self
+            .requirements
+            .iter()
+            .rposition(|needed| self.experience >= *needed);
+        earned.unwrap_or(0).max(self.tier)
     }
 
     /// Whether anyone ever traded with it: until then a villager may change
@@ -441,8 +459,39 @@ pub fn carry_over(world: &mut World, mob: Entity, into: Entity) {
                 .saturating_add(config.cured_discount[kind])
                 .max(config.max_cured_discount[kind]);
         }
+        tell_neighbours(world, into);
     }
     show_level(&mut world.entity_mut(into));
+}
+
+/// The traders near the cured `villager` thank its healer too.
+fn tell_neighbours(world: &mut World, villager: Entity) {
+    let Some(at) = world.get::<Position>(villager).map(|position| position.0) else {
+        return;
+    };
+    let mut traders =
+        world.query_filtered::<(Entity, &Position), (With<EconomyTradeConfig>, Without<Dead>)>();
+    let near: Vec<Entity> = traders
+        .iter(world)
+        .filter(|(mob, place)| *mob != villager && place.0.distance(at) <= NEIGHBOUR_REACH)
+        .map(|(mob, _)| mob)
+        .collect();
+    for mob in near {
+        if !stock(world, mob) {
+            continue;
+        }
+        let Some([each, most]) = world
+            .get::<EconomyTradeConfig>(mob)
+            .map(|config| config.nearby_cured_discount)
+        else {
+            continue;
+        };
+        if let Some(mut trades) = world.get_mut::<Trades>(mob) {
+            // Its own cure may have earned it more.
+            let minor = trades.cured[0];
+            trades.cured[0] = minor.saturating_add(each).max(most).min(minor);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -507,10 +556,102 @@ mod tests {
         assert_eq!((trades.offers[0].uses_left(), trades.experience), (4, 24));
         trades.restock();
         assert_eq!((trades.offers[0].uses, trades.offers[0].demand), (0, 8));
-        assert_eq!(trades.offers[1].demand, -16);
+        assert_eq!(trades.offers[1].demand, 0, "never below");
         // More uses than there are count as all of them.
         trades.sold(0, 1000);
         assert_eq!(trades.offers[0].uses, 16);
+    }
+
+    /// What a cured fletcher asked its healer for each offer, two sessions: 6 less
+    /// than before, whatever it cost, and at least 1.
+    #[test]
+    fn a_cure_takes_off_what_bds_takes_off() {
+        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../unastar-data/data/measured/technical/cure.json"
+        ))
+        .unwrap();
+        let mut prices = 0;
+        for run in recorded["cases"]["screens"]["only"].as_array().unwrap() {
+            for screen in run.as_array().unwrap() {
+                let cured = screen[0] == "cured";
+                let mut trader = trades(Vec::new());
+                trader.cured = if cured { [-25, -20] } else { [0; 2] };
+                for recipe in screen[2]["data"]["Recipes"].as_array().unwrap() {
+                    let count = recipe["buyCountA"].as_u64().unwrap() as u8;
+                    let multiplier = recipe["priceMultiplierA"].as_f64().unwrap() as f32;
+                    let ours = offer(count, multiplier).price(trader.gossip(), None);
+                    let shown = recipe["buyA"]["Count"].as_u64().unwrap();
+                    assert_eq!(u64::from(ours), shown, "{count}, cured: {cured}");
+                    prices += 1;
+                }
+            }
+        }
+        assert_eq!(prices, 2 * 2 * 10);
+    }
+
+    /// Every price, demand and tier on the screens of BDS 1.26.51's fletcher.
+    #[test]
+    fn prices_are_those_of_bds() {
+        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../unastar-data/data/measured/technical/trading.json"
+        ))
+        .unwrap();
+        let mut prices = 0;
+        for run in recorded["cases"]["screens"]["only"].as_array().unwrap() {
+            let mut used = Vec::new();
+            let mut experience = 0;
+            for screen in run.as_array().unwrap() {
+                let label = screen[0].as_str().unwrap();
+                let hero = ["I", "II", "III", "IV", "V"]
+                    .iter()
+                    .position(|level| label == format!("hero {level}"))
+                    .map(|level| level as u8);
+                let recipes = screen[2]["data"]["Recipes"].as_array().unwrap();
+                let number = |recipe: &serde_json::Value, name: &str| {
+                    recipe[name].as_i64().unwrap_or_else(|| panic!("{name}"))
+                };
+                let offers = recipes.iter().map(|recipe| Offer {
+                    demand: number(recipe, "demand") as i32,
+                    uses: number(recipe, "uses") as u32,
+                    max_uses: number(recipe, "maxUses") as u32,
+                    trader_exp: number(recipe, "traderExp") as u32,
+                    tier: number(recipe, "tier") as usize,
+                    ..offer(
+                        number(recipe, "buyCountA") as u8,
+                        recipe["priceMultiplierA"].as_f64().unwrap() as f32,
+                    )
+                });
+                let mut trades = Trades {
+                    requirements: vec![0, 10, 70, 150, 250],
+                    ..trades(offers.collect())
+                };
+                for (offer, recipe) in trades.offers.iter().zip(recipes) {
+                    let shown = number(&recipe["buyA"], "Count");
+                    assert_eq!(i64::from(offer.price(0, hero)), shown, "{label}");
+                    prices += 1;
+                }
+                let earned: u32 = trades
+                    .offers
+                    .iter()
+                    .map(|offer| offer.uses * offer.trader_exp)
+                    .sum();
+                let tier = screen[2]["trader_tier"].as_str().unwrap();
+                if label.starts_with("after") {
+                    trades.experience = earned;
+                    experience = earned;
+                    assert_eq!(trades.reached_tier().to_string(), tier, "{label}");
+                    trades.restock();
+                    used = trades.offers.iter().map(|offer| offer.demand).collect();
+                } else if label == "restocked" {
+                    let demand: Vec<i32> = trades.offers.iter().map(|offer| offer.demand).collect();
+                    assert_eq!(demand, used);
+                    // Flint and string were sold since the last screen.
+                    trades.experience = experience + 10 + 20;
+                    assert_eq!(trades.reached_tier().to_string(), tier);
+                }
+            }
+        }
+        assert_eq!(prices, 2 * 12 * 10);
     }
 
     #[test]

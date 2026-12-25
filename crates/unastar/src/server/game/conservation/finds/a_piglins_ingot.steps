@@ -1,0 +1,17 @@
+# The list of seed 8, cut down: a piglin takes one ingot off a stack on the ground, and
+# lets go of it when it dies. The player who picks up both had two stacks with one id.
+format 1
+seed 8
+players Player1
+0 server /give Player1 gold_ingot 64
+0 server /summon piglin piglin 12.5 64 12.5
+0 server /tp Player1 9.5 64 12.5 facing 12.5 64 12.5
+2 Player1 open
+3 Player1 request drop all first:minecraft:gold_ingot
+4 Player1 run /tp Player1 2.5 64 2.5
+45 Player1 run /tp Player1 @e[type=item,c=1]
+48 server /give Player1 gold_ingot 1
+51 Player1 run /kill @e[name=piglin]
+52 Player1 run /tp Player1 @e[name=piglin,c=1]
+85 Player1 run /tp Player1 @e[type=item,c=1]
+125 server settle

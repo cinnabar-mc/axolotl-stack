@@ -46,6 +46,7 @@ use crate::world::generator::{
     DecorationRegion, Generator, JavaDimension, NativeBiome, ProtoChunk, QuartBiomes, SpawnPoint,
     WorldGenRegion,
 };
+use crate::world::known_structures::KnownStructure;
 use crate::world::{ChunkPos, WorldBounds};
 
 const BOUNDS: Range<i32> = WORLD_MIN_Y..WORLD_MIN_Y + WORLD_HEIGHT;
@@ -332,6 +333,10 @@ impl Generator for BedrockEnd {
 
     fn decorates(&self) -> bool {
         true
+    }
+
+    fn structures_in(&self, pos: ChunkPos) -> Vec<KnownStructure> {
+        self.structures.known_in(self.seed, self, pos)
     }
 
     fn decorate(&self, region: &mut DecorationRegion<'_>) {

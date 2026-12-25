@@ -14,7 +14,7 @@ use jolyne::valentine::types::{
 use super::{GROUND, Room, Slot, in_room, slot, state, take};
 use crate::command::{CommandSource, execute};
 use crate::ecs::events::{EventBuffer, ServerEvent};
-use crate::entity::components::{Health, MainInventory, PlayerUi, ScreenKind};
+use crate::entity::components::{Health, Inventory, MainInventory, PlayerUi, ScreenKind};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::player_life::Dead;
@@ -333,4 +333,264 @@ fn a_player_that_leaves_with_a_window_open_keeps_what_was_in_it() {
         room.tick();
         assert_eq!(room.total("gold"), GOLD);
     });
+}
+
+// What a player left in a closed screen (`a_closed_screen_keeps_what_lies_in_it_like_bds`)
+// is in one place, whatever happens next.
+
+/// Slot, stack size: the cursor, the player's own grid and a crafting table's.
+const LEFT: [(usize, u8); 3] = [(0, 5), (28, 3), (36, 4)];
+const INGOT: &str = "minecraft:gold_ingot";
+
+type Stacks = Vec<(usize, u8)>;
+
+fn stacks_of(inventory: &Inventory, item: &str) -> Stacks {
+    inventory
+        .items()
+        .filter(|(_, stack)| !stack.is_empty() && stack.item_id() == item)
+        .map(|(slot, stack)| (slot, stack.count))
+        .collect()
+}
+
+impl Room {
+    /// [`LEFT`] is in the slots of the first player, whose table is open.
+    fn leave_gold_in_screens(&mut self) {
+        self.with_block("minecraft:crafting_table");
+        self.open_table();
+        for (slot, count) in LEFT {
+            let gold = self.stack(INGOT, count);
+            let player = self.player(0);
+            let mut ui = self.world().get_mut::<PlayerUi>(player).unwrap();
+            ui.0.set_item(slot, gold).unwrap();
+        }
+    }
+
+    fn open_table(&mut self) {
+        self.click(0, AT, TOP);
+        self.tick();
+        assert_eq!(self.screen(0), ScreenKind::Workbench);
+    }
+
+    fn open_inventory(&mut self) {
+        let open = jolyne::valentine::InteractPacket {
+            action: jolyne::valentine::EnumsInteractPacketPayloadAction::Openinventory,
+            ..Default::default()
+        };
+        self.send(0, open);
+        self.tick();
+        assert_eq!(self.screen(0), ScreenKind::Inventory);
+    }
+
+    fn close_it(&mut self) {
+        self.close(0);
+        self.tick();
+        assert_eq!(self.screen(0), ScreenKind::None);
+    }
+
+    fn command(&mut self, command: &str) {
+        let output = execute(self.world(), CommandSource::server(), command);
+        assert!(output.is_success(), "{command}");
+        self.tick();
+    }
+
+    /// The gold in the UI slots and in the inventory of the first player.
+    fn gold(&mut self) -> [Stacks; 2] {
+        let player = self.player(0);
+        let world = self.world();
+        [
+            stacks_of(&world.get::<PlayerUi>(player).unwrap().0, INGOT),
+            stacks_of(&world.get::<MainInventory>(player).unwrap().0, INGOT),
+        ]
+    }
+
+    /// Ask for what is in UI slot `from`, by the ID the server gave it, into the main slot
+    /// `to`.
+    fn fetch(&mut self, from: usize, to: u8) {
+        let player = self.player(0);
+        let ui = &self.world().get::<PlayerUi>(player).unwrap().0;
+        let stack = ui.item(from).unwrap().clone();
+        let name = if from == 0 {
+            Name::Cursorcontainer
+        } else {
+            Name::Craftinginputcontainer
+        };
+        let source = slot(name, from as u8, stack.net_id);
+        let target = slot(Name::Combinedhotbarandinventorycontainer, to, 0);
+        self.request(0, &[], |_| vec![take(stack.count.max(1), source, target)]);
+        self.tick();
+    }
+
+    fn fill_inventory(&mut self) {
+        for slot in 0..36 {
+            let sand = self.stack("minecraft:sand", 64);
+            self.give(0, slot, sand);
+        }
+    }
+}
+
+/// Without `keepInventory` all of it lies on the ground, with it all of it stays in its
+/// slots (on BDS too: `technical/trade_left.json`).
+#[test]
+fn a_death_drops_or_keeps_what_was_left_in_screens() {
+    for keep in [false, true] {
+        in_room(1, 21, move |room| {
+            room.leave_gold_in_screens();
+            room.close_it();
+            room.world()
+                .resource_mut::<crate::world::rules::GameRules>()
+                .keep_inventory = keep;
+            room.command("/kill Player1");
+            let player = room.player(0);
+            assert!(room.world().get::<Dead>(player).is_some());
+            let left = if keep { LEFT.to_vec() } else { Vec::new() };
+            assert_eq!(room.gold(), [left.clone(), Vec::new()]);
+            assert_eq!(room.total("gold"), GOLD);
+            // Saved while dead, too.
+            room.leave(0);
+            assert_eq!(room.total("gold"), GOLD);
+            room.join(0);
+            room.tick();
+            assert_eq!(room.total("gold"), GOLD);
+        });
+    }
+}
+
+/// `/clear` takes the cursor and not the grids, as on BDS (`technical/crafts.json`).
+#[test]
+fn clear_takes_the_cursor_and_leaves_the_grids() {
+    in_room(1, 22, |room| {
+        room.leave_gold_in_screens();
+        room.close_it();
+        room.command("/clear Player1");
+        assert_eq!(room.gold(), [LEFT[1..].to_vec(), Vec::new()]);
+        assert_eq!(room.total("gold"), GOLD - 9 * i64::from(LEFT[0].1));
+    });
+}
+
+/// Also when the change closes the screen (spectator).
+#[test]
+fn a_gamemode_change_leaves_screens_alone() {
+    in_room(1, 23, |room| {
+        room.leave_gold_in_screens();
+        for mode in ["creative", "adventure", "spectator", "survival"] {
+            room.command(&format!("/gamemode {mode} Player1"));
+            assert_eq!(room.gold(), [LEFT.to_vec(), Vec::new()], "{mode}");
+            assert_eq!(room.total("gold"), GOLD, "{mode}");
+        }
+        assert_eq!(room.screen(0), ScreenKind::None);
+    });
+}
+
+/// An autosave writes this record; the server dies before the next one. The player comes
+/// back with all of it: the cursor's on the cursor, the rest in the inventory or, if
+/// that is full, in the slots where it was.
+#[test]
+fn a_crash_after_an_autosave_brings_back_what_was_left_in_screens() {
+    for full in [false, true] {
+        in_room(1, 24, move |room| {
+            room.leave_gold_in_screens();
+            room.close_it();
+            if full {
+                room.fill_inventory();
+            }
+            let player = room.player(0);
+            let (_, record) = crate::server::game::player_record(room.world(), player).unwrap();
+            let record = serde_json::to_vec(&record).unwrap();
+            // What happens after the save is forgotten with it.
+            room.command("/clear Player1");
+            room.leave(0);
+            room.seats[0].record = Some(serde_json::from_slice(&record).unwrap());
+            assert_eq!(room.total("gold"), GOLD);
+            room.join(0);
+            room.tick();
+            let [ui, main] = room.gold();
+            if full {
+                assert_eq!((ui, main), (LEFT.to_vec(), Vec::new()));
+            } else {
+                assert_eq!((ui, main), (vec![LEFT[0]], vec![(0, 3 + 4)]));
+            }
+            assert_eq!(room.total("gold"), GOLD);
+        });
+    }
+}
+
+/// With no room in the inventory it stays where it was, and is taken once there is some.
+#[test]
+fn what_was_left_in_a_screen_waits_for_room_in_the_inventory() {
+    in_room(1, 25, |room| {
+        room.leave_gold_in_screens();
+        room.close_it();
+        room.fill_inventory();
+        room.open_table();
+        room.fetch(36, 9);
+        room.fetch(0, 9);
+        assert_eq!(room.gold(), [LEFT.to_vec(), Vec::new()]);
+        room.give(0, 9, crate::item::ItemStack::empty());
+        room.fetch(36, 9);
+        room.fetch(36, 9);
+        assert_eq!(room.gold(), [LEFT[..2].to_vec(), vec![(9, 4)]]);
+        assert_eq!(room.total("gold"), GOLD);
+    });
+}
+
+/// The two grids have slots of their own and share the cursor: each screen gives out its
+/// own grid, and what one took off the cursor is not there in the other.
+#[test]
+fn the_inventory_and_a_table_do_not_share_what_was_left_in_them() {
+    in_room(1, 26, |room| {
+        room.leave_gold_in_screens();
+        room.close_it();
+        // A closed screen gives out nothing.
+        for (slot, _) in LEFT {
+            room.fetch(slot, 9);
+        }
+        assert_eq!(room.gold(), [LEFT.to_vec(), Vec::new()]);
+
+        room.open_inventory();
+        room.fetch(36, 9);
+        assert_eq!(room.gold(), [LEFT.to_vec(), Vec::new()]);
+        room.fetch(28, 9);
+        room.fetch(0, 10);
+        assert_eq!(room.gold(), [vec![LEFT[2]], vec![(9, 3), (10, 5)]]);
+        room.close_it();
+
+        room.open_table();
+        room.fetch(28, 11);
+        room.fetch(0, 11);
+        room.fetch(36, 11);
+        let all = vec![(9, 3), (10, 5), (11, 4)];
+        assert_eq!(room.gold(), [Vec::new(), all]);
+        assert_eq!(room.total("gold"), GOLD);
+    });
+}
+
+/// A client that asks to move none or more than 64 items is disconnected
+/// (`network::packet_limits`): its packet reaches no inventory, and what it had on the
+/// cursor and in its grids, with the table open, is there once when it comes back.
+#[test]
+fn a_client_disconnected_for_an_amount_loses_nothing() {
+    for amount in [0, 65, 152] {
+        in_room(1, 27, move |room| {
+            room.leave_gold_in_screens();
+            let gold = slot(Name::Craftinginputcontainer, 36, 0);
+            let packet = jolyne::valentine::ItemStackRequestPacket {
+                requests: vec![jolyne::valentine::ItemStackRequestPacketDataRequestData {
+                    actions: vec![take(amount, gold, slot(Name::Hotbarcontainer, 0, 0))],
+                    ..Default::default()
+                }],
+            };
+            let mut buf = bytes::BytesMut::new();
+            let packet = jolyne::valentine::McpePacket::from(packet);
+            packet.data.encode_inner(&mut buf, 0, 0).unwrap();
+            let read = jolyne::valentine::BorrowedMcpePacket::decode_inner(&mut buf.freeze());
+            let refused = crate::network::packet_limits::field_violation(&read.unwrap());
+            assert!(refused.is_some(), "{amount}");
+            room.leave(0);
+            assert_eq!(room.total("gold"), GOLD);
+            room.join(0);
+            room.tick();
+            assert_eq!(room.gold(), [vec![LEFT[0]], vec![(0, 3 + 4)]]);
+            assert_eq!(room.total("gold"), GOLD);
+        });
+    }
 }

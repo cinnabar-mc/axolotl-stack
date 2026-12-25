@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use super::proto::{NativeBiome, ProtoChunk};
 use super::region::{DecorationRegion, DecorationWrites, SLOT_OFFSETS};
 use crate::world::chunk::Chunk;
+use crate::world::known_structures::KnownStructure;
 use crate::world::{ChunkPos, WorldBounds};
 
 mod native;
@@ -93,6 +94,14 @@ pub trait Generator: Send + Sync + 'static {
     /// searched.
     fn finder(&self) -> Option<&dyn super::Finder> {
         None
+    }
+
+    /// The structures that reach into a chunk, from the seed alone; none by
+    /// default. For a chunk this generator has just made it is a look at what it
+    /// knows already, for another it may read the biomes of many chunks: not for
+    /// the tick.
+    fn structures_in(&self, _pos: ChunkPos) -> Vec<KnownStructure> {
+        Vec::new()
     }
 }
 
@@ -245,6 +254,7 @@ impl ChunkPipeline {
     pub fn generate(&self, pos: ChunkPos) -> std::io::Result<Chunk> {
         let mut chunk = self.generate_native(pos);
         chunk.convert_to_bedrock()?;
+        chunk.set_known_structures(self.generator.structures_in(pos).into());
         Ok(chunk)
     }
 
@@ -327,6 +337,14 @@ impl ChunkPipeline {
         self.generate(pos)
     }
 
+    /// Tells a chunk that was saved without them which structures reach into it.
+    pub fn complete(&self, bounds: WorldBounds, chunk: &mut Chunk) {
+        let pos = ChunkPos::new(chunk.x, chunk.z);
+        if chunk.known_structures().is_none() && bounds.contains(pos) {
+            chunk.set_known_structures(self.generator.structures_in(pos).into());
+        }
+    }
+
     /// World spawn chosen by the generator over this pipeline's finished chunks, with no
     /// bounds.
     pub fn find_spawn(&self) -> SpawnPoint {
@@ -354,6 +372,64 @@ impl ChunkPipeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A new chunk knows what its generator says, and so does one that was saved
+    /// without it; what a chunk knows already is not asked, nor is anything outside
+    /// the world.
+    #[test]
+    fn a_chunk_learns_its_structures_once() {
+        use crate::world::known_structures::tests::reaching;
+        let pipeline = ChunkPipeline::new(Arc::new(PillarGenerator::new()));
+        let pos = ChunkPos::new(3, -2);
+        let expected = reaching(pos);
+        let made = pipeline.generate(pos).unwrap();
+        assert_eq!(made.known_structures(), Some(&expected[..]));
+        let mut saved = Chunk::new(pos.x, pos.z);
+        pipeline.complete(WorldBounds::Infinite, &mut saved);
+        assert_eq!(saved.known_structures(), Some(&expected[..]));
+        let mut told = Chunk::new(pos.x, pos.z);
+        told.set_known_structures(Vec::new().into());
+        pipeline.complete(WorldBounds::Infinite, &mut told);
+        assert_eq!(told.known_structures(), Some(&[][..]));
+        let mut nowhere = Chunk::new(9, 0);
+        pipeline.complete(WorldBounds::Radius { radius_chunks: 4 }, &mut nowhere);
+        assert_eq!(nowhere.known_structures(), None);
+    }
+
+    /// Every chunk a start of Java's reaches into knows it, with its box. Most of
+    /// its structures need the templates.
+    #[test]
+    fn a_chunk_knows_the_structures_that_reach_into_it() {
+        use crate::world::generator::JavaGenerator;
+        if !unastar_noise::structures::template_data::TEMPLATES_EMBEDDED {
+            return;
+        }
+        let java = JavaGenerator::new(12345);
+        let pipeline = ChunkPipeline::new(Arc::new(JavaGenerator::new(12345)));
+        let mut found = 0;
+        for x in 0..24 {
+            for z in 0..24 {
+                for start in java.structure_starts(x, z).iter() {
+                    let first = start.pieces[0].bbox();
+                    let at = ChunkPos::new(first.min_x >> 4, first.min_z >> 4);
+                    let mut chunk = Chunk::new(at.x, at.z);
+                    pipeline.complete(WorldBounds::Infinite, &mut chunk);
+                    let inside = glam::IVec3::new(first.min_x, first.min_y, first.min_z);
+                    let known = chunk.known_structures().unwrap();
+                    let known = known
+                        .iter()
+                        .find(|known| {
+                            *known.name == *start.def().name && known.has_piece_at(inside)
+                        })
+                        .expect("the start");
+                    assert_eq!(known.bounds.min.x, start.bbox.min_x);
+                    assert_eq!(known.bounds.max.z, start.bbox.max_z);
+                    found += 1;
+                }
+            }
+        }
+        assert!(found > 3, "{found} starts");
+    }
     use crate::world::chunk::blocks;
     use crate::world::generator::region::{HeightmapKind, WorldGenRegion};
     use std::sync::LazyLock;
@@ -403,6 +479,9 @@ mod tests {
             // Spill into the +x/+z neighbour on top of the floor.
             let spill = region.heightmap(HeightmapKind::WorldSurfaceWg, x + 1, z + 1);
             region.set_block(x + 1, spill, z + 1, *blocks::GRASS_BLOCK);
+        }
+        fn structures_in(&self, pos: ChunkPos) -> Vec<KnownStructure> {
+            crate::world::known_structures::tests::reaching(pos)
         }
         fn block_classes(&self) -> &'static [u8] {
             &TEST_CLASSES

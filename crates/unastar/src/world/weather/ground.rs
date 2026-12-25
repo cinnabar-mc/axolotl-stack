@@ -103,6 +103,7 @@ fn tick_column(world: &mut World, x: i32, z: i32, rng: &mut impl Rng) {
     let ground = open - IVec3::Y;
     freeze(world, ground);
     let Some(falling) = sky::falling_on(world, open) else {
+        thin_snow(world, open);
         return;
     };
     if falling == Precipitation::Snow {
@@ -142,11 +143,42 @@ fn freeze(world: &mut World, pos: IVec3) {
     }
 }
 
+/// The least and the most layers of snow the biome at `pos` has.
+fn snow_depth(world: &World, pos: IVec3) -> (i32, i32) {
+    let layers = |depth: f32| (depth * 8.0).round().min(MOST_LAYERS) as i32;
+    sky::biome_at(world, pos)
+        .and_then(|biome| biome.climate?.snow_accumulation)
+        .map_or((0, 0), |(least, most)| (layers(least), layers(most)))
+}
+
+/// No snow falls on `pos`, in the cold: what a snowfall piled up thins by a layer,
+/// down to the least the biome has, one at least. Provisional: the packs name that
+/// depth, and nothing says how fast it is reached.
+fn thin_snow(world: &mut World, pos: IVec3) {
+    let climate = sky::biome_at(world, pos).and_then(|biome| biome.climate);
+    if !climate.is_some_and(|climate| climate.rain && sky::is_cold(&climate, pos.y)) {
+        return;
+    }
+    let Some(state) = world.block_at(pos) else {
+        return;
+    };
+    if world.registry().block_id(state) != Some(BlockId::SNOW_LAYER) {
+        return;
+    }
+    let Some(StateValue::Int(height)) = value(world, state, HEIGHT) else {
+        return;
+    };
+    // `height` 0 is one layer.
+    if height + 1 > snow_depth(world, pos).0.max(1)
+        && let Some(next) = with(world, state, HEIGHT, StateValue::Int(height - 1))
+    {
+        set_block(world, pos, next, false);
+    }
+}
+
 /// Snow falls on `pos`: a layer more, up to the biome's accumulation.
 fn lay_snow(world: &mut World, pos: IVec3) {
-    let most = sky::biome_at(world, pos)
-        .and_then(|biome| biome.climate?.snow_accumulation)
-        .map_or(0, |(_, most)| (most * 8.0).round().min(MOST_LAYERS) as i32);
+    let (_, most) = snow_depth(world, pos);
     let (Some(state), Some(ground)) = (world.block_at(pos), world.block_at(pos - IVec3::Y)) else {
         return;
     };
@@ -240,7 +272,9 @@ mod tests {
     use super::super::sky::tests::raining;
     use super::*;
     use crate::command::exec::test_support::Harness;
+    use crate::ecs::TickCounter;
     use crate::world::chunk::blocks::get_block_id;
+    use crate::world::weather::{Weather, set_weather};
     use rand::SeedableRng;
     use rand::rngs::StdRng;
 
@@ -288,6 +322,23 @@ mod tests {
         let mut h = raining("minecraft:plains", &[(64, "minecraft:stone")]);
         look(&mut h, 20);
         assert_eq!(name(&mut h, OPEN), "minecraft:air");
+    }
+
+    /// After the snowfall the snow thins to the least its biome has: ice plains
+    /// two layers (0.25), the cold taiga's mutation, with none, one.
+    #[test]
+    fn snow_thins_to_the_biomes_least_after_a_snowfall() {
+        for (biome, piled, left) in [(COLD, 7, 1), ("minecraft:cold_taiga_mutated", 0, 0)] {
+            let mut h = raining(biome, &[(64, "minecraft:stone")]);
+            look(&mut h, 20);
+            assert_eq!(int(&mut h, OPEN, HEIGHT), piled);
+            set_weather(h.world(), Weather::default());
+            h.world().resource_mut::<TickCounter>().current += 100;
+            look(&mut h, 1);
+            assert_eq!(int(&mut h, OPEN, HEIGHT), (piled - 1).max(left), "{biome}");
+            look(&mut h, 20);
+            assert_eq!(int(&mut h, OPEN, HEIGHT), left, "{biome}");
+        }
     }
 
     #[test]
@@ -344,7 +395,8 @@ mod tests {
     /// weather and the light do to them.
     #[test]
     fn random_ticks_reach_ice_fire_and_farmland() {
-        use crate::server::game::random_ticks::{RandomTickRandom, tick_random_blocks};
+        use crate::server::game::chunk_work::tick_chunks;
+        use crate::server::game::random_ticks::RandomTickRandom;
         let mut h = raining("minecraft:plains", &[(64, "minecraft:farmland")]);
         let op = h.player("Op", true);
         h.run(op, "/gamerule randomtickspeed 2048");
@@ -369,7 +421,7 @@ mod tests {
         let position = crate::world::ecs::ChunkPosition::new(0, 0);
         world.entity_mut(chunk).insert((position, flags));
         for _ in 0..20 {
-            tick_random_blocks(world);
+            tick_chunks(world);
         }
         assert!(
             world

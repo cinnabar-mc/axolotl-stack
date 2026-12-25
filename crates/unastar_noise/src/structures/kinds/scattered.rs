@@ -18,8 +18,8 @@
 //!   `base().bbox` keeps the box from assembly (y = 64).
 //! - Swamp huts: Java spawns a witch and a cat at local `(2, 2, 5)` the first
 //!   time that position is inside the chunk box; neither draws from the
-//!   structure random. The entities are spawned by the runtime later (see
-//!   [`SwampHutPiece::spawn_pos`]).
+//!   structure random. They are handed to the runtime the same way
+//!   ([`SwampHutPiece::spawn_pos`]).
 //! - [`after_place_desert_pyramid`] derives the suspicious sand candidates and
 //!   the collapsed roof position from the piece's current (moved) box. Java
 //!   accumulates the candidates every time the piece is placed; both agree
@@ -27,13 +27,16 @@
 //!   the piece in every chunk and keeps the candidates of each level.
 //! - Igloos: Java also re-derives the template piece box from the temporarily
 //!   lowered template position; only its y changes, which affects nothing the
-//!   framework consumes, so it is not tracked. Buried treasure likewise shrinks
+//!   framework consumes, so only `placed_bbox` tells it. Buried treasure likewise shrinks
 //!   its box to the chest position (y only).
 //! - Chest, dispenser and brushable block contents are handed to the runtime
 //!   as loot table + seed (`set_block_entity`); neighbour shape updates for
 //!   fences and redstone are left to the runtime.
 
+use std::sync::atomic::{AtomicI32, Ordering};
+
 use crate::features::eval::BlockEntityData;
+use crate::features::eval::Inhabitant;
 use crate::features::java_blocks::{blocks as b, states};
 use crate::features::random::{FeatureRandom, LegacyRandom};
 use crate::features::{BlockPos, Direction, FeatureWorld, Heightmap, JavaState};
@@ -1143,8 +1146,11 @@ impl StructurePiece for JungleTemplePiece {
 // Swamp hut
 // ---------------------------------------------------------------------------
 
-/// Java `SwampHutPiece` (7 x 7 x 9). The witch and cat are spawned by the
-/// runtime (see the module docs).
+/// The id the runtime is given for the black cat of a swamp hut, which Java has as
+/// a `minecraft:cat` that knows the structure it is in.
+pub const SWAMP_HUT_CAT: &str = "swamp_hut:cat";
+
+/// Java `SwampHutPiece` (7 x 7 x 9).
 #[derive(Debug)]
 pub struct SwampHutPiece {
     pub sf: ScatteredFeature,
@@ -1233,6 +1239,21 @@ impl StructurePiece for SwampHutPiece {
         for z in [2, 7] {
             for x in [1, 5] {
                 p.fill_column_down(w, log, x, -1, z, chunk_box);
+            }
+        }
+        let at = p.world_pos(2, 2, 5);
+        if chunk_box.is_inside(at) {
+            for id in ["minecraft:witch", SWAMP_HUT_CAT] {
+                w.add_inhabitant(Inhabitant {
+                    id,
+                    pos: [
+                        f64::from(at.x) + 0.5,
+                        f64::from(at.y),
+                        f64::from(at.z) + 0.5,
+                    ],
+                    yaw: 0.0,
+                    baby: false,
+                });
             }
         }
     }
@@ -1404,6 +1425,8 @@ pub struct IglooPiece {
     pub part: IglooPart,
     /// Template piece at generation height 90 (lowered while placing).
     pub inner: TemplatePiece,
+    /// How far it was moved when it was placed.
+    moved: AtomicI32,
 }
 
 impl IglooPiece {
@@ -1427,6 +1450,7 @@ impl IglooPiece {
         Self {
             part,
             inner: TemplatePiece::new(0, template, position, placement, Some(igloo_data_marker)),
+            moved: AtomicI32::new(0),
         }
     }
 
@@ -1471,6 +1495,10 @@ impl StructurePiece for IglooPiece {
     fn translate(&mut self, dx: i32, dy: i32, dz: i32) {
         self.inner.translate(dx, dy, dz);
     }
+    fn placed_bbox(&self) -> BoundingBox {
+        let dy = self.moved.load(Ordering::Relaxed);
+        self.inner.base.bbox.moved(0, dy, 0)
+    }
 
     fn post_process(
         &self,
@@ -1485,14 +1513,12 @@ impl StructurePiece for IglooPiece {
         let rel = self.relative(3 - o.x, 0, -o.z);
         let probe = self.inner.template_position.offset(rel.x, rel.y, rel.z);
         let surface = world.get_height(Heightmap::WorldSurfaceWg, probe.x, probe.z);
+        let dy = surface - IGLOO_GENERATION_HEIGHT - 1;
+        self.moved.store(dy, Ordering::Relaxed);
         let lowered = TemplatePiece {
             base: self.inner.base,
             template: self.inner.template,
-            template_position: self.inner.template_position.offset(
-                0,
-                surface - IGLOO_GENERATION_HEIGHT - 1,
-                0,
-            ),
+            template_position: self.inner.template_position.offset(0, dy, 0),
             placement: self.inner.placement.clone(),
             on_data_marker: self.inner.on_data_marker,
         };
@@ -1794,6 +1820,8 @@ mod tests {
         assert_eq!(world.count(states::CAULDRON), 1);
         assert_eq!(world.count(states::CRAFTING_TABLE), 1);
         assert_eq!(world.count(states::POTTED_RED_MUSHROOM), 1);
+        let ids: Vec<&str> = world.inhabitants.iter().map(|one| one.id).collect();
+        assert_eq!(ids, ["minecraft:witch", SWAMP_HUT_CAT], "one of each");
         let hut = SwampHutPiece::new(&mut LegacyRandom::new(1), 0, 0);
         assert_eq!(hut.spawn_pos().y, 66);
     }
@@ -1851,6 +1879,9 @@ mod tests {
         // Igloo entrance snow and data markers write without the chunk clip,
         // like Java (neighbouring chunks of the region are writable).
         place_all(&mut world, &ctx, &pieces, None, false);
+        let igloo = pieces.last().expect("the igloo");
+        assert_eq!(igloo.bbox().min_y, IGLOO_GENERATION_HEIGHT);
+        assert!((66..=71).contains(&igloo.placed_bbox().min_y));
         // The laboratory chest (marker removed, loot set on the chest below),
         // possibly re-seeded by later chunks like Java: one position, below ground.
         let chests: Vec<BlockPos> = world

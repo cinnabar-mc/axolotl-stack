@@ -57,11 +57,17 @@ flat world's template spawn) is outside them.
 
 World storage is selected with `world.storage_provider = "level_db"` (default)
 or `"blaze_db"`; `world.blazedb_cache_chunks` defaults to `4096` and applies only
-to BlazeDB. World data currently uses `worlds/default/db` relative to the working
-directory. The old sample's `[world.storage]` table and its `data_dir`,
+to BlazeDB. World data is in `worlds/<server.level_name>/db` (`worlds/default/db` by default) relative to
+the working directory. The old sample's `[world.storage]` table and its `data_dir`,
 `leveldb_enabled`, and `save_on_shutdown` keys were never supported and now cause
 a configuration error: remove that table and use the supported `[world]` keys.
 Player storage remains configured separately under `[players]`.
+
+A `server.properties` of BDS in the working directory sets what `unastar.toml` does not
+([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The resource packs a world lists in its
+`world_resource_packs.json` are read once at the start and offered at the join
+([docs/guides/packs.md](../../docs/guides/packs.md), `src/server/packs.rs`). Its behaviour packs are laid over the vanilla data
+before the registries freeze (`src/registry/addons`).
 
 ### Rules and protection
 
@@ -144,43 +150,86 @@ update the copy too (`PlayerMotion::teleported`), or the client's next input is
 corrected back.
 
 The simulation does not reproduce everything yet. Inputs it does not cover
-are trusted (`Trust`): the copy takes the client's position, its velocity
-(capped at 4 blocks a tick per axis) and its flags. How far a trusted input may
-move the copy depends on who brings the trust about.
+are trusted (`Trust`, decided in `unastar_rules::movement::server`).
 
-The server grants this one; a trusted input more than 64 blocks from the copy
-is rejected whole:
-- flying in a game mode that can fly, and spectators (a survival client's
-  `StartFlying` is ignored).
+The server grants one trust itself: flying in a game mode that can fly, and
+spectators (a survival client's `StartFlying` is ignored). The copy takes the
+client's position and velocity (capped at 4 blocks a tick per axis); an input
+more than 64 blocks from the copy is rejected whole.
 
 Effects are judged: speed, slowness, jump boost, slow falling and levitation
 are simulated as BDS moves them, and the movement attribute carries BDS's
 speed and slowness modifiers.
 
-A client can seek these out, so they cover about one tick of movement (1.5
-blocks horizontally, 4 vertically) and never pass through a block the
-simulation reproduces; beyond that the copy judges the input:
-- inputs near blocks with movement rules the simulation does not reproduce
-  yet: falling water, flowing lava and powder snow (`MotionTable`, both
-  block layers; `Block::confirmed`). Water sources and flowing water, bubble
-  columns, ladders, vines and the climbing plants, scaffolding, sweet berry
-  bushes, honey, soul sand, slime, beds, cobwebs, ice and lava sources are judged:
-  the movement differential (`tools/movement-diff`) matches BDS on them;
-- depth strider near water, swift sneak while sneaking, soul speed near soul
-  sand or soil;
-- a crawl space at the copy's feet.
+A client can seek out all the other trusts, so one rule holds for them
+([decision 0135](../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)).
+The copy simulates the input all the same and then follows the client as far as
+it could have come itself:
+- no farther sideways than its own move, or than the thing it is trusted for can
+  add; level with it, or within what the block in question can do to its height;
+- along a way the player's box fits through, not only to a free place;
+- with a velocity no faster than its own after such a move, and ground contact
+  only where it has it itself or the player stands on something.
 
-A riptide trident's spin is judged. A trident drawn long enough in water or rain gives
-the copy one push along the look (`entity::projectile::riptide`), in the input that starts
-the spin; that input is the trident's release and wears it.
+What is left between the two is judged like any other input. What each trust adds:
 
-Two more cases are covered:
-- A client only slower than the copy's simulation of its keys is taken (no
-  farther horizontally, level vertically). This covers an item in use and a
-  sprint key held at 6 food or less. It does not apply while a knockback plays
-  out, so refusing knockback is still corrected.
-- The first input after joining or respawning is trusted when it is within 2
-  blocks of the spawn point.
+| Trust | What it adds to the copy's own move | Source |
+|---|---|---|
+| Falling water, flowing lava | 0.014 an input sideways and down | measured (`falling_water_*`, `lava_current_*`; lava pushes 0.0035) |
+| Powder snow at or under the feet, in leather boots | standing on it, 0.2 an input up with the jump key | ours |
+| A crawl space at the copy's feet | nothing | |
+| Only slower than the copy (an item in use) | nothing | |
+| The first input after joining or respawning, within 2 blocks of the spawn point | a walk, a jump or a fall from there | ours |
+
+"Ours" is a limit of this server, not a BDS measurement. Depth strider, soul speed,
+swift sneak and weaving are simulated, by the rules of the recordings
+(`tools/movement-diff/corpus-gear.json`), and trusted for nothing. Near a trust the copy also allows for what a client has not
+heard of yet: a knockback or a change of effects up to 20 inputs ago. A knockback
+it does not show by then is played on the copy and judged, with nothing trusted for
+20 inputs, and each knockback of the ten seconds after counts at once. While a
+knockback plays out nobody is "slower": the client's position, and the velocity it
+reports, must be as near to the copy's as its keys (other ones, or none) and the thing
+it is trusted for can bring them in one input.
+
+What the server does to a player is no trust. It works the velocity out itself and
+gives it to the copy (`PlayerMotion::give`: a knockback, a burst, a lunge, a rocket, the
+push of a riptide trident), at most 4 blocks a tick on each axis; what the client says of
+it is judged. A trident drawn long enough in water or rain gives one push along the look
+(`entity::projectile::riptide`), in the input that starts the spin; that input is the
+trident's release and wears it. One that starts a spin with nothing drawn goes nowhere.
+A knockback that is played on the copy late does not end the fall it finds the player in.
+
+A glide is the copy's: a press of the jump key in the air starts it, with an elytra that
+has 2 durability left, and the next press ends it, as on BDS 1.26.51, which does not go
+by `StartGliding` or `StopGliding`; the ground, water and the server, with the elytra, end
+it too. The player is shown gliding while the copy glides, whatever its client
+says, and a fall is spared by how fast the copy came into a tick of its glide, not by
+how far that took it.
+
+A client can send any number as its pitch, yaw and head yaw. Before anything reads them
+(the copy, throws, shots, clicks, viewers) `server/game/movement.rs` brings the pitch into
+-90 to 90, keeping its sine, by which BDS 1.26.51 steers a swimmer that sends 120, and
+wraps a yaw more than a turn off. No speed makes an input slow: one moves a body at most
+32 blocks along an axis, and reads at most about a thousand blocks for a move.
+
+Each player may send as many inputs as the time that went by has ticks
+(`unastar_rules::movement::pace`, `server/game/movement.rs` `InputPace`): 20 a second of
+real time (`RealTime`), whatever the server's ticks do. It keeps its time when it changes
+dimension or gets on a mount, and a mount hears only of inputs that are played. One that was silent for a
+while (a lag spike) catches up on up to 100, the five seconds after which RakNet gives
+the connection up, and on all it played while the server itself stood still: that time
+counts for the ticks it takes to read it at 16 inputs a tick, a quarter of the packets
+read, and is gone then, whatever the client sends. An input past that is not played: the copy stays, the
+client is corrected, never disconnected, and only what it sends once counts (rotation,
+sneak, sprint, swim and glide toggles, block actions). It moves nobody, begins no fall
+anew, costs no food, advances no break and is not relayed. BDS 1.26.51 answers a burst
+of 15 inputs at once; the limit is ours.
+
+`unastar_rules::movement::server` has a search for the inputs that carry a
+hostile client the farthest or highest (`attack.rs`), with hits, teleports,
+rockets, riptide throws and any lie: `cargo test -p unastar-rules --release -- --ignored --nocapture
+the_best_hostile_sequences` prints its table. No trust gives it more than judging
+alone, which takes a position within a tenth of a block as BDS does.
 
 Where the simulation does not know or not yet follow BDS's rule for a height
 (`Changes::unconfirmed`), the input is judged all the same, but the copy first
@@ -283,7 +332,9 @@ is dropped.
 
 Permission levels are visitor, member, operator and custom (`client_packets/permissions.rs`), given by
 the console's `/op`, `/deop` and `/permission set`; an operator can make others visitors, members or custom
-players in the pause screen's player list, never operators. A level belongs to the XUID the login proved, in
+players in the pause screen's player list, never operators. Who has no level of its own joins as
+`server.default_player_permission_level` says, a member or a visitor (BDS's setting also takes operator; this one does
+not). A level belongs to the XUID the login proved, in
 all its sessions; without one, operator rights end when the player leaves ([decision
 0112](../../docs/decisions/0112-give-operator-rights-to-proven-accounts-only.md), every way in and what
 closes it: [privilege-audit.md](../../docs/research/privilege-audit.md)). The server refuses
@@ -1215,11 +1266,13 @@ minecart runs no command yet. They come from their definitions as mobs do, but h
 physics.
 
 - A boat floats, sinks over a downward bubble column by its definition's own events, carries two, and is
-  steered by the first player in it, who takes the first seat from a mob. That client reports where the boat is; the server takes the report only where a
-  boat could be, and otherwise corrects it ([decision 0101](../../docs/decisions/0101-bound-what-a-steering-client-reports-of-its-boat.md)).
+  steered by the first player in it, who takes the first seat from a mob. The server rows it from that player's keys by BDS's own step
+  (`unastar_rules::boat`) and takes the place its client reports only within 0.1 of that
+  ([decision 0148](../../docs/decisions/0148-row-a-boat-on-the-server-from-its-drivers-keys.md)).
 - Minecarts are moved by the server alone, on every rail shape. Powered rails drive and brake them, activator
   rails throw riders out and light TNT, detector rails feel them.
-- A vehicle has structural integrity instead of health and breaks into its item and what it holds.
+- A vehicle has structural integrity instead of health and breaks into its item and what it holds. A minecart bears
+  a little more than a boat and mends only half way.
 - The chest of a minecart or boat is the inventory of a mount (`src/entity/mob/mounts/{storage,screen}.rs`),
   opened as a plain container. Hoppers, droppers and comparators reach it, and a hopper minecart fills itself
   (`src/server/game/containers/actors.rs`).
@@ -1370,7 +1423,8 @@ and cancelled events produce no default chat delivery.
 
 Inventory transactions compare original slots with server state and validate
 registry IDs, maximum counts, metadata, containers, and item conservation before
-committing atomically. Creative creation requires server Creative mode. Unsupported
+committing atomically. Creative creation requires server Creative mode, and names
+only stacks of the creative inventory or copies of held ones. Unsupported
 stack-request operations return an error and resend inventory instead of reporting
 success or accepting client item grants.
 Creative acquisition retains the advertised damage, block runtime ID, and NBT;
@@ -1570,9 +1624,11 @@ Using a crafting table (unless sneaking with an item in hand) opens BDS's
 WORKBENCH screen (type 1 at the block, no actor) from the shared window-ID
 counter; ItemStackRequest crafting then uses the 3x3 grid. Crafts from the recipe book
 (`CraftRecipeAuto`) take their ingredients from anywhere in the inventory; the server works
-out the result, creates several results one by one and refuses a request that leaves some. Closing any screen
-returns the cursor, crafting-grid and station items to the inventory and throws what
-does not fit (dragonfly's `MoveItemsToInventory`).
+out the result, creates several results one by one and refuses a request that leaves some. A craft of one
+result in the grid may leave some: the rest is gone, as on BDS. Closing a screen leaves the
+items on the cursor, in both crafting grids and in the slots of a trade where they are, until
+such a screen is opened again; station items return to the inventory, and what does not fit is
+thrown. Leaving the world gives everything back.
 
 Anvils, grindstones, smithing tables, enchanting tables, stonecutters and
 cartography tables open the same way (`server/game/inventory/stations/`; maps in
@@ -1588,12 +1644,13 @@ enchanting offers from the player's seed
 reach 14 blocks in Creative and 8.7 otherwise from the eye to the block corner,
 hotbar matches are selected, main-inventory matches swap into the hotbar, only
 Creative creates the item, and an `item_lock` held item is never displaced. The
-picked item is the block's own item when it is in the creative content, or the
-sign item of a standing sign, and `GuiDataPickItem` names it first: a block item
+picked item is the one of the measured table (`unastar_data::block_picks`: a wall
+sign gives its sign, a crop its seeds), otherwise the block's own item when it is in the
+creative content, and `GuiDataPickItem` names it first: a block item
 by its block's measured translation key, another item by its native name key
-when the vanilla language file has it (a bed goes unnamed). Blocks whose pick
-item differs otherwise (wall signs, crops) and picks with block-entity data wait
-for a measured pick-item table and I8 block entities.
+when the vanilla language file has it (a bed goes unnamed). A pick with data
+copies a block actor's data (up to 64 KiB) with the lore `(+DATA)`, never that of a
+command or structure block.
 
 ### Containers
 
@@ -1713,7 +1770,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Ender pearls: cooldown, landing, fall damage, endermites | done | two BDS recordings (`server/game/item_use/thrown_tests/pearl.rs`); landing beside a wall instead of in it is ours |
 | Lingering potions and area effect clouds | done | BDS recording, tick for tick (`thrown_tests/cloud.rs`); instant effects at half strength are a public reference |
 | Wind charges: launch, burst, spared fall, doors and buttons | done | launch from the BDS throwables capture (`thrown_tests/wind.rs`); the burst's push, blocks and fall rule are public references |
-| Firework rockets: from a block, pushing a glide, star damage | done | BDS recording of the climb and of two boosts (`thrown_tests/rocket.rs`); lifetime, star sounds and damage are public references; no crafting or crossbows |
+| Firework rockets: from a block, pushing a glide, star damage | done | BDS recording of the climb and of two boosts (`thrown_tests/rocket.rs`); lifetime, star sounds and damage are public references, and so is all of a rocket a crossbow shoots from the off hand |
 | Eyes of ender: rise, drop or shatter | partial | public reference; they fly to the nearest stronghold of a Java-style Overworld, elsewhere they only rise |
 | Tridents: thrown, picked up, Impaling, Loyalty, Channeling, Riptide; saved with their chunk | done | public references (`entity/projectile/trident.rs`); damage, speed and sounds are the packs' |
 | Potions and ominous bottles: drinking (32 ticks), the effects of all 47 potion data values, instant health and damage, Bad Omen, sounds, glass bottle | done | BDS item-use capture (`server/game/item_use/drink_tests.rs`); tipped arrows give theirs for an eighth of the time |
@@ -1817,7 +1874,7 @@ Trapping plugin callbacks are logged, and cancellable callbacks fail closed.
 
 ## Persistence
 
-The world database opens at `worlds/default/db` (LevelDB by default, or BlazeDB
+The world database opens at `worlds/<server.level_name>/db` (LevelDB by default, or BlazeDB
 with `world.blazedb_cache_chunks` cached columns). If it can't be opened, for
 example because another instance holds it, startup fails rather than running
 without chunk persistence. The same goes for the player database at
@@ -1936,7 +1993,7 @@ Spawn rules retain their ordering, and the player joins in the dimension of its
 saved position; a position in a dimension the server does not run is skipped.
 
 Level data is kept as BDS 1.26.51 keeps it (`src/storage/level/`,
-`src/world/level_data.rs`): `worlds/default/level.dat` (clock, tick count,
+`src/world/level_data.rs`): `worlds/<server.level_name>/level.dat` (clock, tick count,
 game rules, world spawn, weather, difficulty, and every BDS setting unastar
 does not use, written back as read) and the world database's `scoreboard`,
 `mobevents`, `WorldClocks`, `tickingarea_<uuid>` and `structuretemplate_<name>`

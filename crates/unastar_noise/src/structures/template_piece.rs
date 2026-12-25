@@ -113,6 +113,10 @@ impl TemplatePiece {
         s.processors = self.placement.processors.clone();
         s.apply_waterlogging = self.placement.apply_waterlogging;
         s.shared_random = self.placement.shared_random;
+        // `setIgnoreEntities(true)` of these two pieces.
+        s.ignore_entities = ["woodland_mansion/", "end_city/"]
+            .iter()
+            .any(|kind| self.template.name.contains(kind));
         s
     }
 

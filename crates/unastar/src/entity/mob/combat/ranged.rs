@@ -19,7 +19,8 @@
 //! provisional: over 9 blocks ours lands after 11 ticks, the slowest BDS
 //! throw after 10, as one aimed 0.3 to 0.75 above the target's feet would.)
 //! A loaded crossbow gives its arrows its enchantments as a player's does
-//! ([`ArrowEnchants`], Multishot). A homing projectile (the shulker's bullet)
+//! ([`ArrowEnchants`], Multishot), and so does a bow in its hand (not measured).
+//! A homing projectile (the shulker's bullet)
 //! starts and flies by rules of its own (`entity::projectile::homing`).
 //!
 //! The projectile carries the shooter as its owner and the shooter's `aux_val` (a tipped arrow's potion) as `CUSTOM_DISPLAY`. The
@@ -46,15 +47,16 @@ use crate::entity::mob::constants::{
     RANGED_SHOT_MIDDLE_RATIO, RANGED_SHOT_SOUND, RANGED_SPREAD_SCALE,
 };
 use crate::entity::mob::events::MobFacts;
+use crate::entity::mob::gear::mainhand;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, MobRegistry, spawn_mob_by};
 use crate::entity::projectile::enchanted::{ArrowEnchants, show_fire};
 use crate::entity::projectile::launch::set_potion;
 use crate::entity::projectile::{
-    Anchor, ArrowPotion, ProjectileConfig, ProjectileFlight, ProjectileRules, heading, homing,
+    Anchor, ArrowPotion, ProjectileConfig, ProjectileRules, heading, homing, own,
 };
-use crate::server::game::item_use::ranged::shot_yaws;
+use crate::server::game::item_use::ranged::{Drawn, drawn, shot_yaws};
 use crate::world::rules::Difficulty;
 
 /// `shooter` shoots at `target` (its ranged goal's timer ran out this tick).
@@ -78,7 +80,8 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
     let shot = choose(world, shooter, target, &config);
     // What a loaded crossbow gives its arrows, read before it is unloaded.
     let crossbow = crate::entity::mob::ai::crossbow::loaded(world, shooter);
-    let enchants = crossbow.as_ref().and_then(ArrowEnchants::of);
+    let bow = mainhand(world, shooter).filter(|held| drawn(held.item_id()) == Some(Drawn::Bow));
+    let enchants = crossbow.as_ref().or(bow).and_then(ArrowEnchants::of);
     let yaws: &[f32] = crossbow.as_ref().map_or(&[0.0], shot_yaws);
     let muzzle = Muzzle {
         feet,
@@ -270,12 +273,11 @@ fn launch_shot(
         Velocity(velocity),
         Rotation::with_head_yaw(yaw, pitch, 0.0),
     ));
-    if let Some(mut flight) = entity.get_mut::<ProjectileFlight>() {
-        flight.owner = Some(shooter);
-    }
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
         metadata.set_long(ids::OWNER, owner);
     }
+    own(world, projectile, shooter);
+    let mut entity = world.entity_mut(projectile);
     if rules.thrown_potion_effect {
         set_potion(world, projectile, shot.aux.map_or(0, i16::from));
     } else {
@@ -286,7 +288,7 @@ fn launch_shot(
             metadata.set_byte(ids::CUSTOM_DISPLAY, shot.aux.map_or(0, |aux| aux as i8));
         }
     }
-    if let Some(enchants) = enchants {
+    if let Some(enchants) = enchants.filter(|_| rules.arrow_effect) {
         let flaming = enchants.flame;
         world.entity_mut(projectile).insert(enchants);
         if flaming {

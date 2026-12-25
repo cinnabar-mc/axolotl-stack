@@ -268,11 +268,21 @@ pub struct BlockContainer {
     pub disabled_slots: u16,
     /// Ticks a crafter still shows that it crafted.
     pub crafting_ticks: i32,
+    /// A dispenser, dropper or crafter was triggered and has not fired yet. Saved
+    /// under a key of ours ([`FIRES`]): BDS keeps block ticks elsewhere.
+    pub fires: bool,
+    /// Entries of `Items` that name no slot here or are no item, written back
+    /// verbatim.
+    unread: Vec<NBTTag>,
     /// Keys not modelled here, written back verbatim.
     extra: HashMap<String, NBTTag>,
 }
 
+/// Marks a saved container that has yet to fire.
+const FIRES: &str = "unastar:fires";
+
 const MODELLED: &[&str] = &[
+    FIRES,
     "id",
     "x",
     "y",
@@ -309,12 +319,14 @@ impl BlockContainer {
             facing: 1,
             disabled_slots: 0,
             crafting_ticks: 0,
+            fires: false,
+            unread: Vec::new(),
             extra: HashMap::new(),
         }
     }
 
-    /// Decode a saved or generated actor. Items whose identifier the registry
-    /// does not know cannot exist in game and are dropped with a warning.
+    /// Decode a saved or generated actor. What it holds and the registry does
+    /// not know stays in it ([`ItemRegistry::saved_type`]).
     pub fn decode(
         kind: ContainerKind,
         position: IVec3,
@@ -350,6 +362,7 @@ impl BlockContainer {
             };
         }
         container.transfer_cooldown = int("TransferCooldown").unwrap_or(0);
+        container.fires = int(FIRES) == Some(1);
         if let Some(facing) = int("facing").and_then(|facing| u8::try_from(facing).ok()) {
             container.facing = facing;
         }
@@ -376,32 +389,39 @@ impl BlockContainer {
     }
 
     /// Fill the slots from an `Items` list (each entry an item plus `Slot`).
-    /// Entries outside the container are skipped, as are items the registry
-    /// does not know, with a warning.
+    /// An entry that is no item or has no slot of its own here is kept as it is.
     fn read_items(&mut self, list: &tag::List, items: &ItemRegistry, blocks: &BlockRegistry) {
-        for entry in &list.0 {
-            let NBTTag::Compound(entry) = entry else {
-                continue;
+        for tag in &list.0 {
+            let read = match tag {
+                NBTTag::Compound(entry) if is_empty_entry(entry) => continue,
+                NBTTag::Compound(entry) => self.read_item(entry, items, blocks),
+                _ => None,
             };
-            let slot = match entry.0.get("Slot") {
-                Some(NBTTag::Byte(slot)) => usize::from(slot.0),
-                None => 0,
-                Some(_) => continue,
-            };
-            if slot >= self.items.size() {
-                continue;
-            }
-            match item_from_nbt(entry, items, blocks) {
-                Some(stack) => {
-                    let _ = self.items.set_item(slot, stack.into_slot());
-                }
-                None => tracing::warn!(
+            if read.is_none() {
+                tracing::warn!(
                     position = ?self.position,
-                    item = ?entry.0.get("Name"),
-                    "dropping saved container item the registry does not know"
-                ),
+                    "a saved container has an item that cannot be read; it is kept"
+                );
+                self.unread.push(tag.clone());
             }
         }
+    }
+
+    /// Put the item of `entry` into its slot, which must be free.
+    fn read_item(
+        &mut self,
+        entry: &tag::Compound,
+        items: &ItemRegistry,
+        blocks: &BlockRegistry,
+    ) -> Option<()> {
+        let slot = match entry.0.get("Slot") {
+            Some(NBTTag::Byte(slot)) => usize::from(slot.0),
+            None => 0,
+            Some(_) => return None,
+        };
+        let free = self.items.item_mut(slot).filter(|slot| slot.is_empty())?;
+        *free = item_from_nbt(entry, items, blocks)?.into_slot();
+        Some(())
     }
 
     /// The name an anvil gave the container's item.
@@ -410,18 +430,21 @@ impl BlockContainer {
     }
 
     /// Fill a new shulker box from the user data of the item it was placed
-    /// from: its `Items` and `display.Name`. A creative client chooses that
-    /// data, so what no box can hold is left out: more entries than slots,
-    /// another shulker box, more items than the item stacks to.
+    /// from: its `Items` and `display.Name`. A box with contents is always the
+    /// server's (no client can make one up, `may_name` in `server::game::inventory`),
+    /// so a stack larger than a pack now lets the item stack to stays whole.
+    /// What no box ever held is left out: more entries than slots, another
+    /// shulker box, more items than any stack has.
     pub fn unpack(&mut self, user: &tag::Compound, items: &ItemRegistry, blocks: &BlockRegistry) {
         if let Some(NBTTag::List(list)) = user.0.get("Items") {
             let entries = list.0.iter().take(self.items.size()).cloned().collect();
             self.read_items(&tag::List(entries), items, blocks);
+            self.unread.clear();
             for stack in self.items.slots_mut() {
                 if is_shulker_box(stack.item_id()) {
                     *stack = ItemStack::empty();
-                } else if stack.count > stack.max_stack_size() {
-                    stack.count = stack.max_stack_size();
+                } else {
+                    stack.count = stack.count.min(crate::registry::item::LARGEST_STACK);
                 }
             }
         }
@@ -493,10 +516,23 @@ impl BlockContainer {
         tag::Compound(out)
     }
 
+    fn items_list(&self) -> NBTTag {
+        let held = self.items.items().filter(|(_, stack)| !stack.is_empty());
+        let held = held.map(|(slot, stack)| {
+            let mut entry = item_to_nbt(stack);
+            entry.0.insert("Slot".into(), byte(slot as u8));
+            NBTTag::Compound(entry)
+        });
+        NBTTag::List(tag::List(held.chain(self.unread.iter().cloned()).collect()))
+    }
+
     /// The full saved actor.
     pub fn encode(&self) -> tag::Compound {
         let mut out = self.extra.clone();
         out.extend(self.client_state().0);
+        if self.fires {
+            out.insert(FIRES.into(), byte(1));
+        }
         match self.kind {
             ContainerKind::EnderChest => {}
             ContainerKind::Chest
@@ -504,7 +540,7 @@ impl BlockContainer {
             | ContainerKind::CopperChest
             | ContainerKind::Barrel
             | ContainerKind::ShulkerBox => {
-                out.insert("Items".into(), items_list(&self.items));
+                out.insert("Items".into(), self.items_list());
                 out.insert("Findable".into(), byte(0));
             }
             ContainerKind::Furnace | ContainerKind::BlastFurnace | ContainerKind::Smoker => {
@@ -516,17 +552,17 @@ impl BlockContainer {
                     "StoredXPInt".into(),
                     NBTTag::Int(tag::Int(self.furnace.stored_xp)),
                 );
-                out.insert("Items".into(), items_list(&self.items));
+                out.insert("Items".into(), self.items_list());
             }
             ContainerKind::Hopper => {
-                out.insert("Items".into(), items_list(&self.items));
+                out.insert("Items".into(), self.items_list());
                 out.insert(
                     "TransferCooldown".into(),
                     NBTTag::Int(tag::Int(self.transfer_cooldown)),
                 );
             }
             ContainerKind::Dispenser | ContainerKind::Dropper | ContainerKind::Crafter => {
-                out.insert("Items".into(), items_list(&self.items));
+                out.insert("Items".into(), self.items_list());
             }
             ContainerKind::BrewingStand => {
                 for (name, value) in [
@@ -536,7 +572,7 @@ impl BlockContainer {
                 ] {
                     out.insert(name.into(), NBTTag::Short(tag::Short(value as i16)));
                 }
-                out.insert("Items".into(), items_list(&self.items));
+                out.insert("Items".into(), self.items_list());
             }
         }
         tag::Compound(out)
@@ -568,18 +604,9 @@ fn byte(value: u8) -> NBTTag {
     NBTTag::Byte(tag::Byte(value))
 }
 
-fn items_list(items: &Inventory) -> NBTTag {
-    NBTTag::List(tag::List(
-        items
-            .items()
-            .filter(|(_, stack)| !stack.is_empty())
-            .map(|(slot, stack)| {
-                let mut entry = item_to_nbt(stack);
-                entry.0.insert("Slot".into(), byte(slot as u8));
-                NBTTag::Compound(entry)
-            })
-            .collect(),
-    ))
+/// Whether the container saved as `actor` has yet to fire.
+pub fn is_to_fire(actor: &tag::Compound) -> bool {
+    matches!(actor.0.get(FIRES), Some(NBTTag::Byte(fires)) if fires.0 == 1)
 }
 
 /// The NBT keys BDS 1.26.51 saves for one stack (without `Slot`).
@@ -619,7 +646,14 @@ fn listed_blocks(entry: &tag::Compound, key: &str) -> Vec<String> {
     blocks.0.iter().filter_map(name).collect()
 }
 
-/// The stack an item compound names, or `None` for unknown or empty items.
+/// Whether an item compound stands for an empty slot.
+fn is_empty_entry(entry: &tag::Compound) -> bool {
+    matches!(entry.0.get("Count"), Some(NBTTag::Byte(count)) if count.0 == 0)
+        || matches!(entry.0.get("Name"), Some(NBTTag::String(name)) if name.0.is_empty())
+}
+
+/// The stack an item compound names, `None` for an empty one or no item. One the
+/// registry does not know keeps its name ([`ItemRegistry::saved_type`]).
 pub fn item_from_nbt(
     entry: &tag::Compound,
     items: &ItemRegistry,
@@ -640,7 +674,7 @@ pub fn item_from_nbt(
         _ => 0,
     };
     let stack = items
-        .stack_with_block(&name.0, count, blocks)?
+        .saved_stack(&name.0, count, blocks)?
         .with_damage(damage);
     let stack = match entry.0.get("tag") {
         Some(NBTTag::Compound(user)) => with_item_tag(&stack, user.clone()),
@@ -755,31 +789,55 @@ mod tests {
         assert_eq!(legacy.furnace.stored_xp, 40);
     }
 
+    /// A container whose pack is gone, or that somebody else wrote: what it held
+    /// is written back as it was, whatever of it can be read.
     #[test]
-    fn unknown_and_out_of_range_items_are_not_invented() {
-        let mut entries = vec![];
-        for (name, slot) in [
-            ("minecraft:stone", 3u8),
-            ("addon:gone", 4),
-            ("minecraft:dirt", 40),
-        ] {
-            let mut entry = item_to_nbt(&stack("minecraft:stone", 1));
+    fn what_a_container_held_is_written_back() {
+        let entry = |name: &str, count: u8, slot: u8| {
+            let mut entry = item_to_nbt(&stack("minecraft:stone", count));
             entry.0.insert("Name".into(), string(name));
             entry.0.insert("Slot".into(), byte(slot));
-            entries.push(NBTTag::Compound(entry));
-        }
-        let mut compound = HashMap::new();
-        compound.insert("Items".to_owned(), NBTTag::List(tag::List(entries)));
+            NBTTag::Compound(entry)
+        };
+        let mut named = entry("addon:gone", 40, 4);
+        let NBTTag::Compound(compound) = &mut named else {
+            unreachable!()
+        };
+        let user = HashMap::from([("addon:charge".to_owned(), NBTTag::Int(tag::Int(7)))]);
+        let user = NBTTag::Compound(tag::Compound(user));
+        compound.0.insert("tag".into(), user);
+        let entries = vec![
+            entry("minecraft:stone", 1, 3),
+            named,
+            // More than a pack now lets it stack to.
+            entry("minecraft:ender_pearl", 64, 1),
+            // No slot of a hopper, a slot twice, no item.
+            entry("minecraft:dirt", 1, 40),
+            entry("minecraft:dirt", 2, 3),
+            byte(1),
+        ];
+        let saved = NBTTag::List(tag::List(entries.clone()));
         let hopper = BlockContainer::decode(
             ContainerKind::Hopper,
             IVec3::ZERO,
-            tag::Compound(compound),
+            tag::Compound(HashMap::from([("Items".to_owned(), saved)])),
             &VANILLA,
             blocks(),
         );
-        assert_eq!(hopper.items.size(), 5);
         assert_eq!(hopper.items.item(3).unwrap().item_id(), "minecraft:stone");
-        assert!(hopper.items.item(4).unwrap().is_empty());
+        assert_eq!(hopper.items.item(1).unwrap().count, 64);
+        let kept = hopper.items.item(4).unwrap();
+        assert_eq!((kept.item_id(), kept.count), ("addon:gone", 40));
+        assert!(kept.item().unwrap().is_only_kept());
+
+        let encoded = hopper.encode();
+        let Some(NBTTag::List(written)) = encoded.0.get("Items") else {
+            panic!("items list")
+        };
+        assert_eq!(written.0.len(), entries.len());
+        for entry in &entries {
+            assert!(written.0.contains(entry), "{entry:?}");
+        }
     }
 
     #[test]

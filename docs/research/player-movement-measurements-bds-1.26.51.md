@@ -197,11 +197,91 @@ Ours does not crawl; the server trusts a player in such a gap.
 ## Pitches out of range
 
 A swimmer that sends a pitch of 120 or -120 is neither refused nor clamped: it steers by the sine of that pitch, as
-ours does (`pitch_*_swim`).
+ours does (`pitch_*_swim`). The same with 95, -95, 180, 400 and -320, walking, swimming and gliding (`corpus-glide.json`, `pitch_*`): taken as it is, and the
+glide goes where the formula sends it, and ours is the same bit for bit but for swimming at -320 (0.00001 a tick in height).
+
+**A pitch that is no number** (`corpus-nan.json`) is different: BDS throws the whole input away. The player does not move, viewers are told nothing, no correction comes, and the player
+stays connected. With the next good input it goes on with the speed it had. A client that keeps sending it hangs in the air as long as it likes.
+
+## Falls and an elytra
+
+Measured on 2026-12-25: `tools/movement-diff/corpus-glide.json`, traces `crates/bds-sweep/testdata/bds-1.26.51-movement-glide.json` (one session; the second is still to come). The damage shows how many blocks BDS
+had counted (absorption takes 16 of it beside the 20 of health).
+
+- **What opens and closes it is the press of the jump key**, and nothing else. A press in the air opens it, a press in a glide closes it, each on that input, and one more opens it again (`open_jump_only`, `stop_jump`,
+  `stop_jump_twice`). `StartGliding` without the key does nothing (`open_claim_only`), `StopGliding` without it neither (`stop_claimed`: it glides on to the ground), and with it they change nothing. Holding the key is one press
+  (`open_held`, `stop_jump_held`). From the ground it opens two inputs after the take-off once the key was let go (`jump_open_2`); with the key still down from the jump it does not (`jump_open_1`).
+- **The count goes back to 1 block with every input a glide comes into at less than 0.5 a tick downwards**; that input's own drop is added after that. The rule gives BDS's damage in all 82 landings that did not
+  kill, with steady glides that sink 0.2 to 0.85 (`land_*`), falls out of them after the elytra is lost (`stop_*`), and falls before them (`before_*`). Landing out of a glide from 30 blocks costs nothing at 0.495 a tick and 9 at 0.505, which it reaches near the end.
+- **Opened just above the ground**, looking level, in falls of 15, 25 and 35 blocks (`late_*`): 1, 2, 3 and 4 inputs before the one that would land, nothing is saved, and the fall may cost one more as it lasts longer
+  (12, 21 and 31 without, 12, 22 and 31 to 32 with). **From 6 inputs on nothing is lost**: the level glide slows the fall under 0.5 before the ground comes. Looking 60 up or down it does not, not even 15 inputs before.
+- **A worn elytra**: with 1 use left (431 of 432) it does not open. With 2, 3 and 4 left it closes after 19, 39 and 59 inputs of gliding, on the input that would take the last use, and the player falls from there (`worn_*`).
+
+unastar's count is the same (`entity/player_life/environment.rs`, `PlayerFall::after_move`). It opens and closes the elytra by the client's `StartGliding` and `StopGliding`, where BDS goes by the key.
+Its simulation gives these glides bit for bit until the yaw passes 180 degrees; from the input with yaw 225 on x and z are a millionth of a block off.
+
+## Gear and Weaving
+
+Measured on 2026-12-25 for [the note of the movement lane](movement-gear-and-weaving-rules.md): `tools/movement-diff/corpus-gear.json`, traces
+`crates/bds-sweep/testdata/bds-1.26.51-movement-gear.json` and a second session in `…-gear-checks.json`: 239 of the 241 scenarios are the same bit for bit, the two walks through
+powder snow freeze by the server's clock and slow down an input earlier or later. The number at the end of a scenario's name is the level, 0 plays the same without. All steps below are blocks an input;
+an acceleration is the first step from rest, which holds the input's 0.98.
+
+### Depth Strider (`ds_*`)
+
+With `h` = level / 3 for a player that stood on the ground at the start of the input and half of that otherwise, in water:
+
+- **drag** = d + (0.546 - d) × h, where d is water's own drag: 0.8, and 0.9 while sprinting or swimming;
+- **acceleration** = 0.02 + (movement - 0.02) × h, where movement is the attribute with sprint, Speed and Slowness in it.
+
+| | On the ground: acceleration, drag, steady | Off it, or swimming flat out |
+|---|---|---|
+| 0 | 0.0196, 0.8, 0.0980 | 0.0196, 0.8, 0.0980; swim 0.0196, 0.9, 0.195 |
+| I | 0.0457, 0.7153, 0.1607 | 0.0327, 0.7577, 0.1348; swim 0.0376, 0.841, 0.236 |
+| II | 0.0719, 0.6307, 0.1946 | 0.0457, 0.7153, 0.1607; swim 0.0555, 0.782, 0.255 |
+| III | 0.0980, 0.5460, 0.2159 (the walk on land) | 0.0588, 0.6730, 0.1798; swim 0.0735, 0.723, 0.265 |
+
+The height moves as without it. A current pushes as hard as without it, 0.014 an input, against the smaller drag (`ds_current_*`: 0.07 a tick steady without, 0.0492 with level I, 0.0308 with III).
+Sneaking does not slow a player in water with or without it, ice under water changes nothing, and it does nothing in lava (`ds_sneak_*`, `ds_ice_*`, `ds_lava_*`).
+
+### Soul Speed (`ss_*`)
+
+- On soul sand and soul soil the movement attribute gets **0.03 + 0.0105 × level** added (0.1405, 0.151, 0.1615), before sprint, Speed and Slowness multiply it (Speed II with III: 0.2261, Slowness II: 0.1131, a
+  sprint: 0.2099).
+- Boots with it also **take soul sand's slowing away**: a walk on it is 0.3033, 0.3259 and 0.3486 a tick, as on soul soil, instead of 0.1174.
+- **The block under the middle of the feet at the end of an input decides the next one's speed.** Onto stone the first input that starts there is back at 0.1; at an edge with the middle over stone nothing happens
+  (`ss_*_edge_3`). In the air the speed stays (`ss_*_jump_*`), and the landing decides.
+- **Only an input that moved the player decides.** One that stands still keeps the speed it has: the first step after a teleport onto soul soil is at 0.1, and boots taken off a standing player leave the speed until its next
+  step (`ss_taken_off_standing_3`: 0.1583, then 0.1 from the second on). Boots lost in the air count until the landing.
+- A carpet and a single layer of snow on the soul block do not matter, a slab does (`ss_*_carpet_3`, `ss_*_layer_3`, `ss_*_slab_3`). Through a carpet soul sand slows as well.
+- Under water the attribute rises and changes nothing (`ss_soil_water_3`).
+- **What BDS sends** (`bds-1.26.51-movement-gear-attributes.json`, beside the traces): `UpdateAttributes` with `minecraft:movement`, default 0.1, and the modifier `87f46a96-686f-4796-b035-22e16ee9e038`, named "Sprinting
+  speed boost" like the sprint's own, operation 0, operand 2, not serializable. It comes stamped with the first input that moved on the block, and again with every input that moves over the ground there: the modifier is
+  taken off and put on each time, so the list has the same row twice. In the air nothing is sent. It goes with the input that ends on another block.
+
+### Swift Sneak (`sw_*`)
+
+- The sneak's factor is **0.3 + 0.15 × level**: 0.45, 0.6, 0.75 of the walk (0.0971, 0.1295, 0.1619), along diagonals, backwards, on ice, on soul sand and in a jump too. Under water a sneak is not slowed, so nothing changes.
+- **The first two inputs of a sneak are at 0.3**, the third has the new factor.
+- **With level III a player sprints while it sneaks**, 0.2105 a tick, with sprint jumps that push as usual; with I and II it does not (0.0971 and 0.1295 stay). It is the rule of the sprint's forward part, at least
+  0.70710677 of the vector BDS moves by: 0.75 passes and 0.6 does not. So a sprint ends with the first input of a sneak at every level, the factor being 0.3 there, and with III it is back on the third if the client
+  still sends `Sprinting` (`sw_sprint_first_*`, `sw_sneak_first_*`, `sw_sprint_jump_*`).
+- **Leggings changed straight for others with Swift Sneak keep the factor of the first**, for the same leggings with another level and for golden ones, up and down (`sw_swap_1`, `sw_swap_down_3`, `sw_swap_other_1`), as long
+  as the scenario goes on. Taken off, they are gone with the next input, and put on they count from the next one, in the middle of a sneak too (`sw_taken_off_3`, `sw_put_on_0`, `sw_swap_empty_1`). Boots changed in the
+  same way count at once (`ds_swap_1`, `ss_swap_1`).
+- Nothing is sent about it, nor about Depth Strider: no attribute changes, `minecraft:underwater_movement` only stands in the lists of the join.
+
+Gear that changes during a scenario comes by a command after input 20 (or as its event says), which BDS runs one to two inputs earlier against the player's inputs than the number says: the trace shows the input it
+counts from.
+
+### Weaving (`wv_*`)
+
+In a cobweb the move is scaled by **0.5 along the ground and 0.25 in height**, instead of 0.25 and 0.05: 0.049 a tick for a walk, 0.0637 for a sprint, 0.0196 down, 0.105 up on a jump. Level II is the same as I.
+Sweet berry bushes and powder snow are not touched by it.
 
 ## Not measured
 
-- Depth Strider, Swift Sneak, Soul Speed and riptide: the harness cannot give a player enchanted gear.
+- Riptide, dolphins, and standing on boats and shulkers.
 - A current beside a ladder: the water washes the ladder away.
 - What a game client puts in the three move vectors with two keys held.
 - How BDS judges a height reported inside its threshold, firework boosts and riding: not questions a client that

@@ -18,7 +18,7 @@
 //! (`0xFFFF` = none); `entities: u16` block-entity records (kind byte:
 //! 0 jigsaw, 1 data marker, 2 Java id + typed source + native normalization + loot/spawner);
 //! `entity_count: u16` entity records (`pos: [f64; 3]`, `block_pos: [i32; 3]`,
-//! `id`, raw Java NBT).
+//! `id`, `yaw: f32`, `baby: u8`, raw Java NBT).
 
 use crate::codegen::java_blocks::{JavaBlocks, Result, write_pretty};
 use quote::quote;
@@ -260,6 +260,17 @@ fn encode_template(
             .and_then(Tag::as_str)
             .unwrap_or("");
         put_str(out, id);
+        let yaw = tag
+            .and_then(|t| t.get("Rotation"))
+            .and_then(Tag::as_list)
+            .and_then(|rotation| rotation.first())
+            .map_or(0.0, |yaw| match yaw {
+                Tag::Float(yaw) => *yaw,
+                _ => 0.0,
+            });
+        out.extend_from_slice(&yaw.to_le_bytes());
+        let age = tag.and_then(|t| t.get("Age")).and_then(Tag::as_int);
+        out.push(u8::from(age.is_some_and(|age| age < 0)));
         put_bytes(out, &tag.map(nbt::encode_java).unwrap_or_default());
     }
     Ok(())

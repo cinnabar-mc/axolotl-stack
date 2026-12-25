@@ -15,6 +15,7 @@
 use super::setblock::{BlockSpec, box_loaded, in_height, volume};
 use crate::command::names;
 use crate::command::prelude::*;
+use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::server::game::blocks::block_at;
 use crate::world::chunk::blocks::AIR;
@@ -50,7 +51,7 @@ pub fn run_testforblock(ctx: &mut CommandContext<'_>, args: TestForBlockArgs) ->
         tile_name,
         block_states,
     } = args;
-    let spec = BlockSpec::resolve(&tile_name, block_states.as_ref())?;
+    let spec = BlockSpec::resolve(ctx.world.registry(), &tile_name, block_states.as_ref())?;
     let pos = ctx.block_position(Some(position));
     // Measured: below the world is air (`8 -100 8` is not out of the world);
     // where nothing is loaded (`/execute in nether`) it is out of the world.
@@ -70,6 +71,7 @@ pub fn run_testforblock(ctx: &mut CommandContext<'_>, args: TestForBlockArgs) ->
         return failure!("commands.testforblock.failed.data", x, y, z);
     }
     let name = |state: u32| {
+        // Answers for the blocks of packs too.
         BlockRegistry::vanilla()
             .get_by_runtime_id(state)
             .map(|entry| format!("%{}", names::block_name_key(&entry.string_id)))

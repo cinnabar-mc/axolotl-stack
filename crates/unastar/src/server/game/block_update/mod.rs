@@ -54,6 +54,8 @@ pub(crate) mod stepped;
 pub(crate) mod support;
 #[cfg(test)]
 pub(crate) mod tests;
+pub(crate) mod trial_spawner;
+mod vault;
 
 /// Positions one change may update before the pass stops (a cascade such as
 /// a tall cactus losing its sand stays far below this).
@@ -378,6 +380,8 @@ pub(crate) fn settle(world: &mut World, pos: IVec3, placed: bool) {
     coral::changed(world, pos, placed);
     scaffold::changed(world, pos);
     stepped::changed(world, pos);
+    vault::changed(world, pos);
+    trial_spawner::changed(world, pos);
     super::bubbles::changed(world, pos);
     super::nature::changed(world, pos, placed);
     super::liquids::note_change(world, pos);
@@ -396,6 +400,8 @@ pub(crate) fn check_due(world: &mut World, pos: IVec3, entry: &BlockEntry, state
         || spikes::check(world, pos, entry, state)
         || super::dried_ghast::check(world, pos, entry, state)
         || frosted_ice::check(world, pos, entry, state)
+        || vault::check(world, pos, entry, state)
+        || trial_spawner::check(world, pos, entry, state)
         || super::redstone::check_due(world, pos, entry, state)
         || super::nature::check(world, pos, entry, state)
 }

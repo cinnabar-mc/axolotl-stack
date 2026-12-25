@@ -379,6 +379,71 @@ fn a_block_saved_in_motion_lands_when_its_chunk_loads() {
     assert!(is(&mut h, goal, "minecraft:stone"));
 }
 
+/// A server with `ours:marble` in front of a piston that gets power, and the
+/// marble's state.
+fn pushed_marble(movement_type: Option<&str>) -> (Replay, u32) {
+    use crate::server::game::block_update::support::Face;
+    use crate::server::game::types::BlockRegistryResource;
+    let packs = crate::registry::addons::tests::marble_that_moves(movement_type);
+    let mut h = Replay::with_addons(packs);
+    let blocks = &h.world().resource::<BlockRegistryResource>().0;
+    let marble = blocks.default_state_id_by_name("ours:marble").unwrap();
+    write_block(h.world(), CELL, piston(Face::East), false);
+    write_block(h.world(), CELL + IVec3::X, marble, false);
+    let power = plain("minecraft:redstone_block");
+    set_block(h.world(), CELL - IVec3::X, power, false);
+    (h, marble)
+}
+
+/// `minecraft:movable` says what a piston does to a block of a pack; without it
+/// the block is pushed.
+#[test]
+fn a_piston_treats_a_packs_block_as_its_pack_says() {
+    let (near, far) = (CELL + IVec3::X, CELL + IVec3::X * 2);
+    for (kind, pushed, stays) in [
+        (None, true, false),
+        (Some("push_pull"), true, false),
+        (Some("push"), true, false),
+        (Some("immovable"), false, true),
+        (Some("popped"), false, false),
+    ] {
+        let (mut h, marble) = pushed_marble(kind);
+        ticks(&mut h, 12);
+        let at = |h: &mut Replay, pos| h.world().block_at(pos) == Some(marble);
+        assert_eq!(at(&mut h, far), pushed, "{kind:?}");
+        assert_eq!(at(&mut h, near), stays, "{kind:?}");
+    }
+}
+
+/// A block saved while a piston moves it is only in its block actor. It lands as
+/// what it was when its pack is gone meanwhile.
+#[test]
+fn a_block_saved_in_motion_outlives_its_pack() {
+    use crate::server::game::block_actors;
+    use crate::world::ecs::ChunkData;
+    let goal = CELL + IVec3::X * 2;
+    let (mut h, _) = pushed_marble(None);
+    let moving = (0..10).any(|_| {
+        h.tick();
+        is(&mut h, goal, "minecraft:moving_block")
+    });
+    assert!(moving, "the piston pushed");
+    let take = |h: &mut Replay| {
+        let chunk = block_actors::chunk_entity(h.world(), CELL).unwrap();
+        let data = h.world().entity_mut(chunk).take::<ChunkData>().unwrap();
+        (chunk, data)
+    };
+    let (_, saved) = take(&mut h);
+    let mut without = server();
+    let (chunk, _) = take(&mut without);
+    without.world().entity_mut(chunk).insert(saved);
+    ticks(&mut without, 2);
+    assert!(is(&mut without, goal, "ours:marble"));
+    let state = without.world().block_at(goal).unwrap();
+    assert!(unastar_data::added::of(state).unwrap().is_placeholder);
+    assert!(block_actors::read(without.world(), goal).is_none());
+}
+
 /// `technical/races.json`: of two pistons that push into one gap in the same tick
 /// one wins, now this one and now that one, and the other stays as it is.
 #[test]
@@ -414,4 +479,37 @@ fn either_of_two_pistons_wins_the_gap_between_them() {
         left += usize::from(stone);
     }
     assert!((1..16).contains(&left), "{left} of 16");
+}
+
+/// At the corner of a chunk a conductor beside a lamp can get its power from a chunk
+/// that touches the lamp's own only there: with that one away the lamp stays lit.
+#[test]
+fn a_lamp_keeps_its_light_while_the_diagonal_chunk_is_away() {
+    use crate::server::game::block_actors;
+    use crate::world::ecs::ChunkData;
+    let mut h = server();
+    // The lamp in the last column of chunk (-1, -1), stone in (0, -1), the lever's
+    // place in (0, 0).
+    let lamp = IVec3::new(-1, -58, -1);
+    let stone = lamp + IVec3::X;
+    let source = stone + IVec3::Z;
+    write_block(h.world(), stone, *STONE, false);
+    write_block(h.world(), lamp, plain("minecraft:redstone_lamp"), false);
+    let facing = json!({"minecraft:cardinal_direction": "south", "repeater_delay": 0});
+    let repeater = state("minecraft:unpowered_repeater", &facing);
+    write_block(h.world(), source - IVec3::Y, *STONE, false);
+    write_block(h.world(), source, repeater, false);
+    let block = plain("minecraft:redstone_block");
+    set_block(h.world(), source + IVec3::Z, block, false);
+    assert!(lamp_turns(&mut h, lamp, true, 12));
+    let chunk = block_actors::chunk_entity(h.world(), source).unwrap();
+    let away = h.world().entity_mut(chunk).take::<ChunkData>().unwrap();
+    ticks(&mut h, 20);
+    assert!(is(&mut h, lamp, LIT), "nobody sees whether the power went");
+    h.world().entity_mut(chunk).insert(away);
+    ticks(&mut h, 20);
+    assert!(is(&mut h, lamp, LIT));
+    let air = plain("minecraft:air");
+    set_block(h.world(), source + IVec3::Z, air, false);
+    assert!(lamp_turns(&mut h, lamp, false, 20));
 }

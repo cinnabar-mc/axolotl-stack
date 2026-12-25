@@ -41,15 +41,294 @@ interface types {
         busy,
     }
 
+    /// Red, green, blue and how solid it is, 0 to 255 each.
+    record color {
+        red: u8,
+        green: u8,
+        blue: u8,
+        alpha: u8,
+    }
+
+    /// An actor a player is near to.
+    record actor {
+        /// Its unique id, until it is gone.
+        id: s64,
+        /// What it is, for example "minecraft:cow".
+        kind: string,
+        /// Where it stands.
+        feet: vec3,
+    }
+
+    record arrow-shape {
+        /// Where it points to.
+        to: vec3,
+        head-length: f32,
+        head-radius: f32,
+        segments: u8,
+    }
+
+    record round-shape {
+        /// Its radius along x and along z.
+        radius: tuple<f32, f32>,
+        height: f32,
+        segments: u8,
+    }
+
+    record pyramid-shape {
+        width: f32,
+        depth: f32,
+        height: f32,
+    }
+
+    record ellipsoid-shape {
+        radii: vec3,
+        segments: u8,
+    }
+
+    variant shape-kind {
+        /// To where.
+        line(vec3),
+        /// How large.
+        box(vec3),
+        /// Of how many segments.
+        sphere(u8),
+        /// Of how many segments.
+        circle(u8),
+        /// What it says.
+        text(string),
+        arrow(arrow-shape),
+        cylinder(round-shape),
+        pyramid(pyramid-shape),
+        ellipsoid(ellipsoid-shape),
+        cone(round-shape),
+    }
+
+    /// Something drawn in the world for one player.
+    record shape {
+        kind: shape-kind,
+        position: vec3,
+        /// Pitch, yaw and roll in radians.
+        rotation: vec3,
+        scale: f32,
+        color: color,
+        /// Seconds until it goes by itself; none for never.
+        lifetime: option<f32>,
+        /// How far away it still shows.
+        render-distance: option<f32>,
+        /// The id of the actor it moves with, as get-near-actors gave it.
+        attached-to: option<s64>,
+    }
+
+    /// Part of the world that has its own fog for a player.
+    record volume {
+        /// What it is, for example "example:swamp".
+        identifier: string,
+        /// Its two corners.
+        corners: tuple<block-pos, block-pos>,
+        /// The fog of a resource pack inside it.
+        fog: string,
+        /// Where volumes overlap, the lowest goes first.
+        priority: s32,
+    }
+
+    record sound {
+        /// The name of the sound, for example "note.harp".
+        name: string,
+        position: vec3,
+        volume: f32,
+        pitch: f32,
+    }
+
+    record sound-fade {
+        seconds: f32,
+        /// The volume it ends at.
+        volume: f32,
+    }
+
+    variant sound-change {
+        stop,
+        set-volume(f32),
+        set-pitch(f32),
+        fade(sound-fade),
+        /// To this second of the sound.
+        seek(f32),
+        pause,
+        resume,
+    }
+
+    variant data-value {
+        number(f64),
+        truth(bool),
+        text(string),
+    }
+
+    record data-property {
+        store: string,
+        property: string,
+        /// The whole new value, as JSON.
+        json: string,
+    }
+
+    record data-path {
+        store: string,
+        property: string,
+        /// Which part of the property.
+        path: string,
+        value: data-value,
+    }
+
+    /// A change of the data the screens of a resource pack show.
+    variant data-change {
+        property(data-property),
+        path(data-path),
+        /// Takes a whole store away.
+        removed(string),
+    }
+
+    enum texture-shift-action {
+        initialize,
+        start,
+        set-enabled,
+        sync,
+    }
+
+    record texture-shift {
+        action: texture-shift-action,
+        collection: string,
+        from-step: string,
+        to-step: string,
+        all-steps: list<string>,
+        elapsed-ticks: u64,
+        total-ticks: u64,
+        enabled: bool,
+    }
+
+    /// A setting of the client's Vibrant Visuals renderer.
+    enum graphics-parameter {
+        sky-zenith-color,
+        sky-horizon-color,
+        horizon-blend-min,
+        horizon-blend-max,
+        horizon-blend-start,
+        horizon-blend-mie-start,
+        rayleigh-strength,
+        sun-mie-strength,
+        moon-mie-strength,
+        sun-glare-shape,
+        chlorophyll,
+        cdom,
+        suspended-sediment,
+        waves-depth,
+        waves-frequency,
+        waves-frequency-scaling,
+        waves-speed,
+        waves-speed-scaling,
+        waves-shape,
+        waves-octaves,
+        waves-mix,
+        waves-pull,
+        waves-direction-increment,
+        midtones-contrast,
+        highlights-contrast,
+        shadows-contrast,
+        highlights-gain,
+        highlights-gamma,
+        highlights-offset,
+        highlights-saturation,
+        midtones-gain,
+        midtones-gamma,
+        midtones-offset,
+        midtones-saturation,
+        shadows-gain,
+        shadows-gamma,
+        shadows-offset,
+        shadows-saturation,
+        highlights-min,
+        shadows-max,
+        temperature,
+        sun-color,
+        sun-illuminance,
+        moon-color,
+        moon-illuminance,
+        flash-color,
+        flash-illuminance,
+        ambient-color,
+        ambient-illuminance,
+        emissive-desaturation,
+        sky-intensity,
+        orbital-offset-degrees,
+    }
+
+    variant graphics-value {
+        number(f32),
+        /// Three numbers, for a color red, green and blue.
+        triple(vec3),
+        /// Values by the time of day, 0 to 1.
+        by-time(list<tuple<f32, vec3>>),
+        /// What it was without a plugin.
+        reset,
+    }
+
+    record closed-screen {
+        /// The id show-screen returned.
+        id: u32,
+        /// Why, in the client's word, for example "clientcanceled".
+        reason: string,
+    }
+
+    record script-message {
+        id: string,
+        message: string,
+    }
+
+    record party-answer {
+        cookie: string,
+        accepted: bool,
+    }
+
+    /// What a client says about something a plugin showed.
+    variant client-message {
+        /// A data-driven screen this plugin opened is closed.
+        screen-closed(closed-screen),
+        /// The player changed a part of a property this plugin gave.
+        data-changed(data-path),
+        /// A script on the client says something, to every plugin that listens.
+        script(script-message),
+        /// The player's party answered a cookie of this plugin.
+        party-answered(party-answer),
+    }
+
+    enum party-intent {
+        notify,
+        opt-in,
+        opt-out,
+    }
+
+    variant property-value {
+        truth(bool),
+        whole(s32),
+        number(f32),
+        /// One of the values of an enum property.
+        choice(string),
+        /// What the actor has.
+        actual,
+    }
+
     resource player {
         get-name: func() -> string;
         get-uuid: func() -> string;
+        /// Where the player stands.
+        get-feet: func() -> vec3;
+        /// Where the player looks from, 1.62 above its feet.
+        get-eyes: func() -> vec3;
+        /// The same as get-eyes, not the feet.
         get-position: func() -> vec3;
         get-rotation: func() -> tuple<f32, f32>;
         get-health: func() -> f32;
         get-max-health: func() -> f32;
         get-game-mode: func() -> game-mode;
         send-message: func(message: string);
+        /// Puts the player's eyes there, as get-eyes gives them.
         teleport: func(position: vec3);
         give-item: func(item-id: string, count: u8);
         kick: func(reason: string);
@@ -59,5 +338,51 @@ interface types {
         show-form: func(form: string) -> result<u32, string>;
         /// Closes every form the player has open.
         close-forms: func();
+
+        // What follows changes only what this player's client shows. An error
+        // says what is wrong with a value, or that it is too much; the player is
+        // then sent nothing. A plugin may show a player 128 things in a tick.
+
+        /// Shows a title and a line of text at the top of the screen.
+        send-toast: func(title: string, content: string) -> result<_, string>;
+        /// Opens a data-driven screen of a resource pack and returns its id.
+        show-screen: func(screen: string, data-instance: option<u32>) -> result<u32, string>;
+        /// Closes the screen with this id, or every data-driven screen.
+        close-screen: func(id: option<u32>) -> result<_, string>;
+        /// Makes the client read its data-driven screens again.
+        reload-screens: func() -> result<_, string>;
+        /// Changes the data those screens show: all of the changes, or none. A
+        /// player has 64 stores of 256 properties with 256 paths each.
+        update-data: func(changes: list<data-change>) -> result<_, string>;
+        /// Draws a shape and returns its id.
+        draw-shape: func(shape: shape) -> result<u64, string>;
+        /// Makes the shape with this id another one.
+        change-shape: func(id: u64, shape: shape) -> result<_, string>;
+        remove-shapes: func(ids: list<u64>) -> result<_, string>;
+        /// Adds a volume to the dimension the player is in and returns its id. A
+        /// player has 256 at once.
+        add-volume: func(volume: volume) -> result<u32, string>;
+        remove-volume: func(id: u32) -> result<_, string>;
+        /// Plays a sound and returns its id, for change-sound.
+        play-sound: func(sound: sound) -> result<u64, string>;
+        change-sound: func(id: u64, change: sound-change) -> result<_, string>;
+        shift-texture: func(shift: texture-shift) -> result<_, string>;
+        /// Overrides a rendering setting, in one biome or in all.
+        override-graphics: func(parameter: graphics-parameter, value: graphics-value, biome: option<string>) -> result<_, string>;
+        /// The actors within so many blocks (64 at most), 256 at most, the
+        /// nearest first; players are not among them.
+        get-near-actors: func(distance: f32) -> list<actor>;
+        /// Shows this player another value of a property of an actor.
+        override-property: func(actor: s64, property: string, value: property-value) -> result<_, string>;
+        /// Shows this player the actor's own properties again.
+        clear-property-overrides: func(actor: s64) -> result<_, string>;
+        /// Sends a message to a script on the client; the id has a namespace,
+        /// for example "example:score".
+        send-script-message: func(id: string, message: string) -> result<_, string>;
+        /// Sets what the player's friends see it play, by a rich presence id;
+        /// none leaves it to the client.
+        set-presence: func(id: option<string>) -> result<_, string>;
+        /// Gives the client a cookie for the place its party is to go to.
+        send-party-cookie: func(cookie: string, intent: party-intent, destination: string) -> result<_, string>;
     }
 }

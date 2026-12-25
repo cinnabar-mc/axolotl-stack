@@ -31,6 +31,7 @@ mod lava;
 mod monsters;
 mod nether;
 mod spawner;
+mod trial_spawner;
 mod water;
 
 /// Noon and midnight on the world clock.
@@ -752,6 +753,57 @@ fn witches_spawn_one_by_one_in_the_dark() {
             }
         }
         assert_eq!(!known.is_empty(), spawns, "at {time}");
+    }
+}
+
+/// Every chunk knows a structure `name` of one piece, which fills it from the ground
+/// layer up.
+fn put_structure(world: &mut World, name: &str) {
+    use crate::world::ChunkPos;
+    use crate::world::known_structures::{BlockBox, KnownStructure};
+    let mut chunks = world.query::<&mut ChunkData>();
+    for mut chunk in chunks.iter_mut(world) {
+        let pos = ChunkPos::new(chunk.inner.x, chunk.inner.z);
+        let min = IVec3::new(pos.x * 16, i32::from(GROUND_Y), pos.z * 16);
+        let hall = BlockBox {
+            min,
+            max: min + IVec3::new(15, 7, 15),
+        };
+        let known = KnownStructure::of(pos, name, hall, [hall]).unwrap();
+        chunk.inner.set_known_structures(vec![known].into());
+    }
+}
+
+/// Whether `feet` is in the middle column of its chunk.
+fn in_the_middle(feet: DVec3) -> bool {
+    let middle = |at: f64| (at.floor() as i64).rem_euclid(16) == 8;
+    middle(feet.x) && middle(feet.z)
+}
+
+/// With nothing left to the biomes, a swamp hut brings witches one by one, in the
+/// middle of it, and an igloo brings nothing.
+#[test]
+fn a_swamp_hut_spawns_witches() {
+    for (name, spawns) in [("minecraft:swamp_hut", true), ("minecraft:igloo", false)] {
+        let (mut server, mut rx) =
+            monster_server_seeded(&Terrain::plains(3), MIDNIGHT, Difficulty::Easy, 23);
+        let world = server.ecs.world_mut();
+        world.resource_mut::<NaturalSpawnRules>().pools.clear();
+        put_structure(world, name);
+        let mut known = std::collections::HashSet::new();
+        for _ in 0..3000 {
+            tick(&mut server, &mut rx, 1);
+            for (witch, identifier, feet, _) in mobs(&mut server) {
+                if known.insert(witch) {
+                    assert_eq!(identifier, "minecraft:witch");
+                    assert!(in_the_middle(feet), "{feet}");
+                }
+            }
+            if !known.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(!known.is_empty(), spawns, "{name}");
     }
 }
 

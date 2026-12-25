@@ -5,10 +5,18 @@
 //! (BDS 1.26.51 writes exactly these three fields, in that order). The reader
 //! is flat and bounded: it accepts only that shape and resolves the entry to a
 //! canonical runtime state through the block registry, so an entry it cannot
-//! read or the registry does not know is an error, never a substitute block.
+//! read or a `minecraft:` block the registry does not know is an error, never a
+//! substitute block. A block of another namespace belongs to a pack. The reader
+//! does not know which packs a server has: it gives every such entry a state that
+//! stands for the name and values (`unastar_data::added`), and the world that
+//! takes the column puts its own blocks in their place
+//! ([`Chunk::define`](super::Chunk::define)). What no pack defines stays, and is
+//! written as it was read.
 //! The writer produces the bytes BDS writes for every canonical state.
 
 use std::sync::LazyLock;
+
+use unastar_data::added;
 
 use crate::registry::block::{BlockRegistry, SavedStateValue, StateValue};
 
@@ -61,6 +69,16 @@ static ENTRIES: LazyLock<Vec<Box<[u8]>>> = LazyLock::new(|| {
 /// [`Chunk::unknown_block_state`](super::Chunk::unknown_block_state) before
 /// they save it.
 pub(super) fn write_palette_entry(out: &mut Vec<u8>, runtime_id: u32) {
+    if let Some(added) = added::of(runtime_id) {
+        let mut names: Vec<&str> = added.data.properties.iter().map(|p| p.name).collect();
+        names.sort_unstable();
+        let values = names.into_iter().filter_map(|name| {
+            let value = added.data.state_value(runtime_id, name)?;
+            Some((name, value))
+        });
+        out.extend_from_slice(&entry_bytes(added.data.identifier, values));
+        return;
+    }
     let entry = ENTRIES
         .get(runtime_id as usize)
         .filter(|entry| !entry.is_empty())
@@ -120,7 +138,7 @@ pub(super) fn read_palette_entry(data: &[u8], offset: &mut usize) -> Result<u32,
     let (name, states) = reader.entry()?;
     *offset = reader.offset;
     BlockRegistry::vanilla()
-        .state_by_properties(name, &states)
+        .saved_state(name, &states)
         .map_err(|error| error.to_string())
 }
 
@@ -296,6 +314,26 @@ mod tests {
         assert_eq!(read(&water).unwrap().0, *crate::world::chunk::blocks::WATER);
         let air = entry("minecraft:air", &[]);
         assert_eq!(read(&air).unwrap().0, *crate::world::chunk::blocks::AIR);
+    }
+
+    /// A block whose pack is gone is written back byte for byte.
+    #[test]
+    fn blocks_nobody_defines_are_kept() {
+        let states = [
+            ("gone:a", SavedStateValue::Str("x")),
+            ("gone:b", SavedStateValue::Byte(1)),
+            ("gone:c", SavedStateValue::Int(-5)),
+        ];
+        let saved = entry("gone:thing", &states);
+        let (state, length) = read(&saved).unwrap();
+        assert_eq!(length, saved.len());
+        let mut written = Vec::new();
+        write_palette_entry(&mut written, state);
+        assert_eq!(written, saved);
+        assert_eq!(read(&saved).unwrap().0, state);
+        assert_eq!(BlockRegistry::vanilla().defined(state), None);
+        let twice = [states[1], states[1]];
+        assert!(read(&entry("gone:thing", &twice)).is_err());
     }
 
     #[test]

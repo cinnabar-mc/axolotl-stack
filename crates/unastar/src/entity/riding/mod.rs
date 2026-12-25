@@ -46,6 +46,8 @@ pub use seats::{SeatData, seat_data, seat_riders};
 
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, PlayerState, Position, Rotation};
+use crate::entity::cushion;
+use crate::entity::geometry::feet_position;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::{RideableConfig, SelfEvent};
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
@@ -55,6 +57,7 @@ use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::player_life::environment::{PlayerFall, Spared, land_fall};
 use crate::entity::player_life::motion::PlayerMoves;
 use crate::entity::player_life::sleep;
+use crate::server::game::vibration::{GameEvent, by_actor};
 
 /// Most seats a mob may have (vanilla's happy ghast has four).
 pub const MAX_SEATS: usize = 16;
@@ -119,6 +122,8 @@ pub enum Refusal {
     Unfit,
     #[error("the rider already carries the mount, or the stack is too high")]
     Stack,
+    #[error("the lead of the rider is too short")]
+    Leashed,
 }
 
 /// How far from a rider the ground it mounted on may be for it to be saved
@@ -161,9 +166,9 @@ pub fn mount_of(world: &World, actor: Entity) -> Option<Entity> {
 /// boat or minecart has its rider's feet inside the floor: what falls from there,
 /// a body or an item, falls out of the world.
 pub fn above_floor(world: &World, rider: Entity, mut feet: DVec3) -> DVec3 {
-    let mount = mount_of(world, rider).and_then(|mount| world.get::<Position>(mount));
+    let mount = mount_of(world, rider).and_then(|mount| feet_position(world, mount));
     if let Some(mount) = mount {
-        feet.y = feet.y.max(mount.0.y);
+        feet.y = feet.y.max(mount.y);
     }
     feet
 }
@@ -184,13 +189,17 @@ fn box_of(world: &World, actor: Entity) -> Option<(f64, f64)> {
 
 fn place_of(world: &World, mount: Entity) -> Option<MountPlace> {
     let (width, height) = box_of(world, mount)?;
-    let seat_rise = if world.get::<Player>(mount).is_some() {
-        PLAYER_EYE_HEIGHT
+    let position = world.get::<Position>(mount)?.0;
+    // A seat counts from the place clients are told of: a player's eyes, and what is
+    // above the feet of a boat or a minecart (BDS 1.26.51, `technical/riders.json`).
+    let (feet, seat_rise) = if world.get::<Player>(mount).is_some() {
+        (position - DVec3::Y * PLAYER_EYE_HEIGHT, PLAYER_EYE_HEIGHT)
     } else {
-        0.0
+        let body = world.get::<PhysicsBody>(mount);
+        (position, body.map_or(0.0, |body| body.network_y_offset))
     };
     Some(MountPlace {
-        feet: world.get::<Position>(mount)?.0 - DVec3::Y * seat_rise,
+        feet,
         yaw: world.get::<Rotation>(mount)?.yaw,
         width,
         height,
@@ -234,6 +243,13 @@ fn may_board(
     }
     if riders_of(world, mount).len() >= config.seat_count {
         return Err(Refusal::Full);
+    }
+    if boarding != Boarding::Belongs
+        && world
+            .get::<Position>(mount)
+            .is_some_and(|at| crate::entity::mob::leash::holds_back(world, rider, at.0))
+    {
+        return Err(Refusal::Leashed);
     }
     let mut below = mount;
     for _ in 0..MAX_STACK {
@@ -308,6 +324,11 @@ pub fn mount(
     seats::seat_riders_of(world, mount);
     seats::show_seats(world, mount);
     fire(world, mount, rider, |config| config.on_enter.clone());
+    // Who is put there (a loaded or summoned rider) is not heard getting on.
+    if boarding == Boarding::Asked {
+        cushion::sound(world, mount, "mount");
+        by_actor(world, rider, GameEvent::EntityMount);
+    }
     Ok(())
 }
 
@@ -363,6 +384,10 @@ pub fn dismount(world: &mut World, rider: Entity, leave: Leave) -> bool {
         fire(world, mount, rider, |config| config.on_exit.clone());
     }
     if matches!(leave, Leave::Asked | Leave::Unseated) {
+        if let Some(mount) = mount {
+            cushion::sound(world, mount, "dismount");
+        }
+        by_actor(world, rider, GameEvent::EntityDismount);
         stand_beside(world, rider, &place, seated.falling);
         // Off onto the top of a living mount: the server's copy falls through
         // it, which must not hurt.

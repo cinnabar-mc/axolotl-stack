@@ -71,6 +71,7 @@ use crate::entity::components::{
     ActorViewers, Age, FallDistance, Health, Living, Mob, OnGround, PhysicsBody, PhysicsModel,
     Position, Rotation, RuntimeId, Velocity,
 };
+use crate::entity::cushion;
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -494,6 +495,9 @@ fn spawn_unattached(
         class.actor_data(archetype.actor_type)
     } else if archetype.actor_type == end_crystal::CRYSTAL {
         end_crystal::actor_data()
+    } else if archetype.actor_type == cushion::CUSHION {
+        cushion::mark(&mut flags);
+        EntityMetadata::actor_base()
     } else {
         let mut metadata = EntityMetadata::living_base();
         metadata.set_float(
@@ -649,6 +653,10 @@ fn spawn_unattached(
         if archetype.actor_type == end_crystal::CRYSTAL {
             // It only stands there.
             entity.insert(end_crystal::EndCrystal);
+            entity.remove::<ai::MobBrain>();
+        }
+        if archetype.actor_type == cushion::CUSHION {
+            entity.insert(cushion::Cushion);
             entity.remove::<ai::MobBrain>();
         }
     }

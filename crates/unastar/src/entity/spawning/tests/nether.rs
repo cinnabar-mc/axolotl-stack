@@ -254,3 +254,65 @@ fn only_striders_spawn_in_lava() {
         assert_eq!(rule.blocked.is_none(), there, "{:?}", rule.blocked);
     }
 }
+
+/// A fortress spawns its own kinds next to the biome's, on whatever ground, in the
+/// middle of its pieces, in herds of the size and at the distance recorded: wither
+/// skeletons and blazes by two or three, none nearer than 24 blocks.
+#[test]
+fn a_fortress_spawns_its_own_in_its_pieces() {
+    use crate::world::ChunkPos;
+    use crate::world::known_structures::{BlockBox, KnownStructure};
+    const BRICK: &str = "minecraft:nether_brick";
+    let own = ["blaze", "wither_skeleton"];
+    for (ground, fortress) in [(BRICK, true), (BRICK, false), (NETHERRACK, true)] {
+        let mut server = cave(HELL, ground, 0, 41);
+        let world = server.0.ecs.world_mut();
+        let mut players = world.query_filtered::<&Position, With<Player>>();
+        let eyes = players.single(world).unwrap().0;
+        let mut chunks = world.query::<&mut ChunkData>();
+        for mut chunk in chunks.iter_mut(world).filter(|_| fortress) {
+            let pos = ChunkPos::new(chunk.inner.x, chunk.inner.z);
+            let min = IVec3::new(pos.x * 16, i32::from(GROUND_Y), pos.z * 16);
+            let hall = BlockBox {
+                min,
+                max: min + IVec3::new(15, 7, 15),
+            };
+            let known = KnownStructure::of(pos, "minecraft:fortress", hall, [hall]).unwrap();
+            chunk.inner.set_known_structures(vec![known].into());
+        }
+        let (server, rx) = &mut server;
+        let mut herds: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for _ in 0..6_000 {
+            tick(server, rx, 1);
+            let mut fresh: BTreeMap<(String, [i64; 3]), usize> = BTreeMap::new();
+            for (mob, identifier, at, _) in mobs(server) {
+                let kind = identifier.trim_start_matches("minecraft:").to_owned();
+                if own.contains(&kind.as_str()) {
+                    assert!(eyes.distance(at) >= 23.0, "{kind} at {at}");
+                    let middle = |at: f64| (at.floor() as i64).rem_euclid(16);
+                    assert_eq!((middle(at.x), middle(at.z)), (8, 8), "{kind} at {at}");
+                    let cell = at.floor().as_i64vec3().to_array();
+                    *fresh.entry((kind, cell)).or_default() += 1;
+                }
+                server.ecs.world_mut().despawn(mob);
+            }
+            for ((kind, _), size) in fresh {
+                herds.entry(kind).or_default().push(size);
+            }
+            if own
+                .iter()
+                .all(|kind| herds.get(*kind).is_some_and(|h| h.len() >= 5))
+            {
+                break;
+            }
+        }
+        if fortress {
+            for kind in own {
+                let sizes = herds.get(kind).unwrap_or_else(|| panic!("no {kind}"));
+                assert!(sizes.iter().all(|size| (2..=3).contains(size)), "{sizes:?}");
+            }
+        } else {
+            assert!(herds.is_empty(), "{ground}, {fortress}: {herds:?}");
+        }
+    }
+}

@@ -34,7 +34,7 @@ Option 1.
 
 | | |
 | --- | --- |
-| Exists | From the first bed claimed with 33 blocks (53 up or down) between its border and every other village's, to the last claim. 65 x 25 x 65 blocks around that bed, grown by just enough for each further place within 32 (52) of its border, at most 257 wide (the limit is ours). A bed in between belongs to no village |
+| Exists | From the first bed claimed with 34 blocks (53 up or down) between its border and every other village's, to the last claim. 65 x 25 x 65 blocks around that bed, grown by just enough for each further place within 33 (52) of its border (BDS takes in one 33 outside; where it stops is being measured), at most 257 wide (the limit is ours). A bed in between belongs to no village |
 | Members | Villagers whose bed is there or, without a bed, that stand there; golems the village made. A component with hooks, so a member that dies, unloads or turns into something else is out at once. Only an unloaded golem stays counted, by its unique id |
 | Counted | One census a village every 100 ticks, two villages a tick: beds with room above them, whether it may have a golem. A bed counts for one village. It reads the index of decision 0103, not the world |
 | Remembered | At most 32 players a village, from -30 to 30. One villager saves the list, the one that has been loaded longest; when it leaves, the next one does. When two memories meet, the one that changed more often wins, player by player |

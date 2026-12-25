@@ -1,6 +1,8 @@
 //! The circuit in the live world: block writes note outside changes, and an
 //! exclusive system steps the circuit once per game tick.
 
+use std::collections::HashSet;
+
 use bevy_ecs::prelude::*;
 use glam::{IVec3, Vec3};
 use zuri_nbt::tag;
@@ -9,13 +11,15 @@ use super::kinds::{Kind, Table};
 use super::pistons::Unfinished;
 use super::plates::{Plates, Presser};
 use super::power::{self, View};
-use super::{Circuit, Redstone, tripwire};
+use super::{Circuit, PowerSource, Redstone, tripwire};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::server::game::block_update::support::Face;
 use crate::server::game::blocks::together::{apart, in_order, tell};
+use crate::server::game::chunk_work::Column;
 use crate::server::game::types::BlockRegistryResource;
+use crate::server::game::waits::{Wait, Waiting};
 use crate::world::ecs::ChunkData;
 
 /// The live world as a circuit: reads and writes go through the chunk store
@@ -86,6 +90,18 @@ pub(crate) fn strength_at(world: &World, pos: IVec3) -> u8 {
     power::settled(&view, pos)
 }
 
+impl PowerSource for World {
+    fn sensor_power(&self, pos: IVec3) -> u8 {
+        crate::server::game::sculk::power(self, pos)
+    }
+}
+
+impl PowerSource for Live<'_> {
+    fn sensor_power(&self, pos: IVec3) -> u8 {
+        self.0.sensor_power(pos)
+    }
+}
+
 impl Circuit for Live<'_> {
     fn write(&mut self, pos: IVec3, state: u32) {
         crate::server::game::blocks::write_circuit_block(self.0, pos, state);
@@ -102,10 +118,6 @@ impl Circuit for Live<'_> {
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
             .or_else(|| crate::server::game::sculk::comparator_signal(self.0, pos))
-    }
-
-    fn sensor_power(&self, pos: IVec3) -> u8 {
-        crate::server::game::sculk::power(self.0, pos)
     }
 
     fn head(&mut self, pos: IVec3, powered: bool) {
@@ -173,6 +185,7 @@ impl Circuit for Live<'_> {
         }
     }
 
+    #[cfg(test)]
     fn coin(&mut self) -> bool {
         use rand::Rng;
         let random = self
@@ -221,32 +234,89 @@ impl Circuit for Live<'_> {
     }
 }
 
-/// The piston moves chunks were saved in the middle of, from their loading to the
-/// next step.
+/// What chunks were saved in the middle of, from their loading to the next step.
 #[derive(Resource, Default)]
-struct UnfinishedMoves(Vec<Unfinished>);
+struct UnfinishedMoves {
+    moves: Vec<Unfinished>,
+    /// The parts of circuits in those chunks.
+    parts: Vec<IVec3>,
+    /// What their circuits waited for.
+    waiting: Vec<Waiting>,
+    /// A chunk loaded, be there a circuit in it or a chest that one next door reads.
+    loaded: bool,
+    /// Chunks that were unloaded.
+    gone: HashSet<(i32, i32)>,
+}
 
 /// Finish the piston moves of saved chunks when they load.
 pub(crate) fn install(world: &mut World) {
     world.init_resource::<UnfinishedMoves>();
     world.add_observer(find_unfinished);
+    world.add_observer(note_unloaded);
 }
 
-/// Observer: the piston moves that a loaded chunk was saved in the middle of.
+/// Observer: a chunk that unloads takes its part of the circuits along.
+fn note_unloaded(
+    removed: On<Remove, ChunkData>,
+    chunks: Query<&ChunkData>,
+    mut moves: ResMut<UnfinishedMoves>,
+) {
+    if let Ok(chunk) = chunks.get(removed.entity) {
+        moves.gone.insert((chunk.inner.x, chunk.inner.z));
+    }
+}
+
+/// What of the circuits is saved with their chunks (`crate::server::game::waits`).
+pub(crate) fn left(world: &World) -> Vec<Waiting> {
+    let mut all = world
+        .get_resource::<Redstone>()
+        .map_or_else(Vec::new, |redstone| redstone.left(world));
+    // Of a chunk that loaded since the last step.
+    if let Some(moves) = world.get_resource::<UnfinishedMoves>() {
+        all.extend(&moves.waiting);
+    }
+    all
+}
+
+/// Give the next step what was saved of the circuits in a chunk that loaded.
+pub(crate) fn resume(world: &mut World, waiting: &[Waiting]) {
+    if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>() {
+        let ours = |wait: Wait| {
+            matches!(
+                wait,
+                Wait::PulseOn | Wait::PulseOff | Wait::Output | Wait::Power
+            )
+        };
+        moves
+            .waiting
+            .extend(waiting.iter().filter(|(_, wait, _)| ours(*wait)));
+    }
+}
+
+/// Observer: the piston moves that a loaded chunk was saved in the middle of, and
+/// the circuits in it.
 fn find_unfinished(
     added: On<Add, ChunkData>,
     chunks: Query<&ChunkData>,
     blocks: Option<Res<BlockRegistryResource>>,
+    table: Option<Res<super::CircuitTable>>,
     mut moves: ResMut<UnfinishedMoves>,
 ) {
     let (Ok(chunk), Some(blocks)) = (chunks.get(added.entity), blocks) else {
         return;
     };
+    moves.loaded = true;
     for actor in chunk.inner.block_entities() {
         let pos = IVec3::from_array(actor.position());
         if let Some(Ok(actor)) = actor.bedrock_compound() {
-            moves.0.extend(Unfinished::read(&blocks.0, pos, &actor));
+            moves.moves.extend(Unfinished::read(&blocks.0, pos, &actor));
         }
+    }
+    if let Some(table) = table {
+        chunk.inner.for_each_block(
+            |state| table.0.get(state).kind.wakes_circuit(),
+            |pos, _| moves.parts.push(pos),
+        );
     }
 }
 
@@ -294,6 +364,18 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
     }
 }
 
+/// A player placed `state` at `pos`: a door set beside power stays shut until the
+/// power comes anew (BDS 1.26.51, `measured/block_surroundings.json`).
+pub(crate) fn door_placed(world: &mut World, pos: IVec3, state: u32) {
+    let is_door = world
+        .registry()
+        .get_by_runtime_id(state)
+        .is_some_and(|entry| entry.state_value(state, "door_hinge_bit").is_some());
+    if is_door && let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
+        redstone.powered.insert(pos, true);
+    }
+}
+
 /// A block actor that keeps whether its block is powered was put at `pos`: the
 /// circuit tells it anew.
 pub(crate) fn look_again(world: &mut World, pos: IVec3) {
@@ -321,46 +403,137 @@ pub(crate) fn give_out(world: &mut World, pos: IVec3, power: u8) {
     }
 }
 
-/// Step the circuit one game tick (exclusive: edits chunks).
-pub(crate) fn tick_redstone(world: &mut World) {
-    in_order(world, step_circuit);
+/// Run `work` on the circuit, if there is one. What is written meanwhile and is not the
+/// circuit's own is an outside change of this tick.
+fn with_circuit<R>(
+    world: &mut World,
+    work: impl FnOnce(&mut Redstone, &BlockRegistry, &mut Live<'_>) -> R,
+) -> Option<R> {
+    let registry = world.get_resource::<BlockRegistryResource>()?.0.clone();
+    if !has_circuit(world) {
+        return None;
+    }
+    Some(in_order(world, |world| {
+        world.resource_scope(|world, mut redstone: Mut<Redstone>| {
+            world.insert_resource(Deferred::default());
+            let done = work(&mut redstone, &registry, &mut Live(world));
+            if let Some(deferred) = world.remove_resource::<Deferred>() {
+                for (pos, old) in deferred.changes {
+                    redstone.outside_change(pos, old);
+                }
+                for (pos, power) in deferred.told {
+                    redstone.give_out(pos, power);
+                }
+            }
+            done
+        })
+    }))
 }
 
-fn step_circuit(world: &mut World) {
-    let Some(registry) = world
-        .get_resource::<BlockRegistryResource>()
-        .map(|registry| registry.0.clone())
-    else {
-        return;
-    };
-    if !has_circuit(world) {
+/// A tick begins, before the first chunk's turn ([`super::turns`]).
+pub(crate) fn begin(world: &mut World) {
+    if !world.contains_resource::<BlockRegistryResource>() || !has_circuit(world) {
         return;
     }
     if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>()
-        && !moves.0.is_empty()
+        && (moves.loaded || !moves.gone.is_empty())
     {
-        let moves = std::mem::take(&mut moves.0);
-        world.resource_mut::<Redstone>().finish_moves(moves);
+        let UnfinishedMoves {
+            moves,
+            mut parts,
+            waiting,
+            loaded: _,
+            gone,
+        } = std::mem::take(&mut *moves);
+        world.resource_scope(|world, mut redstone: Mut<Redstone>| {
+            if !gone.is_empty() {
+                redstone.forget(&gone);
+            }
+            let news = waiting.iter().filter(|(_, wait, _)| *wait == Wait::Power);
+            parts.extend(news.map(|(pos, ..)| *pos));
+            redstone.finish_moves(moves);
+            redstone.resume(&*world, &waiting);
+            redstone.go_on(&mut Live(world), parts);
+        });
     }
     // The block updates of the circuit's changes of the last tick run now,
     // as outside changes (a dust on a trapdoor the circuit opened pops).
-    let written = world.resource_mut::<Redstone>().take_written();
-    for pos in written {
-        crate::server::game::block_update::world_changed(world, pos, false);
-    }
-    world.resource_scope(|world, mut redstone: Mut<Redstone>| {
-        world.insert_resource(Deferred::default());
-        redstone.step(&registry, &mut Live(world));
-        // Anything else written during the step is an outside change of
-        // this tick.
-        if let Some(deferred) = world.remove_resource::<Deferred>() {
-            for (pos, old) in deferred.changes {
-                redstone.outside_change(pos, old);
-            }
-            for (pos, power) in deferred.told {
-                redstone.give_out(pos, power);
-            }
+    in_order(world, |world| {
+        let written = world.resource_mut::<Redstone>().take_written();
+        for pos in written {
+            crate::server::game::block_update::world_changed(world, pos, false);
         }
+    });
+    with_circuit(world, |redstone, _, live| redstone.begin(live));
+}
+
+/// Whether hoppers act in this tick ([`Redstone::moves_items`]); always in a world
+/// without a circuit.
+pub(crate) fn hopper_tick(world: &World) -> bool {
+    world
+        .get_resource::<Redstone>()
+        .is_none_or(Redstone::moves_items)
+}
+
+/// Whether the circuit has something to do in the turn of `chunk`.
+pub(crate) fn is_busy(world: &World, chunk: Column) -> bool {
+    world
+        .get_resource::<Redstone>()
+        .is_some_and(|redstone| redstone.is_busy(chunk))
+}
+
+/// The pistons of `chunk` end their moves.
+pub(crate) fn land_pistons(world: &mut World, chunk: Column) {
+    with_circuit(world, |redstone, registry, live| {
+        redstone.land(registry, live, Some(chunk));
+    });
+}
+
+/// The pistons of `chunk` that start to move in this tick, and whether out.
+pub(crate) fn starting_pistons(world: &mut World, chunk: Column) -> Vec<(IVec3, bool)> {
+    world
+        .get_resource_mut::<Redstone>()
+        .map_or_else(Vec::new, |mut redstone| redstone.starting(Some(chunk)))
+}
+
+/// `piston` of [`starting_pistons`] starts to move.
+pub(crate) fn start_piston(world: &mut World, piston: (IVec3, bool)) {
+    with_circuit(world, |redstone, registry, live| {
+        redstone.start_piston(registry, live, piston);
+    });
+}
+
+/// What the last update decided for `chunk`.
+pub(crate) fn carry_out(world: &mut World, chunk: Column) {
+    with_circuit(world, |redstone, registry, live| {
+        redstone.carry_out(registry, live, Some(chunk));
+    });
+}
+
+/// All chunks had their turns.
+pub(crate) fn finish(world: &mut World) {
+    with_circuit(world, |redstone, registry, live| {
+        redstone.finish(registry, live);
+    });
+}
+
+/// System (exclusive), after the entities: the circuit decides what it does in the
+/// next tick.
+pub(crate) fn decide(world: &mut World) {
+    with_circuit(world, |redstone, registry, live| {
+        redstone.decide(registry, live);
+    });
+}
+
+/// The circuit's part of a tick alone, every chunk at once.
+#[cfg(test)]
+pub(crate) fn tick_redstone(world: &mut World) {
+    in_order(world, |world| {
+        begin(world);
+        with_circuit(world, |redstone, registry, live| {
+            redstone.go_through(registry, live);
+        });
+        decide(world);
     });
 }
 

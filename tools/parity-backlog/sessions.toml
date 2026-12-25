@@ -48,7 +48,25 @@ work = 5
 ask = ["^items:.*bundle/bundle \\|", "ContainerRegistryCleanupPacket"]
 
 [[session]]
-id = "B8"
+id = "B15"
+title = "A chest set between two others"
+work = 1
+ask = ["^blocks:minecraft:(trapped_)?chest \\| set between two chests"]
+
+[[session]]
+id = "B14"
+title = "Clicks: repeaters, comparators, and what deny and border blocks stop"
+work = 1
+ask = ["^blocks:minecraft:(un)?powered_comparator \\|", "^blocks:minecraft:(deny|border_block) \\|", "beyond a border block"]
+
+[[session]]
+id = "B13"
+title = "Vaults"
+work = 1
+ask = ["^blocks:minecraft:trial_spawner \\|", "^blocks:minecraft:vault \\|"]
+
+[[session]]
+id = "B12"
 title = "Shelves"
 work = 2
 ask = ["^blocks:.*_shelf \\|"]
@@ -103,7 +121,8 @@ gaps = ["only clicks on stone are captured", "which way a click turns it", "plac
 id = "B3"
 title = "Break every block"
 work = 1
-ask = ["drop sweep", "only a pickaxe breaks it into bricks", "the other half goes with a broken one", "gives a pickaxe experience"]
+ask = [
+  "^blocks:minecraft:(pumpkin|large_fern) \\|","drop sweep", "only a pickaxe breaks it into bricks", "the other half goes with a broken one", "gives a pickaxe experience"]
 recheck = ["^blocks:", "^items:.*/(durability|cooldown)$"]
 
 [[session]]
@@ -133,7 +152,7 @@ work = 2
 ask = [
   "coral", "liquid layer", "^blocks:.*(lightning_rod|:fire|soul_fire|:lava|:ice|snow_layer|campfire|anvil|dripstone|sulfur_spike) \\|",
   "^blocks:.*frosted_ice \\|", "daylight that comes in from the side", "^systems:world\\.(fire|weather|falling_blocks|lighting|liquids|explosions|game_rules) \\|", "^commands:weather",
-  "lightning_bolt", "SnowGolem|snow_golem/(hurt|trail)", "cooled by height", "blocks to light air", "copper it stands on",
+  "lightning_bolt", "SnowGolem|snow_golem/(hurt|trail)", "xp_orb/buoyant", "cooled by height", "blocks to light air", "copper it stands on",
   "^blocks:.*(:cactus|sweet_berry_bush|wither_rose|magma) \\|", "^systems:world\\.difficulty",
 ]
 
@@ -250,9 +269,9 @@ ask = ["^entities:minecraft:(horse|donkey|mule|camel|camel_husk|llama|trader_lla
 
 [[session]]
 id = "M11"
-title = "Minecarts and armor stands"
+title = "Minecarts, armor stands and cushions"
 work = 2
-ask = ["minecart", "^blocks:.*rail \\|", "armor_stand"]
+ask = ["minecart", "^blocks:.*rail \\|", "armor_stand", "^entities:minecraft:cushion(/| \\|)"]
 
 [[session]]
 id = "M12"
@@ -298,7 +317,7 @@ ask = ["^systems:(crafting\\.enchantments|player\\.combat|player\\.damage_source
 id = "I3"
 title = "Anvils, grindstones, looms, maps and the crafting grid"
 work = 3
-ask = ["^systems:crafting\\.", "^systems:player\\.maps", "Map\\w*Packet", "^items:"]
+ask = ["^systems:crafting\\.", "^systems:player\\.(maps|inventory)", "Map\\w*Packet", "^items:"]
 recheck = ["^items:.*/repairable$"]
 
 [[session]]
@@ -318,6 +337,12 @@ ask = [
   "whose point a bed set gets",
 ]
 gaps = ["^protocol:(SimpleEvent|UpdateClientOptions|ClientMovementPredictionSync|MapCreateLockedCopy)Packet"]
+
+[[session]]
+id = "K1"
+title = "Packs and server.properties"
+work = 1
+ask = ["^systems:platform\\.(addons|resource_packs) \\|", "^systems:platform\\.server_config \\| .*(level-seed|player-idle-timeout|key that is there twice)"]
 
 [[session]]
 id = "P1"
@@ -354,6 +379,12 @@ ask = [
   "^blocks:minecraft:(mob_spawner|bubble_column|structure_void|stonecutter) \\|", "^blocks:minecraft:\\w*copper_door \\|",
   "^blocks:minecraft:(oak|birch|cherry)_sapling \\| .*bee nest",
 ]
+
+[[session]]
+id = "X1"
+title = "Redstone, and the order of a tick"
+work = 2
+ask = ["^systems:world\\.chunk_ticking \\| (with players and ticking areas at once|the moves of pistons that end|what the circuit decided)"]
 
 [[session]]
 id = "X2"

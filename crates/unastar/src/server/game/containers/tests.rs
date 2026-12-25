@@ -1009,6 +1009,32 @@ fn an_explosion_drops_only_what_containers_hold_without_tile_drops() {
     });
 }
 
+/// Between two chests that both face its way a chest joins the one clockwise of
+/// where it faces: to the east when it faces north, as in BDS's
+/// `block_surroundings.json`; the other three are Java Edition's.
+#[test]
+fn a_chest_between_two_chooses_the_one_clockwise() {
+    with_world(GameMode::Creative, |h| {
+        let sides = [
+            ("north", IVec3::X),
+            ("east", IVec3::Z),
+            ("south", IVec3::NEG_X),
+            ("west", IVec3::NEG_Z),
+        ];
+        for (row, (facing, chosen)) in (2..).step_by(4).zip(sides) {
+            let middle = IVec3::new(5, 64 + row, 5);
+            let states = [("minecraft:cardinal_direction", StateValue::Str(facing))];
+            h.place(middle - chosen, "minecraft:chest", &states);
+            h.place(middle + chosen, "minecraft:chest", &states);
+            h.place(middle, "minecraft:chest", &states);
+            let pair = h.saved(middle).pair.expect("it joins one");
+            let other = middle + chosen;
+            assert_eq!((pair.x, pair.z), (other.x, other.z), "{facing}");
+            assert!(h.saved(middle - chosen).pair.is_none(), "{facing}");
+        }
+    });
+}
+
 #[test]
 fn an_explosion_breaking_half_a_double_chest_unpairs_the_other() {
     with_world(GameMode::Creative, |h| {
@@ -1044,7 +1070,7 @@ fn an_explosion_breaking_half_a_double_chest_unpairs_the_other() {
 }
 
 #[test]
-fn closing_the_window_ignores_ui_items_only_when_none_and_keeps_cursor_rule() {
+fn closing_the_window_leaves_the_cursor_alone() {
     with_world(GameMode::Survival, |h| {
         let chest = IVec3::new(2, 64, 2);
         h.place(chest, "minecraft:chest", &[north()]);
@@ -1057,11 +1083,9 @@ fn closing_the_window_ignores_ui_items_only_when_none_and_keeps_cursor_rule() {
             .set_item(0, stack("minecraft:stick", 2).into_slot())
             .unwrap();
         h.close();
-        assert_eq!(
-            h.main_slot(0).item_id(),
-            "minecraft:stick",
-            "cursor returns to the inventory"
-        );
+        assert!(h.main_slot(0).is_empty());
+        let ui = &h.world().get::<PlayerUi>(player).unwrap().0;
+        assert_eq!(ui.item(0).unwrap().count, 2);
     });
 }
 
@@ -1097,6 +1121,41 @@ fn furnaces_in_a_chunk_that_loads_later_keep_smelting() {
         let world = h.world();
         let live = container(world, pos).expect("registered when the chunk loaded");
         assert_eq!((live.furnace.lit_time, live.furnace.cook_time), (49, 6));
+    });
+}
+
+/// A hopper of a chunk that was loaded and never ticked waits for no turn once the
+/// chunk is gone; the others do.
+#[test]
+fn hoppers_of_an_unloaded_chunk_wait_for_no_turn() {
+    with_world(GameMode::Survival, |h| {
+        let here = IVec3::new(3, 64, 3);
+        h.place(here, "minecraft:hopper", &[]);
+        let there = IVec3::new(20, 64, 3);
+        let hopper = BlockContainer::new(ContainerKind::Hopper, there);
+        let mut chunk = Chunk::new(1, 0);
+        chunk.set_block(4, 64, 3, h.state("minecraft:hopper", &[]));
+        let hopper = BlockEntity::from_bedrock_compound(hopper.encode()).unwrap();
+        assert!(chunk.set_block_entity(hopper));
+        let world = h.world();
+        let entity = world
+            .spawn((ChunkData::new(chunk), ChunkStateFlags::default()))
+            .id();
+        world
+            .resource_mut::<ChunkManager>()
+            .insert(ChunkPosition::new(1, 0), entity);
+        let waiting = |world: &World| {
+            let ticking = &world.resource::<BlockContainers>().ticking;
+            [here, there].map(|pos| ticking.contains(&pos.to_array()))
+        };
+        evict_unloaded(world);
+        assert_eq!(waiting(world), [true, true], "both chunks are loaded");
+        world
+            .resource_mut::<ChunkManager>()
+            .remove(&ChunkPosition::new(1, 0));
+        world.despawn(entity);
+        evict_unloaded(world);
+        assert_eq!(waiting(world), [true, false]);
     });
 }
 
@@ -1162,8 +1221,9 @@ fn generated_loot_enchants_its_books() {
             ..Default::default()
         };
         let table = unastar_data::loot::get(TABLE).unwrap();
-        // The first seed that rolls an enchanted book.
-        let seed = (0..200i64)
+        // The first seed that rolls an enchanted book; 0 stands for none, and one is
+        // drawn for the chest.
+        let seed = (1..200i64)
             .find(|seed| {
                 let mut rng = rand::rngs::StdRng::seed_from_u64(*seed as u64);
                 unastar_rules::loot::roll(unastar_data::loot::vanilla(), table, &context, &mut rng)

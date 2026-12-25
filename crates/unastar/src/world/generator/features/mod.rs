@@ -9,7 +9,7 @@
 use std::sync::LazyLock;
 
 use unastar_noise::features::decorate::{BiomeSet, NoStructures, decorate_chunk};
-use unastar_noise::features::eval::BlockEntityData;
+use unastar_noise::features::eval::{BlockEntityData, Inhabitant};
 use unastar_noise::features::generated::{
     BIOME_NAMES, DimensionFeatures, END_BIOMES, END_FEATURES, NETHER_BIOMES, NETHER_FEATURES,
     OVERWORLD_BIOMES, OVERWORLD_FEATURES,
@@ -284,6 +284,11 @@ impl<S: NativeStructureSource> FeatureWorld for RegionWorld<'_, '_, S> {
             )
         };
         self.region.set_block_entity(actor);
+    }
+    fn add_inhabitant(&mut self, inhabitant: Inhabitant) {
+        if let Some(inhabitant) = crate::world::inhabitants::Inhabitant::from_java(inhabitant) {
+            self.region.add_inhabitant(inhabitant);
+        }
     }
 }
 

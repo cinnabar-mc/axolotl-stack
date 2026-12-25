@@ -117,6 +117,7 @@ pub fn of(state: u32) -> Paint {
         .states
         .get(state as usize)
         .copied()
+        .or_else(|| Some(crate::added::of(state)?.facts(state).paint))
         .unwrap_or_default()
 }
 

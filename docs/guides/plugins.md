@@ -83,6 +83,33 @@ button the form has, `true` or `false`, or one value per line of a `custom_form`
 the form or its client sent anything else; `busy` when another screen was open. A form shown from a chat callback meets
 the chat still open, so show it again on `busy`, as the example plugin's `!warp` does. A player that leaves answers nothing (`on-player-quit` comes instead).
 
+### What only one player sees
+
+These calls change what one client shows and nothing in the world. Each goes out when the callback returns, in the order asked, and is forgotten when
+the player leaves. A wrong value (a number that is not finite, a text too long, an id the server never gave) returns an error and sends nothing.
+So does what is too much: a plugin shows a player 128 things in a tick, forms among them, and a player has 64 data stores and 256 volumes.
+
+A player has two places. `get-feet` is where it stands, `get-eyes` where it looks from, 1.62 above; `get-position`, `teleport`, `get-spawn` and
+`on-player-move` mean the eyes. An actor of `get-near-actors` has its feet.
+
+| Calls | What they do |
+| --- | --- |
+| `send-toast` | A title and a line at the top of the screen |
+| `update-data`, `show-screen`, `close-screen`, `reload-screens` | Data-driven screens of a resource pack. Send the data first; the host counts the changes |
+| `draw-shape`, `change-shape`, `remove-shapes` | Lines, boxes, texts and other shapes in the dimension the player is in, also attached to an actor |
+| `add-volume`, `remove-volume` | A box with a fog of its own |
+| `play-sound`, `change-sound` | A sound that can be faded, paused, sought or stopped by its id |
+| `shift-texture`, `override-graphics` | Texture shifts and Vibrant Visuals settings |
+| `get-near-actors`, `override-property`, `clear-property-overrides` | Another value of an actor's synced property, for this player |
+| `send-script-message` | A message to a script on the client |
+| `set-presence`, `send-party-cookie` | What friends see the player play; the place a party goes to |
+
+The example plugin's `!mark` draws a frame with a sound and a toast, its `!coldcow` shows a cow in another coat. 
+
+Subscribe to `client_message` for `on-client-message`: a screen of yours was closed, the player changed data you gave, a party answered your cookie, or a
+script on the client sent a message (every subscriber hears those). It is what a client claims, checked only against what the player was shown: never give
+rights or items for it without checking them yourself.
+
 `get-tps` reports ticks per second measured over the last 100 server ticks,
 capped at the nominal 20; before two ticks have run it reports 20. `get-game-mode`
 reads the player's current game mode.

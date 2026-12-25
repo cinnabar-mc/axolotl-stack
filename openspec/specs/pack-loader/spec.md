@@ -1,7 +1,7 @@
 # pack-loader Specification
 
 ## Purpose
-`crates/unastar-packs` is the one bevy-free reader of Bedrock behaviour packs: `.brarchive` containers, JSON with comments, BDS pack-stack resolution and the actor-definition loader that accepts, normalises and rejects pack documents the way BDS 1.26.51 does. Build scripts (`crates/unastar-data`, `crates/unastar_bedrock_codegen`) read packs with it and the runtime uses its types to decode the embedded, normalised data; no pack is read from disk at runtime; the filter, event and Molang parsers it calls belong to `rules-engine`, and what the decoded data provides belongs to `game-data`. The NBT template reader in the same crate is not covered here. Why: [decision 0020](../../../docs/decisions/0020-entity-data-from-bedrock-samples-checked-against-bds.md) and [decision 0025](../../../docs/decisions/0025-one-rust-implementation-per-component-kind.md).
+`crates/unastar-packs` is the one bevy-free reader of Bedrock behaviour packs: `.brarchive` containers, JSON with comments, BDS pack-stack resolution and the actor-definition loader that accepts, normalises and rejects pack documents the way BDS 1.26.51 does. Build scripts (`crates/unastar-data`, `crates/unastar_bedrock_codegen`) read packs with it and the runtime uses its types to decode the embedded, normalised data; of packs on disk the server reads the resource packs of its world; the filter, event and Molang parsers it calls belong to `rules-engine`, and what the decoded data provides belongs to `game-data`. The NBT template reader in the same crate is not covered here. Why: [decision 0020](../../../docs/decisions/0020-entity-data-from-bedrock-samples-checked-against-bds.md) and [decision 0025](../../../docs/decisions/0025-one-rust-implementation-per-component-kind.md).
 
 ## Requirements
 
@@ -22,14 +22,49 @@
 
 Evidence: crates/unastar-packs/Cargo.toml, crates/unastar-packs/src/error.rs (`Error`), crates/unastar-data/build.rs, crates/unastar-data/build/actors.rs, crates/unastar_bedrock_codegen/Cargo.toml, crates/unastar-packs/src/json.rs (test `errors_name_the_origin`)
 
-### Requirement: No pack is loaded at runtime
-The server SHALL read only vanilla data that `unastar-data` embedded at build time and MUST NOT load any behaviour pack from disk at startup or later. A startup loader for addon packs is planned (change `data-driven-gameplay`) but not built; the crate's docs MUST NOT describe one as existing. Addon packs are tracked by parity row `platform.addons` in [systems.toml](../../../docs/parity/systems.toml).
+### Requirement: No behaviour pack data is loaded at runtime
+The server SHALL read entities, items, blocks, loot, recipes and other gameplay data only from the vanilla data `unastar-data` embedded at build time. Of behaviour packs on disk it MUST read nothing but the functions and dialogues in the world's `behavior_packs`. A loader for add-ons is planned (change `data-driven-gameplay`) but not built; the crate's docs MUST NOT describe one as existing. Add-ons are tracked by parity row `platform.addons` in [systems.toml](../../../docs/parity/systems.toml).
 
 #### Scenario: Server start
-- **WHEN** `unastar` starts with a world directory that contains behaviour packs
-- **THEN** it ignores them and uses the embedded vanilla data only
+- **WHEN** `unastar` starts with a world whose behaviour packs define an entity
+- **THEN** the entity does not exist and the vanilla data is unchanged
 
-Evidence: crates/unastar-packs/src/lib.rs (crate docs), crates/unastar-packs/src/actor.rs (module docs), crates/unastar-packs/README.md
+Evidence: crates/unastar-packs/src/lib.rs (crate docs), crates/unastar-packs/src/actor.rs (module docs), crates/unastar-packs/README.md, crates/unastar/src/server/runtime.rs (`UnastarServer::new`)
+
+### Requirement: Resource packs of a world
+At startup the server SHALL read `worlds/<world>/world_resource_packs.json` and offer the packs it lists, in its order, from `worlds/<world>/resource_packs`, `development_resource_packs` and `resource_packs`, in folders or as `.mcpack` and `.zip` archives. A pack is found by the id and version of its manifest. A pack that cannot be offered MUST be named in the log and left out without stopping the start or the other packs. Nothing is read from disk after the start.
+
+#### Scenario: The world's order
+- **WHEN** a world lists a packed pack, a pack in a folder and another packed one
+- **THEN** a joining client is offered the three in that order and can download each as one archive
+
+#### Scenario: Broken packs beside a good one
+- **WHEN** packs have a damaged manifest, a damaged archive, no manifest, no resources module or another version than listed
+- **THEN** each is named with its reason and the good one is offered
+
+Evidence: crates/unastar-packs/src/installed.rs, crates/unastar-packs/src/manifest.rs, crates/unastar/src/server/packs.rs (tests `folders_and_archives_are_offered_in_the_worlds_order`, `what_cannot_be_read_is_named_and_the_rest_is_offered`), crates/unastar/tests/packs_loopback.rs (`a_client_downloads_the_packs_of_the_world`)
+
+### Requirement: Packs are sent as fast as the client takes them
+The server SHALL NOT send a chunk of a pack while more than 512 KiB would then be on their way to the client unconfirmed, when the transport says how much that is. However many chunks a client asks for at once, the transport's queue limit MUST NOT end its join.
+
+#### Scenario: Every chunk at once over a slow link
+- **WHEN** a client on 1 Mbit/s asks for 40 chunks of 128 KiB at once
+- **THEN** each is sent once there is room, and at most 512 KiB wait in the queue
+
+Evidence: crates/jolyne/src/proto/packs.rs (`ServerPackExchange::on_timer`), crates/jolyne/src/proto/packs/tests.rs (`a_slow_link_never_holds_more_than_the_bound`)
+
+### Requirement: Packs are files of strangers
+Reading a pack MUST be bounded by `zip::Limits` (files, packed bytes, unpacked bytes) before anything is unpacked, and MUST refuse names that lead out of the pack, links, encrypted entries, files that overlap in an archive, unknown methods and the 64-bit zip format. A damaged archive MUST be an error, never a panic. Files whose name starts with a dot MUST NOT be sent.
+
+#### Scenario: A zip bomb
+- **WHEN** an archive's directory says it unpacks to 4 GiB, or its files share their bytes
+- **THEN** it is refused without unpacking it
+
+#### Scenario: A link in a pack
+- **WHEN** a pack's folder has a link to a file of the server
+- **THEN** the pack is left out
+
+Evidence: crates/unastar-packs/src/zip.rs (tests `names_stay_inside_the_pack`, `bombs_are_refused_before_they_are_unpacked`, `a_damaged_archive_is_an_error_wherever_it_is_cut_or_changed`), crates/unastar/src/server/packs.rs (test `a_link_in_a_pack_leaves_the_pack_out`)
 
 ### Requirement: brarchive container decoding
 `brarchive::parse` SHALL decode the BDS `.brarchive` layout (8-byte magic, little-endian entry count and format version, 256-byte entry slots, then a data blob that entry offsets are relative to) and return entries in stored order. It MUST reject a short header, a wrong magic, any version other than 1, an entry table past the end of the file, a name longer than its slot or not UTF-8, and a payload outside the blob.

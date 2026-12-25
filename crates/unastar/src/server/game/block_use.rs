@@ -28,7 +28,7 @@ use jolyne::valentine::{LevelSoundEventPacket, McpePacket, Vec3};
 use super::block_actors;
 use super::item_use::on_block::is_fire_starter;
 use super::placement::Horizontal;
-pub(crate) use super::scheduled::{is_scheduled, schedule, tick_scheduled_blocks};
+pub(crate) use super::scheduled::{is_scheduled, schedule};
 use super::types::BlockRegistryResource;
 use crate::entity::components::Rotation;
 use crate::registry::block::BlockId;
@@ -177,6 +177,12 @@ fn is_iron(entry: &BlockEntry) -> bool {
     entry.string_id.starts_with("minecraft:iron_")
 }
 
+/// The ticks until the button `state` of `entry` pops up, if it is pressed.
+pub(super) fn button_wait(entry: &BlockEntry, state: u32) -> Option<u64> {
+    (entry.string_id.ends_with("_button") && byte(entry, state, "button_pressed_bit") == Some(true))
+        .then(|| button_ticks(entry))
+}
+
 /// Ticks a pressed button stays down: wooden buttons 30, stone ones 20.
 fn button_ticks(entry: &BlockEntry) -> u64 {
     match entry.string_id.as_str() {
@@ -246,6 +252,20 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
         return Some(false);
     }
     let id = entry.string_id.as_str();
+    // A repeater waits a step longer, the longest the shortest again; a
+    // comparator changes between comparing and subtracting (the comparator's is
+    // the public reference).
+    if let Some(StateValue::Int(delay)) = entry.state_value(state, "repeater_delay") {
+        let next =
+            entry.with_state_value(state, "repeater_delay", StateValue::Int((delay + 1) % 4))?;
+        super::blocks::set_block(world, pos, next, false);
+        return Some(false);
+    }
+    if let Some(StateValue::Byte(bit)) = entry.state_value(state, "output_subtract_bit") {
+        let next = with_byte(&entry, state, "output_subtract_bit", bit == 0);
+        super::blocks::set_block(world, pos, next, false);
+        return Some(false);
+    }
     if entry.state_value(state, "door_hinge_bit").is_some() {
         if is_iron(&entry) {
             return None;
@@ -372,7 +392,11 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
         // 1.26.51 `flint_and_steel_on_candle_cake`,
         // `data/measured/candles/candles_lit.json`); on a plain cake they
         // are not measured.
-        if entry.block_id() != BlockId::CAKE && held.as_deref().is_some_and(is_fire_starter) {
+        let fire_aspect = super::item_use::held(world, player)
+            .is_some_and(|(_, stack)| super::item_use::on_block::has_fire_aspect(&stack));
+        if entry.block_id() != BlockId::CAKE
+            && (fire_aspect || held.as_deref().is_some_and(is_fire_starter))
+        {
             return None;
         }
         if can_eat_cake(world, player) {
@@ -383,7 +407,7 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
     if entry.block_id() == BlockId::LEVER {
         let on = byte(&entry, state, "open_bit") == Some(true);
         let next = with_byte(&entry, state, "open_bit", !on);
-        super::blocks::set_block(world, pos, next, false);
+        super::blocks::switch_block(world, pos, next);
         sound(
             world,
             pos,

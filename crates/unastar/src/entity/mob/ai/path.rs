@@ -1,6 +1,6 @@
 //! Walk-path requests, target ground resolution and random positions.
 //!
-//! Paths come from [`crate::entity::navigation::find_walk_path`]; this module
+//! Paths come from [`crate::entity::navigation::find_weighed_path`]; this module
 //! turns a mob's `minecraft:navigation.walk` policy into the per-state
 //! permission table it needs and resolves goal targets (random stroll and
 //! panic positions, a player's or parent's column) onto walkable ground.
@@ -12,21 +12,25 @@
 //! closed doors. Everything else meets a door's collision shape as it is:
 //! a closed door is a wall, an open one leaves its doorway free.
 
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use parking_lot::Mutex;
 use rand::Rng;
 use rand::rngs::StdRng;
 
 use crate::entity::components::PhysicsBody;
 use crate::entity::mob::components::WalkNavigationConfig;
+use crate::entity::mob::components::village_walks::PreferredPath;
 use crate::entity::mob::constants::{
     DOOR_HINGE_STATE, DOOR_OPEN_STATE, FLY_NODE_BUDGET, GRASS_WALK_TARGET_SCORE, IRON_DOOR_BLOCK,
-    PATH_DAMAGING_BLOCKS, PATH_MAX_DROP, PATH_MAX_RANGE, RANDOM_POS_ATTEMPTS,
+    PATH_DAMAGING_BLOCKS, PATH_ESTIMATE_WEIGHT, PATH_MAX_DROP, PATH_MAX_RANGE, RANDOM_POS_ATTEMPTS,
 };
 use crate::entity::navigation::swim::{SwimCell, SwimPathRequest, SwimScratch, find_swim_path};
 use crate::entity::navigation::{
     NavigationScratch, WalkBlockRole, WalkMovement, WalkNavigation, WalkPathOutcome,
-    WalkPathRequest, find_walk_path,
+    WalkPathRequest, find_weighed_path,
 };
 use crate::entity::systems::physics::contact::{lava_feet, standing_top};
 use crate::entity::systems::physics::{
@@ -36,11 +40,20 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::{LiquidKind, StateValue};
 use crate::registry::collision::Aabb;
+use crate::world::chunk::blocks::AIR;
 
 /// Retained nodes per path search. A bound on search work, not a behaviour
 /// value: a breadth-first search over the whole [`PATH_MAX_RANGE`] square
 /// around the mob stays within it on open ground.
 const PATH_NODE_BUDGET: usize = 2048;
+/// Retained nodes of a search that weighs its blocks, before it is done again
+/// without weights. Ways on open ground, hills and stairs take under a tenth.
+const WEIGHED_NODE_BUDGET: usize = 512;
+/// How far beside the straight way a search looks for a cheaper block.
+const ASIDE: i32 = 4;
+/// Search nodes all walkers of a tick share, but for what the last search of it
+/// goes over: a bound on search work, not a behaviour value.
+const WALK_NODES_PER_TICK: usize = 4 * PATH_NODE_BUDGET;
 
 const WATER: u8 = 1;
 const DAMAGING: u8 = 2;
@@ -239,12 +252,15 @@ fn jump_apex(power: f32, gravity: f64) -> f64 {
 
 /// Search a walk path from `start` to `goal` into `out`. Water is never
 /// forbidden for a body that is already in it, so a wading mob can leave.
+/// With `preferred` a step costs what it is long, what the block it ends on
+/// costs and, up a block, the cost of a jump: a mob goes round by the path.
 #[allow(clippy::too_many_arguments)]
 pub fn find_path(
     blocks: &impl BlockSource,
     table: &PathBlockTable,
     body: &PhysicsBody,
     policy: WalkPolicy,
+    preferred: Option<&PreferredPath>,
     in_water: bool,
     start: DVec3,
     goal: DVec3,
@@ -262,7 +278,7 @@ pub fn find_path(
         } else {
             0.0
         },
-        max_drop: PATH_MAX_DROP,
+        max_drop: preferred.map_or(PATH_MAX_DROP, |path| path.max_fall),
     };
     let forbid = (if policy.avoid_water && !in_water {
         WATER
@@ -273,23 +289,173 @@ pub fn find_path(
     } else {
         0
     });
-    let outcome = find_walk_path(
+    let permitted = |id, role: WalkBlockRole| {
+        let flags = table.get(id);
+        let passage = door_passage(&policy, flags);
+        match role {
+            WalkBlockRole::Occupied => flags & forbid == 0 && passage != Passage::Wall,
+            WalkBlockRole::Support => flags & forbid == 0,
+            WalkBlockRole::Collides => passage != Passage::Through,
+        }
+    };
+    scratch.spent = 0;
+    if let Some(path) = preferred {
+        let cheapest = cheapest_between(blocks, path, start, goal);
+        let request = WalkPathRequest {
+            node_budget: WEIGHED_NODE_BUDGET,
+            ..request
+        };
+        let outcome = find_weighed_path(
+            blocks,
+            body,
+            request,
+            scratch,
+            out,
+            permitted,
+            |feet, movement| {
+                let below = (feet - DVec3::Y * 1.0e-3).floor().as_ivec3();
+                let block = blocks.block_at(below).map_or(0.0, |state| path.cost(state));
+                let jumps = movement == WalkMovement::Jump;
+                block + if jumps { path.jump_cost } else { 0.0 }
+            },
+            |feet, goal| {
+                let climb = (goal.y - feet.y).max(0.0) * path.jump_cost;
+                PATH_ESTIMATE_WEIGHT * ((1.0 + cheapest) * feet.distance(goal) + climb)
+            },
+        );
+        scratch.spent = scratch.nodes_kept();
+        match outcome {
+            WalkPathOutcome::Found => return true,
+            WalkPathOutcome::Unreachable => return false,
+            // Any way is better than none.
+            WalkPathOutcome::BudgetExceeded => {}
+        }
+    }
+    let outcome = find_weighed_path(
         blocks,
         body,
         request,
         scratch,
         out,
-        |id, role: WalkBlockRole| {
-            let flags = table.get(id);
-            let passage = door_passage(&policy, flags);
-            match role {
-                WalkBlockRole::Occupied => flags & forbid == 0 && passage != Passage::Wall,
-                WalkBlockRole::Support => flags & forbid == 0,
-                WalkBlockRole::Collides => passage != Passage::Through,
-            }
-        },
+        permitted,
+        |_, _| 0.0,
+        |feet, goal| PATH_ESTIMATE_WEIGHT * feet.distance(goal),
     );
+    scratch.spent += scratch.nodes_kept();
     outcome == WalkPathOutcome::Found
+}
+
+/// What the cheapest block costs that a walk from `start` to `goal` may take:
+/// one at most [`ASIDE`] blocks beside the straight line and a block above or
+/// below it. Without a path there the search must not look for one everywhere.
+fn cheapest_between(
+    blocks: &impl BlockSource,
+    path: &PreferredPath,
+    start: DVec3,
+    goal: DVec3,
+) -> f64 {
+    let way = goal - start;
+    let steps = way.x.abs().max(way.z.abs()).min(PATH_MAX_RANGE).ceil() as i32;
+    let across = if way.x.abs() > way.z.abs() {
+        IVec3::Z
+    } else {
+        IVec3::X
+    };
+    let mut cheapest = f64::INFINITY;
+    for step in 0..=steps {
+        let on = start + way * (f64::from(step) / f64::from(steps.max(1)));
+        let ground = (on - DVec3::Y * 0.5).floor().as_ivec3();
+        for aside in -ASIDE..=ASIDE {
+            for up in -1..=1 {
+                let block = ground + across * aside + IVec3::Y * up;
+                let state = blocks.block_at(block);
+                if let Some(state) = state.filter(|state| *state != *AIR) {
+                    cheapest = cheapest.min(path.cost(state));
+                }
+            }
+        }
+        if cheapest <= 0.0 {
+            return 0.0;
+        }
+    }
+    if cheapest.is_finite() { cheapest } else { 0.0 }
+}
+
+/// The search nodes the walkers of a tick have kept.
+///
+/// They share [`WALK_NODES_PER_TICK`], in the order they think in. That order
+/// starts each tick at the first one that got none in the last
+/// ([`Self::order`]), so that everybody's turn comes round however
+/// many search.
+#[derive(Resource, Debug)]
+pub struct WalkBudget {
+    /// The nodes of a tick.
+    nodes: usize,
+    tick: AtomicU64,
+    kept: AtomicUsize,
+    first_refused: Mutex<Option<Entity>>,
+}
+
+impl Default for WalkBudget {
+    fn default() -> Self {
+        Self::of(WALK_NODES_PER_TICK)
+    }
+}
+
+impl WalkBudget {
+    /// One with `nodes` a tick.
+    pub(in crate::entity::mob) fn of(nodes: usize) -> Self {
+        Self {
+            nodes,
+            tick: AtomicU64::default(),
+            kept: AtomicUsize::default(),
+            first_refused: Mutex::default(),
+        }
+    }
+
+    /// Whether another search fits into `tick`. If not, `mob` is remembered, unless
+    /// it searched in this tick already: one that asks for several places has had
+    /// its turn then, and would hold all others up if it began the next tick.
+    pub(super) fn allows(&self, tick: u64, mob: Entity, turn: &mut SearchTurn) -> bool {
+        if self.tick.swap(tick, Ordering::Relaxed) != tick {
+            self.kept.store(0, Ordering::Relaxed);
+        }
+        let allows = self.kept.load(Ordering::Relaxed) < self.nodes;
+        if allows {
+            turn.searched = Some(tick);
+        } else if turn.searched != Some(tick) {
+            turn.refused = Some(tick);
+            self.first_refused.lock().get_or_insert(mob);
+        }
+        allows
+    }
+
+    pub(super) fn keep(&self, nodes: usize) {
+        self.kept.fetch_add(nodes, Ordering::Relaxed);
+    }
+
+    /// Start `mobs`, in the order they think in, at the first that got no search
+    /// since the last call.
+    pub(super) fn order<T>(&self, mobs: &mut [T], entity: impl Fn(&T) -> Entity) {
+        let first = self.first_refused.lock().take();
+        if let Some(at) = first.and_then(|first| mobs.iter().position(|mob| entity(mob) == first)) {
+            mobs.rotate_left(at);
+        }
+    }
+}
+
+/// When a mob last searched, and when it last got no search at all.
+#[derive(Debug, Default)]
+pub struct SearchTurn {
+    searched: Option<u64>,
+    refused: Option<u64>,
+}
+
+impl SearchTurn {
+    /// Whether the mob asked in `tick` and got no search.
+    pub(super) fn refused_in(&self, tick: u64) -> bool {
+        self.refused == Some(tick)
+    }
 }
 
 /// Search a swim path from `start` to the target's feet `goal` into `out`
@@ -627,6 +793,7 @@ mod tests {
             &table,
             &PhysicsBody::living(0.6, 1.9),
             policy,
+            None,
             false,
             DVec3::new(-1.5, 1.0, 0.5),
             DVec3::new(3.5, 1.0, 0.5),
@@ -726,5 +893,191 @@ mod tests {
         assert_eq!(door_passage(&walker, iron | OPEN), Passage::Shape);
         let blind = policy(false, false, false, false);
         assert_eq!(door_passage(&blind, wooden | OPEN), Passage::Wall);
+    }
+
+    /// `minecraft:preferred_path`: a villager goes round by the path rather than
+    /// across the grass, and round a block rather than over it; another mob goes
+    /// straight.
+    #[test]
+    fn a_villager_takes_the_path_and_goes_round_a_step() {
+        let table = PathBlockTable::new(BlockRegistry::vanilla());
+        let ground = || {
+            let mut blocks = TestBlocks::floor("minecraft:grass_block", 0);
+            for x in -9..=9 {
+                for z in -9..=9 {
+                    blocks.set(IVec3::new(x, 0, z), "minecraft:grass_block");
+                }
+            }
+            blocks
+        };
+        let mut blocks = ground();
+        // A path beside the straight line, two blocks to the south.
+        for x in -5..=5 {
+            blocks.set(IVec3::new(x, 0, 2), "minecraft:grass_path");
+        }
+        let preferred = PreferredPath::test(3.0, 20.0, &[("minecraft:grass_path", 0.0)]);
+        let widest = |preferred: Option<&PreferredPath>, blocks: &TestBlocks| {
+            let mut out = WalkNavigation::default();
+            assert!(find_path(
+                blocks,
+                &table,
+                &PhysicsBody::living(0.6, 1.9),
+                policy(false, true, false, false),
+                preferred,
+                false,
+                DVec3::new(-4.5, 1.0, 0.5),
+                DVec3::new(4.5, 1.0, 0.5),
+                &mut NavigationScratch::default(),
+                &mut out,
+            ));
+            let feet = out.waypoints.iter().map(|point| point.feet);
+            feet.fold((0.0f64, 1.0f64), |(z, y), feet| {
+                (z.max(feet.z), y.max(feet.y))
+            })
+        };
+        assert_eq!(widest(None, &blocks), (0.5, 1.0));
+        assert_eq!(widest(Some(&preferred), &blocks).0, 2.5);
+
+        let mut blocks = ground();
+        for z in -1..=1 {
+            blocks.set(IVec3::new(0, 1, z), "minecraft:stone");
+        }
+        assert_eq!(widest(None, &blocks).1, 2.0);
+        assert_eq!(widest(Some(&preferred), &blocks), (2.5, 1.0));
+    }
+
+    /// Weights must not make a search grow: a 12-block way over grass, hills, a
+    /// slope of one block in two and a stair keeps about as many nodes with them
+    /// as without, and nothing is searched twice.
+    #[test]
+    fn weights_do_not_make_a_search_grow() {
+        let table = PathBlockTable::new(BlockRegistry::vanilla());
+        let preferred = PreferredPath::test(3.0, 20.0, &[("minecraft:grass_path", 0.0)]);
+        let hill = |x: i32, z: i32| {
+            let (x, z) = (f64::from(x), f64::from(z));
+            (1.5 * (x * 0.9).sin() * (z * 0.7).cos()).round() as i32
+        };
+        type Ground<'a> = (&'a str, &'a dyn Fn(i32, i32) -> i32);
+        let grounds: [Ground; 4] = [
+            ("grass", &|_, _| 0),
+            ("hills", &hill),
+            ("a slope", &|x, _| x.div_euclid(2)),
+            ("a stair", &|x, _| x),
+        ];
+        for (name, height) in grounds {
+            let mut blocks = TestBlocks::floor("minecraft:grass_block", -24);
+            for x in -18..=30 {
+                for z in -18..=18 {
+                    let top = height(x, z);
+                    for y in top - 4..=top {
+                        blocks.set(IVec3::new(x, y, z), "minecraft:grass_block");
+                    }
+                }
+            }
+            let nodes = |preferred: Option<&PreferredPath>| {
+                let mut scratch = NavigationScratch::default();
+                let feet =
+                    |x: i32| DVec3::new(f64::from(x) + 0.5, f64::from(height(x, 0)) + 1.0, 0.5);
+                let found = find_path(
+                    &blocks,
+                    &table,
+                    &PhysicsBody::living(0.6, 1.9),
+                    policy(false, true, false, false),
+                    preferred,
+                    false,
+                    feet(0),
+                    feet(12),
+                    &mut scratch,
+                    &mut WalkNavigation::default(),
+                );
+                assert!(found, "{name}");
+                scratch.spent
+            };
+            let (plain, weighed) = (nodes(None), nodes(Some(&preferred)));
+            assert!(weighed <= 3 * plain.max(40), "{name}: {plain}, {weighed}");
+        }
+    }
+
+    /// 300 mobs that search on every tick, each time in vain, and one at their end
+    /// that asks every 100 ticks: all of the 300 get as many searches as the others,
+    /// and the one gets its own before the next is due.
+    #[test]
+    fn walkers_take_turns_at_the_nodes_of_a_tick() {
+        const TICKS: u64 = 1_500;
+        let budget = WalkBudget::default();
+        let mobs: Vec<Entity> = (1..=301)
+            .map(|index| Entity::from_raw_u32(index).unwrap())
+            .collect();
+        let rare = mobs[300];
+        let mut served = std::collections::HashMap::new();
+        let mut asks_since = None;
+        for tick in 0..TICKS {
+            // The world lists them the same way each time.
+            let mut order = mobs.clone();
+            budget.order(&mut order, |mob| *mob);
+            if tick % 100 == 0 {
+                assert_eq!(asks_since, None, "it still waits for the last one");
+                asks_since = Some(tick);
+            }
+            let mut searches = 0;
+            for mob in order {
+                if mob == rare && asks_since.is_none() {
+                    continue;
+                }
+                if budget.allows(tick, mob, &mut SearchTurn::default()) {
+                    budget.keep(PATH_NODE_BUDGET);
+                    searches += 1;
+                    *served.entry(mob).or_insert(0) += 1;
+                    if mob == rare {
+                        asks_since = None;
+                    }
+                }
+            }
+            assert_eq!(searches, 4, "tick {tick}");
+        }
+        assert_eq!(served.remove(&rare), Some(15));
+        let (least, most) = (served.values().min(), served.values().max());
+        assert_eq!(served.len(), 300);
+        assert!(most.unwrap() - least.unwrap() <= 1, "{least:?} to {most:?}");
+    }
+
+    /// A mob that asks for five places, none of which it can reach, uses up a tick.
+    /// It has had its turn: it rests like one that knows there is no way, and
+    /// neither then nor when it asks on every tick does it keep the others waiting.
+    #[test]
+    fn a_mob_with_many_goals_does_not_hold_the_others_up() {
+        const REST: u64 = 40;
+        for rests in [true, false] {
+            let budget = WalkBudget::default();
+            let mobs: Vec<Entity> = (1..=21)
+                .map(|index| Entity::from_raw_u32(index).unwrap())
+                .collect();
+            let greedy = mobs[0];
+            let mut turns: Vec<SearchTurn> = mobs.iter().map(|_| SearchTurn::default()).collect();
+            let mut served = [0; 21];
+            let mut asks_at = 0;
+            for tick in 0..400 {
+                let mut order: Vec<usize> = (0..mobs.len()).collect();
+                budget.order(&mut order, |index| mobs[*index]);
+                for index in order {
+                    let is_greedy = mobs[index] == greedy;
+                    if is_greedy && tick < asks_at {
+                        continue;
+                    }
+                    let turn = &mut turns[index];
+                    for _ in 0..if is_greedy { 5 } else { 1 } {
+                        if budget.allows(tick, mobs[index], turn) {
+                            budget.keep(PATH_NODE_BUDGET);
+                            served[index] += 1;
+                        }
+                    }
+                    if is_greedy && rests && !turn.refused_in(tick) {
+                        asks_at = tick + REST;
+                    }
+                }
+            }
+            let least = served[1..].iter().min().unwrap();
+            assert!(*least >= 60, "rests: {rests}: {served:?}");
+        }
     }
 }

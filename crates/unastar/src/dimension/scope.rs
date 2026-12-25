@@ -55,10 +55,13 @@ use crate::entity::mob::{ai, persistence};
 use crate::entity::player_life::{authority, respawn, rules as player_rules, sleep};
 use crate::entity::spawning;
 use crate::registry::entity as actors;
+use crate::registry::tables;
 use crate::server::autosave;
 use crate::server::game;
 use crate::server::game::appearance::skin;
-use crate::server::game::{books, forms, hunger, liquids, maps, redstone, roster, types};
+use crate::server::game::{
+    books, forms, hunger, liquids, lodestone, maps, redstone, roster, types,
+};
 use crate::server::timer;
 use crate::world::weather::cycle;
 use crate::world::{clock, ecs as chunks, level_data, rules, scoreboard, weather};
@@ -67,6 +70,7 @@ server_wide! {
     // Registries and what is compiled from them, fixed after the start.
     actors::ActorDefinitionRegistry,
     actors::EntityRegistryResource,
+    tables::Tables,
     ai::PathBlockTable,
     authority::MotionTable,
     scenes::DialogueScenes,
@@ -110,6 +114,7 @@ server_wide! {
     exec::TickingAreas,
     level_data::LevelSpawn,
     maps::Maps,
+    lodestone::Lodestones,
     maps::Budget,
     maps::NewMaps,
     portals::PortalRecords,
@@ -136,6 +141,7 @@ server_wide! {
     commands::Asker,
     commands::ConsoleNotes,
     dialogue::Initiator,
+    exec::ActivePacks,
     exec::Allowlist,
     exec::OperatorList,
     exec::PlayerLimit,
@@ -173,6 +179,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "Campfires",
     "Changed",
     "ChunkManager",
+    "ChunkOrder",
     "ChunkTickingState",
     "ColumnLoads",
     "CommandBlocks",
@@ -189,7 +196,6 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "Jukeboxes",
     "Liquids",
     "Loaded",
-    "Lodestones",
     "LostFrames",
     "Moves",
     "PastedActors",
@@ -197,8 +203,10 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "PowerBlocks",
     "PortalWork",
     "Readings",
+    "Reckoned",
     "Redstone",
     "RodPulses",
+    "ScaffoldChecks",
     "Sculk",
     "Scheduled",
     "ScheduledBlocks",
@@ -221,6 +229,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "CommandOrder",
     "DefinitionApplyQueue",
     "DelayClocks",
+    "Destroyed",
     "DragonFight",
     "DriverInputs",
     "EntityGrid",
@@ -253,6 +262,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "TraderVisits",
     "Villages",
     "WakeQueue",
+    "WalkBudget",
     "Watch",
     "Ways",
     // Random generators and timings: one per dimension is as good as one.

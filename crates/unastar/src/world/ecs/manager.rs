@@ -12,6 +12,8 @@ use super::components::{
 use super::generation_worker::{ChunkGenerationWorker, ColumnSource, generation_threads};
 use super::streaming::{ChunkNetCache, ColumnLoads, HeldColumn};
 use crate::dimension::Dimension;
+use crate::registry::BlockRegistry;
+use crate::storage::defined::DefinedBlocks;
 use crate::storage::{ChunkColumn, StorageResult, WorldProvider};
 use crate::world::generator::ChunkPipeline;
 use crate::world::{Chunk, ChunkPos, WorldConfig};
@@ -151,6 +153,8 @@ pub struct ChunkManager {
     world_config: WorldConfig,
     /// Optional world provider for loading chunks from disk.
     provider: Option<Arc<dyn WorldProvider>>,
+    /// The server's blocks, when packs bring some ([`Self::set_added_blocks`]).
+    added_blocks: Option<Arc<BlockRegistry>>,
     /// Generator pipeline for the configured world generator (shared with the pool).
     pipeline: Arc<ChunkPipeline>,
     /// Chunks that need viewers added once their entity is fully spawned/ready.
@@ -195,6 +199,7 @@ impl ChunkManager {
             chunks: HashMap::new(),
             world_config,
             provider: None,
+            added_blocks: None,
             pipeline,
             pending_viewers: HashMap::new(),
             generation_worker,
@@ -219,6 +224,7 @@ impl ChunkManager {
         Self {
             chunks: HashMap::new(),
             provider: self.provider.clone(),
+            added_blocks: self.added_blocks.clone(),
             pipeline: Arc::new(ChunkPipeline::new(
                 world_config.generator.build_in(dimension),
             )),
@@ -259,10 +265,20 @@ impl ChunkManager {
         &self.pipeline
     }
 
+    /// Names the blocks of this server when packs bring some: the columns of a
+    /// provider that is set afterwards have them. Without packs their blocks
+    /// stay what the storage reader makes of them.
+    pub(crate) fn set_added_blocks(&mut self, blocks: Arc<BlockRegistry>) {
+        self.added_blocks = Some(blocks);
+    }
+
     /// Set the world provider for chunk loading. Storage reads run on the
     /// current tokio runtime when it is multi-threaded.
     pub fn set_provider(&mut self, provider: Arc<dyn WorldProvider>) {
-        self.provider = Some(provider);
+        self.provider = Some(match &self.added_blocks {
+            Some(blocks) => Arc::new(DefinedBlocks::new(provider, Arc::clone(blocks))),
+            None => provider,
+        });
         if self.runtime.is_none() {
             self.runtime = background_runtime();
         }
@@ -415,6 +431,8 @@ impl ChunkManager {
             let column = block_on_storage(async move { provider.load_column(pos, dim).await })?;
             if let Some(mut column) = column {
                 super::streaming::cut_stored(&mut column.chunk, &self.build);
+                self.pipeline
+                    .complete(self.world_config.bounds, &mut column.chunk);
                 return Ok((column, true));
             }
         }
@@ -478,10 +496,11 @@ impl ChunkManagerWorldExt for bevy_ecs::world::World {
         if let Some(held) = held {
             return Ok(spawn_held_column(self, held));
         }
-        let (column, was_loaded) = self
+        let (mut column, was_loaded) = self
             .get_resource::<ChunkManager>()
             .expect("ChunkManager must exist")
             .load_or_generate_chunk(x, z)?;
+        let inhabitants = column.chunk.take_inhabitants();
         let pos = ChunkPosition::new(x, z);
         let (components, actors) = chunk_entity_components(pos, column, was_loaded);
         let mut spawned = self.spawn(components);
@@ -497,6 +516,9 @@ impl ChunkManagerWorldExt for bevy_ecs::world::World {
         chunk_manager.insert(pos, entity);
 
         crate::entity::mob::persistence::restore_actors_of_chunk(self, entity);
+        if !was_loaded {
+            crate::world::inhabitants::settle(self, entity, inhabitants);
+        }
         Ok(entity)
     }
 }

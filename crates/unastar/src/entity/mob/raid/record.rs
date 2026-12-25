@@ -11,8 +11,9 @@
 //! longs each), and `Raiders` with their `Health`. A raid that is over is not
 //! saved. `Villagers` are the unique ids of its villagers: it waits for them.
 //!
-//! A record that does not make sense is no raid at all, and stays on disk as it is
-//! (`world::level_data`).
+//! A record that cannot be read stays on disk as it is (`world::level_data`). A
+//! raid of a readable one that does not make sense is left out, and the others go
+//! on.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -148,11 +149,16 @@ fn decode(fields: &Compound, now: u64) -> Option<(Raid, Vec<(i64, f32)>)> {
             raiders: Vec::new(),
             away: (0, 0.0),
             strength: *strength,
+            remains: 0.0,
             heroes: heroes
                 .chunks_exact(2)
                 .map(|pair| Uuid::from_u64_pair(pair[0] as u64, pair[1] as u64))
                 .collect(),
             beat: 0,
+            toll: 0,
+            quiet: 0,
+            horn: super::HORN_TICKS,
+            watched: true,
         };
         (raid, raiders)
     })
@@ -213,8 +219,8 @@ pub fn adopt(world: &mut World) {
     }
 }
 
-/// The raids of a [`save`]d record at the tick `now`; `None` when any of it is
-/// unreadable. They wait for their villages.
+/// The raids of a [`save`]d record at the tick `now`, without those that make no
+/// sense; `None` when none does. They wait for their villages.
 pub fn load(record: &[u8], now: u64) -> Option<Raids> {
     let root = read_record(record).ok()?;
     let Some(Tag::List(_, saved)) = root.get("Raids") else {
@@ -225,7 +231,11 @@ pub fn load(record: &[u8], now: u64) -> Option<Raids> {
     }
     let mut out = Raids::default();
     for saved in saved {
-        let (raid, raiders) = decode(saved.as_compound()?, now)?;
+        let raid = saved.as_compound().and_then(|raid| decode(raid, now));
+        let Some((raid, raiders)) = raid else {
+            tracing::warn!("a saved raid makes no sense and is left out");
+            continue;
+        };
         let id = RaidId(out.next);
         out.next += 1;
         out.raids.insert(id, raid);
@@ -233,7 +243,7 @@ pub fn load(record: &[u8], now: u64) -> Option<Raids> {
             out.away.insert(raider, (id, health));
         }
     }
-    Some(out)
+    (!out.raids.is_empty()).then_some(out)
 }
 
 #[cfg(test)]
@@ -257,8 +267,13 @@ mod tests {
             raiders: Vec::new(),
             away: (0, 0.0),
             strength: 24.0,
+            remains: 0.0,
             heroes: vec![Uuid::from_u128(7)],
             beat: 0,
+            toll: 0,
+            quiet: 0,
+            horn: crate::entity::mob::raid::HORN_TICKS,
+            watched: true,
         };
         let Some(Tag::Compound(fields)) = encode(&raid, &[(9, 24.0)], vec![5]) else {
             panic!("a raid is a compound");
@@ -302,5 +317,16 @@ mod tests {
             assert!(decode(&broken, 100).is_none(), "{name} {value:?}");
         }
         assert!(load(b"nonsense", 100).is_none());
+
+        // One of them does not take the others with it.
+        let mut broken = fields();
+        broken.insert("Waves".into(), Tag::Int(8));
+        let record = |raids: Vec<Compound>| {
+            let raids = raids.into_iter().map(Tag::Compound).collect();
+            write_record(&BTreeMap::from([("Raids".to_owned(), Tag::list(raids))]))
+        };
+        let read = load(&record(vec![broken.clone(), fields()]), 100).expect("one is sound");
+        assert_eq!((read.raids.len(), read.away.len()), (1, 1));
+        assert!(load(&record(vec![broken]), 100).is_none());
     }
 }

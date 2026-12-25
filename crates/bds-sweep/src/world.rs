@@ -547,6 +547,12 @@ mod tests {
         blocks::get(identifier).unwrap().network_hashes[0]
     }
 
+    #[test]
+    fn the_unknown_block_has_a_hash_of_its_own() {
+        assert_eq!(hash("minecraft:unknown"), 0xffff_fffe);
+        assert!(state_of(0xffff_fffe).is_ok());
+    }
+
     /// A version 9 sub-chunk: stone below y 4, water at y 4, air above, in
     /// a 2-bit palette.
     fn sample() -> Vec<u8> {

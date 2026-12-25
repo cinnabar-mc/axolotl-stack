@@ -491,4 +491,10 @@ pub trait StructurePiece: Send + Sync + std::fmt::Debug {
     fn bbox(&self) -> BoundingBox {
         self.base().bbox
     }
+
+    /// The box of its blocks, once it is placed. For a piece that goes back to its old
+    /// height afterwards this is not [`Self::bbox`]; generation does not ask for it.
+    fn placed_bbox(&self) -> BoundingBox {
+        self.bbox()
+    }
 }

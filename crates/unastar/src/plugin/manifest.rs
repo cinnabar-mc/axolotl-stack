@@ -193,6 +193,7 @@ api_version = "0.3.0"
             ("fn on_block_place(", EventKind::BlockPlace),
             ("fn on_timer(", EventKind::Timer),
             ("fn on_form_response(", EventKind::FormResponse),
+            ("fn on_client_message(", EventKind::ClientMessage),
         ] {
             if source.contains(callback) {
                 assert!(

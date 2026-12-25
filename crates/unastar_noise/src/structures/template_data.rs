@@ -59,6 +59,8 @@ pub struct EntityInfo {
     pub pos: [f64; 3],
     pub block_pos: [i32; 3],
     pub id: &'static str,
+    pub yaw: f32,
+    pub baby: bool,
     pub nbt: &'static [u8],
 }
 
@@ -176,6 +178,8 @@ fn decode(name: &'static str, data: &'static [u8], offset: usize) -> Template {
             pos,
             block_pos,
             id: c.str(),
+            yaw: f32::from_le_bytes(c.bytes(4).try_into().expect("4 bytes")),
+            baby: c.u8() != 0,
             nbt: c.blob(),
         });
     }

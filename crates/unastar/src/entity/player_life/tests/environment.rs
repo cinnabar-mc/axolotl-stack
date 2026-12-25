@@ -7,6 +7,103 @@ fn last_cause(h: &mut Harness) -> ActorDamageCause {
     h.world().get::<LastHurt>(player).unwrap().cause
 }
 
+/// A knockback lifts a falling player, and its fall begins anew: unless the server
+/// gave it a while ago and the client shows it only now. Then what it fell since
+/// counts, less the way up. A glide saves by how fast it comes into a tick, not by
+/// how far that takes it.
+#[test]
+fn a_knockback_shown_late_ends_no_fall() {
+    use crate::entity::player_life::environment::{FallStep, PlayerFall};
+    let landed = |late_push: bool, glide: Option<f64>| {
+        let mut fall = PlayerFall::default();
+        let mut go = |dy: f64, on_ground: bool, late_push: bool, glide: Option<f64>| {
+            fall.after_move(FallStep {
+                dy,
+                on_ground,
+                late_push,
+                glide,
+                ..FallStep::default()
+            });
+        };
+        for _ in 0..12 {
+            go(-0.5, false, false, None);
+        }
+        for (input, up) in [0.5, 0.375, 0.25, 0.125].into_iter().enumerate() {
+            go(up, false, late_push && input == 0, None);
+        }
+        for _ in 0..20 {
+            go(-0.5, false, false, None);
+        }
+        go(-0.1, true, false, glide);
+        fall.landing.unwrap()
+    };
+    assert_eq!(landed(false, None), 10.0);
+    assert_eq!(landed(true, None), 6.0 - 1.25 + 10.0);
+    assert_eq!(landed(true, Some(-0.9)), 14.75, "too fast a glide");
+    assert_eq!(landed(true, Some(-0.4)), 1.0);
+}
+
+/// Every landing BDS 1.26.51 was recorded with an elytra on: out of glides that sink
+/// 0.2 to 0.85 a tick, of falls after and before one, and of glides begun 1 to 15
+/// inputs above the ground (`corpus-glide.json`). The player had 20 health and 16
+/// absorption; those that killed it say less and are left out.
+#[test]
+fn falls_with_an_elytra_cost_what_they_do_on_bds() {
+    use crate::entity::mob::constants::FALL_SAFE_DISTANCE;
+    use crate::entity::player_life::environment::{FallStep, PlayerFall};
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../bds-sweep/testdata/bds-1.26.51-movement-glide.json"
+    ))
+    .unwrap();
+    let number = |value: &serde_json::Value| value.as_f64().unwrap();
+    let mut landings = 0;
+    for (name, scenario) in recorded["scenarios"].as_object().unwrap() {
+        // By input, in order.
+        let by_input = |what: &str| -> std::collections::BTreeMap<u64, serde_json::Value> {
+            let entries = scenario[what].as_object().into_iter().flatten();
+            entries
+                .map(|(input, value)| (input.parse().unwrap(), value.clone()))
+                .collect()
+        };
+        let (poses, harm) = (by_input("poses"), by_input("harm"));
+        let glides = |input: u64| {
+            let pose = poses.range(..=input).next_back();
+            pose.is_some_and(|(_, pose)| pose["gliding"] == true)
+        };
+        // The first input's is the healing.
+        let Some((_, hurt)) = harm.range(2..).next() else {
+            continue;
+        };
+        if number(&hurt["health"]) == 0.0 {
+            continue;
+        }
+        let lost = 36.0 - number(&hurt["health"]) - number(&hurt["absorption"]);
+        let mut fall = PlayerFall::default();
+        // How fast it comes into the next input.
+        let mut speed = 0.0;
+        for pair in scenario["ticks"].as_array().unwrap().windows(2) {
+            let height = |tick: &serde_json::Value| number(&tick["position"]["value"][1]);
+            let dy = height(&pair[1]) - height(&pair[0]);
+            let glides = glides(pair[1]["tick"].as_u64().unwrap());
+            fall.after_move(FallStep {
+                dy,
+                on_ground: pair[1]["on_ground"] == true,
+                glide: glides.then_some(speed),
+                ..FallStep::default()
+            });
+            if fall.landing.is_some() {
+                break;
+            }
+            speed = if glides { dy } else { (dy - 0.08) * 0.98 };
+        }
+        let landed = fall.landing.unwrap_or_else(|| panic!("{name}: no landing"));
+        let damage = (landed - FALL_SAFE_DISTANCE).ceil().max(0.0);
+        assert_eq!(damage, lost, "{name}: fell {landed}");
+        landings += 1;
+    }
+    assert!(landings >= 60, "{landings}");
+}
+
 /// Ten blocks of fall reported by `PlayerAuthInput`: `ceil(10 − 3)` = 7.
 #[test]
 fn a_ten_block_fall_deals_seven_damage() {
@@ -83,6 +180,42 @@ fn lava_burns() {
     h.set_block(pool, *blocks::WATER);
     h.step(HOME + DVec3::X * 6.0, true);
     assert!(h.world().get::<Burning>(player).is_none());
+}
+
+/// Lava in a cauldron burns like any other; water in one, and an empty one, do
+/// nothing.
+#[test]
+fn lava_in_a_cauldron_burns() {
+    use crate::registry::BlockRegistry;
+    use crate::registry::block::StateValue;
+    let cauldron = BlockRegistry::vanilla()
+        .get_by_name("minecraft:cauldron")
+        .unwrap();
+    let holding = |liquid| {
+        let state = cauldron
+            .with_state_value(
+                cauldron.default_state_id,
+                "cauldron_liquid",
+                StateValue::Str(liquid),
+            )
+            .unwrap();
+        cauldron
+            .with_state_value(state, "fill_level", StateValue::Int(6))
+            .unwrap()
+    };
+    let feet = HOME.floor().as_ivec3();
+    for (state, left) in [
+        (cauldron.default_state_id, 20.0),
+        (holding("water"), 20.0),
+        (holding("lava"), 16.0),
+    ] {
+        let mut h = harness(Difficulty::Normal);
+        h.set_block(feet, state);
+        h.tick();
+        assert_eq!(h.health(), left);
+        let player = h.player;
+        assert_eq!(h.world().get::<Burning>(player).is_some(), left < 20.0);
+    }
 }
 
 /// A lit campfire hurts who stands in it, a soul campfire twice as much, and

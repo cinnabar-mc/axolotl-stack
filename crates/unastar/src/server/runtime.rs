@@ -3,7 +3,7 @@
 //! Provides the `UnastarServer` struct that ties together configuration,
 //! networking, and the game server tick loop.
 
-use jolyne::proto::packs::ServerPacks;
+use jolyne::proto::packs::ResourcePack;
 use jolyne::status::StaticStatus;
 use jolyne::{BedrockListener, BedrockListenerConfig, FlushMode};
 use p384::SecretKey;
@@ -41,6 +41,8 @@ pub struct UnastarServer {
     server: GameServer,
     server_key: SecretKey,
     plugin_manager: PluginManager,
+    /// The resource packs of the world, for the listener.
+    packs: Vec<Arc<ResourcePack>>,
 }
 
 impl UnastarServer {
@@ -66,8 +68,31 @@ impl UnastarServer {
             );
         }
 
+        // Everything the world has is in a folder of its name.
+        let worlds = std::path::PathBuf::from("worlds");
+        let world_directory = worlds.join(&config.server.level_name);
+        let level_files = crate::storage::level::LevelFiles::new(&world_directory);
+        let mut config = Arc::unwrap_or_clone(config);
+        let seed_drawn = crate::server::world_seed::settle(&mut config, &level_files)
+            .map_err(|e| format!("cannot load the world's level data: {e}"))?;
+        let config = Arc::new(config);
+
+        // The packs of the world: read once, before anything else knows its data.
+        let world = world_directory.clone();
+        let (offer, addons, left_out) = tokio::task::spawn_blocking(move || {
+            use crate::server::packs::{Offer, behaviour};
+            let root = std::path::Path::new("");
+            let (offer, mut left_out) = Offer::read(root, &world);
+            let (addons, problems) = behaviour(root, &world);
+            left_out.extend(problems);
+            (offer, addons, left_out)
+        })
+        .await?;
+        crate::server::packs::log_left_out(&left_out);
+
         // Create ECS-based game server
-        let mut server = GameServer::with_config(config.server_config());
+        let mut server = GameServer::with_addons(config.server_config(), addons);
+        server.ecs.world_mut().insert_resource(offer.active);
         if config.players.save_previous_position {
             server.ecs.world_mut().insert_resource(
                 crate::server::game::types::PlayerDataStoreResource(player_data_store.clone()),
@@ -95,9 +120,7 @@ impl UnastarServer {
         // Without its world database the server can't load or save terrain,
         // so a database that won't open (e.g. locked by another instance)
         // stops startup instead of running with persistence off.
-        let world_db_path = std::path::PathBuf::from("worlds")
-            .join("default")
-            .join("db");
+        let world_db_path = world_directory.join("db");
         let (provider, level_records) =
             open_world_provider(&world_db_path, &config.server_config().world).map_err(|e| {
                 format!(
@@ -109,15 +132,17 @@ impl UnastarServer {
         // scoreboard, ...). Data that cannot be read stops the start rather
         // than being replaced.
         let new_world = crate::world::level_data::new_world(&config.server_config());
-        let level = crate::world::level_data::open(
-            crate::storage::level::LevelFiles::new(
-                std::path::PathBuf::from("worlds").join("default"),
-            ),
-            level_records,
-            &new_world,
-        )
-        .await
-        .map_err(|e| format!("cannot load the world's level data: {e}"))?;
+        let level = crate::world::level_data::open(level_files.clone(), level_records, &new_world)
+            .await
+            .map_err(|e| format!("cannot load the world's level data: {e}"))?;
+        // A drawn seed is on disk before the first chunk of it can be: after a crash
+        // the world would go on with another one.
+        if seed_drawn {
+            let dat = crate::storage::level::dat::LevelDat::fresh(&new_world);
+            level_files
+                .write(&dat, &new_world.level_name)
+                .map_err(|e| format!("cannot save the new world's seed: {e}"))?;
+        }
         level
             .apply(server.ecs.world_mut())
             .map_err(|e| format!("cannot load the world's level data: {e}"))?;
@@ -149,19 +174,16 @@ impl UnastarServer {
                 entries: crate::command::exec::Allowlist::load(&files)?,
             });
             world.insert_resource(crate::command::exec::WorldFiles {
-                root: std::path::PathBuf::from("worlds"),
-                world: std::path::PathBuf::from("worlds").join("default"),
+                root: worlds,
+                world: world_directory.clone(),
             });
             // `/function` files of the world's behaviour packs (BDS's layout).
+            let behavior_packs = world_directory.join("behavior_packs");
             world.insert_resource(crate::command::exec::FunctionRegistry::load(
-                &std::path::Path::new("worlds")
-                    .join("default")
-                    .join("behavior_packs"),
+                &behavior_packs,
             ));
             world.insert_resource(crate::entity::mob::npc::scenes::DialogueScenes::load(
-                &std::path::Path::new("worlds")
-                    .join("default")
-                    .join("behavior_packs"),
+                &behavior_packs,
             ));
             world.insert_resource(files.clone());
         }
@@ -200,6 +222,7 @@ impl UnastarServer {
             server,
             server_key,
             plugin_manager,
+            packs: offer.packs,
         })
     }
 
@@ -216,19 +239,20 @@ impl UnastarServer {
     pub async fn run(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         info!("run() called, starting server initialization");
 
+        let (resource_packs, resource_pack_timeout) =
+            crate::server::packs::listener_packs(self.packs.clone(), &self.config.server);
         // Build listener config from server settings
         let listener_config = BedrockListenerConfig {
             online_mode: self.config.server.online_mode,
             allow_legacy_auth: self.config.server.allow_legacy_auth,
             encryption_enabled: self.config.server.encryption_enabled,
             compression: jolyne::config::CompressionConfig {
+                algorithm: self.config.server.compression_algorithm.into(),
                 level: self.config.server.compression_level,
-                ..Default::default()
+                threshold: self.config.server.compression_threshold,
             },
-            resource_packs: Arc::new(ServerPacks {
-                required: self.config.server.require_resource_packs,
-                ..ServerPacks::default()
-            }),
+            resource_packs: Arc::new(resource_packs),
+            resource_pack_timeout,
             // Advertise the configured MOTD, live player count and limit
             // (protocol and game version come from jolyne's pinned surface).
             max_players: self.config.server.max_players as usize,
@@ -926,10 +950,10 @@ mod tests {
     use crate::storage::{PlayerData, StoredItemStack};
     use jolyne::valentine::{DisconnectPacketMessagesUnion, McpePacketData};
 
-    /// A saved item the registry cannot resolve refuses the join with a `Disconnect`
+    /// A saved item that cannot be one refuses the join with a `Disconnect`
     /// instead of spawning a player with a silently emptied inventory.
     #[test]
-    fn join_with_unresolvable_saved_items_is_rejected() {
+    fn join_with_broken_saved_items_is_rejected() {
         std::thread::Builder::new()
             .stack_size(64 * 1024 * 1024)
             .spawn(|| {
@@ -943,15 +967,16 @@ mod tests {
                     ..Default::default()
                 });
                 let uuid = uuid::Uuid::from_u128(77).to_string();
-                let join = |session_id, item_id: &str| {
+                let join = |session_id, damage: i16| {
                     let (tx, rx) = mpsc::channel(256);
                     let mut saved = PlayerData {
                         uuid: uuid.clone(),
                         ..PlayerData::default()
                     };
                     saved.inventory = vec![StoredItemStack {
-                        item_id: item_id.into(),
+                        item_id: "minecraft:stone".into(),
                         count: 1,
+                        damage,
                         ..StoredItemStack::default()
                     }];
                     let data = PlayerSpawnData {
@@ -968,7 +993,7 @@ mod tests {
                     (data, rx)
                 };
 
-                let (data, mut rx) = join(1, "minecraft:not_a_real_item");
+                let (data, mut rx) = join(1, -1);
                 // The connection task reserved the place before StartGame.
                 let roster = server
                     .ecs
@@ -1000,7 +1025,7 @@ mod tests {
                 };
                 assert_eq!(messages.message, UNRESTORABLE_PLAYER_MESSAGE);
 
-                let (data, _rx) = join(2, "minecraft:stone");
+                let (data, _rx) = join(2, 0);
                 assert!(spawn_or_reject(&mut server, None, data).is_some());
             })
             .unwrap()

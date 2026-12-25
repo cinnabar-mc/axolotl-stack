@@ -2,8 +2,11 @@
 //! it can still be used; the request says where the price is taken from.
 //!
 //! The price may come from the two trade slots or straight from the inventory
-//! (`CraftRecipeAuto`). What the trade gives cannot pay for it. The statuses
-//! are ours: BDS's for a refused trade are not captured.
+//! (`CraftRecipeAuto`, one trade at a time). What the trade gives cannot pay for
+//! it. An offer without uses is answered as BDS 1.26.51 does; the other
+//! refusals are ours. BDS sells offers of a tier the trader has not reached to
+//! a client that asks for one, which no vanilla client does: ours only where the
+//! protection lets it ([`Exploit::LockedOffers`](crate::protection::Exploit::LockedOffers)).
 
 use super::super::stations::StationUse;
 use super::{
@@ -34,8 +37,11 @@ impl Request<'_, '_> {
         if times == 0 {
             return Err(Status::Invalidnumcrafts);
         }
-        if !offer.unlocked || times > offer.uses_left.get() {
+        if !offer.unlocked {
             return Err(Status::Actionrequestnotallowed);
+        }
+        if times > offer.uses_left.get() {
+            return Err(Status::Invalidcraftresult);
         }
         let count = u32::from(offer.gives.count)
             .checked_mul(times)

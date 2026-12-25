@@ -165,6 +165,26 @@ impl Kind {
         matches!(self, Kind::Dust { .. })
     }
 
+    /// Whether a chunk that loads with the block has a circuit to look at: all that
+    /// gives power, and of what takes it a piston and what stands as if it had some.
+    /// The rest is found from these; doors and rails without power are many and idle.
+    pub(crate) fn wakes_circuit(self) -> bool {
+        match self {
+            Kind::None => false,
+            Kind::Consumer(consumer) => matches!(
+                consumer,
+                Consumer::Piston { .. }
+                    | Consumer::Lamp { lit: true }
+                    | Consumer::Bulb { powered: true, .. }
+                    | Consumer::Hopper { locked: true }
+                    | Consumer::Triggered { triggered: true }
+                    | Consumer::Rail { powered: true, .. }
+                    | Consumer::Shelf { powered: true }
+            ),
+            _ => true,
+        }
+    }
+
     /// Whether a dust beside this block connects to it from `toward` (the
     /// direction from the dust to this block): dust points at it.
     pub(crate) fn connects_dust(self, toward: Face) -> bool {
@@ -707,7 +727,7 @@ impl Table {
             };
             let conductor = listed(&measured.conductors);
             let cuts = listed(&measured.cuts);
-            let movement = movement(id, &variants);
+            let measured_movement = movement(id, &variants);
             let glue = glue(id);
             let head = id.ends_with("piston_arm_collision");
             for state in entry.min_state_id..=entry.max_state_id {
@@ -724,6 +744,8 @@ impl Table {
                         })
                     })
                     .unwrap_or_else(|| unmeasured_climb(entry, state));
+                let movement = unastar_data::added::of(state)
+                    .map_or(measured_movement, |added| added.facts(state).movement);
                 facts[index] = Facts {
                     kind: classify(entry, state),
                     conductor,

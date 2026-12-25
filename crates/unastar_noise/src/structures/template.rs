@@ -7,8 +7,12 @@
 
 use super::processor::Processor;
 use super::template_data::{BlockEntityInfo, Template};
-use super::transform::{BoundingBox, Mirror, Rotation, mirror_state, rotate_state, transform};
+use super::transform::{
+    BoundingBox, Mirror, Rotation, mirror_state, rotate_state, transform, transform_place,
+    transform_yaw,
+};
 use super::util::pos_seed;
+use crate::features::eval::Inhabitant;
 use crate::features::java_blocks::states;
 use crate::features::random::{FeatureRandom, LegacyRandom};
 use crate::features::shape::{VoxelShape, update_from_neighbour_shapes, update_shape_at_edge};
@@ -400,7 +404,39 @@ pub fn place_in_world<W: FeatureWorld + ?Sized>(
             }
         }
     }
+    if !settings.ignore_entities {
+        place_entities(world, offset, settings);
+    }
     true
+}
+
+/// `StructureTemplate.placeEntities`: who the template was saved with, each in
+/// the chunk its block is in.
+fn place_entities<W: FeatureWorld + ?Sized>(
+    world: &mut W,
+    offset: BlockPos,
+    settings: &PlaceSettings,
+) {
+    let (mirror, rotation) = (settings.mirror, settings.rotation);
+    for entity in &settings.template.entities {
+        let [x, y, z] = entity.block_pos;
+        let block = transform(BlockPos::new(x, y, z), mirror, rotation, settings.pivot);
+        let block = block.offset(offset.x, offset.y, offset.z);
+        if settings.bounding_box.is_some_and(|bb| !bb.is_inside(block)) {
+            continue;
+        }
+        let [x, y, z] = transform_place(entity.pos, mirror, rotation, settings.pivot);
+        world.add_inhabitant(Inhabitant {
+            id: entity.id,
+            pos: [
+                x + f64::from(offset.x),
+                y + f64::from(offset.y),
+                z + f64::from(offset.z),
+            ],
+            yaw: transform_yaw(entity.yaw, mirror, rotation),
+            baby: entity.baby,
+        });
+    }
 }
 
 #[cfg(test)]
@@ -411,7 +447,7 @@ mod tests {
     use crate::features::test_world::TestWorld;
     use crate::features::values::IntProvider;
     use crate::structures::processor::{BlockEntityModifier, PosRuleTest, ProcessorRule};
-    use crate::structures::template_data::TemplateBlock;
+    use crate::structures::template_data::{EntityInfo, TemplateBlock};
     use std::sync::LazyLock;
 
     static TEMPLATE: LazyLock<Template> = LazyLock::new(|| Template {
@@ -522,5 +558,80 @@ mod tests {
                 Some(if known { "outer_right" } else { "straight" })
             );
         }
+    }
+
+    static HOUSE: LazyLock<Template> = LazyLock::new(|| Template {
+        name: "test:house",
+        size: [2, 2, 3],
+        palettes: vec![Vec::new()],
+        block_entities: Vec::new(),
+        entities: vec![EntityInfo {
+            pos: [0.25, 1.0, 2.5],
+            block_pos: [0, 1, 2],
+            id: "minecraft:villager",
+            yaw: 30.0,
+            baby: true,
+            nbt: &[],
+        }],
+    });
+
+    /// Who lives in a template turns with it, stays in the block it stood in and
+    /// comes once: only in the box its block is in.
+    #[test]
+    fn a_villager_moves_into_its_house_once() {
+        let offset = BlockPos::new(100, 64, 200);
+        for rotation in [
+            Rotation::None,
+            Rotation::Clockwise90,
+            Rotation::Clockwise180,
+            Rotation::CounterClockwise90,
+        ] {
+            let block = transform(
+                BlockPos::new(0, 1, 2),
+                Mirror::None,
+                rotation,
+                BlockPos::new(0, 0, 0),
+            );
+            let block = block.offset(offset.x, offset.y, offset.z);
+            let mut world = TestWorld::default();
+            // The halves of the world west and east of its block's west side.
+            for (low, high) in [(-1000, block.x - 1), (block.x, 1000)] {
+                let mut settings = PlaceSettings::new(&HOUSE);
+                settings.rotation = rotation;
+                settings.ignore_entities = false;
+                settings.bounding_box = Some(BoundingBox {
+                    min_x: low,
+                    min_y: 0,
+                    min_z: -1000,
+                    max_x: high,
+                    max_y: 255,
+                    max_z: 1000,
+                });
+                let mut random = FeatureRandom::new(0);
+                let mut none = |_| {};
+                place_in_world(
+                    &mut world,
+                    offset,
+                    offset,
+                    &mut settings,
+                    &mut random,
+                    &mut none,
+                );
+            }
+            let [villager] = world.inhabitants[..] else {
+                panic!("{rotation:?}: {:?}", world.inhabitants);
+            };
+            let [x, y, z] = villager.pos.map(|at| at.floor() as i32);
+            assert_eq!(BlockPos::new(x, y, z), block, "{rotation:?}");
+            assert!(villager.baby);
+        }
+        assert_eq!(
+            transform_yaw(30.0, Mirror::None, Rotation::Clockwise90),
+            120.0
+        );
+        assert_eq!(
+            transform_yaw(30.0, Mirror::FrontBack, Rotation::None),
+            330.0
+        );
     }
 }

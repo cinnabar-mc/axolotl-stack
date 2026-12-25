@@ -43,6 +43,7 @@ use crate::world::generator::{
     DecorationRegion, Generator, JavaDimension, NativeBiome, ProtoChunk, QuartBiomes, SpawnPoint,
     WorldGenRegion,
 };
+use crate::world::known_structures::KnownStructure;
 use crate::world::{ChunkPos, WorldBounds};
 
 /// Blocks of the Nether. Bedrock's ends at the roof; Java's is as high again.
@@ -197,6 +198,10 @@ impl Generator for BedrockNether {
 
     fn decorates(&self) -> bool {
         true
+    }
+
+    fn structures_in(&self, pos: ChunkPos) -> Vec<KnownStructure> {
+        self.structures.known_in(self.seed, self, pos)
     }
 
     fn decorate(&self, region: &mut DecorationRegion<'_>) {

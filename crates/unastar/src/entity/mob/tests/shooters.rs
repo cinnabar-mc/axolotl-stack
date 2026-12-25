@@ -24,14 +24,15 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::fire;
 use crate::entity::mob::components::{
-    FloatWanderGoal, KnockbackPower, MeleeAttackGoal, OnHurt, RandomLookAroundGoal,
-    RandomStrollGoal, RangedAttackGoal, TargetNearbySensorConfig, TeleportConfig,
+    FloatWanderGoal, KnockbackPower, MeleeAttackGoal, NearestAttackableTargetGoal, OnHurt,
+    PrioritizedTargetGoal, RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal,
+    TargetNearbySensorConfig, TeleportConfig,
 };
 use crate::entity::mob::interaction::actions::MobActionQueue;
 use crate::entity::mob::state::{AttackTarget, Dead, LastHurt};
 use crate::entity::mob::*;
-use crate::entity::projectile::ProjectileFlight;
 use crate::entity::projectile::reflect::struck_by_player;
+use crate::entity::projectile::{ProjectileFlight, own};
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::collides_with_blocks;
 use crate::registry::collision::Aabb;
@@ -99,8 +100,7 @@ fn shot(a: &mut Arena, actor: &str, owner: Entity, feet: DVec3, velocity: DVec3)
     let projectile = spawn_mob(world, actor, feet, 0.0, SpawnCause::Spawned)
         .unwrap_or_else(|error| panic!("{actor}: {error}"));
     world.entity_mut(projectile).insert(Velocity(velocity));
-    let mut flight = world.get_mut::<ProjectileFlight>(projectile).unwrap();
-    flight.owner = Some(owner);
+    own(world, projectile, owner);
     projectile
 }
 
@@ -259,8 +259,9 @@ fn a_ghast_only_flies_where_it_fits() {
 
 /// `follow_range`: a mob whose target goal authors no `within_radius` keeps
 /// its target within its follow range (the blaze's 48, the ghast's, iron
-/// golem's and enderman's 64, the dolphin's 48 and the 1,024 of the bee and the
-/// turtle), one without the component within 16. (BDS
+/// golem's and enderman's 64, the dolphin's 48, the 1,024 of the bee and the
+/// turtle; the breeze's 32 and the piglins' and the ravager's 64 once their own
+/// radius is gone), one without the component within 16. (BDS
 /// 1.26.51's enderman kept chasing a player 17 to 40 blocks away.)
 #[test]
 fn mobs_keep_their_target_within_their_follow_range() {
@@ -273,6 +274,11 @@ fn mobs_keep_their_target_within_their_follow_range() {
         ("minecraft:bee", 52.0, true),
         ("minecraft:dolphin", 40.0, true),
         ("minecraft:turtle", 52.0, true),
+        ("minecraft:breeze", 28.0, true),
+        ("minecraft:breeze", 36.0, false),
+        ("minecraft:piglin", 52.0, true),
+        ("minecraft:piglin_brute", 52.0, true),
+        ("minecraft:ravager", 52.0, true),
         (SKELETON, 24.0, false),
     ] {
         let mut a = quiet(14, Difficulty::Normal, GameMode::Creative);
@@ -281,6 +287,14 @@ fn mobs_keep_their_target_within_their_follow_range() {
         a.world()
             .entity_mut(mob)
             .remove::<(RandomStrollGoal, TeleportConfig)>();
+        // These look for targets within a radius of their own, which goes first.
+        if identifier.contains("piglin")
+            || ["minecraft:breeze", "minecraft:ravager"].contains(&identifier)
+        {
+            a.world()
+                .entity_mut(mob)
+                .remove::<(NearestAttackableTargetGoal, PrioritizedTargetGoal)>();
+        }
         let cow = dummy(&mut a, COW, home + DVec3::X * 12.0);
         a.ticks(1);
         combat::hurt_mob(a.world(), mob, plain_hit(1.0, Some(cow)));
@@ -454,6 +468,90 @@ fn a_small_fireball_lights_the_ground_unless_griefing_is_off() {
             lights,
             "griefing {griefing}, by a player {by_player}"
         );
+    }
+}
+
+/// What a mob shot still follows `mobGriefing` when the mob is killed while it
+/// flies, or is not there after its chunk was loaded again: a ghast's fire is lit and
+/// a breeze's wind opens a trapdoor with the rule on, and neither with it off.
+#[test]
+fn a_shot_outlives_its_shooter_and_keeps_to_griefing() {
+    use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+    use crate::registry::block::StateValue;
+    let at = IVec3::new(4, 64, 4);
+    let from = DVec3::new(4.5, SURFACE + 3.0, 4.5);
+    for (griefing, loaded) in [(true, false), (false, false), (true, true), (false, true)] {
+        let case = format!("griefing {griefing}, loaded {loaded}");
+        let fly = |a: &mut Arena, mob: &str, projectile: &str| {
+            let shooter = dummy(a, mob, GROUND - DVec3::X * 8.0);
+            let ball = shot(a, projectile, shooter, from, DVec3::NEG_Y * 0.8);
+            assert!(combat::kill_mob(a.world(), shooter));
+            a.world().despawn(shooter);
+            let ball = if loaded {
+                let record = encode_for_tests(a.world(), ball);
+                a.world().despawn(ball);
+                restore_mob(a.world(), &record).unwrap()
+            } else {
+                ball
+            };
+            land(a, ball);
+        };
+        let mut a = quiet(7, Difficulty::Normal, GameMode::Creative);
+        a.world().resource_mut::<GameRules>().mob_griefing = griefing;
+        fly(&mut a, GHAST, SMALL_FIREBALL);
+        let fires = count_blocks(&mut a, "minecraft:fire", at, 0);
+        assert_eq!(fires == 1, griefing, "{case}: fire");
+
+        let mut a = quiet(7, Difficulty::Normal, GameMode::Creative);
+        a.world().resource_mut::<GameRules>().mob_griefing = griefing;
+        a.set_block(at, "minecraft:trapdoor");
+        fly(
+            &mut a,
+            "minecraft:breeze",
+            "minecraft:breeze_wind_charge_projectile",
+        );
+        let world = a.world();
+        let state = world.block_at(at).unwrap();
+        let trapdoor = world.registry().get_by_runtime_id(state).unwrap();
+        let open = trapdoor.state_value(state, "open_bit") == Some(StateValue::Byte(1));
+        assert_eq!(open, griefing, "{case}: a trapdoor");
+    }
+}
+
+/// A ghast's fireball that a player hit back is the player's for good: when that one is
+/// gone the ghast does not get it back, and it neither breaks nor lights a block.
+#[test]
+fn a_returned_fireball_whose_player_is_gone_spares_the_blocks() {
+    use crate::entity::components::Player;
+    use crate::entity::mob::persistence::encode_for_tests;
+    use crate::entity::mob::persistence::loose::SavedOwner;
+    use crate::world::scoreboard::PlayerUniqueId;
+    let ground = IVec3::new(4, 63, 4);
+    let from = DVec3::new(4.5, SURFACE + 5.0, 4.5);
+    for returned in [true, false] {
+        let mut a = quiet(7, Difficulty::Normal, GameMode::Creative);
+        let ghast = dummy(&mut a, GHAST, DVec3::new(-20.5, 70.0, -20.5));
+        // It is saved under an id, as after an autosave.
+        encode_for_tests(a.world(), ghast);
+        let ball = shot(&mut a, FIREBALL, ghast, from, DVec3::NEG_Y * 0.8);
+        if returned {
+            let world = a.world();
+            let player = world.spawn((Player, PlayerUniqueId(77))).id();
+            own(world, ball, player);
+            assert_eq!(world.get::<SavedOwner>(ball).unwrap().id, 77);
+            world.despawn(player);
+            // Somebody's arrival makes the server look for owners.
+            world.spawn((Player, PlayerUniqueId(78)));
+            a.ticks(1);
+            let flight = a.world().get::<ProjectileFlight>(ball).unwrap();
+            assert_ne!(flight.owner, Some(ghast));
+        }
+        land(&mut a, ball);
+        let whole = a.world().block_at(ground) == Some(block("minecraft:grass_block"));
+        assert_eq!(whole, returned, "returned {returned}");
+        if returned {
+            assert_eq!(count_blocks(&mut a, "minecraft:fire", ground, 3), 0);
+        }
     }
 }
 

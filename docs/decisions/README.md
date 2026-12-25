@@ -90,7 +90,7 @@ documents and still appear in code comments and research docs; the table maps th
 | [0094](0094-spawn-actors-without-a-living-body-as-projectiles.md) | Spawn actors without a living body the way projectiles are spawned | 2026-12-24 | proposed | |
 | [0096](0096-show-viewers-the-servers-view-of-a-player.md) | Show viewers the server's view of a player, when its client reports a change | 2026-12-24 | accepted | |
 | [0097](0097-compile-every-shipped-bedrock-feature.md) | Compile every shipped Bedrock feature, not only those the overworld reaches | 2026-12-24 | proposed | |
-| [0101](0101-bound-what-a-steering-client-reports-of-its-boat.md) | Bound what a steering client reports of its boat, and move minecarts on the server alone | 2026-12-24 | proposed | |
+| [0101](0101-bound-what-a-steering-client-reports-of-its-boat.md) | Bound what a steering client reports of its boat, and move minecarts on the server alone | 2026-12-24 | superseded by 0148 | |
 | [0102](0102-give-every-dimension-its-own-ecs-world.md) | Give every dimension its own ECS world, and carry the server-wide state into the one that runs | 2026-12-24 | proposed | |
 | [0103](0103-know-villages-by-what-villagers-claim.md) | Know a village by the beds, job sites and bells its villagers claim | 2026-12-24 | proposed | |
 | [0104](0104-step-a-driven-mount-once-a-server-tick.md) | A driven mount is stepped once a server tick, and a client that predicts it is corrected | 2026-12-24 | proposed | |
@@ -109,11 +109,15 @@ documents and still appear in code comments and research docs; the table maps th
 | [0131](0131-run-a-raid-in-memory-beside-its-village.md) | Run a raid in memory beside its village, with ordinary mobs as raiders | 2026-12-25 | proposed | |
 | [0132](0132-the-built-exit-portal-decides-after-a-crash.md) | Let the exit portal that is built decide, when the record of the dragon fight and the chunks disagree | 2026-12-25 | proposed | |
 | [0134](0134-keep-block-breaking-as-an-old-name.md) | Keep reading `block_breaking` as an old name of two exceptions | 2026-12-25 | proposed | |
+| [0135](0135-bound-every-trust-by-the-copys-own-simulation.md) | Bound every trust by the copy's own simulation | 2026-12-25 | proposed | |
 | [0136](0136-search-for-places-on-a-thread-of-its-own.md) | Search for structures and biomes on a thread of its own | 2026-12-25 | proposed | |
 | [0138](0138-count-a-row-as-finished-only-when-it-was-checked.md) | Count a parity row as finished only when it was checked, and let a row prove that it needs no recording | 2026-12-25 | proposed | |
 | [0140](0140-search-for-sky-light-from-the-side.md) | Search for sky light from the side when it is read, and store only how low each column is lit | 2026-12-25 | proposed | |
+| [0148](0148-row-a-boat-on-the-server-from-its-drivers-keys.md) | Row a boat on the server from its driver's keys, and take the place its client reports only within a tenth of a block | 2026-12-25 | proposed | |
 | [0143](0143-name-a-bundles-container-by-its-stack-id.md) | Keep a bundle's items in its own data and name its container by the stack ID | 2026-12-25 | proposed | |
 | [0145](0145-show-forms-as-the-clients-json-and-check-the-answers.md) | Let plugins show forms as the client's own JSON, and check every answer against the form | 2026-12-25 | accepted | |
 | [0149](0149-take-what-bds-does-not-ship-from-the-java-version-of-its-age.md) | Take what BDS does not ship from the Java version of its age | 2026-12-25 | proposed | |
+| [0151](0151-let-each-chunk-finish-its-block-work-before-the-next.md) | Let each chunk finish its block work before the next one starts, in one order all kinds of work share | 2026-12-25 | proposed | |
+| [0152](0152-number-the-blocks-of-packs-beside-the-vanilla-palette.md) | Number the blocks of packs beside the vanilla palette, and keep what no pack defines | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

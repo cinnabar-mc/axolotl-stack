@@ -62,10 +62,12 @@ pub struct Catalog {
 }
 
 /// Hash protocolgen reserves for `minecraft:unknown` in place of the native
-/// measurement; its own generator accepts exactly this difference
+/// table's, and the one BDS 1.26.51 sends for it
+/// (`docs/research/verification-answers-bds-1.26.51.md`, creative block picks);
+/// its own generator accepts exactly this difference
 /// (`data/internal/generator/native_blocks.go`).
-const UNKNOWN_BLOCK: &str = "minecraft:unknown";
-const UNKNOWN_BLOCK_HASH: u32 = u32::MAX - 1;
+pub(crate) const UNKNOWN_BLOCK: &str = "minecraft:unknown";
+pub(crate) const UNKNOWN_BLOCK_HASH: u32 = u32::MAX - 1;
 
 #[derive(Deserialize)]
 struct SemanticSources {

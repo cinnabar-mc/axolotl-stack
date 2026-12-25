@@ -8,6 +8,8 @@
 
 pub use wit_bindgen;
 
+// Functions of the WIT world have as many arguments as their packets have fields.
+#[allow(clippy::too_many_arguments)]
 #[doc(hidden)]
 pub mod bindings {
     wit_bindgen::generate!({
