@@ -238,7 +238,10 @@ fn a_new_viewer_is_told_the_held_item_as_on_bds() {
             "3e0101000000001cffff010a000003060044616d61676500000000000000000000000000",
         ),
     ]) {
-        h.hold(0, stack(&format!("minecraft:{item}"), count));
+        // With its block, as every stack of the running server.
+        let item = format!("minecraft:{item}");
+        let held = crate::server::game::world_stack(h.world(), &item, count).unwrap();
+        h.hold(0, held);
         h.tick();
         let name = format!("Viewer{viewer}");
         let mut joined = join(&mut h.server, viewer, &name, HOME + DVec3::X, None);
