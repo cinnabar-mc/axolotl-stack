@@ -816,13 +816,14 @@ fn a_boost_speeds_the_pig_up_and_wears_the_carrot() {
     let after = step(&mut a);
     assert!((after - walking).abs() < 1e-3, "{after} after the boost");
 
-    // The pig waits while the carrot wears out: 25 durability, 2 a boost.
+    // The pig waits while the carrot wears out, 2 a boost. BDS's item table
+    // gives it 26, and an item worn by all of its durability still works.
     a.world().entity_mut(pig).remove::<PlayerSteeredGoal>();
-    for boosts in 2..=13 {
+    for boosts in 2..=14 {
         assert_eq!(held(&mut a).item_id(), "minecraft:carrot_on_a_stick");
         use_held(&mut a);
         a.ticks(61);
-        if boosts < 13 {
+        if boosts < 14 {
             assert_eq!(durability_damage(&held(&mut a)), 2 * boosts);
         }
     }
