@@ -1087,6 +1087,9 @@ impl GameServer {
                 .chain()
                 .in_set(NetworkSendSet),
         );
+        // What clients did this tick that only modified ones do.
+        ecs.schedule_mut()
+            .add_systems(crate::protection::violations::settle_violations.in_set(NetworkSendSet));
         ecs.schedule_mut()
             .add_systems(cleanup_despawned_entities.in_set(CleanupSet));
         ecs.schedule_mut()
@@ -1473,6 +1476,7 @@ impl GameServer {
                 ender_chest,
                 windows: ContainerWindows::default(),
                 request_ids: RequestIdAssignments::default(),
+                violations: crate::protection::Violations::default(),
             })
             .id();
         // The streamed spawn still owes `PlayStatus(PlayerSpawn)`; the chunk

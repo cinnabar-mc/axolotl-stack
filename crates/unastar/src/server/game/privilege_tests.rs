@@ -2,6 +2,9 @@
 //! routes packets of players who have no operator rights, or have lost them,
 //! and looks at who may do what afterwards. The ways in and what closes each
 //! one are listed in `docs/research/privilege-audit.md`.
+//!
+//! The server of these tests has everything open that a configuration can open
+//! (`crate::protection`): no tier and no exception gives a right.
 
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;
@@ -83,6 +86,7 @@ fn server() -> (GameServer, Client, Client) {
     let mut server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
         operators: OWNER.map(str::to_owned).into_iter().collect(),
+        protection: crate::protection::Protection::loosest(),
         ..ServerConfig::default()
     });
     let mut owner = join(&mut server, OWNER_SESSION, "Owner", OWNER);

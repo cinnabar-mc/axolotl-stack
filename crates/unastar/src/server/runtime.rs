@@ -53,6 +53,10 @@ impl UnastarServer {
                 "`server.default_chunk_radius` is ignored: each player gets the view distance it requests, up to `server.max_chunk_radius`"
             );
         }
+        info!("{}", config.gameplay.summary());
+        for notice in config.gameplay.notices() {
+            warn!("{notice}");
+        }
 
         // Create ECS-based game server
         let mut server = GameServer::with_config(config.server_config());

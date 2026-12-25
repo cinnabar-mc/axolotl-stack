@@ -14,6 +14,7 @@ mod environment;
 mod hurt;
 mod input_tick;
 mod movement;
+mod protection;
 mod pvp;
 mod respawn;
 mod respawn_screen;

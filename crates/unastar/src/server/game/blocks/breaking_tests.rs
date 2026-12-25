@@ -26,8 +26,8 @@
 //!
 //! `testdata/bds-breaking-3.jsonl` (`tools/bds-sweep/scripts/breaking-3.txt`)
 //! puts other blocks where a break goes on: whether progress built over the
-//! air breaks them. These replays run in the `bds` breaking mode; the default
-//! `guarded` mode differs on purpose (decision 0056).
+//! air breaks them. These replays run in the `vanilla` tier; the default
+//! `standard` tier differs on purpose (decision 0056).
 
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
@@ -37,8 +37,8 @@ use jolyne::valentine::{
 use tokio::sync::mpsc::Receiver;
 
 use crate::entity::components::{EffectType, GameMode, HeldSlot, MainInventory};
+use crate::protection::{Protection, Tier};
 use crate::registry::BlockRegistry;
-use crate::server::config::BlockBreaking;
 use crate::server::game::test_support::{tick_until_loaded, tick_until_viewed};
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::world::rules::{GameRule, GameRules};
@@ -251,15 +251,15 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
-        Self::with_breaking(BlockBreaking::Bds)
+        Self::with_breaking(Tier::Vanilla)
     }
 
-    /// [`Harness::new`] with the survival breaking `mode` (the BDS captures
-    /// replay in [`BlockBreaking::Bds`]).
-    fn with_breaking(mode: BlockBreaking) -> Self {
+    /// [`Harness::new`] protected as `tier` (the BDS captures replay in
+    /// [`Tier::Vanilla`]).
+    fn with_breaking(tier: Tier) -> Self {
         let mut server = GameServer::with_config(ServerConfig {
             world: crate::world::WorldConfig::void_spawn_platform(1),
-            block_breaking: mode,
+            protection: Protection::of_tier(tier),
             ..ServerConfig::default()
         });
         let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
@@ -1064,7 +1064,7 @@ fn blocks_put_on_a_break_answer_like_bds() {
 }
 
 /// Hitting dark redstone ore lights it, and a break goes on through the ore
-/// going dark under it, also in the guarded mode, which starts again on
+/// going dark under it, also where breaking is guarded and starts again on
 /// another block.
 #[test]
 fn hitting_redstone_ore_lights_it_without_losing_the_break() {
@@ -1072,7 +1072,7 @@ fn hitting_redstone_ore_lights_it_without_losing_the_break() {
     use crate::entity::systems::BlockSource;
     use jolyne::valentine::{EnumsPlayerActionType, PlayerBlockActionData, types::BlockPos};
 
-    let mut h = Harness::with_breaking(BlockBreaking::Guarded);
+    let mut h = Harness::with_breaking(Tier::Standard);
     let (player, at) = (h.player, IVec3::new(2, -60, 0));
     h.hold(None);
     h.set(at, "minecraft:redstone_ore");

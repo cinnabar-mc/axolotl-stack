@@ -63,6 +63,26 @@ directory. The old sample's `[world.storage]` table and its `data_dir`,
 a configuration error: remove that table and use the supported `[world]` keys.
 Player storage remains configured separately under `[players]`.
 
+### Rules and protection
+
+`[gameplay]` says whose game a world plays and how much of what players can get away with is closed
+([decision 0114](../../docs/decisions/0114-choose-rules-and-protection-not-single-switches.md)):
+
+| Key | Values |
+|---|---|
+| `rules` | `"bedrock"` (BDS 1.26.51); `"java"` is planned |
+| `protection` | `"vanilla"`: BDS with its confirmed glitches. `"standard"` (default): without duplications and what only a modified client can do. `"competitive"`: also without glitches that give an edge, and judged tighter |
+| `exceptions` | single entries otherwise than the tier: `["allow:fast_breaking", "block:air_breaking"]`. An unknown name stops the start and lists the nearest ones |
+| `on_violation` | besides the right result, which a client always gets: `"correct"` nothing, `"log"` a line, `"kick"` also a kick for a client that goes on |
+
+[docs/guides/protection.md](../../docs/guides/protection.md) lists every glitch and check with its tier and its
+evidence. It is made from the register in `src/protection/register.rs`, the only place that knows them; code asks
+`Protection::of(world).allows(Exploit::…)`, or a `Guard` in a system. Today `competitive` closes nothing more than
+`standard`, because what only it closes is not built yet. The server logs the tier and the exceptions when it starts.
+`block_breaking`, the setting before this one, still works and logs what to write instead.
+
+No setting gives anybody rights or lifts the limits below.
+
 ## Client input limits
 
 Each joined session has its own bounded queue of decoded packets (512 packets). The
@@ -1172,9 +1192,10 @@ Survival breaking follows BDS input by input:
   at once if it is no slower than the progress built over the air.
 
 `server/game/blocks/breaking_tests.rs` replays BDS captures of all of this, one with a second
-player watching, with `[gameplay] block_breaking = "bds"`. The default, `"guarded"`
-([decision 0056](../../docs/decisions/0056-guarded-block-breaking.md)), changes two things a
-modified client could use: at most one input of progress counts per server tick since the
+player watching, in the `vanilla` protection tier. The default tier, `standard`, guards breaking
+([decision 0056](../../docs/decisions/0056-guarded-block-breaking.md)): it closes two things a
+modified client could use (`fast_breaking` and `air_breaking` in the
+[register](../../docs/guides/protection.md)). At most one input of progress counts per server tick since the
 progress began (a lagging client may catch up, never get ahead), and the progress begins again
 when the block at the position is no longer the one being broken.
 Block break/place intents dispatch before mutation; cancellation sends authoritative

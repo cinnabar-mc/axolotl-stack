@@ -293,7 +293,18 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                     None => filled.push((entity, handled.filled)),
                 }
             }
+            let refused = handled
+                .responses
+                .iter()
+                .any(|answer| answer.result != jolyne::valentine::EnumsItemStackNetResult::Success);
             respond(world, entity, handled, table.as_ref());
+            if refused {
+                crate::protection::report(
+                    world,
+                    entity,
+                    crate::protection::Exploit::FalseItemRequests,
+                );
+            }
         }
         if let Some((screen, before, after)) = block_window {
             super::containers::commit_window(world, entity, screen, &before, after);

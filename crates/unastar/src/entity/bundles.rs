@@ -52,6 +52,7 @@ pub struct PlayerBundle {
     pub ender_chest: EnderChestInventory,
     pub windows: ContainerWindows,
     pub request_ids: crate::server::game::RequestIdAssignments,
+    pub violations: crate::protection::Violations,
 }
 
 /// Bundle for spawning a basic living entity (mob).

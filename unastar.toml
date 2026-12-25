@@ -101,13 +101,29 @@ seed = 12345
 # platform_radius_chunks = 1
 
 [gameplay]
-# Survival block breaking:
-# - "guarded" (default): BDS's per-input breaking, but a client gets at most one
-#   input's worth of progress per server tick (flooding inputs does not break
-#   faster), and the progress begins again when the block being broken changes
-#   (progress built while aiming at air does not break a block placed there).
-# - "bds": exactly what BDS 1.26.51 does, both of the above included.
-block_breaking = "guarded"
+# Whose game this world plays: "bedrock" (what BDS 1.26.51 does). "java" is planned.
+rules = "bedrock"
+
+# How much of what players can get away with is closed:
+# - "vanilla": exactly what BDS does, its confirmed glitches included.
+# - "standard" (default): BDS's game without duplications and without what only a
+#   modified client can do, such as breaking blocks faster by flooding inputs.
+#   Honest players notice nothing.
+# - "competitive": also without glitches that give an edge, and judged tighter than BDS does.
+# No tier and no exception gives anybody operator rights or lifts the limits that
+# protect the server itself.
+protection = "standard"
+
+# Single glitches and checks to treat otherwise than the tier does, as "allow:<name>"
+# or "block:<name>". docs/guides/protection.md lists every name, what it does and which
+# tier closes it. An unknown name stops the start.
+# exceptions = ["allow:fast_breaking", "block:air_breaking"]
+exceptions = []
+
+# What follows when a client does what only a modified one does. It always gets the
+# right result; besides that: "correct" (default): nothing. "log": a line in the log.
+# "kick": the line, and a kick for a client that goes on.
+on_violation = "correct"
 
 [players]
 # Where Unastar stores per-player files (e.g. last known position).

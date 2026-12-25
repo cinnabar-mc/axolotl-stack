@@ -14,6 +14,7 @@ pub mod entity;
 pub mod item;
 pub mod network;
 pub mod plugin;
+pub mod protection;
 pub mod registry;
 pub mod server;
 pub mod storage;

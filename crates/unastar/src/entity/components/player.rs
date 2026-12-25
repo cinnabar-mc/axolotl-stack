@@ -324,12 +324,12 @@ pub struct BreakingState {
     /// did dirt put on the air of obsidian broken with a pickaxe 89 inputs
     /// before.
     pub idle_inputs: u32,
-    /// The guarded mode's limit on inputs of progress (see
-    /// [`BreakInputBudget`]); unused in BDS mode.
+    /// The limit on inputs of progress (see [`BreakInputBudget`]); unused
+    /// where `fast_breaking` is open (`crate::protection`).
     pub budget: BreakInputBudget,
 }
 
-/// The guarded breaking mode's cap: since the progress last began from zero,
+/// Guarded breaking's cap: since the progress last began from zero,
 /// at most one input of progress per server tick, counted from the tick of
 /// its first input (so a client that skipped ticks may catch up, never get
 /// ahead). A new progress may not count an input in a tick an earlier one
@@ -419,7 +419,7 @@ impl BreakingState {
         self.budget.restart();
     }
 
-    /// Guarded mode: the block at the position is no longer `self.block`
+    /// Guarded breaking: the block at the position is no longer `self.block`
     /// (another block, or one placed after the progress began over the
     /// air), so the progress begins again on it.
     pub fn retarget(&mut self, block: u32) {

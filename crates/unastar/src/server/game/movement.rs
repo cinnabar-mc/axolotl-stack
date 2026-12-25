@@ -43,6 +43,7 @@ use crate::entity::player_life::environment::PlayerFall;
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles, has_elytra};
 use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::Riding;
+use crate::protection::{Exploit, Guard};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ChunkManager;
 use crate::world::ecs::ChunkData;
@@ -84,6 +85,8 @@ pub(crate) struct MovementWorld<'a, 'w, 's> {
     table: Option<&'a MotionTable>,
     /// Players that ride: their mount moves them, whatever they report.
     riders: &'a Query<'w, 's, (), With<Riding>>,
+    /// Clients say where they are ([`Exploit::FalsePosition`] is open).
+    trusted: bool,
 }
 
 impl<'a, 'w, 's> MovementWorld<'a, 'w, 's> {
@@ -123,6 +126,7 @@ pub fn apply_movement(
     tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
     riders: Query<(), With<Riding>>,
+    mut guard: Guard,
 ) {
     let now = tick.map_or(0, |tick| tick.current);
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
@@ -132,6 +136,7 @@ pub fn apply_movement(
         registry: registry.as_deref(),
         table: table.as_deref(),
         riders: &riders,
+        trusted: guard.allows(Exploit::FalsePosition),
     };
     for (entity, input) in queue.0.drain(..) {
         match input {
@@ -197,8 +202,12 @@ pub fn apply_movement(
                 let Some(correction) =
                     process_auth_input(entity, &pk, &mut players, &mut events, &world)
                 else {
+                    guard.report(entity, Exploit::FalsePosition);
                     continue;
                 };
+                if correction.is_some() {
+                    guard.report(entity, Exploit::FalsePosition);
+                }
                 if let Some(correction) = correction
                     && let Ok(session) = sessions.get(entity)
                 {
@@ -316,7 +325,7 @@ fn process_auth_input(
     let situation = condition
         .as_ref()
         .map_or_else(Situation::default, |condition| {
-            situation_of(condition, flying)
+            situation_of(condition, flying || world.trusted)
         });
     let outcome = if riding {
         crate::entity::riding::seats::seated(old_pos)
@@ -467,7 +476,8 @@ fn judge_position(
 }
 
 /// What the movement authority reads about a player besides its movement;
-/// `flying` is the flight the input asks for, in a game mode that can fly.
+/// `flying` is the flight the input asks for, in a game mode that can fly, or a
+/// world that trusts its clients like flying ones.
 fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
     Situation {
         flight: flying || *condition.mode == GameMode::Spectator,

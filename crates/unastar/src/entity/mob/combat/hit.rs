@@ -41,6 +41,7 @@ use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
 use crate::item::ItemStack;
+use crate::protection::{Exploit, Protection, report};
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
 
@@ -126,7 +127,10 @@ pub fn player_attack(
                 .map(|hitbox| distance_sq(&hitbox.at(feet)))
                 .fold(distance_sq(&mob_box), f64::min)
         });
-    if nearest_sq > constants::MELEE_REACH * constants::MELEE_REACH {
+    if nearest_sq > constants::MELEE_REACH * constants::MELEE_REACH
+        && !Protection::of(world).allows(Exploit::DistantHits)
+    {
+        report(world, player, Exploit::DistantHits);
         return;
     }
     let held = held_item(world, player).cloned();
