@@ -38,13 +38,14 @@ use super::rules::BlockSet;
 use super::slime_chunk::is_slime_chunk;
 use crate::dimension;
 use crate::entity::mob::constants::{
-    ANIMAL_GRASS_WALK_TARGET, ANIMAL_WALK_TARGET_OFFSET, MAGMA_BLOCK, MAGMA_WALK_TARGET,
-    MOB_WALK_TARGET, MONSTER_SPAWN_BRIGHTNESS_LIMIT, MONSTER_WALK_TARGET_BASE,
-    SLIME_CHUNK_MAX_FEET_Y, SPAWN_REFUSING_BLOCKS, SPAWN_UNSAFE_GROUND, SPAWN_WITHER_ROSE,
+    ANIMAL_GRASS_WALK_TARGET, ANIMAL_WALK_TARGET_OFFSET, MAGMA_WALK_TARGET, MOB_WALK_TARGET,
+    MONSTER_SPAWN_BRIGHTNESS_LIMIT, MONSTER_WALK_TARGET_BASE, SLIME_CHUNK_MAX_FEET_Y,
+    SPAWN_REFUSING_BLOCKS, SPAWN_UNSAFE_GROUND, SPAWN_WITHER_ROSE,
 };
 use crate::entity::mob::native::SpawnClass;
 use crate::entity::systems::physics::BlockSource;
 use crate::registry::BlockRegistry;
+use crate::registry::block::BlockId;
 use crate::world::light::{block_light, brightness, brightness_with_darken};
 
 /// How far the sky counts as darkened while it rains, for monsters and for
@@ -153,13 +154,11 @@ fn class_walk_target(class: SpawnClass, grass: bool, magma: bool, brightness: f3
 /// `pos`, for goals that rank blocks by it (`behavior.flee_sun`).
 pub fn walk_target_value(world: &World, class: SpawnClass, fire_immune: bool, pos: IVec3) -> f32 {
     let below = world.block_at(pos - IVec3::Y);
-    let is = |name: &str| {
-        below.is_some_and(|id| BlockSet::named(world.registry(), &[name]).contains(id))
-    };
+    let is = |block: BlockId| below.is_some_and(|state| world.registry().is(state, block));
     class_walk_target(
         class,
-        is("minecraft:grass_block"),
-        !fire_immune && is(MAGMA_BLOCK),
+        is(BlockId::GRASS_BLOCK),
+        !fire_immune && is(BlockId::MAGMA),
         dimension::rules(world).brightness_of(brightness(world, pos)),
     )
 }

@@ -22,7 +22,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Commands](#commands) | 82 | 0 | 15 | 28 | 38 | 1 | 81.5% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 8 | 42 | 100 | 45 | 36 | 74.4% | 45 | 23.1% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
-| [Gameplay systems](#gameplay-systems) | 72 | 1 | 39 | 30 | 1 | 1 | 43.7% | 1 | 1.4% |
+| [Gameplay systems](#gameplay-systems) | 72 | 1 | 38 | 31 | 1 | 1 | 45.1% | 1 | 1.4% |
 
 ## Where to help
 
@@ -92,11 +92,11 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 233 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
-**Gameplay systems**: 28 open rows free, 12 claimed.
+**Gameplay systems**: 27 open rows free, 12 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| mobs | 8 | 0 | 8 |
+| mobs | 7 | 0 | 7 |
 | player (part claimed) | 7 | 0 | 7 |
 | world (part claimed) | 5 | 1 | 4 |
 | crafting (part claimed) | 3 | 0 | 3 |
@@ -2066,7 +2066,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | crafting | 12 | 0 | 4 | 7 | 1 | 0 | 66.7% | 1 | 8.3% |
 | interface | 6 | 0 | 2 | 4 | 0 | 0 | 66.7% | 0 | 0.0% |
-| mobs | 10 | 0 | 8 | 2 | 0 | 0 | 20.0% | 0 | 0.0% |
+| mobs | 10 | 0 | 7 | 3 | 0 | 0 | 30.0% | 0 | 0.0% |
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | platform | 6 | 0 | 3 | 3 | 0 | 0 | 50.0% | 0 | 0.0% |
 | player | 17 | 0 | 9 | 8 | 0 | 0 | 47.1% | 0 | 0.0% |
@@ -2090,10 +2090,10 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 - `mobs.game_events`: nothing is heard of: items put on or taken off (equip), gliding, jukeboxes, blocks a dispenser, a mob or a growing plant sets, brushes on blocks
 - `mobs.leads`: the pull of the quad_dampened spring is the dampened one's, and rotation_adjustment does nothing on a dampened one; a mob that floats (the happy ghast) is only pulled; no interaction event for a lead taken off or cut
-- `mobs.natural_spawning`: caps, herds, brightness and despawning work for implemented mobs; block identities resolved by name string; rules with is_experimental or biome filters other than tags and snow cover never spawn
 - `mobs.pathfinding`: mobs climb ladders and vines they walk into but do not look for them; block identities resolved by name string; paths over water cells and across the shore, whose costs are not measured
 - `mobs.patrols_and_phantoms`: nothing of it is compared with BDS. Ask BDS: how often the wandering trader comes over ten days with a player and with a village, and where it appears; a patrol in a world older than 100 minutes: when it comes, how many it has, how it moves in its first five minutes, and whether one comes on Peaceful
-- 3 more partial rows with other gaps (see [systems.toml](systems.toml))
+- `mobs.raids`: BDS's own raid records are neither read nor written
+- 2 more partial rows with other gaps (see [systems.toml](systems.toml))
 
 **performance**
 

@@ -20,7 +20,7 @@ use bevy_ecs::prelude::*;
 use super::ai::Candidate;
 use super::components::Home;
 use super::components::color::color_of;
-use super::constants::{DYE_ITEMS, FIRE_IMMUNE_CAUSES, HURT_TICKS, MAGMA_BLOCK};
+use super::constants::{DYE_ITEMS, FIRE_IMMUNE_CAUSES, HURT_TICKS};
 use super::raid::Raider;
 use super::state::{AttackTarget, LastHurt};
 use super::trade::Trades;
@@ -29,6 +29,7 @@ use crate::entity::components::{
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::systems::BlockSource;
+use crate::registry::block::BlockId;
 use crate::world::ecs::ChunkManager;
 use crate::world::rules::WorldTime;
 use crate::world::weather::{self, sky};
@@ -220,13 +221,7 @@ fn on_magma(world: &World, entity: Entity) -> Option<bool> {
     }
     let below = (feet - DVec3::Y * 0.1).floor().as_ivec3();
     let state = world.block_at(below)?;
-    let registry = world.registry();
-    Some(
-        registry
-            .get_by_runtime_id(state)
-            .zip(registry.get_by_name(MAGMA_BLOCK))
-            .is_some_and(|(block, magma)| block.id == magma.id),
-    )
+    Some(world.registry().is(state, BlockId::MAGMA))
 }
 
 /// Whether fire, burning, lava or magma hurt the actor within the last hurt

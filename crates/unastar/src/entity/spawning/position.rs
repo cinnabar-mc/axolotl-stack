@@ -4,6 +4,7 @@
 use bevy_ecs::prelude::World;
 use glam::{DVec3, IVec3};
 use unastar_data::blocks::{BlockData, StateValue};
+use unastar_rules::movement::BlockKind;
 
 use super::rules::SpawnEntry;
 use crate::entity::mob::constants::{
@@ -136,12 +137,17 @@ pub(super) fn spawn_position_ok(
     {
         return false;
     }
-    let ground_name = blocks
-        .get_by_runtime_id(ground)
-        .map(|entry| entry.string_id.as_str());
+    if entry.avoids_bubbles
+        && world.block_at(feet).is_some_and(|state| {
+            let kind = unastar_data::motion::block(state).kind;
+            matches!(kind, BlockKind::BubbleColumn { .. })
+        })
+    {
+        return false;
+    }
     if matches!(
-        ground_name,
-        Some("minecraft:bedrock" | "minecraft:invisible_bedrock" | "minecraft:barrier")
+        blocks.block_id(ground),
+        Some(BlockId::BEDROCK | BlockId::INVISIBLE_BEDROCK | BlockId::BARRIER)
     ) {
         return false;
     }

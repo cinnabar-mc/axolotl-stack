@@ -387,3 +387,52 @@ fn axolotls_spawn_over_clay_in_lush_caves() {
         assert_eq!(found > 0, spawns, "{found} axolotls");
     }
 }
+
+/// `disallow_spawns_in_bubble`: an axolotl's place is refused in a bubble column,
+/// a glow squid's, whose rule does not say so, is not.
+#[test]
+fn an_axolotl_does_not_spawn_in_a_bubble_column() {
+    use super::super::position::spawn_position_ok;
+    let (mut server, _rx) = sea("minecraft:lush_caves", 6, 8, 31);
+    // The chunks around tick from the first tick on.
+    server.tick();
+    let registry = BlockRegistry::vanilla();
+    let state = |name: &str| registry.default_state_id_by_name(name).unwrap();
+    let world = server.ecs.world_mut();
+    let rules = world.resource::<NaturalSpawnRules>().clone();
+    let players = [DVec3::new(40.5, 64.0, 0.5)];
+    for (identifier, avoids) in [("minecraft:axolotl", true), ("minecraft:glow_squid", false)] {
+        let mut entry = rules
+            .entries
+            .iter()
+            .find(|entry| &*entry.identifier == identifier)
+            .expect(identifier)
+            .clone();
+        assert_eq!(entry.avoids_bubbles, avoids, "{identifier}");
+        // The kind of ground is another test's.
+        entry.on_blocks = Default::default();
+        entry.above_blocks = None;
+        for (name, bubbles) in [
+            ("minecraft:water", false),
+            ("minecraft:bubble_column", true),
+        ] {
+            fill(world, 65..=70, state(name));
+            let feet = IVec3::new(8, 66, 8);
+            let fits = spawn_position_ok(world, registry, &entry, feet, 8, &players);
+            assert_eq!(fits, !(avoids && bubbles), "{identifier} in {name}");
+        }
+    }
+}
+
+/// Every condition of the vanilla rules is one this server evaluates.
+#[test]
+fn every_vanilla_spawn_rule_is_understood() {
+    let (server, _rx) = build_server(&Terrain::plains(1), 32);
+    let rules = server.ecs.world().resource::<NaturalSpawnRules>();
+    let left: Vec<_> = rules
+        .unsupported
+        .iter()
+        .map(|e| (&e.source, &e.reason))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
