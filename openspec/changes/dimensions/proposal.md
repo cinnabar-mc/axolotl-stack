@@ -51,7 +51,7 @@ The work is 12 lanes ([tasks.md](tasks.md)). After the first two, nine run side 
 - Crates: `unastar` (nearly all of it), `unastar-api` and `example-plugin` (0.3.0), `unastar_bedrock_codegen` (Nether rules),
   `unastar-data` (measured rules of the dimensions). `jolyne` and `valentine` have what is needed.
 - Other lanes: block and actor code written for one world stays right, so open branches merge. Lane 3 waits for #145 and
-  #146, lane 8 for #167.
+  #146.
 - Memory: up to three chunk sets, and three of the Java-style generator's sessions, which never forget a chunk (0034).
 
 ### Parity rows

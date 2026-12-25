@@ -1,6 +1,6 @@
 # Parity rows each lane closes
 
-Counted with a script over `docs/parity/*.toml` at `39d8448d`. "Open" is `missing` or `partial`. Patterns are full matches
+Counted with a script over `docs/parity/*.toml` at `1b69a443`. "Open" is `missing` or `partial`. Patterns are full matches
 of row ids. `partial, gap gone` means that the row's text about dimensions, portals or the Nether goes, while other gaps
 keep it partial. `verified` needs a committed BDS capture that a test compares with, so it depends on
 [bds-questions.md](bds-questions.md).
@@ -23,7 +23,7 @@ keep it partial. `verified` needs a committed BDS capture that a test compares w
 | | entities, items | `minecraft:strider`, `minecraft:strider/*` without `spawn_rules`, `minecraft:strider_spawn_egg/spawn_egg` | 49 | done, partial where riding or breeding is another lane's |
 | | systems | `mobs.natural_spawning` | 1 | partial, gap gone |
 | 8 Bedrock-style generation | worldgen | `bedrock/nether/*` (30), `bedrock/end/*` (2) | 32 | done; verified with Q23 |
-| | worldgen | `bedrock/feature/{crimson,warped,nether}_*` | 12 | done (#167 brings them to partial) |
+| | worldgen | `bedrock/feature/{crimson,warped,nether}_*` | 12 | done |
 | 9 The End in play | entities | `minecraft:shulker`, `minecraft:shulker_bullet` and their sub-rows | 31 | done |
 | | blocks, items | `minecraft:chorus_flower`, `minecraft:shulker_spawn_egg/spawn_egg` | 2 | done |
 | 10 Dragon fight | systems | `mobs.end_fight` | 1 | done; verified with Q21 |

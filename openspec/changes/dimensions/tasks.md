@@ -5,7 +5,7 @@ One section is one lane. Paths without a crate are in `crates/unastar/src/`. Typ
 [bds-questions.md](bds-questions.md).
 
 ```
-now ──► 8 Bedrock-style generation (needs #167) ───────────────────────────────►
+now ──► 8 Bedrock-style generation ────────────────────────────────────────────►
 now ──► 1 Worlds ──► 2 Crossing ─┬► 4 Nether portals ──────────────────────────►
                 │                ├► 5 End portals ──► 10 Dragon fight ─────────►
                 │                ├► 7 The Nether in play
@@ -134,7 +134,7 @@ Files: `entity/spawning/*`, `entity/mob/` (strider). Depends on: 2. Needs: Q11, 
 ## 8. Bedrock-style Nether and End generation
 
 Files: `crates/unastar_bedrock_codegen/`, `world/generator/bedrock/`, `world/generator/terrain*` (the shared terrain core for
-the Nether). Depends on: #167; `Dimension` of 1 only at the end. Needs: Q23.
+the Nether). Depends on: nothing; `Dimension` of 1 only at the end. Needs: Q23.
 
 - [ ] 8.1 Claims for the lane's rows
 - [ ] 8.2 The model keeps the Nether's and the End's biomes and rules (`OVERWORLD_TAGS` becomes a table by dimension); `run_pass` takes the dimension; the Overworld's generated code and output hash do not change

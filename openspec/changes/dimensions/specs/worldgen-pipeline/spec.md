@@ -36,6 +36,6 @@ One `ChunkGenerationWorker` SHALL serve every dimension of a server on a fixed n
 
 #### Scenario: Requests of two dimensions
 - **WHEN** the columns (0, 0) of the Overworld and of the Nether are requested together
-- **THEN** each request returns a column of its own dimension, and neither waits for the other to finish
+- **THEN** each request returns a column of its own dimension, and neither is held back because the other is in flight
 
 Evidence: crates/unastar/src/world/ecs/generation_worker.rs (`generation_threads`, `run_worker`, `pool_generates_requested_chunks`, `pool_generates_air_outside_world_bounds`, `auto_thread_count_is_bounded`), crates/unastar/src/world/generator/pipeline.rs (`ChunkPipeline::generate_within`), crates/unastar/src/world/ecs/manager.rs
