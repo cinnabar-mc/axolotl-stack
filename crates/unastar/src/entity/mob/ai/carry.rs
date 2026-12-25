@@ -25,6 +25,7 @@ use super::goals::GoalContext;
 use super::sensing::{Sight, first_hit};
 use crate::entity::mob::components::{OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
+use crate::entity::mob::state::Dead;
 use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::registry::collision::block_collision_aabbs;
@@ -143,7 +144,12 @@ pub fn finish(world: &mut World, mob: Entity, work: CarryWork) {
     }
 }
 
+/// Every mob of the tick chose before anything it asked for was done: another
+/// one may have the block by now, or this one may be dead.
 fn take(world: &mut World, mob: Entity, pos: IVec3, state: u32) {
+    if world.block_at(pos) != Some(state) || world.get::<Dead>(mob).is_some() {
+        return;
+    }
     let Some(stack) = block_stack(world, state) else {
         return;
     };
@@ -156,6 +162,10 @@ fn take(world: &mut World, mob: Entity, pos: IVec3, state: u32) {
 }
 
 fn place(world: &mut World, mob: Entity, pos: IVec3) {
+    // Another mob may have put its block there in this tick.
+    if world.block_at(pos) != Some(*AIR) {
+        return;
+    }
     let Some(state) = carried(world, mob) else {
         return;
     };

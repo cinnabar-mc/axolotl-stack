@@ -1248,8 +1248,24 @@ impl Arena {
         rules
             .set_value("randomtickspeed", GameRuleValue::Int(0))
             .expect("randomtickspeed is a game rule");
+        arena.open_the_sky();
         arena.clear();
         arena
+    }
+
+    /// Take away what the void world has over the arena, its spawn platform (y 0
+    /// to 15): the sweep clicked in the open, where a mushroom has too much
+    /// light to stand on stone.
+    fn open_the_sky(&mut self) {
+        let air = entry("minecraft:air").default_state_id;
+        let world = self.0.world();
+        for at in reached().filter(|at| at.y == 0) {
+            for y in 0..16 {
+                super::blocks::write_block(world, (ORIGIN + at).with_y(y), air, false);
+            }
+            let light = world.brightness_at(ORIGIN + at + IVec3::Y);
+            assert_eq!(light, Some(crate::world::light::MAX_LIGHT), "over {at}");
+        }
     }
 
     /// Put the floor back and drop what the last click left behind: block

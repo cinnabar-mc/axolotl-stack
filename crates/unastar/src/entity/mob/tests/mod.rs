@@ -22,7 +22,8 @@
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
-//! the hoglin, piglin and piglin brute ([`nether`]), and
+//! the hoglin, piglin and piglin brute ([`nether`]), what mobs take and hold
+//! while it changes hands ([`items_kept`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
@@ -46,6 +47,7 @@ mod golems;
 mod hostile;
 mod illagers;
 mod interaction;
+mod items_kept;
 mod leads;
 mod nether;
 mod passive;

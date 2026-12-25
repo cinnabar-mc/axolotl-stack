@@ -155,6 +155,14 @@ impl ChunkLoader {
         self.load_queue.retain(keep);
     }
 
+    /// Queues a column that failed to load again, behind the others, if it is
+    /// still in view and missing.
+    pub(super) fn requeue(&mut self, pos: (i32, i32)) {
+        if self.in_view(pos) && !self.loaded.contains(&pos) && !self.wants(pos) {
+            self.load_queue.push(pos);
+        }
+    }
+
     /// Mark a chunk as loaded.
     pub fn mark_loaded(&mut self, x: i32, z: i32) {
         self.loaded.insert((x, z));
