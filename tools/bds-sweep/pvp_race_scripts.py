@@ -782,6 +782,8 @@ def switched(act, prepare, tidy=None, batches=True):
 NO_COW = ['cmd /tp @e[type=cow] 45 -60 45', 'cmd /kill @e[type=cow]']
 SWORDS = [item(0, 'air'), item(1, 'diamond_sword')]
 THROWN = [item(0, 'snowball', 16), item(1, 'egg', 16)]
+# BDS goes on mining until the client stops, also a block set there later.
+STOP = 'input act=abort:-1,-60,0,5'
 # West of A, out of everybody's way.
 SPOT = '-1,-61,0'
 SPOT_UP = '-1 -60 0'
@@ -833,6 +835,7 @@ def switch_break_cases():
             s.at(t - 12, 'A', f'select {first}')
             for line in [' ; '.join(lines)] if batched else lines:
                 s.at(t, 'A', line)
+            s.at(t + 17, 'A', STOP)
             s.at(t + 19, 'A', 'cmd /kill @e[type=item]')
         cases[name] = build
 
@@ -857,6 +860,7 @@ def switch_break_cases():
             last = f'input act=predict:{at}'
             for line in {'EI': [f'select {other}', last], 'IE': [last, f'select {other}'], 'I': [last]}[order]:
                 s.at(t + 8, 'A', line)
+            s.at(t + 17, 'A', STOP)
             s.at(t + 19, 'A', 'cmd /kill @e[type=item]')
         cases[name] = build
 
@@ -869,20 +873,29 @@ def switch_break_cases():
 
 
 def switch_stack_cases():
-    """A diamond sword comes into the held slot, for a wooden one, by a stack request, with no hotbar switch."""
+    """A diamond sword comes into the held slot, for a wooden one, by a stack request (S), with no hotbar switch. The attack names the item the
+    slot had before (`old`) or the one that comes (`new`)."""
     cases = {}
-    for order in itertools.permutations('SKI'):
-        name = ''.join(order)
 
-        def build(s, t, order=order):
+    def add(name, lines, silent=0):
+        def build(s, t):
             for line in [item(0, 'wooden_sword'), 'cmd /replaceitem entity RaceA slot.inventory 0 diamond_sword 1']:
                 s.at(t - 21, 'A', line)
             s.at(t - 12, 'A', 'select 0')
             s.at(t - 10, 'A', 'interact')
-            for letter in order:
-                s.at(t, 'A', {'S': 'swap 9 0', 'K': 'attack B', 'I': 'input'}[letter])
+            for line in lines:
+                s.at(t, 'A', line)
+            for k in range(silent):
+                s.at(t + 1 + k, 'A', 'noinput')
             s.at(t + 12, 'A', 'close')
         cases[name] = build
+
+    for claim, named in (('old', 0), ('new', 9)):
+        words = {'S': 'swap 9 0', 'K': f'attack B item={named}', 'I': 'input'}
+        for order in itertools.permutations('SKI'):
+            add(f"{''.join(order)}-{claim}", [words[letter] for letter in order])
+        add(f'KS-{claim}-silent', ['noinput', words['K'], words['S']], silent=5)
+    add('S-silent', ['noinput', 'swap 9 0'], silent=5)
     return cases
 
 
@@ -901,6 +914,7 @@ def command_after_input_cases():
             s.at(t - 12, 'A', 'select 1')
             for line in lines:
                 s.at(t, 'A', line)
+            s.at(t + 17, 'A', STOP)
             s.at(t + 19, 'A', 'cmd /kill @e[type=item]')
         cases[name] = build
     return cases
@@ -997,7 +1011,7 @@ ORDERED = {
 }
 # What one session plays.
 ORDER_CASES = {'switch-hit': ['switch-attack', 'switch-attack-cow'], 'switch-other': ['switch-use', 'switch-place', 'switch-break', 'switch-stack', 'command-after-input'],
-               'silent': ['silent'], 'pilot': list(ORDERED)}
+               'breaks': ['switch-break', 'switch-stack', 'command-after-input'], 'silent': ['silent'], 'pilot': list(ORDERED)}
 
 
 def script(case: str, trials: int, edge: float = 3.0) -> str:
