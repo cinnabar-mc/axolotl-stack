@@ -549,7 +549,7 @@ With the back turned the shield does nothing: 12 damage, the ordinary push of 0.
 
 ### A raid
 
-[`raid_normal`: a village of three beds, three villagers and a bell on flat ground, a player who gets Bad Omen in it and
+[`raid_normal`, `raid_easy`, `raid_hard`: a village of three beds, three villagers and a bell on flat ground, a player who gets Bad Omen in it and
 kills every wave 200 ticks after it came; no zombie or golem near]
 
 | Tick (normal) | What |
@@ -567,8 +567,10 @@ kills every wave 200 ticks after it came; no zombie or golem near]
 | 45 later, for 600 ticks | the villagers come out and let off fireworks, one every 10 to 60 ticks among three |
 
 - A wave appears together, 52 to 72 blocks from the bell, each raider on a block of its own up to nine blocks from the others, on the ground.
-- **The waves** (normal, five of them, the same in both sessions and as in #204): 4 pillagers; 3 pillagers and 2 vindicators; 3 pillagers and a ravager; 3 pillagers and 3
-  witches; 4 vindicators, an evoker, a ravager and a ravager with a pillager on it.
+- **The waves**, the same in both sessions of each difficulty and as in #204: 4 pillagers; 3 pillagers and 2 vindicators; 3 pillagers and a ravager;
+  3 pillagers and 3 witches; 4 vindicators, an evoker, a ravager and a ravager with a pillager on it; 5 pillagers, 2 vindicators and an evoker;
+  6 vindicators, 2 evokers, a witch, a ravager with a pillager and one with an evoker on it. **Easy has the first three, normal five, hard all seven**, at the
+  same ticks.
 - Two sessions agree in every raider and within one tick in every step; where a wave comes and when the bell rings differ.
 
 Ours (#204) waits 600 ticks before the first wave instead of 300, shows the end for 200 instead of 600, and has nobody ring the bell.
