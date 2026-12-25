@@ -788,6 +788,8 @@ fn a_witch_heals_raiders() {
 fn raiders_go_through_the_village() {
     for kind in ["vindicator", "evocation_illager", "witch", "ravager"] {
         let (mut a, _, _) = village(74, GameMode::Creative);
+        // An evoker keeps 8 blocks from any player.
+        a.move_player(GROUND - DVec3::X * 20.0);
         let feet = GROUND + DVec3::X * 34.0;
         let event = "minecraft:spawn_for_raid";
         let identifier = format!("minecraft:{kind}");

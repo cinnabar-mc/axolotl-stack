@@ -127,7 +127,7 @@ const LONGEST_TICKS: u64 = 48_000;
 const END_TICKS: u32 = 600;
 /// Ticks between two rings of the bell while a wave gathers: the least and the most
 /// of the 31 recorded.
-const TOLL_TICKS: RangeInclusive<u32> = 63..=100;
+const TOLL_TICKS: RangeInclusive<u32> = 60..=100;
 /// Where a wave comes: this far from the middle of the village and up or down,
 /// on one of so many random columns, and the room it needs. Each raider has a
 /// block of its own at most so far from there.

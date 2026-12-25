@@ -863,7 +863,16 @@ mod tests {
     #[test]
     fn a_villager_takes_the_path_and_goes_round_a_step() {
         let table = PathBlockTable::new(BlockRegistry::vanilla());
-        let mut blocks = TestBlocks::floor("minecraft:grass_block", 0);
+        let ground = || {
+            let mut blocks = TestBlocks::floor("minecraft:grass_block", 0);
+            for x in -9..=9 {
+                for z in -9..=9 {
+                    blocks.set(IVec3::new(x, 0, z), "minecraft:grass_block");
+                }
+            }
+            blocks
+        };
+        let mut blocks = ground();
         // A path beside the straight line, two blocks to the south.
         for x in -5..=5 {
             blocks.set(IVec3::new(x, 0, 2), "minecraft:grass_path");
@@ -891,7 +900,7 @@ mod tests {
         assert_eq!(widest(None, &blocks), (0.5, 1.0));
         assert_eq!(widest(Some(&preferred), &blocks).0, 2.5);
 
-        let mut blocks = TestBlocks::floor("minecraft:grass_block", 0);
+        let mut blocks = ground();
         for z in -1..=1 {
             blocks.set(IVec3::new(0, 1, z), "minecraft:stone");
         }

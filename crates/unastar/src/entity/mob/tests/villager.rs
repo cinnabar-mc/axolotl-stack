@@ -24,7 +24,8 @@ use crate::entity::effects;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::village::{MingleGoal, SleepGoal, WorkComposterGoal, WorkGoal};
 use crate::entity::mob::components::{
-    EnvironmentSensorConfig, RandomStrollGoal, RangedAttackGoal, SelfEvent, TransformationDue,
+    AvoidMobTypeGoal, EnvironmentSensorConfig, RandomStrollGoal, RangedAttackGoal, SelfEvent,
+    TransformationDue,
 };
 use crate::entity::mob::events::{fire_named, is_family};
 use crate::entity::mob::gear::inventory::MobInventory;
@@ -545,7 +546,8 @@ fn mobs_open_a_door_on_their_way_and_close_it_behind_them() {
     hurt_mob(a.world(), brute, blow);
     comes_through_the_door(&mut a, brute);
 
-    // The other openers, sent after the player as the brute goes.
+    // The other openers, sent after the player as the brute goes. The evoker keeps 8
+    // blocks from players otherwise.
     for identifier in [
         "minecraft:piglin",
         "minecraft:evocation_illager",
@@ -557,7 +559,7 @@ fn mobs_open_a_door_on_their_way_and_close_it_behind_them() {
         let mob = a.adult(identifier, GROUND);
         a.world()
             .entity_mut(mob)
-            .remove::<(EnvironmentSensorConfig, RangedAttackGoal)>();
+            .remove::<(EnvironmentSensorConfig, RangedAttackGoal, AvoidMobTypeGoal)>();
         super::row_facets::borrow_hunt(&mut a, mob, "minecraft:piglin_brute");
         comes_through_the_door(&mut a, mob);
     }
