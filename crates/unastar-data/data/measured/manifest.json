@@ -6595,10 +6595,15 @@
      "path": "infested/infested_break.json",
      "rows": 20,
      "sha256": "d44e1f15b15f41401150d42125cb69da8cead102a2bf884bb4c70f1ae602f2cc"
+    },
+    {
+     "path": "infested/infested_release.json",
+     "rows": 81,
+     "sha256": "a1b5b2daed458a68b5c96dcc2068a28183a038a4d1baf41fb3872a22bb5da571"
     }
    ],
-   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 25eefa4a20c6b80c1cc8705f819182708917ed33",
-   "method": "circuits replayed tick by tick: sweep.py scenarios --family <redstone family> (tools/bds-sweep/circuits.py): each circuit is built in a cell of its own with block updates (`build`), left `wait` ticks, then run for a `timeline` of N server ticks in which `events` ([tick, event]) are applied at their tick and every `watch` offset is read once per tick after them. `trace` lists [tick, watch index, block, states] for the first read and every change. `witness` is the tick (2 or 3) at which a dust beside a redstone block set at tick 0 outside the cells lit in the same wave: BDS works redstone every other tick, and an update shows at the reads whose tick has the parity of `witness`. Offsets are relative to the cell origin on the superflat grass (the floor is y=-1); `minecraft:` is left out of block names. Round 4 rows also keep `items` (the item actors that ended in the cell, [item, data, count]) and `actors` (for timelines with an actor box: [tick, [[id, type, dx, dy, dz, vx, vy, vz, health], ...]] whenever the actors in the cell changed; positions relative to the cell origin).",
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 25eefa4a20c6b80c1cc8705f819182708917ed33; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at f050adb8eff3ea1b1c4576b93af9c1120569468e; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at b03ef1ca3d7dab2a69b63bc6b82c84c4b7e7352b",
+   "method": "circuits replayed tick by tick: sweep.py scenarios --family <redstone family> (tools/bds-sweep/circuits.py): each circuit is built in a cell of its own with block updates (`build`), left `wait` ticks, then run for a `timeline` of N server ticks in which `events` ([tick, event]) are applied at their tick and every `watch` offset is read once per tick after them. `trace` lists [tick, watch index, block, states] for the first read and every change. `witness` is the tick (2 or 3) at which a dust beside a redstone block set at tick 0 outside the cells lit in the same wave: BDS works redstone every other tick, and an update shows at the reads whose tick has the parity of `witness`. Offsets are relative to the cell origin on the superflat grass (the floor is y=-1); `minecraft:` is left out of block names. Round 4 rows also keep `items` (the item actors that ended in the cell, [item, data, count]) and `actors` (for timelines with an actor box: [tick, [[id, type, dx, dy, dz, vx, vy, vz, health], ...]] whenever the actors in the cell changed; positions relative to the cell origin). // sweep.py scenarios --family infested_creative,infested_destroy and --family infested_blast (tools/bds-sweep/infested.py): infested blocks removed by the scripted player, by a command with or without `destroy`, or by a TNT or creeper beside eight of them, with every actor near them read every tick. One row per way, block, difficulty and rules: `gone` infested blocks removed over `trials` runs, `silverfish` that came out of them, all in the tick the block went and all with full health (8). `spots` (first row only): per silverfish let out by a command, the block and where the silverfish stood in it on its first tick. It starts on the block's lowest corner, inside the block that is still there, and is pushed out of it by its half width along x or z, whichever overlap is the smaller in single precision, x when they are equal. // sweep.py scenarios --family infested_creative,infested_destroy and --family infested_blast (tools/bds-sweep/infested.py): infested blocks removed by the scripted player, by a command with or without `destroy`, or by a TNT or creeper beside eight of them, with every actor near them read every tick. One row per way, block, difficulty and rules: `gone` infested blocks removed over `trials` runs, `silverfish` that came out of them, all in the tick the block went and all with full health (8). `spots` (first row only): per silverfish let out by a command, the block and where the silverfish stood in it on its first tick. Every spot is where a silverfish ends up that starts on the block's lowest corner, inside the block that is still there, and is pushed out of it by its half width along x or z, whichever overlap is the smaller in single precision, x when they are equal.",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -6609,6 +6614,30 @@
        "items": 20,
        "seconds": 190.9,
        "started": "20261112T223129Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-infested-1",
+     "items": 173,
+     "runs": [
+      {
+       "items": 173,
+       "seconds": 103.3,
+       "started": "20261225T002615Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-infested-2",
+     "items": 36,
+     "runs": [
+      {
+       "items": 36,
+       "seconds": 38.0,
+       "started": "20261225T002818Z",
        "status": "done"
       }
      ]
@@ -6709,10 +6738,40 @@
      "path": "liquids/liquids_pilot.json",
      "rows": 23,
      "sha256": "cfd70a817138d9d4369b25c4cbd4fa6a93f63469f85c0830f331e2709dd80bd8"
+    },
+    {
+     "path": "liquids/liquids_powder_click.json",
+     "rows": 11,
+     "sha256": "2bd5920e0bb77feae64bb79894b4368216da87313d30594815ba9ffa779b38fc"
+    },
+    {
+     "path": "liquids/liquids_powder_flow.json",
+     "rows": 9,
+     "sha256": "48aaef52ebdb4fac384b21059c3061ccfbfe51b35078ac4522e1d6e821e930ea"
+    },
+    {
+     "path": "liquids/liquids_powder_land.json",
+     "rows": 11,
+     "sha256": "dc36ef9e2d4c412567bad3bd2e60259926b98ce14d6c538b93a428672a4b235a"
+    },
+    {
+     "path": "liquids/liquids_powder_place.json",
+     "rows": 42,
+     "sha256": "8d60ada64d33b5e6d7a6f1f1528ffde50e467e1c50154b9a64d8fb04a889c697"
+    },
+    {
+     "path": "liquids/liquids_powder_sealed.json",
+     "rows": 13,
+     "sha256": "34deaf54d3b5cbaf9d16af66954ac2951a3c6f266b5465b03df5ca5e95565397"
+    },
+    {
+     "path": "liquids/liquids_powder_sink.json",
+     "rows": 22,
+     "sha256": "5586f853fbe6c90b12fef2a4c1aeda10eaaa7b0c68d44ea112a030469b9daa60"
     }
    ],
-   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 3062a24422bc3e70591e25990866088dc32535a6",
-   "method": "liquid flow replayed tick by tick: sweep.py scenarios --family <liquid family> (tools/bds-sweep/liquids.py): each cell is laid out on the superflat floor (the floor at y=-1) at `base`; `steps` are the job steps (offsets from `base`; `start` sets a liquid without a block update and a stone on it with one, since BDS leaves a liquid set by a command still until a neighbour changes); in a `timeline` every `watch` position is read once per tick after the tick's events and `trace` keeps [tick, index, block, states] for the first read and each change (the read at tick t shows the world after game tick t - 1). `packets` are the UpdateBlock (`block`) and UpdateSubChunkBlocks (`subchunk`) packets the scripted player was sent in each tick, per entry [dx, dy, dz, layer, flags, block, states] relative to `base`, in packet and entry order.",
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 3062a24422bc3e70591e25990866088dc32535a6; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at f050adb8eff3ea1b1c4576b93af9c1120569468e; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at b03ef1ca3d7dab2a69b63bc6b82c84c4b7e7352b",
+   "method": "liquid flow replayed tick by tick: sweep.py scenarios --family <liquid family> (tools/bds-sweep/liquids.py): each cell is laid out on the superflat floor (the floor at y=-1) at `base`; `steps` are the job steps (offsets from `base`; `start` sets a liquid without a block update and a stone on it with one, since BDS leaves a liquid set by a command still until a neighbour changes); in a `timeline` every `watch` position is read once per tick after the tick's events and `trace` keeps [tick, index, block, states] for the first read and each change (the read at tick t shows the world after game tick t - 1). `packets` are the UpdateBlock (`block`) and UpdateSubChunkBlocks (`subchunk`) packets the scripted player was sent in each tick, per entry [dx, dy, dz, layer, flags, block, states] relative to `base`, in packet and entry order. // concrete powder: sweep.py scenarios --family <liquid family> (tools/bds-sweep/powder.py): each cell is laid out on the superflat floor (the floor at y=-1) at `base`; `steps` are the job steps (offsets from `base`; `start` sets a liquid without a block update and a stone on it with one, since BDS leaves a liquid set by a command still until a neighbour changes); in a `timeline` every `watch` position is read once per tick after the tick's events and `trace` keeps [tick, index, block, states] for the first read and each change (the read at tick t shows the world after game tick t - 1). `packets` are the UpdateBlock (`block`) and UpdateSubChunkBlocks (`subchunk`) packets the scripted player was sent in each tick, per entry [dx, dy, dz, layer, flags, block, states] relative to `base`, in packet and entry order. `repeats` is how often the cell came out exactly so: equal repeats are kept once (the `base` of the first).",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -6831,6 +6890,42 @@
        "items": 1472,
        "seconds": 49.6,
        "started": "20261111T180212Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-powder-1",
+     "items": 168,
+     "runs": [
+      {
+       "items": 168,
+       "seconds": 48.9,
+       "started": "20261225T002857Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-powder-2",
+     "items": 18,
+     "runs": [
+      {
+       "items": 18,
+       "seconds": 47.2,
+       "started": "20261225T003049Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-powder-3",
+     "items": 105,
+     "runs": [
+      {
+       "items": 105,
+       "seconds": 44.6,
+       "started": "20261225T003137Z",
        "status": "done"
       }
      ]
