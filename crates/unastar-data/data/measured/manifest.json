@@ -6730,6 +6730,79 @@
     }
    ]
   },
+  "light": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "light/crops.json",
+     "rows": 70,
+     "sha256": "6826eca0bf0fd74cc68ce6f8139193b6fa03fc6015dc4b2a83ca4ffb62254cc5"
+    },
+    {
+     "path": "light/grass.json",
+     "rows": 15,
+     "sha256": "f4f052a2d50def7ba31283fa5dbe823baf0d91fa7c29c5fb04508828efe16fbe"
+    },
+    {
+     "path": "light/spawns.json",
+     "rows": 12,
+     "sha256": "4aed96c7856ce0d2147a52f0e2b20172247f345e854247ec485faab2aa9dfc34"
+    }
+   ],
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a01f1b8f338d404fc5ceb96bfab942b43189b969",
+   "method": "sweep.py scenarios --family light_* (tools/bds-sweep/light.py) at midnight, `randomtickspeed` 128 for 1200 ticks, every cell sealed in stone (`open`: under the sky), four cells a case (`open`: eight); sweep.py light-spawn (tools/bds-sweep/light.py): the creative player stands still at the origin of the superflat world at midnight on normal; a layer of light blocks three blocks over the floor of every loaded chunk gives every floor cell the block light `feet` (null: no light blocks; 0: the layer at level 3, its light ending above the floor), `roof` covers it all with stone seven blocks up; every monster is recorded and removed the moment it appears.",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "g-light-1",
+     "items": 280,
+     "runs": [
+      {
+       "items": 280,
+       "seconds": 313.0,
+       "started": "20261225T004429Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-light-2",
+     "items": 92,
+     "runs": [
+      {
+       "items": 92,
+       "seconds": 198.4,
+       "started": "20261225T004943Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-spawn-5",
+     "items": 7,
+     "runs": [
+      {
+       "items": 7,
+       "seconds": 346.6,
+       "started": "20261225T011304Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-spawn-6",
+     "items": 5,
+     "runs": [
+      {
+       "items": 5,
+       "seconds": 247.5,
+       "started": "20261225T011852Z",
+       "status": "done"
+      }
+     ]
+    }
+   ]
+  },
   "liquids": {
    "bds_version": "1.26.51",
    "files": [

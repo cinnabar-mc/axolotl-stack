@@ -1,0 +1,17 @@
+{"method":"sweep.py scenarios --family light_grass (tools/bds-sweep/light.py) at midnight, `randomtickspeed` 128 for 1200 ticks, every cell sealed in stone (`open`: under the sky), four cells a case (`open`: eight).","row":"[which of the two cells holds the light block, its level (the other cell has one less), the grass block at the end in each cell, the dirt block beside it at the end]","rows":[
+["dirt",3,["grass_block","grass_block","grass_block","grass_block"],["dirt","dirt","dirt","dirt"]],
+["dirt",4,["grass_block","grass_block","grass_block","grass_block"],["dirt","dirt","dirt","dirt"]],
+["dirt",5,["grass_block","grass_block","grass_block","grass_block"],["dirt","dirt","dirt","dirt"]],
+["dirt",8,["grass_block","grass_block","grass_block","grass_block"],["dirt","dirt","dirt","dirt"]],
+["dirt",9,["grass_block","grass_block","grass_block","grass_block"],["dirt","dirt","dirt","dirt"]],
+["dirt",10,["grass_block","grass_block","grass_block","grass_block"],["grass_block","grass_block","grass_block","grass_block"]],
+["dirt",11,["grass_block","grass_block","grass_block","grass_block"],["grass_block","grass_block","grass_block","grass_block"]],
+["grass",0,["grass_block","grass_block","grass_block","grass_block"],["dirt","dirt","dirt","dirt"]],
+["grass",3,["grass_block","grass_block","grass_block","grass_block"],["dirt","dirt","dirt","dirt"]],
+["grass",4,["grass_block","grass_block","grass_block","grass_block"],["dirt","dirt","dirt","dirt"]],
+["grass",5,["grass_block","grass_block","grass_block","grass_block"],["dirt","dirt","dirt","dirt"]],
+["grass",8,["grass_block","grass_block","grass_block","grass_block"],["dirt","dirt","dirt","dirt"]],
+["grass",9,["grass_block","grass_block","grass_block","grass_block"],["grass_block","grass_block","grass_block","grass_block"]],
+["grass",10,["grass_block","grass_block","grass_block","grass_block"],["grass_block","grass_block","grass_block","grass_block"]],
+["grass",11,["grass_block","grass_block","grass_block","grass_block"],["grass_block","grass_block","grass_block","grass_block"]]
+]}
