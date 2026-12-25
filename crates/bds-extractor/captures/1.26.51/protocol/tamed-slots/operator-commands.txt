@@ -1,0 +1,22 @@
+!wait 3000
+/gamerule domobspawning false
+!wait 1000
+/summon horse ~2 ~ ~ 0 0 minecraft:on_tame
+!wait 1000
+/summon donkey ~4 ~ ~ 0 0 minecraft:on_tame
+!wait 1000
+/replaceitem entity @e[type=horse,c=1] slot.saddle 0 saddle
+!wait 1000
+/replaceitem entity @e[type=horse,c=1] slot.armor 0 iron_horse_armor
+!wait 1000
+/replaceitem entity @e[type=horse,c=1] slot.saddle 0 stone
+!wait 1000
+/replaceitem entity @e[type=horse,c=1] slot.equippable 1 golden_horse_armor
+!wait 1000
+/replaceitem entity @e[type=donkey,c=1] slot.chest 0 chest
+!wait 1000
+/replaceitem entity @e[type=donkey,c=1] slot.inventory 1 diamond 3
+!wait 1000
+/replaceitem entity @e[type=donkey,c=1] slot.saddle 0 saddle
+!wait 1000
+!wait 2000
