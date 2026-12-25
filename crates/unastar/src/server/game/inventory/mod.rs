@@ -869,6 +869,11 @@ pub(crate) fn validated_item(
     Some(stack)
 }
 
+/// Whether `wire` has exactly the user data of `stack`, compared undecoded.
+fn carries(stack: &ItemStack, wire: &WireItem) -> bool {
+    user_data::stored_user_data(stack.item_id(), &wire.user_data_buffer).as_ref() == stack.nbt()
+}
+
 /// Validate against the original inventory, then commit all slots together.
 /// Duplicate slots and non-main containers are unsupported, not implicit grants.
 fn apply_normal_actions(
@@ -902,16 +907,29 @@ fn apply_normal_actions(
             return false;
         };
         // Stack prediction IDs are transport bookkeeping, not item identity;
-        // user data compares decoded (an omitted buffer equals the default).
+        // user data compares as stored (an omitted buffer equals the default).
         let expected = WireItem {
             net_id_variant: action.from_item.net_id_variant,
             user_data_buffer: action.from_item.user_data_buffer.clone(),
             ..expected
         };
-        let Some(from) = validated_item(&action.from_item, items, block_ids) else {
+        if expected != action.from_item || !carries(actual, &action.from_item) {
             return false;
+        }
+        // Outside creative only user data of an affected slot can be right.
+        // That is asked before it is decoded, which takes the server far
+        // longer than it takes a client to send it.
+        let owned = |action: &jolyne::valentine::InventoryAction| {
+            let slot = usize::try_from(action.slot).ok();
+            slot.and_then(|slot| inv.item(slot))
         };
-        if expected != action.from_item || from.nbt() != actual.nbt() {
+        if mode != GameMode::Creative
+            && action.to_item.id != 0
+            && !actions
+                .iter()
+                .filter_map(owned)
+                .any(|item| carries(item, &action.to_item))
+        {
             return false;
         }
         let Some(item) = validated_item(&action.to_item, items, block_ids) else {
@@ -1102,6 +1120,8 @@ mod tests {
         let alter = [set(0, mine, Some(b"\0\0better"))];
         assert_eq!(change(&alter), (false, 1), "altered");
         assert_eq!(change(&[set(0, mine, None)]), (false, 1), "destroyed");
+        let theirs = [set(0, mine, None), set(1, b"", Some(b"\0\0other"))];
+        assert_eq!(change(&theirs), (false, 1), "moved with other data");
         let swap = [set(0, mine, None), set(1, b"", Some(mine))];
         assert_eq!(change(&swap), (true, 1), "moved");
         assert!(inv.item(1).unwrap().same_kind(&owned));
