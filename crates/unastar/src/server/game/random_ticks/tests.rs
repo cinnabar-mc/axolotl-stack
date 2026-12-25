@@ -12,7 +12,7 @@ use glam::IVec3;
 use rand::RngCore;
 use serde_json::{Map, Value};
 
-use super::{LitTarget, tick_subchunk};
+use super::{LitTarget, picks_in_chunk, tick_subchunk};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
@@ -547,15 +547,52 @@ impl RngCore for Counting {
     }
 }
 
-/// A huge `randomtickspeed` is capped at one pick per cell of the sub-chunk
-/// (a safety cap; BDS's handling is not measured).
+/// A huge `randomtickspeed` is capped at one pick per cell (a safety cap;
+/// BDS's handling is not measured).
 #[test]
-fn a_huge_tick_speed_picks_each_sub_chunk_at_most_once_per_cell() {
+fn a_huge_tick_speed_picks_each_cell_at_most_once() {
+    assert_eq!(picks_in_chunk(u32::MAX, 3), 3 * 16 * 16 * 16);
     let mut field = Field::new();
     let mut rng = Counting(Mix(7), 0);
     // An all-air sub-chunk: every pick is one draw.
     tick_subchunk(&mut field, IVec3::new(0, 32, 0), u32::MAX, &mut rng);
     assert_eq!(rng.1, 16 * 16 * 16);
+}
+
+/// Bare farmland dries by one a random tick: what a field of 256 lost in ten
+/// times 100 ticks at speed 40, by the height of its chunk's highest block, is
+/// BDS's within the noise of two sessions.
+#[test]
+fn a_chunk_gets_as_many_random_ticks_as_on_bds() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/random_ticks.json"
+    ))
+    .unwrap();
+    let cases = fixture["cases"].as_object().unwrap();
+    assert_eq!(cases.len(), 12);
+    for (name, case) in cases {
+        let top: u32 = name
+            .trim_start_matches("top")
+            .split('_')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let sections = top + 1;
+        // Per tick and block at speed 1.
+        let rate = f64::from(picks_in_chunk(1, sections)) / f64::from(sections * 4096);
+        let ours = rate * 40.0 * 100.0 * 256.0;
+        for session in 0..2 {
+            let rows = case["rows"].as_array().unwrap().iter();
+            let rows = rows.chain(case["only"][session].as_array().unwrap());
+            let lost: Vec<f64> = rows.map(|row| row[2][0].as_f64().unwrap()).collect();
+            assert_eq!(lost.len(), 10, "{name}");
+            let mean = lost.iter().sum::<f64>() / 10.0;
+            // Four standard errors of the mean of ten counts.
+            let noise = 4.0 * (ours / 10.0).sqrt();
+            assert!((mean - ours).abs() < noise, "{name}: {mean} for {ours}");
+        }
+    }
 }
 
 /// A block registry the rules were not built for.

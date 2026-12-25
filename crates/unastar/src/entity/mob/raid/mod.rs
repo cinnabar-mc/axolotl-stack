@@ -35,8 +35,8 @@
 //! (`minecraft:start_celebrating`). A mob with `minecraft:can_join_raid` that
 //! comes into the village joins the wave.
 //!
-//! Measured (BDS 1.26.51, `docs/research/differences-found.md`; the recordings
-//! are not in the repository yet): the five waves of a normal raid, the times,
+//! Measured (BDS 1.26.51, `unastar-data/data/measured/technical/raid_normal.json`):
+//! the five waves of a normal raid, the times,
 //! where a wave stands, the bar's texts, the bell and Hero of the Village I for
 //! 48,000 ticks. Provisional, the Minecraft Wiki's for Bedrock: the last two
 //! waves of a hard raid, how long a raid lasts at most, and what a raid does
@@ -120,11 +120,11 @@ pub const PAUSE_TICKS: u32 = 300;
 const LONGEST_TICKS: u64 = 48_000;
 const END_TICKS: u32 = 600;
 /// Ticks between two rings of the bell while a wave gathers.
-const TOLL_TICKS: RangeInclusive<u32> = 60..=160;
+const TOLL_TICKS: RangeInclusive<u32> = 60..=110;
 /// Where a wave comes: this far from the middle of the village and up or down,
 /// on one of so many random columns, and the room it needs. Each raider has a
 /// block of its own at most so far from there.
-const WAVE_DISTANCE: Range<f64> = 50.0..70.0;
+const WAVE_DISTANCE: Range<f64> = 52.0..72.0;
 const WAVE_HEIGHT: i32 = 16;
 const WAVE_SPREAD: i32 = 4;
 const COLUMNS: usize = 20;
@@ -460,7 +460,9 @@ impl Raid {
             }
             Phase::Fighting => {
                 self.muster(world, id);
-                let cleared = self.raiders.is_empty() && self.away.0 == 0;
+                // BDS looks once a second: until then the bar says none is left.
+                let cleared =
+                    self.raiders.is_empty() && self.away.0 == 0 && now.is_multiple_of(LOOK_TICKS);
                 if cleared && self.wave < self.waves {
                     self.toll = 0;
                     self.phase = Phase::Gathering {
@@ -648,7 +650,7 @@ impl Raid {
                 let share =
                     (self.health(world) + self.away.1) / self.strength.max(f32::MIN_POSITIVE);
                 let name = match self.raiders.len() + self.away.0 {
-                    few @ 1..=2 => format!("{NAME} - %raid.progress {few}"),
+                    few @ 0..=2 => format!("{NAME} - %raid.progress {few}"),
                     _ => NAME.into(),
                 };
                 (name, share.clamp(0.0, 1.0))
@@ -744,4 +746,63 @@ fn standing(world: &World, top: IVec3, depth: i32) -> Option<DVec3> {
     let room = Aabb::new(feet - half, feet + half + DVec3::Y * ROOM.y);
     let free = !collides_with_blocks(world, room) && living_liquid(world, room).is_none();
     free.then_some(feet)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::*;
+
+    /// Who comes in each wave of a raid on normal, and how long after the raid
+    /// began and after the last raider fell (`measured/technical/raid_normal.json`,
+    /// two sessions).
+    #[test]
+    fn waves_come_as_on_bds() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../../unastar-data/data/measured/technical/raid_normal.json"
+        ))
+        .unwrap();
+        let case = &fixture["cases"]["plain"];
+        for session in 0..2 {
+            let mut rows: Vec<&Value> = case["rows"].as_array().unwrap().iter().collect();
+            rows.extend(case["only"][session].as_array().unwrap());
+            rows.sort_by_key(|row| row[0].as_u64());
+            // The first look at a wave that came within the last 100 ticks.
+            let mut came: Vec<(u64, u64)> = Vec::new();
+            let mut looks: Vec<BTreeMap<String, u32>> = Vec::new();
+            for row in rows {
+                let tick = row[0].as_u64().unwrap();
+                match row[1].as_str().unwrap() {
+                    "wave" => came.push((tick, row[2].as_u64().unwrap())),
+                    "raiders at" if came.len() == looks.len() + 1 => {
+                        let mut kinds = BTreeMap::new();
+                        for raider in row[2].as_array().unwrap() {
+                            let kind = format!("minecraft:{}", raider[0].as_str().unwrap());
+                            *kinds.entry(kind).or_default() += 1;
+                        }
+                        looks.push(kinds);
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(
+                came.iter().map(|wave| wave.1).collect::<Vec<_>>(),
+                [1, 2, 3, 4, 5]
+            );
+            for (wave, bds) in WAVES.iter().zip(looks) {
+                let mut ours: BTreeMap<String, u32> = BTreeMap::new();
+                for (kind, event, count) in *wave {
+                    *ours.entry((*kind).into()).or_default() += count;
+                    if *event == WITH_PILLAGER {
+                        *ours.entry(PILLAGER.into()).or_default() += count;
+                    }
+                }
+                assert_eq!(ours, bds, "session {session}");
+            }
+            // Bad Omen came at 300, Raid Omen ran for 600 more.
+            let first = came[0].0 - 902;
+            assert!(first.abs_diff(u64::from(GATHERING_TICKS)) <= 2, "{first}");
+        }
+    }
 }

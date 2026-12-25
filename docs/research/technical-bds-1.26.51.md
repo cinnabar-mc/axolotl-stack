@@ -68,7 +68,7 @@ What happens to work in progress when the player leaves for 200 ticks and comes 
 | Hopper cooldown, furnace | stop; go on with what was left; nothing is caught up | the same (saved) |
 | Items, minecarts, falling sand, TNT | stop in the air; go on with their speed and fuse | a minecart keeps its speed; falling sand and TNT start again from rest, TNT 0.49 higher; the fuse goes on |
 
-Ours: the square of chunks up to the distance ticks (`update_chunk_ticking`), 81 at distance 4; redstone in chunks that do not tick was not compared.
+Ours: the same chunks (`update_chunk_ticking`); redstone in chunks that do not tick was not compared.
 
 ## L3. Across the border
 
@@ -128,8 +128,7 @@ A block built high above a farm changes the farm's speed: from 1/2048 a block an
 between 1/1755 and 1/1638 elsewhere. Fields in sub-chunk 5 grow as fast as fields in sub-chunk 0 of the same chunk.
 Every chunk that ticks gets them, at every distance from the player (`distance`).
 
-Ours: two picks a sub-chunk at speed 1 (`random_ticks.rs`, `PICKS_PER_SPEED`), right only for the lowest sub-chunk, the one
-the superflat fields were measured in.
+Ours: the same number, spread the same way (`random_ticks.rs`, `picks_in_chunk`).
 
 ## A flying machine that works
 
@@ -245,7 +244,7 @@ All from [`hoppers`], every tick read.
 - A **hopper minecart** pulls one item every 2 ticks (four times a hopper's rate) from the chest above, and a hopper below it
   empties it at the usual 8 ticks.
 
-Ours: hoppers with an 8-tick cooldown and one turn for both are there (`containers/tests.rs`). Not compared yet: the even tick, the
+Ours: hoppers with an 8-tick cooldown and one turn for both are there (`containers/tests.rs`). A hopper minecart takes one every other tick, as here. Not compared yet: the even tick, the
 random winner of two hoppers, and a cooldown that runs on under power.
 
 ## Villagers (for #175)
@@ -450,6 +449,89 @@ boat summoned at whole coordinates, whose middle is 0.5. Outside of 0.3 to 0.7, 
 the same, minecarts, pigs and armor stands stand where they were asked to.
 
 `/kill` leaves the item of every minecart (chest minecarts too) and nothing of a boat or an armor stand.
+
+## Raids, ravagers and bells (for #204 and #214)
+
+### The ravager's blow, a shield, the stun and the roar
+
+[`ravager`: a scripted player it comes for, with and without a shield held up, and a ravager stunned among other mobs; all a second client is sent]
+
+| Tick | A blow |
+|---|---|
+| 0 | the swing begins: actor flag 85 for 15 ticks, sound `attack.strong` a tick later |
+| 6 | it lands: actor event `StartAttacking`, sound `attack`; 12 damage and an ordinary push (0.4 along, 0.4 up) |
+| 31 | the next swing |
+
+**A shield that is up** takes the whole blow:
+
+- the player loses nothing and is **pushed 1.2 along and 0.4 up** (three times an ordinary push along, no more up); it shows flags 74 and 75 for
+  that tick, `item.shield.block` sounds, and the shield wears by **13**, the damage and one;
+- 32 of 69 blocked blows **stunned** the ravager (the definition gives both answers the same weight); then the push is **0.6** along, not 1.2;
+- stunned (flag 83) it stands for **42 ticks**, then roars; after a block that does not stun it swings again after 31.
+
+**The roar** (flag 84, sound `roar`) lasts **20 ticks**; about ten ticks in, `LevelEvent` 2022 plays 1.1 over its feet and everyone in reach is hit at once:
+6 damage and a push of 1.2 away from it and 0.4 up, the same at every distance.
+
+- **Reach**: whose box touches its own box grown by 4 blocks on every side, up too. Cows 4.5 and 5 away on one axis are hit, 5.5 not; at (5, 5) yes, 7.07 away;
+  at (5.5, 5.5) not; 6 above it yes.
+- Illagers are pushed and not hurt; cows, villagers, zombies and players both; an armor stand breaks.
+- A raised shield takes it like a blow: no damage, 7 wear, and the whole push of 1.2.
+- `mobGriefing false` changes nothing about it.
+
+11 to 30 ticks later the ravager has a target again.
+
+With the back turned the shield does nothing: 12 damage, the ordinary push of 0.4, no wear.
+
+### What a ravager tramples
+
+[`trample`: a ravager that stands still among 40 blocks of a kind, three of them in its reach; at growing distances from leaves, and pushed along]
+
+- It breaks a block of its list (`break_blocks` of the pack) in the first tick in which **its box, grown by 0.1 to the sides, meets the block's own
+  shape**: leaves 0.09 away go, at 0.1 they stay. It need not move or have a target.
+- **The shape, not the cell**: beside their cells it breaks leaves, wheat, carrots, potatoes, beetroot, azaleas, snow layers, pumpkins, melons, bushes, lily
+  pads, big dripleaves and chorus flowers, but no sapling, stem, fern, dead bush, berry bush, turtle egg, bamboo or nether fungus; those go when it stands in
+  their cells. Flowers and grass are moved off their middle by their place, so of three in a row one or two go.
+- Leaves 0.05 over its head and under its feet stay; those its head is in go.
+- They drop what they drop when nobody breaks them by hand (wheat and seeds, saplings and sticks from leaves, one snowball a layer; grass and berries nothing).
+- **Old names mean the blocks they once were**: `sapling` neither cherry nor mangrove, `red_flower` neither wither rose nor torchflower nor eyeblossom,
+  `double_plant` not the pitcher plant. Nether wart, torchflower and pitcher crops, dry grass, petals, webs and roots are not in the list and stay.
+- A cow, a hoglin and an iron golem break nothing.
+
+### A raid
+
+[`raid_normal`: a village of three beds, three villagers and a bell on flat ground, a player who gets Bad Omen in it and
+kills every wave 200 ticks after it came; no zombie or golem near]
+
+| Tick (normal) | What |
+|---|---|
+| 0 | Bad Omen in the village |
+| 2 | it is gone; **Raid Omen I for 600 ticks**; sounds `apply_effect.bad_omen`, a tick later `apply_effect.raid_omen` |
+| 601 | Raid Omen is over, the raid begins: the bar (`BossEvent` Add, red, on the player's own id, text `raid.name`) at 0 |
+| 603 | the bell of the village rings, and again every 60 to 110 ticks until the wave is there; no villager is near it |
+| 620 to 700 | every villager runs into its house and stays at its bed until the raid is won, over all waves |
+| 904 | the bar is full after **300 ticks**; the first wave stands there, `raid.horn` sounds where it is |
+| each wave | the bar shows the **health** the raiders have left of what the wave came with (a ravager and a pillager of the third wave: 0.721); with two or fewer left it reads `%raid.name - %raid.progress N` |
+| 300 after the last raider of a wave died (looked at once a second) | the next wave: the bar fills again, the bell rings again |
+| up to 41 after the last raider of the last wave | victory: `%raid.name - %raid.victory` at 0 for 600 ticks, then no more bar packets (nothing takes it away) |
+| the same tick | Hero of the Village I for 48,000 ticks |
+| 45 later, for 600 ticks | the villagers come out and let off fireworks, one every 10 to 60 ticks among three |
+
+- A wave appears together, 52 to 72 blocks from the bell, each raider on a block of its own up to nine blocks from the others, on the ground.
+- **The waves** (normal, five of them, the same in both sessions and as in #204): 4 pillagers; 3 pillagers and 2 vindicators; 3 pillagers and a ravager; 3 pillagers and 3
+  witches; 4 vindicators, an evoker, a ravager and a ravager with a pillager on it.
+- Two sessions agree in every raider and within one tick in every step; where a wave comes and when the bell rings differ.
+
+Ours: the same in waves, times, places, bell, bar and villagers (`mob/raid/`).
+
+### A bell without a raid
+
+[`raid_bell`: the same village; the player rings the bell, once in peace and once with a pillager that cannot move 24 blocks away; two sessions]
+
+- Rung by a player it sends **every villager home**, also from 32 blocks away, at a run: within 20 ticks the first time, after 60 to 80 the second, in
+  both sessions. Each stays at its bed for about 600 ticks from its arrival and then goes on with its day.
+- **The pillager alone changes nothing**: no villager hides in the 400 ticks it stood there before the bell rang, and nobody rings it.
+
+Ours: a bell within 32 blocks sends them home for 600 ticks (`mob/village/alarm.rs`).
 
 ## Beacons, conduits, frost and light from the side (for #211)
 

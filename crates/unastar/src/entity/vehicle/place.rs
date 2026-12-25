@@ -22,9 +22,10 @@ use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::events::fire_event;
 use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, derive_entity, spawn_mob};
+use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::{cell_liquid, collides_with_blocks};
 use crate::registry::block::LiquidKind;
-use crate::registry::collision::Aabb;
+use crate::registry::collision::{Aabb, block_collision_boxes};
 
 /// The old names BDS's recipes give every boat, with its variant as data:
 /// one is an ingredient, the other a result.
@@ -215,6 +216,72 @@ fn afloat(world: &mut World, item: &str, feet: DVec3, yaw: f32) -> bool {
             !collides_with_blocks(&*world, aabb.inflate(DVec3::splat(-1.0e-6)))
         });
     free.is_some_and(|feet| spawn(world, item, feet, yaw).is_some())
+}
+
+/// How deep a summoned boat may be in the ground and is only lifted out; one
+/// deeper is moved aside as well. BDS's was not moved at 0.075 and was at 0.275.
+const LIFTED: f64 = 0.1;
+
+/// Where `/summon` at `asked` puts the feet of `identifier`: BDS 1.26.51 takes
+/// a boat's place for the one clients are sent, above its feet, and pushes it
+/// out of the ground it is in then, up and off the blocks beside it
+/// (`unastar-data/data/measured/technical/boat_spots.json`).
+pub(crate) fn summoned_at(world: &World, identifier: &str, asked: DVec3) -> DVec3 {
+    let class = ActorType::from_name(identifier).and_then(VehicleClass::of);
+    let (Some(VehicleClass::Boat), Some((width, height))) =
+        (class, authored_box(world, identifier))
+    else {
+        return asked;
+    };
+    let rise = VehicleClass::Boat.network_y_offset();
+    let sunk = asked - DVec3::Y * rise;
+    let body = |feet: DVec3| Aabb::from_feet(feet, width, height).inflate(DVec3::splat(-1.0e-6));
+    // The ground it stands on is no higher than the place asked for.
+    let Some(ground) = highest_top(world, body(sunk), asked.y + 1.0e-6) else {
+        return sunk;
+    };
+    let free = |feet: DVec3| !collides_with_blocks(world, body(feet));
+    let deep = ground - sunk.y > LIFTED;
+    let mut feet = sunk.with_y(ground);
+    // Over the middle of a block it reaches into those on both sides.
+    let aside = width / 2.0;
+    let over = |at: f64| (1.0 - aside + 1.0e-9..aside - 1.0e-9).contains(&(at - at.floor()));
+    if deep && over(feet.x) {
+        let east = feet.with_x(feet.x.floor() + aside);
+        let west = feet.with_x(feet.x.floor() + 1.0 - aside);
+        feet = if free(east) { east } else { west };
+    }
+    if deep && over(feet.z) {
+        let share = feet.z - feet.z.floor();
+        let to = if share < 0.5 { 1.0 - aside } else { aside };
+        feet.z = feet.z.floor() + to;
+    }
+    if free(feet) { feet } else { sunk }
+}
+
+/// The highest top, up to `most`, of the blocks `area` is in.
+fn highest_top(world: &World, area: Aabb, most: f64) -> Option<f64> {
+    let (min, max) = (area.min.floor().as_ivec3(), area.max.floor().as_ivec3());
+    let cells = (min.x..=max.x).flat_map(|x| {
+        (min.y..=max.y).flat_map(move |y| (min.z..=max.z).map(move |z| IVec3::new(x, y, z)))
+    });
+    let mut boxes = Vec::new();
+    let mut highest: Option<f64> = None;
+    for cell in cells {
+        let Some(state) = world.block_at(cell) else {
+            continue;
+        };
+        boxes.clear();
+        block_collision_boxes(state, &mut boxes);
+        for shape in &boxes {
+            let at = cell.as_dvec3();
+            let top = at.y + shape.max.y;
+            if top <= most && area.intersects(&Aabb::new(at + shape.min, at + shape.max)) {
+                highest = Some(highest.map_or(top, |other| other.max(top)));
+            }
+        }
+    }
+    highest
 }
 
 /// The collision box of the vehicle `item` places.

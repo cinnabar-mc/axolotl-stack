@@ -15,12 +15,15 @@ use crate::entity::components::{
     GameMode, OffhandSlot, PlayerInput, PlayerState, Rotation, Velocity,
 };
 use crate::entity::definition::components::MovementConfig;
-use crate::entity::mob::components::ravager::KnockbackRoarGoal;
+use crate::entity::mob::components::ravager::{KnockbackRoarGoal, TramplesConfig};
 use crate::entity::mob::components::{MeleeAttackGoal, RandomStrollGoal};
+use crate::entity::mob::life::trample::reaches;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::*;
 use crate::entity::riding::riders_of;
 use crate::entity::systems::BlockSource;
+use crate::registry::block::StateValue;
+use crate::registry::collision::Aabb;
 use crate::server::game::item_use::shield::SneakTicks;
 use crate::server::game::world_stack;
 use crate::world::chunk::blocks::AIR;
@@ -203,20 +206,56 @@ fn a_ravager_tramples_plants_and_leaves() {
     }
 }
 
-/// It breaks what is less than 0.1 beside its box (BDS 1.26.51).
+/// The blocks beside a ravager that stands still in `measured/technical/trample.json`:
+/// 101 kinds at two or three distances, and leaves at eleven. Three cells lie
+/// beside its box; where BDS took some of the three they are flowers it sets
+/// aside by their place, and where it took all around, they had fallen.
 #[test]
-fn a_ravager_tramples_a_tenth_of_a_block_beside_it() {
-    for (gap, breaks) in [(0.05, true), (0.15, false)] {
-        let mut a = floor(407, Difficulty::Normal, GameMode::Creative);
-        let plant = IVec3::new(4, 64, 0);
-        a.set_block(plant, "minecraft:poppy");
-        // Its box is 1.95 wide.
-        let feet = DVec3::new(4.0 - 0.975 - gap, GROUND.y, 0.5);
-        still(&mut a, RAVAGER, feet);
-        a.ticks(2);
-        let gone = a.world().block_at(plant) == Some(*AIR);
-        assert_eq!(gone, breaks, "{gap} beside it");
+fn a_ravager_breaks_what_bds_breaks_beside_it() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/trample.json"
+    ))
+    .unwrap();
+    let mut a = floor(407, Difficulty::Normal, GameMode::Creative);
+    let mob = still(&mut a, RAVAGER, GROUND);
+    let listed = a.world().get::<TramplesConfig>(mob).unwrap().clone();
+    let registry = crate::registry::BlockRegistry::vanilla();
+    let (mut broken, mut kept) = (0, 0);
+    for (name, case) in fixture["cases"].as_object().unwrap() {
+        let (block, how) = name.split_once(", ").unwrap_or(("oak_leaves", name));
+        let beside = ["touched", "stood in", "stood deep in"].contains(&how);
+        if !beside && !how.ends_with("from its side") {
+            continue;
+        }
+        let value = |what: &str| {
+            let rows = case["rows"].as_array().unwrap().iter();
+            let rows = rows.chain(case["only"][0].as_array().into_iter().flatten());
+            rows.filter(|row| row[1] == what).last().map(|row| &row[2])
+        };
+        let gone = value("gone").unwrap().as_array().unwrap().len();
+        if gone != 0 && gone != 3 {
+            continue;
+        }
+        // `wheat ["growth"=7]`
+        let (kind, property) = block.split_once(" [").unwrap_or((block, ""));
+        let entry = registry.get_by_name(&format!("minecraft:{kind}")).unwrap();
+        let mut state = entry.default_state_id;
+        if let Some((key, number)) = property.trim_end_matches(']').split_once('=') {
+            let number = StateValue::Int(number.parse().unwrap());
+            let key = key.trim_matches('"');
+            state = entry.with_state_value(state, key, number).unwrap();
+        }
+        let middle = value("box").unwrap();
+        let [x, z] = [0, 1].map(|axis| middle[axis].as_f64().unwrap());
+        let body = Aabb::from_feet(DVec3::new(x, 0.0, z), 1.95, 2.2);
+        let ours = (-1..=1)
+            .filter(|&z| listed.0.contains(state) && reaches(body, IVec3::new(2, 0, z), state))
+            .count();
+        assert_eq!(ours, gone, "{name}");
+        broken += usize::from(gone == 3);
+        kept += usize::from(gone == 0);
     }
+    assert!(broken > 70 && kept > 60, "{broken} broken, {kept} kept");
 }
 
 /// A shield that is hit is pushed 1.2 along, and half as far when the block

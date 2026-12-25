@@ -42,6 +42,7 @@ use crate::entity::mob::*;
 use crate::entity::projectile::{LaunchSpec, launch_with};
 use crate::entity::riding::{Boarding, Leave, dismount, mount, mount_of, riders_of, seat_data};
 use crate::entity::spawn_item_drop;
+use crate::entity::vehicle::place::summoned_at;
 use crate::item::enchant::with_enchantments;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
@@ -639,6 +640,43 @@ fn a_minecart_is_placed_on_rails_only() {
             "{feet}"
         );
     }
+}
+
+/// Where `/summon` puts a boat, for every place of
+/// `measured/technical/boat_spots.json`.
+#[test]
+fn a_summoned_boat_is_where_bds_puts_it() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/boat_spots.json"
+    ))
+    .unwrap();
+    let cases = fixture["cases"].as_object().unwrap();
+    let corner = DVec3::new(6.0, SURFACE, 6.0);
+    for (name, case) in cases {
+        let mut a = world_of(51);
+        let mut asked = DVec3::new(0.5, 0.0, 0.5);
+        if let Some(place) = name.strip_prefix("x ") {
+            let (x, z) = place.split_once(", z ").unwrap();
+            (asked.x, asked.z) = (x.parse().unwrap(), z.parse().unwrap());
+        } else if let Some(up) = name.strip_suffix(" up") {
+            asked.y = up.strip_prefix("centre, ").unwrap().parse().unwrap();
+        } else {
+            let beside = if name.ends_with("east") { 7 } else { 5 };
+            for z in 5..=7 {
+                a.set_block(IVec3::new(beside, 64, z), "minecraft:stone");
+            }
+        }
+        let feet = summoned_at(a.world(), BOAT, corner + asked) - corner;
+        let bds = DVec3::from_array(std::array::from_fn(|axis| {
+            case["rows"][0][2][axis].as_f64().unwrap()
+        }));
+        assert!(feet.distance(bds) < 1e-4, "{name}: {feet} for {bds}");
+    }
+    assert_eq!(cases.len(), 44);
+    // The others stand where they were asked to.
+    let mut a = world_of(52);
+    let at = corner + DVec3::splat(0.5);
+    assert_eq!(summoned_at(a.world(), CART, at), at);
 }
 
 /// Hits add up, wear off, and leave one item, or none in creative.

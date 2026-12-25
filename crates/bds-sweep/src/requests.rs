@@ -11,7 +11,8 @@
 //! before (what a client names a stack by whose id it has not been told yet).
 //! Without one it is the id the server last gave the stack there, 0 for none.
 //! `offer:N` in place of a recipe is the `N`th offer of the last trade screen,
-//! counted from 0.
+//! counted from 0, `enchant:N` that of the last enchanting offers. `grind SLOT`
+//! asks a grindstone for what the stack there becomes, `rename NAME` an anvil.
 
 use std::collections::HashMap;
 
@@ -23,10 +24,12 @@ use jolyne::valentine::{
     InventorySlotPacket, ItemStackRequestCerealBeaconPaymentActionData,
     ItemStackRequestCerealConsumeActionData, ItemStackRequestCerealCraftCreativeActionData,
     ItemStackRequestCerealCraftRecipeActionData, ItemStackRequestCerealCraftRecipeAutoActionData,
-    ItemStackRequestCerealCraftRecipeOptionalActionData, ItemStackRequestCerealCreateActionData,
-    ItemStackRequestCerealDestroyActionData, ItemStackRequestCerealDropActionData,
-    ItemStackRequestCerealPlaceActionData, ItemStackRequestCerealSlotInfoData as Slot,
-    ItemStackRequestCerealSwapActionData, ItemStackRequestCerealTakeActionData,
+    ItemStackRequestCerealCraftRecipeOptionalActionData,
+    ItemStackRequestCerealCraftRepairAndDisenchantActionData,
+    ItemStackRequestCerealCreateActionData, ItemStackRequestCerealDestroyActionData,
+    ItemStackRequestCerealDropActionData, ItemStackRequestCerealPlaceActionData,
+    ItemStackRequestCerealSlotInfoData as Slot, ItemStackRequestCerealSwapActionData,
+    ItemStackRequestCerealTakeActionData,
     ItemStackRequestPacketDataRequestDataActionsItem as Action, ItemStackResponsePacket,
     TypedServerNetIdstructRecipeNetIdTag as Recipe,
 };
@@ -36,7 +39,7 @@ const MAX_REQUESTS: usize = 64;
 const MAX_ACTIONS: usize = 256;
 
 /// The names orders use for containers.
-const CONTAINERS: [(&str, Name); 36] = [
+const CONTAINERS: [(&str, Name); 38] = [
     ("hotbar", Name::Hotbarcontainer),
     ("inventory", Name::Inventorycontainer),
     ("combined", Name::Combinedhotbarandinventorycontainer),
@@ -60,6 +63,8 @@ const CONTAINERS: [(&str, Name); 36] = [
     ("smithing-template", Name::Smithingtabletemplatecontainer),
     ("grindstone", Name::Grindstoneinputcontainer),
     ("grindstone-more", Name::Grindstoneadditionalcontainer),
+    ("enchanting", Name::Enchantinginputcontainer),
+    ("lapis", Name::Enchantingmaterialcontainer),
     ("loom", Name::Loominputcontainer),
     ("loom-dye", Name::Loomdyecontainer),
     ("loom-pattern", Name::Loommaterialcontainer),
@@ -131,6 +136,8 @@ pub(crate) struct Stacks {
     ids: HashMap<Place, i32>,
     /// The recipe ids of the last trade screen's offers, in their order.
     offers: Vec<u32>,
+    /// Those of the last enchanting offers.
+    enchants: Vec<u32>,
 }
 
 impl Stacks {
@@ -200,21 +207,40 @@ impl Stacks {
         Ok(())
     }
 
-    /// A recipe id, or `offer:N`.
+    /// The recipe ids of enchanting offers.
+    pub(crate) fn enchanting(&mut self, ids: impl Iterator<Item = u32>) {
+        self.enchants = ids.collect();
+    }
+
+    /// A recipe id, `offer:N` or `enchant:N`.
     fn recipe(&self, text: &str) -> Result<Recipe> {
-        let raw_id = match text.strip_prefix("offer:") {
-            Some(index) => *self
-                .offers
-                .get(index.parse::<usize>()?)
-                .context("the trade screen has no such offer")?,
-            None => text.parse()?,
+        let (offers, index) = match text.split_once(':') {
+            Some(("offer", index)) => (&self.offers, index),
+            Some(("enchant", index)) => (&self.enchants, index),
+            _ => {
+                return Ok(Recipe {
+                    raw_id: text.parse()?,
+                });
+            }
         };
+        let raw_id = *offers
+            .get(index.parse::<usize>()?)
+            .context("the screen has no such offer")?;
         Ok(Recipe { raw_id })
     }
 
     fn id(&self, name: &FullContainerName, slot: u8) -> i32 {
         self.ids.get(&place(name, slot)).copied().unwrap_or(0)
     }
+}
+
+/// A request ready to be sent.
+#[derive(Debug)]
+pub(crate) struct Built {
+    pub id: i32,
+    pub actions: Vec<Action>,
+    /// What an anvil is to call its result.
+    pub names: Vec<String>,
 }
 
 /// The words of a `request` order, up to its last ` ;`.
@@ -246,7 +272,7 @@ impl RequestOrder {
         &self,
         stacks: &Stacks,
         mut next_id: impl FnMut() -> Result<i32>,
-    ) -> Result<Vec<(i32, Vec<Action>)>> {
+    ) -> Result<Vec<Built>> {
         let mut previous = 0;
         let mut out = Vec::with_capacity(self.0.len());
         for request in &self.0 {
@@ -263,7 +289,12 @@ impl RequestOrder {
                         .with_context(|| format!("request action `{}`", words.join(" ")))
                 })
                 .collect::<Result<_>>()?;
-            out.push((id, actions));
+            let names = request
+                .iter()
+                .filter(|words| words[0] == "rename")
+                .filter_map(|words| words.get(1).cloned())
+                .collect();
+            out.push(Built { id, actions, names });
             previous = id;
         }
         Ok(out)
@@ -374,6 +405,24 @@ impl Ids<'_> {
                     filtered_string_index: next()?.parse()?,
                 },
             ),
+            "grind" => Action::CraftRepairAndDisenchantActionData(
+                ItemStackRequestCerealCraftRepairAndDisenchantActionData {
+                    actiontype: Kind::Craftrepairanddisenchant,
+                    recipe_net_id: self.slot(next()?)?.net_id_variant,
+                    numberofrequestedcrafts: 1,
+                    ..Default::default()
+                },
+            ),
+            // The name goes with the request's strings, the first of them.
+            "rename" => {
+                next()?;
+                Action::CraftRecipeOptionalActionData(
+                    ItemStackRequestCerealCraftRecipeOptionalActionData {
+                        actiontype: Kind::Craftrecipeoptional,
+                        ..Default::default()
+                    },
+                )
+            }
             "creative" => {
                 Action::CraftCreativeActionData(ItemStackRequestCerealCraftCreativeActionData {
                     actiontype: Kind::Craftcreative,
@@ -430,20 +479,17 @@ mod tests {
                 Ok(next)
             })
             .unwrap();
-        assert_eq!(
-            built.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
-            [-1, -3]
-        );
-        let Action::PlaceActionData(place) = &built[0].1[0] else {
+        assert_eq!(built.iter().map(|it| it.id).collect::<Vec<_>>(), [-1, -3]);
+        let Action::PlaceActionData(place) = &built[0].actions[0] else {
             panic!("expected a place");
         };
         assert_eq!((place.amount, place.source.net_id_variant), (12, 13));
         assert_eq!(place.destination.net_id_variant, 0);
-        let Action::ConsumeActionData(consume) = &built[1].1[1] else {
+        let Action::ConsumeActionData(consume) = &built[1].actions[1] else {
             panic!("expected a consume");
         };
         assert_eq!(consume.source.net_id_variant, -1);
-        let Action::TakeActionData(take) = &built[1].1[2] else {
+        let Action::TakeActionData(take) = &built[1].actions[2] else {
             panic!("expected a take");
         };
         assert_eq!(take.source.net_id_variant, -3);
@@ -453,13 +499,31 @@ mod tests {
     fn a_beacon_is_paid_by_naming_two_effects() {
         let paid = order("beacon 1 10 ; destroy 1 beacon:27 ;").unwrap();
         let built = paid.build(&known(), || Ok(-1)).unwrap();
-        let Action::BeaconPaymentActionData(payment) = &built[0].1[0] else {
+        let Action::BeaconPaymentActionData(payment) = &built[0].actions[0] else {
             panic!("expected a payment");
         };
         assert_eq!(
             (payment.primary_effect_id, payment.secondary_effect_id),
             (1, 10)
         );
+    }
+
+    #[test]
+    fn a_name_goes_with_its_request() {
+        let mut stacks = known();
+        stacks.enchanting([90, 91].into_iter());
+        let text = "rename sword-3 ; | grind hotbar:2 ; | craft enchant:1 1 ;";
+        let built = order(text).unwrap().build(&stacks, || Ok(-1)).unwrap();
+        assert_eq!(built[0].names, ["sword-3"]);
+        assert!(built[1].names.is_empty());
+        let Action::CraftRepairAndDisenchantActionData(ground) = &built[1].actions[0] else {
+            panic!("expected a grindstone's craft");
+        };
+        assert_eq!(ground.recipe_net_id, 13);
+        let Action::CraftRecipeActionData(craft) = &built[2].actions[0] else {
+            panic!("expected a craft");
+        };
+        assert_eq!(craft.recipe_net_id.raw_id, 91);
     }
 
     #[test]
@@ -473,7 +537,7 @@ mod tests {
         stacks.trade(&nbt::write("", &screen)).unwrap();
         let made = order("craft offer:1 2 ;").unwrap();
         let built = made.build(&stacks, || Ok(-1)).unwrap();
-        let Action::CraftRecipeActionData(craft) = &built[0].1[0] else {
+        let Action::CraftRecipeActionData(craft) = &built[0].actions[0] else {
             panic!("expected a craft");
         };
         assert_eq!(craft.recipe_net_id.raw_id, 72);

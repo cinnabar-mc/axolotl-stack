@@ -2,7 +2,7 @@
 // stands still (Slowness), then is pushed along. `GRIEF=off` plays the same without mobGriefing.
 import { shared } from './shared.js';
 
-export const options = { spacing: 10, columns: 12, settle: 20, first: [8, 8], time: 'midnight', rules: [`mobgriefing ${shared.grief}`] };
+export const options = { spacing: 10, columns: 16, settle: 20, first: [8, 8], time: 'midnight', rules: [`mobgriefing ${shared.grief}`] };
 export const scenarios = {};
 const GROUND = { wheat: 'farmland', carrots: 'farmland', potatoes: 'farmland', beetroot: 'farmland', melon_stem: 'farmland', pumpkin_stem: 'farmland', torchflower_crop: 'farmland', pitcher_crop: 'farmland',
   cactus: 'sand', waterlily: 'water', bamboo_sapling: 'dirt', cactus_flower: 'cactus', reeds: 'grass_block', nether_wart: 'soul_sand', chorus_plant: 'end_stone', chorus_flower: 'end_stone', crimson_fungus: 'crimson_nylium', warped_fungus: 'warped_nylium', crimson_roots: 'crimson_nylium' };
@@ -47,10 +47,13 @@ const BLOCKS = ['oak_leaves', 'spruce_leaves', 'birch_leaves', 'jungle_leaves', 
   'potatoes', 'beetroot', 'melon_stem', 'pumpkin_stem', 'torchflower_crop', 'pitcher_crop', 'poppy', 'dandelion', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley', 'wither_rose', 'torchflower', 'open_eyeblossom', 'red_mushroom', 'brown_mushroom',
   'short_grass', 'fern', 'deadbush', 'tall_grass', 'large_fern', 'sunflower', 'lilac', 'rose_bush', 'peony', 'pitcher_plant', 'oak_sapling', 'spruce_sapling', 'cherry_sapling', 'mangrove_propagule', 'azalea', 'flowering_azalea', 'sweet_berry_bush', 'cave_vines', 'snow_layer', 'pumpkin', 'carved_pumpkin',
   'lit_pumpkin', 'melon_block', 'cactus', 'reeds', 'bamboo', 'bamboo_sapling', 'turtle_egg', 'nether_wart', 'crimson_fungus', 'warped_fungus', 'crimson_roots', 'warped_roots', 'nether_sprouts', 'chorus_plant', 'chorus_flower', 'bush', 'firefly_bush', 'pink_petals', 'wildflowers', 'leaf_litter', 'short_dry_grass',
-  'tall_dry_grass', 'web', 'white_carpet', 'torch', 'red_mushroom_block', 'big_dripleaf', 'small_dripleaf_block', 'moss_carpet', 'vine ["vine_direction_bits"=15]', 'glow_lichen ["multi_face_direction_bits"=1]', 'waterlily', 'hanging_roots', 'glass', 'hay_block', 'white_wool', 'cactus_flower', 'kelp', 'seagrass'];
+  'tall_dry_grass', 'web', 'white_carpet', 'torch', 'red_mushroom_block', 'big_dripleaf', 'small_dripleaf_block', 'moss_carpet', 'vine ["vine_direction_bits"=15]', 'glow_lichen ["multi_face_direction_bits"=1]', 'waterlily', 'hanging_roots', 'glass', 'hay_block', 'white_wool', 'cactus_flower'];
 // Its box is 1.95 wide: with its middle here the side is so far from the blocks in the east.
 const beside = (gap) => [2 - 0.975 - gap, 0.5];
 for (const block of BLOCKS) add(`${block}, touched`, block, { offset: beside(0.02) });
+// The same with its box 0.4 inside their cells: a stem or a flower is narrower than its cell.
+for (const block of BLOCKS) add(`${block}, stood in`, block, { offset: beside(-0.4) });
+for (const block of ['bamboo', 'cherry_sapling', 'tall_grass', 'large_fern', 'rose_bush', 'pitcher_plant', 'nether_wart', 'wither_rose']) add(`${block}, stood deep in`, block, { offset: beside(-0.9) });
 for (const gap of [0, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1, 0.11, 0.15, 0.2, 0.3]) add(`oak_leaves ${gap} from its side`, 'oak_leaves', { offset: beside(gap) });
 // Above its head (2.2 high) and under its feet.
 for (const [gap, stage] of [[0.05, 'enchanting_table'], [0.3, 'smooth_stone_slab'], [-0.075, 'soul_sand']]) add(`oak_leaves ${gap} over its head`, 'oak_leaves', { roof: 1, stage });
