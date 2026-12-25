@@ -55,6 +55,7 @@ use crate::server::game::world_stack;
 use crate::storage::StoredActor;
 use crate::world::ChunkManager;
 use crate::world::ecs::{ChunkPosition, PendingActorRestore};
+use crate::world::rules::GameRules;
 
 const BDS: &str = include_str!("../testdata/bds-1.26.51-lead-name-tag.jsonl");
 const COW: &str = "minecraft:cow";
@@ -314,9 +315,17 @@ fn assert_interaction(packets: &[McpePacketData], event: u64, swing: u64, target
     assert_eq!(ours, bds);
 }
 
+/// The world of these tests. Nothing spawns in it by itself: a wild mob nearby
+/// would be saved with the ones the tests look for.
+fn replay() -> Replay {
+    let mut h = Replay::new();
+    h.world().resource_mut::<GameRules>().do_mob_spawning = false;
+    h
+}
+
 /// A player with two leads beside a cow and a fence, as in the recording.
 fn pasture() -> (Replay, Entity) {
-    let mut h = Replay::new();
+    let mut h = replay();
     h.set(FENCE, "minecraft:oak_fence");
     let cow = adult(&mut h, COW, COW_FEET);
     hold(&mut h, LEAD, 2);
@@ -508,7 +517,7 @@ fn every_knot_goes_with_a_fence_a_plugin_takes_away() {
 
 #[test]
 fn bds_a_renamed_name_tag_names_the_cow_and_a_plain_one_does_nothing() {
-    let mut h = Replay::new();
+    let mut h = replay();
     let cow = adult(&mut h, COW, DVec3::new(3.5, -60.0, 0.5));
     let id = unique(h.world(), cow);
     let tag = world_stack(h.world(), NAME_TAG, 1).unwrap();
@@ -556,7 +565,7 @@ fn bds_a_summoned_knot_has_the_captured_actor_data() {
     let mut input = &bytes[1..];
     let mut native = AddActorPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());
-    let mut h = Replay::new();
+    let mut h = replay();
     let player = h.player;
     let output =
         crate::command::run_as_player(h.world(), player, "/summon minecraft:leash_knot 2 -60 2");
@@ -597,7 +606,7 @@ fn bds_a_tied_cow_walks_to_its_knot_at_full_speed_past_the_soft_distance() {
         last = now;
     }
 
-    let mut h = Replay::new();
+    let mut h = replay();
     h.set(FENCE, "minecraft:oak_fence");
     let cow = thinking_adult(&mut h, COW, COW_FEET);
     let post = knot::tie(h.world(), FENCE);
@@ -1051,7 +1060,7 @@ fn a_cow_saved_right_after_its_player_left_loads_with_its_lead_on_the_ground() {
     h.server.despawn_player(SESSION);
     let stored = save_and_remove(&mut h);
     let record = stored.iter().flat_map(|(_, actors)| actors).next().unwrap();
-    let mut h = Replay::new();
+    let mut h = replay();
     restore_still(&mut h, record);
     step_away(&mut h);
     assert!(tied_cow(&mut h).is_some(), "the lead was saved");
@@ -1061,7 +1070,7 @@ fn a_cow_saved_right_after_its_player_left_loads_with_its_lead_on_the_ground() {
 
 #[test]
 fn a_named_cow_does_not_despawn_far_from_every_player() {
-    let mut h = Replay::new();
+    let mut h = replay();
     let named = adult(&mut h, COW, COW_FEET);
     let other = adult(&mut h, COW, DVec3::new(2.5, -60.0, -2.5));
     let tag = world_stack(h.world(), NAME_TAG, 1).unwrap();
@@ -1077,7 +1086,7 @@ fn a_named_cow_does_not_despawn_far_from_every_player() {
 
 #[test]
 fn a_cow_summoned_with_a_name_does_not_despawn_far_from_every_player() {
-    let mut h = Replay::new();
+    let mut h = replay();
     let player = h.player;
     command(&mut h, "/summon minecraft:cow Daisy 2 -60 2");
     command(&mut h, "/summon minecraft:cow 2 -60 -2");
@@ -1100,7 +1109,7 @@ fn a_cow_summoned_with_a_name_does_not_despawn_far_from_every_player() {
 /// `<mob>/nameable` names this test.
 #[test]
 fn every_spawnable_nameable_mob_takes_a_name_and_keeps_it_over_a_reload() {
-    let mut h = Replay::new();
+    let mut h = replay();
     let mobs = definitions_with(&mut h, ActorComponent::Nameable);
     assert!(mobs.len() > 20, "{mobs:?}");
     let tag = world_stack(h.world(), NAME_TAG, 1).unwrap();
@@ -1122,8 +1131,9 @@ fn every_spawnable_nameable_mob_takes_a_name_and_keeps_it_over_a_reload() {
         assert_eq!(count(&mut h, 0), 0, "{id} used the tag");
         named(&mut h, mob, id);
         let stored = save_and_remove(&mut h);
-        let record = stored.iter().flat_map(|(_, actors)| actors).next();
-        let mob = restore_mob(h.world(), &record.unwrap().nbt)
+        let records: Vec<_> = stored.iter().flat_map(|(_, actors)| actors).collect();
+        assert_eq!(records.len(), 1, "{id} alone is there");
+        let mob = restore_mob(h.world(), &records[0].nbt)
             .unwrap_or_else(|error| panic!("{id}: {error}"));
         named(&mut h, mob, id);
         h.world().despawn(mob);
@@ -1134,7 +1144,7 @@ fn every_spawnable_nameable_mob_takes_a_name_and_keeps_it_over_a_reload() {
 /// `<mob>/leashable` names this test.
 #[test]
 fn every_spawnable_leashable_mob_is_led_and_let_go() {
-    let mut h = Replay::new();
+    let mut h = replay();
     let player = h.player;
     let mobs = definitions_with(&mut h, ActorComponent::Leashable);
     assert!(mobs.len() > 5, "{mobs:?}");
@@ -1156,7 +1166,7 @@ fn every_spawnable_leashable_mob_is_led_and_let_go() {
 /// `<mob>/leashable_to` names this test.
 #[test]
 fn every_spawnable_mob_with_leashable_to_holds_a_cow() {
-    let mut h = Replay::new();
+    let mut h = replay();
     let player = h.player;
     let mobs = definitions_with(&mut h, ActorComponent::LeashableTo);
     assert!(mobs.len() > 5, "{mobs:?}");
