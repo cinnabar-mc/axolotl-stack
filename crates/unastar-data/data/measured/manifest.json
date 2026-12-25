@@ -7907,6 +7907,11 @@
      "sha256": "76180e172b942a2e37b0b9b6bbd052845983523304c862414abd4848f3834f85"
     },
     {
+     "path": "technical/raid_away.json",
+     "rows": 2,
+     "sha256": "6b6640b7aae5e299b3944d01c691e99d3af77330404984716d65707fa3ce8627"
+    },
+    {
      "path": "technical/raid_bell.json",
      "rows": 2,
      "sha256": "eaaf3b094da1bc4ee2723acfab47c3a98f21800c46d566aab85472922e5f72c9"
@@ -7930,6 +7935,11 @@
      "path": "technical/raid_normal.json",
      "rows": 2,
      "sha256": "3ee2f38fe27bea3fc22536fa9a6992e182c8d1d6005074d3cc6969a7334bb2da"
+    },
+    {
+     "path": "technical/raid_restart.json",
+     "rows": 3,
+     "sha256": "2e6e4fbbf77b2224436d1983d4da39375a19fb71e8e33d0f1a6ad7a43d20a8b0"
     },
     {
      "path": "technical/random_ticks.json",
@@ -8341,6 +8351,22 @@
     {
      "dir": "raid_join-20261225T101910Z",
      "items": 2
+    },
+    {
+     "dir": "raid_away-20261225T093413Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_away-20261225T102401Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_restart-20261225T102937Z",
+     "items": 3
+    },
+    {
+     "dir": "raid_restart-20261225T104421Z",
+     "items": 3
     }
    ]
   }

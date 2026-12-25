@@ -148,6 +148,7 @@ fn decode(fields: &Compound, now: u64) -> Option<(Raid, Vec<(i64, f32)>)> {
             raiders: Vec::new(),
             away: (0, 0.0),
             strength: *strength,
+            remains: 0.0,
             heroes: heroes
                 .chunks_exact(2)
                 .map(|pair| Uuid::from_u64_pair(pair[0] as u64, pair[1] as u64))
@@ -261,6 +262,7 @@ mod tests {
             raiders: Vec::new(),
             away: (0, 0.0),
             strength: 24.0,
+            remains: 0.0,
             heroes: vec![Uuid::from_u128(7)],
             beat: 0,
             toll: 0,

@@ -381,9 +381,9 @@ fn a_raid_ends_with_the_village_or_with_its_time() {
         for &raider in &raiders {
             without::<NearestAttackableTargetGoal>(&mut a, raider);
         }
-        // Beside a player they do not despawn once they may.
+        // Near a player they do not despawn once they may, and it sees the bar.
         let there = a.feet(raiders[0]);
-        a.move_player(there + DVec3::X * 3.0);
+        a.move_player(GROUND + (there - GROUND) * 0.7);
         if defeat {
             a.world().despawn(resident);
         } else {
@@ -393,6 +393,21 @@ fn a_raid_ends_with_the_village_or_with_its_time() {
         let expected = if defeat { End::Defeat } else { End::Expired };
         let over = phase(&mut a, village);
         assert!(matches!(over, Some(Phase::Over { end, .. }) if end == expected));
+        if defeat {
+            // As on BDS the bar of a lost raid stays where it stood: here nobody
+            // was hurt.
+            a.packets();
+            a.ticks(25);
+            let shares: Vec<f32> = a
+                .packets()
+                .iter()
+                .filter_map(|packet| match packet {
+                    McpePacketData::BossEventPacket(bar) => Some(bar.health_percent),
+                    _ => None,
+                })
+                .collect();
+            assert!(!shares.is_empty() && shares.iter().all(|share| *share == 1.0));
+        }
         for &raider in &raiders {
             let mob = a.world().entity(raider);
             assert!(!mob.contains::<Raider>() && !mob.contains::<Persistent>());
@@ -498,8 +513,9 @@ fn villagers_hide_from_a_raid_and_celebrate_its_end() {
     assert!(rockets > 0, "no fireworks");
 }
 
-/// `can_join_raid`: an illager that comes into a village under attack is of the
-/// raid after a while, one outside is not, and nobody joins before the first wave.
+/// `can_join_raid`: an illager in a village under attack is of the raid once a
+/// raider was near it for 100 ticks, and so are those near that one; not one that
+/// nobody comes near, nor one outside, nor a cow.
 #[test]
 fn illagers_near_a_raid_join_it() {
     let (mut a, village, _) = village(77, GameMode::Creative);
@@ -517,27 +533,74 @@ fn illagers_near_a_raid_join_it() {
             still(&mut a, &format!("minecraft:{kind}"), place)
         })
         .collect();
-    let near = all[0];
     let far = still(&mut a, "minecraft:vindicator", GROUND + DVec3::X * 50.0);
     let cow = still(&mut a, "minecraft:cow", GROUND + DVec3::X * 12.0);
     assert!(begin(a.world(), BED));
-    a.ticks(30);
-    assert!(a.world().get::<Raider>(near).is_none(), "not yet");
-    next_wave(&mut a, village);
-    a.ticks(1_250);
-    assert!(a.world().get::<Raider>(near).is_none(), "not at once");
-    a.ticks(600);
+    let wave = next_wave(&mut a, village);
+    for &raider in &wave {
+        without::<MobBrain>(&mut a, raider);
+    }
+    a.ticks(300);
+    for (mob, kind) in all.iter().zip(kinds) {
+        assert!(
+            a.world().get::<Raider>(*mob).is_none(),
+            "{kind}: nobody near"
+        );
+    }
+    let place = GROUND + DVec3::X * 20.0;
+    a.world().get_mut::<Position>(wave[0]).unwrap().0 = place;
+    a.ticks(90);
+    assert!(a.world().get::<Raider>(all[0]).is_none(), "not at once");
+    a.ticks(300);
     let raids = a.world().resource::<Raids>();
     let raiders = raids.on(village).unwrap().raiders().to_vec();
-    assert_eq!(raiders.len(), 4 + kinds.len());
+    assert_eq!(raiders.len(), wave.len() + kinds.len());
     for (mob, kind) in all.iter().zip(kinds) {
         assert!(raiders.contains(mob), "{kind}");
+        assert!(a.world().get::<Persistent>(*mob).is_some(), "{kind}");
     }
-    for (mob, joins) in [(near, true), (far, false), (cow, false)] {
-        assert_eq!(raiders.contains(&mob), joins);
-        assert_eq!(a.world().get::<Raider>(mob).is_some(), joins);
+    for mob in [far, cow] {
+        assert!(!raiders.contains(&mob) && a.world().get::<Raider>(mob).is_none());
     }
-    assert!(a.world().get::<Persistent>(near).is_some());
+}
+
+/// `raid.horn` sounds with a wave and every 600 ticks while one of it lives. With
+/// no player near nothing goes on, and the raid is where it was when one is back.
+#[test]
+fn the_horn_sounds_again_and_a_raid_without_players_waits() {
+    let (mut a, village, _) = village(83, GameMode::Creative);
+    let horns = |a: &mut Arena| {
+        a.packets()
+            .iter()
+            .filter(|packet| {
+                matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+                    if sound.sound_event.to_string() == "raid.horn")
+            })
+            .count()
+    };
+    assert!(begin(a.world(), BED));
+    a.ticks(50);
+    a.move_player(GROUND + DVec3::X * 600.0);
+    a.ticks(21);
+    let before = phase(&mut a, village);
+    a.ticks(200);
+    assert_eq!(phase(&mut a, village), before, "nobody is near");
+    a.move_player(GROUND);
+    a.ticks(30);
+    assert_ne!(phase(&mut a, village), before);
+
+    let wave = next_wave(&mut a, village);
+    for &raider in &wave {
+        without::<MobBrain>(&mut a, raider);
+    }
+    // They stand 52 blocks off or more: the player goes where the horn is heard.
+    let place = GROUND + DVec3::X * 30.0;
+    for &raider in &wave {
+        a.world().get_mut::<Position>(raider).unwrap().0 = place;
+    }
+    horns(&mut a);
+    a.ticks(1_250);
+    assert_eq!(horns(&mut a), 2);
 }
 
 /// A saved raid waits until its village is there again and goes on with its
