@@ -755,8 +755,9 @@ impl Liquids {
         }
         let below = pos + IVec3::NEG_Y;
         // Still water beside powder hardens it once woken (BDS), though the
-        // water itself does not change.
-        if kind == LiquidKind::Water {
+        // water itself does not change. Water inside a block does not: powder
+        // that other water reached in this tick waits for its own.
+        if kind == LiquidKind::Water && fluid.layer == Layer::Block {
             self.soak(target, below);
             for offset in SIDES {
                 self.soak(target, pos + offset);

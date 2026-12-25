@@ -992,7 +992,7 @@ fn a_teleport_looks_like_bds_on_the_wire() {
         .expect("no trail");
     let NBTTag::Compound(fields) = NBTTag::read(
         &mut trail.__ctd__.to_nbt().0.as_ref(),
-        zuri_nbt::encoding::NetworkLittleEndian,
+        crate::world::block_entity::NetworkReader,
     )
     .unwrap() else {
         panic!("not a compound");

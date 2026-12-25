@@ -11,6 +11,7 @@ use crate::entity::components::MainInventory;
 use crate::item::enchant::{custom_name, with_custom_name};
 use crate::server::game::capture_replay::Replay;
 use crate::server::game::world_stack;
+use crate::world::block_entity::NetworkReader;
 
 const LODESTONE: IVec3 = IVec3::new(2, -60, 0);
 const COMPASS: &str = "minecraft:compass";
@@ -61,7 +62,7 @@ fn told(h: &mut Replay) -> Vec<(Action, i32, tag::Compound)> {
             McpePacketData::PositionTrackingDbServerBroadcastPacket(told) => {
                 let data = told.positiontrackingdata.0;
                 let NBTTag::Compound(fields) =
-                    NBTTag::read(&mut data.as_ref(), NetworkLittleEndian).unwrap()
+                    NBTTag::read(&mut data.as_ref(), NetworkReader).unwrap()
                 else {
                     panic!("a compound");
                 };

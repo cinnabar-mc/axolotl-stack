@@ -250,7 +250,8 @@ type Stored = HashMap<IVec3, (String, Value)>;
 
 /// The state to set for `block` with `states` at `pos`: what BDS stored
 /// there when it is the same block and not part of a circuit (a circuit's
-/// own state settles in the replay).
+/// own state settles in the replay; a structure block's is its mode, which
+/// follows its empty actor to `save`).
 fn placed(stored: &Stored, pos: IVec3, block: &str, states: &Value) -> u32 {
     let requested = state(block, states);
     let Some((stored_block, stored_states)) = stored.get(&pos) else {
@@ -259,10 +260,11 @@ fn placed(stored: &Stored, pos: IVec3, block: &str, states: &Value) -> u32 {
     if full_name(stored_block) != full_name(block) {
         return requested;
     }
-    if table().get(requested).kind != super::kinds::Kind::None {
-        return requested;
+    use super::kinds::{Consumer, Kind};
+    match table().get(requested).kind {
+        Kind::None | Kind::Consumer(Consumer::OperatorBlock) => state(stored_block, stored_states),
+        _ => requested,
     }
-    state(stored_block, stored_states)
 }
 
 /// A world a circuit row replays in: the in-memory [`Cell`] or the live
