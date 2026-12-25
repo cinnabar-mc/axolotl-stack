@@ -418,7 +418,7 @@ def village_reach() -> None:
     folder = bds_runtime.RUNTIME / 'captures' / 'technical'
     cells = [(48, -60, 68), (-102, -60, 68), (48, -60, -52), (-102, -60, -52)]
     sources, table = [], {'work': {}, 'bed': {}, 'bell': {}}
-    for what, parts in {'job': 5, 'claim': 4, 'bell': 2}.items():
+    for what, parts in {'job': 5, 'claim': 4, 'bell': 8}.items():
         for part in range(parts):
             for path in [file for file in sorted(folder.glob(f'villages_{what}{part}-2*Z.json'))][-2:]:
                 sources.append(path)

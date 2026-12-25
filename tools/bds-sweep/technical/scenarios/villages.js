@@ -7,7 +7,7 @@ import { shared } from './shared.js';
 
 const { what, part } = shared;
 const DAY = what === 'job';
-export const options = { players: ['BDSSweep'], stand: [[8.5, -60, 8.5]], settle: 5, time: DAY ? '2000' : '14500', areas: [], rules: ['dodaylightcycle false'] };
+export const options = { players: ['BDSSweep'], stand: [[8.5, -60, 8.5]], settle: 5, time: DAY || (what === 'bell' && part === 3) ? '2000' : what === 'bell' && (part === 4 || part === 5) ? '9000' : '14500', areas: [], rules: ['dodaylightcycle false'] };
 export const scenarios = {};
 
 const cases = [];
@@ -35,6 +35,12 @@ if (what === 'bell') {
   for (const [side, far] of [['31 east', [31, 0, 0]], ['32 east', [32, 0, 0]], ['32 west', [-32, 0, 0]], ['33 west', [-33, 0, 0]]]) cases.push([`bell ${side}`, { far, from: [0, 0, 0], h: 0 }]);
   for (const h of [11, 12]) cases.push([`bell ${h} up`, { far: [h + 3, h, 0], from: [0, 0, 0], h }]);
   for (const h of [12, 13]) cases.push([`bell ${h} down`, { far: [-3, 0, 0], from: [h + 2, h, 0], h }]);
+  // Nearer ones: at night, in the morning and when villagers meet.
+  for (const hour of ['at night', 'in the morning', 'when they meet']) for (const d of [3, 8, 15, 16]) cases.push([`bell ${d} east ${hour}`, { far: [d, 0, 0], from: [0, 0, 0], h: 0 }]);
+  for (const d of [20, 24, 28, 31]) cases.push([`bell ${d} east when they meet`, { far: [d, 0, 0], from: [0, 0, 0], h: 0 }]);
+  for (const [side, far] of [['16 west', [-16, 0, 0]], ['17 west', [-17, 0, 0]], ['16 north', [0, 0, -16]], ['16 south', [0, 0, 16]]]) cases.push([`bell ${side}`, { far, from: [0, 0, 0], h: 0 }]);
+  for (const h of [3, 4]) cases.push([`bell ${h} up`, { far: [h + 3, h, 0], from: [0, 0, 0], h }]);
+  for (const h of [4, 5]) cases.push([`bell ${h} down`, { far: [-3, 0, 0], from: [h + 2, h, 0], h }]);
 }
 const HELD = DAY || what === 'claim' || what === 'bell';
 cases.slice(part * 4, part * 4 + 4).forEach(([name, { far, from, h, two, alone }], i) => {

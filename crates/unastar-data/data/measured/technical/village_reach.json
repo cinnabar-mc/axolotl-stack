@@ -34,5 +34,31 @@
   "4 up": [false, false],
   "5 down": [false, false],
   "5 up": [false, false]
+ },
+ "bell": {
+  "11 up": [false, false],
+  "12 down": [false, false],
+  "12 up": [false, false],
+  "13 down": [false, false],
+  "15 east at night": [true, true],
+  "15 east in the morning": [true],
+  "16 east at night": [false, false],
+  "16 east in the morning": [false],
+  "16 north": [true, true],
+  "16 south": [false, false],
+  "16 west": [true, true],
+  "17 west": [false, false],
+  "3 east at night": [true, true],
+  "3 east in the morning": [true],
+  "3 up": [true, true],
+  "31 east": [false, false],
+  "32 east": [false, false],
+  "32 west": [false, false],
+  "33 west": [false, false],
+  "4 down": [true, true],
+  "4 up": [false, false],
+  "5 down": [false, false],
+  "8 east at night": [true, true],
+  "8 east in the morning": [true]
  }
 }

@@ -9219,85 +9219,129 @@
    "files": [
     {
      "path": "technical/village_reach.json",
-     "rows": 32,
-     "sha256": "625fe8c943103f363f2d255336e30f332a5c66994cdd4a6db88ae1e63fcde8fb"
+     "rows": 56,
+     "sha256": "9573b56b38ecfc485b9118c01272fd21660b263b34467513dae72002ff954029"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at e17d7e9c1666be0728999ca9f290e728f023d3ca",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6a256d11aa1a5180c1cdefb60b1da1aaa03442b",
    "method": "a villager held still from its first tick, and a fletching table, a bed (its head) or a bell so many blocks from it (`... away`: to the east) or higher or lower, one answer a session: `work`: the tick at which it had its profession, null within 700 ticks; `bed` and `bell`: whether it had taken it after 700 ticks, by the saved village record. With the table there is a bed two blocks beside it, but for `a job, no bed`; with the bell as well",
    "source": "bds_sweep",
    "sweeps": [
     {
      "dir": "villages_job0-20261225T221721Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_job0-20261225T221826Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_job1-20261225T221914Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_job1-20261225T222029Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_job2-20261225T222116Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_job2-20261225T222204Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_job3-20261225T222309Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_job3-20261225T222356Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_job4-20261225T223236Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_job4-20261225T223325Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_claim0-20261225T223514Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_claim0-20261225T223602Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_claim1-20261225T223757Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_claim1-20261225T223843Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_claim2-20261225T223930Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_claim2-20261225T224016Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_claim3-20261225T224103Z",
-     "items": 32
+     "items": 56
     },
     {
      "dir": "villages_claim3-20261225T224148Z",
-     "items": 32
+     "items": 56
+    },
+    {
+     "dir": "villages_bell0-20261225T224234Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell0-20261225T224320Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell1-20261225T224410Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell1-20261225T224547Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell2-20261225T224633Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell2-20261225T224847Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell3-20261225T224720Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell6-20261225T224939Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell6-20261225T225040Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell7-20261225T225144Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell7-20261225T225321Z",
+     "items": 56
     }
    ]
   },

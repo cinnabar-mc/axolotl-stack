@@ -357,8 +357,9 @@ stands up to 128 blocks away, and never within 900 ticks when it stands 144 or m
 [`village_player`, eleven distances; one of 14 villagers inside that range did not take it]. In a ticking area without a player
 villagers walk, find beds and sleep, but take no job.
 
-**How far a villager looks for work and a bed** [`village_reach`: a villager held still from its first tick, one place each, two sessions, every answer the same]: for both, counted in blocks from its own, **from 16 west and north to 15 east and south, and from 4 below to 3 above**. A place at 16 east or south, 17 west or
+**How far a villager looks for work, a bed and a bell** [`village_reach`: a villager held still from its first tick, one place each, two sessions, every answer the same]: for all three, counted in blocks from its own, **from 16 west and north to 15 east and south, and from 4 below to 3 above**. A place at 16 east or south, 17 west or
 north, 4 up or 5 down is not taken in 700 ticks. For a bed its head counts. It takes the table 65 to 111 ticks after it came.
+A bell is taken at night as in the morning; those 31 to 33 blocks away or 11 to 13 higher or lower were not.
 
 - **No bed, no work**: a villager with a table 3 blocks away and no bed took none in 700 ticks (twice), where one with a bed had it after 111 at the latest.
 - One table serves one villager, and one bed one sleeper (two of each, twice); the other walks about all night. One without work takes a bed and sleeps, a nitwit too.
@@ -982,5 +983,5 @@ From two worlds BDS saved with three players in it, once stopped with all of the
 1. **The look.** Once in 24,000 ticks, `nextWTSpawnCheckTick`, with or without a player. The chance to announce a trader grows with `daysSinceLastWTSpawn`: 0 of 8 at 0, 1 of 8 at 1, 3 of 8 at 2, 7 of 8 at 3, which fits 25 % a day (more looks are to come). Announced: `isSpawningWT` 1 and the days back to 0. Not announced: one day more.
 2. **The arrival.** An announced trader comes as soon as a player is there **and a village with villagers and a bell is near**: with the look itself (one arrival, seen 7.7 s after the player came), or, when it was announced before, 4.7 and 5.7 s after the player came, without waiting for the next look, which was a minute away.
    It comes for nobody without such a village: a player on empty ground for 90 seconds, beside a bell, beside a bed, beside a bed with a villager (twice): 0 of 5. While it waits, no look takes place: the record stays as it is.
-3. **The place**: 1.1 to 3.9 blocks from the bell, in 8 of 8 arrivals, also when the bell was 36 blocks from the player, and on the ground. There it came in one of three sessions of 30 seconds only, after 21; probably a villager has to claim the bell first.
+3. **The place**: 1.1 to 3.9 blocks from the bell, in 8 of 8 arrivals, also when the bell was 36 blocks from the player, and on the ground. There it came in one of three sessions of 30 seconds only, after 21: a villager has to have the bell first, and that one stood 31 blocks from it at the start, twice as far as it looks (`village_reach`).
 4. Two trader llamas come with it (four in one arrival). BDS then keeps the trader's id in a fourth field of the record, **`existingWT`** (long). With a trader there, another can be announced and does not come (4 of 4, watched for 2 seconds only).
