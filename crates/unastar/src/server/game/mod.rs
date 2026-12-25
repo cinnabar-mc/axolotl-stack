@@ -11,6 +11,7 @@ pub(crate) mod block_update;
 pub(crate) mod block_use;
 pub(crate) mod blocks;
 pub(crate) mod books;
+mod boots;
 #[cfg(test)]
 pub(crate) mod capture_replay;
 mod chunks;
@@ -68,6 +69,7 @@ pub(crate) mod random_ticks;
 pub(crate) mod redstone;
 pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
+pub(crate) mod scheduled;
 pub(crate) mod signs;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -584,6 +586,7 @@ impl GameServer {
         utility::install(ecs.world_mut());
         creaking_heart::install(ecs.world_mut());
         power::install(ecs.world_mut());
+        ecs.world_mut().add_observer(scheduled::wake_chunk);
         ecs.world_mut()
             .init_resource::<crate::entity::mob::boss::bar::BossBars>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
@@ -898,6 +901,7 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 block_update::stepped::step_on_blocks,
+                boots::walk,
                 redstone::press_plates,
                 redstone::tick_redstone,
                 redstone::push_actors,

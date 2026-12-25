@@ -6,6 +6,7 @@
 mod actor_data;
 mod appearance;
 mod authority;
+mod boots;
 mod breath;
 mod death;
 mod doors;
