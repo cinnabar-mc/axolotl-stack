@@ -1,5 +1,6 @@
 //! The `Attributes` of a saved mob, as BDS 1.26.51 has them
-//! (`testdata/bds-1.26.51-menagerie.json`).
+//! (`unastar-data/data/measured/mobs/records.json`, compared by
+//! `mob/tests/measured_records.rs`).
 //!
 //! BDS writes every attribute a mob has, twelve and more, and takes one that is missing
 //! for a bare default: without them every mob of ours moved at 0.7 there and saw 16
@@ -14,7 +15,7 @@ use super::{
     ABSORPTION_ATTRIBUTE, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
     SPAWN_BONUS_MODIFIER, SPAWN_BONUS_UUID,
 };
-use crate::entity::components::{Effects, Health};
+use crate::entity::components::{EffectType, Effects, Health};
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::components::MovementConfig;
 use crate::entity::effects::{EffectModifiers, absorption, health_boost};
@@ -24,6 +25,7 @@ use crate::entity::mob::components::AttackConfig;
 
 const MOVEMENT: &str = "minecraft:movement";
 const ATTACK_DAMAGE: &str = "minecraft:attack_damage";
+const WARDEN: &str = "minecraft:warden";
 
 /// One entry. `defaults` are the bounds it had without what changes them for a while.
 struct Row<'a> {
@@ -34,6 +36,8 @@ struct Row<'a> {
     defaults: (f32, f32),
     /// `None` for one that never had a modifier: BDS leaves the list out then.
     modifiers: Option<Vec<tag::Compound>>,
+    /// An effect hurts through it: BDS lists none of these either.
+    buffs: bool,
 }
 
 impl<'a> Row<'a> {
@@ -45,11 +49,12 @@ impl<'a> Row<'a> {
             bounds,
             defaults: bounds,
             modifiers: None,
+            buffs: false,
         }
     }
 
     fn write(self) -> tag::Compound {
-        let row = tag::Compound::builder()
+        let mut row = tag::Compound::builder()
             .with_string("Name", self.name)
             .with_float("Base", self.base)
             .with_float("Current", self.current)
@@ -57,6 +62,9 @@ impl<'a> Row<'a> {
             .with_float("Max", self.bounds.1)
             .with_float("DefaultMin", self.defaults.0)
             .with_float("DefaultMax", self.defaults.1);
+        if self.buffs {
+            row = row.with_list("TemporalBuffs", tag::List(Vec::new()));
+        }
         match self.modifiers {
             Some(modifiers) => {
                 let modifiers = modifiers.into_iter().map(NBTTag::Compound).collect();
@@ -81,7 +89,7 @@ fn spawn_bonus(amount: f32, operation: i32) -> tag::Compound {
 }
 
 /// The knockback resistance: the bonus is added to the base.
-pub(super) fn resistance(value: KnockbackResistance) -> tag::Compound {
+fn resistance(value: KnockbackResistance) -> tag::Compound {
     let bonus = value.spawn_bonus;
     Row {
         current: value.value(),
@@ -92,58 +100,63 @@ pub(super) fn resistance(value: KnockbackResistance) -> tag::Compound {
 }
 
 /// The follow range: the base is multiplied by 1 and the bonus.
-pub(super) fn follow_range(range: FollowRange) -> tag::Compound {
+fn follow_range(range: FollowRange) -> tag::Compound {
     let bonus = range.spawn_bonus;
     Row {
         current: range.base * (1.0 + bonus.unwrap_or(0.0)),
         modifiers: bonus.map(|bonus| vec![spawn_bonus(bonus, 2)]),
-        ..Row::plain(FOLLOW_RANGE_ATTRIBUTE, range.base, (0.0, 2048.0))
+        ..Row::plain(FOLLOW_RANGE_ATTRIBUTE, range.base, (0.0, range.max))
     }
     .write()
 }
 
-/// The entries of `mob`, in the order of BDS; none for one that does not live.
+/// The entries of `mob`; none for one that does not live (a boat, a cushion).
 pub(super) fn save(world: &World, mob: Entity) -> Vec<tag::Compound> {
-    let mut out = Vec::new();
     let mob = world.entity(mob);
-    if let Some(health) = mob.get::<Health>() {
-        // BDS has a Health Boost in `Max` alone.
-        let boost = mob.get::<Effects>().map_or(0.0, health_boost);
-        let own = health.max - boost;
-        let row = Row {
-            current: health.current,
-            bounds: (0.0, health.max),
-            modifiers: (boost > 0.0).then(Vec::new),
-            ..Row::plain(HEALTH_ATTRIBUTE, own, (0.0, own))
-        };
-        out.push(row.write());
-    }
-    let Some(shown) = mob
-        .get::<ActorAttributes>()
-        .filter(|a| !a.layout().is_empty())
-    else {
-        return out;
+    let shown = mob.get::<ActorAttributes>();
+    let Some(shown) = shown.filter(|shown| !shown.layout().is_empty()) else {
+        return Vec::new();
     };
-    let native = &mob
-        .get::<MobKind>()
-        .expect("saved actors are mobs")
-        .0
-        .native;
+    let has = |effect| {
+        mob.get::<Effects>()
+            .is_some_and(|effects| effects.has(effect))
+    };
+    let archetype = &mob.get::<MobKind>().expect("saved actors are mobs").0;
     let mut range = mob.get().copied().unwrap_or(FollowRange::DEFAULT);
-    if !native.follow_range_bonus {
+    if !archetype.native.follow_range_bonus {
         range.spawn_bonus = None;
     }
-    out.push(follow_range(range));
-    out.push(resistance(
-        mob.get().copied().unwrap_or(KnockbackResistance::NONE),
-    ));
+    if &*archetype.identifier == WARDEN {
+        // As far as the attribute goes, whatever its goals say.
+        range.base = range.max;
+    }
+    let resists = mob.get().copied().unwrap_or(KnockbackResistance::NONE);
+    let mut out = vec![follow_range(range), resistance(resists)];
+    if let Some(attack) = mob.get::<AttackConfig>() {
+        let changed = has(EffectType::STRENGTH) || has(EffectType::WEAKNESS);
+        out.push(attack_damage(attack, changed));
+    }
     let slowed = mob
         .get::<EffectModifiers>()
         .is_some_and(|modifiers| !modifiers.movement.is_empty());
     for (name, value) in shown.rows() {
         let mut row = Row::plain(name, value.current, (value.min, value.max));
         match name {
-            HEALTH_ATTRIBUTE => continue,
+            HEALTH_ATTRIBUTE => {
+                if let Some(health) = mob.get::<Health>() {
+                    // BDS has a Health Boost in `Max` alone.
+                    let boost = mob.get::<Effects>().map_or(0.0, health_boost);
+                    let own = health.max - boost;
+                    // The NPC's knows no bound: its base is what it began with.
+                    let bounded = own < f32::MAX;
+                    row.base = if bounded { own } else { health.current };
+                    row.current = health.current;
+                    row.bounds = (0.0, health.max);
+                    row.defaults = (0.0, own);
+                    row.modifiers = (boost > 0.0).then(Vec::new);
+                    row.buffs = has(EffectType::POISON);
+                }
+            }
             MOVEMENT => {
                 if let Some(own) = mob.get::<MovementConfig>() {
                     row.base = own.value;
@@ -151,10 +164,8 @@ pub(super) fn save(world: &World, mob: Entity) -> Vec<tag::Compound> {
                 row.modifiers = slowed.then(Vec::new);
             }
             ABSORPTION_ATTRIBUTE => {
-                // The effects go before it does; what is left is what counts.
                 row.base = 0.0;
                 row.current = absorption(world, mob.id());
-                out.extend(mob.get::<AttackConfig>().map(attack_damage));
             }
             _ => {}
         }
@@ -165,12 +176,16 @@ pub(super) fn save(world: &World, mob: Entity) -> Vec<tag::Compound> {
 
 /// What it hits with, the least of a range. Nothing else fits between its bounds, but
 /// for the cats' `minecraft:attack_damage`.
-fn attack_damage(attack: &AttackConfig) -> tag::Compound {
+fn attack_damage(attack: &AttackConfig, changed: bool) -> tag::Compound {
     let damage = attack.damage_min;
     let bounds = if attack.unbound {
         (0.0, f32::MAX)
     } else {
         (damage, damage)
     };
-    Row::plain(ATTACK_DAMAGE, damage, bounds).write()
+    Row {
+        modifiers: changed.then(Vec::new),
+        ..Row::plain(ATTACK_DAMAGE, damage, bounds)
+    }
+    .write()
 }

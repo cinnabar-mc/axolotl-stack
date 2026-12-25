@@ -12,6 +12,7 @@ use crate::dimension::portal::passers::CameThrough;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{OnGround, Position, Rotation, Tags, Velocity};
 use crate::entity::definition::DefinitionState;
+use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
@@ -36,7 +37,7 @@ pub(super) fn list<T: Into<NBTTag>>(values: impl IntoIterator<Item = T>) -> NBTT
 
 /// Tags a record goes without when the actor has nothing to put there: one
 /// that is missing was dropped, not forgotten, so [`KeptTags`] leaves it out.
-const OPTIONAL_TAGS: [&str; 19] = [
+const OPTIONAL_TAGS: [&str; 20] = [
     "ActiveEffects",
     "Age",
     "BreedCooldown",
@@ -50,6 +51,7 @@ const OPTIONAL_TAGS: [&str; 19] = [
     "LeasherID",
     "LinksTag",
     PORTAL_COOLDOWN,
+    "Persistent",
     "Tags",
     "entries",
     TIMER_AT,
@@ -183,10 +185,9 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         }
         put("properties", NBTTag::Compound(saved.into()));
     }
-    put(
-        "Persistent",
-        NBTTag::Byte(u8::from(world.get::<Persistent>(mob).is_some()).into()),
-    );
+    if world.get::<Persistent>(mob).is_some() {
+        put("Persistent", NBTTag::Byte(1.into()));
+    }
     if let Some(colour) = crate::entity::mob::components::color::color_of(world, mob) {
         put("Color", NBTTag::Byte(colour.into()));
     }
@@ -295,12 +296,18 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     for (name, value) in pets::save(world, mob) {
         put(name, value);
     }
+    // Not of a boat or a cushion, which do not live.
+    let living = world
+        .get::<ActorAttributes>(mob)
+        .is_some_and(|attributes| !attributes.layout().is_empty());
     let holds = |natural: bool| NBTTag::Byte(u8::from(natural).into());
-    put(
-        "NaturalSpawn",
-        holds(world.get::<NaturalMob>(mob).is_some()),
-    );
-    put("Surface", holds(world.get::<SurfaceMob>(mob).is_some()));
+    if living {
+        put(
+            "NaturalSpawn",
+            holds(world.get::<NaturalMob>(mob).is_some()),
+        );
+        put("Surface", holds(world.get::<SurfaceMob>(mob).is_some()));
+    }
     for (name, value) in crate::entity::mob::life::home::save(world, mob) {
         put(name, value);
     }
