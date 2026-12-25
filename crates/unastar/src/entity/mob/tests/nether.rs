@@ -276,7 +276,7 @@ fn hoglins_breed_on_crimson_fungus_unless_they_rest() {
     let mut a = floor(205, Difficulty::Normal, GameMode::Creative);
     let parents = [at(0.5), at(3.5)].map(|feet| settled(&mut a, HOGLIN, feet));
     a.hold("minecraft:crimson_fungus", 8);
-    let escaped = |a: &mut Arena, mob| {
+    let escaped = |a: &mut Arena, mob: Entity| {
         let event = a
             .world()
             .get::<MobKind>(mob)
@@ -321,7 +321,7 @@ fn they_turn_undead_outside_the_nether() {
         if let Some(mut inventory) = a.world().get_mut::<MobInventory>(mob) {
             inventory.add(nuggets);
         }
-        let weapon = |a: &mut Arena, mob| {
+        let weapon = |a: &mut Arena, mob: Entity| {
             a.world()
                 .get::<MobEquipment>(mob)
                 .map(|gear| gear.get(GearSlot::Mainhand).item_id().to_owned())
@@ -398,7 +398,7 @@ fn piglins_refuse_trades_they_should_not_make() {
         assert_eq!(held(&mut a, 0).count, 3);
     }
     let player = a.player;
-    let hurt = |a: &mut Arena, mob| {
+    let hurt = |a: &mut Arena, mob: Entity| {
         let tick = a.world().resource::<TickCounter>().current;
         a.world().entity_mut(mob).insert(LastHurt {
             tick,

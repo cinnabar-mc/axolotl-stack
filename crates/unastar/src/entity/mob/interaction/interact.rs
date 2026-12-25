@@ -361,16 +361,22 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         one
     });
     let Some(row) = interactions.iter().find(|row| {
-        !(cooling && row.cooldown_ticks > 0)
-            && !(row.hurt_ticks > 0 && admire::recently_hurt(world, target, row.hurt_ticks))
-            && (!row.admire
-                || offered
-                    .as_ref()
-                    .is_some_and(|item| admire::accepts(world, target, item)))
-            && row
-                .filter
+        if cooling && row.cooldown_ticks > 0 {
+            return false;
+        }
+        if row.hurt_ticks > 0 && admire::recently_hurt(world, target, row.hurt_ticks) {
+            return false;
+        }
+        if row.admire
+            && offered
                 .as_ref()
-                .is_none_or(|filter| filter.evaluate(&facts))
+                .is_none_or(|item| !admire::accepts(world, target, item))
+        {
+            return false;
+        }
+        row.filter
+            .as_ref()
+            .is_none_or(|filter| filter.evaluate(&facts))
     }) else {
         return false;
     };
