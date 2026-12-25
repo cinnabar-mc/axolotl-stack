@@ -7911,11 +7911,11 @@
     {
      "path": "structure_seeds.json",
      "rows": 9,
-     "sha256": "3e40206d63817934a460973bf73fd7edfd439d7cff13a578492240281e75c350"
+     "sha256": "1cc2a421f784f48cd9515c61a207fd7c50877faa53d9b24bb229bbfdd0704514"
     }
    ],
    "harness": "tools/bds-sweep (structure_seeds.py) at 67f4afcb70bebac56f74963b173db2cfd3d9a5d2",
-   "method": "chunks made under seed 12345 where seed 987654321 has a structure, every second one with a record whose only box is inside out; the record of each after one and two sessions under the other seed",
+   "method": "chunks made under seed 12345 where seed 987654321 has a structure, every second one with a record whose only box is inside out; the record of each after one and two sessions under the other seed; played twice, the same for every place but the trial chambers, which have both",
    "source": "bds_sweep",
    "sweeps": [
     {
