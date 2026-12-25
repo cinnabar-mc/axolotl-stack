@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 54 | 3160 | 723 | 145 | 98.6% | 723 | 18.4% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 78 | 3159 | 700 | 145 | 98.0% | 700 | 17.8% |
 | [Blocks](#blocks) | 1477 | 0 | 5 | 564 | 741 | 167 | 99.6% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
@@ -127,8 +127,9 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| pushable_by_entity | 109 | 0 | 28 | 17 | 62 | 2 | 73.8% | 62 | 57.9% |
+| pushable_by_entity | 109 | 0 | 48 | 16 | 43 | 2 | 55.1% | 43 | 40.2% |
 | pushable_by_block | 117 | 0 | 14 | 30 | 71 | 2 | 87.8% | 71 | 61.7% |
+| can_stand_on_powder_snow | 4 | 0 | 4 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | is_collidable | 4 | 0 | 4 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.swim_with_entity | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | can_climb | 57 | 0 | 1 | 24 | 30 | 2 | 98.2% | 30 | 54.5% |
@@ -156,7 +157,6 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | barter | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | behavior.admire_item | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | behavior.aquatic_charge_attack | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
-| behavior.avoid_block | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
 
 ### Entities gaps
 

@@ -51,6 +51,13 @@ const MAY_DIFFER: &[&str] = &[
     "sulfur_cube: ",
     "wandering_trader: ",
     "warden: ",
+    "ocelot: a fall past ladders",
+    "spider: a wall",
+    // They stand on powder snow, but fall into it from a height.
+    "endermite: powder snow from high",
+    "fox: powder snow from high",
+    "rabbit: powder snow from high",
+    "silverfish: powder snow from high",
     // Wider than the ladder's cell: how far BDS has them in the wall is not recorded.
     "camel: ladders",
     "camel: vines",
@@ -167,12 +174,21 @@ fn every_mob_climbs_and_sinks_as_on_bds() {
                     .remove::<(MobBrain, TeleportConfig)>();
                 freeze(&mut a, mob);
                 // The record begins on the way: the first step is the speed it had.
-                let speed = if pushed { 0.0 } else { y[1] - y[0] };
+                let step = if pushed { 0.0 } else { y[1] - y[0] };
+                // In the snow a step is one and a half of the speed.
+                let speed = if way == "powder snow" {
+                    step / 1.5
+                } else {
+                    step
+                };
                 a.world().get_mut::<Velocity>(mob).unwrap().0 = DVec3::Y * speed;
                 // A wide one was pushed out of the ladder before the record begins.
                 let half = a.world().get::<PhysicsBody>(mob).unwrap().width / 2.0;
+                let front = LADDER_FRONT - half - 0.01;
                 if pushed {
-                    feet.x = feet.x.min(LADDER_FRONT - half - 0.01).max(0.01);
+                    feet.x = feet.x.min(front).max(0.01);
+                } else if way == "a fall past ladders" {
+                    feet.x = feet.x.min(front);
                 }
                 a.world().get_mut::<Position>(mob).unwrap().0 = feet;
                 let mut ours = vec![y[0]];
