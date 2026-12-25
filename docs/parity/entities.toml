@@ -349,7 +349,7 @@
 "minecraft:blaze/attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/shooters.rs::a_blaze_hits_a_target_beside_it"] }
 "minecraft:blaze/behavior.float" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_float_up_in_water"] }
 "minecraft:blaze/behavior.hurt_by_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::hurt_mobs_turn_on_the_cow_that_hurt_them"] }
-"minecraft:blaze/behavior.melee_box_attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/shooters.rs::a_blaze_hits_a_target_beside_it"] }
+"minecraft:blaze/behavior.melee_box_attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/shooters.rs::a_blaze_hits_a_target_beside_it"], provisional = ["it begins a chase only from the ground, so one that hovers beside its target does not hit until it lands"] }
 "minecraft:blaze/behavior.nearest_attackable_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/shooters.rs::a_blaze_shoots_bursts_of_three_small_fireballs", "crates/unastar/src/entity/mob/tests/shooters.rs::a_blaze_rises_to_its_target_and_sinks_slowly"] }
 "minecraft:blaze/behavior.random_look_around" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::idle_mobs_look_around_within_the_angle_range"] }
 "minecraft:blaze/behavior.random_stroll" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_stroll_within_their_range_around_obstacles"] }

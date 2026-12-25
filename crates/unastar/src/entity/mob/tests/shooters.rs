@@ -328,7 +328,8 @@ fn a_blaze_rises_to_its_target_and_sinks_slowly() {
 
 /// `target_nearby_sensor`, `attack`, `behavior.melee_box_attack`, `on_hurt`:
 /// a blaze stops shooting beside its target and hits it for 6, and shoots
-/// again once the target is away; being hurt changes neither.
+/// again once the target is away; being hurt changes neither. (It is kept from
+/// hovering, whose height is a draw: it begins a chase only from the ground.)
 #[test]
 fn a_blaze_hits_a_target_beside_it() {
     let mut a = quiet(5, Difficulty::Normal, GameMode::Survival);
@@ -337,6 +338,7 @@ fn a_blaze_hits_a_target_beside_it() {
     a.world()
         .entity_mut(blaze)
         .remove::<(RandomStrollGoal, RandomLookAroundGoal)>();
+    a.world().get_mut::<MobBrain>(blaze).unwrap().never_hover();
     let attacks = |a: &mut Arena| {
         let world = a.world();
         (

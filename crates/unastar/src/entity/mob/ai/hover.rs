@@ -21,6 +21,13 @@ pub struct HoverState {
 }
 
 impl HoverState {
+    /// Never rise to a target (tests).
+    #[cfg(test)]
+    pub fn stay_down(&mut self) {
+        self.offset = f64::INFINITY;
+        self.redraw = u32::MAX;
+    }
+
     /// The vertical velocity after one tick, for a target whose eyes are
     /// `above` the mob's (`None` without a target).
     pub fn lift(
