@@ -760,3 +760,32 @@ fn fire_has_its_turn_in_that_of_its_chunk_as_on_bds() {
         assert_eq!(aged(&mut scene), first);
     }
 }
+
+/// In a chunk that is loaded and does not tick the circuit goes on, a repeater's delay
+/// with it, and lamps are lit when they would have been (`technical/away.json`, the
+/// player 9 chunks away). Pistons wait: `a_piston_in_a_chunk_that_does_not_tick_waits_once`.
+#[test]
+fn a_circuit_goes_on_in_a_chunk_that_does_not_tick() {
+    let lit = |ticks: bool| {
+        let mut scene = on_a_floor(1);
+        let slow = [WEST, ("repeater_delay", StateValue::Int(3))];
+        put(scene.world(), [6, 0, 5], state("unpowered_repeater", &slow));
+        put(scene.world(), [7, 0, 5], state("redstone_lamp", &[]));
+        scene.settle();
+        let world = scene.world();
+        let chunk = world
+            .resource::<ChunkManager>()
+            .get_by_coords(0, 0)
+            .unwrap();
+        let mut flags = ChunkStateFlags::default();
+        flags.set_ticking(ticks);
+        world.entity_mut(chunk).insert(flags);
+        put(world, [5, 0, 5], state("redstone_block", &[]));
+        (0..40).find(|_| {
+            scene.tick();
+            stands(scene.world(), [7, 0, 5], "lit_redstone_lamp", None)
+        })
+    };
+    assert!(lit(true).is_some());
+    assert_eq!(lit(false), lit(true));
+}

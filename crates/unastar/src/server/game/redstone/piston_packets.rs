@@ -140,9 +140,16 @@ fn state(name: &str, states: &Value) -> u32 {
     id
 }
 
-/// Run the case's setup at BDS's arena origin, switch its lever on and off,
-/// and return what the viewer saw and where the lever is.
+/// What the viewer saw of the case ([`packets`]) and where the lever is.
 fn unastar(case: &Value) -> (Vec<Seen>, IVec3) {
+    let (packets, lever) = packets(case);
+    let seen = packets.iter().flat_map(|packet| seen(packet, lever));
+    (dedup(seen.collect()), lever)
+}
+
+/// Run the case's setup at BDS's arena origin, switch its lever on and off,
+/// and return what the viewer was sent and where the lever is.
+fn packets(case: &Value) -> (Vec<McpePacketData>, IVec3) {
     let origin = IVec3::new(4, -60, 4);
     let mut world = World::new();
     world.insert_resource(ChunkManager::new(
@@ -201,9 +208,9 @@ fn unastar(case: &Value) -> (Vec<Seen>, IVec3) {
     }
     let mut out = Vec::new();
     while let Ok(packet) = rx.try_recv() {
-        out.extend(seen(&packet.data, lever));
+        out.push(packet.data);
     }
-    (dedup(out), lever)
+    (out, lever)
 }
 
 fn compare(key: &str) {
@@ -247,4 +254,32 @@ fn a_sticky_piston_moving_slime_sends_what_bds_sends() {
 #[test]
 fn a_blocked_piston_sends_nothing_like_bds() {
     compare("piston_blocked");
+}
+
+/// How many blocks each packet tells, block after block of one move: BDS sends the
+/// changes of a move in one `UpdateSubChunkBlocks`, a single one in an `UpdateBlock`.
+#[test]
+fn the_blocks_of_a_move_go_out_together_like_bds() {
+    let sizes = |packets: Vec<McpePacketData>, lever: IVec3| -> Vec<usize> {
+        let told = packets.iter().map(|packet| {
+            let seen = seen(packet, lever);
+            seen.iter()
+                .filter(|one| matches!(one, Seen::Block(..)))
+                .count()
+        });
+        told.filter(|count| *count > 0).collect()
+    };
+    for key in ["piston_stone", "sticky_piston_slime"] {
+        let case = case("pistons", key);
+        let (ours, lever) = packets(&case);
+        let theirs = case["watcher_packets"].as_array().unwrap().iter();
+        let theirs = theirs
+            .filter(|p| p["dir"] == "s2c")
+            .filter_map(|p| p["hex"].as_str())
+            .map(decode)
+            .collect();
+        let (ours, theirs) = (sizes(ours, lever), sizes(theirs, lever));
+        assert_eq!(ours, theirs, "{key}");
+        assert!(theirs.iter().any(|count| *count > 1), "{key}");
+    }
 }

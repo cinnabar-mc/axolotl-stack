@@ -1415,3 +1415,92 @@ fn a_registry_without_the_circuit_blocks_fails_when_the_table_is_built() {
         "the block registry has no `minecraft:air`"
     );
 }
+
+/// The way a flying machine goes: its name, the block ahead and the one above its lower
+/// row, and what its pistons and observers have to face for ahead and for back
+/// (`tools/bds-sweep/technical/machines.js`).
+type Way = (&'static str, IVec3, IVec3, [i32; 2], [&'static str; 2]);
+const WAYS: [Way; 6] = [
+    ("east", IVec3::X, IVec3::Y, [4, 5], ["east", "west"]),
+    ("west", IVec3::NEG_X, IVec3::Y, [5, 4], ["west", "east"]),
+    ("south", IVec3::Z, IVec3::Y, [2, 3], ["south", "north"]),
+    ("north", IVec3::NEG_Z, IVec3::Y, [3, 2], ["north", "south"]),
+    ("up", IVec3::Y, IVec3::X, [1, 0], ["up", "down"]),
+    ("down", IVec3::NEG_Y, IVec3::X, [0, 1], ["down", "up"]),
+];
+
+/// Pistons and observers that carry each other, of slime and of honey, in all six
+/// directions and from both phases of the clock: every block of the way in every tick
+/// (`technical/flyers.json`, 18 machines).
+#[test]
+fn flying_machines_fly_like_bds() {
+    let recorded: Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/flyers.json"
+    ))
+    .unwrap();
+    let cases = recorded["cases"].as_object().unwrap();
+    assert_eq!(cases.len(), 18);
+    for (name, case) in cases {
+        let (block, way) = ["slime", "honey_block"]
+            .iter()
+            .find_map(|block| Some((*block, name.strip_prefix(block)?.strip_prefix('_')?)))
+            .unwrap();
+        let (way, _) = way.split_once('_').unwrap();
+        let (_, ahead, up, pistons, eyes) = *WAYS.iter().find(|one| one.0 == way).unwrap();
+        // Well over the floor, whichever way it goes.
+        let at = |a: i32, u: i32| IVec3::new(0, 100, 0) + ahead * a + up * u;
+        let facing = |to: i32| serde_json::json!({ "facing_direction": to });
+        let eye = |to: &str| serde_json::json!({ "minecraft:facing_direction": to });
+        let nothing = serde_json::json!({});
+        // The circuit updates are seen at the odd reads.
+        let mut cell = Cell::new(Redstone::starting_at(1000 - 21, table()));
+        for pos in [at(0, 1), at(1, 1), at(2, 0), at(3, 0)] {
+            cell.set(pos, state(block, &nothing), false);
+        }
+        cell.set(at(1, 0), state("piston", &facing(pistons[0])), false);
+        cell.set(at(2, 1), state("sticky_piston", &facing(pistons[1])), false);
+        cell.set(at(0, 0), state("observer", &eye(eyes[1])), false);
+        cell.set(at(3, 1), state("observer", &eye(eyes[0])), false);
+        for _ in 0..20 {
+            cell.step();
+        }
+        let strip = |cell: &Cell| {
+            let row = |u: i32| -> String {
+                (-1..17)
+                    .map(
+                        |a| match describe(cell.block_at(at(a, u)).unwrap()).0.as_str() {
+                            "air" => '.',
+                            "slime" => 'S',
+                            "honey_block" => 'H',
+                            "piston" => 'P',
+                            "sticky_piston" => 'Q',
+                            "observer" => 'O',
+                            "moving_block" => 'm',
+                            "piston_arm_collision" => '-',
+                            "sticky_piston_arm_collision" => '=',
+                            "stone" => '#',
+                            other => panic!("{name}: {other}"),
+                        },
+                    )
+                    .collect()
+            };
+            format!("{} {}", row(0), row(1))
+        };
+        let rows = case["rows"].as_array().unwrap();
+        let strips: Vec<(u64, &str)> = rows
+            .iter()
+            .filter(|row| row[1] == "strip")
+            .map(|row| (row[0].as_u64().unwrap(), row[2].as_str().unwrap()))
+            .collect();
+        // The stone that starts it is the first change.
+        let (start, last) = (strips[1].0, strips.last().unwrap().0);
+        for tick in 0..=last {
+            if tick == start {
+                cell.set(at(-1, 0), state("stone", &nothing), false);
+            }
+            let (_, bds) = strips.iter().rfind(|(since, _)| *since <= tick).unwrap();
+            assert_eq!(strip(&cell), *bds, "{name}, tick {tick}");
+            cell.step();
+        }
+    }
+}
