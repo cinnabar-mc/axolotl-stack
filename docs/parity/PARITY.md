@@ -628,7 +628,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a hit takes the book, in creative too; it drops above the lectern: `minecraft:lectern`
 - a leaf a restart left tilted goes on when it is touched, a flat one also at a change beside it: `minecraft:big_dripleaf`
 - a lit campfire deals 1 damage a hit and a soul campfire 2, without setting alight (minecraft.wiki): `minecraft:campfire`, `minecraft:soul_campfire`
-- a loss of power is not noticed while the circuit touches a chunk that is not loaded, nor until its repeaters and torches could have carried the power back: `minecraft:structure_block`, `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
+- a loss of power is not noticed while a known part of the circuit is in a chunk that is not loaded (a clock or lever of such a circuit does nothing meanwhile), nor until its repeaters and torches could have carried the power back: `minecraft:structure_block`, `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - a mob walking into a wall behind it climbs it at 0.2 a tick, by the rule measured on the player: `minecraft:cave_vines`, `minecraft:twisting_vines`, `minecraft:vine`, `minecraft:weeping_vines`
 - a new block saves 5 x 5 x 5 blocks from the block below it: `minecraft:structure_block`
 - a new block saves no Version, and a delay that is running is lost when the chunk unloads: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
@@ -650,6 +650,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a wind charge flies with the speed, spread and CRITICAL flag it has from a hand: `minecraft:dispenser`
 - actor id GlowItemFrame: `minecraft:glow_frame`
 - actor keys Item, ItemRotation (degrees) and ItemDropChance 1: `minecraft:frame`, `minecraft:glow_frame`
+- after a restart, a block saved as powered beside chunks that are not loaded keeps that until its first power or until they load: a lever switched off there before then does not stop a repeating block: `minecraft:structure_block`, `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - an always active impulse block runs once after every edit: `minecraft:command_block`
 - an empty block, or an item that cannot act where it points, only plays block.click.fail: `minecraft:dispenser`
 - an item the container in front does not take stays in the dropper: `minecraft:dropper`

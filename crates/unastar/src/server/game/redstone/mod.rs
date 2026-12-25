@@ -150,6 +150,8 @@ pub(crate) struct Redstone {
     powered: HashMap<IVec3, bool>,
     /// Command and structure blocks whose loss of power is not told ([`holds`]).
     held: HashMap<IVec3, holds::Hold>,
+    /// Command and structure blocks that got power since they are known.
+    lit: HashSet<IVec3>,
     lamps_off: BTreeMap<u64, Vec<IVec3>>,
     /// Copper bulbs due a tick after an update: (pos, powered, rising).
     bulbs: BTreeMap<u64, Vec<(IVec3, bool, bool)>>,
@@ -344,6 +346,7 @@ impl Redstone {
         if !matches!(kind, Kind::Consumer(_)) {
             self.powered.remove(&pos);
             self.held.remove(&pos);
+            self.lit.remove(&pos);
         }
         if !matches!(kind, Kind::Consumer(Consumer::Piston { .. })) {
             self.pistons.removed(pos);
@@ -835,7 +838,7 @@ impl Redstone {
             }
             acts
         };
-        let mut open = None;
+        let mut open = holds::Open::default();
         for (pos, consumer, powered) in acts {
             let before = self.powered.insert(pos, powered);
             let was = before.unwrap_or(false);
@@ -907,6 +910,7 @@ impl Redstone {
                 Consumer::OperatorBlock => {
                     let held = self.held.contains_key(&pos);
                     if powered {
+                        self.lit.insert(pos);
                         self.held.remove(&pos);
                         if before != Some(true) {
                             world.operator_block(pos, true);
