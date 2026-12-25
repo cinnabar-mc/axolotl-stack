@@ -1,0 +1,458 @@
+//! Villages through a real server: who belongs to one, what it remembers of
+//! players, the golems it makes and whom they attack, the children its
+//! villagers have, the food they share and the fields they work. Single
+//! villagers are in [`villager`](super::villager).
+
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
+use glam::{DVec3, IVec3};
+use jolyne::valentine::actor_flags;
+use unastar_data::actor_components::body::ActorDamageCause;
+use uuid::Uuid;
+
+use super::drowned::summon;
+use super::facets::{Arena, SURFACE};
+use super::pets::{flag, wait};
+use super::raiders::{GROUND, hit, target, tough_player, without};
+use super::villager::{
+    UNSKILLED, VILLAGER, WORK, claims, family, fire, look, put, put_bed, village, villager,
+};
+use crate::ecs::resources::TickCounter;
+use crate::entity::components::{DroppedItem, GameMode, ItemEntityStack, PlayerUuid};
+use crate::entity::mob::combat::hurt_mob;
+use crate::entity::mob::gear::inventory::MobInventory;
+use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+use crate::entity::mob::state::{BreedCooldown, Dead};
+use crate::entity::mob::village::NextLook;
+use crate::entity::mob::village::census::{LastWorked, tick_villages};
+use crate::entity::mob::village::settlement::{Member, Role, VillageId, Villages};
+use crate::entity::mob::village::standing::HOSTILE;
+use crate::entity::mob::*;
+use crate::entity::systems::BlockSource;
+use crate::registry::BlockRegistry;
+use crate::registry::block::StateValue;
+use crate::server::game::blocks::set_block;
+use crate::server::game::farming::{self, FarmWork};
+use crate::server::game::world_stack;
+use crate::world::rules::{GameRuleValue, GameRules};
+
+const GOLEM: &str = "minecraft:iron_golem";
+const FROM_VILLAGE: &str = "minecraft:from_village";
+const FARMER: &str = "minecraft:become_farmer";
+const FARM_WORK: &str = "minecraft:schedule_work_farmer";
+const STEVE: Uuid = Uuid::from_u128(1);
+const BED: IVec3 = IVec3::new(-4, 64, 1);
+
+/// A player the village can tell apart, able to outlive a golem.
+fn steve(a: &mut Arena) -> Entity {
+    let player = tough_player(a);
+    let mut player = a.world().entity_mut(player);
+    player.insert((PlayerUuid(STEVE), GameMode::Survival));
+    player.id()
+}
+
+fn village_of(a: &mut Arena, mob: Entity) -> Option<VillageId> {
+    a.world().get::<Member>(mob).map(|member| member.village)
+}
+
+/// What the village `id` thinks of Steve.
+fn standing(a: &mut Arena, id: VillageId) -> i32 {
+    let villages = a.world().resource::<Villages>();
+    villages.get(id).unwrap().standings.of(STEVE)
+}
+
+fn give(a: &mut Arena, mob: Entity, item: &str, count: u8) {
+    let stack = world_stack(a.world(), item, count).unwrap();
+    let mut inventory = a.world().get_mut::<MobInventory>(mob).unwrap();
+    assert!(inventory.add(stack).is_empty());
+}
+
+fn has(a: &mut Arena, mob: Entity, item: &str) -> u32 {
+    a.world().get::<MobInventory>(mob).unwrap().count(item)
+}
+
+/// How many of `item` lie on the ground.
+fn dropped(a: &mut Arena, item: &str) -> u32 {
+    let world = a.world();
+    let mut items = world.query_filtered::<&ItemEntityStack, With<DroppedItem>>();
+    items
+        .iter(world)
+        .filter(|stack| stack.0.item_id() == item)
+        .map(|stack| u32::from(stack.0.count))
+        .sum()
+}
+
+fn count_of(a: &mut Arena, identifier: &str) -> usize {
+    let world = a.world();
+    let mut mobs = world.query_filtered::<&MobKind, Without<Dead>>();
+    mobs.iter(world)
+        .filter(|kind| &*kind.0.identifier == identifier)
+        .count()
+}
+
+fn blow(attacker: Entity) -> combat::Hit {
+    hit(1.0, ActorDamageCause::EntityAttack, Some(attacker))
+}
+
+/// The first villager to claim a bed founds a village, which earns the players
+/// in it something; the next joins it, a golem of a village standing there too.
+/// With its last claim it is gone and nothing of it is left.
+#[test]
+fn a_village_lives_as_long_as_somebody_claims_a_place_in_it() {
+    let mut a = village(41, WORK);
+    steve(&mut a);
+    put_bed(&mut a, BED);
+    put_bed(&mut a, BED + IVec3::X * 20);
+    let founder = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, founder);
+    let id = village_of(&mut a, founder).expect("a village");
+    assert_eq!(standing(&mut a, id), 5, "first_founding_reward");
+    let other = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 3.0);
+    look(&mut a, other);
+    assert!(claims(&mut a, other).bed.is_some());
+    assert_eq!(village_of(&mut a, other), Some(id));
+    // A homeless villager counts as well: it needs a bed there.
+    let homeless = villager(&mut a, UNSKILLED, GROUND + DVec3::Z * 3.0);
+    look(&mut a, homeless);
+    let golem = summon(&mut a, GOLEM, FROM_VILLAGE, GROUND - DVec3::Z * 6.0, 0.0);
+    a.world().entity_mut(golem).insert(NextLook(0));
+    a.ticks(2);
+    let village = a.world().resource::<Villages>().get(id).unwrap();
+    assert_eq!(village.villagers(), [founder, other, homeless]);
+    assert_eq!(village.defenders(), [golem]);
+    assert!(village.bounds().contains(BED));
+
+    a.world().despawn(founder);
+    a.ticks(1);
+    assert_eq!(standing(&mut a, id), 5, "it goes on with the other bed");
+    a.world().despawn(other);
+    a.ticks(1);
+    assert_eq!(a.world().resource::<Villages>().len(), (0, 0));
+    // The golem belongs to nothing any more, and looks without harm.
+    a.world().entity_mut(golem).insert(NextLook(0));
+    a.ticks(2);
+    assert_eq!(village_of(&mut a, golem), None);
+}
+
+/// Hurting and killing villagers costs a player its standing, which the
+/// villagers take along when they unload and give back when they return.
+#[test]
+fn a_village_remembers_a_player_over_a_reload() {
+    let mut a = village(42, WORK);
+    let player = steve(&mut a);
+    put_bed(&mut a, BED);
+    let mob = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, mob);
+    let id = village_of(&mut a, mob).unwrap();
+    let before = standing(&mut a, id);
+    for _ in 0..4 {
+        hurt_mob(a.world(), mob, blow(player));
+        a.ticks(11);
+    }
+    assert_eq!(standing(&mut a, id), before - 4);
+    let victim = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 4.0);
+    look(&mut a, victim);
+    let deadly = combat::Hit {
+        damage: 1000.0,
+        ..blow(player)
+    };
+    hurt_mob(a.world(), victim, deadly);
+    assert_eq!(standing(&mut a, id), before - 6);
+    // A cow is nobody the village knows.
+    let cow = a.adult("minecraft:cow", GROUND + DVec3::X * 6.0);
+    a.ticks(11);
+    hurt_mob(a.world(), mob, blow(cow));
+    assert_eq!(standing(&mut a, id), before - 6);
+
+    let record = encode_for_tests(a.world(), mob);
+    a.world().despawn(mob);
+    a.ticks(30);
+    assert_eq!(a.world().resource::<Villages>().len(), (0, 0));
+    let back = restore_mob(a.world(), &record).unwrap();
+    let id = village_of(&mut a, back).expect("its bed is there");
+    assert_eq!(standing(&mut a, id), before - 6);
+}
+
+/// `behavior.defend_village_target`: the golem a village made turns on who
+/// hurts a villager and on players in bad standing; one a player built and one
+/// whose village thinks better of the player do not.
+#[test]
+fn village_golems_defend_their_village() {
+    for (event, hurts, standing_change, attacks) in [
+        (FROM_VILLAGE, true, 0, true),
+        ("minecraft:from_player", true, 0, false),
+        (FROM_VILLAGE, false, HOSTILE - 5, true),
+        (FROM_VILLAGE, false, HOSTILE - 5 + 1, false),
+    ] {
+        let mut a = village(43, WORK);
+        let player = steve(&mut a);
+        a.move_player(GROUND + DVec3::X * 7.0);
+        put_bed(&mut a, BED);
+        let mob = villager(&mut a, UNSKILLED, GROUND);
+        look(&mut a, mob);
+        let id = village_of(&mut a, mob).unwrap();
+        // Founding the village earned 5.
+        let villages = &mut a.world().resource_mut::<Villages>();
+        let standings = &mut villages.get_mut(id).unwrap().standings;
+        standings.change(STEVE, standing_change);
+        let golem = summon(&mut a, GOLEM, event, GROUND + DVec3::X * 3.0, 0.0);
+        a.world().entity_mut(golem).insert(NextLook(0));
+        a.ticks(2);
+        if hurts {
+            hurt_mob(a.world(), mob, blow(player));
+        }
+        let mut turned = false;
+        for _ in 0..280 {
+            a.ticks(1);
+            turned |= target(&mut a, golem) == Some(player);
+        }
+        assert_eq!(turned, attacks, "{event} {hurts} {standing_change}");
+    }
+}
+
+/// A village with 20 beds and 10 housed villagers makes one iron golem once
+/// three in four of them worked, and no second one.
+#[test]
+fn a_working_village_makes_one_golem() {
+    let mut a = village(44, WORK);
+    let beds = (0..20).map(|index| IVec3::new(index % 10 * 2 - 10, 64, index / 10 * 4 + 1));
+    for bed in beds {
+        put_bed(&mut a, bed);
+    }
+    let villagers: Vec<Entity> = (0..10_i32)
+        .map(|index| {
+            let feet = DVec3::new(f64::from(index * 2) - 9.5, SURFACE, -3.5);
+            let mob = villager(&mut a, UNSKILLED, feet);
+            look(&mut a, mob);
+            assert!(claims(&mut a, mob).bed.is_some(), "villager {index}");
+            mob
+        })
+        .collect();
+    let id = village_of(&mut a, villagers[0]).unwrap();
+    let wants = |a: &mut Arena| {
+        // Longer than from one census to the next.
+        a.ticks(120);
+        let village = a.world().resource::<Villages>().get(id).unwrap();
+        assert_eq!(village.census.beds, Some(20));
+        village.census.wants_golem
+    };
+    let work = |a: &mut Arena, mobs: &[Entity]| {
+        let now = a.world().resource::<TickCounter>().current;
+        for &mob in mobs {
+            a.world().entity_mut(mob).insert(LastWorked(now));
+        }
+    };
+    work(&mut a, &villagers[..7]);
+    assert!(!wants(&mut a), "seven of ten worked");
+    work(&mut a, &villagers[..8]);
+    assert!(wants(&mut a), "eight of ten worked");
+
+    // One tick in 700 tries: run the village alone. Only here may mobs
+    // appear by themselves.
+    a.world().resource_mut::<GameRules>().do_mob_spawning = true;
+    let mut tries = 0;
+    while count_of(&mut a, GOLEM) == 0 {
+        a.world().run_system_once(tick_villages).unwrap();
+        tries += 1;
+        assert!(tries < 40_000, "no golem");
+    }
+    a.world().resource_mut::<GameRules>().do_mob_spawning = false;
+    assert!(!wants(&mut a), "it has its golem");
+    let village = a.world().resource::<Villages>().get(id).unwrap();
+    let golem = village.defenders()[0];
+    let bounds = village.bounds();
+    let feet = a.feet(golem);
+    assert!(bounds.contains(feet.floor().as_ivec3()), "at {feet}");
+    let member = a.world().get::<Member>(golem).unwrap();
+    assert_eq!(member.role, Role::Defender);
+    assert_eq!(count_of(&mut a, GOLEM), 1);
+}
+
+/// `behavior.make_love`, `behavior.receive_love`: two fed villagers eat and
+/// have a child when the village has a bed for it, and rest then. Without a
+/// bed for it they keep their food.
+#[test]
+fn villagers_have_a_child_when_there_is_a_bed_for_it() {
+    const BREAD: &str = "minecraft:bread";
+    for beds in [3, 2] {
+        let mut a = village(45, WORK);
+        for index in 0..beds {
+            put_bed(&mut a, BED - IVec3::X * index * 2);
+        }
+        let pair = [0.0, 2.0].map(|x| villager(&mut a, UNSKILLED, GROUND + DVec3::X * x));
+        for mob in pair {
+            give(&mut a, mob, BREAD, 4);
+            look(&mut a, mob);
+        }
+        let born = |a: &mut Arena| count_of(a, VILLAGER) > 2;
+        if beds == 2 {
+            a.ticks(3000);
+            assert!(!born(&mut a), "there is no bed for a child");
+            for mob in pair {
+                assert_eq!(has(&mut a, mob, BREAD), 4, "nobody ate");
+            }
+            continue;
+        }
+        wait(&mut a, 4500, "a child", born);
+        let world = a.world();
+        let mut mobs = world.query_filtered::<Entity, With<MobKind>>();
+        let child = mobs.iter(world).find(|mob| !pair.contains(mob)).unwrap();
+        a.ticks(1);
+        assert!(flag(&mut a, child, actor_flags::BABY));
+        assert!(family(&mut a, child, "villager"));
+        assert_eq!(village_of(&mut a, child), village_of(&mut a, pair[0]));
+        for mob in pair {
+            assert_eq!(has(&mut a, mob, BREAD), 1, "three loaves each");
+            assert!(a.world().get::<BreedCooldown>(mob).is_some());
+        }
+        // The village is full, and they rest.
+        a.ticks(1500);
+        assert_eq!(count_of(&mut a, VILLAGER), 3);
+    }
+}
+
+/// `behavior.share_items`: a villager throws half of what it has too much of to
+/// one without, a farmer bakes its wheat first; at no time is there more or
+/// less food than before.
+#[test]
+fn villagers_share_their_food() {
+    const BREAD: &str = "minecraft:bread";
+    const WHEAT: &str = "minecraft:wheat";
+    for (item, count, left, given) in [(BREAD, 10, 5, 5), (WHEAT, 36, 18, 6)] {
+        let mut a = village(46, WORK);
+        let farmer = villager(&mut a, FARMER, GROUND);
+        fire(&mut a, farmer, FARM_WORK);
+        let hungry = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 2.5);
+        give(&mut a, farmer, item, count);
+        let food = |a: &mut Arena| {
+            let bread = has(a, farmer, BREAD) + has(a, hungry, BREAD) + dropped(a, BREAD);
+            let wheat = has(a, farmer, WHEAT) + has(a, hungry, WHEAT) + dropped(a, WHEAT);
+            if item == BREAD {
+                bread
+            } else {
+                bread * 3 + wheat
+            }
+        };
+        let whole = food(&mut a);
+        for _ in 0..600 {
+            a.ticks(1);
+            assert_eq!(food(&mut a), whole, "{item}");
+        }
+        assert_eq!(has(&mut a, farmer, item), left, "{item}: the farmer");
+        assert_eq!(has(&mut a, hungry, BREAD), given, "{item}: the other");
+    }
+}
+
+fn crop(growth: i32) -> u32 {
+    let wheat = BlockRegistry::vanilla()
+        .get_by_name("minecraft:wheat")
+        .unwrap();
+    let state = wheat.default_state_id;
+    let grown = wheat.with_state_value(state, "growth", StateValue::Int(growth));
+    grown.unwrap()
+}
+
+/// A field with wheat at `growth` that does not change by itself.
+fn field(seed: u64, growth: i32) -> (Arena, IVec3) {
+    let mut a = village(seed, WORK);
+    a.world()
+        .resource_mut::<GameRules>()
+        .set_value("randomtickspeed", GameRuleValue::Int(0))
+        .expect("randomtickspeed is a game rule");
+    let at = IVec3::new(4, 64, 0);
+    put(&mut a, at - IVec3::Y, "minecraft:farmland");
+    set_block(a.world(), at, crop(growth), false);
+    (a, at)
+}
+
+/// `behavior.harvest_farm_block`: a farmer reaps the ripe crop, picks up what
+/// it gave and sows again with one of its seeds. `mobGriefing` off stops it,
+/// and it leaves a crop that is not ripe.
+#[test]
+fn a_farmer_reaps_and_sows_its_field() {
+    let (mut a, at) = field(47, 7);
+    let farmer = villager(&mut a, FARMER, GROUND);
+    fire(&mut a, farmer, FARM_WORK);
+    give(&mut a, farmer, "minecraft:wheat_seeds", 1);
+    a.world().resource_mut::<GameRules>().mob_griefing = false;
+    a.ticks(400);
+    assert_eq!(a.world().block_at(at), Some(crop(7)), "mobGriefing is off");
+    a.world().resource_mut::<GameRules>().mob_griefing = true;
+    wait(&mut a, 600, "it sows again", |a| {
+        a.world().block_at(at) == Some(crop(0))
+    });
+    wait(&mut a, 400, "it has the wheat", |a| {
+        has(a, farmer, "minecraft:wheat") == 1 && dropped(a, "minecraft:wheat_seeds") == 0
+    });
+    // One seed went into the ground; a ripe crop gives up to three.
+    assert!(has(&mut a, farmer, "minecraft:wheat_seeds") <= 3);
+
+    let (mut a, at) = field(48, 6);
+    let farmer = villager(&mut a, FARMER, GROUND);
+    fire(&mut a, farmer, FARM_WORK);
+    a.ticks(400);
+    assert_eq!(a.world().block_at(at), Some(crop(6)), "not ripe");
+}
+
+/// `behavior.fertilize_farm_block`: a farmer beside a young crop uses its bone
+/// meal on it, one for each time it grows.
+#[test]
+fn a_farmer_uses_bone_meal_on_a_young_crop() {
+    let (mut a, at) = field(49, 0);
+    let farmer = villager(&mut a, FARMER, at.as_dvec3() + DVec3::new(-0.5, 0.0, 0.5));
+    fire(&mut a, farmer, FARM_WORK);
+    give(&mut a, farmer, "minecraft:bone_meal", 5);
+    wait(&mut a, 4000, "the crop grows", |a| {
+        a.world().block_at(at) != Some(crop(0))
+    });
+    assert_eq!(has(&mut a, farmer, "minecraft:bone_meal"), 4);
+}
+
+/// `behavior.work_composter`: a farmer at its composter bakes bread and puts
+/// in the seeds it has too many of; full, it gives the bone meal back.
+#[test]
+fn a_farmer_composts_the_seeds_it_does_not_need() {
+    const SEEDS: &str = "minecraft:wheat_seeds";
+    let mut a = village(50, WORK);
+    let site = IVec3::new(4, 64, 0);
+    put_bed(&mut a, BED);
+    put(&mut a, site, "minecraft:composter");
+    let farmer = villager(&mut a, FARMER, GROUND);
+    look(&mut a, farmer);
+    assert_eq!(claims(&mut a, farmer).job, Some(site));
+    give(&mut a, farmer, SEEDS, 40);
+    give(&mut a, farmer, "minecraft:wheat", 10);
+    wait(&mut a, 900, "it uses the composter", |a| {
+        has(a, farmer, SEEDS) < 40
+    });
+    let used = 40 - has(&mut a, farmer, SEEDS);
+    assert!((1..=20).contains(&used), "{used} at once");
+    assert_eq!(has(&mut a, farmer, "minecraft:bread"), 3);
+    assert_eq!(has(&mut a, farmer, "minecraft:wheat"), 1);
+    let level = |a: &mut Arena| {
+        let state = a.world().block_at(site).unwrap();
+        let entry = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+        entry.state_value(state, "composter_fill_level")
+    };
+    assert_ne!(level(&mut a), Some(StateValue::Int(0)));
+
+    // Ten of each kind stay with it, however often it composts.
+    for _ in 0..40 {
+        farming::finish(a.world(), farmer, FarmWork::Compost(site));
+        a.ticks(25);
+    }
+    assert_eq!(has(&mut a, farmer, SEEDS), 10);
+
+    let full = BlockRegistry::vanilla()
+        .get_by_name("minecraft:composter")
+        .unwrap();
+    let state = full.default_state_id;
+    let ready = full.with_state_value(state, "composter_fill_level", StateValue::Int(8));
+    set_block(a.world(), site, ready.unwrap(), false);
+    let meal =
+        |a: &mut Arena| has(a, farmer, "minecraft:bone_meal") + dropped(a, "minecraft:bone_meal");
+    let before = meal(&mut a);
+    farming::finish(a.world(), farmer, FarmWork::Compost(site));
+    assert_eq!(meal(&mut a), before + 1);
+    assert_eq!(level(&mut a), Some(StateValue::Int(0)));
+}

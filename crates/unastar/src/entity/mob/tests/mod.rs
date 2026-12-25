@@ -23,7 +23,8 @@
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), the villager
-//! ([`villager`]) and trading with it ([`trading`]), and
+//! ([`villager`]), trading with it ([`trading`]) and its village
+//! ([`village_life`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
@@ -66,6 +67,7 @@ mod spider;
 mod storm;
 mod trading;
 mod vex;
+mod village_life;
 mod villager;
 mod wild_facets;
 mod witch;

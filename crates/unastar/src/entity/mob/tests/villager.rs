@@ -43,15 +43,15 @@ use crate::server::game::world_stack;
 use crate::world::rules::{Difficulty, GameRules};
 use crate::world::weather::lightning;
 
-const VILLAGER: &str = "minecraft:villager_v2";
+pub(super) const VILLAGER: &str = "minecraft:villager_v2";
 const ZOMBIE_VILLAGER: &str = "minecraft:zombie_villager_v2";
-const ZOMBIE: &str = "minecraft:zombie";
-const UNSKILLED: &str = "minecraft:become_unskilled";
+pub(super) const ZOMBIE: &str = "minecraft:zombie";
+pub(super) const UNSKILLED: &str = "minecraft:become_unskilled";
 const LIBRARIAN: &str = "minecraft:become_librarian";
 const FLETCHER: &str = "minecraft:become_fletcher";
 
 /// Early in the hours the packs give each part of a villager's day.
-const WORK: i64 = 1_000;
+pub(super) const WORK: i64 = 1_000;
 const GATHER: i64 = 8_100;
 const NIGHT: i64 = 14_000;
 /// The longest a villager waits to follow its schedule: it looks at the clock
@@ -59,26 +59,26 @@ const NIGHT: i64 = 14_000;
 const SCHEDULE: u32 = 225;
 
 /// `a` without natural spawning, at `time` of day.
-fn quiet(mut a: Arena, time: i64) -> Arena {
+pub(super) fn quiet(mut a: Arena, time: i64) -> Arena {
     a.world().resource_mut::<GameRules>().do_mob_spawning = false;
     crate::world::clock::set_time(a.world(), time);
     a
 }
 
 /// The plain floor at `time` of day.
-fn village(seed: u64, time: i64) -> Arena {
+pub(super) fn village(seed: u64, time: i64) -> Arena {
     let a = floor(seed, Difficulty::Normal, GameMode::Creative);
     quiet(a, time)
 }
 
-fn fire(a: &mut Arena, mob: Entity, event: &str) {
+pub(super) fn fire(a: &mut Arena, mob: Entity, event: &str) {
     let world = a.world();
     fire_named(world, mob, &SelfEvent(event.into()), None, "test");
     apply_pending_definitions(world);
 }
 
 /// An adult at `feet` that `event` was fired on and that does not stroll.
-fn villager(a: &mut Arena, event: &str, feet: DVec3) -> Entity {
+pub(super) fn villager(a: &mut Arena, event: &str, feet: DVec3) -> Entity {
     let mob = a.adult(VILLAGER, feet);
     fire(a, mob, event);
     without::<RandomStrollGoal>(a, mob);
@@ -86,7 +86,7 @@ fn villager(a: &mut Arena, event: &str, feet: DVec3) -> Entity {
 }
 
 /// Put a block down as the server does for a player.
-fn put(a: &mut Arena, pos: IVec3, name: &str) {
+pub(super) fn put(a: &mut Arena, pos: IVec3, name: &str) {
     set_block(a.world(), pos, block(name), false);
 }
 
@@ -101,19 +101,19 @@ fn bed_halves() -> (u32, u32) {
 }
 
 /// Put a bed down with its head at `head`.
-fn put_bed(a: &mut Arena, head: IVec3) {
+pub(super) fn put_bed(a: &mut Arena, head: IVec3) {
     let (foot_half, head_half) = bed_halves();
     set_block(a.world(), head, head_half, false);
     set_block(a.world(), head - IVec3::Z, foot_half, false);
 }
 
-fn claims(a: &mut Arena, mob: Entity) -> Claims {
+pub(super) fn claims(a: &mut Arena, mob: Entity) -> Claims {
     let claims = a.world().get::<Claims>(mob);
     claims.copied().unwrap_or_default()
 }
 
 /// Let `mob` look around now, until it has seen everything in its reach.
-fn look(a: &mut Arena, mob: Entity) {
+pub(super) fn look(a: &mut Arena, mob: Entity) {
     a.world().entity_mut(mob).insert(NextLook(0));
     wait(a, 40, "the look around", |a| {
         let now = a.world().resource::<TickCounter>().current;
@@ -124,7 +124,7 @@ fn look(a: &mut Arena, mob: Entity) {
     a.ticks(1);
 }
 
-fn family(a: &mut Arena, mob: Entity, family: &str) -> bool {
+pub(super) fn family(a: &mut Arena, mob: Entity, family: &str) -> bool {
     is_family(a.world(), mob, family)
 }
 
@@ -139,7 +139,7 @@ fn kinds(a: &mut Arena) -> Vec<(Entity, String)> {
 }
 
 /// The one living mob of `identifier`.
-fn only(a: &mut Arena, identifier: &str) -> Entity {
+pub(super) fn only(a: &mut Arena, identifier: &str) -> Entity {
     let kinds = kinds(a);
     let mut found = kinds.iter().filter(|(_, kind)| kind == identifier);
     match (found.next(), found.next()) {

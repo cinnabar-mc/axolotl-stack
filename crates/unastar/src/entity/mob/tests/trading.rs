@@ -38,6 +38,7 @@ use crate::entity::mob::events::fire_named;
 use crate::entity::mob::interaction::actions::MobActionQueue;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::trade::{Customer, LEVEL_UP_TICKS, Trades, stock};
+use crate::entity::mob::village::love::Willing;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::xp_orb::XpOrb;
 use crate::item::ItemStack;
@@ -415,6 +416,7 @@ fn a_player_sells_sticks_to_a_fletcher() {
     assert_eq!((trades.offers[0].uses, trades.experience), (1, 2));
     assert_eq!(shop.shown(ids::TRADE_EXPERIENCE), 2);
     let world = shop.h.world();
+    assert!(world.get::<Willing>(shop.trader).is_some(), "a new offer");
     let orbs: u32 = world
         .query::<&XpOrb>()
         .iter(world)
