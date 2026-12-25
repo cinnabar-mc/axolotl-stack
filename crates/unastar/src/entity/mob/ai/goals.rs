@@ -56,6 +56,7 @@ use crate::entity::mob::life::pets::sits_out_breeding;
 use crate::entity::mob::state::{InLove, LastHurt, MateRequest};
 use crate::entity::mob::{MobArchetype, MobKind};
 use crate::entity::navigation::{NavigationScratch, WalkMovement, WalkNavigation, WalkWaypoint};
+use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::contact::lava_feet;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
@@ -1456,7 +1457,7 @@ impl<'a> GoalContext<'a> {
     /// and climbs it; decision 0061). The melee chase and a mount taking its
     /// rider to a target use it.
     pub(super) fn chase_path_toward(&mut self, point: DVec3) -> bool {
-        if self.path_toward(point) {
+        if self.path_toward(point) || self.path_to_door_of(point) {
             return true;
         }
         if !self.physics.wall_climber {
@@ -1464,6 +1465,31 @@ impl<'a> GoalContext<'a> {
         }
         self.stage_straight(point);
         true
+    }
+
+    /// Search a path to the nearest side it can reach of the door whose cell
+    /// `point` is in: a door cell itself is no place to go to. BDS 1.26.51's
+    /// zombie walks up to the panel its target stands behind
+    /// (`testdata/bds-1.26.51-melee-door.json`).
+    fn path_to_door_of(&mut self, point: DVec3) -> bool {
+        let cell = (point + DVec3::Y * 1.0e-3).floor().as_ivec3();
+        if self.swimming()
+            || self.flies()
+            || !self
+                .world
+                .block_at(cell)
+                .is_some_and(|state| self.table.is_door(state))
+        {
+            return false;
+        }
+        let feet = self.body.feet;
+        let middle = cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        let mut sides = [DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z].map(|side| middle + side);
+        sides.sort_by(|a, b| {
+            a.distance_squared(feet)
+                .total_cmp(&b.distance_squared(feet))
+        });
+        sides.into_iter().any(|side| self.path_toward(side))
     }
 
     pub(super) fn follow_staged(&mut self, speed_multiplier: f32) {

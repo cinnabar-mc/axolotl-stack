@@ -23,10 +23,11 @@ use crate::entity::mob::attributes::KnockbackResistance;
 use crate::entity::mob::boss::wither::Growing;
 use crate::entity::mob::components::raider::CelebrateGoal;
 use crate::entity::mob::components::spell::SummonEntityGoal;
+use crate::entity::mob::components::swim::{FlockingConfig, RandomSwimGoal};
 use crate::entity::mob::components::{
     AttackConfig, AutoStepConfig, AvoidMobTypeGoal, EnvironmentSensorConfig, FollowMobGoal,
     FreezingImmune, HighestDamageGoal, HurtByTargetGoal, KnockbackRules, MeleeAttackGoal,
-    NearestAttackableTargetGoal, PanicGoal, PrioritizedTargetGoal, RandomHoverGoal,
+    NearestAttackableTargetGoal, PanicGoal, PrioritizedTargetGoal, RandomFlyGoal, RandomHoverGoal,
     RandomLookAroundGoal, RandomStrollGoal, TeleportConfig,
 };
 use crate::entity::mob::environment::exposure::Freezing;
@@ -36,6 +37,7 @@ use crate::entity::mob::*;
 use crate::entity::projectile::ProjectileFlight;
 use crate::entity::projectile::eye;
 use crate::entity::projectile::firework::{Fireworks, launch_free};
+use crate::entity::riding::{Boarding, Refusal, mount, mount_of};
 use crate::server::game::world_stack;
 use crate::world::rules::{Difficulty, GameRules};
 
@@ -166,6 +168,73 @@ fn a_panda_glides_through_water() {
             assert!((share - kept).abs() < 1.0e-6, "{identifier}: {steps:?}");
         }
     }
+}
+
+/// `leashable` of the mobs that fly or swim: past the 4 blocks of its lead each
+/// goes after its holder by itself, before the lead would pull it.
+#[test]
+fn leashed_fliers_and_swimmers_go_after_their_holder() {
+    for (identifier, swims) in [
+        ("minecraft:allay", false),
+        ("minecraft:bee", false),
+        ("minecraft:parrot", false),
+        ("minecraft:axolotl", true),
+        ("minecraft:dolphin", true),
+    ] {
+        let (mut a, at) = if swims {
+            let a = pool(717, GameMode::Creative, false);
+            (a, DVec3::new(8.0, 66.0, 0.5))
+        } else {
+            (
+                field(717, GameMode::Creative, 1, |_| None),
+                GROUND + DVec3::Y,
+            )
+        };
+        a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+        let mob = a.adult(identifier, at);
+        a.world().entity_mut(mob).remove::<(
+            FlockingConfig,
+            FollowMobGoal,
+            RandomFlyGoal,
+            RandomHoverGoal,
+            RandomStrollGoal,
+            RandomSwimGoal,
+        )>();
+        // A holder that stays where it is, in the water too.
+        let holder = still(&mut a, COW, at + DVec3::X * 6.0);
+        assert!(leash::attach(a.world(), mob, holder), "{identifier}");
+        let came = (0..300).any(|_| {
+            let world = a.world();
+            world.get_mut::<Position>(holder).unwrap().0 = at + DVec3::X * 6.0;
+            world.get_mut::<Velocity>(holder).unwrap().0 = DVec3::ZERO;
+            a.ticks(1);
+            a.feet(mob).distance(at + DVec3::X * 6.0) < 3.0
+        });
+        assert!(came, "{identifier} is at {}", a.feet(mob));
+    }
+}
+
+/// The published `hard_distance`: a mob whose lead is stretched past it gets off
+/// what it rides, and may not get on there.
+#[test]
+fn a_short_lead_keeps_a_mob_out_of_a_vehicle() {
+    let mut a = field(718, GameMode::Creative, 1, |_| None);
+    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+    let holder = still(&mut a, COW, GROUND);
+    let pig = still(&mut a, "minecraft:pig", GROUND + DVec3::X * 2.0);
+    let near = a.adult("minecraft:minecart", GROUND + DVec3::X * 3.0);
+    let far = a.adult("minecraft:minecart", GROUND + DVec3::X * 9.0);
+    assert!(leash::attach(a.world(), pig, holder));
+    let world = a.world();
+    let boarded = mount(world, pig, far, Boarding::Placed);
+    assert_eq!(boarded, Err(Refusal::Leashed));
+    assert_eq!(mount(world, pig, near, Boarding::Placed), Ok(()));
+    a.ticks(5);
+    assert_eq!(mount_of(a.world(), pig), Some(near), "within its length");
+    a.world().get_mut::<Position>(near).unwrap().0 = GROUND + DVec3::X * 9.0;
+    a.ticks(3);
+    assert_eq!(mount_of(a.world(), pig), None, "past it");
+    assert!(a.world().get::<leash::Leashed>(pig).is_some());
 }
 
 // ----- targets and moods -----
