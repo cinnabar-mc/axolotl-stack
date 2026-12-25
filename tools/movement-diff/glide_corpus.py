@@ -153,6 +153,9 @@ for pitch, ticks in ((0, 4), (0, 8), (0, 12), (0, 20), (0, 40), (50, 10)):
 for damage in (0, 428, 429, 430, 431):
     add(f'worn_{damage}', f'Open an elytra that is used up by {damage} of 432, looking level.', 20, [idle(5), *circle(100, 0), idle(20)], damage=damage)
 
+# As in an older recording (`tools/bds-sweep/scripts/elytra-3.txt`, glide 7), whose elytra closed 239 inputs after it opened.
+add('worn_420', 'Open an elytra that is used up by 420 of 432, looking level.', 48, [idle(5), *circle(260, 0), idle(20)], damage=420)
+
 # --- Opened with the jump ---------------------------------------------------------------------------
 for after in (0, 1, 2, 3, 5, 8):
     keys = [idle(5), {'ticks': 1, 'jump': True, 'forward': 1, **({'glide': True} if after == 0 else {})}]
