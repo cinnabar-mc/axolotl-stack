@@ -243,6 +243,15 @@ breaking, placing, using blocks, opening containers and hurting that a player's 
 include, and ends what a player was doing with one it loses. Difficulty and game mode can be changed from
 the settings screen by players who may run `/difficulty` and `/gamemode`.
 
+## Dimensions
+
+A server that runs the Overworld (`world.dimension = 0`, the default) can run the Nether and the End beside it. Each is an
+ECS world of its own (`src/dimension/`, decision 0102): its blocks, block timers and actors, while the clock, the weather,
+the rules, the scoreboard, permissions and the player list are the server's. A dimension is made when something first
+enters it and sleeps while it has no player and no chunk. Nothing a player does leads there yet: portals and
+`/tp` across are the next steps of the change `openspec/changes/dimensions`. With `world.dimension = 1` or `2` the server
+runs that one dimension, as before; any other number is refused.
+
 ## World Generation
 
 `[world.generator]` selects the generator; new configs default to Java-style terrain:
