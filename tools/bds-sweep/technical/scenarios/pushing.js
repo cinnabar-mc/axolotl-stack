@@ -20,7 +20,8 @@ for (const kind of shared.kinds)
       build(c) {
         if (!piston) return;
         c.run(`setblock ${c.text(piston)} piston ["facing_direction"=${facing === 5 ? 4 : facing}]`);
-        if (more) c.set(...more);
+        // Slime would hold on to the ground under it.
+        if (more) c.set([more[0][0], more[0][1] - 1, more[0][2]], 'air').set(...more);
       },
       at: {
         [start]: (c) => (c.one = make(c, kind, { x: 0.5, y: y + (start === 11 ? 0.3 : 0), z })),

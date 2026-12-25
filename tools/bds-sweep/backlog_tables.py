@@ -425,9 +425,9 @@ def pushed() -> None:
         for name in first:
             kind, how = name.split(split, 1)
             one, two = (answer(how, run[name]['rows']) for run in (first, second))
-            table.setdefault(kind, {})[how] = one if one == two else [one, two]
+            table.setdefault(kind, {})[how] = one if one == two else {'runs': [one, two]}
         tables.append(lines(group, table))
-        print(group, len(table), 'kinds,', sum(isinstance(v, list) and len(v) == 2 and not isinstance(v[0], float) for t in table.values() for v in t.values()), 'cells differ between the runs')
+        print(group, len(table), 'kinds,', sum(isinstance(v, dict) and 'runs' in v for t in table.values() for v in t.values()), 'cells differ between the runs')
 
     def way(start: object, end: object) -> object:
         if not isinstance(start, list) or not isinstance(end, list):

@@ -32,7 +32,7 @@ for (const button of ['stone_button', 'wooden_button', 'polished_blackstone_butt
     at: {
       4(c) {
         c.one = c.dimension.spawnEntity('minecraft:arrow', c.at([-1, 1.5, 0.5]));
-        c.one.applyImpulse({ x: 1, y: 0.1, z: 0 });
+        c.one.applyImpulse({ x: 1, y: 0, z: 0 });
       },
       60: (c) => c.one?.isValid && c.one.remove(),
     },

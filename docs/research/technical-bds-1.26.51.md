@@ -193,6 +193,25 @@ places (in one row the first record is a step later).
 
 Not tried: a knockback, a jump, a glide or an item thrown while a speed is claimed.
 
+## Asking for a craft (D15)
+
+[`crafts`: one player asks for the same craft, two gold ingots into 18 nuggets, in 28 ways; two sessions, alike in every answer]
+
+| What is asked | BDS |
+|---|---|
+| fill the grid, craft, pay, take: in one request, in two of a packet, in two packets; the own slots called hotbar or both in one | `Success` |
+| 9 of the 18 nuggets are taken, or none | **`Success`; the ingots are used up and the rest is gone**: it lies nowhere, and asking for it next is `Failedtovalidatesrcslot` |
+| the grid is not paid for, or half | `Expecteditemslotnotfullyconsumed`; the ingots stay in the grid |
+| the result is taken twice | `Failedtovalidatesrcslot`, nothing happens |
+| by the recipe book (`auto`), paid from the slots called hotbar | `Consumeditemnotallowed`; called hotbar and inventory in one, `Success` |
+| a stack is swapped with an empty slot | `Failedtovalidatedstslot`; an empty slot with a stack `Failedtovalidatesrcslot` |
+
+**A closed screen gives nothing back.** What is left in the player's own grid (slots 28 to 31), in a table's (32 to 40) or on the cursor stays in these
+slots, unseen, until the same screen is opened again; then it can be taken. A client clears the grid itself before it closes. `/clear` empties the
+cursor and not the grids.
+
+Ours refuses a craft that leaves some of its result (`Error`, nothing changes), swaps with empty slots, and gives back what lies in a screen when it closes.
+
 ## How high mobs sit (riders)
 
 A rider's feet stand at the mount's origin plus the seat position of its definition, turned with the mount's body [`riders`:
@@ -496,6 +515,8 @@ With the back turned the shield does nothing: 12 damage, the ordinary push of 0.
 - **Old names mean the blocks they once were**: `sapling` neither cherry nor mangrove, `red_flower` neither wither rose nor torchflower nor eyeblossom,
   `double_plant` not the pitcher plant. Nether wart, torchflower and pitcher crops, dry grass, petals, webs and roots are not in the list and stay.
 - A cow, a hoglin and an iron golem break nothing.
+- **With `mobGriefing false` it breaks nothing** [`trample_off`]. (Mushrooms, vines, canes, cacti, hanging roots and small dripleaves fall in both groups: they
+  could not stand where the scene put them.)
 
 ### A raid
 
