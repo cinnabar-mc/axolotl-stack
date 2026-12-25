@@ -697,14 +697,34 @@ impl Scenario {
         out
     }
 
-    /// [`Scenario::tick_inputs`] as BDS reads them, for the simulation: it sprints by
+    /// [`Scenario::tick_inputs`] as BDS reads them, for the simulation: it moves by the
+    /// analog vector or the direction keys ([`Controls::vector`]), and sprints by
     /// the `Sprinting` flag, not by the held key. A client that takes its flags from
     /// the simulation or the keys sends it with the key.
     pub fn read_inputs(&self) -> Vec<TickInput> {
         let mut inputs = self.tick_inputs();
         for (tick, input) in (0u32..).zip(&mut inputs) {
-            input.controls.sprint &= self.flags != Some(FlagSource::Held);
-            input.controls.sprint |= self.pressed_after(tick).any(|flag| flag == "sprinting");
+            let Controls {
+                strafe,
+                forward,
+                sneak,
+                ..
+            } = input.controls;
+            input.controls.sprint &= match self.flags {
+                Some(FlagSource::Held) => false,
+                Some(FlagSource::Keys) => forward > 0.0 && !sneak,
+                _ => true,
+            };
+            let pressed = |key: &str| self.pressed_after(tick).any(|flag| flag == key);
+            input.controls.sprint |= pressed("sprinting");
+            // It sends the keys of its move vector, and those the scenario adds.
+            let keys = [
+                forward > 0.0 || pressed("up"),
+                forward < 0.0 || pressed("down"),
+                strafe > 0.0 || pressed("left"),
+                strafe < 0.0 || pressed("right"),
+            ];
+            [input.controls.strafe, input.controls.forward] = Controls::vector(input.analog, keys);
         }
         inputs
     }

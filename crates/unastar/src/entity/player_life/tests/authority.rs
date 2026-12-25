@@ -99,6 +99,10 @@ fn replay(h: &mut Harness, phase: &str, shift: DVec3) -> Replayed {
                 other => panic!("flag {other}"),
             })
             .collect();
+        let keys = jolyne::valentine::types::Vec2 {
+            x: f(&row[6]) as f32,
+            y: f(&row[7]) as f32,
+        };
         h.route(PlayerAuthInputPacket {
             position: Vec3 {
                 x: claim.x as f32,
@@ -110,10 +114,8 @@ fn replay(h: &mut Harness, phase: &str, shift: DVec3) -> Replayed {
                 y: f(&row[5]) as f32,
             },
             player_head_rotation: f(&row[5]) as f32,
-            move_vector: jolyne::valentine::types::Vec2 {
-                x: f(&row[6]) as f32,
-                y: f(&row[7]) as f32,
-            },
+            move_vector: keys.clone(),
+            analog_move_vector: keys,
             input_data: flags,
             client_tick: jolyne::valentine::types::PlayerInputTick { inputtick: tick },
             ..Default::default()
@@ -562,6 +564,7 @@ fn a_slower_client_is_taken() {
             let mut input = h.predict(&mut client, &controls, tick);
             // The keys as pressed: the slowdown is the client's own.
             input.move_vector.y = 1.0;
+            input.analog_move_vector.y = 1.0;
             if sprint_key {
                 input.input_data.push(Flag::Sprintdown);
             }

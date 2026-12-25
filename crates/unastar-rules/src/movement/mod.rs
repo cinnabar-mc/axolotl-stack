@@ -324,6 +324,19 @@ pub struct Controls {
 }
 
 impl Controls {
+    /// `[strafe, forward]` of an input as BDS reads it: the `analog` vector the client
+    /// sends, or, where that is zero, the direction keys it says are down (up, down, left,
+    /// right), at full length. The plain move vector counts for nothing (BDS 1.26.51,
+    /// `vector_*`, `key_*` and `share_*` of `corpus-measure.json`, in mouse input mode).
+    pub fn vector(analog: [f32; 2], [up, down, left, right]: [bool; 4]) -> [f32; 2] {
+        let axis = |plus: bool, minus: bool| f32::from(i8::from(plus) - i8::from(minus));
+        if analog == [0.0; 2] {
+            [axis(left, right), axis(up, down)]
+        } else {
+            analog
+        }
+    }
+
     /// The same keys with the angles a server goes by ([`pitch_in_range`],
     /// [`yaw_in_range`]): a client can send any number.
     pub fn in_range(self) -> Self {

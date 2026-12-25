@@ -120,36 +120,17 @@ fn unastar_moves_like_bds_in_every_scenario() {
 /// The measured scenarios (`corpus-measure.json`) unastar does not move like
 /// BDS in yet, by the rule it is missing: a scenario's name, or with a `_` at
 /// the end what several names begin with.
-const MEASURED_GAPS: &[(&str, &[&str])] = &[
-    (
-        "BDS moves a player by the analog move vector or the direction keys, and the scenario gives the simulation the move vector",
-        &[
-            "share_start_claimed_move_",
-            "share_start_key_only_analog_",
-            "share_start_key_only_move_",
-            "share_keep_move_",
-            "share_start_claimed_analog_",
-            "share_keep_analog_",
-            "vector_only_analog",
-            "vector_only_analog_claimed",
-            "vector_analog_",
-            "key_up_",
-            "key_left_no_",
-            "move_",
-        ],
-    ),
-    (
-        "a crawling player moves 0.0648 a tick and stands up by a rule of its own",
-        &[
-            "crawl_exit_",
-            "crawl_jump",
-            "crawl_sprint_",
-            "crawl_under_",
-            "crawl_walk_out",
-            "tunnel_",
-        ],
-    ),
-];
+const MEASURED_GAPS: &[(&str, &[&str])] = &[(
+    "a crawling player moves 0.0648 a tick and stands up by a rule of its own",
+    &[
+        "crawl_exit_",
+        "crawl_jump",
+        "crawl_sprint_",
+        "crawl_under_",
+        "crawl_walk_out",
+        "tunnel_",
+    ],
+)];
 
 /// Every measured scenario moves as on BDS, bit for bit, and a player moving
 /// so is not corrected, but for those in [`MEASURED_GAPS`], which must still
@@ -810,33 +791,10 @@ fn assert_moves_like_bds(corpus: &str, traces: &str, gaps: &[(&str, &[&str])], c
 
 /// The measured scenarios whose player, moving as BDS moved it, the server
 /// still corrects, by the rule that is missing.
-const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
-    (
-        "BDS moves a player by the analog move vector or the direction keys, the server by the move vector",
-        &[
-            "key_left_no_analog",
-            "key_up_left_no_vector",
-            "key_up_no_vector",
-            "move_diagonal_no_analog_slant",
-            "share_keep_move_1",
-            "share_keep_analog_1",
-            "share_keep_move_no_analog_1",
-            "share_start_key_only_move_1",
-            "share_start_key_only_move_no_analog_0",
-            "share_start_key_only_move_no_analog_1",
-            "share_start_claimed_analog_1",
-            "share_start_claimed_move_1",
-            "share_start_claimed_move_no_analog_1",
-            "vector_analog_sideways",
-            "vector_only_analog",
-            "vector_only_analog_claimed",
-        ],
-    ),
-    (
-        "a crawling player moves 0.0648 a tick and stands up by a rule of its own (the server follows it in a crawl space, not out of one)",
-        &["crawl_jump", "tunnel_swim_keys_let_go"],
-    ),
-];
+const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[(
+    "a crawling player moves 0.0648 a tick and stands up by a rule of its own (the server follows it in a crawl space, not out of one)",
+    &["crawl_jump", "tunnel_swim_keys_let_go"],
+)];
 
 /// No player who moves as BDS moved it is corrected in the measured scenarios
 /// either, those in [`MEASURED_GAPS`] included, but for the ones listed.
