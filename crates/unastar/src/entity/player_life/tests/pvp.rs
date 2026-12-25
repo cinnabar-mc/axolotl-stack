@@ -440,10 +440,11 @@ fn replay_against_bds(prefixes: &[&str]) {
             trial["key"].as_str().unwrap(),
             trial["repeat"].as_u64().unwrap()
         );
-        // Two equal hits ten ticks apart, as the sweep dates them: the second did nothing.
-        // Eleven trials like it, and most of `pvp-race-window`'s, hurt twice; its two
-        // hits were nine apart on BDS's clock.
-        if key == "window|equal+10#1" {
+        // Hits ten ticks apart, as the sweep dates them, of which the second did nothing or
+        // only its excess. The other trials like them, and most of `pvp-race-window`'s,
+        // hurt in full: these pairs were nine apart on BDS's clock.
+        const NINE_APART: [&str; 3] = ["window|equal+10#1", "h9|4-7-7-8@+9#0", "h9|4-7-8@+10#0"];
+        if NINE_APART.contains(&&*key) {
             continue;
         }
         let attempts: Vec<&Value> = trial["attempts"]

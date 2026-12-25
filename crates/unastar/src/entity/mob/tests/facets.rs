@@ -1542,20 +1542,20 @@ fn a_zoglin_despawns_by_its_filters() {
 }
 
 /// `custom_hit_test`: a player whose eye is out of reach of the zoglin's
-/// collision box but within reach of its wider hit box still hits it; the
-/// same distance from a zombie pigman's box misses.
+/// place but within reach of its wider hit box still hits it; a zombie pigman,
+/// which has none, is missed from as far.
 #[test]
 fn a_zoglin_is_hit_on_its_hit_box_beyond_its_collision_box() {
-    for (identifier, half_width, lands) in [(ZOGLIN, 0.7, true), (ZOMBIE_PIGMAN, 0.3, false)] {
+    for (identifier, lands) in [(ZOGLIN, true), (ZOMBIE_PIGMAN, false)] {
         let mut a = floor(44, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
         a.without::<RandomStrollGoal>(mob);
         let player = a.player;
         let world = a.world();
         let max = world.get::<Health>(mob).unwrap().current;
-        // 6.15 blocks from the collision box's side, level with it.
+        // 6.92 blocks from its feet, 6.15 from the side of the zoglin's collision box.
         world.get_mut::<Position>(player).unwrap().0 =
-            DVec3::new(0.5 + half_width + 6.15, SURFACE + 1.0, 0.5);
+            DVec3::new(0.5 + 0.7 + 6.15, SURFACE + 1.0, 0.5);
         combat::player_attack(world, player, mob, &Default::default());
         let hit = world.get::<Health>(mob).unwrap().current < max;
         assert_eq!(hit, lands, "{identifier}");

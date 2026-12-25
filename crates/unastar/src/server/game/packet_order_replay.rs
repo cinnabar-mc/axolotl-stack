@@ -23,6 +23,7 @@ use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Inventory, MainInventory, PlayerSession};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
+use crate::server::game::test_support::{tick_until_loaded, tick_until_viewed};
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 
@@ -71,7 +72,6 @@ fn arena(race: &Fixture, sent: &[Sent]) -> Arena {
         ..ServerConfig::default()
     });
     let world = server.ecs.world_mut();
-    world.insert_resource(EntityRandom::seeded(5));
     world
         .resource_mut::<crate::world::rules::GameRules>()
         .do_mob_spawning = false;
@@ -79,6 +79,7 @@ fn arena(race: &Fixture, sent: &[Sent]) -> Arena {
     let mut sessions = Vec::new();
     let mut names = Vec::new();
     let mut bystander = None;
+    let mut watcher = None;
     for label in join.chars() {
         let (_, name, feet) = PLAYERS.iter().find(|(l, ..)| *l == label).unwrap();
         let runtime_id = race.header["runtime_ids"][label.to_string()]
@@ -105,8 +106,18 @@ fn arena(race: &Fixture, sent: &[Sent]) -> Arena {
         names.push((runtime_id as u64, label.to_string()));
         if label == 'C' {
             bystander = Some(rx);
+            watcher = Some(player);
         }
     }
+    let corners = [(-4, -4), (-4, 6), (12, -4), (12, 6)].map(|(x, z)| IVec3::new(x, -61, z));
+    // What is set before the terrain is there is lost, and the players fall.
+    tick_until_loaded(&mut server, &corners, GameServer::tick);
+    let watcher = watcher.unwrap();
+    tick_until_viewed(&mut server, watcher, &corners, GameServer::tick);
+    server
+        .ecs
+        .world_mut()
+        .insert_resource(EntityRandom::seeded(5));
     let stone = BlockRegistry::vanilla()
         .default_state_id_by_name("minecraft:stone")
         .unwrap();

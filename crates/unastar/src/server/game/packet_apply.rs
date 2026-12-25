@@ -92,7 +92,6 @@ impl Step {
                     Transaction::ItemUseInventoryTransaction(click) => {
                         let mut click = *click;
                         click.actions = Default::default();
-                        click.item.user_data_buffer = small(&click.item.user_data_buffer);
                         Self::Click(click)
                     }
                     Transaction::ItemUseOnActorInventoryTransaction(mut action) => {
@@ -128,13 +127,22 @@ impl Step {
 const MAX_USER_DATA: usize = 1024;
 
 /// The user data a click says its item has, which has to be that of the held stack for a
-/// block to be placed: a copy, since a part of a packet keeps all of it in memory. More
-/// than a block item has is no stack's; it would wait in up to 2 MiB with every click.
-fn small(user_data: &bytes::Bytes) -> bytes::Bytes {
-    if user_data.len() > MAX_USER_DATA {
-        return bytes::Bytes::new();
+/// block to be placed, without the packet: a part of one keeps all of it in memory. A
+/// little is copied. More (a hive with bees, a banner with many patterns) is shared with
+/// the stack of the player that has it, or is nobody's and dropped: it would wait in up
+/// to 2 MiB with every click.
+fn without_packet(world: &World, player: Entity, said: &bytes::Bytes) -> bytes::Bytes {
+    if said.len() <= MAX_USER_DATA {
+        return bytes::Bytes::copy_from_slice(said);
     }
-    bytes::Bytes::copy_from_slice(user_data)
+    let main = world.get::<MainInventory>(player);
+    main.and_then(|main| {
+        (0..main.0.size())
+            .filter_map(|slot| main.0.item(slot)?.nbt())
+            .find(|stored| *stored == said)
+            .cloned()
+    })
+    .unwrap_or_default()
 }
 
 /// What a player's client sent and that has not had its turn.
@@ -262,7 +270,11 @@ impl PlayerPackets {
 }
 
 /// `player`'s client sent `step`.
-pub(super) fn queue(world: &mut World, player: Entity, step: Step) {
+pub(super) fn queue(world: &mut World, player: Entity, mut step: Step) {
+    if let Step::Click(click) = &mut step {
+        let said = &mut click.item.user_data_buffer;
+        *said = without_packet(world, player, said);
+    }
     let tick = now(world);
     let Some(mut packets) = world.get_mut::<PlayerPackets>(player) else {
         return;

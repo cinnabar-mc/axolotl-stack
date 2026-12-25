@@ -354,22 +354,44 @@ fn what_waits_is_small() {
     };
     assert_eq!(action.item.id, 5);
     assert!(action.item.user_data_buffer.is_empty());
+}
 
-    // A click keeps what it says of its item, which has to be the held stack, unless that
-    // is more than any block item has.
-    let mut packet = click(0, "minecraft:cobblestone", IVec3::ZERO);
-    let Transaction::ItemUseInventoryTransaction(said) = packet.transaction.clone() else {
-        unreachable!();
+/// A click keeps what it says of its item, which has to be the held stack: a little is
+/// copied, much is the player's own or nothing.
+#[test]
+fn a_click_that_waits_shares_what_its_player_has() {
+    let big = |fill: u8| {
+        // One long string in a compound without a name.
+        let mut nbt = vec![0xff, 0xff, 1, 10, 0, 0, 8, 1, 0, b'x', 0x00, 0x40];
+        nbt.extend([fill; 0x4000]);
+        nbt.extend([0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        bytes::Bytes::from(nbt)
     };
-    let kept = |packet: InventoryTransactionPacket| match Step::of(McpePacket::from(packet).data) {
-        Some(Step::Click(click)) => click.item,
-        _ => panic!("a click has its turn"),
-    };
-    assert_eq!(kept(packet.clone()), said.item);
-    if let Transaction::ItemUseInventoryTransaction(click) = &mut packet.transaction {
-        click.item.user_data_buffer = vec![7; 1 << 20].into();
+    let mut h = replay();
+    h.put(0, stack("minecraft:cobblestone", 16).with_nbt(big(b'a')));
+    let player = h.player;
+    let main = h.world().get::<MainInventory>(player).unwrap();
+    let stored = main.0.item(0).unwrap().nbt().unwrap().clone();
+    let small = bytes::Bytes::from_static(&[7; 40]);
+    for said in [small.clone(), big(b'a'), big(b'b')] {
+        let mut packet = click(0, "minecraft:cobblestone", IVec3::ZERO);
+        if let Transaction::ItemUseInventoryTransaction(click) = &mut packet.transaction {
+            click.item.user_data_buffer = said;
+        }
+        h.route(packet.into());
     }
-    assert!(kept(packet).user_data_buffer.is_empty());
+    let packets = h.world().get::<PlayerPackets>(player).unwrap();
+    let kept: Vec<bytes::Bytes> = packets
+        .queue
+        .held()
+        .iter()
+        .map(|step| match step {
+            Step::Click(click) => click.item.user_data_buffer.clone(),
+            _ => panic!("a click has its turn"),
+        })
+        .collect();
+    assert_eq!(kept, [small, stored.clone(), bytes::Bytes::new()]);
+    assert_eq!(kept[1].as_ptr(), stored.as_ptr(), "no copy of it");
 }
 
 #[test]

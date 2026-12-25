@@ -43,8 +43,9 @@ before its first input of the tick is gone.
 - Good, because holding inputs back stores up no damage: with the arrival rule, attacks sent 10
   ticks apart would all have hurt in one tick.
 - Good, because a hit, a use and a click see one state of the world.
-- Bad, because one trial of the PvP sweep (`window|equal+10`, repeat 1) no longer replays. It is
-  left out by name.
+- Bad, because three trials of the PvP sweep (`window|equal+10#1`, `h9|4-7-7-8@+9#0`,
+  `h9|4-7-8@+10#0`) no longer replay: their hits came ten ticks apart by the sweep's dating and
+  were inside the window. They are left out by name.
 
 ### Confirmation
 
