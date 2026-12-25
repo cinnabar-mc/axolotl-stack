@@ -228,75 +228,77 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
     let experience = world.get::<Experience>(entity).cloned().unwrap_or_default();
     let inventory = world.get::<MainInventory>(entity);
     let armour = world.get::<ArmourInventory>(entity);
-    Some((
-        uuid,
-        PlayerData {
-            uuid: uuid.to_string(),
-            position: position.to_array(),
-            rotation: [rotation.yaw, rotation.pitch],
-            dimension: world.resource::<ServerConfigResource>().0.world.dimension,
-            game_mode: game_mode_to_storage_id(*world.get::<GameMode>(entity)?),
-            health: health.current,
-            max_health: health.max,
-            food: hunger.food_level,
-            saturation: hunger.saturation,
-            exhaustion: hunger.exhaustion,
-            experience: experience.level,
-            experience_progress: experience.progress,
-            spawn_point: world
-                .get::<crate::entity::player_life::respawn::PlayerSpawnPoint>(entity)
-                .map(|point| point.position.to_array()),
-            spawn_bed: world
-                .get::<crate::entity::player_life::respawn::PlayerSpawnPoint>(entity)
-                .and_then(|point| point.bed)
-                .map(|bed| bed.to_array()),
-            tags: world
-                .get::<crate::entity::components::Tags>(entity)
-                .map(|tags| tags.0.clone())
-                .unwrap_or_default(),
-            unlocked_recipes: world
-                .get::<crate::command::exec::UnlockedRecipes>(entity)
-                .map(|recipes| recipes.0.clone()),
-            unique_id: world
-                .get::<crate::world::scoreboard::PlayerUniqueId>(entity)
-                .map(|id| id.0),
-            air: world
-                .get::<crate::entity::player_life::breath::PlayerBreath>(entity)
-                .filter(|_| !dead)
-                .map_or(crate::storage::default_air(), |breath| breath.air),
-            inventory: inventory
-                .map(|inventory| inventory.0.slots().iter().map(Into::into).collect())
-                .unwrap_or_default(),
-            armour: std::array::from_fn(|i| {
-                armour
-                    .map(|armour| (&armour.slots()[i]).into())
-                    .unwrap_or_default()
-            }),
-            offhand: world
-                .get::<OffhandSlot>(entity)
-                .map(|slot| (&slot.0).into())
-                .unwrap_or_default(),
-            cursor: world
-                .get::<PlayerUi>(entity)
-                .map(|ui| ui.cursor().into())
-                .unwrap_or_default(),
-            ui: world
-                .get::<PlayerUi>(entity)
-                .map(saved_ui)
-                .unwrap_or_default(),
-            enchanting_seed: world
-                .get::<PlayerEnchanting>(entity)
-                .map(|enchanting| enchanting.seed),
-            held_slot: world
-                .get::<HeldSlot>(entity)
-                .map(|slot| slot.0)
-                .unwrap_or(0),
-            ender_chest: world
-                .get::<EnderChestInventory>(entity)
-                .map(|ender| ender.0.slots().iter().map(Into::into).collect())
-                .unwrap_or_default(),
-        },
-    ))
+    let mut data = PlayerData {
+        uuid: uuid.to_string(),
+        position: position.to_array(),
+        rotation: [rotation.yaw, rotation.pitch],
+        dimension: world.resource::<ServerConfigResource>().0.world.dimension,
+        game_mode: game_mode_to_storage_id(*world.get::<GameMode>(entity)?),
+        health: health.current,
+        max_health: health.max,
+        food: hunger.food_level,
+        saturation: hunger.saturation,
+        exhaustion: hunger.exhaustion,
+        experience: experience.level,
+        experience_progress: experience.progress,
+        spawn_point: world
+            .get::<crate::entity::player_life::respawn::PlayerSpawnPoint>(entity)
+            .map(|point| point.position.to_array()),
+        spawn_bed: world
+            .get::<crate::entity::player_life::respawn::PlayerSpawnPoint>(entity)
+            .and_then(|point| point.bed)
+            .map(|bed| bed.to_array()),
+        tags: world
+            .get::<crate::entity::components::Tags>(entity)
+            .map(|tags| tags.0.clone())
+            .unwrap_or_default(),
+        unlocked_recipes: world
+            .get::<crate::command::exec::UnlockedRecipes>(entity)
+            .map(|recipes| recipes.0.clone()),
+        unique_id: world
+            .get::<crate::world::scoreboard::PlayerUniqueId>(entity)
+            .map(|id| id.0),
+        air: world
+            .get::<crate::entity::player_life::breath::PlayerBreath>(entity)
+            .filter(|_| !dead)
+            .map_or(crate::storage::default_air(), |breath| breath.air),
+        inventory: inventory
+            .map(|inventory| inventory.0.slots().iter().map(Into::into).collect())
+            .unwrap_or_default(),
+        armour: std::array::from_fn(|i| {
+            armour
+                .map(|armour| (&armour.slots()[i]).into())
+                .unwrap_or_default()
+        }),
+        offhand: world
+            .get::<OffhandSlot>(entity)
+            .map(|slot| (&slot.0).into())
+            .unwrap_or_default(),
+        cursor: world
+            .get::<PlayerUi>(entity)
+            .map(|ui| ui.cursor().into())
+            .unwrap_or_default(),
+        ui: world
+            .get::<PlayerUi>(entity)
+            .map(saved_ui)
+            .unwrap_or_default(),
+        enchanting_seed: world
+            .get::<PlayerEnchanting>(entity)
+            .map(|enchanting| enchanting.seed),
+        held_slot: world
+            .get::<HeldSlot>(entity)
+            .map(|slot| slot.0)
+            .unwrap_or(0),
+        ender_chest: world
+            .get::<EnderChestInventory>(entity)
+            .map(|ender| ender.0.slots().iter().map(Into::into).collect())
+            .unwrap_or_default(),
+    };
+    let mended = data.mend();
+    if !mended.is_empty() {
+        error!(%uuid, fields = ?mended, "A player has numbers that are not finite; saving a new player's");
+    }
+    Some((uuid, data))
 }
 
 /// The stacks a player has in a crafting grid or station, by UI slot; empty

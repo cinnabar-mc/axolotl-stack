@@ -193,6 +193,22 @@ fn slime_bounces_a_landing_and_sneaking_does_not() {
     }
 }
 
+/// The two landings (BDS 1.26.51, `bedfit_6_9` and `slimefit_6_4`, both at
+/// 0.37663 a tick) that a bounce with the remaining gravity folded into it
+/// cannot reach: their velocity after the tick has no `(b - 0.08) × 0.98`.
+#[test]
+fn a_bounce_takes_only_the_gravity_left_after_the_impact() {
+    let velocity = f32::from_bits(0xbec0_d5b6);
+    for (fallen, keep, after) in [
+        (0x3eae_8a00, BED_BOUNCE, 0x3e86_f9f8),
+        (0x3e1d_1400, 1.0, 0x3ea4_88c2),
+    ] {
+        let bounce = Bounce::of(velocity, f32::from_bits(fallen), keep);
+        let after_tick = (bounce.velocity - bounce.gravity_left) * VERTICAL_DRAG;
+        assert_eq!(after_tick.to_bits(), after, "{bounce:?}");
+    }
+}
+
 #[test]
 fn sneaking_stops_at_an_edge() {
     struct Ledge;
@@ -713,61 +729,9 @@ fn serve(
     authority.judge(copy, claim, moved, free)
 }
 
-/// The first input of a ride up a 40-block column the server would correct,
-/// if the column's push had no 0.7 limit: no BDS run is fast enough to show
-/// it. `honest` is whether the client reports its velocity, or the limited one.
-fn unlimited_ride_corrected(honest: bool) -> Option<u32> {
-    let terrain = Columns {
-        x: 0..1,
-        down: false,
-    };
-    let mut copy = Body::at([0.5, 1.0, 0.5]);
-    let mut authority = Authority::default();
-    let (mut y, mut rise) = (1.0f32, 0.0f32);
-    for input in 1..=60 {
-        y += rise;
-        rise = rise * WATER_DRAG - WATER_SINK;
-        let blocks = (0..40).filter(|&b| y < b as f32 + 1.0 && y + 1.8 > b as f32);
-        rise += BUBBLE_UP * blocks.count() as f32;
-        if y > 36.0 {
-            break;
-        }
-        let reported = if honest { rise } else { 0.0 };
-        let verdict = serve(
-            &mut copy,
-            &mut authority,
-            &Controls::default(),
-            [0.5, y, 0.5],
-            (reported, false),
-            &terrain,
-        );
-        if verdict == Verdict::Correct {
-            return Some(input);
-        }
-    }
-    None
-}
-
-#[test]
-fn a_ride_faster_than_bds_was_measured_is_not_corrected() {
-    assert_eq!(unlimited_ride_corrected(true), None);
-    assert!(unlimited_ride_corrected(false).is_some());
-}
-
-/// BDS runs cover one column at a time: a body across two is not judged by
-/// the push of both.
-#[test]
-fn bubble_columns_side_by_side_are_unconfirmed() {
-    for (x, unconfirmed) in [(0..1, false), (0..2, true)] {
-        let mut body = Body::at([1.0, 10.0, 0.5]);
-        let terrain = Columns { x, down: false };
-        let changes = step(&mut body, &Controls::default(), &terrain);
-        assert_eq!(changes.unconfirmed.is_some(), unconfirmed);
-    }
-}
-
-/// No BDS run has a swimmer holding the jump key, so its height is only
-/// known to a range; without the key a swimmer deep under water is judged.
+/// BDS lifts a swimmer holding the jump key by another rule than this does, so
+/// its height is only known to a range; without the key a swimmer deep under
+/// water is judged.
 #[test]
 fn a_swimmer_holding_the_jump_key_is_unconfirmed() {
     for jump in [false, true] {
@@ -832,8 +796,9 @@ fn slide(_: &Body, after: &Body, _: &Changes) -> ([f32; 3], f32) {
 
 /// Four hundred inputs of `lie`, which also never says it stopped swimming
 /// and ignores every correction.
-fn cheat(terrain: &impl Terrain, feet: [f32; 3], controls: &Controls, lie: Lie) -> Gain {
-    let mut copy = Body::at(feet);
+fn cheat(terrain: &impl Terrain, start: Body, controls: &Controls, lie: Lie) -> Gain {
+    let feet = start.feet;
+    let mut copy = start;
     let mut authority = Authority::default();
     let mut gain = Gain::default();
     let mut dry = 0;
@@ -888,7 +853,7 @@ fn a_dishonest_swimmer_gains_nothing_by_repeating() {
                 ..walk(1.0)
             };
             for (name, lie) in LIES {
-                let gain = cheat(&Pool, [0.5, 5.0, 0.5], &controls, lie);
+                let gain = cheat(&Pool, Body::at([0.5, 5.0, 0.5]), &controls, lie);
                 let case = format!("{name}, looking {pitch}, jump {jump}: {gain:?}");
                 println!("{case}");
                 assert!(gain.highest < 10.0 + 1.5, "{case}");
@@ -900,35 +865,67 @@ fn a_dishonest_swimmer_gains_nothing_by_repeating() {
 }
 
 /// The same in bubble columns, one or two side by side, up or down: a lying
-/// rider leaves the top as fast as pushes without a limit make it, or at the
-/// highest limit, 1.8 (17 blocks up), and comes down again. Sideways it gets
-/// only what the pulls of a client half a block off add up to, as on BDS.
+/// rider gets higher than an honest one only by the tenth of a block an input
+/// that the judge accepts of anyone, while it is in the air and for the few
+/// inputs until a column pulls faster than that, and is not in the air for
+/// longer than a fall takes. Sideways it gets only what the pulls of a
+/// client half a block off add up to. All of that as on BDS.
 #[test]
 fn a_dishonest_rider_gains_nothing_by_repeating() {
     let pulled = 400.0 * authority::PULL / (1.0 - AIR_FRICTION);
     for down in [false, true] {
-        for (x, over) in [(0..1, 10.0), (0..2, 18.0)] {
+        for x in [0..1, 0..2] {
             for jump in [false, true] {
                 let terrain = Columns { x: x.clone(), down };
                 let controls = Controls {
                     jump,
                     ..Controls::default()
                 };
-                let from = [x.end as f32 / 2.0, 20.0, 0.5];
+                let from = Body::at([x.end as f32 / 2.0, 20.0, 0.5]);
+                let honest = cheat(&terrain, from, &controls, |_, after, _| {
+                    (after.feet, after.velocity[1])
+                });
                 for (name, lie) in LIES {
                     let gain = cheat(&terrain, from, &controls, lie);
-                    let case = format!("{name}, columns {x:?}, down {down}, jump {jump}: {gain:?}");
+                    let case = format!(
+                        "{name}, columns {x:?}, down {down}, jump {jump}: {gain:?}, {honest:?}"
+                    );
                     println!("{case}");
-                    // A downward column lifts nobody from where they are.
-                    let highest = if down { 21.0 } else { 40.0 + over };
+                    let accepted = authority::ACCEPT * (gain.longest_dry + 5) as f32;
+                    let highest = honest.highest.max(20.0) + accepted;
                     assert!(gain.highest < highest, "{case}");
-                    // Off the top at 1.8 and down to the floor outside takes 63.
-                    assert!(gain.longest_dry <= 70, "{case}");
+                    // From 5 over the top to the floor outside takes 52.
+                    assert!(gain.longest_dry <= 52, "{case}");
                     assert!(gain.farthest < pulled, "{case}");
                 }
             }
         }
     }
+}
+
+/// The lies do work on a copy that takes an unconfirmed height at its word,
+/// as this server once did: the range is what stops them.
+#[test]
+fn a_dishonest_swimmer_flies_where_it_is_taken_at_its_word() {
+    let controls = Controls {
+        sprint: true,
+        jump: true,
+        pitch: -90.0,
+        ..walk(1.0)
+    };
+    let mut copy = Body::at([0.5, 5.0, 0.5]);
+    let mut highest = 0.0f32;
+    for _ in 0..400 {
+        let before = copy;
+        let changes = step(&mut copy, &controls, &Pool);
+        if changes.unconfirmed.is_some() {
+            let (claim, rise) = climb(&before, &copy, &changes);
+            copy.feet = claim;
+            copy.velocity[1] = rise;
+        }
+        highest = highest.max(copy.feet[1]);
+    }
+    assert!(highest > 40.0, "{highest}");
 }
 
 /// A swimmer holding the jump key that stands still through a knockback is
@@ -971,6 +968,56 @@ fn a_swimmer_cannot_refuse_a_knockback() {
             corrected |= verdict == Verdict::Correct;
         }
         assert!(corrected, "{knockback:?} refused");
+    }
+}
+
+/// At the surface the copy follows its swimmer whatever the speed and look:
+/// BDS decides by the look two inputs earlier whether it holds there, stops or
+/// dives, which this simulation does not know. A sprinter that stopped swimming
+/// there is judged, until its eyes are under again.
+#[test]
+fn a_swimmer_at_the_surface_is_followed() {
+    // The pool's water ends at y 10. With the feet at 9.65 the block 0.4 over
+    // them is dry, and the swimmer's water box still reaches the water.
+    for (rise, pitch, swims_on) in [
+        (0.09, -30.0, true),
+        (0.10, -30.0, true),
+        (0.108, -35.0, false),
+        (0.12, -35.0, false),
+        (0.09, 30.0, true),
+    ] {
+        let mut body = Body::at([0.5, 9.65, 0.5]);
+        body.swimming = true;
+        body.sprinting = true;
+        body.velocity[1] = rise;
+        let controls = Controls {
+            sprint: true,
+            pitch,
+            ..walk(1.0)
+        };
+        let changes = step(&mut body, &controls, &Pool);
+        assert_eq!(body.swimming, swims_on, "{rise} looking {pitch}");
+        let range = changes.unconfirmed.expect("followed");
+        // Holding there is among what it can do, at any of these speeds.
+        assert!(
+            range.heights[0] <= 9.65,
+            "{rise} looking {pitch}: {range:?}"
+        );
+        assert!(range.rises[0] <= 0.0, "{rise} looking {pitch}: {range:?}");
+        // Held swimmers do not move up; the others keep their rise.
+        let moved = if swims_on { 0.0 } else { rise };
+        assert!((body.feet[1] - 9.65 - moved).abs() < 1.0e-5, "{rise}");
+    }
+    for (feet, unconfirmed) in [(9.0, false), (8.3, true)] {
+        let mut body = Body::at([0.5, feet, 0.5]);
+        body.sprinting = true;
+        body.surfaced = true;
+        let controls = Controls {
+            sprint: true,
+            ..walk(1.0)
+        };
+        let changes = step(&mut body, &controls, &Pool);
+        assert_eq!(changes.unconfirmed.is_some(), unconfirmed, "feet at {feet}");
     }
 }
 
@@ -1622,4 +1669,289 @@ fn nobody_leaves_a_closed_room() {
             );
         }
     }
+}
+
+/// A sprint starts and lasts on a diagonal, pressed at 1 each way or at
+/// 0.7071, and not further to the side.
+#[test]
+fn a_diagonal_sprints() {
+    let terrain = Flat::stone(0.0);
+    let least = std::f32::consts::FRAC_1_SQRT_2;
+    for (strafe, forward, sprints) in [
+        (1.0, 1.0, true),
+        (least, least, true),
+        (-least, least, true),
+        (0.0, least, true),
+        (0.0, least.next_down(), false),
+        (0.95, 1.0, true),
+        (1.0, 0.95, false),
+        (0.75, 0.5, false),
+        (0.5, 0.75, true),
+    ] {
+        for turning in [false, true] {
+            let mut body = standing(0.0);
+            let mut controls = Controls {
+                sprint: true,
+                ..walk(1.0)
+            };
+            if turning {
+                step(&mut body, &controls, &terrain);
+                assert!(body.sprinting);
+            }
+            (controls.strafe, controls.forward) = (strafe, forward);
+            step(&mut body, &controls, &terrain);
+            assert_eq!(
+                body.sprinting, sprints,
+                "{strafe}, {forward}, turning {turning}"
+            );
+        }
+    }
+}
+
+/// Boxes, and blocks of any family that need not have one.
+struct Cells {
+    boxes: Vec<Aabb>,
+    cells: Vec<([i32; 3], Block)>,
+}
+
+impl Terrain for Cells {
+    fn collisions(&self, area: &Aabb, out: &mut Vec<Aabb>) {
+        let area = area.inflate([0.1; 3]);
+        out.extend(self.boxes.iter().filter(|b| b.intersects(&area)));
+    }
+    fn loaded(&self, _: &Aabb) -> bool {
+        true
+    }
+    fn block(&self, pos: [i32; 3]) -> Block {
+        self.cells
+            .iter()
+            .find(|(at, _)| *at == pos)
+            .map_or(Block::AIR, |(_, block)| *block)
+    }
+}
+
+/// A bed one block ahead on a stone floor at y 0.
+fn beside_a_bed() -> Cells {
+    Cells {
+        boxes: vec![
+            stone([-9.0, -1.0, -9.0], [9.0, 0.0, 9.0]),
+            stone([0.0, 0.0, 1.0], [1.0, 0.5625, 2.0]),
+        ],
+        cells: vec![(
+            [0, 0, 1],
+            Block {
+                kind: BlockKind::Bed,
+                ..Block::AIR
+            },
+        )],
+    }
+}
+
+/// A body that lands beside a bed and steps up onto it in the same input ends
+/// higher than it started. The bounce worked out how long it had fallen from
+/// that, as the root of a negative number.
+#[test]
+fn landing_and_stepping_up_onto_a_bed_moves_a_body_to_a_real_place() {
+    let terrain = beside_a_bed();
+    for (height, fall) in [(0.05, -0.1), (0.02, -0.09), (0.2, -0.3), (0.3, -0.35)] {
+        let mut body = Body::at([0.5, height, 0.69]);
+        body.velocity = [0.0, fall, 0.3];
+        let changes = step(&mut body, &walk(1.0), &terrain);
+        let case = format!("from {height} falling {fall}: {body:?}");
+        assert_eq!(body.feet[1], 0.5625, "{case}");
+        assert!(!changes.not_finite && body.is_finite(), "{case}");
+        // It meets the bed at the start of its fall: three quarters of the
+        // fall's speed back, and all of the tick's gravity.
+        let up = (-fall * BED_BOUNCE - GRAVITY) * VERTICAL_DRAG;
+        assert!((body.velocity[1] - up).abs() < 1.0e-6, "{case}, {up}");
+    }
+}
+
+/// A block no rule was written for (a friction of 0) makes the numbers
+/// infinite: the body stays where it was and at the speed it had, and says so.
+#[test]
+fn a_step_that_works_out_no_number_keeps_the_last_good_one() {
+    let terrain = Flat {
+        friction: 0.0,
+        ..Flat::stone(0.0)
+    };
+    let mut body = standing(0.0);
+    body.velocity = [0.0, -0.0784, 0.1];
+    let good = body;
+    for sneak in [false, true] {
+        let controls = Controls { sneak, ..walk(1.0) };
+        let changes = step(&mut body, &controls, &terrain);
+        assert!(changes.not_finite);
+        assert_eq!((body.feet, body.velocity), (good.feet, good.velocity));
+    }
+    // A velocity the caller broke does not stay either.
+    body.velocity = [f32::NAN, 0.0, 0.0];
+    let changes = step(&mut body, &Controls::default(), &Flat::stone(0.0));
+    assert!(changes.not_finite);
+    assert!(body.is_finite());
+    let changes = step(&mut body, &walk(1.0), &Flat::stone(0.0));
+    assert!(!changes.not_finite && body.feet[2] > 0.5);
+}
+
+/// Every family of blocks and every liquid, each with the box it has.
+fn every_kind() -> Vec<(Block, Option<[f32; 2]>)> {
+    let kinds = [
+        (BlockKind::Plain, Some([0.0, 1.0])),
+        (BlockKind::Plain, Some([0.0, 0.5])),
+        (BlockKind::Plain, Some([0.5, 1.0])),
+        (BlockKind::Slime, Some([0.0, 1.0])),
+        (BlockKind::Bed, Some([0.0, 0.5625])),
+        (BlockKind::Cobweb, None),
+        (BlockKind::PowderSnow, None),
+        (BlockKind::Climbable, None),
+        (BlockKind::SoulSand, Some([0.0, 0.875])),
+        (BlockKind::Honey, Some([0.0, 0.9375])),
+        (BlockKind::SoulSoil, Some([0.0, 1.0])),
+        (BlockKind::Scaffolding, None),
+        (BlockKind::SweetBerryBush, None),
+    ];
+    let mut blocks: Vec<_> = kinds
+        .into_iter()
+        .map(|(kind, shape)| {
+            let friction = if kind == BlockKind::Slime { 0.8 } else { 0.6 };
+            let block = Block {
+                kind,
+                friction,
+                liquid: None,
+            };
+            (block, shape)
+        })
+        .collect();
+    blocks.push((
+        Block {
+            friction: 0.989,
+            ..blocks[0].0
+        },
+        Some([0.0, 1.0]),
+    ));
+    for down in [false, true] {
+        blocks.push((
+            Block {
+                kind: BlockKind::BubbleColumn { down },
+                liquid: SOURCE,
+                ..Block::AIR
+            },
+            None,
+        ));
+    }
+    for kind in [LiquidKind::Water, LiquidKind::Lava] {
+        for depth in [0, 3, 7, 8] {
+            blocks.push((
+                Block {
+                    kind: BlockKind::Plain,
+                    liquid: Some(LiquidState { kind, depth }),
+                    ..Block::AIR
+                },
+                None,
+            ));
+        }
+    }
+    blocks
+}
+
+/// Whatever blocks are around a player and whatever it presses, its copy's
+/// position and velocity stay numbers: 6,000 random starts of 25 inputs among
+/// blocks that bounce, slow, lift and push. Half of them come down slowly and
+/// fast sideways beside a block, the input a body lands and steps up in: the
+/// bed that bounced one to no number is found from there.
+#[test]
+fn no_block_moves_a_body_to_no_number() {
+    let kinds = every_kind();
+    let bed = *kinds
+        .iter()
+        .find(|(block, _)| block.kind == BlockKind::Bed)
+        .expect("a bed");
+    let mut dice = Dice(0x5eed);
+    let mut broken = Vec::new();
+    for start in 0..6_000 {
+        let landing = start % 2 == 0;
+        let mut cells = Vec::new();
+        let mut boxes = vec![stone([-20.0, -2.0, -20.0], [20.0, -1.0, 20.0])];
+        for x in -1..=1 {
+            for y in -1..=2 {
+                for z in -1..=2 {
+                    // A full layer under the feet, and a block in three above;
+                    // for a landing a floor, and blocks on it beside the feet.
+                    let filled = match (landing, y) {
+                        (true, 0) => (x, z) != (0, 0) && dice.roll(3) != 0,
+                        (_, ..0) => true,
+                        _ => dice.roll(3) == 0,
+                    };
+                    if !filled {
+                        continue;
+                    }
+                    let (block, shape) = match (landing, y) {
+                        (true, ..0) => kinds[0],
+                        (true, 0) if dice.roll(3) == 0 => bed,
+                        _ => dice.pick(&kinds),
+                    };
+                    let corner = [x, y, z].map(|v| v as f32);
+                    if let Some([low, high]) = shape {
+                        let [fx, fy, fz] = corner;
+                        boxes.push(stone([fx, fy + low, fz], [fx + 1.0, fy + high, fz + 1.0]));
+                    }
+                    cells.push(([x, y, z], block));
+                }
+            }
+        }
+        let terrain = Cells { boxes, cells };
+        let part = |dice: &mut Dice, of: f32| dice.roll(1_000) as f32 / 1_000.0 * of;
+        let mut body = Body::at([
+            part(&mut dice, 1.0),
+            dice.pick(&[0.0, 0.0, 0.05, 0.5, 0.5625, 0.9, 1.0]) + part(&mut dice, 0.3),
+            part(&mut dice, 1.0),
+        ]);
+        body.velocity = [
+            part(&mut dice, 0.8) - 0.4,
+            dice.pick(&[0.42, 0.0, -0.05, -0.0784, -0.1, -0.5, -3.9]),
+            part(&mut dice, 0.8) - 0.4,
+        ];
+        if landing {
+            // Clear of the blocks beside it.
+            body.feet = [
+                0.3 + part(&mut dice, 0.4),
+                part(&mut dice, 0.2),
+                0.3 + part(&mut dice, 0.4),
+            ];
+            body.velocity = body.velocity.map(|v| v * 1.75);
+            body.velocity[1] = -0.08 - part(&mut dice, 0.25);
+        }
+        body.on_ground = dice.roll(2) == 0;
+        body.gliding = dice.roll(8) == 0;
+        body.levitation = dice.pick(&[0, 0, 0, 1, 255]);
+        body.jump_boost = dice.pick(&[0, 0, 0, 2, 255]);
+        body.slow_falling = dice.roll(8) == 0;
+        let first = body;
+        for input in 0..25 {
+            let controls = Controls {
+                forward: dice.pick(&[1.0, 1.0, 0.0, -1.0, 0.5]),
+                strafe: dice.pick(&[0.0, 0.0, 1.0, -0.3]),
+                yaw: dice.roll(8) as f32 * 45.0,
+                pitch: dice.pick(&[0.0, 0.0, 90.0, -90.0, 35.0, 120.0]),
+                jump: dice.roll(2) == 0,
+                sneak: dice.roll(4) == 0,
+                sprint: dice.roll(2) == 0,
+            };
+            let before = body;
+            let changes = step(&mut body, &controls, &terrain);
+            if changes.not_finite || !body.is_finite() {
+                broken.push(format!(
+                    "start {start} ({first:?}), input {input}: {before:?} pressing {controls:?} among {:?}",
+                    terrain.cells
+                ));
+                break;
+            }
+        }
+    }
+    assert!(
+        broken.is_empty(),
+        "{} starts, such as {}",
+        broken.len(),
+        broken[0]
+    );
 }

@@ -410,6 +410,12 @@ fn packets_that_can_never_fit_are_refused_with_a_reason() {
                     message.to_owned()
                 )
             );
+            // The client hears of it before the server's task is done with the
+            // packet.
+            timeout(TIMEOUT, &mut session.task)
+                .await
+                .expect("the session's task ends")
+                .unwrap();
             assert_eq!(session.budget.held(), 0);
         }
     });
