@@ -24,7 +24,7 @@
 //!
 //! Corrupt data is never replaced: an unreadable `level.dat`, `scoreboard`,
 //! `mobevents` or `WorldClocks` stops the server before it runs, and an
-//! unreadable ticking area or structure record is skipped with a warning
+//! unreadable ticking area, structure or raid record is skipped with a warning
 //! and left on disk (unastar writes and deletes only records it loaded or
 //! made).
 
@@ -89,6 +89,8 @@ pub struct LevelStorage {
     /// whose area, structure or last raid is gone is deleted at the next save (and again, if
     /// that save fails: [`restore_deletes`]).
     owned: BTreeSet<Vec<u8>>,
+    /// The raids' record is unreadable: it is neither written nor deleted.
+    raids_unreadable: bool,
     written: WrittenRecords,
 }
 
@@ -110,7 +112,7 @@ pub struct LoadedLevel {
     mob_events: Option<StoredMobEvents>,
     areas: Vec<(String, StoredTickingArea)>,
     structures: Vec<(String, StoredStructure)>,
-    raids: Option<Vec<u8>>,
+    raids: Option<raid::Raids>,
 }
 
 /// What a new world's level.dat says, from the configuration: BDS's flat
@@ -200,6 +202,7 @@ fn decode(
             dat,
             clocks: StoredClocks::default(),
             owned: BTreeSet::new(),
+            raids_unreadable: false,
             written: WrittenRecords::default(),
         },
         time,
@@ -229,8 +232,16 @@ fn decode(
                     Some(StoredMobEvents::decode(&value).map_err(|e| single(&key, e))?);
             }
             records::RAIDS_KEY => {
-                loaded.storage.owned.insert(key);
-                loaded.raids = Some(value);
+                loaded.raids = raid::record::load(&value, current_tick);
+                if loaded.raids.is_some() {
+                    loaded.storage.owned.insert(key);
+                } else {
+                    loaded.storage.raids_unreadable = true;
+                    tracing::warn!(
+                        key = %key_text(&key),
+                        "The raids' record is unreadable; leaving it as it is and saving no raids"
+                    );
+                }
             }
             records::WORLD_CLOCKS_KEY => {
                 loaded.storage.clocks =
@@ -379,8 +390,8 @@ impl LoadedLevel {
                 ender_dragon: events.ender_dragon,
             });
         }
-        if let Some(raids) = &self.raids {
-            world.insert_resource(raid::record::load(raids));
+        if let Some(raids) = self.raids {
+            world.insert_resource(raids);
         }
         world.insert_resource(TickingAreas::from_stored(
             self.areas
@@ -532,7 +543,7 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         .encode(),
     ));
     let mut owned = BTreeSet::new();
-    if let Some(raids) = raids {
+    if let Some(raids) = raids.filter(|_| !storage.raids_unreadable) {
         owned.insert(records::RAIDS_KEY.to_vec());
         puts.push((records::RAIDS_KEY.to_vec(), raids));
     }

@@ -167,6 +167,56 @@ fn a_village_that_beats_every_wave_has_a_hero() {
     assert!(bar.iter().any(|bar| bar.health_percent > 0.0));
 }
 
+/// Unload `mob` with its chunk, whose blocks are there again at once; its record.
+fn unload(a: &mut Arena, mob: Entity) -> Vec<u8> {
+    let record = encode_for_tests(a.world(), mob);
+    let feet = a.feet(mob).floor().as_ivec3();
+    let (x, z) = world_to_chunk_coords(feet.x, feet.z);
+    let world = a.world();
+    let chunk = world
+        .resource::<ChunkManager>()
+        .get_by_coords(x, z)
+        .unwrap();
+    // An unload takes out the blocks and then the mobs.
+    let blocks = world.entity_mut(chunk).take::<ChunkData>().unwrap();
+    world.despawn(mob);
+    world.entity_mut(chunk).insert(blocks);
+    record
+}
+
+/// When the chunks of the villagers unload before the middle of the village the
+/// raid stands still, however long, and goes on when they are back. It is lost
+/// only when the last villager dies.
+#[test]
+fn a_raid_waits_for_villagers_that_unload() {
+    let (mut a, village, resident) = village(81, GameMode::Creative);
+    assert!(begin(a.world(), BED));
+    a.ticks(5);
+    let world = a.world();
+    world.get_mut::<Position>(resident).unwrap().0 = GROUND + DVec3::X * 20.0;
+    let middle = world.resource::<Villages>().get(village).unwrap();
+    let middle = middle.bounds().centre();
+    assert_eq!(world_to_chunk_coords(middle.x, middle.z), (0, 0));
+    let record = unload(&mut a, resident);
+    // Longer than a village may take to be one again.
+    a.ticks(1_300);
+    assert!(record::save(a.world()).is_some(), "it waits");
+    assert_eq!(phase(&mut a, village), None, "for a village");
+
+    let back = restore_mob(a.world(), &record).unwrap();
+    a.world().get_mut::<Position>(back).unwrap().0 = GROUND;
+    look(&mut a, back);
+    let village = a.world().get::<Member>(back).unwrap().village;
+    a.ticks(3);
+    assert!(matches!(
+        phase(&mut a, village),
+        Some(Phase::Gathering { .. })
+    ));
+    kill_mob(a.world(), back);
+    a.ticks(25);
+    assert!(record::save(a.world()).is_none(), "it is lost");
+}
+
 /// A raider that is unloaded with its chunk still counts for its raid and is in
 /// it again when it is back. One that comes back to no raid may despawn.
 #[test]
@@ -181,18 +231,7 @@ fn a_raider_that_unloads_stays_in_its_raid() {
     for &other in others {
         a.world().despawn(other);
     }
-    let record = encode_for_tests(a.world(), last);
-    let feet = a.feet(last).floor().as_ivec3();
-    let (x, z) = world_to_chunk_coords(feet.x, feet.z);
-    let world = a.world();
-    let chunk = world
-        .resource::<ChunkManager>()
-        .get_by_coords(x, z)
-        .unwrap();
-    // An unload takes out the blocks and then the mobs.
-    let blocks = world.entity_mut(chunk).take::<ChunkData>().unwrap();
-    world.despawn(last);
-    world.entity_mut(chunk).insert(blocks);
+    let record = unload(&mut a, last);
     a.ticks(3);
     assert_eq!(phase(&mut a, village), Some(Phase::Fighting), "not beaten");
     let back = restore_mob(a.world(), &record).unwrap();
@@ -329,7 +368,7 @@ fn illagers_near_a_raid_join_it() {
 }
 
 /// A saved raid waits until its village is there again and goes on with its
-/// raiders and where it was. An unreadable record is no raid.
+/// raiders and where it was, until its time is over.
 #[test]
 fn a_saved_raid_goes_on() {
     let (mut a, village, _) = village(78, GameMode::Creative);
@@ -347,7 +386,9 @@ fn a_saved_raid_goes_on() {
     for &raider in &raiders {
         a.world().despawn(raider);
     }
-    a.world().insert_resource(record::load(&raid));
+    let now = a.world().resource::<TickCounter>().current;
+    a.world()
+        .insert_resource(record::load(&raid, now).expect("readable"));
     a.ticks(3);
     assert_eq!(phase(&mut a, village), Some(Phase::Fighting));
     let raids = a.world().resource::<Raids>();
@@ -363,18 +404,17 @@ fn a_saved_raid_goes_on() {
     assert_eq!(raids.on(village).unwrap().raiders().len(), raiders.len());
 
     // Its village does not come back.
-    a.world().insert_resource(record::load(&raid));
+    a.world()
+        .insert_resource(record::load(&raid, now).expect("readable"));
     let residents = a.world().resource::<Villages>().get(village).unwrap();
     for resident in residents.villagers().to_vec() {
         a.world().despawn(resident);
     }
     a.ticks(5);
     assert!(record::save(a.world()).is_some(), "it waits");
-    a.ticks(1_200);
-    assert!(record::save(a.world()).is_none(), "it is lost");
-    let unreadable = record::load(b"nonsense");
-    a.world().insert_resource(unreadable);
-    assert!(record::save(a.world()).is_none());
+    a.world().resource_mut::<TickCounter>().current += 50_000;
+    a.ticks(2);
+    assert!(record::save(a.world()).is_none(), "but not for ever");
 }
 
 /// The raid groups' `loot`: a raider of a raid may drop emeralds, the others

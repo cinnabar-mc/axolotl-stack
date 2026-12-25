@@ -2229,6 +2229,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "piglin",
         "piglin_brute",
         "polar_bear",
+        "ravager",
         "silverfish",
         "skeleton",
         "slime",

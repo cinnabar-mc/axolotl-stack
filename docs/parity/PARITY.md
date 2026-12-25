@@ -13,7 +13,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 16 | 10 | 37 | 70 | 4 | 80.5% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 171 | 675 | 2754 | 390 | 92 | 78.8% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 188 | 703 | 2755 | 390 | 46 | 77.9% |
 | [Blocks](#blocks) | 1477 | 0 | 186 | 669 | 455 | 167 | 85.8% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 45 | 161 | 1177 | 789 | 175 | 90.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
@@ -134,36 +134,36 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| conditional_bandwidth_optimization | 116 | 38 | 3 | 65 | 8 | 2 | 64.0% |
-| pushable_by_block | 117 | 2 | 37 | 76 | 1 | 1 | 66.4% |
-| jump.static | 79 | 0 | 38 | 38 | 2 | 1 | 51.3% |
-| pushable_by_entity | 109 | 0 | 35 | 73 | 0 | 1 | 67.6% |
+| conditional_bandwidth_optimization | 116 | 39 | 3 | 65 | 8 | 1 | 63.5% |
+| jump.static | 79 | 0 | 39 | 38 | 2 | 0 | 50.6% |
+| pushable_by_block | 117 | 2 | 37 | 77 | 1 | 0 | 66.7% |
+| pushable_by_entity | 109 | 0 | 36 | 73 | 0 | 0 | 67.0% |
 | spawn_rules | 59 | 5 | 23 | 31 | 0 | 0 | 52.5% |
-| breathable | 84 | 1 | 19 | 63 | 0 | 1 | 75.9% |
-| nameable | 93 | 0 | 20 | 72 | 0 | 1 | 78.3% |
-| collision_box | 124 | 0 | 18 | 39 | 65 | 2 | 85.2% |
-| can_climb | 57 | 0 | 17 | 39 | 0 | 1 | 69.6% |
+| breathable | 84 | 1 | 20 | 63 | 0 | 0 | 75.0% |
+| nameable | 93 | 0 | 21 | 72 | 0 | 0 | 77.4% |
+| collision_box | 124 | 0 | 19 | 39 | 65 | 1 | 84.6% |
+| can_climb | 57 | 0 | 18 | 39 | 0 | 0 | 68.4% |
 | follow_range | 27 | 0 | 17 | 10 | 0 | 0 | 37.0% |
-| physics | 125 | 0 | 16 | 89 | 18 | 2 | 87.0% |
-| type_family | 124 | 1 | 14 | 107 | 0 | 2 | 87.7% |
-| health | 94 | 1 | 13 | 32 | 46 | 2 | 84.8% |
+| physics | 125 | 0 | 17 | 89 | 18 | 1 | 86.3% |
+| type_family | 124 | 1 | 15 | 107 | 0 | 1 | 87.0% |
+| health | 94 | 1 | 14 | 32 | 46 | 1 | 83.9% |
 | navigation.generic | 14 | 0 | 14 | 0 | 0 | 0 | 0.0% |
-| navigation.walk | 66 | 0 | 13 | 51 | 1 | 1 | 80.0% |
+| navigation.walk | 66 | 0 | 14 | 51 | 1 | 0 | 78.8% |
 | offspring | 43 | 0 | 13 | 30 | 0 | 0 | 69.8% |
-| behavior.float | 49 | 0 | 11 | 37 | 0 | 1 | 77.1% |
-| behavior.look_at_player | 69 | 0 | 11 | 57 | 0 | 1 | 83.8% |
+| behavior.float | 49 | 0 | 12 | 37 | 0 | 0 | 75.5% |
+| behavior.look_at_player | 69 | 0 | 12 | 57 | 0 | 0 | 82.6% |
 | attack | 48 | 0 | 10 | 37 | 1 | 0 | 79.2% |
 | behavior.random_look_around | 55 | 0 | 10 | 45 | 0 | 0 | 81.8% |
 | dimension_bound | 10 | 8 | 2 | 0 | 0 | 0 | 0.0% |
+| hurt_on_condition | 87 | 0 | 10 | 76 | 0 | 1 | 88.4% |
+| is_hidden_when_invisible | 92 | 1 | 9 | 0 | 82 | 0 | 89.1% |
 | leashable | 43 | 0 | 10 | 33 | 0 | 0 | 76.7% |
-| hurt_on_condition | 87 | 0 | 9 | 76 | 0 | 2 | 89.4% |
-| is_hidden_when_invisible | 92 | 1 | 8 | 0 | 82 | 1 | 90.1% |
+| movement | 92 | 0 | 9 | 45 | 38 | 0 | 90.2% |
+| movement.basic | 65 | 0 | 9 | 54 | 2 | 0 | 86.2% |
 | rideable | 36 | 7 | 2 | 27 | 0 | 0 | 75.0% |
 | ambient_sound_interval | 32 | 0 | 8 | 20 | 4 | 0 | 75.0% |
+| behavior.avoid_mob_type | 28 | 0 | 8 | 19 | 1 | 0 | 71.4% |
 | behavior.mount_pathing | 26 | 4 | 4 | 18 | 0 | 0 | 69.2% |
-| dweller | 8 | 1 | 7 | 0 | 0 | 0 | 0.0% |
-| game_event_movement_tracking | 8 | 7 | 1 | 0 | 0 | 0 | 0.0% |
-| movement | 92 | 0 | 8 | 45 | 38 | 1 | 91.2% |
 
 ### Entities gaps
 
@@ -204,7 +204,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **village**
 
-- `minecraft:villager_v2`: villagers do not hide from raids, and children do not play; nothing but the AddActor is compared with BDS
+- `minecraft:villager_v2`: children do not play; nothing but the AddActor is compared with BDS
 
 ### Entities provisional values
 
@@ -501,6 +501,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it looks for the nearest egg once in interval ticks: `minecraft:drowned/behavior.stomp_turtle_egg`, `minecraft:husk/behavior.stomp_turtle_egg`, `minecraft:zombie/behavior.stomp_turtle_egg`, `minecraft:zombie_pigman/behavior.stomp_turtle_egg`, `minecraft:zombie_villager_v2/behavior.stomp_turtle_egg`
 - it makes up its mind about its rider with a chance of 1 in 50 a tick, and runs up to 5 blocks for each turn (Java Edition): `minecraft:donkey/behavior.run_around_like_crazy`, `minecraft:horse/behavior.run_around_like_crazy`, `minecraft:mule/behavior.run_around_like_crazy`, `minecraft:zombie_horse/behavior.run_around_like_crazy`
 - it moves only from farther than destination_position_range, in legs of at most 12 blocks: `minecraft:breeze/behavior.move_around_target`
+- it neither hurts nor throws a creative or spectator player: `minecraft:ravager/behavior.knockback_roar`
 - it offers one only to a mob near it that may take one: `minecraft:iron_golem/behavior.offer_flower`
 - it opens a door from 1.5 blocks and closes it 1.5 blocks behind it or after 100 ticks (Java Edition): `minecraft:piglin/annotation.open_door`, `minecraft:piglin_brute/annotation.open_door`, `minecraft:villager_v2/annotation.open_door`
 - it picks as a player does; the first berry goes in an empty mouth, the others drop (Minecraft Wiki): `minecraft:fox/behavior.raid_garden`
@@ -558,7 +559,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - jump_to_block is played at the jump: `minecraft:goat/behavior.jump_to_block`
 - knockback_force multiplies the sideways knockback of a common hit: `minecraft:nautilus/behavior.aquatic_charge_attack`, `minecraft:zombie_nautilus/behavior.aquatic_charge_attack`
 - knockback_strength scales the horizontal knockback of an ordinary hit: `minecraft:ravager/ravager_blocked`
-- ladders and vines move it by the rules measured on the player, whose definition has the same component: walking into a wall behind one lifts it 0.2 a tick, so it gets out of a pen lined with them: `minecraft:glow_squid/can_climb`, `minecraft:squid/can_climb`, `minecraft:wither/can_climb`, `minecraft:blaze/can_climb`, `minecraft:bogged/can_climb`, `minecraft:breeze/can_climb`, `minecraft:cave_spider/can_climb`, `minecraft:creaking/can_climb`, `minecraft:creeper/can_climb`, `minecraft:drowned/can_climb`, `minecraft:enderman/can_climb`, `minecraft:endermite/can_climb` and 39 more
+- ladders and vines move it by the rules measured on the player, whose definition has the same component: walking into a wall behind one lifts it 0.2 a tick, so it gets out of a pen lined with them: `minecraft:glow_squid/can_climb`, `minecraft:squid/can_climb`, `minecraft:wither/can_climb`, `minecraft:blaze/can_climb`, `minecraft:bogged/can_climb`, `minecraft:breeze/can_climb`, `minecraft:cave_spider/can_climb`, `minecraft:creaking/can_climb`, `minecraft:creeper/can_climb`, `minecraft:drowned/can_climb`, `minecraft:enderman/can_climb`, `minecraft:endermite/can_climb` and 40 more
 - launch angles of 65, 70, 75 or 80 degrees at the slowest speed that lands: `minecraft:goat/behavior.jump_to_block`
 - leap_height is the speed up (0.9 lifts it nearly five blocks; the Minecraft Wiki has about four), leap_dist the most speed forward; a shorter leap goes slower and comes down on the target: `minecraft:fox/behavior.stalk_and_pounce_on_target`
 - loading takes a player's 25 ticks (less with Quick Charge) with its sounds, standing and facing the target, and only with a target: `minecraft:piglin/behavior.charge_held_item`, `minecraft:pillager/behavior.charge_held_item`
@@ -1717,7 +1718,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player's feet are 0.4 below its seat (actor data key 56 is the seat + 1.22001), as public BDS 1.26.51 captures send it for a horse and a donkey: `mobs.riding`
 - a predicting client gets CorrectPlayerMovePrediction for the vehicle when it has its mount more than 0.5 blocks and three ticks of its speed from the server's, at most every 10 ticks, and no moves of its own mount until it stops predicting it, when one update says everything: `mobs.riding`
 - a pulled actor gets a tenth of the way to its owner and a lift fitted to one captured cow: `player.fishing`
-- a raid stands still while the middle of its village is not loaded, is saved under a name of ours (`unastar_raids`), and is lost if the village is no village 60 seconds after it is loaded again: `mobs.raids`
+- a raid stands still while the middle of its village or all its villagers are not loaded, is saved under a name of ours (`unastar_raids`), and is lost if the village is no village 60 seconds after it is loaded again: `mobs.raids`
 - a recipe-book craft for several crafts, several stacks or at the crafting table follows the one recorded craft (one log, four planks); the counts a request gives with its ingredients are not compared: `crafting.recipe_book`
 - a request that dyes several boxes or bundles with different contents at once is refused; each alone keeps its own: `crafting.recipe_book`
 - a request that leaves part of what it made is refused: `crafting.crafting_grid`
@@ -1753,6 +1754,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - armour and shields put on in the inventory screen sound as with /replaceitem: `interface.sounds_particles`
 - armour reduces a falling spike's damage and wears from it, as an anvil's (public references): `world.falling_blocks`
 - at most 128 fires tick in one server tick (our safety limit): `world.fire`
+- at most 64 raids at a time and 64 heroes of one: limits of ours: `mobs.raids`
 - bane of arthropods slows for 20 ticks and a draw below 10 more a level, with slowness IV (Minecraft Wiki): `crafting.enchantments`
 - banner patterns, their items and dye colours follow minecraft.wiki: `crafting.stonecutter_loom_cartography`
 - bookshelves count two blocks out on the table's level and the one above unless a block stands between; four layouts are captured, other positions and blockers are not: `crafting.enchanting`
@@ -1827,6 +1829,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the bounds and the 32 (52 up or down) blocks within which a place joins, the golem rule and the standings, as in docs/research/mob-runtime-constants.md: `mobs.villages`
 - the chest recipe, taken with /recipe, returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - the clock of its visits is not saved: `mobs.patrols_and_phantoms`
+- the end of a raid stays on the bar for 200 ticks: `mobs.raids`
 - the first item lies in slot 4 of the UI container and the second in 5 (public servers): `crafting.trading`
 - the hook is removed more than 32 blocks from its owner and 1,200 ticks after it stuck in a block: `player.fishing`
 - the hook stays out while its owner sleeps: `player.fishing`

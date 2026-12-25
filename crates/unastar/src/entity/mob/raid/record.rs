@@ -6,23 +6,26 @@
 //! corner), `Waves`, `Wave`, `Left` and `Of` (the ticks to the next wave; `Of` 0
 //! while it is fought), `Began` (the server tick), `Strength`, `Heroes` (two
 //! longs each), and `Raiders` with their `Health`. A raid that is over is not
-//! saved. A record that cannot be read is dropped: nobody loses more than a raid.
+//! saved. `Villagers` are the unique ids of its villagers: it waits for them.
+//!
+//! A record that does not make sense is no raid at all, and stays on disk as it is
+//! (`world::level_data`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
-use tracing::warn;
 use uuid::Uuid;
 
 use super::{
-    FOUND_TICKS, MOST_HEROES, MOST_RAIDERS, MOST_RAIDS, Phase, Raid, RaidId, Raids, WAVES,
+    FOUND_TICKS, MOST_ABSENT, MOST_HEROES, MOST_RAIDERS, MOST_RAIDS, Phase, Raid, RaidId, Raids,
+    WAVES,
 };
 use crate::entity::mob::persistence::unique_id;
 use crate::entity::mob::village::settlement::Bounds;
 use crate::storage::level::nbt::{Compound, Tag, read_record, write_record};
 
-fn encode(raid: &Raid, raiders: &[(i64, f32)]) -> Option<Tag> {
+fn encode(raid: &Raid, raiders: &[(i64, f32)], villagers: Vec<i64>) -> Option<Tag> {
     let (left, of) = match raid.phase {
         Phase::Gathering { left, of } => (left, of),
         Phase::Fighting => (0, 0),
@@ -46,6 +49,7 @@ fn encode(raid: &Raid, raiders: &[(i64, f32)]) -> Option<Tag> {
         ("Began", Tag::Long(raid.began as i64)),
         ("Strength", Tag::Float(raid.strength)),
         ("Heroes", Tag::LongArray(heroes.collect())),
+        ("Villagers", Tag::LongArray(villagers)),
         (
             "Raiders",
             Tag::LongArray(raiders.iter().map(|(id, _)| *id).collect()),
@@ -68,8 +72,9 @@ fn encode(raid: &Raid, raiders: &[(i64, f32)]) -> Option<Tag> {
     ))
 }
 
-/// A raid and its raiders; `None` when a field is missing or makes no sense.
-fn decode(fields: &Compound) -> Option<(Raid, Vec<(i64, f32)>)> {
+/// A raid and its raiders at the tick `now`; `None` when a field is missing or
+/// makes no sense.
+fn decode(fields: &Compound, now: u64) -> Option<(Raid, Vec<(i64, f32)>)> {
     let int = |name: &str| match fields.get(name) {
         Some(Tag::Int(value)) => u32::try_from(*value).ok(),
         _ => None,
@@ -93,29 +98,37 @@ fn decode(fields: &Compound) -> Option<(Raid, Vec<(i64, f32)>)> {
     };
     let (waves, wave) = (int("Waves")? as usize, int("Wave")? as usize);
     let (left, of) = (int("Left")?, int("Of")?);
-    let raiders = longs("Raiders")?
+    let (ids, heroes, villagers) = (longs("Raiders")?, longs("Heroes")?, longs("Villagers")?);
+    let raiders: Vec<(i64, f32)> = ids
         .iter()
         .zip(health)
-        .filter_map(|(id, health)| match health {
-            Tag::Float(health) => Some((*id, *health)),
+        .map(|(id, health)| match health {
+            Tag::Float(health) if health.is_finite() && *health >= 0.0 => Some((*id, *health)),
             _ => None,
         })
-        .take(MOST_RAIDERS)
-        .collect();
+        .collect::<Option<_>>()?;
+    let bounds = Bounds {
+        min: IVec3::new(x0, y0, z0),
+        max: IVec3::new(x1, y1, z1),
+    };
     let sound = (1..=WAVES.len()).contains(&waves)
         && wave <= waves
         && left <= of
         // A wave is due only while one is left, and one is fought once it came.
         && (if of > 0 { wave < waves } else { wave > 0 })
-        && strength.is_finite();
+        && strength.is_finite()
+        && *strength >= 0.0
+        && bounds.plausible()
+        && ids.len() == health.len()
+        && ids.len() <= MOST_RAIDERS
+        && heroes.len() <= 2 * MOST_HEROES
+        && villagers.len() <= MOST_ABSENT;
     sound.then(|| {
         let raid = Raid {
             village: None,
             patience: FOUND_TICKS,
-            bounds: Bounds {
-                min: IVec3::new(x0, y0, z0),
-                max: IVec3::new(x1, y1, z1),
-            },
+            absent: villagers.iter().copied().collect::<HashSet<i64>>(),
+            bounds,
             waves,
             wave,
             phase: if of > 0 {
@@ -123,16 +136,15 @@ fn decode(fields: &Compound) -> Option<(Raid, Vec<(i64, f32)>)> {
             } else {
                 Phase::Fighting
             },
-            began: *began as u64,
+            // Its time runs out by then, whatever the record says.
+            began: u64::try_from(*began).unwrap_or(0).min(now),
             tries: 0,
             raiders: Vec::new(),
             away: (0, 0.0),
             strength: *strength,
-            heroes: longs("Heroes")
-                .unwrap_or_default()
+            heroes: heroes
                 .chunks_exact(2)
                 .map(|pair| Uuid::from_u64_pair(pair[0] as u64, pair[1] as u64))
-                .take(MOST_HEROES)
                 .collect(),
             beat: 0,
         };
@@ -159,7 +171,16 @@ pub fn save(world: &mut World) -> Option<Vec<u8>> {
                     .collect();
                 let far = raids.away.iter().filter(|(_, (raid, _))| raid == id);
                 raiders.extend(far.map(|(raider, (_, health))| (*raider, *health)));
-                encode(raid, &raiders)
+                let here = raid
+                    .village
+                    .map_or_else(Vec::new, |village| super::villagers_of(world, village));
+                let mut villagers: Vec<i64> = here
+                    .into_iter()
+                    .map(|villager| unique_id(world, villager))
+                    .collect();
+                villagers.extend(&raid.absent);
+                villagers.truncate(MOST_ABSENT);
+                encode(raid, &raiders, villagers)
             })
             .collect();
         (!saved.is_empty())
@@ -167,32 +188,94 @@ pub fn save(world: &mut World) -> Option<Vec<u8>> {
     })?
 }
 
-/// The raids of a [`save`]d record. They wait for their villages.
-pub fn load(record: &[u8]) -> Raids {
-    let mut out = Raids::default();
-    let root = match read_record(record) {
-        Ok(root) => root,
-        Err(error) => {
-            warn!(%error, "the saved raids are unreadable and forgotten");
-            return out;
-        }
-    };
+/// The raids of a [`save`]d record at the tick `now`; `None` when any of it is
+/// unreadable. They wait for their villages.
+pub fn load(record: &[u8], now: u64) -> Option<Raids> {
+    let root = read_record(record).ok()?;
     let Some(Tag::List(_, saved)) = root.get("Raids") else {
-        warn!("the record of the raids has none");
-        return out;
+        return None;
     };
-    for saved in saved.iter().take(MOST_RAIDS) {
-        let Some((raid, raiders)) = saved.as_compound().and_then(decode) else {
-            warn!("a saved raid is unreadable and forgotten");
-            continue;
-        };
+    if root.len() != 1 || saved.len() > MOST_RAIDS {
+        return None;
+    }
+    let mut out = Raids::default();
+    for saved in saved {
+        let (raid, raiders) = decode(saved.as_compound()?, now)?;
         let id = RaidId(out.next);
         out.next += 1;
         out.raids.insert(id, raid);
-        let raiders = raiders
-            .into_iter()
-            .map(|(raider, health)| (raider, (id, health)));
-        out.away.extend(raiders);
+        for (raider, health) in raiders {
+            out.away.insert(raider, (id, health));
+        }
     }
-    out
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fields() -> Compound {
+        let raid = Raid {
+            village: None,
+            patience: 0,
+            absent: HashSet::from([5]),
+            bounds: Bounds {
+                min: IVec3::new(-32, 52, -32),
+                max: IVec3::new(32, 76, 32),
+            },
+            waves: 3,
+            wave: 1,
+            phase: Phase::Fighting,
+            began: 90,
+            tries: 0,
+            raiders: Vec::new(),
+            away: (0, 0.0),
+            strength: 24.0,
+            heroes: vec![Uuid::from_u128(7)],
+            beat: 0,
+        };
+        let Some(Tag::Compound(fields)) = encode(&raid, &[(9, 24.0)], vec![5]) else {
+            panic!("a raid is a compound");
+        };
+        fields
+    }
+
+    #[test]
+    fn a_raid_reads_as_it_was_written() {
+        let (raid, raiders) = decode(&fields(), 100).expect("readable");
+        assert_eq!((raid.waves, raid.wave, raid.began), (3, 1, 90));
+        assert_eq!(raid.phase, Phase::Fighting);
+        assert_eq!(raid.heroes, [Uuid::from_u128(7)]);
+        assert_eq!(raid.absent, HashSet::from([5]));
+        assert_eq!(raiders, [(9, 24.0)]);
+    }
+
+    /// No record keeps a raid beyond its time, or makes one of nonsense.
+    #[test]
+    fn a_broken_record_is_no_raid() {
+        let mut late = fields();
+        late.insert("Began".into(), Tag::Long(i64::MAX));
+        assert_eq!(decode(&late, 100).expect("readable").0.began, 100);
+        let health = |health| Tag::list(vec![Tag::Float(health)]);
+        for (name, value) in [
+            ("Bounds", Tag::IntArray(vec![32, 52, -32, -32, 76, 32])),
+            ("Bounds", Tag::IntArray(vec![-300, 52, -32, 32, 76, 32])),
+            (
+                "Bounds",
+                Tag::IntArray(vec![i32::MIN, 52, -32, i32::MAX, 76, 32]),
+            ),
+            ("Health", health(f32::NAN)),
+            ("Health", health(f32::INFINITY)),
+            ("Health", Tag::list(Vec::new())),
+            ("Strength", Tag::Float(f32::NAN)),
+            ("Wave", Tag::Int(4)),
+            ("Waves", Tag::Int(8)),
+        ] {
+            let mut broken = fields();
+            broken.insert(name.into(), value.clone());
+            assert!(decode(&broken, 100).is_none(), "{name} {value:?}");
+        }
+        assert!(load(b"nonsense", 100).is_none());
+    }
 }

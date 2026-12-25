@@ -22,10 +22,11 @@
 //! it is back ([`returned`]). One that is loaded and has no raid any more is let
 //! go like those of an expired raid, so that it may despawn.
 //!
-//! While the middle of the village is not loaded the raid stands still. Raids
-//! are saved with the level data ([`record`]). When the village is loaded again
-//! its villagers have [`FOUND_TICKS`] to make it a village again: a village has
-//! no name that outlives it, so the raid goes on with the one that lies there.
+//! A raid whose villagers are all unloaded stands still ([`villager_unloaded`]),
+//! and so does one the middle of whose village is not loaded. Raids are saved
+//! with the level data ([`record`]). When the villagers are back they have
+//! [`FOUND_TICKS`] to make a village again: a village has no name that outlives
+//! it, so the raid goes on with the one that lies there.
 //!
 //! As a raid begins, a bell of the village rings. Villagers hide while raiders
 //! are there (`village::alarm`), and celebrate when they are beaten
@@ -40,7 +41,7 @@
 pub mod omen;
 pub mod record;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
@@ -136,6 +137,8 @@ const CHEER: &str = "minecraft:start_celebrating";
 /// there are at a time with those that joined.
 const LOOK_TICKS: u64 = 20;
 const MOST_RAIDERS: usize = 32;
+/// The most unloaded villagers a raid remembers.
+const MOST_ABSENT: usize = 256;
 /// How long a village that is loaded again may take to be one.
 const FOUND_TICKS: u32 = 1200;
 const HORN: &str = "raid.horn";
@@ -165,6 +168,9 @@ fn left(mut world: DeferredWorld<'_>, context: HookContext) {
 /// let go if it was in one that is over or forgotten.
 pub fn returned(world: &mut World, mob: Entity, id: i64) {
     let raid = world.get_resource_mut::<Raids>().and_then(|mut raids| {
+        for raid in raids.raids.values_mut() {
+            raid.absent.remove(&id);
+        }
         let (raid, _) = raids.away.remove(&id)?;
         raids.raids.get_mut(&raid)?.raiders.push(mob);
         Some(raid)
@@ -173,6 +179,20 @@ pub fn returned(world: &mut World, mob: Entity, id: i64) {
         world.entity_mut(mob).insert(Raider(raid));
     } else if world.get::<MoveToVillageGoal>(mob).is_some() {
         fire_named(world, mob, &SelfEvent(EXPIRED.into()), None, "raid");
+    }
+}
+
+/// The villager named `id` of `village` is unloaded, not dead: a raid on the
+/// village is not lost while one is.
+pub fn villager_unloaded(world: &mut DeferredWorld<'_>, village: VillageId, id: i64) {
+    if let Some(mut raids) = world.get_resource_mut::<Raids>()
+        && let Some(raid) = raids
+            .raids
+            .values_mut()
+            .find(|raid| raid.village == Some(village))
+        && raid.absent.len() < MOST_ABSENT
+    {
+        raid.absent.insert(id);
     }
 }
 
@@ -204,6 +224,8 @@ pub struct Raid {
     village: Option<VillageId>,
     /// How long the raid still waits for a village.
     patience: u32,
+    /// The villagers that are unloaded, by unique id.
+    absent: HashSet<i64>,
     /// The village's, while it lasts.
     bounds: Bounds,
     /// The waves there are, and those that came.
@@ -285,6 +307,7 @@ pub fn begin(world: &mut World, feet: IVec3) -> bool {
     let raid = Raid {
         village: Some(village),
         patience: 0,
+        absent: HashSet::new(),
         bounds,
         waves,
         wave: 0,
@@ -328,7 +351,7 @@ enum Attendance {
     Here(VillageId),
     /// Not loaded, or not a village again yet.
     Asleep,
-    /// Its last villager is gone.
+    /// Its last villager died or became something else.
     Lost,
 }
 
@@ -436,7 +459,14 @@ impl Raid {
     fn attend(&mut self, world: &World) -> Attendance {
         let villages = world.resource::<Villages>();
         let middle = self.bounds.centre();
-        let village = self.village.or_else(|| villages.at(middle));
+        // Founded again by another bed it may lie a little off.
+        let village = self.village.or_else(|| {
+            villages
+                .overlapping(self.bounds)
+                .into_iter()
+                .min_by_key(|(id, bounds)| (bounds.centre().distance_squared(middle), *id))
+                .map(|(id, _)| id)
+        });
         let village = village.and_then(|id| Some((id, villages.get(id)?)));
         if let Some((id, village)) = village.filter(|(_, village)| !village.villagers().is_empty())
         {
@@ -449,7 +479,7 @@ impl Raid {
         let loaded = world
             .get_resource::<ChunkManager>()
             .is_some_and(|chunks| chunks.get_by_coords(x, z).is_some());
-        if !loaded {
+        if !loaded || !self.absent.is_empty() {
             self.village = None;
             self.patience = FOUND_TICKS;
             return Attendance::Asleep;
