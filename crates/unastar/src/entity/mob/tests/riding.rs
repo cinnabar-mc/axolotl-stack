@@ -473,6 +473,10 @@ fn a_mob_gives_one_interaction_a_tick() {
 
 /// Shears and the killing blow in one tick, as a client can send them: the
 /// saddle or the wool goes once, though the mob's groups change after both.
+/// The pig then drops nothing more: its saddled group takes the loot table
+/// away with it, and BDS does not give back what the adult group had set
+/// (`docs/quirks/bds.md`, removing a component group). The sheep's shorn group
+/// brings a table of its own.
 #[test]
 fn a_mob_sheared_and_killed_in_one_tick_gives_once() {
     use interaction::actions::{MobActionQueue, apply_mob_actions};
@@ -480,9 +484,9 @@ fn a_mob_sheared_and_killed_in_one_tick_gives_once() {
         ActorRuntimeId, EnumsItemUseOnActorInventoryTransactionActionType as Action,
         ItemUseOnActorInventoryTransaction,
     };
-    for (identifier, once, loot) in [
-        (PIG, "minecraft:saddle", "minecraft:porkchop"),
-        ("minecraft:sheep", "_wool", "minecraft:mutton"),
+    for (identifier, once, loot, loot_stacks) in [
+        (PIG, "minecraft:saddle", "minecraft:porkchop", 0),
+        ("minecraft:sheep", "_wool", "minecraft:mutton", 1),
     ] {
         let mut a = floor(41, Difficulty::Peaceful, GameMode::Survival);
         let mob = a.adult(identifier, DVec3::new(4.5, SURFACE, 4.5));
@@ -521,7 +525,7 @@ fn a_mob_sheared_and_killed_in_one_tick_gives_once() {
                 .count()
         };
         assert_eq!(stacks(once), 1, "{identifier}: {drops:?}");
-        assert_eq!(stacks(loot), 1, "{identifier}: {drops:?}");
+        assert_eq!(stacks(loot), loot_stacks, "{identifier}: {drops:?}");
     }
 }
 
