@@ -151,12 +151,15 @@ pub(crate) fn go_off(
     play_level_sound(world, None, at, &config.sound, -1);
     push_actors(world, owner, config, centre);
     let thrower = owner.filter(|owner| world.get::<Player>(*owner).is_some());
-    let allowed = match thrower {
-        Some(player) => may(world, player, Ability::DoorsAndSwitches),
-        None => world
-            .get_resource::<GameRules>()
-            .is_none_or(|rules| rules.mob_griefing),
-    };
+    // Whoever is gone works nothing: nobody can tell what it might.
+    let gone = owner.is_some_and(|owner| world.get_entity(owner).is_err());
+    let allowed = !gone
+        && match thrower {
+            Some(player) => may(world, player, Ability::DoorsAndSwitches),
+            None => world
+                .get_resource::<GameRules>()
+                .is_none_or(|rules| rules.mob_griefing),
+        };
     if config.toggles_blocks && allowed {
         work_blocks(world, config, source, centre);
     }

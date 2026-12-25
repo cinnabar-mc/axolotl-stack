@@ -17,7 +17,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Entities](#entities): actor rows (summon and replication) | 137 | 2 | 10 | 50 | 71 | 4 | 91.0% | 71 | 53.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 8 | 141 | 3350 | 441 | 142 | 96.2% | 441 | 11.2% |
 | [Blocks](#blocks) | 1477 | 0 | 44 | 810 | 456 | 167 | 96.6% | 456 | 34.8% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 7 | 447 | 1718 | 175 | 99.7% | 1943 | 89.5% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 14 | 440 | 1718 | 175 | 99.4% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 16 | 27 | 38 | 1 | 80.2% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 8 | 43 | 99 | 45 | 36 | 73.8% | 45 | 23.1% |
@@ -64,11 +64,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Workstation blocks | lane ITEMS | 2026-10-29 | 0 |
 | The Nether in play: ice, sponges, magma, spawners ([`dimensions`](../../openspec/changes/dimensions/proposal.md)) | lane DIM-7 | 2026-12-25 | 1 |
 
-**Items**: 0 open rows free, 7 claimed.
+**Items**: 0 open rows free, 14 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 7 |
+| Item use | lane ITEMS | 2026-10-29 | 14 |
 
 **Commands**: 0 open rows free, 16 claimed.
 
@@ -1516,12 +1516,13 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | ranged_weapons | 8 | 0 | 0 | 4 | 4 | 0 | 100.0% | 4 | 50.0% |
 | spawn_eggs | 91 | 0 | 1 | 85 | 4 | 1 | 98.9% | 4 | 4.4% |
 | throwables | 16 | 0 | 0 | 6 | 10 | 0 | 100.0% | 10 | 62.5% |
-| tools | 280 | 0 | 0 | 53 | 223 | 4 | 100.0% | 223 | 80.8% |
+| tools | 280 | 0 | 7 | 46 | 223 | 4 | 97.5% | 223 | 80.8% |
 
 Sub-rows by facet, most incomplete first (25 of 25):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| piercing_weapon | 7 | 0 | 7 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | block_placer | 1504 | 0 | 5 | 260 | 1072 | 167 | 99.6% | 1297 | 97.0% |
 | spawn_egg | 91 | 0 | 1 | 85 | 4 | 1 | 98.9% | 4 | 4.4% |
 | weapon | 44 | 0 | 1 | 0 | 43 | 0 | 97.7% | 43 | 97.7% |
@@ -1539,7 +1540,6 @@ Sub-rows by facet, most incomplete first (25 of 25):
 | fuel | 277 | 0 | 0 | 0 | 277 | 0 | 100.0% | 277 | 100.0% |
 | instrument | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% | 1 | 100.0% |
 | kinetic_weapon | 7 | 0 | 0 | 7 | 0 | 0 | 100.0% | 0 | 0.0% |
-| piercing_weapon | 7 | 0 | 0 | 7 | 0 | 0 | 100.0% | 0 | 0.0% |
 | record | 22 | 0 | 0 | 0 | 22 | 0 | 100.0% | 22 | 100.0% |
 | repairable | 7 | 0 | 0 | 7 | 0 | 0 | 100.0% | 0 | 0.0% |
 | shield | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
@@ -1566,6 +1566,10 @@ Sub-rows by facet, most incomplete first (25 of 25):
 
 - `minecraft:spawn_egg/spawn_egg`: the egg path is generic, but minecraft does not spawn on main (its definition does not compile to an archetype)
 
+**tools**
+
+- `minecraft:copper_spear/piercing_weapon`, `minecraft:diamond_spear/piercing_weapon`, `minecraft:golden_spear/piercing_weapon`, `minecraft:iron_spear/piercing_weapon`, `minecraft:netherite_spear/piercing_weapon`, `minecraft:stone_spear/piercing_weapon`, `minecraft:wooden_spear/piercing_weapon`: a jab that hits several entities in a line is not implemented: BDS damaged only the hit target, never the entities behind it, in every form the scripted client sent a jab (UseAsAttack alone or packed into the input, a hit with the camera orientation, three hits in one input); what the vanilla client sends for a piercing jab is not captured
+
 ### Items provisional values
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
@@ -1584,7 +1588,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a dispenser sets it down in front, turned as it fires: `minecraft:armor_stand/entity_placer`
 - a full bundle answers an item with CannotPlaceItem, and an item goes to the slot the client names, holes included: `minecraft:black_bundle/bundle`, `minecraft:blue_bundle/bundle`, `minecraft:brown_bundle/bundle`, `minecraft:bundle/bundle`, `minecraft:cyan_bundle/bundle`, `minecraft:gray_bundle/bundle`, `minecraft:green_bundle/bundle`, `minecraft:light_blue_bundle/bundle`, `minecraft:light_gray_bundle/bundle`, `minecraft:lime_bundle/bundle`, `minecraft:magenta_bundle/bundle`, `minecraft:orange_bundle/bundle` and 5 more
 - a hit of a charge and a Lunge wear it by 1, a jab that hits nothing does not: `minecraft:copper_spear/durability`, `minecraft:diamond_spear/durability`, `minecraft:golden_spear/durability`, `minecraft:iron_spear/durability`, `minecraft:netherite_spear/durability`, `minecraft:stone_spear/durability`, `minecraft:wooden_spear/durability`
-- a jab hurts only its target, never the entities behind it, as BDS did in every form the scripted client sent one (UseAsAttack alone or packed into the input, a hit with the camera orientation, three hits in one input); what the vanilla client sends for a jab at several is not captured: `minecraft:copper_spear/piercing_weapon`, `minecraft:diamond_spear/piercing_weapon`, `minecraft:golden_spear/piercing_weapon`, `minecraft:iron_spear/piercing_weapon`, `minecraft:netherite_spear/piercing_weapon`, `minecraft:stone_spear/piercing_weapon`, `minecraft:wooden_spear/piercing_weapon`
 - a placed one is the tip, as BDS stores one the sweep set: `minecraft:pale_hanging_moss/block_placer`
 - a player's own hit is blocked like a mob's: `minecraft:shield/shield`
 - a player's tipped arrow gives its potion's effect for an eighth of its time, as measured on a mob's: `minecraft:arrow/throwable`
@@ -2342,6 +2345,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - what a client sends to copy a book in the grid: the original stays and is not consumed, each book and quill makes one copy of the next generation: `player.books`
 - what a join or leave announces with a sleeper or another percentage: `player.sleeping`
 - what a player drops that dies on a mount falls no lower than from the feet of the mount: `player.death_respawn`
+- what a player sets off from afar (a projectile, a potion, its death by Weaving, lightning it calls) changes a block where it could place or break there itself, in survival or creative; one that has left the server changes nothing: `player.abilities_permissions`
 - what shapes, glowstone dust, diamonds, more gunpowder and fade dyes do to fireworks follows minecraft.wiki; a star of several dyes takes the mean of their colours and the data value of the first: `crafting.crafting_grid`
 - what water unlocks comes after what an item unlocks in the same tick: `crafting.recipe_book`
 - where villages overlap a claimed bed counts for its owner's, a free one for the village with the nearer middle: `mobs.villages`

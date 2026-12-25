@@ -19,7 +19,8 @@ use crate::entity::mob::combat::{explode, fire};
 use crate::entity::mob::components::explode::Fuse;
 use crate::entity::mob::events::{MobFacts, fire_event};
 use crate::entity::player_life::environment::ignite_player;
-use crate::server::game::client_packets::permissions::{Ability, may};
+use crate::server::game::client_packets::permissions::Ability;
+use crate::server::game::nature::zones::owner_may_change;
 use crate::world::rules::{Difficulty, GameRules};
 
 /// How far back along its flight a projectile looks for the cell in front of
@@ -45,11 +46,9 @@ pub(super) fn light_block(
     at: DVec3,
     flight: DVec3,
 ) {
-    let by_mob = owner.is_none_or(|owner| world.get::<Player>(owner).is_none());
-    // A player that hit it back answers for it.
-    if owner.is_some_and(|owner| !by_mob && !may(world, owner, Ability::Build)) {
-        return;
-    }
+    let by_mob = owner.is_none_or(|owner| {
+        world.get_entity(owner).is_ok() && world.get::<Player>(owner).is_none()
+    });
     let griefing = world
         .get_resource::<GameRules>()
         .is_none_or(|rules| rules.mob_griefing);
@@ -59,6 +58,10 @@ pub(super) fn light_block(
     let cell = (at - flight.normalize_or_zero() * BEFORE_FACE)
         .floor()
         .as_ivec3();
+    // A player that hit it back answers for it, and one that is gone lights nothing.
+    if !by_mob && !owner_may_change(world, owner, Ability::Build, cell) {
+        return;
+    }
     crate::server::game::fire::light(world, cell);
 }
 

@@ -15,15 +15,15 @@ use unastar_data::actor_identifiers::ActorType;
 
 use super::enchanted::ArrowEnchants;
 use super::incendiary::BEFORE_FACE;
-use crate::entity::components::{GameMode, Player, Velocity};
+use crate::entity::components::Velocity;
 use crate::entity::mob::MobKind;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
 use crate::server::game::blocks::destroy_block_by;
-use crate::server::game::client_packets::permissions::{Ability, may};
+use crate::server::game::client_packets::permissions::Ability;
 use crate::server::game::explosion::light_tnt;
 use crate::server::game::item_use::on_block;
-use crate::world::rules::GameRules;
+use crate::server::game::nature::zones::owner_may_change;
 use crate::world::weather::rule_on;
 
 /// The projectiles that break flowers and pots.
@@ -73,7 +73,10 @@ pub(super) fn strike(
         Some(BlockId::POINTED_DRIPSTONE) => spears,
         _ => false,
     };
-    if !breaks || !rule_on(world, "projectilesCanBreakBlocks") || !allowed(world, owner) {
+    if !breaks
+        || !rule_on(world, "projectilesCanBreakBlocks")
+        || !owner_may_change(world, owner, Ability::Mine, cell)
+    {
         return false;
     }
     let tool = (block == Some(BlockId::DECORATED_POT))
@@ -84,8 +87,9 @@ pub(super) fn strike(
 }
 
 /// `projectile` of `owner`, flying along `flight`, hit a block at `at` that it did
-/// not break: a target gives power, a big dripleaf tips over and a flaming arrow
-/// or a fireball lights a campfire (Java Edition), where its owner may build.
+/// not break: a target gives power, a big dripleaf tips over, a fireball lights a
+/// campfire (Java Edition) and a flaming arrow a campfire or candle, where its owner
+/// may build.
 pub(super) fn touch(
     world: &mut World,
     projectile: Entity,
@@ -108,7 +112,7 @@ pub(super) fn touch(
     let fireball = matches!(kind, ActorType::Fireball | ActorType::SmallFireball);
     // A flaming arrow lights candles too (Minecraft Wiki "Flame").
     let lights = is_flaming(world, projectile) || (fireball && is_campfire(world, cell));
-    if lights && allowed(world, owner) {
+    if lights && owner_may_change(world, owner, Ability::Build, cell) {
         on_block::light_at(world, cell);
     }
 }
@@ -128,35 +132,14 @@ fn is_flaming(world: &World, projectile: Entity) -> bool {
 /// A flaming `arrow` met a block at `at`: TNT goes off under it (Minecraft Wiki
 /// "Flame"; not measured on BDS). Whether it did, so that the block is gone.
 pub(super) fn prime(world: &mut World, arrow: Entity, owner: Option<Entity>, at: DVec3) -> bool {
-    let Some(owner) = owner.filter(|owner| world.get_entity(*owner).is_ok()) else {
+    let Some(igniter) = owner.filter(|_| is_flaming(world, arrow)) else {
         return false;
     };
-    if !is_flaming(world, arrow) || !allowed(world, Some(owner)) {
-        return false;
-    }
     let flight = world
         .get::<Velocity>(arrow)
         .map_or(DVec3::ZERO, |velocity| velocity.0);
     let cell = (at + flight.normalize_or_zero() * BEFORE_FACE)
         .floor()
         .as_ivec3();
-    light_tnt(world, cell, owner)
-}
-
-fn allowed(world: &World, owner: Option<Entity>) -> bool {
-    match owner.filter(|owner| world.get::<Player>(*owner).is_some()) {
-        Some(player) => {
-            may(world, player, Ability::Mine)
-                && matches!(
-                    world.get::<GameMode>(player),
-                    Some(GameMode::Survival | GameMode::Creative)
-                )
-        }
-        None => {
-            owner.is_none()
-                || world
-                    .get_resource::<GameRules>()
-                    .is_none_or(|rules| rules.mob_griefing)
-        }
-    }
+    owner_may_change(world, owner, Ability::Build, cell) && light_tnt(world, cell, igniter)
 }

@@ -36,7 +36,7 @@ mod tests;
 mod views;
 mod watch;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -538,7 +538,11 @@ fn draw(world: &mut World, holders: &[Holder], tick: u64) {
 /// Work out the marks that may differ now: on the maps that show players and are
 /// or were carried, those whose frames changed, and those someone just saw.
 fn mark(world: &mut World, bearers: &[Holder], tick: u64) {
-    let held: HashSet<i64> = bearers.iter().map(|bearer| bearer.map.id).collect();
+    let mut on_map: HashMap<i64, Vec<&Holder>> = HashMap::new();
+    for bearer in bearers {
+        on_map.entry(bearer.map.id).or_default().push(bearer);
+    }
+    let held: HashSet<i64> = on_map.keys().copied().collect();
     let moved = std::mem::take(&mut world.resource_mut::<FramedMaps>().moved);
     let stale = {
         let mut markers = world.resource_mut::<Markers>();
@@ -553,7 +557,8 @@ fn mark(world: &mut World, bearers: &[Holder], tick: u64) {
             continue;
         }
         let wanted = world.resource_mut::<Maps>().want(id, tick);
-        let Some(marks) = marks(world, bearers, id) else {
+        let on_it = on_map.get(&id).map_or(&[][..], Vec::as_slice);
+        let Some(marks) = marks(world, on_it, id) else {
             if wanted == Wanted::Later {
                 world.resource_mut::<Markers>().stale.insert(id);
             }
@@ -568,9 +573,9 @@ fn mark(world: &mut World, bearers: &[Holder], tick: u64) {
     }
 }
 
-/// The marks on map `id`: the players who carry one that shows players, and the
+/// The marks on map `id`: the players `on_it`, who carry one that shows players, and the
 /// frames such a map hangs in. `None` when the map is not in memory.
-fn marks(world: &World, bearers: &[Holder], id: i64) -> Option<Vec<Marker>> {
+fn marks(world: &World, on_it: &[&Holder], id: i64) -> Option<Vec<Marker>> {
     let map = world.resource::<Maps>().get(id)?;
     let destination = map.destination.as_ref();
     let mut marks: Vec<Marker> = destination
@@ -580,8 +585,7 @@ fn marks(world: &World, bearers: &[Holder], id: i64) -> Option<Vec<Marker>> {
     if map.dimension != world.get_resource::<ChunkManager>()?.dimension() {
         return Some(marks);
     }
-    let on_it = bearers.iter().filter(|bearer| bearer.map.id == id);
-    for holder in on_it.take(MAX_MARKERS - 1) {
+    for holder in on_it.iter().take(MAX_MARKERS - 1) {
         let yaw = world.get::<Rotation>(holder.player).map_or(0.0, |r| r.yaw);
         let actor = world.get::<RuntimeEntityId>(holder.player);
         let marker = actor.and_then(|actor| Marker::player(map, actor.0, holder.at, yaw));
