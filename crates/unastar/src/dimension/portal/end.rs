@@ -11,6 +11,8 @@
 //! - The first time a player leaves the End it is shown the credits, and stays
 //!   until its client says that they are over ([`credits_over`]).
 
+use std::collections::HashMap;
+
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::ActorRuntimeId;
@@ -20,6 +22,7 @@ use super::gateway;
 use super::passers::CameThrough;
 use crate::dimension::travel::{self, Arrival, Departing};
 use crate::dimension::{Dimension, runs};
+use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     DroppedItem, GameMode, Player, PlayerSession, Position, Projectile, RuntimeEntityId,
@@ -50,6 +53,9 @@ const FACING: &str = "minecraft:cardinal_direction";
 /// `ShowCredits`: the server has them shown, and the client is done with them.
 const CREDITS_START: i32 = 0;
 const CREDITS_OVER: i32 = 1;
+/// Ticks after which a player that left the exit portal is not taken home by the
+/// end of its credits any more.
+const CREDITS_REACH: u64 = 100;
 
 const SIDES: [Horizontal; 4] = [
     Horizontal::South,
@@ -98,14 +104,19 @@ fn frame(blocks: &impl BlockSource, state: u32) -> Option<(Horizontal, bool)> {
     Some((facing, filled))
 }
 
-/// The middle of the full ring that has a frame facing `facing` at `pos`,
-/// whatever is at `pos` itself.
-fn ring_around(blocks: &impl BlockSource, pos: IVec3, facing: Horizontal) -> Option<IVec3> {
+/// The middle of the full ring that has a frame facing `facing` at `pos`. The
+/// frames in `lost` count as if they still stood.
+fn ring_around(
+    blocks: &impl BlockSource,
+    pos: IVec3,
+    facing: Horizontal,
+    lost: &HashMap<IVec3, Horizontal>,
+) -> Option<IVec3> {
     (-1..=1)
         .map(|along| pos + step(facing) * 2 + step(facing.clockwise()) * along)
         .find(|&middle| {
             ring(middle).all(|(cell, wanted)| {
-                cell == pos
+                lost.get(&cell) == Some(&wanted)
                     || blocks
                         .block_at(cell)
                         .and_then(|state| frame(blocks, state))
@@ -129,7 +140,7 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
         .with_state_value(state, EYE, StateValue::Byte(1))?;
     set_block(world, pos, full, false);
     let over = |cell: IVec3| cell.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
-    if let Some(middle) = ring_around(&*world, pos, facing) {
+    if let Some(middle) = ring_around(&*world, pos, facing, &HashMap::new()) {
         let portal = world
             .registry()
             .get(BlockId::END_PORTAL.0)?
@@ -147,9 +158,10 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
     Some(false)
 }
 
-/// The frames that went or lost their eye in this tick, with the way they faced.
+/// The frames that went or lost their eye in this tick, with the way they faced
+/// when it began.
 #[derive(Resource, Debug, Default)]
-pub struct LostFrames(Vec<(IVec3, Horizontal)>);
+pub struct LostFrames(HashMap<IVec3, Horizontal>);
 
 /// Observer: a frame with an eye in it is another block now.
 pub(crate) fn note_frame(changed: On<BlockChanged>, mut lost: ResMut<LostFrames>) {
@@ -158,7 +170,7 @@ pub(crate) fn note_frame(changed: On<BlockChanged>, mut lost: ResMut<LostFrames>
         return;
     };
     if frame(&vanilla, changed.new_block) != Some((facing, true)) {
-        lost.0.push((changed.block_pos, facing));
+        lost.0.entry(changed.block_pos).or_insert(facing);
     }
 }
 
@@ -175,13 +187,17 @@ impl BlockSource for Vanilla {
     }
 }
 
-/// System (exclusive): the portal of a ring that lost a frame goes out.
+/// System (exclusive): the portal of a ring that lost a frame goes out, however
+/// many it lost at once. One that is whole again stays.
 pub fn close(world: &mut World) {
     let lost = std::mem::take(&mut world.resource_mut::<LostFrames>().0);
-    for (pos, facing) in lost {
-        let Some(middle) = ring_around(&*world, pos, facing) else {
+    for (&pos, &facing) in &lost {
+        let Some(middle) = ring_around(&*world, pos, facing, &lost) else {
             continue;
         };
+        if ring_around(&*world, pos, facing, &HashMap::new()) == Some(middle) {
+            continue;
+        }
         for cell in inside(middle) {
             if is_portal(world, cell) {
                 set_block(world, cell, *AIR, false);
@@ -209,7 +225,10 @@ fn leads_to(world: &World) -> Option<(Dimension, Arrival)> {
 /// The player has been shown the credits and its client is not done with them.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
-pub struct WatchingCredits;
+pub struct WatchingCredits {
+    /// The last tick it reached into the exit portal.
+    touched: u64,
+}
 
 /// The player has seen the credits: it is never shown them again.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,8 +247,12 @@ pub(crate) fn touched(world: &mut World, player: Entity) {
         return;
     };
     if arrival == Arrival::EndExit && world.get::<SeenCredits>(player).is_none() {
-        if world.get::<WatchingCredits>(player).is_none() {
-            world.entity_mut(player).insert(WatchingCredits);
+        let now = world.resource::<TickCounter>().current;
+        let watching = WatchingCredits { touched: now };
+        if let Some(mut before) = world.get_mut::<WatchingCredits>(player) {
+            *before = watching;
+        } else {
+            world.entity_mut(player).insert(watching);
             show_credits(world, player);
         }
         return;
@@ -253,11 +276,17 @@ fn show_credits(world: &World, player: Entity) {
 }
 
 /// `player`'s client says something about the credits. It counts only from one
-/// that was shown them, and once: nobody leaves the End by saying so.
+/// that was shown them and stands in the exit portal, or did until just now, and
+/// once: they are no way out of a fight. Who answers later is shown them again.
 pub(crate) fn credits_over(world: &mut World, player: Entity, packet: &ShowCreditsPacket) {
-    if packet.credits_state != CREDITS_OVER
-        || world.entity_mut(player).take::<WatchingCredits>().is_none()
-    {
+    if packet.credits_state != CREDITS_OVER {
+        return;
+    }
+    let Some(watched) = world.entity_mut(player).take::<WatchingCredits>() else {
+        return;
+    };
+    let now = world.resource::<TickCounter>().current;
+    if now.saturating_sub(watched.touched) > CREDITS_REACH {
         return;
     }
     let Some((to, arrival)) = leads_to(world) else {

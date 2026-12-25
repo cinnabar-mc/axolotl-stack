@@ -974,6 +974,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the area it feels (0.2 in from its sides, 0.8 high) and that it checks itself every 20 ticks, as a wooden plate does: `minecraft:detector_rail`
 - the chances of every item but wheat seeds follow minecraft.wiki; the capture shows seeds used up on a failed roll, not the rate: `minecraft:composter`
 - the delay after losing its water is drawn evenly over the 54 to 184 ticks BDS showed: `minecraft:brain_coral_block`, `minecraft:bubble_coral_block`, `minecraft:fire_coral_block`, `minecraft:horn_coral_block`, `minecraft:tube_coral_block`
+- the end of the credits takes a player home that stands in the exit portal or left it at most 100 ticks ago; BDS was asked only with a player that stayed in it: `minecraft:end_portal`
+- the exit is looked for as in Java Edition: from 1,024 blocks out in the direction of the gateway, up to 16 steps of 16 blocks back while there is land, then up to 16 outwards until there is, and there on the highest block within 16; the one exit BDS was seen to choose, 1,041 blocks out, fits: `minecraft:end_gateway`
 - the four corners beside an iron golem's head and legs must be air: `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
 - the golem appears at the end of its body, away from the pumpkin: `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
 - the hit that takes the item does not begin to break the frame, in creative too: `minecraft:frame`, `minecraft:glow_frame`
@@ -993,7 +995,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the trip is decided when the wait is over: a player that walks out while the other side loads still goes: `minecraft:portal`
 - the wait goes on while the chunk is not loaded, and a crack that came meanwhile shows when it is back; whether BDS stops the wait, goes on with it or starts it again, over an unload and over a restart, is not measured: `minecraft:sniffer_egg`
 - the way back leads to the highest block within 5 of the first gateway: `minecraft:end_gateway`
-- the whole block takes who reaches into it: `minecraft:end_portal`
+- the whole block takes a player who reaches into it: `minecraft:end_portal`
 - three bees live in a hive, 600 ticks each and 2400 with nectar, and come out by day in dry weather; one with nectar leaves one level of honey, one time in a hundred two: `minecraft:bee_nest`, `minecraft:beehive`
 - travellers keep their velocity, pets their owner and their seat; a lead comes off and drops: `minecraft:portal`
 - turns to netherrack on its first random tick under a block that lets no light through: `minecraft:crimson_nylium`, `minecraft:warped_nylium`
@@ -1005,8 +1007,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`
 - what is under the egg counts when a crack begins: `minecraft:sniffer_egg`
 - whatever is no player comes out of the exit portal at the world spawn: `minecraft:end_portal`
+- whatever is no player goes when its feet are in the block, not when its box reaches in: `minecraft:end_portal`
 - which bookshelf positions count beyond the four captured layouts: `minecraft:enchanting_table`
 - which of the two outer rows of the free place a new frame stands on: `minecraft:portal`
+- who is no player goes when its feet are in the block: `minecraft:end_gateway`
 - who rides goes nowhere, nor does who is ridden: `minecraft:end_portal`
 - with a player within 32 blocks it calls its creaking within 16 blocks across and 8 up or down, five tries a look: `minecraft:creaking_heart`
 - with an empty liquid layer it stands in water where still water would stand without it, under a source or between two: worlds of the Bedrock-style generator: `minecraft:brain_coral`, `minecraft:bubble_coral`, `minecraft:fire_coral`, `minecraft:horn_coral`, `minecraft:tube_coral`

@@ -8,8 +8,10 @@ use zuri_nbt::{NBTTag, tag};
 
 use super::*;
 use crate::dimension::portal::end::{SeenCredits, WatchingCredits};
+use crate::dimension::portal::gateway::Gateways;
 use crate::entity::components::Velocity;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::persistence::{MobUniqueId, unique_id};
 use crate::entity::projectile::launch;
 use crate::entity::systems::BlockSource;
@@ -56,6 +58,8 @@ impl Room {
         let cow = within(self.server.ecs.world_mut(), dimension, |world| {
             let cow = "minecraft:cow";
             let cow = spawn_mob(world, cow, feet, 0.0, SpawnCause::Spawned).unwrap();
+            // It stays where it was put.
+            world.entity_mut(cow).remove::<MobBrain>();
             unique_id(world, cow)
         });
         cow.expect("the server runs it")
@@ -276,6 +280,43 @@ fn the_credits_are_shown_once_and_waited_for() {
     assert_eq!(room.credits(1), 0);
 }
 
+/// Credits that were shown are no ticket for later: an answer from somebody who
+/// left the portal long ago does nothing, and the next time they are shown again.
+#[test]
+fn a_late_answer_takes_nobody_home() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.go(1, TheEnd);
+    room.settle();
+    room.set(TheEnd, DOOR, "end_portal");
+    room.got(1);
+    room.put(1, feet_in(DOOR));
+    room.turn();
+    assert_eq!(room.credits(1), 1);
+    room.put(1, HOME);
+    for _ in 0..110 {
+        room.turn();
+    }
+    room.say(1, answer(1));
+    for _ in 0..5 {
+        room.turn();
+    }
+    assert_eq!(room.actor(1).dimension(), TheEnd);
+    assert!(room.get::<SeenCredits>(1).is_none());
+
+    room.got(1);
+    room.put(1, feet_in(DOOR));
+    room.turn();
+    assert_eq!(room.credits(1), 1, "again");
+    // Pushed out just before the answer.
+    room.put(1, HOME);
+    room.turn();
+    room.say(1, answer(1));
+    room.until("the way home", |room| {
+        room.actor(1).dimension() == Overworld
+    });
+}
+
 fn exit(world: &World, gate: IVec3) -> Option<IVec3> {
     let actor = block_actors::read(world, gate)?;
     let Some(NBTTag::List(place)) = actor.0.get("ExitPortal") else {
@@ -354,6 +395,9 @@ fn a_pearl_pulls_its_thrower_into_a_gateway() {
     room.settle();
     room.set(TheEnd, GATE, "end_gateway");
     room.lead([2, 16, 2]);
+    // East of the gateway, so that only the way through brings it west.
+    room.put(1, DVec3::new(12.5, 16.0, 8.5));
+    room.turn();
     let pearl = room.with(1, |world, player| {
         let pearl = launch(world, player, ActorType::EnderPearl, None).unwrap();
         let from = GATE.as_dvec3() + DVec3::new(2.0, 0.5, 0.5);
@@ -375,6 +419,62 @@ fn a_pearl_pulls_its_thrower_into_a_gateway() {
         })
         .collect();
     assert_eq!(places, [9.0, 2.5], "to its side, then through");
+}
+
+/// Storage without a column, that cannot read the End from chunk 72 on in the east.
+struct NoFarEast;
+
+#[async_trait::async_trait]
+impl WorldProvider for NoFarEast {
+    async fn load_column(
+        &self,
+        at: ChunkPos,
+        dimension: i32,
+    ) -> StorageResult<Option<ChunkColumn>> {
+        if dimension == TheEnd.wire() && at.x >= 72 {
+            return Err(StorageError::Database("unreadable".into()));
+        }
+        Ok(None)
+    }
+    async fn save_column(&self, _: ChunkPos, _: i32, _: &ChunkColumn) -> StorageResult<()> {
+        Ok(())
+    }
+    async fn flush(&self) -> StorageResult<()> {
+        Ok(())
+    }
+    async fn close(&self) -> StorageResult<()> {
+        Ok(())
+    }
+}
+
+/// The last place a search from [`GATE`] looks at is in chunk (71, 35), and the
+/// exit there needs the chunk beside, which cannot be read: the search ends and
+/// frees its place, and who waits in the gateway stays there.
+#[test]
+fn a_gateway_gives_up_where_the_terrain_cannot_be_read() {
+    let mut server = server();
+    server
+        .ecs
+        .world_mut()
+        .resource_mut::<ChunkManager>()
+        .set_provider(Arc::new(NoFarEast));
+    let mut room = Room::of(server);
+    room.join(1, "Steve", HOME);
+    room.go(1, TheEnd);
+    room.settle();
+    room.set(TheEnd, GATE, "end_gateway");
+    room.put(1, feet_in(GATE));
+    let searching = |room: &Room| {
+        let end = worlds(room.server.ecs.world()).find(|world| Dimension::of(world) == TheEnd);
+        end.unwrap().resource::<Gateways>().is_searching(GATE)
+    };
+    room.until("the search", searching);
+    room.until("the end of the search", |room| !searching(room));
+    for _ in 0..20 {
+        room.turn();
+        assert!(!searching(&room), "it rests");
+    }
+    assert!(room.feet(1).distance(feet_in(GATE)) < 1e-9);
 }
 
 /// A saved exit that is outside of every world is none, and one over a block

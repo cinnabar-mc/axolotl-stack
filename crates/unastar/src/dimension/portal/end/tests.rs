@@ -139,10 +139,39 @@ fn a_ring_wants_eyes_and_all_its_frames() {
     assert_eq!(portals(&mut server, middle), 9);
     server.tick();
     assert_eq!(portals(&mut server, middle), 9, "it stays");
-    let gone = middle + IVec3::new(-2, 0, 1);
-    let IVec3 { x, y, z } = gone;
-    let line = format!("setblock {x} {y} {z} air");
-    succeed(&mut server, Dimension::Overworld, &line);
+    remove(&mut server, middle + IVec3::new(-2, 0, 1), IVec3::ZERO);
     server.tick();
     assert_eq!(portals(&mut server, middle), 0);
+}
+
+/// Several frames that go in one tick, on one side or on two, take the portal
+/// with them too.
+#[test]
+fn a_portal_does_not_outlive_two_frames_lost_at_once() {
+    let middle = IVec3::new(4, 20, 4);
+    let last = middle + IVec3::Z * 2;
+    let (west, east) = (IVec3::new(-2, 0, -1), IVec3::new(2, 0, 1));
+    let whole_side = [(west, IVec3::Z * 2)];
+    let two_sides = [(west, IVec3::ZERO), (east, IVec3::ZERO)];
+    for lost in [&whole_side[..], &two_sides[..]] {
+        let (mut server, player) = room(middle, last, true, "minecraft:ender_eye");
+        click(&mut server, &player, last);
+        server.tick();
+        assert_eq!(portals(&mut server, middle), 9);
+        for &(from, more) in lost {
+            remove(&mut server, middle + from, more);
+        }
+        server.tick();
+        assert_eq!(portals(&mut server, middle), 0, "{lost:?}");
+    }
+}
+
+/// Takes away the blocks from `at` to `more` beyond it.
+fn remove(server: &mut GameServer, at: IVec3, more: IVec3) {
+    let [from, to] = [at, at + more].map(|at| format!("{} {} {}", at.x, at.y, at.z));
+    succeed(
+        server,
+        Dimension::Overworld,
+        &format!("fill {from} {to} air"),
+    );
 }

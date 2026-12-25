@@ -61,6 +61,8 @@ const GATE_ABOVE: i32 = 10;
 const ISLAND_Y: i32 = 75;
 /// Ticks a gateway rests after it took somebody (Java Edition's).
 const REST: u64 = 40;
+/// Ticks until one asks again whose search came to a chunk that cannot be read.
+const UNREADABLE_REST: u64 = 400;
 /// Exits looked for at once; the others wait.
 const SEARCHES: usize = 8;
 /// The exits farther out than this are nobody's.
@@ -90,6 +92,13 @@ pub struct Gateways {
     searches: HashMap<IVec3, Search>,
     /// Until which tick each rests.
     resting: HashMap<IVec3, u64>,
+}
+
+#[cfg(test)]
+impl Gateways {
+    pub(crate) fn is_searching(&self, gate: IVec3) -> bool {
+        self.searches.contains_key(&gate)
+    }
 }
 
 /// The exit the actor of the gateway at `gate` names.
@@ -158,7 +167,7 @@ pub(crate) fn touched(world: &mut World, actor: Entity, gate: IVec3) {
         }
         return;
     };
-    if !loaded_around(world, exit, NARROW) {
+    if around(world, exit, NARROW) != ColumnRequest::Loaded {
         return;
     }
     let (exit, feet) = landing(world, exit);
@@ -221,18 +230,18 @@ fn put(world: &mut World, actor: Entity, feet: DVec3) {
     }
 }
 
-/// Whether the columns up to `reach` blocks from `at` are in memory. Asks for
-/// those that are not.
-fn loaded_around(world: &mut World, at: IVec3, reach: i32) -> bool {
+/// Where the columns up to `reach` blocks from `at` are, the worst of them. Asks
+/// for those that are not in memory.
+fn around(world: &mut World, at: IVec3, reach: i32) -> ColumnRequest {
     let (west, north) = world_to_chunk_coords(at.x - reach, at.z - reach);
     let (east, south) = world_to_chunk_coords(at.x + reach, at.z + reach);
-    let mut loaded = true;
+    let mut worst = ColumnRequest::Loaded;
     for x in west..=east {
         for z in north..=south {
-            loaded &= request_column(world, (x, z)) == ColumnRequest::Loaded;
+            worst = worst.max(request_column(world, (x, z)));
         }
     }
-    loaded
+    worst
 }
 
 /// Where who goes to `exit` comes out: in the middle of its block when there is
@@ -348,18 +357,25 @@ pub fn search(world: &mut World) {
             _ if !is_gateway(world, gate) => None,
             Search::Chosen(step) => {
                 let at = place(world, gate, step);
-                if built || !loaded_around(world, at, WIDE) || !loaded_around(world, gate, NARROW) {
-                    continue;
+                match around(world, at, WIDE).max(around(world, gate, NARROW)) {
+                    ColumnRequest::Loading => continue,
+                    ColumnRequest::Failed => give_up(world, gate),
+                    ColumnRequest::Loaded if built => continue,
+                    ColumnRequest::Loaded => {
+                        built = true;
+                        open(world, gate, at);
+                    }
                 }
-                built = true;
-                open(world, gate, at);
                 None
             }
             Search::Back(step) | Search::Forward { at: step, .. } => {
                 let at = place(world, gate, step);
                 match request_column(world, world_to_chunk_coords(at.x, at.z)) {
                     ColumnRequest::Loading => continue,
-                    ColumnRequest::Failed => None,
+                    ColumnRequest::Failed => {
+                        give_up(world, gate);
+                        None
+                    }
                     ColumnRequest::Loaded => Some(after(search, land(world, at))),
                 }
             }
@@ -370,6 +386,14 @@ pub fn search(world: &mut World) {
             None => gateways.searches.remove(&gate),
         };
     }
+}
+
+/// The search for the exit of `gate` came to a chunk that cannot be read. The
+/// gateway rests, so that it does not hold the place of others.
+fn give_up(world: &mut World, gate: IVec3) {
+    tracing::warn!(%gate, "An End gateway finds no exit: the terrain there cannot be read");
+    let until = world.resource::<TickCounter>().current + UNREADABLE_REST;
+    world.resource_mut::<Gateways>().resting.insert(gate, until);
 }
 
 /// Where a search goes on that found `land` or none.
