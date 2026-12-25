@@ -45,6 +45,7 @@ pub fn tick_item_pickup_delay(
 
 /// System: Tick item despawn timer. The item registry names what stays for ever
 /// (the nether star).
+#[allow(clippy::type_complexity)]
 pub fn tick_item_despawn(
     mut commands: Commands,
     mut query: Query<

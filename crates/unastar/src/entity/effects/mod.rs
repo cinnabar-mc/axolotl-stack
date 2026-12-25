@@ -813,6 +813,7 @@ pub fn absorbed(world: &mut World, entity: Entity, damage: f32) -> f32 {
 }
 
 /// System (exclusive): the effect step of every mob.
+#[allow(clippy::type_complexity)]
 pub fn tick_mob_effects(
     world: &mut World,
     mobs: &mut QueryState<
