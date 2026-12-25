@@ -251,9 +251,9 @@ impl GoalContext<'_> {
                 movement: WalkMovement::Fly,
                 lift_height: 0.0,
             };
-            let staging = &mut self.states.staging.waypoints;
+            let staging = &mut self.states.staging;
             staging.clear();
-            staging.extend([waypoint(feet), waypoint(goal)]);
+            staging.waypoints.extend([waypoint(feet), waypoint(goal)]);
             true
         } else {
             let (world, table, policy) = (self.world, self.table, self.policy);

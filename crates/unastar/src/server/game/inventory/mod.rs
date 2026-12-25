@@ -78,6 +78,8 @@ pub(crate) mod test_support {
             rules: &STATION_RULES,
             levels,
             offered: None,
+            maps: None,
+            new_maps: 0,
         }
     }
 
@@ -128,7 +130,6 @@ use crate::entity::components::{
     ArmourInventory, ContainerWindows, Experience, GameMode, HeldSlot, Inventory, MainInventory,
     OffhandSlot, PlayerSession, PlayerUi, Position, ScreenKind,
 };
-use crate::entity::mob::components::storage::InventoryScreen;
 use crate::entity::mob::mounts;
 use crate::item::{ItemStack, user_data};
 use crate::registry::ItemRegistry;
@@ -170,6 +171,7 @@ pub type InventorySystemState = SystemState<(
     Res<'static, super::types::ServerConfigResource>,
     Query<'static, 'static, PlayerInventory>,
     ResMut<'static, InventoryEvents>,
+    Option<Res<'static, super::maps::Maps>>,
 )>;
 
 /// Exclusive PacketApplySet system. A complete request validates before its
@@ -203,6 +205,14 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             }
             _ => None,
         };
+        let near = match &action {
+            InventoryAction::BlockPick(pk) => pick::in_reach(world, entity, pk),
+            InventoryAction::ActorPick(pk) => actor_pick::in_reach(world, entity, pk),
+            _ => None,
+        };
+        if near == Some(false) {
+            crate::protection::report(world, entity, crate::protection::Exploit::DistantUse);
+        }
         // A block window's slots are copied out for the request and committed
         // back afterwards; a close releases the block's viewer.
         let block_screen = match world.get::<ContainerWindows>(entity).map(|w| w.screen()) {
@@ -243,13 +253,14 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             }
             _ => None,
         };
+        let new_maps = super::maps::new_maps_left(world, entity);
         let closing = matches!(action, InventoryAction::ContainerClose(_));
         let reports_hand = matches!(&action,
             InventoryAction::MobEquipment(pk) if pk.container_id == INVENTORY_WINDOW);
         let mut drops = Vec::new();
         let mut handled = None;
         {
-            let (items, crafting, rules, world_template, config, mut players, mut events) =
+            let (items, crafting, rules, world_template, config, mut players, mut events, maps) =
                 state.get_mut(world);
             let block_ids = config.0.block_network_ids;
             match action {
@@ -260,6 +271,7 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                             &items.0,
                             &crafting.0,
                             &rules,
+                            (maps.as_deref(), new_maps),
                             &world_template,
                             block_ids,
                             &mut player,
@@ -326,7 +338,18 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                     None => filled.push((entity, handled.filled)),
                 }
             }
+            let refused = handled
+                .responses
+                .iter()
+                .any(|answer| answer.result != jolyne::valentine::EnumsItemStackNetResult::Success);
             respond(world, entity, handled, table.as_ref());
+            if refused {
+                crate::protection::report(
+                    world,
+                    entity,
+                    crate::protection::Exploit::FalseItemRequests,
+                );
+            }
         }
         if let Some((screen, before, after)) = block_window {
             super::containers::commit_window(world, entity, screen, &before, after);
@@ -432,6 +455,7 @@ fn handle_item_stack_request(
     items: &ItemRegistry,
     crafting: &crate::crafting::execution::CraftingExecutor,
     rules: &stations::StationRules,
+    (maps, new_maps): (Option<&super::maps::Maps>, u32),
     world_template: &super::types::ServerWorldTemplate,
     block_ids: BlockNetworkIds,
     player: &mut PlayerInventoryItem<'_, '_>,
@@ -458,6 +482,8 @@ fn handle_item_stack_request(
             offered: player
                 .enchanting
                 .and_then(|enchanting| enchanting.offered()),
+            maps,
+            new_maps,
         },
         mount,
     };
@@ -495,6 +521,9 @@ fn handle_item_stack_request(
             }
             if matches!(used, stations::StationUse::Enchant { .. }) {
                 ctx.station.offered = None;
+            }
+            if matches!(used, stations::StationUse::Map(Some(_))) {
+                ctx.station.new_maps = ctx.station.new_maps.saturating_sub(1);
             }
             handled.station_uses.push(used);
         }
@@ -725,7 +754,7 @@ pub(crate) fn close_block_window(world: &mut World, player: Entity) {
         ScreenKind::Workbench => WireContainerType::Workbench.byte(),
         ScreenKind::Block(block) => block.kind.wire_type() as u8,
         ScreenKind::Station(station) => station.kind.window().container_type as u8,
-        ScreenKind::Mount(_) => InventoryScreen::Horse.wire_type() as u8,
+        ScreenKind::Mount(mount) => mount.screen.wire_type() as u8,
         ScreenKind::Editor(editor) => editor.wire_type(),
     };
     let Some(container_id) = windows.close() else {

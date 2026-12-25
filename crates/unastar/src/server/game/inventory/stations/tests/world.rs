@@ -6,7 +6,8 @@ use bevy_ecs::schedule::Schedule;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{
     ContainerClosePacket, EnumsContainerEnumName as Name, EnumsItemStackNetResult as Status,
-    ItemStackRequestPacket, McpePacket, McpePacketData, PlayerEnchantOptionsPacket,
+    ItemStackRequestCerealCraftRecipeOptionalActionData, ItemStackRequestPacket, McpePacket,
+    McpePacketData, PlayerEnchantOptionsPacket, TypedServerNetIdstructRecipeNetIdTag,
 };
 use rand::SeedableRng;
 use tokio::sync::mpsc::Receiver;
@@ -32,6 +33,10 @@ use crate::server::game::inventory::stations::enchanting::PlayerEnchanting;
 use crate::server::game::inventory::stations::window::{
     ANVIL_BROKEN, ANVIL_USED, close_lost_stations, open,
 };
+use crate::server::game::inventory::test_support::CRAFTING;
+use crate::server::game::maps::Maps;
+use crate::server::game::maps::data::{MAX_SCALE, MapData, SIDE};
+use crate::server::game::maps::items::{shown, with_map};
 use crate::server::game::packet_queues::{InventoryAction, InventoryPacketQueue};
 use crate::server::game::player_record;
 use crate::server::game::types::CraftingExecutorResource;
@@ -279,6 +284,293 @@ fn outline(packets: &[McpePacketData]) -> Vec<String> {
 
 fn success(count: usize) -> String {
     format!("{:?}", vec![Status::Success; count])
+}
+
+/// The advertised multi recipe with a UUID.
+fn recipe_named(uuid: &str) -> u32 {
+    let recipes = &CRAFTING.0.packet().multi_recipes;
+    let recipe = recipes
+        .iter()
+        .find(|recipe| recipe.multi_recipe_uuid.to_string() == uuid);
+    recipe.expect("advertised").net_id.raw_id
+}
+
+/// The one that zooms a map out at the cartography table.
+fn map_recipe() -> u32 {
+    recipe_named("8b36268c-1829-483c-a0f1-993b7156a8f2")
+}
+
+/// A craft that may name what it makes the request's first string.
+fn optional(recipe: u32) -> Action {
+    Action::CraftRecipeOptionalActionData(ItemStackRequestCerealCraftRecipeOptionalActionData {
+        recipe_net_id: TypedServerNetIdstructRecipeNetIdTag { raw_id: recipe },
+        ..Default::default()
+    })
+}
+
+/// Work `map` with `material` at the open cartography table, `amount` maps of
+/// it going to the hotbar: the statuses, and what lies there after.
+fn work_map(
+    h: &mut Harness,
+    map: &ItemStack,
+    (material, count): (&str, u8),
+    amount: u8,
+) -> (Vec<Status>, ItemStack) {
+    h.put_main(0, ItemStack::empty());
+    let map = h.put(12, map.clone());
+    let material = h.put(13, stack(material, count));
+    let recipe = map_recipe();
+    let sent = h.request(
+        &[],
+        vec![Box::new(move |id| {
+            vec![
+                optional(recipe),
+                consume(Name::Cartographyinputcontainer, 12, map, 1),
+                consume(Name::Cartographyadditionalcontainer, 13, material, 1),
+                take_output(id, amount, 0),
+            ]
+        })],
+    );
+    let results = sent
+        .iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::ItemStackResponsePacket(response) => Some(&response.responses),
+            _ => None,
+        })
+        .flatten()
+        .map(|response| response.result)
+        .collect();
+    (results, h.main(0))
+}
+
+#[test]
+fn a_cartography_table_copies_zooms_out_marks_and_locks_a_map() {
+    with_world(GameMode::Survival, |h| {
+        h.open("minecraft:cartography_table", StationKind::CartographyTable);
+        let mut drawn = MapData::around(0, 0, 0, 0);
+        drawn.draw(9, &[Some(1); SIDE]);
+        h.world().resource_mut::<Maps>().insert(5, drawn.clone(), 0);
+        let map = with_map(&stack("minecraft:filled_map", 1), 5);
+        let id = |stack: &ItemStack| shown(stack).unwrap().id;
+        let ok = [Status::Success];
+
+        // Two copies of one map for the two items the table took.
+        let (results, copies) = work_map(h, &map, ("minecraft:empty_map", 1), 2);
+        assert_eq!((&results[..], copies.count, id(&copies)), (&ok[..], 2, 5));
+        assert!(h.ui_is_empty());
+        assert_eq!(h.world().resource::<Maps>().count(), 1);
+
+        let (results, marked) = work_map(h, &map, ("minecraft:compass", 1), 1);
+        assert_eq!((&results[..], id(&marked)), (&ok[..], 5));
+        assert!(shown(&marked).unwrap().players);
+
+        let (results, out) = work_map(h, &map, ("minecraft:paper", 1), 1);
+        assert_eq!(results, ok);
+        let (results, locked) = work_map(h, &map, ("minecraft:glass_pane", 1), 1);
+        assert_eq!(results, ok);
+        let maps = h.world().resource::<Maps>();
+        let [out, copy] = [&out, &locked].map(|stack| maps.get(id(stack)).unwrap());
+        assert_eq!((out.scale, out.parent, out.locked), (1, Some(5), false));
+        assert!(out.pixels().iter().all(|pixel| *pixel == 0), "blank");
+        assert_eq!((copy.scale, copy.parent, copy.locked), (0, Some(5), true));
+        assert!(copy.pixels() == drawn.pixels());
+        assert_eq!(maps.count(), 3);
+
+        // A locked map is only copied; a map that is not there and one that is
+        // furthest out make nothing.
+        let made = |h: &mut Harness, map: &ItemStack, material| {
+            let copies = 1 + u8::from(material == "minecraft:empty_map");
+            let (results, taken) = work_map(h, map, (material, 1), copies);
+            (results == ok, taken.count)
+        };
+        assert_eq!(made(h, &locked, "minecraft:empty_map"), (true, 2));
+        for material in ["minecraft:paper", "minecraft:glass_pane"] {
+            assert_eq!(made(h, &locked, material), (false, 0), "{material}");
+        }
+        let unknown = with_map(&map, 404);
+        assert_eq!(made(h, &unknown, "minecraft:empty_map"), (false, 0));
+        let far = MapData::around(0, 0, MAX_SCALE, 0);
+        h.world().resource_mut::<Maps>().insert(6, far, 0);
+        let far = with_map(&map, 6);
+        assert_eq!(made(h, &far, "minecraft:paper"), (false, 0));
+        assert_eq!(h.world().resource::<Maps>().count(), 4);
+    });
+}
+
+/// Each locked map is a record of its own, so one packet cannot lock a stack.
+#[test]
+fn a_player_locks_few_maps_at_once() {
+    const AT_ONCE: usize = 8;
+    with_world(GameMode::Survival, |h| {
+        h.open("minecraft:cartography_table", StationKind::CartographyTable);
+        let blank = MapData::around(0, 0, 0, 0);
+        h.world().resource_mut::<Maps>().insert(5, blank, 0);
+        let map = with_map(&stack("minecraft:filled_map", 64), 5);
+        let (map, pane) = (h.put(12, map), h.put(13, stack("minecraft:glass_pane", 64)));
+        let recipe = map_recipe();
+        let requests: Vec<Box<dyn Fn(i32) -> Vec<Action>>> = (0..=AT_ONCE as u8)
+            .map(|to| -> Box<dyn Fn(i32) -> Vec<Action>> {
+                Box::new(move |id| {
+                    vec![
+                        craft(recipe, 1),
+                        consume(Name::Cartographyinputcontainer, 12, map, 1),
+                        consume(Name::Cartographyadditionalcontainer, 13, pane, 1),
+                        take_output(id, 1, to),
+                    ]
+                })
+            })
+            .collect();
+        h.request(&[], requests);
+        // The ninth took nothing.
+        assert_eq!(h.world().resource::<Maps>().count(), 1 + AT_ONCE);
+        assert_eq!(h.carried().len(), AT_ONCE);
+        let ui = h.get::<PlayerUi>().0;
+        let left = [12, 13].map(|slot| usize::from(ui.item(slot).unwrap().count));
+        assert_eq!(left, [64 - AT_ONCE; 2]);
+    });
+}
+
+/// Work the nine `cells` of the open crafting table, row by row, with the
+/// recipe, `amount` of what it makes going to the hotbar: what lies there after.
+fn work_grid(
+    h: &mut Harness,
+    recipe: &str,
+    cells: [Option<ItemStack>; 9],
+    amount: u8,
+) -> ItemStack {
+    h.put_main(0, ItemStack::empty());
+    let mut taken = Vec::new();
+    for (cell, stack) in (32..).zip(cells) {
+        let stack = stack.unwrap_or_else(ItemStack::empty);
+        let filled = !stack.is_empty();
+        let id = h.put(cell, stack);
+        taken.extend(filled.then_some((cell, id)));
+    }
+    let recipe = recipe_named(recipe);
+    h.request(
+        &[],
+        vec![Box::new(move |id| {
+            let mut actions = vec![craft(recipe, 1)];
+            for (cell, stack) in &taken {
+                actions.push(consume(Name::Craftinginputcontainer, *cell, *stack, 1));
+            }
+            actions.push(take_output(id, amount, 0));
+            actions
+        })],
+    );
+    h.main(0)
+}
+
+/// The crafting grid makes what the table makes, with the items it has always
+/// taken.
+#[test]
+fn maps_are_worked_in_the_crafting_grid() {
+    const COPY: &str = "85939755-ba10-4d9d-a4cc-efb7a8e943c4";
+    const ZOOM_OUT: &str = "d392b075-4ba1-40ae-8789-af868d56f6ce";
+    const MARK: &str = "aecd2294-4b94-434b-8667-4499bb2c9327";
+    with_world(GameMode::Survival, |h| {
+        let player = h.player;
+        let mut windows = h.world().get_mut::<ContainerWindows>(player).unwrap();
+        windows.open(ScreenKind::Workbench);
+        let blank = MapData::around(0, 0, 0, 0);
+        h.world().resource_mut::<Maps>().insert(5, blank, 0);
+        let map = with_map(&stack("minecraft:filled_map", 1), 5);
+        let with = |others: &[(usize, &str)]| {
+            let mut cells: [Option<ItemStack>; 9] = std::array::from_fn(|_| None);
+            cells[0] = Some(map.clone());
+            for (cell, name) in others {
+                cells[*cell] = Some(stack(name, 1));
+            }
+            cells
+        };
+
+        let empty = "minecraft:empty_map";
+        let copies = work_grid(h, COPY, with(&[(1, empty), (5, empty)]), 3);
+        assert_eq!((copies.count, shown(&copies).unwrap().id), (3, 5));
+        assert!(h.ui_is_empty());
+        let marked = work_grid(h, MARK, with(&[(8, "minecraft:compass")]), 1);
+        assert!(shown(&marked).unwrap().players);
+
+        // Paper has to be all around the map.
+        let mut cells = with(&[1, 2, 3, 4, 5, 6, 7, 8].map(|cell| (cell, "minecraft:paper")));
+        assert!(work_grid(h, ZOOM_OUT, cells.clone(), 1).is_empty());
+        assert_eq!(h.world().resource::<Maps>().count(), 1);
+        cells.swap(0, 4);
+        let out = work_grid(h, ZOOM_OUT, cells, 1);
+        let out = shown(&out).unwrap().id;
+        let maps = h.world().resource::<Maps>();
+        assert_eq!((maps.count(), maps.get(out).unwrap().scale), (2, 1));
+    });
+}
+
+/// A name typed at the table is on the map.
+#[test]
+fn a_cartography_table_names_what_it_makes() {
+    with_world(GameMode::Survival, |h| {
+        h.open("minecraft:cartography_table", StationKind::CartographyTable);
+        let blank = MapData::around(0, 0, 0, 0);
+        h.world().resource_mut::<Maps>().insert(5, blank, 0);
+        let recipe = map_recipe();
+        let mut named = |name: &str| {
+            h.put_main(0, ItemStack::empty());
+            let map = h.put(12, with_map(&stack("minecraft:filled_map", 1), 5));
+            let empty = h.put(13, stack("minecraft:empty_map", 1));
+            h.request(
+                &[name],
+                vec![Box::new(move |id| {
+                    vec![
+                        optional(recipe),
+                        consume(Name::Cartographyinputcontainer, 12, map, 1),
+                        consume(Name::Cartographyadditionalcontainer, 13, empty, 1),
+                        take_output(id, 2, 0),
+                    ]
+                })],
+            );
+            let made = h.main(0);
+            (made.count, crate::item::enchant::custom_name(&made))
+        };
+        assert_eq!(named("Home"), (2, Some("Home".to_owned())));
+        assert_eq!(named(""), (2, None));
+        assert_eq!(named(&"x".repeat(31)), (0, None), "too long");
+    });
+}
+
+#[test]
+fn a_map_is_not_copied_for_less_than_the_table_needs() {
+    with_world(GameMode::Creative, |h| {
+        h.open("minecraft:cartography_table", StationKind::CartographyTable);
+        let blank = MapData::around(0, 0, 0, 0);
+        h.world().resource_mut::<Maps>().insert(5, blank, 0);
+        let map = with_map(&stack("minecraft:filled_map", 1), 5);
+        let recipe = map_recipe();
+        let (map, empty) = (h.put(12, map), h.put(13, stack("minecraft:empty_map", 1)));
+        let craft = move |crafts| craft(recipe, crafts);
+        let input = move || consume(Name::Cartographyinputcontainer, 12, map, 1);
+        let extra = move || consume(Name::Cartographyadditionalcontainer, 13, empty, 1);
+        let requests: Vec<Box<dyn Fn(i32) -> Vec<Action>>> = vec![
+            Box::new(move |id| vec![craft(1), input(), take_output(id, 2, 0)]),
+            Box::new(move |id| vec![craft(1), extra(), take_output(id, 2, 0)]),
+            Box::new(move |id| vec![craft(1), take_output(id, 2, 0)]),
+            Box::new(move |id| vec![craft(2), input(), extra(), take_output(id, 4, 0)]),
+            Box::new(move |id| vec![craft(0), input(), extra(), take_output(id, 2, 0)]),
+            Box::new(move |_| vec![craft(1), input(), extra()]),
+        ];
+        let count = requests.len();
+        let sent = h.request(&[], requests);
+        let refused = sent
+            .iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::ItemStackResponsePacket(response) => Some(&response.responses),
+                _ => None,
+            })
+            .flatten()
+            .filter(|response| response.result != Status::Success)
+            .count();
+        assert_eq!(refused, count);
+        assert!(h.carried().is_empty());
+        let ui = h.get::<PlayerUi>().0;
+        assert_eq!([12, 13].map(|slot| ui.item(slot).unwrap().count), [1, 1]);
+    });
 }
 
 #[test]

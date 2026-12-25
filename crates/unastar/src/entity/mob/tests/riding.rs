@@ -205,6 +205,9 @@ fn mounts_take_their_rider_to_its_target() {
         "minecraft:mule",
         "minecraft:zombie_horse",
         "minecraft:skeleton_horse",
+        "minecraft:cat",
+        "minecraft:ocelot",
+        "minecraft:wolf",
     ] {
         let mut a = floor(9, Difficulty::Normal, GameMode::Creative);
         let start = DVec3::new(1.5, SURFACE, 12.5);

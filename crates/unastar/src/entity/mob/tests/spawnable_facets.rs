@@ -32,7 +32,7 @@ use crate::entity::mob::components::doors::BreakDoorConfig;
 use crate::entity::mob::components::{
     AgeableConfig, AvoidMobTypeGoal, FleeSunGoal, HopMovementConfig, HurtByTargetGoal,
     KnockbackPower, MeleeAttackGoal, Pushable, RandomLookAroundGoal, RandomStrollGoal,
-    RangedAttackGoal, Timer,
+    RangedAttackGoal, SpawnEntityConfig, SpawnEntityTimers, TeleportConfig, Timer, TrailConfig,
 };
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment};
@@ -116,12 +116,14 @@ fn settle(a: &mut Arena, mob: Entity) {
     without::<RandomLookAroundGoal>(a, mob);
 }
 
-/// An actor of `identifier` with its AI removed.
+/// An actor of `identifier` with its AI removed, which does not teleport.
 fn still(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
     let world = a.world();
     let actor = spawn_mob(world, identifier, feet, 0.0, SpawnCause::Spawned)
         .unwrap_or_else(|error| panic!("{identifier}: {error}"));
-    world.entity_mut(actor).remove::<MobBrain>();
+    world
+        .entity_mut(actor)
+        .remove::<(MobBrain, TeleportConfig)>();
     actor
 }
 
@@ -287,6 +289,7 @@ fn mobs_die_of_exactly_their_authored_health() {
         (WOLF, 8.0),
         (CAT, 10.0),
         (OCELOT, 10.0),
+        ("minecraft:enderman", 40.0),
         (BREEZE, 30.0),
         (STRIDER, 20.0),
         (CAMEL, 32.0),
@@ -665,7 +668,18 @@ fn a_burning_polar_bear_drops_cooked_fish() {
 #[test]
 fn hurt_mobs_turn_on_the_cow_that_hurt_them() {
     for identifier in [
-        SKELETON, STRAY, BOGGED, PARCHED, DROWNED, VEX, POLAR_BEAR, IRON_GOLEM, BLAZE, GHAST, WOLF,
+        SKELETON,
+        STRAY,
+        BOGGED,
+        PARCHED,
+        DROWNED,
+        VEX,
+        POLAR_BEAR,
+        IRON_GOLEM,
+        BLAZE,
+        GHAST,
+        WOLF,
+        "minecraft:creeper",
         BREEZE,
     ] {
         let mut a = floor(112, Difficulty::Normal, GameMode::Creative);
@@ -1282,6 +1296,13 @@ fn overlapping_mobs_push_each_other_apart() {
         ("minecraft:copper_golem", ""),
         // A kitten: an adult may bring kittens of its own.
         (OCELOT, "minecraft:entity_born"),
+        (GHAST, ""),
+        ("minecraft:cod", ""),
+        ("minecraft:salmon", ""),
+        ("minecraft:tropicalfish", ""),
+        ("minecraft:pufferfish", ""),
+        ("minecraft:squid", ""),
+        ("minecraft:glow_squid", ""),
     ];
     for (event, _) in SIZES {
         cases.push((SLIME, event));
@@ -1948,6 +1969,13 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:zombie_nautilus",
         WOLF,
         CAT,
+        OCELOT,
+        SNOW_GOLEM,
+        GHAST,
+        "minecraft:spider",
+        "minecraft:cave_spider",
+        "minecraft:creeper",
+        "minecraft:enderman",
         "minecraft:witch",
         "minecraft:vindicator",
         "minecraft:pillager",
@@ -1962,10 +1990,18 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:minecart",
         "minecraft:tnt_minecart",
         "minecraft:command_block_minecart",
+        "minecraft:chest_minecart",
+        "minecraft:hopper_minecart",
+        "minecraft:chest_boat",
+        "minecraft:armor_stand",
     ] {
         let mut a = floor(142, Difficulty::Normal, GameMode::Creative);
         let mob = still(&mut a, identifier, DVec3::new(8.5, SURFACE, 0.5));
         let world = a.world();
+        // No snow in the piston's way, and no kittens beside it.
+        world
+            .entity_mut(mob)
+            .remove::<(TrailConfig, SpawnEntityConfig, SpawnEntityTimers)>();
         assert!(
             world.get::<Pushable>(mob).is_some_and(|p| p.by_block),
             "{identifier} has the component"

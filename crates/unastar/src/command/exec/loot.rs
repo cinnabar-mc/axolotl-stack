@@ -403,14 +403,7 @@ mod bds_capture {
 
     #[test]
     fn loot_matches_the_bds_capture() {
-        let differ = [
-            // unastar's mob runtime cannot spawn armor stands yet (the
-            // summon row's gap); `kill` is tested on a pig below.
-            "/summon armor_stand 4 200 4",
-            "/loot give @s kill @e[type=armor_stand,r=16]",
-            "/kill @e[type=armor_stand,r=16]",
-        ];
-        Replay::new().assert_segment("loot", &differ);
+        Replay::new().assert_segment("loot", &[]);
     }
 
     #[test]

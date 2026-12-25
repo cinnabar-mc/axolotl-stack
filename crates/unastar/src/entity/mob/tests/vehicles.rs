@@ -10,6 +10,7 @@ use jolyne::valentine::types::BlockPos;
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause as Cause;
 use unastar_data::actor_identifiers::ActorType;
+use unastar_data::actor_picks;
 use unastar_data::game_rules::GameRuleValue;
 use unastar_rules::ids::Enchantment;
 use zuri_nbt::NBTTag;
@@ -32,13 +33,15 @@ use crate::entity::mob::components::explode::Fuse;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::vehicle::OutOfControl;
 use crate::entity::mob::components::{
-    KnockbackPower, RandomLookAroundGoal, RandomStrollGoal, RideableConfig,
+    ItemHopper, KnockbackPower, RandomLookAroundGoal, RandomStrollGoal, RideableConfig,
 };
 use crate::entity::mob::events::is_family;
-use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+use crate::entity::mob::mounts::screen::{container_slots, store};
+use crate::entity::mob::persistence::{Exchanged, encode_for_tests, restore_mob};
 use crate::entity::mob::*;
 use crate::entity::projectile::{LaunchSpec, launch_with};
 use crate::entity::riding::{Boarding, Leave, dismount, mount, mount_of, riders_of, seat_data};
+use crate::entity::spawn_item_drop;
 use crate::item::enchant::with_enchantments;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
@@ -52,15 +55,19 @@ use crate::world::rules::{Difficulty, GameRule, GameRules};
 use crate::world::weather::lightning;
 
 const BOAT: &str = "minecraft:boat";
+const CHEST_BOAT: &str = "minecraft:chest_boat";
 const CART: &str = "minecraft:minecart";
 const TNT_CART: &str = "minecraft:tnt_minecart";
 const COMMAND_CART: &str = "minecraft:command_block_minecart";
+const CHEST_CART: &str = "minecraft:chest_minecart";
+const HOPPER_CART: &str = "minecraft:hopper_minecart";
 const RAIL: &str = "minecraft:rail";
 const POWERED: &str = "minecraft:golden_rail";
 const ACTIVATOR: &str = "minecraft:activator_rail";
-const CARTS: [&str; 3] = [CART, TNT_CART, COMMAND_CART];
+const BOATS: [&str; 2] = [BOAT, CHEST_BOAT];
+const CARTS: [&str; 5] = [CART, TNT_CART, COMMAND_CART, CHEST_CART, HOPPER_CART];
 /// The height of a cart on a flat rail on the floor.
-const ON_RAIL: f64 = SURFACE + 1.0 / 16.0;
+const ON_RAIL: f64 = SURFACE + 0.15;
 
 // `rail_direction`s.
 const NORTH_SOUTH: i32 = 0;
@@ -76,7 +83,7 @@ fn world_of(seed: u64) -> Arena {
 }
 
 /// `name` with some of its states set.
-fn state(name: &str, values: &[(&str, StateValue)]) -> u32 {
+pub(super) fn state(name: &str, values: &[(&str, StateValue)]) -> u32 {
     let entry = BlockRegistry::vanilla().get_by_name(name).expect(name);
     values
         .iter()
@@ -118,7 +125,7 @@ fn still(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
     mob
 }
 
-fn exists(a: &mut Arena, actor: Entity) -> bool {
+pub(super) fn exists(a: &mut Arena, actor: Entity) -> bool {
     a.world().get_entity(actor).is_ok()
 }
 
@@ -127,7 +134,7 @@ fn variant(a: &mut Arena, actor: Entity) -> Option<i32> {
 }
 
 /// One hit of `damage` by the player, or by nobody.
-fn hit(a: &mut Arena, target: Entity, damage: f32, cause: Cause, by_player: bool) {
+pub(super) fn hit(a: &mut Arena, target: Entity, damage: f32, cause: Cause, by_player: bool) {
     let attacker = by_player.then_some(a.player);
     hurt_mob(
         a.world(),
@@ -174,6 +181,27 @@ fn vehicles_spawn_as_bds_sends_them() {
             )[..],
             0.35,
         ),
+        (
+            CHEST_CART,
+            &include_bytes!(
+                "../../../../../bds-extractor/captures/1.26.51/operator/summons/chest_minecart.bin"
+            )[..],
+            0.35,
+        ),
+        (
+            HOPPER_CART,
+            &include_bytes!(
+                "../../../../../bds-extractor/captures/1.26.51/operator/summons/hopper_minecart.bin"
+            )[..],
+            0.35,
+        ),
+        (
+            CHEST_BOAT,
+            &include_bytes!(
+                "../../../../../bds-extractor/captures/1.26.51/operator/summons/chest_boat.bin"
+            )[..],
+            0.375,
+        ),
     ] {
         let mut a = world_of(1);
         let native = native(bytes);
@@ -210,9 +238,13 @@ fn vehicles_fall_as_on_bds() {
     for (trial, identifier, column) in [
         ("minecart|fall-32|natural", CART, false),
         ("minecart|rest-fall|natural", CART, true),
-        // BDS's was a plain minecart; the others fall by the same rule.
+        // BDS's were a plain minecart and boat; the others fall by the same
+        // rule.
         ("minecart|rest-fall|natural", COMMAND_CART, true),
+        ("minecart|rest-fall|natural", CHEST_CART, true),
+        ("minecart|rest-fall|natural", HOPPER_CART, true),
         ("boat|rest-fall|natural", BOAT, true),
+        ("boat|rest-fall|natural", CHEST_BOAT, true),
     ] {
         // BDS's floor was at y -60.
         let samples: Vec<(f64, bool)> = fixture["trials"][trial]["samples"]
@@ -478,7 +510,7 @@ fn a_detector_rail_feels_minecarts_and_nothing_else() {
 
 /// The player clicks the top of the block at `pos` with `item`, two of which
 /// it holds.
-fn click(a: &mut Arena, pos: IVec3, item: &str) {
+pub(super) fn click(a: &mut Arena, pos: IVec3, item: &str) {
     a.hold(item, 2);
     a.ticks(1);
     let stack = world_stack(a.world(), item, 2).unwrap();
@@ -506,14 +538,14 @@ fn click(a: &mut Arena, pos: IVec3, item: &str) {
     a.ticks(1);
 }
 
-fn held(a: &mut Arena) -> u8 {
+pub(super) fn held(a: &mut Arena) -> u8 {
     let player = a.player;
     let inventory = a.world().get::<MainInventory>(player).unwrap();
     inventory.0.item(0).unwrap().count
 }
 
 /// Every actor that came from a definition.
-fn actors(a: &mut Arena) -> Vec<Entity> {
+pub(super) fn actors(a: &mut Arena) -> Vec<Entity> {
     let world = a.world();
     world
         .query_filtered::<Entity, With<MobKind>>()
@@ -521,10 +553,11 @@ fn actors(a: &mut Arena) -> Vec<Entity> {
         .collect()
 }
 
-/// Every wood is placed as its own variant and breaks into its own item.
+/// Every wood is placed as its own variant and breaks into its own item,
+/// with a chest and without.
 #[test]
 fn a_boat_is_placed_and_broken_as_the_wood_it_is() {
-    for (number, wood) in [
+    let woods = [
         "oak_boat",
         "spruce_boat",
         "birch_boat",
@@ -536,18 +569,29 @@ fn a_boat_is_placed_and_broken_as_the_wood_it_is() {
         "cherry_boat",
         "pale_oak_boat",
         "poplar_boat",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let item = format!("minecraft:{wood}");
+    ];
+    let numbered = || woods.into_iter().enumerate();
+    let boats = BOATS
+        .into_iter()
+        .flat_map(|actor| numbered().map(move |(number, wood)| (actor, number, wood)));
+    for (actor, number, wood) in boats {
+        let item = if actor == CHEST_BOAT {
+            let (tree, kind) = wood.rsplit_once('_').unwrap();
+            format!("minecraft:{tree}_chest_{kind}")
+        } else {
+            format!("minecraft:{wood}")
+        };
         let mut a = world_of(20);
         a.move_player(DVec3::new(5.5, SURFACE, 5.5));
         click(&mut a, IVec3::new(7, 63, 8), &item);
         let placed = actors(&mut a);
-        assert_eq!(placed.len(), 1, "{wood}");
+        assert_eq!(placed.len(), 1, "{item}");
         let boat = placed[0];
+        let kind = a.world().get::<MobKind>(boat).unwrap();
+        assert_eq!(&*kind.0.identifier, actor, "{item}");
         assert_eq!(held(&mut a), 1, "{wood}: one used");
+        let marked = a.world().get::<Exchanged>(boat).is_some();
+        assert!(marked, "{wood}: saved with the player that placed it");
         assert_eq!(variant(&mut a, boat), Some(number as i32), "{wood}");
         let feet = a.feet(boat);
         assert!(feet.distance(DVec3::new(7.5, SURFACE, 8.5)) < 0.1, "{feet}");
@@ -576,6 +620,7 @@ fn a_minecart_is_placed_on_rails_only() {
         let kind = a.world().get::<MobKind>(placed[0]).unwrap();
         assert_eq!(&*kind.0.identifier, cart);
         assert_eq!(held(&mut a), 1);
+        assert!(a.world().get::<Exchanged>(placed[0]).is_some());
         let feet = a.feet(placed[0]);
         assert!(
             feet.distance(DVec3::new(7.5, ON_RAIL, 8.5)) < 1e-6,
@@ -658,15 +703,20 @@ fn pool(a: &mut Arena, water: u32, kept: u32) {
 
 #[test]
 fn a_boat_comes_to_rest_on_water() {
-    let mut a = world_of(23);
-    pool(&mut a, block("minecraft:water"), block("minecraft:air"));
-    let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE + 2.0, 8.5));
-    let deep = a.adult(BOAT, DVec3::new(5.5, 61.5, 5.5));
-    a.ticks(200);
-    for boat in [boat, deep] {
-        // 0.65 of its 0.455 under the surface.
-        let feet = a.feet(boat).y;
-        assert!((feet - (SURFACE - 0.295_75)).abs() < 1e-3, "{feet}");
+    for identifier in BOATS {
+        let mut a = world_of(23);
+        pool(&mut a, block("minecraft:water"), block("minecraft:air"));
+        let boat = a.adult(identifier, DVec3::new(8.5, SURFACE + 2.0, 8.5));
+        let deep = a.adult(identifier, DVec3::new(5.5, 61.5, 5.5));
+        a.ticks(200);
+        for boat in [boat, deep] {
+            // 0.65 of its 0.455 under the surface.
+            let feet = a.feet(boat).y;
+            assert!(
+                (feet - (SURFACE - 0.295_75)).abs() < 1e-3,
+                "{identifier}: {feet}"
+            );
+        }
     }
 }
 
@@ -674,23 +724,25 @@ fn a_boat_comes_to_rest_on_water() {
 /// boat, after 3 seconds it loses its buoyancy and its seats, and sinks.
 #[test]
 fn a_downward_bubble_column_sinks_a_boat() {
-    let mut a = world_of(24);
-    let column = state(
-        "minecraft:bubble_column",
-        &[("drag_down", StateValue::Byte(1))],
-    );
-    pool(&mut a, column, block("minecraft:water"));
-    let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE - 0.29, 8.5));
-    let pig = still(&mut a, "minecraft:pig", DVec3::new(2.5, SURFACE, 2.5));
-    mount(a.world(), pig, boat, Boarding::Placed).unwrap();
-    a.ticks(20);
-    assert!(a.world().get::<OutOfControl>(boat).is_some());
-    assert_eq!(mount_of(a.world(), pig), Some(boat));
-    a.ticks(60);
-    assert!(a.world().get::<components::BuoyantConfig>(boat).is_none());
-    assert_eq!(mount_of(a.world(), pig), None);
-    a.ticks(60);
-    assert!((a.feet(boat).y - 61.0).abs() < 1e-9, "on the bottom");
+    for identifier in BOATS {
+        let mut a = world_of(24);
+        let column = state(
+            "minecraft:bubble_column",
+            &[("drag_down", StateValue::Byte(1))],
+        );
+        pool(&mut a, column, block("minecraft:water"));
+        let boat = a.adult(identifier, DVec3::new(8.5, SURFACE - 0.29, 8.5));
+        let pig = still(&mut a, "minecraft:pig", DVec3::new(2.5, SURFACE, 2.5));
+        mount(a.world(), pig, boat, Boarding::Placed).unwrap();
+        a.ticks(20);
+        assert!(a.world().get::<OutOfControl>(boat).is_some());
+        assert_eq!(mount_of(a.world(), pig), Some(boat), "{identifier}");
+        a.ticks(60);
+        assert!(a.world().get::<components::BuoyantConfig>(boat).is_none());
+        assert_eq!(mount_of(a.world(), pig), None, "{identifier}");
+        a.ticks(60);
+        assert!((a.feet(boat).y - 61.0).abs() < 1e-9, "on the bottom");
+    }
 }
 
 #[test]
@@ -714,6 +766,21 @@ fn mobs_get_into_a_boat_and_sit_as_what_they_are() {
     a.ticks(5);
     assert_eq!(mount_of(a.world(), cow), None);
     assert_eq!(mount_of(a.world(), other), None);
+}
+
+/// The chest takes the second seat.
+#[test]
+fn a_boat_with_a_chest_takes_one_mob_in() {
+    let mut a = world_of(35);
+    let boat = a.adult(CHEST_BOAT, DVec3::new(8.5, SURFACE, 8.5));
+    let pig = still(&mut a, "minecraft:pig", DVec3::new(9.4, SURFACE, 8.5));
+    a.ticks(3);
+    assert_eq!(riders_of(a.world(), boat), [pig]);
+    let seat = seat_data(a.world(), pig);
+    assert_eq!((seat.lock_degrees, seat.turn), (Some(90.0), None));
+    let zombie = still(&mut a, "minecraft:zombie", DVec3::new(7.6, SURFACE, 8.5));
+    a.ticks(3);
+    assert_eq!(mount_of(a.world(), zombie), None);
 }
 
 #[test]
@@ -743,9 +810,10 @@ fn carts_and_players_push_a_cart_along_its_rails() {
 /// A sneaking player does not push a boat (its `legacy_boat` preset).
 #[test]
 fn a_player_pushes_a_boat_unless_it_sneaks() {
-    for sneaking in [false, true] {
+    let cases = BOATS.map(|boat| [(boat, false), (boat, true)]);
+    for (identifier, sneaking) in cases.into_iter().flatten() {
         let mut a = world_of(34);
-        let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE, 8.5));
+        let boat = a.adult(identifier, DVec3::new(8.5, SURFACE, 8.5));
         a.move_player(DVec3::new(8.5, SURFACE, 7.6));
         let player = a.player;
         a.world().entity_mut(player).insert(PlayerState {
@@ -788,21 +856,33 @@ fn a_boat_is_restored_with_its_wood_and_its_rider() {
 /// from 4 blocks on.
 #[test]
 fn a_boat_follows_on_a_lead() {
-    let mut a = world_of(29);
-    let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE, 8.5));
-    a.move_player(DVec3::new(8.5, SURFACE, 6.5));
-    a.hold("minecraft:lead", 1);
-    a.interact(boat);
-    a.move_player(DVec3::new(8.5, SURFACE, 1.5));
-    a.ticks(60);
-    let left = a.feet(boat).distance(DVec3::new(8.5, SURFACE, 1.5));
-    assert!((1.0..4.5).contains(&left), "{left} blocks behind");
+    for identifier in BOATS {
+        let mut a = world_of(29);
+        let boat = a.adult(identifier, DVec3::new(8.5, SURFACE, 8.5));
+        a.move_player(DVec3::new(8.5, SURFACE, 6.5));
+        a.hold("minecraft:lead", 1);
+        a.interact(boat);
+        a.move_player(DVec3::new(8.5, SURFACE, 1.5));
+        a.ticks(60);
+        let left = a.feet(boat).distance(DVec3::new(8.5, SURFACE, 1.5));
+        assert!(
+            (1.0..4.5).contains(&left),
+            "{identifier}: {left} blocks behind"
+        );
+    }
 }
 
 /// Vehicles of a kind rest on each other (`minecraft:is_stackable`).
 #[test]
 fn a_vehicle_rests_on_another() {
-    for (identifier, height) in [(BOAT, 0.455), (CART, 0.7), (TNT_CART, 0.7)] {
+    for (identifier, height) in [
+        (BOAT, 0.455),
+        (CHEST_BOAT, 0.455),
+        (CART, 0.7),
+        (TNT_CART, 0.7),
+        (CHEST_CART, 0.7),
+        (HOPPER_CART, 0.7),
+    ] {
         let mut a = world_of(30);
         a.adult(identifier, DVec3::new(8.5, SURFACE, 8.5));
         let upper = a.adult(identifier, DVec3::new(8.5, SURFACE + 1.5, 8.5));
@@ -820,9 +900,12 @@ fn vehicles_belong_to_their_authored_families() {
     let mut a = world_of(31);
     for (identifier, family) in [
         (BOAT, "boat"),
+        (CHEST_BOAT, "boat"),
         (CART, "minecart"),
         (TNT_CART, "minecart"),
         (COMMAND_CART, "minecart"),
+        (CHEST_CART, "minecart"),
+        (HOPPER_CART, "minecart"),
     ] {
         let vehicle = a.adult(identifier, DVec3::new(8.5, SURFACE, 8.5));
         for (name, is) in [(family, true), ("inanimate", true), ("mob", false)] {
@@ -836,17 +919,171 @@ fn vehicles_belong_to_their_authored_families() {
 /// stand once.
 #[test]
 fn lava_breaks_a_boat() {
-    let mut a = world_of(32);
-    pool(&mut a, block("minecraft:lava"), block("minecraft:air"));
-    let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE - 0.5, 8.5));
-    for _ in 0..5 {
-        if !exists(&mut a, boat) {
-            break;
+    for (identifier, item) in [
+        (BOAT, "minecraft:oak_boat"),
+        (CHEST_BOAT, "minecraft:oak_chest_boat"),
+    ] {
+        let mut a = world_of(32);
+        pool(&mut a, block("minecraft:lava"), block("minecraft:air"));
+        let boat = a.adult(identifier, DVec3::new(8.5, SURFACE - 0.5, 8.5));
+        for _ in 0..5 {
+            if !exists(&mut a, boat) {
+                break;
+            }
+            a.ticks(1);
         }
-        a.ticks(1);
+        assert!(!exists(&mut a, boat), "{identifier}");
+        assert_eq!(a.take_drops(), [(item.to_owned(), 1)]);
     }
-    assert!(!exists(&mut a, boat));
-    assert_eq!(a.take_drops(), [("minecraft:oak_boat".to_owned(), 1)]);
+}
+
+/// Put `count` of `item` into `slot` of what `carrier` carries.
+fn stow(a: &mut Arena, carrier: Entity, slot: usize, item: &str, count: u8) {
+    let stack = world_stack(a.world(), item, count).unwrap();
+    let mut slots = container_slots(a.world(), carrier).unwrap();
+    slots.set_item(slot, stack).unwrap();
+    store(a.world(), carrier, None, &slots);
+}
+
+/// What `carrier` carries: slot, item and count.
+fn stowed(a: &mut Arena, carrier: Entity) -> Vec<(usize, String, u8)> {
+    let slots = container_slots(a.world(), carrier).unwrap();
+    slots
+        .items()
+        .filter(|(_, stack)| !stack.is_empty())
+        .map(|(slot, stack)| (slot, stack.item_id().to_owned(), stack.count))
+        .collect()
+}
+
+/// BDS 1.26.51 gives an item with the actor's saved chest for picking an
+/// empty chest minecart or chest boat with its data: every slot is listed,
+/// empty ones too. What is in the slots comes back with the actor.
+#[test]
+fn a_carried_chest_is_saved_as_bds_writes_it_and_comes_back() {
+    for (identifier, actor) in [
+        (CHEST_CART, ActorType::ChestMinecart),
+        (CHEST_BOAT, ActorType::ChestBoat),
+    ] {
+        let picked = &actor_picks::vanilla().items[&actor];
+        // The user data starts with the marker ff ff and the version 1.
+        let bds = tags(&picked.data_user_data.as_ref().unwrap()[3..]);
+        let mut a = world_of(36);
+        let carrier = a.adult(identifier, DVec3::new(8.5, SURFACE, 8.5));
+        let ours = tags(&encode_for_tests(a.world(), carrier));
+        for name in ["ChestItems", "InventoryVersion"] {
+            assert!(bds.contains_key(name), "{identifier}: {name}");
+            assert_eq!(ours.get(name), bds.get(name), "{identifier}: {name}");
+        }
+        stow(&mut a, carrier, 0, "minecraft:cobblestone", 64);
+        stow(&mut a, carrier, 26, "minecraft:diamond", 3);
+        let before = stowed(&mut a, carrier);
+        assert_eq!(before.len(), 2);
+        let record = encode_for_tests(a.world(), carrier);
+        a.world().despawn(carrier);
+        let carrier = restore_mob(a.world(), &record).unwrap();
+        apply_pending_definitions(a.world());
+        a.ticks(1);
+        assert_eq!(stowed(&mut a, carrier), before, "{identifier}");
+    }
+}
+
+/// A chest minecart of a mineshaft BDS generated has a loot table instead of
+/// items. It is rolled once, and the same seed gives the same.
+#[test]
+fn a_generated_chest_minecart_is_filled_once() {
+    let mut a = world_of(39);
+    let cart = a.adult(CHEST_CART, DVec3::new(8.5, SURFACE, 8.5));
+    let mut record = tags(&encode_for_tests(a.world(), cart));
+    a.world().despawn(cart);
+    record.remove("ChestItems");
+    let path = "loot_tables/chests/abandoned_mineshaft.json";
+    record.insert("LootTable".to_owned(), NBTTag::String(path.into()));
+    record.insert("LootTableSeed".to_owned(), NBTTag::Int(7i32.into()));
+    let mut bytes = Vec::new();
+    NBTTag::Compound(record.into())
+        .write(&mut bytes, LittleEndian)
+        .unwrap();
+    let mut found = Vec::new();
+    for _ in 0..2 {
+        let cart = restore_mob(a.world(), &bytes).unwrap();
+        found.push(stowed(&mut a, cart));
+        let saved = encode_for_tests(a.world(), cart);
+        assert!(!tags(&saved).contains_key("LootTable"));
+        a.world().despawn(cart);
+        let cart = restore_mob(a.world(), &saved).unwrap();
+        assert_eq!(Some(&stowed(&mut a, cart)), found.last());
+        a.world().despawn(cart);
+    }
+    assert!(!found[0].is_empty());
+    assert_eq!(found[0], found[1]);
+}
+
+/// Its definition's own events: an activator rail that is on takes
+/// `minecraft:item_hopper` away, one that is off gives it back.
+#[test]
+fn an_activator_rail_switches_a_hopper_minecart_off() {
+    let at = IVec3::new(8, 64, 8);
+    let mut a = world_of(37);
+    rail(&mut a, at, ACTIVATOR, EAST_WEST, true);
+    let cart = a.adult(HOPPER_CART, DVec3::new(8.5, ON_RAIL, 8.5));
+    a.ticks(3);
+    assert!(a.world().get::<ItemHopper>(cart).is_none());
+    let stick = world_stack(a.world(), "minecraft:stick", 1).unwrap();
+    let stick = spawn_item_drop(a.world(), DVec3::new(8.5, ON_RAIL, 8.5), stick, None);
+    set_velocity(&mut a, stick.unwrap(), DVec3::ZERO);
+    a.ticks(20);
+    assert!(stowed(&mut a, cart).is_empty(), "off");
+    rail(&mut a, at, ACTIVATOR, EAST_WEST, false);
+    a.ticks(20);
+    assert_eq!(stowed(&mut a, cart), [(0, "minecraft:stick".to_owned(), 1)]);
+}
+
+/// A comparator behind a detector rail reads what the minecart on it holds:
+/// nothing 0, one item 1, all slots full 15.
+#[test]
+fn a_comparator_reads_the_chest_of_a_minecart_on_a_detector_rail() {
+    for (identifier, slots, count, signal) in [
+        (CART, 0, 0, 0),
+        (CHEST_CART, 0, 0, 0),
+        (CHEST_CART, 1, 1, 1),
+        (CHEST_CART, 27, 64, 15),
+        (HOPPER_CART, 5, 64, 15),
+    ] {
+        let mut a = world_of(38);
+        for (x, state) in [
+            (
+                8,
+                state(
+                    "minecraft:detector_rail",
+                    &[("rail_direction", StateValue::Int(EAST_WEST))],
+                ),
+            ),
+            (
+                9,
+                state(
+                    "minecraft:unpowered_comparator",
+                    &[("minecraft:cardinal_direction", StateValue::Str("west"))],
+                ),
+            ),
+            (10, block("minecraft:redstone_wire")),
+        ] {
+            set_block(a.world(), IVec3::new(x, 64, 8), state, false);
+        }
+        let cart = a.adult(identifier, DVec3::new(8.5, ON_RAIL, 8.5));
+        for slot in 0..slots {
+            stow(&mut a, cart, slot, "minecraft:cobblestone", count);
+        }
+        a.ticks(20);
+        assert_eq!(
+            value(&mut a, IVec3::new(8, 64, 8), "rail_data_bit"),
+            Some(StateValue::Byte(1))
+        );
+        assert_eq!(
+            value(&mut a, IVec3::new(10, 64, 8), "redstone_signal"),
+            Some(StateValue::Int(signal)),
+            "{identifier}: {slots} slots of {count}"
+        );
+    }
 }
 
 #[test]
@@ -866,7 +1103,7 @@ fn flint_and_steel_lights_a_tnt_minecart() {
 }
 
 /// The player's `projectile` flies into what stands at (8.5, 8.5).
-fn shoot(a: &mut Arena, projectile: ActorType, potion: Option<u8>) {
+pub(super) fn shoot(a: &mut Arena, projectile: ActorType, potion: Option<u8>) {
     let player = a.player;
     let spec = LaunchSpec {
         potion,
@@ -1049,7 +1286,7 @@ fn a_cart_waits_for_the_world_to_load() {
 }
 
 /// The tags of an actor record.
-fn tags(record: &[u8]) -> HashMap<String, NBTTag> {
+pub(super) fn tags(record: &[u8]) -> HashMap<String, NBTTag> {
     match NBTTag::read(&mut &record[..], LittleEndian).unwrap() {
         NBTTag::Compound(compound) => compound.0,
         other => panic!("{other:?}"),
@@ -1146,4 +1383,105 @@ fn an_enderman_teleports_only_while_it_rides_nothing() {
     dismount(a.world(), enderman, Leave::Unseated);
     a.ticks(3);
     assert!(teleports(&mut a));
+}
+
+/// `doEntityDrops` off: the cart leaves nothing, what it held falls.
+#[test]
+fn a_cart_leaves_itself_only_while_entities_drop() {
+    use unastar_data::game_rules::GameRuleValue;
+    let mut a = world_of(50);
+    a.world()
+        .resource_mut::<GameRules>()
+        .set_value("doentitydrops", GameRuleValue::Bool(false))
+        .expect("a BDS rule");
+    let cart = a.adult(CHEST_CART, DVec3::new(8.5, SURFACE, 8.5));
+    let mut slots = container_slots(a.world(), cart).unwrap();
+    let sticks = world_stack(a.world(), "minecraft:stick", 9).unwrap();
+    slots.set_item(4, sticks).unwrap();
+    store(a.world(), cart, None, &slots);
+    hit(&mut a, cart, 4.0, Cause::EntityAttack, true);
+    assert!(!exists(&mut a, cart));
+    assert_eq!(a.take_drops(), [("minecraft:stick".to_owned(), 9)]);
+}
+
+/// However many powered rails sped it up, a ridden cart stops on the first
+/// one without power.
+#[test]
+fn a_ridden_cart_stops_at_a_brake_rail() {
+    let mut a = world_of(49);
+    for x in -15..=14 {
+        let kind = if x <= 5 { POWERED } else { RAIL };
+        rail(&mut a, IVec3::new(x, 64, 8), kind, EAST_WEST, x < 5);
+    }
+    let cart = a.adult(CART, DVec3::new(-14.5, ON_RAIL, 8.5));
+    let pig = still(&mut a, "minecraft:pig", DVec3::new(-10.5, SURFACE, 4.5));
+    mount(a.world(), pig, cart, Boarding::Placed).unwrap();
+    set_velocity(&mut a, cart, DVec3::X * 0.3);
+    for tick in 0..100 {
+        a.ticks(1);
+        let speed = velocity(&mut a, cart).length();
+        assert!(speed <= 0.4 + 1e-9, "tick {tick}: {speed}");
+    }
+    assert_eq!(riders_of(a.world(), cart), [pig]);
+    assert_eq!(velocity(&mut a, cart), DVec3::ZERO);
+    let at = a.feet(cart);
+    assert!((5.0..6.0).contains(&at.x), "{at}");
+}
+
+/// Minecarts on powered and plain rails and off their end, every ten ticks as
+/// BDS 1.26.51 had them (`testdata/bds-1.26.51-minecart.json`).
+#[test]
+fn a_minecart_runs_as_on_bds() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-minecart.json")).unwrap();
+    let number = |value: &serde_json::Value| value.as_f64().unwrap();
+    // The track of BDS starts here.
+    const AT: i32 = -15;
+    let mut compared = 0;
+    for run in fixture["runs"].as_array().unwrap() {
+        let name = run["name"].as_str().unwrap();
+        let powered: Vec<i64> = run["powered"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_i64().unwrap())
+            .collect();
+        let mut a = world_of(48);
+        for x in 0..run["length"].as_i64().unwrap() {
+            let on = powered.contains(&x);
+            let kind = if on { POWERED } else { RAIL };
+            let pos = IVec3::new(AT + x as i32, 64, 8);
+            rail(&mut a, pos, kind, EAST_WEST, on);
+        }
+        let (start, speed) = (number(&run["start"]), number(&run["speed"]));
+        if speed == 0.0 {
+            let before = AT + start.floor() as i32 - 1;
+            a.set_block(IVec3::new(before, 64, 8), "minecraft:stone");
+        }
+        let start = DVec3::new(f64::from(AT) + start, ON_RAIL, 8.5);
+        let cart = a.adult(CART, start);
+        set_velocity(&mut a, cart, DVec3::X * speed);
+        let mut tick = 0;
+        for sample in run["samples"].as_array().unwrap() {
+            let mut moved = 0.0;
+            while tick < sample[0].as_u64().unwrap() {
+                let before = a.feet(cart).x;
+                a.ticks(1);
+                moved = a.feet(cart).x - before;
+                tick += 1;
+            }
+            let feet = a.feet(cart);
+            let x = feet.x - f64::from(AT);
+            let height = feet.y - SURFACE;
+            let bds = [1, 2, 3].map(|column| number(&sample[column]));
+            for (ours, bds) in [x, height, moved].into_iter().zip(bds) {
+                assert!(
+                    (ours - bds).abs() < 5e-4,
+                    "{name}, tick {tick}: {ours}, {bds}"
+                );
+            }
+            compared += 1;
+        }
+    }
+    assert!(compared > 40, "{compared}");
 }

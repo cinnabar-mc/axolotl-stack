@@ -5,9 +5,9 @@ use bevy_ecs::prelude::*;
 use glam::{IVec3, Vec3};
 use zuri_nbt::tag;
 
-use super::kinds::Table;
+use super::kinds::{Kind, Table};
 use super::plates::{Plates, Presser};
-use super::power::View;
+use super::power::{self, View};
 use super::{Circuit, Redstone};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -71,7 +71,7 @@ pub(crate) fn strength_at(world: &World, pos: IVec3) -> u8 {
         redstone,
         table,
     };
-    super::power::settled(&view, pos)
+    power::settled(&view, pos)
 }
 
 impl Circuit for Live<'_> {
@@ -83,6 +83,7 @@ impl Circuit for Live<'_> {
         crate::server::game::containers::comparator_signal(self.0, pos)
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
     }
 
     fn note_block(&mut self, pos: IVec3) {
@@ -220,6 +221,24 @@ pub(crate) fn tick_redstone(world: &mut World) {
     });
 }
 
+/// The signal at `pos` for an actor there (an armor stand): the level of the
+/// dust it stands in, else what a block in its place would get. `None` in a
+/// chunk that is not loaded and in a world without a circuit.
+pub(crate) fn signal_at(world: &World, pos: IVec3) -> Option<u8> {
+    let redstone = world.get_resource::<Redstone>()?;
+    let view = Settled {
+        world,
+        redstone,
+        table: redstone.table.as_deref()?,
+    };
+    view.state(pos)?;
+    if let Kind::Dust { signal } = view.kind(pos) {
+        return Some(signal);
+    }
+    let dust = power::shown_around(&view, pos);
+    Some(power::power(&view, &dust, pos))
+}
+
 /// The actors that can press plates: mobs (dying ones too), items and
 /// players that are not spectating.
 fn pressers(world: &mut World) -> Vec<Presser> {
@@ -266,12 +285,18 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 /// blocks: BDS 1.26.51 never moves a vex, but a bat like a pig
 /// (`pistons/pistons_fliers.json`). A projectile has no body of its own and is
 /// pushed by its collision box when its definition says so
-/// (`minecraft:pushable_by_block`). Provisional: that BDS moves one by the same
-/// rule as the actors it was measured with.
+/// (`minecraft:pushable_by_block`).
+///
+/// Provisional: that BDS moves a projectile by the same rule as the actors it
+/// was measured with, and that a push ends at the blocks in its way, as any
+/// other move does. The sweeps have no actor with a block behind it. Without
+/// this a block coming down on a mob put it under the floor, and it fell out of
+/// the world.
 pub(crate) fn push_actors(world: &mut World) {
     use crate::entity::components::{PhysicsBody, Player, Position, Projectile};
     use crate::entity::definition::components::RawCollisionBox;
     use crate::entity::mob::components::Pushable;
+    use crate::entity::systems::physics::move_aabb;
     use crate::registry::collision::Aabb;
     let Some(pushes) = world
         .get_resource::<Redstone>()
@@ -280,29 +305,36 @@ pub(crate) fn push_actors(world: &mut World) {
     else {
         return;
     };
-    let mut actors = world.query_filtered::<(&mut Position, &PhysicsBody), Without<Player>>();
-    for (mut position, body) in actors.iter_mut(world) {
-        if !body.collides {
-            continue;
-        }
-        let aabb = Aabb::from_feet(position.0, body.width, body.height);
-        let moved = super::piston_actors::moved(&aabb, &pushes);
-        if moved != glam::DVec3::ZERO {
-            position.0 += moved;
-        }
-    }
+    let mut actors = world.query_filtered::<(Entity, &Position, &PhysicsBody), Without<Player>>();
+    let bodies =
+        actors
+            .iter(world)
+            .filter(|(_, _, body)| body.collides)
+            .map(|(actor, position, body)| {
+                let aabb = Aabb::from_feet(position.0, body.width, body.height);
+                (actor, aabb)
+            });
+    let mut boxes: Vec<(Entity, Aabb)> = bodies.collect();
     let mut projectiles = world.query_filtered::<
-        (&mut Position, &RawCollisionBox, &Pushable),
+        (Entity, &Position, &RawCollisionBox, &Pushable),
         (With<Projectile>, Without<PhysicsBody>),
     >();
-    for (mut position, size, pushable) in projectiles.iter_mut(world) {
-        if !pushable.by_block {
+    boxes.extend(
+        projectiles
+            .iter(world)
+            .filter(|(.., pushable)| pushable.by_block)
+            .map(|(actor, position, size, _)| {
+                let (width, height) = (f64::from(size.width), f64::from(size.height));
+                (actor, Aabb::from_feet(position.0, width, height))
+            }),
+    );
+    for (actor, aabb) in boxes {
+        let push = super::piston_actors::moved(&aabb, &pushes);
+        if push == glam::DVec3::ZERO {
             continue;
         }
-        let (width, height) = (f64::from(size.width), f64::from(size.height));
-        let aabb = Aabb::from_feet(position.0, width, height);
-        let moved = super::piston_actors::moved(&aabb, &pushes);
-        if moved != glam::DVec3::ZERO {
+        let moved = move_aabb(&*world, aabb, push, 0.0, false).moved;
+        if let Some(mut position) = world.get_mut::<Position>(actor) {
             position.0 += moved;
         }
     }

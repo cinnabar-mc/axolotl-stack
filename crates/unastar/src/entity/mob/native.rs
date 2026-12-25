@@ -557,9 +557,11 @@ impl SpawnClass {
             | A::Strider
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's, the turtle's and the camel's checks are not
-            // measured: taken to be the animals' (provisional).
+            // The armadillo's, camel's, mooshroom's, polar bear's and turtle's
+            // checks are not measured: taken to be the animals' (provisional).
             | A::Armadillo
+            | A::Mooshroom
+            | A::PolarBear
             | A::Turtle
             | A::Camel
             | A::Cat

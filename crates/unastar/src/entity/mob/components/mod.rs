@@ -194,7 +194,7 @@ pub use slime::{
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
 pub use spell::{SendEventGoal, SummonEntityGoal};
-pub use storage::{EquippableConfig, InventoryConfig};
+pub use storage::{EquippableConfig, InventoryConfig, ItemHopper};
 pub use tame::{
     BegGoal, FollowOwnerGoal, HealableConfig, OwnerHurtByTargetGoal, OwnerHurtTargetGoal,
     SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,

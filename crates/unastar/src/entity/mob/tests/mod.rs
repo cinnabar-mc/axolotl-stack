@@ -21,8 +21,9 @@
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
 //! ([`armadillo`]), the fox ([`fox`]), panda ([`panda`]) and sniffer
-//! ([`sniffer`]), the strider ([`strider`]), the wolf and the rules of every
-//! pet ([`pets`]), the cat and the ocelot ([`cats`]),
+//! ([`sniffer`]), the strider ([`strider`]), the armor stand
+//! ([`armor_stand`]), the wolf and the rules of every pet
+//! ([`pets`]), the cat and the ocelot ([`cats`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
@@ -33,12 +34,13 @@
 //! camels and llamas do ([`pack_animals`]), the NPC ([`npc`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
-//! [`pack_facets`], [`mob_facets`]).
+//! [`pack_facets`], [`mob_facets`], [`shared_facets`]).
 
 mod anger;
 mod aquatic;
 mod aquatic_facets;
 mod armadillo;
+mod armor_stand;
 mod bat;
 mod bds_mob;
 mod bosses;
@@ -81,6 +83,7 @@ mod rabbit;
 mod raiders;
 mod riding;
 mod sensors;
+mod shared_facets;
 mod shooters;
 mod shore;
 mod shore_facets;

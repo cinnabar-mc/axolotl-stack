@@ -95,6 +95,7 @@ use crate::entity::definition::families::{ActorFamilies, FamilyId};
 use crate::entity::item_drop::PLAYER_REPORTED_EYE_HEIGHT;
 use crate::entity::mob::{MobKind, MobRegistry};
 use crate::entity::systems::BlockSource;
+use crate::protection::{Exploit, report};
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
 use crate::server::game::MovementEvents;
@@ -401,6 +402,7 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     let position = world.get::<Position>(player)?.0;
     if !in_reach(position - DVec3::Y * PLAYER_EYE_HEIGHT, bed) {
         send(world, player, bed_message("tooFar"));
+        report(world, player, Exploit::DistantUse);
         return Some(false);
     }
     set_spawn(world, player, feet_block(position), bed.head);

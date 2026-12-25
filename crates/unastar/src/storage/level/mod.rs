@@ -19,11 +19,13 @@ pub mod records;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use bleveldb::{DB, ReadOptions, WriteBatch};
 use tokio::task;
 
+use super::maps::MapStore;
 use super::provider::{StorageError, StorageResult};
 use super::{BlazeDBProvider, LevelDBWorldProvider};
 use dat::{LevelDat, LevelDatError};
@@ -43,6 +45,11 @@ pub trait LevelRecordStore: Send + Sync + 'static {
         puts: Vec<RawRecord>,
         deletes: Vec<Vec<u8>>,
     ) -> StorageResult<()>;
+
+    /// Where this world keeps its maps, if it does.
+    fn maps(self: Arc<Self>) -> Option<Arc<dyn MapStore>> {
+        None
+    }
 }
 
 fn join_error(error: task::JoinError) -> StorageError {
@@ -101,6 +108,10 @@ impl LevelRecordStore for LevelDBWorldProvider {
         })
         .await
         .map_err(join_error)?
+    }
+
+    fn maps(self: Arc<Self>) -> Option<Arc<dyn MapStore>> {
+        Some(self)
     }
 }
 
@@ -231,6 +242,10 @@ impl LevelRecordStore for BlazeDBProvider {
         })
         .await
         .map_err(join_error)?
+    }
+
+    fn maps(self: Arc<Self>) -> Option<Arc<dyn MapStore>> {
+        Some(self)
     }
 }
 

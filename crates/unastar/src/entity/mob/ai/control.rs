@@ -305,6 +305,11 @@ impl PathFollower {
         (!self.is_done()).then_some((self.index, self.path.waypoints.as_slice()))
     }
 
+    /// Where the path being followed leads to ([`WalkNavigation::goal`]).
+    pub fn goal(&self) -> Option<DVec3> {
+        self.path.goal().filter(|_| !self.is_done())
+    }
+
     /// Count the waypoint being walked to as reached.
     pub fn skip_waypoint(&mut self) {
         self.index += 1;
@@ -703,16 +708,12 @@ mod tests {
     }
 
     fn follow(points: &[DVec3]) -> (PathFollower, MoveControl) {
-        let mut path = WalkNavigation {
-            waypoints: points
-                .iter()
-                .map(|&feet| WalkWaypoint {
-                    feet,
-                    movement: WalkMovement::Walk,
-                    lift_height: 0.0,
-                })
-                .collect(),
+        let waypoint = |&feet: &DVec3| WalkWaypoint {
+            feet,
+            movement: WalkMovement::Walk,
+            lift_height: 0.0,
         };
+        let mut path = WalkNavigation::new(points.iter().map(waypoint).collect());
         let mut follower = PathFollower::default();
         follower.install(&mut path, 1.0, points[0]);
         let mut control = MoveControl::default();

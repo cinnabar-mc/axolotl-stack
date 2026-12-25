@@ -597,6 +597,9 @@ impl Request<'_, '_> {
             return result;
         }
         let executor = self.ctx.crafting;
+        if executor.is_grid_map_recipe(net_id) {
+            return self.craft_map_in_grid(num_crafts);
+        }
         if let Some(special) = executor.special(net_id) {
             return self.craft_special(special, num_crafts);
         }
@@ -777,6 +780,16 @@ impl Request<'_, '_> {
             {
                 self.crafted = true;
                 self.craft_anvil(craft.filtered_string_index)
+            }
+            // Public reference: a client crafts with this action at the
+            // cartography table too, and may name what it makes.
+            Action::CraftRecipeOptionalActionData(craft)
+                if self.station() == Some(StationKind::CartographyTable) =>
+            {
+                self.crafted = true;
+                let recipe = craft.recipe_net_id.raw_id;
+                self.craft_tagged(StationKind::CartographyTable, recipe, 1)?;
+                self.name_output(craft.filtered_string_index)
             }
             Action::CraftRepairAndDisenchantActionData(craft)
                 if self.station() == Some(StationKind::Grindstone) =>

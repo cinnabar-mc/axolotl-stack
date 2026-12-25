@@ -103,6 +103,12 @@ Current golden artifacts:
 - `block_light.bin` (**OUT_DIR only**, `build/block_light.rs`): light emission and dampening of
   every canonical state, from the native per-state table; `light::of(state)`. Read it instead of
   `BlockData::{emit_light,filter_light}`, which are those of the first state.
+- `map_colors.json` (**OUT_DIR only**, `build/map_colors.rs`): what every block state shows on a map
+  and the grass, leaf and water colours of every biome, from the native tables and the packs;
+  `map_colors::{of,biome}`. `data/overrides/map_tints.json` lists the blocks a biome colours.
+- `data/overrides/structure_names.json`: the Java structures behind each name `/locate structure`
+  and the packs' `exploration_map` functions use, and the data value and icon of the map to each;
+  `structure_names::{java,map,destination}`.
 - `biomes.json` (**OUT_DIR only**): 89 native IDs/definitions enriched with
   complete pack components, tags and climate; `biomes::{vanilla,get,iter}`.
 - `items.kdl`: 2,076 native IDs/stack limits/properties/tags plus packet registry metadata.

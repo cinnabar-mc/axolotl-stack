@@ -37,6 +37,7 @@ pub mod legacy_names;
 pub mod light;
 pub mod liquids;
 pub mod loot;
+pub mod map_colors;
 pub mod melee;
 pub mod motion;
 pub mod pack_manifest;
@@ -50,6 +51,7 @@ pub mod shapes;
 pub mod source;
 pub mod spawn_rules;
 pub mod stations;
+pub mod structure_names;
 pub mod types;
 pub mod utility_blocks;
 

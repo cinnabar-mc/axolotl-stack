@@ -438,6 +438,50 @@ fn a_stranded_squid_lies_still() {
     }
 }
 
+/// `squid_move_away_from_ground`, `squid_dive`: a squid driven to the ground
+/// by a hit from above rises again, turns round under the surface and comes
+/// back down. Without the first goal it stays on the ground, without the second
+/// at the surface.
+#[test]
+fn a_squid_rises_off_the_ground_and_dives_under_the_surface() {
+    let middle = DVec3::new(11.5, 66.0, 0.5);
+    for (identifier, rises, dives) in SQUIDS
+        .into_iter()
+        .flat_map(|id| [(id, true, true), (id, true, false), (id, false, true)])
+    {
+        let mut a = pool(119, GameMode::Creative, false);
+        let mob = a.adult(identifier, middle);
+        // Before its first tick, which reads its goals.
+        a.world().entity_mut(mob).remove::<SquidIdleGoal>();
+        if !rises {
+            a.world().entity_mut(mob).remove::<SquidLeaveGroundGoal>();
+        }
+        if !dives {
+            a.world().entity_mut(mob).remove::<SquidDiveGoal>();
+        }
+        a.move_player(middle + DVec3::Y * 3.0);
+        nudge(&mut a, mob);
+        a.ticks(60);
+        // Out of the flee range.
+        a.move_player(DVec3::new(-4.5, SURFACE, 12.5));
+        let (mut surfaced, mut lowest) = (false, f64::MAX);
+        for _ in 0..500 {
+            a.ticks(1);
+            let y = a.feet(mob).y;
+            surfaced |= y >= SURFACE + 5.0;
+            if surfaced {
+                lowest = lowest.min(y);
+            }
+        }
+        let feet = a.feet(mob);
+        assert_eq!(surfaced, rises, "{identifier} at {feet}");
+        if rises {
+            let back = lowest < SURFACE + 2.0;
+            assert_eq!(back, dives, "{identifier} came down to {lowest}");
+        }
+    }
+}
+
 /// `type_family`: each water mob belongs to the families its definition
 /// gives it; the fish are no `mob`, the family the pufferfish puffs up at.
 #[test]

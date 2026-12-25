@@ -2,12 +2,12 @@
 //! and digs up a seed.
 //!
 //! - It tries `find_valid_position_retries` random places in its search volume
-//!   for one that stands on a target block it did not dig in lately and that a
-//!   path reaches, one a tick: no tick searches more than one path.
-//! - It walks there (`SEARCHING`) until it is within `goal_radius`, then digs
-//!   (`DIGGING`) in the block `target_dig_position_offset` in front of its
-//!   feet for `digging_duration_range`. After `spawn_item_after_seconds` its
-//!   table is rolled and the item lies in front of it.
+//!   for a target block it did not dig in lately and that a path leads to, one a
+//!   tick: no tick searches more than one path.
+//! - It walks there (`SEARCHING`) until the top of that block is within
+//!   `goal_radius` of its feet, then digs (`DIGGING`) in it for
+//!   `digging_duration_range`, looking at it. After `spawn_item_after_seconds`
+//!   its table is rolled and the item lies in front of it.
 //! - Every step fires its event; the definition takes the goal away again when
 //!   the search ends, well or not. What stops the goal early (a panic, food, a
 //!   mate, water) ends it as a failure.
@@ -16,7 +16,11 @@
 //!
 //! The definition's comments and the Minecraft Wiki describe the search. Ours:
 //! the volume is `search_range_xz` wide, half on each side ("width and
-//! length"), and reaches `search_range_y` up and down.
+//! length"), and reaches `search_range_y` up and down; it digs the block it
+//! chose, which lies in front of it when it stops, so it chooses none that is
+//! within `goal_radius` already. `target_dig_position_offset`, how far ahead of
+//! its feet it digs, is not read: 2.25 blocks ahead is that same block for a
+//! sniffer that walked straight up to it. BDS was not asked.
 
 use std::collections::VecDeque;
 
@@ -31,7 +35,7 @@ use super::goals::{Goal, GoalContext};
 use super::land::LandWork;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::dig::SearchAndDigGoal;
-use crate::entity::mob::constants::{DIG_MEMORY, DIG_SEARCH_MOST_TICKS};
+use crate::entity::mob::constants::{DIG_MEMORY, DIG_SEARCH_MOST_TICKS, LOOK_AT_PLAYER_HEAD_TURN};
 use crate::entity::mob::leash::Leashed;
 use crate::entity::systems::BlockSource;
 
@@ -40,9 +44,9 @@ use crate::entity::systems::BlockSource;
 enum Phase {
     #[default]
     Idle,
-    /// Walking to the place since the tick.
+    /// Walking to the block since the tick.
     Searching {
-        place: DVec3,
+        block: IVec3,
         since: u64,
     },
     /// In this block; the ticks its item appears and it is done.
@@ -103,6 +107,11 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
     }
 }
 
+/// The middle of the top of `block`.
+fn top_of(block: IVec3) -> DVec3 {
+    block.as_dvec3() + DVec3::new(0.5, 1.0, 0.5)
+}
+
 impl GoalContext<'_> {
     /// Whether the mob may dig in `block`.
     fn worth_digging(&self, goal: &SearchAndDigGoal, block: IVec3) -> bool {
@@ -111,6 +120,11 @@ impl GoalContext<'_> {
                 .world
                 .block_at(block)
                 .is_some_and(|state| goal.digs(state))
+    }
+
+    /// Whether the mob is close enough to `block` to dig in it.
+    fn reaches_dig(&self, goal: &SearchAndDigGoal, block: IVec3) -> bool {
+        top_of(block).distance(self.body.feet) <= goal.goal_radius
     }
 
     /// Whether the mob is free to search and dig at all.
@@ -152,16 +166,16 @@ impl GoalContext<'_> {
         if !self.path_toward(place) {
             return false;
         }
-        // The path ends on the ground under the place.
-        let Some(end) = self.states.staging.waypoints.last().map(|w| w.feet) else {
+        // The path leads to the ground under the place.
+        let Some(ground) = self.states.staging.goal() else {
             return false;
         };
-        let below = (end - DVec3::Y * 0.1).floor().as_ivec3();
-        if !self.worth_digging(goal, below) {
+        let block = (ground - DVec3::Y * 0.1).floor().as_ivec3();
+        if self.reaches_dig(goal, block) || !self.worth_digging(goal, block) {
             return false;
         }
         self.states.dig.phase = Phase::Searching {
-            place: end,
+            block,
             since: self.tick,
         };
         true
@@ -194,10 +208,9 @@ impl GoalContext<'_> {
             return;
         };
         match self.states.dig.phase {
-            Phase::Searching { place, .. } => {
-                let there = place.distance(self.body.feet) <= goal.goal_radius;
-                if there || self.nav.is_done() {
-                    self.begin_digging(goal, there);
+            Phase::Searching { block, .. } => {
+                if self.reaches_dig(goal, block) || self.nav.is_done() {
+                    self.begin_digging(goal, block);
                 }
             }
             Phase::Digging {
@@ -205,6 +218,7 @@ impl GoalContext<'_> {
                 item_at,
                 until,
             } => {
+                self.look.look_at(top_of(block), LOOK_AT_PLAYER_HEAD_TURN);
                 if self.tick >= item_at && !self.states.dig.found_item {
                     self.states.dig.found_item = true;
                     self.states.dig.remember(block);
@@ -222,13 +236,11 @@ impl GoalContext<'_> {
         }
     }
 
-    /// The mob stopped: dig if it is `there` and its nose is over a block
+    /// The mob stopped: dig in `block`, if it got there and the block is still
     /// worth it.
-    fn begin_digging(&mut self, goal: &SearchAndDigGoal, there: bool) {
+    fn begin_digging(&mut self, goal: &SearchAndDigGoal, block: IVec3) {
         self.nav.stop(self.movement);
-        let nose = self.body.feet + forward(self.yaw) * goal.dig_offset;
-        let block = (nose - DVec3::Y * 0.1).floor().as_ivec3();
-        if !there || !self.may_dig() || !self.worth_digging(goal, block) {
+        if !self.reaches_dig(goal, block) || !self.may_dig() || !self.worth_digging(goal, block) {
             self.states.dig.phase = Phase::Failed;
             return;
         }

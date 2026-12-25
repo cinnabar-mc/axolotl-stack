@@ -372,12 +372,15 @@ fn install_pigman(a: &mut Arena, angry: serde_json::Value, extra: &[(&str, serde
     for (name, body) in extra {
         definition.components.insert((*name).into(), body.clone());
     }
-    install(a, definition);
+    install(a.world(), definition);
 }
 
 /// Every vanilla actor, with `definition` in place of the one it is a copy
 /// of.
-pub(super) fn install(a: &mut Arena, definition: unastar_data::actor_definitions::ActorDefinition) {
+pub(super) fn install(
+    world: &mut World,
+    definition: unastar_data::actor_definitions::ActorDefinition,
+) {
     use crate::entity::definition::properties::ActorPropertyRegistry;
     use crate::registry::entity::ActorDefinitionRegistryBuilder;
     let identifier = definition.identifier().to_owned();
@@ -386,7 +389,6 @@ pub(super) fn install(a: &mut Arena, definition: unastar_data::actor_definitions
     builder.register(std::sync::Arc::new(definition));
     let definitions = builder.freeze();
     let properties = ActorPropertyRegistry::compile(&definitions).unwrap();
-    let world = a.world();
     let items = std::sync::Arc::clone(
         &world
             .resource::<crate::server::game::types::ItemRegistryResource>()

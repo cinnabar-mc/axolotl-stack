@@ -26,6 +26,7 @@ impl UnastarEcs {
 
         // Insert global resources
         world.insert_resource(TickCounter::default());
+        world.insert_resource(RealTime::default());
         world.insert_resource(EventBuffer::default());
         world.insert_resource(ActionQueue::default());
         world.insert_resource(TickStages::default());
@@ -46,6 +47,7 @@ impl UnastarEcs {
 
         // Add the tick increment system to cleanup
         tick_schedule.add_systems(increment_tick.in_set(CleanupSet));
+        tick_schedule.add_systems(pass_time.before(PacketApplySet));
 
         // Stage markers between the sets (see `TickStages`).
         tick_schedule.add_systems((

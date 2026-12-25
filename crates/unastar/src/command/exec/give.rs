@@ -31,6 +31,7 @@ use crate::entity::components::MainInventory;
 use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_block_lists, with_durability_damage, with_item_tag};
+use crate::server::game::maps;
 use crate::server::game::types::{BlockRegistryResource, ItemRegistryResource};
 
 overloads! {
@@ -71,6 +72,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: GiveArgs) -> CommandResult {
     };
 
     let targets = ctx.players(Some(&player))?;
+    start_map(ctx, &stack)?;
     let name = names::item_name(&stack);
     for &target in &targets {
         give(ctx.world, target, &stack, amount as u32);
@@ -89,6 +91,17 @@ pub fn run(ctx: &mut CommandContext<'_>, args: GiveArgs) -> CommandResult {
         vec![name, amount.to_string(), ctx.names(&targets)],
     )
     .with_count(targets.len()))
+}
+
+/// Starts the map of a given filled map; fails when the source started too many
+/// just now, instead of giving a map without one. The message is ours.
+pub(super) fn start_map(
+    ctx: &mut CommandContext<'_>,
+    stack: &ItemStack,
+) -> Result<(), CommandOutput> {
+    maps::start_given(ctx.world, ctx.source.authority, stack, ctx.source.position).map_err(
+        |maps::TooMany| CommandOutput::failure("Too many new maps at once, wait a moment", vec![]),
+    )
 }
 
 pub(super) fn given_stack(
@@ -128,6 +141,7 @@ pub(super) fn given_stack(
         .stack_with_block(entry.identifier(), 1, blocks)
         .ok_or_else(invalid)?;
     let stack = with_given_user_data(
+        world,
         stack,
         crate::server::game::durability::max_durability(entry) > 0,
     );
@@ -191,9 +205,13 @@ fn given_tag(item_id: &str) -> Option<tag::Compound> {
 
 /// A given stack as BDS writes it: an item with durability carries
 /// `Damage` 0 (the flint and steel, every tool, weapon and armour piece, the
-/// shield...), and the banner and fireworks their measured tags. (BDS also
-/// gives a filled map a new `map_uuid`; maps are not implemented.)
-fn with_given_user_data(stack: ItemStack, durable: bool) -> ItemStack {
+/// shield...), the banner and fireworks their measured tags, and a filled map a
+/// new `map_uuid`, whose map the command starts ([`start_map`]).
+fn with_given_user_data(world: &World, stack: ItemStack, durable: bool) -> ItemStack {
+    if stack.item_id() == maps::items::FILLED {
+        let id = world.get_resource::<maps::Maps>().map(maps::Maps::free_id);
+        return id.map_or(stack.clone(), |id| maps::items::with_map(&stack, id));
+    }
     if let Some(compound) = given_tag(stack.item_id()) {
         return with_item_tag(&stack, compound);
     }
@@ -545,14 +563,15 @@ mod tests {
         let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let mut wrong = Vec::new();
         for (name, bds) in &table.given {
-            // A new map id each time; maps are not implemented.
-            if name == "minecraft:filled_map" {
-                continue;
-            }
             let short = name.trim_start_matches("minecraft:");
             let Ok(stack) = given_stack(world, short, 0) else {
                 wrong.push(format!("{name}: refused, BDS gives it"));
                 continue;
+            };
+            // Each filled map given is a new one: compare as BDS's.
+            let stack = match maps::items::shown(&stack) {
+                Some(_) => maps::items::with_map(&stack, -4_294_967_288),
+                None => stack,
             };
             let ours = crate::server::game::item_descriptor(&stack, &items, block_ids).unwrap();
             // Compared as NBT (a compound's key order is not kept) and as

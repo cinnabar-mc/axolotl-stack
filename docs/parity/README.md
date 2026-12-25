@@ -66,7 +66,7 @@ Every row has exactly one entry. Fields, in this order (empty ones omitted):
 | `partial` | `gaps` | some behaviour exists; `gaps` says what does not |
 | `done` | `owner`, `tests` | implemented and a test in the workspace exercises it |
 | `verified` | `owner`, `tests`, `evidence` (a path git tracks), no `provisional` | done, and the test compares against that native evidence |
-| `not_applicable` | `notes` | vanilla has it but a server never implements it (client-only, editor or Education Edition content); excluded from percentages |
+| `not_applicable` | `notes` | vanilla has it but a server never implements it (client-only, editor or Education Edition content), or it belongs to an actor whose definition the reference server never runs, with the capture that shows so in `notes`; excluded from percentages |
 
 Statuses describe the code on the branch the file is on. Work that only exists on an
 unmerged branch goes in `notes` until it is merged.

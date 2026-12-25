@@ -26,6 +26,7 @@ use crate::world::rules::{Difficulty, WorldTime};
 
 mod horses;
 mod lava;
+mod monsters;
 mod water;
 
 /// Noon and midnight on the world clock.

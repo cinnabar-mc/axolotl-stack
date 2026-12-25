@@ -28,6 +28,8 @@
 //!   unloaded, until the write ends.
 //! - A failed write marks the chunk dirty again. Players and level data are
 //!   part of every pass. Each cause is logged once until a pass succeeds.
+//! - A map without a record is written before every player and chunk, whichever
+//!   save takes them: their items may name it ([`maps::without_record`]).
 //! - Whoever writes the same record next waits for the write in flight
 //!   ([`settle_player`], [`before_final_save`]), so an older copy never lands
 //!   last.
@@ -59,6 +61,7 @@ use crate::entity::mob::persistence::{
     note_exchanges, snapshot_chunks, unsaved_chunks,
 };
 use crate::network::SessionId;
+use crate::server::game::maps;
 use crate::server::game::types::PlayerStores;
 use crate::server::game::{SessionEntityMap, player_record};
 use crate::storage::{ChunkColumn, WorldProvider};
@@ -547,7 +550,9 @@ impl Autosave {
                 continue;
             }
             let stores = stores.clone();
+            let maps = maps::without_record(world);
             self.start(world, Written::Player(uuid), async move {
+                maps.write_first().await;
                 stores.save(uuid, &data).await
             });
         }
@@ -600,7 +605,9 @@ impl Autosave {
                 untouched,
             };
             let provider = provider.clone();
+            let maps = maps::without_record(world);
             self.start(world, written, async move {
+                maps.write_first().await;
                 provider
                     .save_column(pos, dimension, &column)
                     .await

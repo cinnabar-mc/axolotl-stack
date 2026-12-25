@@ -9,7 +9,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::drowned::summon;
 use super::facets::{Arena, SURFACE, block};
-use super::pets::{GROUND, flag, held_count, tame, target, wait, yard};
+use super::pets::{GROUND, WOLF, flag, held_count, tame, target, wait, yard};
 use crate::entity::components::{GameMode, Health, Position};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::flags::ActorFlags;
@@ -17,8 +17,9 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::block_seat::SitOnBlockGoal;
 use crate::entity::mob::components::color::color_of;
 use crate::entity::mob::components::{
-    AvoidMobTypeGoal, BreedableConfig, Gait, KnockbackPower, OcelotAttackGoal, RandomStrollGoal,
-    TameableConfig, TrustingConfig,
+    AvoidMobTypeGoal, BreedableConfig, FollowOwnerGoal, Gait, KnockbackPower, LeapAtTargetGoal,
+    MeleeAttackGoal, OcelotAttackGoal, RandomLookAroundGoal, RandomStrollGoal, TameableConfig,
+    TeleportToOwnerGoal, TrustingConfig,
 };
 use crate::entity::mob::life::pets;
 use crate::entity::mob::state::{Dead, InLove};
@@ -196,6 +197,101 @@ fn cats_and_ocelots_stalk_and_kill_their_prey() {
     a.adult("minecraft:chicken", GROUND + DVec3::X * 4.0);
     a.ticks(60);
     assert_eq!(target(&mut a, cat), None, "cats hunt rabbits only");
+}
+
+/// `behavior.leap_at_target`: without its other ways to attack, each hunter
+/// leaps at the prey three blocks away, 0.4 blocks along and `yd` up in a tick.
+#[test]
+fn cats_ocelots_and_wolves_leap_at_their_prey() {
+    for (identifier, prey) in [
+        (CAT, "minecraft:rabbit"),
+        (OCELOT, "minecraft:chicken"),
+        (WOLF, "minecraft:sheep"),
+    ] {
+        let mut a = yard(52, GameMode::Creative);
+        a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+        let hunter = adult(&mut a, identifier, GROUND);
+        a.world()
+            .entity_mut(hunter)
+            .remove::<(OcelotAttackGoal, MeleeAttackGoal, RandomLookAroundGoal)>();
+        let yd = a.world().get::<LeapAtTargetGoal>(hunter).unwrap().yd;
+        let prey = a.adult(prey, GROUND + DVec3::X * 3.0);
+        a.world().entity_mut(prey).remove::<MobBrain>();
+        let leap = DVec3::new(0.4, f64::from(yd), 0.0);
+        let mut before = a.feet(hunter);
+        wait(&mut a, 1200, identifier, |a| {
+            let step = a.feet(hunter) - before;
+            before += step;
+            step.distance(leap) < 1.0e-3
+        });
+        assert_eq!(target(&mut a, hunter), Some(prey), "{identifier}");
+    }
+}
+
+/// `behavior.teleport_to_owner` of the cat: panicking more than 12 blocks from
+/// its owner it is beside it.
+#[test]
+fn a_panicking_cat_teleports_to_its_owner() {
+    for teleports in [true, false] {
+        let mut a = yard(53, GameMode::Creative);
+        let start = DVec3::new(-10.5, SURFACE, -10.5);
+        let cat = adult(&mut a, CAT, start);
+        tame(&mut a, cat, COD);
+        pets::set_sitting(a.world(), cat, false);
+        a.world().entity_mut(cat).remove::<FollowOwnerGoal>();
+        if !teleports {
+            a.world().entity_mut(cat).remove::<TeleportToOwnerGoal>();
+        }
+        let owner = DVec3::new(20.5, SURFACE, 20.5);
+        a.move_player(owner);
+        a.ticks(20);
+        assert!(a.feet(cat).distance(owner) > 30.0, "it came unhurt");
+        combat::hurt_mob(a.world(), cat, hit(ActorDamageCause::Magic, 1.0));
+        let came = (0..80).any(|_| {
+            a.ticks(1);
+            a.feet(cat).distance(owner) < 8.0
+        });
+        assert_eq!(came, teleports);
+    }
+}
+
+/// `behavior.breed`, `offspring` of the ocelot: two that trust and are fed
+/// have a kitten.
+#[test]
+fn two_trusting_ocelots_have_a_kitten() {
+    let mut a = yard(54, GameMode::Survival);
+    let parents = [0.0, 2.0].map(|z| {
+        let ocelot = adult(&mut a, OCELOT, GROUND + DVec3::Z * z);
+        let world = a.world();
+        let events = &world.get::<MobKind>(ocelot).unwrap().0.events;
+        let trust = events.event("minecraft:on_trust").unwrap();
+        crate::entity::mob::events::fire_event(world, ocelot, &trust, None).unwrap();
+        ocelot
+    });
+    a.ticks(3);
+    for ocelot in parents {
+        let feet = a.feet(ocelot);
+        a.move_player(feet + DVec3::X * 1.5);
+        a.hold(COD, 1);
+        a.interact(ocelot);
+        assert!(a.world().get::<InLove>(ocelot).is_some());
+    }
+    let kitten = |a: &mut Arena| -> Option<Entity> {
+        let world = a.world();
+        let mut query = world.query_filtered::<Entity, With<MobKind>>();
+        query.iter(world).find(|mob| !parents.contains(mob))
+    };
+    wait(&mut a, 590, "a kitten is born", |a| kitten(a).is_some());
+    let kitten = kitten(&mut a).unwrap();
+    let kind = a
+        .world()
+        .get::<MobKind>(kitten)
+        .unwrap()
+        .0
+        .identifier
+        .clone();
+    assert_eq!(&*kind, OCELOT);
+    assert!(flag(&mut a, kitten, actor_flags::BABY));
 }
 
 /// `behavior.panic`: a player's hit makes a cat or an ocelot run.

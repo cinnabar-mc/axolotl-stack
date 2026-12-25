@@ -1,0 +1,16 @@
+# Long runs from seeds 100, 104, 107, 109 and 110, cut down: a sticky piston lets a
+# barrel down on a mob, which was pushed through the floor with what it carried.
+format 1
+seed 100
+players Player1
+0 server /setblock 9 64 14 sticky_piston ["facing_direction"=1]
+0 server /setblock 9 65 14 barrel
+0 server /setblock 10 64 14 redstone_block
+0 server /give Player1 stick 1
+10 server /summon piglin piglin 9.5 65 14.5
+10 server /effect @e[name=piglin] resistance 60 255 true
+10 server /replaceitem entity @e[name=piglin] slot.weapon.mainhand 0 gold_ingot 5
+10 server /setblock 10 64 14 air
+11 Player1 open
+12 Player1 request drop all inv:0
+120 server settle

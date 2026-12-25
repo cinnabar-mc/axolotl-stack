@@ -107,6 +107,7 @@ fn read_again(world: &mut World, pos: IVec3) {
     super::jukebox::forget(world, pos);
     super::utility::forget(world, pos);
     super::operator_blocks::copied(world, pos);
+    super::maps::frame_changed(world, pos);
 }
 
 /// Takes the actor at `pos` out of its chunk, whose block stays or moves with

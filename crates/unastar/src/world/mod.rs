@@ -11,6 +11,7 @@ pub mod light;
 pub mod regional_difficulty;
 pub mod rules;
 pub mod scoreboard;
+pub mod search;
 pub mod weather;
 
 pub use chunk::{Chunk, HeightMapType, SUBCHUNK_COUNT, request_mode};

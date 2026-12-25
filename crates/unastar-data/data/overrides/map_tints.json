@@ -1,0 +1,17 @@
+{
+  "source": "Blocks whose native `mapColor` is transparent because the biome colours them on a map (Bedrock: `minecraft:map_color` of the block documentation has a tint method besides a colour). Which block uses which tint is public reference (minecraft.wiki, 'Block colors' and 'Map'); no BDS map was read. Every other block with a transparent `mapColor` is looked through.",
+  "tints": {
+    "grass": ["minecraft:grass_block", "minecraft:short_grass", "minecraft:fern"],
+    "foliage": [
+      "minecraft:oak_leaves",
+      "minecraft:jungle_leaves",
+      "minecraft:acacia_leaves",
+      "minecraft:dark_oak_leaves",
+      "minecraft:mangrove_leaves",
+      "minecraft:vine"
+    ],
+    "birch": ["minecraft:birch_leaves"],
+    "evergreen": ["minecraft:spruce_leaves"],
+    "water": ["minecraft:water", "minecraft:flowing_water"]
+  }
+}

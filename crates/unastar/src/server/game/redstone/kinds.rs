@@ -239,7 +239,8 @@ pub(crate) enum Analog {
     /// A reading from the block state.
     State(u8),
     /// A container, lectern, item frame or command block: the reading comes
-    /// from its actor.
+    /// from its actor. On a pressed detector rail it is the chest or hopper of
+    /// the minecart (provisional, after public descriptions of both editions).
     Container,
 }
 
@@ -540,6 +541,9 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         | "minecraft:repeating_command_block"
         | "minecraft:chain_command_block" => Analog::Container,
         _ if id.ends_with("shulker_box") || id.ends_with("copper_chest") => Analog::Container,
+        "minecraft:detector_rail" if byte(entry, state, "rail_data_bit") == Some(true) => {
+            Analog::Container
+        }
         _ => Analog::None,
     }
 }

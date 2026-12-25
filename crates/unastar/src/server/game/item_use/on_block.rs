@@ -37,6 +37,7 @@ use crate::server::game::copper::{self, Scrape};
 use crate::server::game::durability::wear_held_predicted;
 use crate::server::game::growth;
 use crate::server::game::lodestone;
+use crate::server::game::placement::is_replaceable;
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::utility::announce_campfire;
 
@@ -103,6 +104,7 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
         id if super::fish_bucket::is_fish_bucket(id) => {
             super::fish_bucket::empty(world, player, slot, &stack, [clicked, ctx.target()])
         }
+        crate::entity::mob::armor_stand::place::ITEM => stand_up(world, &ctx),
         id if crate::entity::vehicle::place::places(world, id) => set_down(world, &ctx, id),
         _ => false,
     }
@@ -250,6 +252,23 @@ fn link_compass(world: &mut World, ctx: &Use) -> bool {
 /// Painting: one of the largest that fit hangs on the clicked face.
 fn hang_painting(world: &mut World, ctx: &Use) -> bool {
     if !painting::hang(world, ctx.clicked, ctx.face) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    true
+}
+
+/// Armor stand: into the clicked block if that gives way, else beside it,
+/// but not hanging from a ceiling (`entity::mob::armor_stand::place`).
+fn stand_up(world: &mut World, ctx: &Use) -> bool {
+    use crate::entity::mob::armor_stand::place::by_player;
+    let pos = if is_replaceable(ctx.block, ctx.state) {
+        ctx.clicked
+    } else {
+        ctx.target()
+    };
+    if ctx.face == DOWN || !by_player(world, ctx.player, pos) {
         return false;
     }
     use_one(world, ctx);

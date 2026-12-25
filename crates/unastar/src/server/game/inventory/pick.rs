@@ -38,12 +38,9 @@ const HOTBAR: usize = 9;
 pub(super) const CREATIVE_PICK_DISTANCE: f64 = 14.0;
 const PICK_DISTANCE: f64 = 8.7;
 
-/// The item a valid pick request selects, or `None` when BDS ignores it.
-pub(super) fn picked_item(
-    world: &World,
-    entity: Entity,
-    pk: &BlockPickRequestPacket,
-) -> Option<ItemStack> {
+/// Whether the block a player picks is near enough; `None` for one that is not
+/// alive.
+pub(super) fn in_reach(world: &World, entity: Entity, pk: &BlockPickRequestPacket) -> Option<bool> {
     if !world
         .get::<Health>(entity)
         .is_some_and(|health| health.current > 0.0)
@@ -52,16 +49,29 @@ pub(super) fn picked_item(
     }
     let creative = world.get::<GameMode>(entity) == Some(&GameMode::Creative);
     let eye = world.get::<Position>(entity)?.0;
-    let at = (pk.position.x, pk.position.y, pk.position.z);
-    let corner = glam::DVec3::new(f64::from(at.0), f64::from(at.1), f64::from(at.2));
+    let corner = glam::DVec3::new(
+        f64::from(pk.position.x),
+        f64::from(pk.position.y),
+        f64::from(pk.position.z),
+    );
     let reach = if creative {
         CREATIVE_PICK_DISTANCE
     } else {
         PICK_DISTANCE
     };
-    if !eye.is_finite() || eye.distance(corner) > reach {
+    Some(eye.is_finite() && eye.distance(corner) <= reach)
+}
+
+/// The item a valid pick request selects, or `None` when BDS ignores it.
+pub(super) fn picked_item(
+    world: &World,
+    entity: Entity,
+    pk: &BlockPickRequestPacket,
+) -> Option<ItemStack> {
+    if !in_reach(world, entity, pk)? {
         return None;
     }
+    let at = (pk.position.x, pk.position.y, pk.position.z);
     let runtime_id = super::super::blocks::block_at(world, at)?;
     if runtime_id == *blocks::AIR {
         return None;
