@@ -42,18 +42,13 @@ ask = []
 recheck = ["^items:minecraft:[^/]+$"]
 
 [[session]]
-id = "B8"
-title = "Pick every block whose item BDS refuses to give (backlog.py finds the rows)"
-work = 2
-
-[[session]]
 id = "I4"
 title = "Bundles"
 work = 5
 ask = ["^items:.*bundle/bundle \\|", "ContainerRegistryCleanupPacket"]
 
 [[session]]
-id = "B11"
+id = "B13"
 title = "Vaults"
 work = 1
 ask = ["^blocks:minecraft:vault \\|"]
@@ -90,6 +85,11 @@ title = "Pistons against a mob or an item with a block behind it"
 work = 1
 ask = ["^systems:world\\.pistons"]
 gaps = ["^systems:world\\.pistons"]
+
+[[session]]
+id = "B11"
+title = "Pick every block whose item BDS refuses to give (backlog.py finds the rows)"
+work = 2
 
 [[session]]
 id = "B2"
@@ -284,7 +284,7 @@ id = "M15"
 title = "Withers, wardens, sculk, shulkers and the dragon's fight"
 work = 3
 ask = ["^entities:minecraft:(wither|warden|shulker|shulker_bullet|ender_crystal|ender_dragon|dragon_fireball|wither_skull\\w*)(/| \\|)",
-  "^systems:mobs\\.game_events", "dragon"]
+  "^systems:mobs\\.(game_events|end_fight) \\|", "dragon"]
 
 [[session]]
 id = "I1"
@@ -311,7 +311,7 @@ recheck = ["^items:.*/repairable$"]
 id = "C1"
 title = "Commands that were never asked"
 work = 1
-ask = ["^commands:", "BDS saves the world by itself"]
+ask = ["^commands:"]
 recheck = ["^commands:"]
 gaps = ["^commands:.*not (measured|captured)"]
 
@@ -346,3 +346,35 @@ work = 2
 ask = ["^worldgen:"]
 recheck = ["^worldgen:bedrock/"]
 gaps = ["absent from the BDS", "unmeasured against BDS"]
+
+# These stand last: they take what the sessions above leave of a block.
+[[session]]
+id = "B5a"
+title = "Blocks that act on their own"
+work = 2
+ask = [
+  "^blocks:minecraft:(target|daylight_detector|daylight_detector_inverted|trip_wire|tripwire_hook|tnt) \\|",
+  "^blocks:minecraft:(potent_sulfur|sponge|wet_sponge|sea_pickle|shelf_mushroom|pale_moss_carpet|pitcher_crop|reeds|cake) \\|",
+  "^blocks:minecraft:(small_dripleaf_block|open_eyeblossom|closed_eyeblossom|mangrove_propagule|grass_block|grass_path) \\|",
+  "^blocks:minecraft:(allow|deny|border_block|slime|honey_block|web|powder_snow|torch|soul_torch|copper_torch) \\|",
+  "^blocks:minecraft:(mob_spawner|bubble_column|structure_void|stonecutter) \\|", "^blocks:minecraft:\\w*copper_door \\|",
+  "^blocks:minecraft:(oak|birch|cherry)_sapling \\| .*bee nest",
+]
+
+[[session]]
+id = "X2"
+title = "Portals"
+work = 2
+ask = ["^blocks:minecraft:(portal|respawn_anchor) \\|"]
+
+[[session]]
+id = "X7"
+title = "The End's doors"
+work = 2
+ask = ["^blocks:minecraft:(end_portal|end_portal_frame|end_gateway) \\|"]
+
+[[session]]
+id = "X5"
+title = "Stops and kills"
+work = 3
+ask = ["^systems:world\\.persistence \\| how often BDS saves"]

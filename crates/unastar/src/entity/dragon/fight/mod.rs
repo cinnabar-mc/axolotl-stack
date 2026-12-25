@@ -275,7 +275,12 @@ fn keep_arena(world: &mut World) {
 /// Whether the columns up to `reach` are there with what is saved in them. Asks
 /// for them; does not wait for one that cannot be read.
 fn ready(world: &mut World, reach: i32) -> bool {
-    columns(reach).fold(true, |ready, column| here(world, column) && ready)
+    let mut ready = true;
+    // Every one is asked for, also after one that is not there.
+    for column in columns(reach) {
+        ready &= here(world, column);
+    }
+    ready
 }
 
 fn here(world: &mut World, column: (i32, i32)) -> bool {

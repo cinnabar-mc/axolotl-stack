@@ -42,7 +42,7 @@ The same holds for `verified`: a named test's file, or a module it uses, has to 
 - Good, because "done" can no longer be read as "checked".
 - Good, because `provisional` means one thing: a question for BDS. A limit of ours that BDS may have too stands in
   `limits` with our number and in `provisional` with the question.
-- Bad, because the visible number falls: 1,644 of 11,263 rows are checked, where 8,023 are done or verified.
+- Bad, because the visible number falls: 1,856 of 11,199 rows are checked, where 10,294 are done or verified.
 - Bad, because the check sees that a test opens a recording, not what it compares. Reviewers still read the test.
 - Bad, because a new way to get an item has to be added to the check by hand if no table shows it, as signing a book is.
 

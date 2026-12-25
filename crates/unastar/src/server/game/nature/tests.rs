@@ -344,7 +344,8 @@ fn potent_sulfur_follows_the_blocks_around_it() {
     assert!(effects.active.contains_key(&EffectType::NAUSEA));
 
     set_block(h.world(), sulfur - IVec3::Y, *LAVA, false);
-    ticks(&mut h, 2);
+    // Under water it looks once a second.
+    ticks(&mut h, 21);
     assert_eq!(is(&mut h), StateValue::Str("continuous"));
     let magma = plain("minecraft:magma");
     set_block(h.world(), sulfur - IVec3::Y, magma, false);
@@ -426,7 +427,13 @@ fn places(h: &mut Replay, item: &str, state: u32, clicked: IVec3, at: IVec3) -> 
         face: 1,
     };
     commit_block_event(h.world(), &placed);
-    h.world().block_at(at) == Some(state)
+    // The block; a border block takes its shape from what is beside it.
+    let registry = BlockRegistry::vanilla();
+    let there = h
+        .world()
+        .block_at(at)
+        .and_then(|there| registry.block_id(there));
+    there == registry.block_id(state)
 }
 
 /// Allow, deny and border blocks are for an operator in creative mode, to place and

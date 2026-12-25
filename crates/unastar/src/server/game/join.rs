@@ -351,12 +351,20 @@ fn send_inventory(world: &World, entity: Entity, select_slot: bool) {
     let encode = |stack: &crate::item::ItemStack| {
         wire_item(stack, block_ids).expect("registered player stack has encodable fields")
     };
-    let main = world
-        .get::<MainInventory>(entity)
-        .expect("player inventory");
-    let armour = world.get::<ArmourInventory>(entity).expect("player armour");
-    let offhand = world.get::<OffhandSlot>(entity).expect("player offhand");
-    let ui = world.get::<PlayerUi>(entity).expect("player UI");
+    // Every player joins with all of them (`spawn_player`).
+    let (Some(main), Some(armour), Some(offhand), Some(ui), Some(held)) = (
+        world.get::<MainInventory>(entity),
+        world.get::<ArmourInventory>(entity),
+        world.get::<OffhandSlot>(entity),
+        world.get::<PlayerUi>(entity),
+        world.get::<HeldSlot>(entity),
+    ) else {
+        tracing::error!(
+            ?entity,
+            "A player without all its inventories is not sent them"
+        );
+        return;
+    };
     let empty_item = CerealizerNetworkItemStackDescriptorSerializedData::default();
     let mut armour_slots = Vec::with_capacity(5);
     armour_slots.extend(armour.slots().iter().map(&encode));
@@ -377,9 +385,8 @@ fn send_inventory(world: &World, entity: Entity, select_slot: bool) {
             storage_item: empty_item.clone(),
         }));
     }
-    let held_slot = world.get::<HeldSlot>(entity).expect("player held slot").0;
     let _ = session.send(McpePacket::from(jolyne::valentine::PlayerHotbarPacket {
-        selected_slot: u32::from(held_slot),
+        selected_slot: u32::from(held.0),
         container_id: INVENTORY_WINDOW,
         shouldselectslot: select_slot,
     }));

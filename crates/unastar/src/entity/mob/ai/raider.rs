@@ -59,7 +59,7 @@ impl GoalContext<'_> {
 
     // ----- behavior.move_to_village -----
 
-    pub(super) fn to_village_can_start(&mut self) -> bool {
+    pub(super) fn go_to_village_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<MoveToVillageGoal>() else {
             return false;
         };
@@ -99,14 +99,14 @@ impl GoalContext<'_> {
         found
     }
 
-    pub(super) fn to_village_start(&mut self) {
+    pub(super) fn go_to_village_start(&mut self) {
         let speed = self
             .config::<MoveToVillageGoal>()
             .map_or(1.0, |goal| goal.speed_multiplier);
         self.follow_staged(speed);
     }
 
-    pub(super) fn to_village_can_continue(&self) -> bool {
+    pub(super) fn go_to_village_can_continue(&self) -> bool {
         self.config::<MoveToVillageGoal>().is_some()
             && self.config::<AttackTarget>().is_none()
             && !self.nav.is_done()

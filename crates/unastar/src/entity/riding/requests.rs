@@ -200,7 +200,7 @@ type TextDue = Or<(With<LooksAt>, With<RideText>)>;
 
 /// What the button to use `target` says to `player`, if using it does
 /// something.
-fn text_of<'w>(world: &'w World, player: Entity, target: Entity) -> Option<&'w Arc<str>> {
+fn text_of(world: &World, player: Entity, target: Entity) -> Option<&Arc<str>> {
     if may_mount(world, player, target) {
         return world
             .get::<RideableConfig>(target)

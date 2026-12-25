@@ -36,6 +36,7 @@ use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
 use unastar_data::actor_components::body::LeashSpringType;
 
+use super::MobKind;
 use super::ai::{set_flag, wire_actor_id};
 use super::components::leash::LostLeashableTo;
 use super::components::{LeashRules, LeashableConfig};
@@ -154,6 +155,11 @@ pub fn attach(world: &mut World, mob: Entity, holder: Entity) -> bool {
     let fresh = world.get::<Leashed>(mob).is_none();
     hold(world, mob, holder, rules, config.unleash_on_removal);
     mark_exchanged(world, mob);
+    // The record of `mob` names a mob that holds it (a trader), so storage must
+    // have that one too.
+    if world.get::<MobKind>(holder).is_some() && world.get::<MobUniqueId>(holder).is_none() {
+        mark_exchanged(world, holder);
+    }
     if fresh && let Some(event) = &config.on_leash {
         fire_self_event(world, mob, event, Some(holder));
     }

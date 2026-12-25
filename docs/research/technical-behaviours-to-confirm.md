@@ -110,6 +110,7 @@ What BDS 1.26.51 really duplicates, so that each one can be left out knowingly o
 | D19 | Two endermen and one block, two mobs and one item, a mob that dies in the tick it picks something up | open |
 | D20 | What stays of a furnace's stored experience and of a brewing stand's fuel when they break, and whether brewing with dragon's breath leaves a bottle | open |
 | D21 | A chest that a piston is moving when an explosion reaches it: whether the chest or what it holds is left, and where | open |
+| D22 | Where the items of a player fall that dies in a boat or minecart, and what is left of the lead of a boat that breaks | open |
 
 ## Finding and placing generated things
 

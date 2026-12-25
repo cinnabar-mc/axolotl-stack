@@ -1861,7 +1861,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FollowCaptain => self.captain_can_start(),
             Goal::HoldGround => self.hold_can_start(),
             Goal::RandomBlock => self.random_block_can_start(),
-            Goal::MoveToVillage => self.to_village_can_start(),
+            Goal::MoveToVillage => self.go_to_village_can_start(),
             Goal::Cheer => self.config::<CelebrateGoal>().is_some(),
             Goal::KnockbackRoar => self.knockback_roar_can_start(),
             Goal::CheerSurvival => self.survival_can_start(),
@@ -1894,7 +1894,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::PlayDead => self.play_dead_can_start(),
             goal @ (Goal::Croak | Goal::EatMob) => self.frog_can_start(goal),
             Goal::HomeRestriction => self.restriction_can_start(),
-            Goal::MoveToBlock => self.to_block_can_start(),
+            Goal::MoveToBlock => self.go_to_block_can_start(),
             Goal::RandomHover => self.random_hover_can_start(),
             Goal::RandomFly => self.random_fly_can_start(),
             Goal::CircleAnchor => self.circle_can_start(),
@@ -1939,7 +1939,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::RunAround => self.run_around_can_run(),
             Goal::RideTamed => self.ride_tamed_can_run(),
             Goal::RiseToLiquidLevel => self.rise_can_run(),
-            Goal::MoveToLiquid => self.to_liquid_can_start(),
+            Goal::MoveToLiquid => self.go_to_liquid_can_start(),
             Goal::LookAroundAndSit => self.sit_can_start(),
             Goal::SitOnBlock => self.seat_can_start(),
             Goal::FollowCaravan => self.caravan_can_start(),
@@ -1968,7 +1968,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::PlayDead => self.play_dead_can_continue(),
             goal @ (Goal::Croak | Goal::EatMob) => self.frog_can_continue(goal),
             Goal::HomeRestriction | Goal::RandomHover | Goal::RandomFly => !self.nav.is_done(),
-            Goal::MoveToBlock => self.to_block_can_continue(),
+            Goal::MoveToBlock => self.go_to_block_can_continue(),
             Goal::CircleAnchor => self.circle_can_start(),
             Goal::Swoop => self.swoop_can_continue(),
             Goal::GuardianAttack => self.beam_can_continue(),
@@ -2052,7 +2052,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FollowCaptain => self.captain_can_continue(),
             Goal::HoldGround => self.hold_can_continue(),
             Goal::RandomBlock => self.random_block_can_continue(),
-            Goal::MoveToVillage => self.to_village_can_continue(),
+            Goal::MoveToVillage => self.go_to_village_can_continue(),
             Goal::Cheer => self.cheer_can_continue(),
             Goal::KnockbackRoar => self.knockback_roar_can_continue(),
             Goal::CheerSurvival => self.survival_can_continue(),
@@ -2072,7 +2072,7 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.breeze_can_continue(goal)
             }
             Goal::RiseToLiquidLevel => self.rise_can_run(),
-            Goal::MoveToLiquid => self.to_liquid_can_continue(),
+            Goal::MoveToLiquid => self.go_to_liquid_can_continue(),
             Goal::LookAroundAndSit => self.sit_can_continue(),
             Goal::SitOnBlock => self.seat_can_continue(),
             Goal::FollowCaravan => self.caravan_can_continue(),
@@ -2256,7 +2256,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FollowCaptain => self.captain_start(),
             Goal::HoldGround => self.nav.stop(self.movement),
             Goal::RandomBlock => self.random_block_start(),
-            Goal::MoveToVillage => self.to_village_start(),
+            Goal::MoveToVillage => self.go_to_village_start(),
             Goal::Cheer => self.cheer_start(),
             Goal::KnockbackRoar => self.knockback_roar_start(),
             Goal::CheerSurvival => self.survival_start(),
@@ -2289,7 +2289,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::PlayDead => self.play_dead_start(),
             goal @ (Goal::Croak | Goal::EatMob) => self.frog_start(goal),
             Goal::HomeRestriction => self.restriction_start(),
-            Goal::MoveToBlock => self.to_block_start(),
+            Goal::MoveToBlock => self.go_to_block_start(),
             Goal::RandomHover => {
                 let speed = self
                     .config::<RandomHoverGoal>()
@@ -2343,7 +2343,7 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::Roll
             | Goal::SearchAndDig) => self.land_start(goal),
             Goal::RiseToLiquidLevel => {}
-            Goal::MoveToLiquid => self.to_liquid_start(),
+            Goal::MoveToLiquid => self.go_to_liquid_start(),
             Goal::LookAroundAndSit => self.sit_start(),
             Goal::SitOnBlock => self.seat_start(),
             Goal::FollowCaravan => self.caravan_start(),
@@ -2427,7 +2427,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::HomeRestriction | Goal::RandomHover | Goal::RandomFly => {
                 self.nav.stop(self.movement)
             }
-            Goal::MoveToBlock => self.to_block_stop(),
+            Goal::MoveToBlock => self.go_to_block_stop(),
             Goal::CircleAnchor => {}
             Goal::Swoop => self.swoop_stop(),
             Goal::GuardianAttack => self.beam_stop(),
@@ -2510,7 +2510,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::SummonEntity => self.summon_stop(),
             Goal::SendEvent => self.send_event_stop(),
             Goal::RiseToLiquidLevel => {}
-            Goal::MoveToLiquid => self.to_liquid_stop(),
+            Goal::MoveToLiquid => self.go_to_liquid_stop(),
             Goal::LookAroundAndSit => self.sit_stop(),
             Goal::SitOnBlock => self.seat_stop(),
             Goal::FollowCaravan => self.caravan_stop(),
@@ -2580,7 +2580,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::PlayDead => self.play_dead_tick(),
             goal @ (Goal::Croak | Goal::EatMob) => self.frog_tick(goal),
             Goal::HomeRestriction | Goal::RandomHover | Goal::RandomFly => {}
-            Goal::MoveToBlock => self.to_block_tick(),
+            Goal::MoveToBlock => self.go_to_block_tick(),
             Goal::CircleAnchor => self.circle_tick(),
             Goal::Swoop => self.swoop_tick(),
             Goal::GuardianAttack => self.beam_tick(),

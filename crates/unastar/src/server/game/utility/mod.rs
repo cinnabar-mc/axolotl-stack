@@ -405,14 +405,13 @@ pub(crate) fn bee_returned(world: &mut World, bee: Entity, pos: IVec3) {
 /// its item. Returns whether it is a hive.
 pub(crate) fn placed_hive(
     world: &mut World,
-    player: Entity,
+    held: Option<&ItemStack>,
     pos: IVec3,
     block: &BlockEntry,
 ) -> bool {
     let hive = Kind::of(block) == Some(Kind::Hive);
     if hive {
-        let held = super::item_use::held(world, player).map(|(_, stack)| stack);
-        beehive::placed(world, pos, held.as_ref());
+        beehive::placed(world, pos, held);
     }
     hive
 }

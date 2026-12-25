@@ -49,6 +49,9 @@ pub enum WardenError {
 
 impl ComponentError for WardenError {}
 
+/// A sound that plays as anger rises, and the condition it needs.
+pub type AngerSound = (Option<Arc<Expr>>, Arc<str>);
+
 /// `minecraft:anger_level`: how much a nuisance angers the mob, and when that
 /// is enough.
 #[derive(Component, Debug, Clone)]
@@ -66,7 +69,7 @@ pub struct AngerConfig {
     /// Who can be a nuisance, as `other`.
     pub nuisance: Filter,
     /// The first sound whose condition holds plays as its anger rises.
-    pub sounds: Arc<[(Option<Arc<Expr>>, Arc<str>)]>,
+    pub sounds: Arc<[AngerSound]>,
     /// It lets go of a target it is no longer angry at.
     pub drops_calm_targets: bool,
 }

@@ -16,7 +16,8 @@
 //! A `minecraft:despawn` with `filters` replaces all of this: the mob
 //! despawns on the tick its filters pass ([`despawn_mobs_by_filters`]), and
 //! with `remove_child_entities` the mobs it leads go with it (the wandering
-//! trader's llamas; one that was taken off its lead stays).
+//! trader's llamas; one that was taken off its lead stays). A tamed one is a
+//! player's, maybe with a chest on it, and is let go instead (ours; not measured).
 //!
 //! Unloading a chunk does not despawn its mobs; they are saved with it.
 
@@ -31,6 +32,8 @@ use crate::entity::mob::components::DespawnConfig;
 use crate::entity::mob::constants::{
     DESPAWN_SHORT_TICK_RANGE, DESPAWN_SHORT_TICK_RANGE_DISTANCE, TICKS_PER_SECOND,
 };
+use crate::entity::mob::leash;
+use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::state::{Dead, Persistent};
 use crate::world::ecs::ChunkLoadConfig;
 
@@ -157,8 +160,12 @@ pub fn despawn_mobs_by_filters(
     });
     for (mob, with_led) in gone.drain(..) {
         if with_led {
-            for led in crate::entity::mob::leash::held_by(world, mob) {
-                world.despawn(led);
+            for led in leash::held_by(world, mob) {
+                if is_tamed(world, led) {
+                    leash::release(world, led, None);
+                } else {
+                    world.despawn(led);
+                }
             }
         }
         // It may have gone with the one that led it.

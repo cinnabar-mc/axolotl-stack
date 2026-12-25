@@ -304,13 +304,15 @@ pub fn decode_table(name: &str, value: &Value) -> Result<TradeTable> {
 }
 
 /// Draw the offers of a new trader, those of every tier at once (a saved BDS
-/// villager of the first tier holds the offers of all five). A trade the
-/// caller cannot make (no choice passes its filter, or an explorer map, which
-/// gives no item) is passed over for another of its group.
+/// villager of the first tier holds the offers of all five). A trade that cannot
+/// be made is passed over for another of its group: no choice passes its filter,
+/// or it gives an explorer map ([`LootDrop::explorer_map`]) to a destination for
+/// which `leads_to` says that the world has none.
 pub fn draw(
     table: &TradeTable,
     trader: &dyn FilterContext,
     items: &dyn LootContext,
+    leads_to: &dyn Fn(&str) -> bool,
     rng: &mut impl Rng,
 ) -> Result<Vec<DrawnTrade>, LootError> {
     let mut out = Vec::new();
@@ -324,7 +326,7 @@ pub fn draw(
                     None => 0,
                 };
                 let trade = left.remove(index);
-                if let Some(drawn) = draw_trade(trade, tier, trader, items, rng)? {
+                if let Some(drawn) = draw_trade(trade, tier, trader, items, leads_to, rng)? {
                     out.push(drawn);
                     wanted -= 1;
                 }
@@ -352,13 +354,19 @@ fn draw_trade(
     tier: usize,
     trader: &dyn FilterContext,
     items: &dyn LootContext,
+    leads_to: &dyn Fn(&str) -> bool,
     rng: &mut impl Rng,
 ) -> Result<Option<DrawnTrade>, LootError> {
     let Some(given) = pick(&trade.gives, trader, rng) else {
         return Ok(None);
     };
     let sold = make(given, items, rng)?;
-    if sold.item.count == 0 {
+    let nowhere = sold
+        .item
+        .explorer_map
+        .as_deref()
+        .is_some_and(|to| !leads_to(to));
+    if sold.item.count == 0 || nowhere {
         return Ok(None);
     }
     let mut wants = Vec::with_capacity(trade.wants.len());
@@ -542,6 +550,7 @@ mod tests {
             table,
             &Trader(4.0),
             &Items,
+            &|to| to == "mansion",
             &mut StdRng::seed_from_u64(seed),
         )
         .unwrap()
@@ -587,6 +596,18 @@ mod tests {
             assert_eq!(drawn.len(), 1);
             assert_eq!(drawn[0].gives.item_id, "a:spruce");
         }
+    }
+
+    #[test]
+    fn a_map_to_a_place_the_world_has_is_sold() {
+        let map = |to: &str| {
+            simple(json!({"item": "a:map", "functions": [
+                {"function": "exploration_map", "destination": to}]}))
+        };
+        let table = one(json!([map("monument"), map("mansion")]), json!(2));
+        let drawn = drawn(&table, 1);
+        assert_eq!(drawn.len(), 1);
+        assert_eq!(drawn[0].gives.explorer_map.as_deref(), Some("mansion"));
     }
 
     #[test]

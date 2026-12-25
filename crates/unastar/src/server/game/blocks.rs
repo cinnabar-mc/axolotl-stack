@@ -818,14 +818,28 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
                     Some(registry.get_by_runtime_id(current)?.string_id.clone())
                 });
             let held_item = held_item(world, *entity).map(|stack| stack.item_id().to_owned());
-            // Told now: this runs after the tick's batch.
+            let held = self::held_item(world, *entity);
+            // BDS 1.26.51 answers a placement with the inventory, the click
+            // corrections, the placed blocks, their actors' data and then the
+            // sound (`testdata/bds-placements*.json`). Told now: this runs after
+            // the tick's batch.
             together::together(world, |world| {
                 set_block(world, pos, *block_id, false);
                 to_block(world, pos, *block_id, GameEvent::BlockPlace, Some(*entity));
                 if let Some((above, upper_state)) = upper {
                     set_block(world, above, upper_state, false);
                 }
+                use_up_placed(world, *entity);
+                super::inventory::resync_inventory(world, *entity);
+                let clicked = IVec3::new(clicked.0, clicked.1, clicked.2);
+                click_corrections(world, *entity, clicked, *face);
             });
+            let item = held.as_ref().map(|item| (item, *face));
+            super::containers::placed(world, pos, item);
+            super::block_actors::placed(world, *entity, pos, held.as_ref());
+            if let Some((other, _)) = upper {
+                super::block_actors::placed(world, *entity, other, held.as_ref());
+            }
             // BDS plays a bed's place sound at its head (a straw bed's at its
             // foot).
             let sound_at = match upper {
@@ -851,42 +865,28 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             if !measured {
                 place_sound(world, sound_at, *block_id, held_block, merged_slab);
             }
-            let held = self::held_item(world, *entity);
-            let item = held.as_ref().map(|item| (item, *face));
-            super::containers::placed(world, pos, item);
-            super::block_actors::placed(world, *entity, pos);
-            if let Some((other, _)) = upper {
-                super::block_actors::placed(world, *entity, other);
-            }
+            super::signs::edit_placed(world, *entity, pos);
             super::golems::block_placed(world, pos);
             super::growth::moss_placed(world, pos);
             super::wither::block_placed(world, pos);
-            if world
-                .get::<crate::entity::components::GameMode>(*entity)
-                .is_some_and(|mode| !mode.instant_break())
-            {
-                let slot = usize::from(
-                    world
-                        .get::<crate::entity::components::HeldSlot>(*entity)
-                        .unwrap()
-                        .0,
-                );
-                let mut inventory = world
-                    .get_mut::<crate::entity::components::MainInventory>(*entity)
-                    .unwrap();
-                let item = inventory.0.item_mut(slot).unwrap();
-                *item = item.grow(-1);
-            }
-            super::inventory::resync_inventory(world, *entity);
-            click_corrections(
-                world,
-                *entity,
-                IVec3::new(clicked.0, clicked.1, clicked.2),
-                *face,
-            );
         }
         _ => {}
     }
+}
+
+/// A player outside creative has one less of the block it placed.
+fn use_up_placed(world: &mut World, player: Entity) {
+    use crate::entity::components::{GameMode, HeldSlot, MainInventory};
+    if world
+        .get::<GameMode>(player)
+        .is_none_or(|mode| mode.instant_break())
+    {
+        return;
+    }
+    let slot = usize::from(world.get::<HeldSlot>(player).unwrap().0);
+    let mut inventory = world.get_mut::<MainInventory>(player).unwrap();
+    let item = inventory.0.item_mut(slot).unwrap();
+    *item = item.grow(-1);
 }
 
 /// The block corrections BDS sends the clicking player after every block
@@ -1749,8 +1749,11 @@ pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_
         layer: stored.layer.filter(|_| was_dry),
         ..stored
     };
-    show(world, &block_layer, pos, false);
-    super::block_update::world_changed(world, pos, true);
+    // Told when this returns, as [`set_block`]'s are.
+    together::together(world, |world| {
+        show(world, &block_layer, pos, false);
+        super::block_update::world_changed(world, pos, true);
+    });
 }
 
 /// Whether neither the block nor the liquid layer at `pos` holds a liquid.
@@ -2166,15 +2169,14 @@ pub(crate) fn destroyed(world: &mut World, pos: IVec3, state: u32) {
 /// `/fill … destroy` do: viewers see the break particles, the block becomes
 /// air, and its tool-less drops and any container contents fall as items
 /// (BDS's order: `LevelEvent` 2001, `UpdateBlock`, `AddItemActor`). Ore gives
-/// its experience and an infested block its silverfish.
+/// its experience and an infested block its silverfish. The viewers are told when
+/// this returns, as by [`set_block`].
 pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
-    destroy(world, pos, None, |world| {
-        write_block(world, pos, *blocks::AIR, false);
-    });
+    destroy_block_by(world, pos, None);
 }
 
-/// [`destroy_block`] for a caller that sends the cleared block itself:
-/// `clear` writes the air.
+/// [`destroy_block`] for a caller that sends the cleared block itself, or leaves
+/// it to the tick's batch (`/fill`): `clear` writes the air.
 pub(crate) fn destroy_block_with(world: &mut World, pos: IVec3, clear: impl FnOnce(&mut World)) {
     destroy(world, pos, None, clear);
 }
@@ -2185,8 +2187,10 @@ pub(crate) fn destroy_block_by(
     pos: IVec3,
     tool: Option<&crate::item::ItemStack>,
 ) {
-    destroy(world, pos, tool, |world| {
-        write_block(world, pos, *blocks::AIR, false);
+    together::together(world, |world| {
+        destroy(world, pos, tool, |world| {
+            write_block(world, pos, *blocks::AIR, false);
+        });
     });
 }
 

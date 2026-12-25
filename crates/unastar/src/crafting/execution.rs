@@ -1397,7 +1397,8 @@ mod tests {
                     "recipe {id}"
                 );
                 assert_eq!(template.runtime_id, wire.block_runtime_id, "recipe {id}");
-                assert_eq!(template.user_data(), wire.user_data_buffer, "recipe {id}");
+                // As stored: what a client is sent of a bundle names its container.
+                assert_eq!(template.nbt(), Some(&wire.user_data_buffer), "recipe {id}");
                 assert_eq!(template.net_id, 0, "recipe {id}");
             }
         }

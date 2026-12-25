@@ -167,7 +167,7 @@ def assign(rows: dict[str, dict], sessions: Sessions) -> dict[str, list[tuple[st
             open_rows[row] = [(sessions.asks(row, text), text) for text in texts]
         elif column(entry) == 'done, own tests':
             item = row.removeprefix('items:').split('/')[0] if row.startswith('items:') else None
-            open_rows[row] = [('B8' if item in unknown else sessions.of('recheck', row), None)]
+            open_rows[row] = [('B11' if item in unknown else sessions.of('recheck', row), None)]
     return open_rows
 
 

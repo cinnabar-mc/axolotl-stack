@@ -66,7 +66,7 @@ class Backlog(unittest.TestCase):
     def test_an_item_bds_refuses_to_give_is_asked_by_picking_its_block(self):
         text = STATUS.replace('dead_bush', '"minecraft:oak_double_slab"')
         found = backlog.assign(backlog.parse('items', backlog.split('items', text)), backlog.Sessions(SESSIONS))
-        self.assertEqual(found['items:minecraft:oak_double_slab'], [('B8', None)])
+        self.assertEqual(found['items:minecraft:oak_double_slab'], [('B11', None)])
 
     def test_settling_moves_our_limits_and_keeps_everything_else(self):
         text, moved = settle.settled('blocks', STATUS, backlog.Sessions(SESSIONS, OURS), set())

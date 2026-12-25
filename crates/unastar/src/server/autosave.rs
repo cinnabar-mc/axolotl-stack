@@ -13,7 +13,8 @@
 //!    chunks in which something may have changed hands during step 1 (at most
 //!    [`MAX_CLOSING_CHUNKS`]): the *closing tick*. An item that moved between a
 //!    player and a chest meanwhile is then stored in one of them. How the
-//!    dragon fight stands and which portals there are is copied in the same tick;
+//!    dragon fight stands and which portals and raids there are is copied in the
+//!    same tick;
 //! 3. the level data, once those writes ended, so every saved mob has the
 //!    unique id its scores are stored under;
 //! 4. a checkpoint of the world provider.
@@ -931,13 +932,11 @@ impl Autosave {
                 }
                 if let Some(mut entity) = chunk.get_mut(world) {
                     entity.remove::<SaveInFlight>();
-                    if !saved {
-                        if let Some(mut flags) = entity.get_mut::<ChunkStateFlags>() {
-                            if untouched && !flags.is_dirty() {
-                                flags.mark_untouched();
-                            } else {
-                                flags.mark_dirty();
-                            }
+                    if !saved && let Some(mut flags) = entity.get_mut::<ChunkStateFlags>() {
+                        if untouched && !flags.is_dirty() {
+                            flags.mark_untouched();
+                        } else {
+                            flags.mark_dirty();
                         }
                     }
                     if let Some(mut store) = entity.get_mut::<ChunkActorStore>() {

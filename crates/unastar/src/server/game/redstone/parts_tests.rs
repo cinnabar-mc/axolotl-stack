@@ -160,6 +160,10 @@ fn a_trapped_chest_closed_while_it_is_away_gives_no_power() {
 #[test]
 fn a_daylight_detector_reads_the_sun() {
     let mut h = server();
+    // The world's platform is over the cell: a hole in it lets the sun in.
+    for y in 0..16 {
+        write_block(h.world(), CELL.with_y(y), plain("minecraft:air"), false);
+    }
     let at = |h: &mut Replay, time: i64| {
         h.world().resource_mut::<WorldTime>().ticks = time;
         ticks(h, 21);
@@ -332,7 +336,7 @@ fn a_shot_dripleaf_drops_and_power_lifts_it() {
 /// The state of a piston that looks along `facing`.
 fn piston(facing: super::super::block_update::support::Face) -> u32 {
     state(
-        "piston",
+        "minecraft:piston",
         &json!({ "facing_direction": super::kinds::piston_facing_value(facing) }),
     )
 }
@@ -348,7 +352,12 @@ fn a_block_saved_in_motion_lands_when_its_chunk_loads() {
     let goal = CELL + IVec3::X * 2;
     write_block(h.world(), CELL, piston(Face::East), false);
     write_block(h.world(), CELL + IVec3::X, *STONE, false);
-    set_block(h.world(), CELL - IVec3::X, plain("redstone_block"), false);
+    set_block(
+        h.world(),
+        CELL - IVec3::X,
+        plain("minecraft:redstone_block"),
+        false,
+    );
     let moving = (0..10).any(|_| {
         h.tick();
         is(&mut h, goal, "minecraft:moving_block")
@@ -380,11 +389,16 @@ fn either_of_two_pistons_wins_the_gap_between_them() {
     for cell in &cells {
         write_block(h.world(), *cell, piston(Face::East), false);
         write_block(h.world(), *cell + IVec3::X, *STONE, false);
-        write_block(h.world(), *cell + IVec3::X * 3, plain("dirt"), false);
+        write_block(
+            h.world(),
+            *cell + IVec3::X * 3,
+            plain("minecraft:dirt"),
+            false,
+        );
         write_block(h.world(), *cell + IVec3::X * 4, piston(Face::West), false);
     }
     for cell in &cells {
-        let power = plain("redstone_block");
+        let power = plain("minecraft:redstone_block");
         set_block(h.world(), *cell - IVec3::X, power, false);
         set_block(h.world(), *cell + IVec3::X * 5, power, false);
     }

@@ -276,7 +276,7 @@ impl GoalContext<'_> {
     fn seek_can_continue(&self, goal: Goal) -> bool {
         self.seek_of(goal).is_some_and(|(seek, water)| {
             let close = self.body.feet.distance(self.states.shore.target) <= seek.radius;
-            !self.nav.is_done() && !(close && self.in_water() == water)
+            !(self.nav.is_done() || close && self.in_water() == water)
         })
     }
 
