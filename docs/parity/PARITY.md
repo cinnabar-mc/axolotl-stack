@@ -489,7 +489,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - fireballs start at the middle of the blaze plus their offset, one block ahead; spread as measured for arrows: `minecraft:blaze/shooter`
 - fired as it turns down onto the perch, not when it touches it: `minecraft:ender_dragon/on_start_landing`
 - fired in the tick after its health ran out, with the Death event: `minecraft:ender_dragon/on_death`
-- first_founding_reward is not read: on BDS the players in a new village had no standing for it (village_standings.json); what else it may give is not known: `minecraft:villager_v2/dweller`
 - flowing water carries a boat no player is in with the push it gives a dropped item, and one with a player in it not at all: `minecraft:boat/buoyant`, `minecraft:chest_boat/buoyant`
 - food goes to its hand; the published description names its inventory: `minecraft:panda/giveable`
 - food that calms a wild mount heals it with the same item: `minecraft:donkey/healable`, `minecraft:horse/healable`, `minecraft:mule/healable`, `minecraft:zombie_horse/healable`
@@ -2228,10 +2227,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - /packstack client lists the world's packs above the vanilla ones: `platform.resource_packs`
 - /weather without a duration lasts 6000 to 18000 ticks: `world.weather`
 - 48,000 ticks at most, and that a raid is lost with the last villager (Minecraft Wiki): `mobs.raids`
-- BDS's records of a village are read and written with the tag types and keys of the Minecraft Wiki (the recorded sessions kept neither); golems are in the second list of dwellers and cats in the fourth, a bell is written as if there were none, and every job site as the fletcher's: `mobs.villages`
 - Bad Omen turns into Trial Omen, 15 minutes for each of its levels, near a trial spawner that is not ominous, and Trial Omen makes one ominous (Minecraft Wiki, Java Edition): `player.status_effects`
 - Fire Protection shortens burning and Blast Protection lessens an explosion's push by 15 % a level of the highest piece worn (Minecraft Wiki): `crafting.enchantments`
 - Infested lets 1 or 2 silverfish out at one hit in ten, a Wind Charged death bursts with power 3 to 5, a Weaving one leaves 2 or 3 cobwebs in the blocks around, a mob's only with mobGriefing on, an Oozing one 2 slimes of the middle size; silverfish and slimes are spared (Minecraft Wiki, Java Edition): `player.status_effects`
+- PDTick is written as 0: BDS has it some 1,200 ticks ahead in a village it loaded from disk: `mobs.villages`
 - Raid Omen has no level, as the player definition gives it none: `mobs.raids`
 - SetActorLink: one per ride and client, the first rider as riding, the others as passengers, immediate never set; an AddActor lists the links to its riders and to its mount: `mobs.riding`
 - `tile.bed.notValid` comes between the search at the lost bed and the one at the world spawn: `player.death_respawn`
@@ -2531,6 +2530,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the state of loose actors that no BDS record shows is saved under tags of ours: PickupDelay and ThrowDelay (item), FallStart and FallDamage (falling block), FlightTicks, StuckTicks, Critical, enchantPiercing, Item, EyeGoal, Fireworks and ThrownInRun (projectiles): `world.persistence`
 - the statuses of refused trades, but for an offer that is used up and two trades by one click: `crafting.trading`
 - the tridents' enchantments act with the numbers of minecraft:trident/throwable: `crafting.enchantments`
+- the villager tags HasResupplied, Riches and NearbyCuredDiscount are written as of one nothing happened to; IsInRaid and ReactToBell are set while its village is raided and while it hides from a bell: `mobs.villages`
 - the walk to the holder ranks after priority 1 (panic), ends 2 blocks from the holder and searches a path every 10 ticks, up to every 160 while it finds none: `mobs.leads`
 - the wither appears 0.55 over the foot's bottom: `mobs.wither_summoning`
 - the wither's boss bar is the ender dragon's but for its name (protocol BossEventPacket): `interface.titles_hud`
@@ -2552,7 +2552,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - what a mob sets or takes, and what a dispenser pours, scoops, lights or places, is heard as a player's: `mobs.game_events`
 - what a player drops that dies on a mount falls no lower than from the feet of the mount: `player.death_respawn`
 - what a player sets off from afar (a projectile, a potion, its death by Weaving, lightning it calls) changes a block where it could place or break there itself, in survival or creative; a player that has left the server changes nothing, what a mob shot follows mobGriefing also when the mob is gone: `player.abilities_permissions`
-- what a village thinks of a player does not fade: BDS's had not after four minutes, but its records name a time 12,000 and one 120,000 ticks after the village began: `mobs.villages`
 - what an item's minecraft:damage says is added to the hand damage of a pack's player: `platform.addons`
 - what bone meal grows, and how often, follows public references (each plant's row in blocks): `player.block_placing`
 - what keeps a player from player-idle-timeout: turning, its own movement keys, jumping, sneaking; the message of that kick: `platform.server_config`
