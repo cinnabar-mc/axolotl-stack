@@ -19,7 +19,9 @@ use super::villager::{
     UNSKILLED, VILLAGER, WORK, claims, family, fire, look, put, put_bed, village, villager,
 };
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{DroppedItem, GameMode, ItemEntityStack, PlayerUuid, Position};
+use crate::entity::components::{
+    DroppedItem, GameMode, Health, ItemEntityStack, PlayerUuid, Position,
+};
 use crate::entity::mob::ai::flower::Offers;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::RandomStrollGoal;
@@ -185,6 +187,63 @@ fn a_village_remembers_a_player_over_a_reload() {
     assert_eq!(standing(&mut a, id), before - 6);
 }
 
+/// As seen on BDS 1.26.51: a blow at a grown villager costs 1 and one at a child 3,
+/// the deadly one 2 for either and nothing on top; -30 is the least. The death of a
+/// golem that somebody summoned costs nothing.
+#[test]
+fn blows_and_deaths_cost_what_they_do_on_bds() {
+    let mut a = village(59, WORK);
+    let player = steve(&mut a);
+    put_bed(&mut a, BED);
+    let founder = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, founder);
+    let id = village_of(&mut a, founder).unwrap();
+    let deadly = combat::Hit {
+        damage: 1000.0,
+        ..blow(player)
+    };
+    for (index, (child, kills, costs)) in [
+        (false, false, 1),
+        (true, false, 3),
+        (false, true, 2),
+        (true, true, 2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let feet = GROUND + DVec3::new(index as f64 * 2.0, 0.0, 4.0);
+        let mob = a.spawn(VILLAGER, feet, child);
+        look(&mut a, mob);
+        assert_eq!(village_of(&mut a, mob), Some(id));
+        let before = standing(&mut a, id);
+        let hit = if kills { deadly } else { blow(player) };
+        hurt_mob(a.world(), mob, hit);
+        assert_eq!(a.world().get::<Dead>(mob).is_some(), kills);
+        let cost = before - standing(&mut a, id);
+        assert_eq!(cost, costs, "child: {child}, killed: {kills}");
+    }
+    let before = standing(&mut a, id);
+    let golem = summon(
+        &mut a,
+        GOLEM,
+        "minecraft:from_player",
+        GROUND - DVec3::Z * 5.0,
+        0.0,
+    );
+    a.world().entity_mut(golem).insert(NextLook(0));
+    a.ticks(2);
+    assert_eq!(village_of(&mut a, golem), None);
+    hurt_mob(a.world(), golem, deadly);
+    assert!(a.world().get::<Dead>(golem).is_some());
+    assert_eq!(standing(&mut a, id), before);
+    for _ in 0..40 {
+        hurt_mob(a.world(), founder, blow(player));
+        a.world().get_mut::<Health>(founder).unwrap().current = 20.0;
+        a.ticks(11);
+    }
+    assert_eq!(standing(&mut a, id), -30);
+}
+
 /// `behavior.defend_village_target`: the golem a village made turns on who
 /// hurts a villager and on players in bad standing; one a player built and one
 /// whose village thinks better of the player do not. No golem attacks a
@@ -199,6 +258,8 @@ fn village_golems_defend_their_village() {
         ("minecraft:from_player", true, 0, SURVIVAL, false),
         (FROM_VILLAGE, false, HOSTILE - 5, SURVIVAL, true),
         (FROM_VILLAGE, false, HOSTILE - 5 + 1, SURVIVAL, false),
+        // BDS: a golem nobody's village made goes for no one, not even at -30.
+        ("minecraft:from_player", false, -60, SURVIVAL, false),
         (FROM_VILLAGE, true, HOSTILE - 5, CREATIVE, false),
         (FROM_VILLAGE, true, HOSTILE - 5, PEACEFUL, false),
     ] {
