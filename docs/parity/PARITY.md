@@ -12,13 +12,13 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 21 | 9 | 37 | 66 | 4 | 77.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 259 | 771 | 2633 | 373 | 46 | 74.5% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 20 | 9 | 37 | 67 | 4 | 78.2% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 258 | 761 | 2642 | 375 | 46 | 74.8% |
 | [Blocks](#blocks) | 1477 | 0 | 186 | 669 | 455 | 167 | 85.8% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 45 | 165 | 1173 | 789 | 175 | 90.3% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 45 | 164 | 1174 | 789 | 175 | 90.4% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
-| [Commands](#commands) | 82 | 0 | 37 | 8 | 36 | 1 | 54.3% |
-| [Protocol](#protocol) | 231 | 81 | 38 | 55 | 41 | 16 | 44.7% |
+| [Commands](#commands) | 82 | 0 | 36 | 9 | 36 | 1 | 55.6% |
+| [Protocol](#protocol) | 231 | 75 | 40 | 58 | 41 | 17 | 46.3% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% |
 | [Gameplay systems](#gameplay-systems) | 72 | 9 | 48 | 14 | 1 | 0 | 20.8% |
 
@@ -30,11 +30,11 @@ Open rows are missing or partial headline rows (the first summary line of each d
 
 Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for the area: `area`, `owner` (your `@github-handle`), `since` (the date), `domain`, and the `families`, `ids` or id `prefixes` you are taking, and `change` (the OpenSpec change doing the work, if any); remove it when you stop or when the change is archived. `parity check` rejects unknown families or ids and claims that overlap, so talk to the owner of a claimed area before working inside it. The rest of the workflow is in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-**Entities**: 26 open rows free, 4 claimed.
+**Entities**: 25 open rows free, 4 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| object | 11 | 7 | 4 |
+| object | 10 | 6 | 4 |
 | projectile | 5 | 2 | 3 |
 | built_in | 3 | 1 | 2 |
 | passive (part claimed) | 3 | 3 | 0 |
@@ -65,24 +65,24 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 2 |
 
-**Items**: 0 open rows free, 210 claimed.
+**Items**: 0 open rows free, 209 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 210 |
+| Item use | lane ITEMS | 2026-10-29 | 209 |
 
-**Commands**: 0 open rows free, 37 claimed.
+**Commands**: 0 open rows free, 36 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Commands | lane COMMANDS | 2026-10-29 | 37 |
+| Commands | lane COMMANDS | 2026-10-29 | 36 |
 
-**Protocol**: 119 open rows free, 0 claimed.
+**Protocol**: 115 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 72 | 49 | 23 |
-| bidirectional | 47 | 32 | 15 |
+| clientbound | 71 | 46 | 25 |
+| bidirectional | 44 | 29 | 15 |
 
 Nothing in this domain is claimed.
 
@@ -124,7 +124,7 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 | boss | 2 | 1 | 0 | 1 | 0 | 0 | 50.0% |
 | built_in | 9 | 1 | 2 | 0 | 3 | 3 | 50.0% |
 | hostile | 38 | 3 | 0 | 7 | 28 | 0 | 92.1% |
-| object | 18 | 7 | 4 | 5 | 1 | 1 | 35.3% |
+| object | 18 | 6 | 4 | 5 | 2 | 1 | 41.2% |
 | passive | 39 | 4 | 0 | 5 | 30 | 0 | 89.7% |
 | player | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
 | projectile | 18 | 2 | 3 | 9 | 4 | 0 | 72.2% |
@@ -140,21 +140,21 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | pushable_by_entity | 109 | 0 | 38 | 71 | 0 | 0 | 65.1% |
 | spawn_rules | 59 | 5 | 23 | 31 | 0 | 0 | 52.5% |
 | breathable | 84 | 1 | 23 | 60 | 0 | 0 | 71.4% |
-| nameable | 93 | 0 | 24 | 69 | 0 | 0 | 74.2% |
-| collision_box | 124 | 0 | 23 | 39 | 61 | 1 | 81.3% |
+| nameable | 93 | 0 | 23 | 70 | 0 | 0 | 75.3% |
+| collision_box | 124 | 0 | 22 | 39 | 62 | 1 | 82.1% |
 | can_climb | 57 | 0 | 20 | 37 | 0 | 0 | 64.9% |
-| physics | 125 | 0 | 20 | 86 | 18 | 1 | 83.9% |
-| type_family | 124 | 1 | 19 | 103 | 0 | 1 | 83.7% |
+| physics | 125 | 0 | 19 | 87 | 18 | 1 | 84.7% |
+| type_family | 124 | 1 | 18 | 104 | 0 | 1 | 84.6% |
 | health | 94 | 1 | 17 | 32 | 43 | 1 | 80.6% |
 | follow_range | 27 | 0 | 17 | 10 | 0 | 0 | 37.0% |
 | navigation.walk | 66 | 0 | 17 | 48 | 1 | 0 | 74.2% |
-| behavior.look_at_player | 69 | 0 | 15 | 54 | 0 | 0 | 78.3% |
 | behavior.float | 49 | 0 | 14 | 35 | 0 | 0 | 71.4% |
+| behavior.look_at_player | 69 | 0 | 14 | 55 | 0 | 0 | 79.7% |
 | navigation.generic | 14 | 0 | 14 | 0 | 0 | 0 | 0.0% |
 | offspring | 43 | 0 | 14 | 29 | 0 | 0 | 67.4% |
 | is_hidden_when_invisible | 92 | 1 | 12 | 0 | 79 | 0 | 85.9% |
-| movement | 92 | 0 | 13 | 45 | 34 | 0 | 85.9% |
 | hurt_on_condition | 87 | 0 | 12 | 74 | 0 | 1 | 86.0% |
+| movement | 92 | 0 | 12 | 45 | 35 | 0 | 87.0% |
 | attack | 48 | 0 | 11 | 36 | 1 | 0 | 77.1% |
 | behavior.random_look_around | 55 | 0 | 11 | 44 | 0 | 0 | 80.0% |
 | movement.basic | 65 | 0 | 11 | 52 | 2 | 0 | 83.1% |
@@ -163,7 +163,7 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | leashable | 43 | 0 | 10 | 33 | 0 | 0 | 76.7% |
 | rideable | 36 | 8 | 2 | 26 | 0 | 0 | 72.2% |
 | behavior.random_stroll | 64 | 0 | 9 | 55 | 0 | 0 | 85.9% |
-| loot | 78 | 0 | 9 | 68 | 0 | 1 | 88.3% |
+| ambient_sound_interval | 32 | 0 | 8 | 20 | 4 | 0 | 75.0% |
 
 ### Entities gaps
 
@@ -189,7 +189,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 - `minecraft:eye_of_ender_signal`: worlds have no strongholds, so it points nowhere: it rises over its thrower; no sound when thrown; no BDS capture of an eye exists; one still flying when the server stops is lost, and the item it would drop with it
 - `minecraft:lightning_bolt`: storms and /summon strike; its AddActor is compared with BDS, nothing else about a strike is captured: its sounds, how long it stays, how often it hits, dropped items (not hit here), and a summoned bolt takes no spawn event or name tag
 - `minecraft:tnt`: spawned by power and explosions; its block motion is the shared physics, not compared with BDS
-- missing: `minecraft:armor_stand`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:cushion`, `minecraft:hopper_minecart`, `minecraft:npc`, `minecraft:ominous_item_spawner`
+- missing: `minecraft:armor_stand`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:cushion`, `minecraft:hopper_minecart`, `minecraft:ominous_item_spawner`
 
 **passive**
 
@@ -211,6 +211,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - /kill leaves the item: `minecraft:boat`, `minecraft:command_block_minecart`, `minecraft:minecart`, `minecraft:tnt_minecart`
+- /kill removes a mob whose sensor cancels every cause: `minecraft:npc/damage_sensor`
 - /summon with a name fires the name's event as naming does; names match exactly: `minecraft:vindicator/nameable`
 - 10 random places per try, one block up or down, on x and z within stop_distance + 1 blocks: `minecraft:cat/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`, `minecraft:wolf/behavior.teleport_to_owner`
 - 32 ticks, the length of the client's animation; 0.2 blocks a tick (0.1 for a baby) with hops of 0.27 at ticks 1, 7, 15 and 23 (Java Edition): `minecraft:panda/behavior.roll`
@@ -238,7 +239,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a blocked axis comes back with this share of its speed, or stops below 0.1 a tick: `minecraft:sulfur_cube/bounciness`
 - a boat placed beside a wall is moved off it: `minecraft:boat`
 - a bolt leaves after 10 ticks and hits everything once, when it strikes: `minecraft:lightning_bolt`
-- a boss without a name shows its translation key, %entity.wither.name: `minecraft:wither/boss`
 - a bounced projectile stays its shooter's, so an ender pearl still takes its thrower to where it lands and a kill is the shooter's; from then on it can hit its shooter, and not the breeze again: `minecraft:breeze/reflect_projectiles`
 - a captain wears its banner on the chest: the slot its drop chance of 1 names: `minecraft:pillager/equipment`, `minecraft:vindicator/equipment`
 - a cart that comes to blocks that are not loaded waits for them: `minecraft:minecart/rail_movement`
@@ -319,16 +319,15 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a pet's kill gives its victim's experience: its hit counts like its owner's, for 100 ticks: `minecraft:wolf/is_tamed`
 - a pig whose saddle was sheared off drops nothing: BDS restores nothing when a component group goes (measured on a test pack, not on a pig): `minecraft:pig/loot`
 - a piglin hurt while it admires keeps the item and trades nothing: `minecraft:piglin/admire_item`
-- a player in range whose client has the boss is sent Add, one out of range or without it Remove, and UpdatePercent or UpdateName as either changes: `minecraft:wither/boss`
 - a player is saved by UUID in TrustedPlayerUUIDs, a tag of ours; TrustedPlayersAmount and TrustedPlayer<n> of a BDS record are kept and trust nobody here (decision 0082): `minecraft:fox/trust`
 - a player that gets into a boat with a mob in it takes the first seat and steers: `minecraft:boat/rideable`
+- a player that is not sent the boss as an actor gets no bar: `minecraft:wither/boss`
 - a player ties the mobs it leads to this one by sneaking and using it, as in Java Edition 1.21: `minecraft:zoglin/leashable_to`, `minecraft:boat/leashable_to`, `minecraft:armadillo/leashable_to`, `minecraft:axolotl/leashable_to`, `minecraft:bee/leashable_to`, `minecraft:camel/leashable_to`, `minecraft:camel_husk/leashable_to`, `minecraft:cat/leashable_to`, `minecraft:chicken/leashable_to`, `minecraft:cow/leashable_to`, `minecraft:donkey/leashable_to`, `minecraft:fox/leashable_to` and 19 more
 - a player uses an item on the mob from 6 blocks, the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `minecraft:bogged/interact`, `minecraft:drowned/spawn_egg_interaction`, `minecraft:husk/spawn_egg_interaction`, `minecraft:zoglin/spawn_egg_interaction`, `minecraft:zombie/spawn_egg_interaction`, `minecraft:zombie_pigman/spawn_egg_interaction`, `minecraft:zombie_villager_v2/spawn_egg_interaction`, `minecraft:chicken/ageable`, `minecraft:chicken/breedable`, `minecraft:chicken/spawn_egg_interaction`, `minecraft:cow/ageable`, `minecraft:cow/breedable` and 16 more
 - a player's hit within reach sends it along the player's look at its own speed (Java Edition) and makes it the player's: `minecraft:fireball/projectile`, `minecraft:small_fireball/projectile`
 - a point of the circle is reached when its box passes within `goal_radius`: `minecraft:phantom/behavior.circle_around_anchor`
 - a potion without effects leaves its cloud's radius alone: `minecraft:area_effect_cloud`
 - a projectile that names no anchor starts as high as an arrow: BDS's potions flew 2 to 10 ticks, and from the feet they would break on the floor at once: `minecraft:witch/shooter`
-- a purple bar without notches: `minecraft:wither/boss`
 - a rider of a falling vehicle takes no fall damage: `minecraft:boat/rideable`, `minecraft:minecart/rideable`
 - a rider's keys push a cart slower than 0.1 by 0.01 a tick, along its view: `minecraft:minecart/rideable`
 - a rocket lives 10 x (flight + 1) ticks plus two draws up to 5 and 6 (the three recorded ones, 31, 23 and 25 ticks at flight 1, are inside): `minecraft:fireworks_rocket`
@@ -401,6 +400,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - each side head looks every 10 to 19 ticks for a target of its own within 20 blocks across and 8 up or down, and shoots at it every 40 to 59 ticks: `minecraft:wither/behavior.wither_random_attack_pos_goal`
 - effects and fire do nothing to a boat: `minecraft:boat`
 - entity_count 10 counts the leashed one: `minecraft:llama/behavior.follow_caravan`, `minecraft:trader_llama/behavior.follow_caravan`
+- every 20 ticks; BDS waits a second of real time, 20 or 21 ticks: `minecraft:wither/boss`
 - every look starts the cooldown, also one that fires nothing: `minecraft:armadillo/entity_sensor`
 - fangs rise on the highest ground from one block above the higher to one below the lower of evoker and target: `minecraft:evocation_illager/behavior.summon_entity`
 - fireballs start at the middle of the blaze plus their offset, one block ahead; spread as measured for arrows: `minecraft:blaze/shooter`
@@ -591,6 +591,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the `shoot`, `spawn` and `break.block` sounds: the vanilla resource pack defines them for the mob, no capture shows them sent: `minecraft:wither`
 - the `throw` sound as it hits: defined by the vanilla resource pack, not captured: `minecraft:iron_golem`
 - the `warn` sound as it starts showing its charge: defined by the vanilla resource pack, not captured: `minecraft:ghast`
+- the actor data of a new NPC is recorded, that of an edited one is not: the look is its variant, the text INTERACT_TEXT, the actions the JSON public server software writes: `minecraft:npc/npc`
 - the air of a rider stays as it is while it has Breath of the Nautilus, as the Minecraft Wiki says; what it stands at is not measured: `minecraft:nautilus/underwater_mount_breathing`, `minecraft:zombie_nautilus/underwater_mount_breathing`
 - the armour gives the points and toughness of horse armour, which the Minecraft Wiki lists: `minecraft:nautilus/equippable`, `minecraft:zombie_nautilus/equippable`
 - the attribute is the push per unit of forward input in lava, as minecraft:underwater_movement is measured to be in water: `minecraft:strider/lava_movement`
@@ -622,7 +623,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the crumbling particle goes out as LevelEvent 2009 with the number the public protocol documentation gives it: `minecraft:creaking`
 - the curse reaches the client as the actor event guardian mining fatigue about the player, sent to that player only: `minecraft:elder_guardian`
 - the definition names entities/piglin.json, which the vanilla pack does not ship; we drop nothing for it, and what BDS drops was not checked: `minecraft:piglin/loot`, `minecraft:piglin_brute/loot`
-- the distance runs from the boss's feet to the player's eyes: `minecraft:wither/boss`
 - the drowned a zombie turns into does not keep its name: `minecraft:zombie/nameable`
 - the effect is renewed once it has lost 20 ticks: `minecraft:pufferfish/mob_effect`
 - the fall it spares: down to the height the player was thrown from, until it stands again or a glide, flight, water, lava, levitation or something climbable carries it: `minecraft:wind_charge_projectile/explode`
@@ -677,6 +677,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the row animation advances pi/8 a tick: `minecraft:boat`
 - the saved tags are those of the public level format description; no BDS goat record is committed to compare with: `minecraft:goat/behavior.ram_attack`, `minecraft:goat/genetics`
 - the saved tags are those of the public level format description; no BDS panda record is committed to compare with: `minecraft:panda/genetics`
+- the saved tags have the names of the public description of the level format; no record of BDS is compared: `minecraft:npc/npc`
 - the seat's turn is actor data 59 and 60: `minecraft:boat/rideable`
 - the skeleton a stray turns into does not keep its name: `minecraft:stray/nameable`
 - the sky is open above it where no block takes any of its light: a glass roof is none (measured: stone): `minecraft:enderman/teleport`
@@ -704,6 +705,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the water a block keeps (kelp, seagrass) counts as water: `minecraft:nautilus/breathable`, `minecraft:elder_guardian/breathable`, `minecraft:guardian/breathable`, `minecraft:zombie_nautilus/breathable`, `minecraft:axolotl/breathable`, `minecraft:frog/breathable`, `minecraft:turtle/breathable`
 - the water a block keeps (kelp, seagrass, a waterlogged block) counts as water for its breath and its motion: `minecraft:cod/breathable`, `minecraft:glow_squid/breathable`, `minecraft:pufferfish/breathable`, `minecraft:salmon/breathable`, `minecraft:squid/breathable`, `minecraft:tadpole/breathable`, `minecraft:tropicalfish/breathable`, `minecraft:bogged/breathable`, `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:drowned/breathable`, `minecraft:enderman/breathable` and 27 more
 - the weighted pulls are added as unit vectors: `minecraft:cod/flocking`, `minecraft:pufferfish/flocking`, `minecraft:salmon/flocking`, `minecraft:tropicalfish/flocking`
+- the wither's bar is the ender dragon's recorded one but for the name, entity.wither.name, and its hud_range: `minecraft:wither/boss`
 - the zombie a husk turns into does not keep its name: `minecraft:husk/nameable`
 - throws by its preset alone, 0.43 up from the ground; whether BDS adds more is not measured: `minecraft:iron_golem/apply_knockback_rules`
 - tntExplosionDropDecay counts for it as for TNT: `minecraft:tnt_minecart/explode`
@@ -1078,7 +1080,7 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | other_tools | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% |
 | potions_drinks | 3 | 0 | 0 | 0 | 2 | 1 | 100.0% |
 | ranged_weapons | 8 | 0 | 1 | 3 | 4 | 0 | 87.5% |
-| spawn_eggs | 91 | 0 | 18 | 68 | 4 | 1 | 80.0% |
+| spawn_eggs | 91 | 0 | 17 | 69 | 4 | 1 | 81.1% |
 | throwables | 16 | 1 | 1 | 4 | 10 | 0 | 87.5% |
 | tools | 280 | 27 | 24 | 6 | 219 | 4 | 81.5% |
 
@@ -1087,9 +1089,9 @@ Sub-rows by facet, most incomplete first (25 of 25):
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | block_placer | 1504 | 0 | 116 | 1078 | 143 | 167 | 91.3% |
-| spawn_egg | 91 | 0 | 18 | 68 | 4 | 1 | 80.0% |
 | bundle | 17 | 17 | 0 | 0 | 0 | 0 | 0.0% |
 | entity_placer | 33 | 17 | 0 | 14 | 0 | 2 | 45.2% |
+| spawn_egg | 91 | 0 | 17 | 69 | 4 | 1 | 81.1% |
 | durability | 83 | 0 | 11 | 3 | 67 | 2 | 86.4% |
 | kinetic_weapon | 7 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | piercing_weapon | 7 | 0 | 7 | 0 | 0 | 0 | 0.0% |
@@ -1155,7 +1157,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 - `minecraft:donkey_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:donkey does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:ender_dragon_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:ender_dragon does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:enderman_spawn_egg/spawn_egg`: the egg path is generic and the enderman spawns, but no test uses this egg: the enderman may teleport away in its spawn tick
-- 13 more partial rows with other gaps (see [items.toml](items.toml))
+- 12 more partial rows with other gaps (see [items.toml](items.toml))
 
 **throwables**
 
@@ -1232,7 +1234,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 |---|---:|---:|---:|---:|---:|---:|---:|
 | admin | 7 | 0 | 4 | 1 | 2 | 0 | 42.9% |
 | any | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% |
-| gamedirectors | 60 | 0 | 30 | 4 | 26 | 0 | 50.0% |
+| gamedirectors | 60 | 0 | 29 | 5 | 26 | 0 | 51.7% |
 | host | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% |
 | owner | 10 | 0 | 2 | 1 | 6 | 1 | 77.8% |
 
@@ -1250,9 +1252,9 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 - `aimassist`: set never applies aim assist: BDS checks the camera type the client reports and unastar learns none, so it always answers unsupportedCameraType (as BDS did for the capture's client); the join does not send BDS's aim assist definitions
 - `camera`: no camera splines exist (play_spline always fails, as on BDS without any); BDS's join also sends its aim assist definitions, which unastar does not
 - `clone`: block entity data (container contents, sign text) is not cloned; legacy block names with old block states are refused; changes are sent as one UpdateBlock per block instead of UpdateSubChunkBlocks
-- `dialogue`: no actor has the NPC component and no dialogue scenes are loaded, so open and change always answer noNpcComponent (or noTargetMatch and npcNotFound without a target)
 - `effect`: invisibility given with particles is left out of a player's visible-effects actor data, where BDS packs it like any other effect (28; crates/unastar/src/entity/effects/testdata/bds-1.26.51-effects.json, item player|invisibility)
-- 25 more partial rows with other gaps (see [commands.toml](commands.toml))
+- `event`: a player's events change no component groups (BDS showed no effect of them either)
+- 24 more partial rows with other gaps (see [commands.toml](commands.toml))
 
 **host**
 
@@ -1277,8 +1279,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a scheduled function runs with the rights its player still has when it is due, so not at all once that player has left, was kicked or was deopped (decision 0112): `schedule`
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - a ticking area that does not exist yet is waited for: `schedule`
+- an NPC is in a player's ticking range when the player is sent actors at its place: `dialogue`
 - armour and its enchantments reduce a mob's damage as the player's, cause by cause (measured on a mob: a husk's armour against entity_explosion): `damage`
 - armour, Resistance and absorption save nobody from it: BDS was only measured with /damage ... override, which Protection reduces, never with /kill on a protected player or mob: `kill`
+- changing the scene for everybody also ends the scenes of single players: `dialogue`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`
 - every area loads as soon as it exists or the world starts, with the loading budget players leave; when and in which order BDS loads areas is not measured: `tickingarea`
 - every helmet takes a quarter of anvil, falling_block and stalactite, as measured with a diamond one: `damage`
@@ -1290,6 +1294,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - success and refusal messages other than the captured startRiding.failure, summonRide.notRideable and empty answers, their order and success counts: `ride`
 - suffocation fails on every player and on every mob that breathes water (measured: a player and four such mobs): `damage`
 - the abilities of a visitor: none of the six a member has: `permission`
+- the order of the answers when several apply: `dialogue`
 - the other animals' helmets sound 0.85 of their width ahead of them, as the cow's: `replaceitem`
 - the other mob heads sound as the skeleton skull: `replaceitem`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `me`, `tell`, `say`
@@ -1301,8 +1306,8 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 32 | 15 | 23 | 4 | 6 | 36.5% |
-| clientbound | 146 | 49 | 23 | 32 | 32 | 10 | 47.1% |
+| bidirectional | 80 | 29 | 15 | 25 | 4 | 7 | 39.7% |
+| clientbound | 146 | 46 | 25 | 33 | 32 | 10 | 47.8% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% |
 
 ### Protocol gaps
@@ -1315,7 +1320,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `BlockActorDataPacket`: sent for containers and jukeboxes (matching the BDS chest and jukebox captures); client edits such as signs are not handled
 - `BookEditPacket`: the attribute and full actor-data resend BDS sends on every use of a book on air is not sent (unastar's player actor data does not match BDS's whole list)
 - 10 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `AnvilDamagePacket`, `AutomationClientConnectPacket`, `ClientCacheStatusPacket`, `ClientCameraAimAssistPacket`, `ClientMovementPredictionSyncPacket`, `CommandBlockUpdatePacket`, `DebugInfoPacket`, `MapCreateLockedCopyPacket`, `MapInfoRequestPacket`, `ModalFormResponsePacket`, `NetworkStackLatencyPacket`, `NpcRequestPacket` and 20 more
+- missing: `AnvilDamagePacket`, `AutomationClientConnectPacket`, `ClientCacheStatusPacket`, `ClientCameraAimAssistPacket`, `ClientMovementPredictionSyncPacket`, `CommandBlockUpdatePacket`, `DebugInfoPacket`, `MapCreateLockedCopyPacket`, `MapInfoRequestPacket`, `ModalFormResponsePacket`, `NetworkStackLatencyPacket`, `PlayerToggleCrafterSlotRequestPacket` and 17 more
 
 **clientbound**
 
@@ -1324,44 +1329,63 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `BlockEventPacket`: chest lids and note blocks only; pistons and other block events missing
 - `CameraAimAssistPacket`: only /aimassist clear sends it: /aimassist set always answers unsupportedCameraType, because unastar does not learn the camera a client uses, so no aim assist is ever set
 - `CameraInstructionPacket`: no spline is ever played: unastar loads no camera splines from packs, so /camera play_spline always fails (as on BDS without any)
-- 17 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `AddBehaviorTreePacket`, `AddPaintingPacket`, `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket`, `ClientboundAttributeLayerSyncPacket`, `ClientboundCloseFormPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket` and 37 more
+- 19 more partial rows with other gaps (see [protocol.toml](protocol.toml))
+- missing: `AddBehaviorTreePacket`, `AddPaintingPacket`, `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket`, `ClientboundAttributeLayerSyncPacket`, `ClientboundCloseFormPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket` and 34 more
 
 ### Protocol provisional values
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- /gamerule playerwaypoints off removes the waypoints: `LocatorBarPacket`
+- a boss with a name tag shows that name, one whose component has a name that: `BossEventPacket`
+- a button is named by its place in the whole list of actions, and a look by its variant: `NpcRequestPacket`
 - a client that may run /difficulty changes it from its settings screen, any other is sent the difficulty that stays: `SetDifficultyPacket`
 - a client that may run /gamemode changes its own mode from its settings screen, any other is sent the mode it has: `SetPlayerGameTypePacket`
 - a client's bite (event 57) is relayed with the eaten item as data, network id above 16 bits of data value, as public server software does: `ActorEventPacket`
 - a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `LevelSoundEventPacket`
 - a list over 64 emotes is dropped: `EmoteListPacket`
 - a login batch over 3.5 MiB, an auth JSON over 64 KiB, a skin geometry over 512 KiB or nested over 64 levels, and any other text field over 64 KiB refuse the login: `LoginPacket`
+- a name has at most 256 characters, a text 4096, the actions 32 KiB, 6 buttons, one opening and one closing entry: `NpcRequestPacket`
+- a player answers once of each kind in a tick: `NpcRequestPacket`
 - a player gets at most 16384 answers a tick to copies and to sub-chunks outside its view or the world; the rest is dropped, and of each further request that tick only the first 1024 entries are read: `SubChunkRequestPacket`
 - a player has 40 relayed actions at once and 2 more a tick, one more for every 512 bytes; a faster client is not heard: `ActorEventPacket`, `AnimatePacket`, `EmoteListPacket`, `EmotePacket`, `TextPacket`
+- a player in send range but 128 blocks above or below is moved by the server (recorded: 361 blocks above): `LocatorBarPacket`
+- a player that is not sent the boss as an actor gets no bar: `BossEventPacket`
 - a player's armour is sent whole after AddPlayer when it wears any, and on every change: `MobArmorEquipmentPacket`
 - a player's off hand is sent when it changes, as slot 1 of window 119 like a mob's: `MobEquipmentPacket`
+- a position is sent again past 4 degrees as the viewer sees it (recorded between 3.945 and 4.118); that walking straight towards or away sends nothing follows from that and is not recorded: `LocatorBarPacket`
+- a rawtext in a dialogue file is sent as its JSON: `NpcDialoguePacket`
 - a reported hand is shown once a tick, with what the server holds; no capture has a client reporting one: `MobEquipmentPacket`
 - a skin over 128 KiB is plain in the player lists of a join and follows in this packet: `PlayerSkinPacket`
 - a swing whose source is over 64 bytes is ignored: `AnimatePacket`
+- an NPC's commands run at the level gamedirectors, as the NPC: `NpcRequestPacket`
 - an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`
+- an answer needs the NPC within reach if the player used it, in the player's send range if a command opened it: `NpcRequestPacket`
 - an answer over 64 KiB (about 1,400 pack names) ends the join: `ResourcePackClientResponsePacket`
 - an emote without a UUID, longer than 5 minutes or with more than 256 bytes of texts is dropped, and an XUID in it is the sender's: `EmotePacket`
 - an item that is not a block item (doors, hoppers, cakes, ...) is named by its native name key; measured for the flower pot, the oak sign, five minecarts and the end crystal only: `GuiDataPickItemPacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
 - at most 2 MiB, images at most 4096 a side, 65,536 values in a geometry: over that a change is dropped without an answer (a packet over 2 MiB ends the connection), and a player that logs in with such a skin is shown whole in plain grey: `PlayerSkinPacket`
 - creative players may switch flying and spectators may start it; every other request is answered with the abilities the player has (BDS's answer is not measured): `RequestAbilityPacket`
+- each opened dialogue runs its opening commands, one button and its closing commands once: `NpcRequestPacket`
 - everyone else online gets the change, with empty skin names: `PlayerSkinPacket`
 - horse armour is sent in the body field, to viewers that do not know it yet and on every change: `MobArmorEquipmentPacket`
 - how many are sent and their flags (systems mobs.riding): `SetActorLinkPacket`
 - item data over 2 KiB is not shown to viewers: `MobEquipmentPacket`
+- no recording has this packet: which field carries a name, a text, a look or a button is from its public description: `NpcRequestPacket`
+- no recording has this packet; the action list is the JSON public server software writes: `NpcDialoguePacket`
 - one change every 10 seconds for each 64 KiB of the skin, the newest; 1 MiB of skins a tick for the server, one receiver after the other: `PlayerSkinPacket`
 - only a player at operator level may send it, not about itself; a refused sender is shown the abilities the target keeps: `RequestPermissionsPacket`
+- sent again past 4 degrees as the viewer sees it (recorded between 3.945 and 4.118): `PlayerLocationPacket`
+- sent for /dialogue open, and when a player with a scene of its own uses the NPC; an NPC without one is drawn by the client from the actor data: `NpcDialoguePacket`
 - standing signs of every wood give their sign item, as the oak one does: `GuiDataPickItemPacket`
-- the bar is purple without notches, and every event carries the name, health, colour and overlay: `BossEventPacket`
+- that sneaking, invisible and head- or pumpkin-wearing players are hidden is from Mojang's changelog of Bedrock 1.21.90; that they are hidden with the same packets as spectators is assumed: `LocatorBarPacket`, `PlayerLocationPacket`
+- the bar goes out every 20 ticks; BDS waits a second of real time, 20 or 21 ticks: `BossEventPacket`
 - the custom abilities are the low eight bits in the order of UpdateAbilities: `RequestPermissionsPacket`
+- the icon changes at 128, 230 and 332 blocks (recorded either side: 118.9 and 129.8, 228.7 and 231.3, 304 and 361): `LocatorBarPacket`
 - the last one of a player in a tick counts: `LecternUpdatePacket`
 - the page counts from 0; the total the client sends is ignored: `LecternUpdatePacket`
+- the server closes a screen it sent once a button was pressed: `NpcDialoguePacket`
 - the skin is written as BDS writes a login's (never trusted, no PlayFab id, geometry rewritten): `PlayerSkinPacket`
 
 ## World generation
@@ -1509,9 +1533,9 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 - `interface.camera`: the join's camera presets and the /camera, /camerashake and /aimassist answers and instructions match the BDS captures; no camera splines, and aim assist is never applied (the client's camera type is not known)
 - `interface.chat`: plain chat is relayed (cancellable by plugins) and /tell, /me, /say, /tellraw and /list answer like BDS; plain chat formatting is not checked against BDS
-- `interface.player_list`: the player list, classic and persona skins and emotes match BDS; skins changed during play are shown and kept, but were not compared with BDS (protocol PlayerSkinPacket); the locator bar is not implemented
+- `interface.player_list`: the player list, classic and persona skins and emotes match BDS; skins changed during play are shown and kept, but were not compared with BDS (protocol PlayerSkinPacket); the locator bar matches BDS among players in one dimension (protocol LocatorBarPacket)
 - `interface.sounds_particles`: block break/place, cracking, container, door-break, eating, drinking, throwing, item, landing and equip sounds and some mob sounds and particles; BDS sends no sound for a hurt player or a picked up item in the race and mining captures (clients play those themselves); no capture has a player walk more than a few steps, so whether BDS sends footsteps is not measured; nor is whether a creative player's landing sounds or BDS relays a client's own sounds
-- `interface.titles_hud`: titles, subtitles, the action bar and their times (/title, /titleraw) and HUD elements (/hud) send what BDS sends; boss bars show for the wither (what BDS sends for one is not captured), not for the ender dragon, which cannot spawn
+- `interface.titles_hud`: titles, subtitles, the action bar and their times (/title, /titleraw) and HUD elements (/hud) send what BDS sends; boss bars go out as BDS sends them (compared with a dragon fight), but the ender dragon cannot spawn yet
 
 **mobs**
 

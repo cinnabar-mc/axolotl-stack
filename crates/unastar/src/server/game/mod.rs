@@ -44,6 +44,7 @@ pub(crate) mod join;
 mod join_data;
 pub mod jukebox;
 pub(crate) mod liquids;
+pub(crate) mod locator;
 mod loot;
 pub(crate) mod mending;
 mod mining;
@@ -586,8 +587,6 @@ impl GameServer {
         utility::install(ecs.world_mut());
         golem_statue::install(ecs.world_mut());
         creaking_heart::install(ecs.world_mut());
-        ecs.world_mut()
-            .init_resource::<crate::entity::mob::boss::bar::BossBars>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -669,6 +668,13 @@ impl GameServer {
                 .in_set(PacketApplySet)
                 .after(inventory::apply_inventory)
                 .after(blocks::apply_block_actions),
+        );
+        // What players tell NPCs, whose commands run before the players' own.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::npc::dialogue::apply_npc_inputs
+                .in_set(PacketApplySet)
+                .after(crate::entity::mob::interaction::actions::apply_mob_actions)
+                .before(commands::run_commands),
         );
         // Air use of the held item (eating, throwing), after the inventory
         // so the held slot reflects this tick's changes; thrown items it
@@ -1208,6 +1214,7 @@ impl GameServer {
                 appearance::equipment::sync_player_equipment,
                 appearance::equipment::show_reported_hands,
                 crate::server::player_view::sync_player_viewers,
+                locator::sync_locator_bars,
                 broadcast_block_updates,
                 sync_actor_viewers,
                 crate::entity::mob::leash::knot::sync_knot_viewers,

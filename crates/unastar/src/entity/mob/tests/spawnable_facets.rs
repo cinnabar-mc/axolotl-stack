@@ -2210,6 +2210,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "llama",
         "magma_cube",
         "mooshroom",
+        "npc",
         "parched",
         "phantom",
         "pillager",

@@ -30,7 +30,7 @@
 //! turtle and frog ([`shore`]) with their eggs ([`eggs`]), what mobs take and
 //! hold while it changes hands ([`items_kept`]), the guardians ([`guardian`]),
 //! the nautiluses ([`nautilus`]), the horse family ([`horses`]), what the
-//! camels and llamas do ([`pack_animals`]), and
+//! camels and llamas do ([`pack_animals`]), the NPC ([`npc`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
 //! [`pack_facets`]).
@@ -68,6 +68,7 @@ mod items_kept;
 mod leads;
 mod nautilus;
 mod nether;
+mod npc;
 mod pack_animals;
 mod pack_facets;
 mod panda;

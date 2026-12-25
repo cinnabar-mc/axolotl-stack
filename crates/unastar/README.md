@@ -1196,7 +1196,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
 | `/place`, `/locate` | `/place` answers only an unknown structure name; `/locate` finds no structure in flat and void worlds; placing, structure search in generated terrain and biome search answer "not implemented" | No command-driven placement; BDS's search order is not measured |
 | `/script`, `/wsserver`, `/reloadconfig`, `/reloadpacketlimitconfig` | Answer as BDS without script packs; `script diagnostics stopcapture` answers "not implemented"; no websocket connection is made | No script runtime or websocket client |
-| `/dialogue`, `/gametest` | Answer as BDS does for a world without NPC dialogue or GameTests | No NPC dialogue; no behaviour-pack scripts |
+| `/gametest` | Answers as BDS does for a world without GameTests | No behaviour-pack scripts |
 | `/tellraw`, `/titleraw` | A malformed JSON message's syntax error names another token | Unastar parses JSON in one piece |
 | `/help` | Lists the operator listing for the console too | Owner-only usage lines were not captured |
 | Item names in feedback | Flattened block items without their own language key use the title-cased identifier ("Red Wool") | Block names are measured as translation keys only |
@@ -1586,6 +1586,21 @@ mob as its `minecraft:nameable` allows; the name is saved and the mob no longer 
 in creative (`within_reach` in `src/entity/mob/interaction/interact.rs`). The packets are replayed against a BDS 1.26.51 recording
 (`src/entity/mob/tests/leads.rs`); unmeasured rules are listed under `mobs.leads` in
 [docs/parity/systems.toml](../../docs/parity/systems.toml).
+
+### NPCs
+
+`/summon npc` or its spawn egg makes an NPC (`src/entity/mob/npc/`). An operator in creative names it and
+gives it a look, a text and buttons in the client's own screen; dialogue files (`dialogue/*.json`) of the
+world's behaviour packs hold scenes that `/dialogue` shows a player or puts on the NPC. A button's commands
+run as the NPC at the level operators have, with `@initiator` for the player, and a client's answer counts
+once and only for a dialogue it has open. The tests send the packets a hostile client would
+(`src/server/game/privilege_tests/npc.rs`).
+
+### What a player sees of others
+
+Every player's locator bar has the other players on it (`src/server/game/locator.rs`), and a boss sends its
+bar once a second to the players in its `hud_range` (`src/entity/mob/boss/bar.rs`). Both are replayed
+against BDS 1.26.51 recordings.
 
 ### Player-versus-player
 

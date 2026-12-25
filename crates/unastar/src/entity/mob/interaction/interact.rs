@@ -82,6 +82,9 @@ pub fn player_interact(
         resend_held(world, player);
         return;
     }
+    if crate::entity::mob::npc::dialogue::used(world, player, target) {
+        return;
+    }
     let held = held_item(world, player).cloned();
     if super::leash::interact(world, player, target, held.as_ref()) {
         return;
@@ -128,7 +131,7 @@ pub fn player_interact(
 /// Provisional, as BDS's reach for interactions is not measured: that of its
 /// hits, [`constants::MELEE_REACH`] on a mob and, for a creative player,
 /// [`CREATIVE_REACH`] on another player. Walls do not count, as for hits.
-pub(in crate::entity::mob) fn within_reach(world: &World, player: Entity, target: Entity) -> bool {
+pub(crate) fn within_reach(world: &World, player: Entity, target: Entity) -> bool {
     let (Some(eye), Some(feet)) = (
         world.get::<Position>(player).map(|position| position.0),
         world.get::<Position>(target).map(|position| position.0),

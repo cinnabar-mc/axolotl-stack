@@ -43,6 +43,7 @@ pub mod life;
 pub mod mounts;
 pub mod native;
 pub mod net;
+pub mod npc;
 pub mod persistence;
 pub mod state;
 

@@ -134,6 +134,12 @@ impl GameServer {
                     q.0.push((entity, InventoryAction::ContainerClose(pk.into())));
                 }
             }
+            // A client's performance numbers, for creators' tools: dropped
+            // before their lists are copied.
+            BorrowedMcpePacket {
+                data: BorrowedMcpePacketData::ServerboundDiagnosticsPacket(_),
+                ..
+            } => {}
             other => match other.into_owned(packet_args) {
                 Ok(packet) => Self::route_owned_packet(world, entity, session_id, packet),
                 Err(error) => {
@@ -176,9 +182,13 @@ impl GameServer {
             }
             McpePacketData::InteractPacket(pk) => {
                 crate::entity::riding::requests::queue(world, entity, &pk);
+                crate::entity::mob::npc::dialogue::queue_open(world, entity, &pk);
                 if let Some(mut q) = world.get_resource_mut::<InventoryPacketQueue>() {
                     q.0.push((entity, InventoryAction::Interact(pk)));
                 }
+            }
+            McpePacketData::NpcRequestPacket(pk) => {
+                crate::entity::mob::npc::dialogue::queue_request(world, entity, pk);
             }
             McpePacketData::BlockPickRequestPacket(pk) => {
                 if let Some(mut q) = world.get_resource_mut::<InventoryPacketQueue>() {
@@ -287,6 +297,9 @@ impl GameServer {
             McpePacketData::ServerboundDataDrivenScreenClosedPacket(pk) => {
                 super::client_packets::screen_closed(world, entity, &pk);
             }
+            // Both reports of a join's loading screen get no answer. One with
+            // an id belongs to a dimension change, which the server cannot do.
+            McpePacketData::ServerboundLoadingScreenPacket(_) => {}
             // BDS 1.26.51 answers none of these (`client_packets`).
             McpePacketData::PartyChangedPacket(_)
             | McpePacketData::ResourcePacksReadyForValidationPacket(_)
