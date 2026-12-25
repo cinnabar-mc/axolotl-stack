@@ -530,6 +530,8 @@ fn powered_world(test: impl FnOnce(&mut crate::GameServer) + Send + 'static) {
             world
                 .resource_mut::<ChunkManager>()
                 .insert(ChunkPosition::new(0, 0), chunk);
+            // The circuit hears of changes from its first tick on.
+            server.tick();
             test(&mut server);
         })
         .unwrap()

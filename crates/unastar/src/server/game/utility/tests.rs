@@ -868,7 +868,7 @@ fn hostile_items(world: &World, item: &str) -> [ItemStack; 2] {
     let page = NBTTag::Compound(compound(vec![("photoname", photo)]));
     let large = NBTTag::List(tag::List(vec![page; 50]));
     let mut deep = block_actors::int(0);
-    for _ in 0..40 {
+    for _ in 0..=crate::item::user_data::MAX_DEPTH {
         deep = NBTTag::Compound(compound(vec![("in", deep)]));
     }
     let stack = crate::server::game::world_stack(world, item, 1).unwrap();
