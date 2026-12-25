@@ -149,18 +149,15 @@ mod tests {
     /// What new chunks wait for: most of them nothing, none much. The numbers are printed
     /// for whoever asks what new terrain costs.
     fn costs(generator: crate::world::WorldGenerator) {
-        use crate::world::WorldConfig;
-        use crate::world::ecs::ChunkManager;
+        use crate::world::ChunkPos;
+        use crate::world::generator::ChunkPipeline;
         use std::io::Write;
-        let manager = ChunkManager::new(WorldConfig {
-            generator,
-            ..WorldConfig::default()
-        });
+        let pipeline = ChunkPipeline::new(generator.build());
         const SIDE: i32 = 6;
         let (mut still, mut kinds) = (0, [0; 3]);
         let mut most = 0;
         for (x, z) in (0..SIDE).flat_map(|x| (0..SIDE).map(move |z| (100 + x, -80 + z))) {
-            let chunk = manager.generate_chunk(x, z);
+            let chunk = pipeline.generate(ChunkPos::new(x, z)).unwrap();
             let queued = &chunk.pending_ticks().queued;
             assert!(chunk.pending_ticks().random.is_empty() && chunk.started.is_empty());
             still += usize::from(queued.is_empty());

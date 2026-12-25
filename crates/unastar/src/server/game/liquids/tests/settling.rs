@@ -1,12 +1,13 @@
 //! What the liquids of new terrain do in their first ticks, beside what BDS 1.26.51 did
 //! with the 18 of 128 chunks that changed (`liquids_settling.json`, two worlds).
 //!
-//! The table has the cells that changed and not the rock around them. So the rest is
-//! stone here; what came from a cell the table does not have (the first ticks, a flow
-//! from the next chunk) is put in as it was recorded, and the engine has to do all the
-//! others by itself.
+//! The table has the cells that changed, each with the tick of its first change and its
+//! state after 200, and not the rock around them. So the rest is stone here. What came
+//! from a cell the table does not have (the first ticks, a flow from the next chunk) is
+//! put in as it was recorded, at the end of a run from a source elsewhere, and the engine
+//! has to do all the others by itself.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glam::IVec3;
 use serde_json::Value;
@@ -83,94 +84,156 @@ fn has_cause(step: &Step, all: &[Step]) -> bool {
 }
 
 fn state_of(seen: Seen) -> u32 {
-    match seen {
-        Some((LiquidKind::Water, depth)) => {
-            state("water", &serde_json::json!({ "liquid_depth": depth }))
+    let (name, depth) = match seen {
+        Some((LiquidKind::Water, depth)) => ("water", depth),
+        Some((LiquidKind::Lava, depth)) => ("lava", depth),
+        None => return *blocks::STONE,
+    };
+    state(name, &serde_json::json!({ "liquid_depth": depth }))
+}
+
+fn seen_at(grid: &Grid, pos: IVec3) -> Seen {
+    let liquid = registry().liquid_state(grid.block_at(pos).unwrap())?;
+    Some((liquid.kind, liquid.depth))
+}
+
+const AROUND: [IVec3; 4] = [IVec3::NEG_X, IVec3::X, IVec3::NEG_Z, IVec3::Z];
+
+/// Lay a run from a source through the rock that keeps the liquid at `pos` as it is, or it
+/// would dry up. It touches no cell of the table but that one.
+fn feed(grid: &mut Grid, table: &HashSet<IVec3>, pos: IVec3) {
+    let Some((kind, depth)) = seen_at(grid, pos) else {
+        return;
+    };
+    let step = match kind {
+        LiquidKind::Water => 1,
+        LiquidKind::Lava => 2,
+    };
+    let (start, depth) = if depth < 8 {
+        let fed = AROUND.iter().any(|&way| {
+            let beside = pos + way;
+            let as_deep = |(other, deep): (LiquidKind, u8)| {
+                let level = if deep < 8 { deep } else { 0 };
+                other == kind && level + step == depth
+            };
+            table.contains(&beside) && seen_at(grid, beside).is_some_and(as_deep)
+        });
+        if fed {
+            return;
         }
-        Some((LiquidKind::Lava, depth)) => {
-            state("lava", &serde_json::json!({ "liquid_depth": depth }))
+        (pos, depth)
+    } else {
+        let above = pos + IVec3::Y;
+        if table.contains(&above) {
+            return;
         }
-        None => *blocks::STONE,
+        grid.set(above, state_of(Some((kind, depth - 8))));
+        (above, depth - 8)
+    };
+    let cells = i32::from(depth.div_ceil(step));
+    for way in AROUND {
+        let run: Vec<IVec3> = (1..=cells).map(|i| start + way * i).collect();
+        let clear = run.iter().all(|&cell| {
+            let ways = AROUND.into_iter().chain([IVec3::Y, IVec3::NEG_Y]);
+            let alone = |beside: IVec3| {
+                beside == start
+                    || run.contains(&beside)
+                    || !table.contains(&beside) && seen_at(grid, beside).is_none()
+            };
+            alone(cell) && ways.into_iter().all(|side| alone(cell + side))
+        });
+        if clear {
+            for (cell, i) in run.into_iter().zip(1..) {
+                grid.set(cell, state_of(Some((kind, depth.saturating_sub(step * i)))));
+            }
+            return;
+        }
     }
+}
+
+/// How many steps of `chunk` the engine had to take by itself, and those it took otherwise.
+fn replayed(chunk: &Value) -> (usize, Vec<String>) {
+    let steps = steps(chunk);
+    let table: HashSet<IVec3> = steps.iter().map(|step| step.pos).collect();
+    let mut grid = Grid::new(None);
+    grid.rock = true;
+    for step in &steps {
+        let before = step.before.map_or(*blocks::AIR, |it| state_of(Some(it)));
+        grid.set(step.pos, before);
+    }
+    let states = super::super::LiquidStates::resolve(registry()).unwrap();
+    let mut liquids = Liquids::seeded(3, states);
+    let (by_itself, given): (Vec<&Step>, Vec<&Step>) =
+        steps.iter().partition(|step| has_cause(step, &steps));
+    let mut last: HashMap<IVec3, Seen> = table
+        .iter()
+        .map(|&pos| (pos, seen_at(&grid, pos)))
+        .collect();
+    let mut first_change: HashMap<IVec3, u64> = HashMap::new();
+    for tick in 0..=200 {
+        let now: Vec<&&Step> = given.iter().filter(|step| step.tick == tick).collect();
+        for step in &now {
+            grid.set(step.pos, state_of(step.after));
+        }
+        for step in &now {
+            feed(&mut grid, &table, step.pos);
+        }
+        for step in &now {
+            liquids.placed(&mut grid, step.pos);
+            changed(&mut liquids, &mut grid, step.pos);
+        }
+        for (&pos, before) in &mut last {
+            let here = seen_at(&grid, pos);
+            if here != *before {
+                first_change.entry(pos).or_insert(tick);
+                *before = here;
+            }
+        }
+        liquids.step(&mut grid);
+    }
+    let wrong = by_itself.iter().filter_map(|step| {
+        let ours = (first_change.get(&step.pos).copied(), last[&step.pos]);
+        (ours != (Some(step.tick), step.after)).then(|| {
+            format!(
+                "{} {}: BDS {} {:?}, ours {ours:?}",
+                chunk["chunk"], step.pos, step.tick, step.after
+            )
+        })
+    });
+    (by_itself.len(), wrong.collect())
 }
 
 #[test]
 fn flows_the_generator_left_go_on_like_bds() {
     let table = table();
-    let (mut asked, mut wrong) = (0, Vec::new());
+    let (mut sure, mut unsure) = ((0, Vec::new()), (0, Vec::new()));
     for chunk in table["chunks"].as_array().unwrap() {
-        let steps = steps(chunk);
-        if steps.is_empty() {
-            continue;
-        }
-        let mut grid = Grid::new(None);
-        let states = super::super::LiquidStates::resolve(registry()).unwrap();
-        let mut liquids = Liquids::seeded(3, states);
-        let mut first: HashMap<IVec3, u32> = HashMap::new();
-        for step in &steps {
-            let before = match step.before {
-                None => *blocks::AIR,
-                before => state_of(before),
-            };
-            first.entry(step.pos).or_insert(before);
-        }
-        for pos in first.keys() {
-            for way in [IVec3::X, IVec3::Y, IVec3::Z] {
-                for beside in [*pos + way, *pos - way] {
-                    if !first.contains_key(&beside) {
-                        grid.set(beside, *blocks::STONE);
-                    }
-                }
-            }
-        }
-        for (pos, before) in &first {
-            grid.set(*pos, *before);
-        }
-        let mut given: BTreeMap<u64, Vec<&Step>> = BTreeMap::new();
-        let mut expected: BTreeMap<u64, Vec<&Step>> = BTreeMap::new();
-        for step in &steps {
-            let list = if has_cause(step, &steps) {
-                &mut expected
-            } else {
-                &mut given
-            };
-            list.entry(step.tick).or_default().push(step);
-        }
-        let last = steps.iter().map(|step| step.tick).max().unwrap();
-        for tick in 0..=last {
-            for step in given.remove(&tick).unwrap_or_default() {
-                grid.set(step.pos, state_of(step.after));
-                liquids.placed(&mut grid, step.pos);
-                changed(&mut liquids, &mut grid, step.pos);
-            }
-            for step in expected.remove(&tick).unwrap_or_default() {
-                let here = grid.block_at(step.pos).unwrap();
-                let here = registry().liquid_state(here).map(|it| (it.kind, it.depth));
-                asked += 1;
-                if here != step.after {
-                    wrong.push(format!(
-                        "{} {} at {tick}: BDS {:?}, ours {here:?}",
-                        chunk["chunk"], step.pos, step.after
-                    ));
-                }
-            }
-            liquids.step(&mut grid);
-        }
+        let (steps, wrong) = replayed(chunk);
+        // Cells that changed in one of the two worlds alone are only counted.
+        let alike = chunk["other"] == serde_json::json!([0, 0]);
+        let sum = if alike { &mut sure } else { &mut unsure };
+        sum.0 += steps;
+        sum.1.extend(wrong);
     }
     let _ = std::io::Write::write_fmt(
         &mut std::io::stderr(),
         format_args!(
-            "liquids_settling: {} of {asked} steps differ\n",
-            wrong.len()
+            "liquids_settling: {} of {} steps differ, and {} of {} where the worlds did\n",
+            sure.1.len(),
+            sure.0,
+            unsure.1.len(),
+            unsure.0
         ),
     );
-    assert!(asked > 200, "{asked}");
-    // Ways out of the table's cells, and which of two chunks came first, are not in it.
+    assert!(sure.0 >= 48, "{}", sure.0);
+    assert!(sure.1.is_empty(), "{}", sure.1.join("\n"));
+    // Where cells are missing in the table, ours go round them.
     assert!(
-        wrong.len() * 10 <= asked,
-        "{} of {asked} differ:\n{}",
-        wrong.len(),
-        wrong.join("\n")
+        unsure.1.len() * 5 <= unsure.0 * 2,
+        "{} of {}:\n{}",
+        unsure.1.len(),
+        unsure.0,
+        unsure.1.join("\n")
     );
 }
 

@@ -62,6 +62,8 @@ struct Grid {
     blocks: HashMap<IVec3, u32>,
     layers: HashMap<IVec3, u32>,
     stone_floor: Option<i32>,
+    /// Everything that was not set is stone.
+    rock: bool,
     washed: Vec<(IVec3, u32, LiquidKind)>,
     /// Where blocks were written while the engine ran, in order.
     written: Vec<IVec3>,
@@ -75,6 +77,7 @@ impl Grid {
             blocks: HashMap::new(),
             layers: HashMap::new(),
             stone_floor,
+            rock: false,
             washed: Vec::new(),
             written: Vec::new(),
             hissed: Vec::new(),
@@ -82,6 +85,9 @@ impl Grid {
     }
 
     fn floor(&self, y: i32) -> u32 {
+        if self.rock {
+            return id("minecraft:stone");
+        }
         if let Some(floor) = self.stone_floor {
             return if y == floor {
                 id("minecraft:stone")
