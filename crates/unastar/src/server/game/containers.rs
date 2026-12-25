@@ -687,7 +687,7 @@ pub(super) fn commit_window(
     if screen.kind.smelter().is_some() {
         let (input_before, input_after) = (before.item(0).unwrap(), after.item(0).unwrap());
         // A different (or emptied/filled) input restarts cooking.
-        let input_changed = !(input_after.comparable(input_before)
+        let input_changed = !(input_after.same_kind(input_before)
             || input_after.is_empty() && input_before.is_empty());
         let taken = taken_output(before.item(2).unwrap(), after.item(2).unwrap());
         if input_changed && let Some(mut container) = container_mut(world, screen.at) {
