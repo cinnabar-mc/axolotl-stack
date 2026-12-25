@@ -41,17 +41,17 @@ struct Charge {
 }
 
 impl GoalContext<'_> {
-    fn charge_target(&self) -> Option<Candidate> {
+    fn dash_target(&self) -> Option<Candidate> {
         Candidate::of(self.world, self.states.targets.target?)
     }
 
     pub(super) fn aquatic_charge_can_start(&mut self) -> bool {
-        let (Some(goal), Some(target)) = (self.config::<AquaticChargeGoal>(), self.charge_target())
+        let (Some(goal), Some(target)) = (self.config::<AquaticChargeGoal>(), self.dash_target())
         else {
             return false;
         };
         goal.speed > 0.0
-            && self.tick >= self.states.charge.ready_at
+            && self.tick >= self.states.dash.ready_at
             && self.body.liquid == Some(LiquidKind::Water)
             && self.body.feet.distance(target.feet()) <= goal.max_distance
             && self.sees(&target)
@@ -59,14 +59,14 @@ impl GoalContext<'_> {
 
     pub(super) fn aquatic_charge_start(&mut self) {
         self.nav.stop(self.movement);
-        let (Some(goal), Some(target)) = (self.config::<AquaticChargeGoal>(), self.charge_target())
+        let (Some(goal), Some(target)) = (self.config::<AquaticChargeGoal>(), self.dash_target())
         else {
             return;
         };
         let middle = |aabb: Aabb| (aabb.min + aabb.max) / 2.0;
         let to = middle(target.aabb) - middle(self.aabb());
         let ticks = (to.length() + goal.overshoot) / goal.speed;
-        self.states.charge.charge = Some(Charge {
+        self.states.dash.charge = Some(Charge {
             way: to.try_normalize().unwrap_or(DVec3::Y),
             ticks_left: ticks.ceil().max(1.0) as u32,
             moving: false,
@@ -75,10 +75,9 @@ impl GoalContext<'_> {
     }
 
     pub(super) fn aquatic_charge_can_continue(&self) -> bool {
-        let (Some(goal), Some(charge)) = (
-            self.config::<AquaticChargeGoal>(),
-            self.states.charge.charge,
-        ) else {
+        let (Some(goal), Some(charge)) =
+            (self.config::<AquaticChargeGoal>(), self.states.dash.charge)
+        else {
             return false;
         };
         let stopped = charge.moving && self.velocity.length() < goal.speed * STOPPED_SHARE;
@@ -86,15 +85,14 @@ impl GoalContext<'_> {
     }
 
     pub(super) fn aquatic_charge_tick(&mut self) {
-        let (Some(goal), Some(mut charge)) = (
-            self.config::<AquaticChargeGoal>(),
-            self.states.charge.charge,
-        ) else {
+        let (Some(goal), Some(mut charge)) =
+            (self.config::<AquaticChargeGoal>(), self.states.dash.charge)
+        else {
             return;
         };
         let step = charge.way * goal.speed;
         if !charge.hit
-            && let Some(target) = self.charge_target()
+            && let Some(target) = self.dash_target()
         {
             let reach = self.aabb().inflate(DVec3::splat(goal.reach));
             let path = reach.expand_towards(step);
@@ -105,7 +103,7 @@ impl GoalContext<'_> {
         }
         charge.ticks_left = charge.ticks_left.saturating_sub(1);
         charge.moving = true;
-        self.states.charge.charge = Some(charge);
+        self.states.dash.charge = Some(charge);
         let ahead = self.body.feet + charge.way * AIM_AHEAD;
         self.movement.set_swim_wanted(ahead, 1.0, false);
         self.effects.leap = Some(step);
@@ -113,10 +111,10 @@ impl GoalContext<'_> {
 
     pub(super) fn aquatic_charge_stop(&mut self) {
         self.nav.stop(self.movement);
-        self.states.charge.charge = None;
+        self.states.dash.charge = None;
         let rest = self
             .config::<AquaticChargeGoal>()
             .map_or(0, |goal| goal.cooldown.draw(self.rng));
-        self.states.charge.ready_at = self.tick + rest;
+        self.states.dash.ready_at = self.tick + rest;
     }
 }

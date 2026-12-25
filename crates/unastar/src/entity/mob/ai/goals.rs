@@ -988,7 +988,7 @@ pub struct GoalStates {
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
     pub(super) beam: super::guardian::BeamState,
-    pub(super) charge: super::aquatic_charge::ChargeState,
+    pub(super) dash: super::aquatic_charge::ChargeState,
 }
 
 /// Everything a goal reads and writes during one mob's tick.
