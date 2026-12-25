@@ -66,7 +66,26 @@ use unastar_rules::movement::{Among, Solid, pitch_in_range, yaw_in_range};
 /// The movement inputs a player may still send ([`Pace`]). Apart from its
 /// [`PlayerMotion`], which starts anew when it gets off a mount.
 #[derive(Component, Debug, Default)]
-pub struct InputPace(Pace);
+pub struct InputPace {
+    pace: Pace,
+    /// The inputs played in this tick.
+    played: u32,
+}
+
+impl InputPace {
+    /// The inputs the player has played in this tick: what the world does to it by its
+    /// inputs, it does so many times.
+    pub(crate) fn played_this_tick(&self) -> u32 {
+        self.played
+    }
+
+    /// Whether the player still has time for an input, which is played then.
+    fn take(&mut self) -> bool {
+        let in_time = self.pace.take();
+        self.played += u32::from(in_time);
+        in_time
+    }
+}
 
 /// The players' [`InputPace`], and the time that went by.
 #[derive(SystemParam)]
@@ -81,7 +100,8 @@ impl Pacing<'_, '_> {
     fn tick(&mut self) {
         let passed = self.time.as_ref().map_or(TICK, |time| time.passed());
         for mut pace in &mut self.paces {
-            pace.0.tick(passed);
+            pace.pace.tick(passed);
+            pace.played = 0;
         }
     }
 }
@@ -214,6 +234,9 @@ pub fn apply_movement(
                 if let Ok((position, mut rotation, mut state, mut latest, ..)) =
                     players.get_mut(entity)
                 {
+                    if let Ok(mut pace) = pacing.paces.get_mut(entity) {
+                        pace.played += 1;
+                    }
                     latest.tick = pk.client_tick.inputtick as i64;
                     if pk
                         .input_data
@@ -264,7 +287,7 @@ pub fn apply_movement(
                 let in_time = pacing
                     .paces
                     .get_mut(entity)
-                    .map_or(true, |mut pace| pace.0.take());
+                    .map_or(true, |mut pace| pace.take());
                 let counted = guard.counts();
                 if counted && let Some(moment) = moment_of(entity, &players, &world) {
                     let round_trip = sessions.get(entity).ok().and_then(|s| s.round_trip());

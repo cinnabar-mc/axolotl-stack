@@ -433,7 +433,9 @@ fn burning_sets_the_on_fire_flag() {
     let feet = HOME.floor().as_ivec3();
     let fire = crate::world::chunk::blocks::get_block_id("minecraft:fire");
     set_block_in(&mut server, feet, fire);
-    for _ in 0..60 {
+    // Fire hurts and lights with the player's inputs.
+    for tick in 0..60 {
+        route_as(&mut server, SESSION, input(HOME, tick, &[]));
         server.tick();
     }
     set_block_in(&mut server, feet, *blocks::AIR);

@@ -182,6 +182,80 @@ fn lava_burns() {
     assert!(h.world().get::<Burning>(player).is_none());
 }
 
+/// Fire hurts with the player's inputs: not at all without them, else every ten ticks, by
+/// its touch (`fire`) or by the burning it lights (`fire_tick`), as in every recorded trial.
+/// Soul fire deals 2 at once, or 1 by burning and 1 by the touch after it.
+#[test]
+fn fire_hurts_with_the_inputs_like_bds() {
+    use crate::entity::player_life::authority::PlayerMotion;
+    use unastar_rules::movement::Controls;
+    const HEALTH: f32 = 60.0;
+    let recorded: serde_json::Value =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-fire.json")).unwrap();
+    let block = |name: &str| crate::world::chunk::blocks::get_block_id(name);
+    let feet = HOME.floor().as_ivec3();
+    let mut trials = 0;
+    for (scene, runs) in recorded["scenes"].as_object().unwrap() {
+        let (fire, ground) = if scene == "soul-fire" {
+            ("minecraft:soul_fire", "minecraft:soul_soil")
+        } else {
+            ("minecraft:fire", "minecraft:netherrack")
+        };
+        for run in runs.as_array().unwrap() {
+            trials += 1;
+            let mut h = harness(Difficulty::Normal);
+            h.rules().natural_regeneration = false;
+            let player = h.player;
+            {
+                let mut health = h.world().get_mut::<Health>(player).unwrap();
+                (health.current, health.max) = (HEALTH, HEALTH);
+            }
+            h.idle();
+            h.set_block(feet - IVec3::Y, block(ground));
+            h.set_block(feet, block(fire));
+            let mut ours = Vec::new();
+            let mut left = HEALTH;
+            for (tick, inputs) in (0i64..).zip(run["inputs"].as_str().unwrap().bytes()) {
+                for _ in b'0'..inputs {
+                    let mut body = h.world().get::<PlayerMotion>(player).unwrap().body;
+                    let input = h.predict(&mut body, &Controls::default(), 0);
+                    h.route(input);
+                }
+                h.tick();
+                if h.health() < left {
+                    left = h.health();
+                    let cause = match last_cause(&mut h) {
+                        ActorDamageCause::Fire => 6,
+                        ActorDamageCause::FireTick => 7,
+                        other => panic!("{scene}: hurt by {other:?}"),
+                    };
+                    ours.push((tick, cause, left));
+                }
+            }
+            let theirs: Vec<(i64, i64, f32)> = run["hurts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|hurt| {
+                    let number = |at: usize| hurt[at].as_f64().unwrap();
+                    (number(0) as i64, number(1) as i64, number(2) as f32)
+                })
+                .collect();
+            // The hurt in the tick of the fire is missing in some recordings.
+            let unseen = ours.len().saturating_sub(theirs.len());
+            assert!(
+                unseen <= 1 && ours.len() >= theirs.len(),
+                "{scene} {trials}: {ours:?}, BDS {theirs:?}"
+            );
+            for (own, bds) in ours[unseen..].iter().zip(&theirs) {
+                assert_eq!((own.1, own.2), (bds.1, bds.2), "{scene} {trials}: {bds:?}");
+                assert!((own.0 - bds.0).abs() <= 2, "{scene} {trials}: {own:?}");
+            }
+        }
+    }
+    assert_eq!(trials, 24);
+}
+
 /// Lava in a cauldron burns like any other; water in one, and an empty one, do
 /// nothing.
 #[test]
