@@ -61,7 +61,7 @@ use crate::entity::mob::gear::choice::{
     consumes, count_to_pickup, joins_hand, stackable, wears, will_pickup,
 };
 use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment, PendingEquip, held_slot};
-use crate::entity::mob::state::{LastHurt, Persistent};
+use crate::entity::mob::state::{Dead, LastHurt, Persistent};
 use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
 use crate::world::rules::GameRules;
@@ -334,8 +334,12 @@ impl GoalContext<'_> {
     }
 }
 
-/// Make the changes the gear goals requested for `mob` this tick.
+/// Make the changes the gear goals requested for `mob` this tick. One that was
+/// killed since takes nothing: it already dropped what it had.
 pub fn finish(world: &mut World, mob: Entity, work: GearWork) {
+    if world.get::<Dead>(mob).is_some() {
+        return;
+    }
     if let Some(pickup) = work.pickup {
         take_item(world, mob, pickup);
     }
