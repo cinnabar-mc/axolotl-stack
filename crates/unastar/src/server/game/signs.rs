@@ -135,8 +135,8 @@ fn send_open(world: &mut World, player: Entity, pos: IVec3, front: bool) {
 }
 
 /// A sign was placed at `pos` by `player`: its blank actor, locked for the
-/// placer, goes to everyone who sees it, and the placer's editor opens on the
-/// front.
+/// placer, goes to everyone who sees it. The editor opens later
+/// ([`edit_placed`]).
 pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     let Some((id, _)) = sign_at(world, pos) else {
         return;
@@ -146,7 +146,14 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
         return;
     };
     block_actors::broadcast(world, pos, &block_actors::data_packet(pos, &stored), None);
-    send_open(world, player, pos, true);
+}
+
+/// The editor of the sign `player` just placed at `pos`, if it is one, opens on
+/// the front: BDS sends that after the place sound.
+pub(crate) fn edit_placed(world: &mut World, player: Entity, pos: IVec3) {
+    if sign_at(world, pos).is_some() {
+        send_open(world, player, pos, true);
+    }
 }
 
 /// Whether a player at `player_pos` stands in front of the sign `state` at

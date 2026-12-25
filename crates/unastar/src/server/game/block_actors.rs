@@ -318,12 +318,17 @@ pub(crate) fn consume_held(world: &mut World, player: Entity) {
     }
 }
 
-/// A block a player placed at `pos`: signs get their editor
+/// A block a player placed at `pos` from the stack `held`: signs get a blank actor
 /// ([`super::signs::placed`]); the other blocks BDS gives an actor when
 /// placed get the measured default one (`block_actor_defaults.json`), a
 /// standing skull turned to the placer's look, and everyone who sees the
 /// block is sent it. Containers keep their own actor.
-pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
+pub(crate) fn placed(
+    world: &mut World,
+    player: Entity,
+    pos: IVec3,
+    held: Option<&crate::item::ItemStack>,
+) {
     super::signs::placed(world, player, pos);
     if super::operator_blocks::placed(world, pos) {
         return;
@@ -340,7 +345,7 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     if crate::block_entity::ContainerKind::from_block(&entry.string_id).is_some() {
         return;
     }
-    if super::utility::placed_hive(world, player, pos, &entry) {
+    if super::utility::placed_hive(world, held, pos, &entry) {
         return;
     }
     let compound = match entry.block_id() {
@@ -360,16 +365,16 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     if matches!(
         entry.block_id(),
         BlockId::STANDING_BANNER | BlockId::WALL_BANNER
-    ) && let Some((_, held)) = super::item_use::held(world, player)
+    ) && let Some(held) = held
     {
-        super::utility::dress_banner(&mut compound, &held);
+        super::utility::dress_banner(&mut compound, held);
     }
     if entry.block_id() == BlockId::DECORATED_POT
-        && let Some((_, held)) = super::item_use::held(world, player)
+        && let Some(held) = held
     {
-        super::utility::dress_pot(&mut compound, &held);
+        super::utility::dress_pot(&mut compound, held);
     }
-    super::golem_statue::dress(world, player, &entry, &mut compound);
+    super::golem_statue::dress(held, &entry, &mut compound);
     if let Some(stored) = write(world, pos, compound) {
         broadcast(world, pos, &data_packet(pos, &stored), None);
     }
