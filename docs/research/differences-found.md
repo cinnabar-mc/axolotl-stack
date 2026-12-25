@@ -10,3 +10,19 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | crafting requests (`inventory/engine.rs`, D15) | a craft whose result is taken in part or not at all is `Success`, and the rest is gone | refused, nothing changes. A loss for the player only: whether to copy it is a choice (decision 0111) | `technical/crafts.json` |
 | `SwapActionData` with an empty slot | refused: `Failedtovalidatedstslot`, or `Failedtovalidatesrcslot` if the first is empty | swapped | `technical/crafts.json` |
 | screens that close with something in the grid or on the cursor (`inventory/mod.rs`, `return_ui_items`) | it stays in the hidden slots until that screen is opened again; `/clear` empties the cursor, not the grids | goes back to the inventory | `technical/crafts.json` |
+| random ticks of kelp, twisting and weeping vines (`growth/columns.rs`, `Climber::chance`) | grow at 0.21 to 0.22 a tick, all three, by day and night (27,313 of 126,048); cave vines at 0.10 as ours | 0.14, 0.1 and 0.1 | `plants/growth.json` |
+| sweet berry bushes at night (`growth/crops.rs`, `tick_berry_bush`) | grow under the open sky at midnight as fast as at noon, 1 in 5 | need light 9 | `plants/growth.json` |
+| mangrove propagules | one random tick in 26 makes the tree on open grass (36 of 940), one bone meal in five (48 of 235) | tries at 1 in 7 and 0.45; how often the tree then fits is not compared | `plants/growth.json`, `plants/bone_meal.json` |
+| bone meal on crops and stems (`item_use/on_block.rs`, `bone_meal_growth`) | 2, 3 or 4 stages, evenly (1,416 clicks) | 2 to 5 | `plants/bone_meal.json` |
+| bone meal on short grass and ferns | they grow tall at every click, but only 1 click in 9 uses the meal up (52 of 465), the same in both worlds | used up every time | `plants/bone_meal.json` |
+| bone meal on `short_dry_grass` | becomes `tall_dry_grass` | nothing | `plants/bone_meal.json` |
+| bone meal on a bush and a firefly bush | one more of its kind on a side of it, every time | nothing | `plants/bone_meal.json` |
+| bone meal on a dandelion and a closed eyeblossom | 1 to 7 (rarely 11) more on the level around it, up to 3 blocks away: the eyeblossom its own kind, the dandelion also poppies | nothing | `plants/bone_meal.json` |
+| bone meal on a rose bush and a sunflower | used up; what drops was not looked at (`doTileDrops` was off) | not used | `plants/bone_meal.json` |
+| bone meal on netherrack beside crimson nylium | turns to it | nothing | `plants/bone_meal.json` |
+| bone meal on a grass block | beside short grass also ferns, tall grass, oxeye daisies, azure bluets and cornflowers, 9 to 23 blocks changed (flat world, plains) | short grass, dandelions and poppies alone | `plants/bone_meal.json` |
+| bone meal on warped nylium | no twisting vines in 235 clicks | 1 in 8 | `plants/bone_meal.json` |
+| bone meal on a bamboo one block tall | one block more, 231 of 231 | one or two | `plants/bone_meal.json` |
+| bone meal on a sea pickle | each place around it gets some 1 time in 3, 1 to 3 of them | 1 in 6, 1 to 4 | `plants/bone_meal.json` |
+| four ready spruce or jungle saplings, bone meal | the giant tree 25 times in 468 clicks, dark and pale oaks 237 in 464; why so rarely is not known | 0.45 for all | `plants/bone_meal.json` |
+| `poplar_sapling` | gets ready and grows like the other saplings under bone meal (0.46 a step) into the pack's poplar: red, orange or yellow alike, trunk 7 to 10, shelf mushrooms on 60 of 96, no vines | does not grow | `plants/poplars.json`, `plants/bone_meal.json` |

@@ -118,3 +118,55 @@ What took over 600 ticks was dug under Haste V. Blocks `/setblock` does not know
 | flint, gold nuggets of gilded blackstone | 1 in 10, 1 in 7, 1 in 4, always |
 | poisonous potato | 1 in 50 ripe ones |
 | **decorated pot** | bricks for an axe, a shovel, a hoe and a sword as for a pickaxe; by hand and with shears the pot |
+
+## B5. The garden
+
+**Random ticks.** `GARDEN=noon|midnight TICKS=4000 technical.py run garden --label garden_noon|garden_midnight --repeat 2`, `backlog_tables.py growth`: 31 plants, a chunk of each, every plot read
+every tick and planted again as it grows. Fixture: `plants/growth.json`. How often a chunk's blocks tick hangs on its highest sub-chunk, and a neighbour's tree raises that by a
+quarter, so 64 lit redstone ores under each chunk tell its own rate.
+
+| Plant | Chance a random tick, noon | Midnight |
+|---|---|---|
+| wheat, carrots, potatoes, beetroot, stems, torchflower, pitcher | 0.32 to 0.34 (wet farmland, rows of their own kind) | never |
+| oak, spruce, birch, jungle, acacia, cherry sapling, each of its two steps | 1 in 7 | never |
+| mangrove propagule | 0.040 (19 trees) | 0.036 (17) |
+| nether wart | 1 in 10 | the same |
+| **sweet berries** | 1 in 5 | **the same** |
+| cocoa | 1 in 5 | the same |
+| **kelp, twisting vines, weeping vines** | **0.21 to 0.22** | the same |
+| cave vines | 1 in 10 | the same |
+| bamboo shoot | 1 in 3 | never |
+| cactus, sugar cane | an age every tick while they can grow | the same |
+| budding amethyst, one given side | 1 in 30: 1 in 5 on a random side | the same |
+| covered nylium, lit redstone ore | at the first tick | the same |
+
+The light is noon's or midnight's open sky; where between them it starts is measured for wheat alone.
+
+**Bone meal.** `TRIES=120 technical.py run bonemeal --repeat 2`, `backlog_tables.py bone-meal`: 76 plants and soils, 240 clicks of survival players each. Fixture: `plants/bone_meal.json`.
+
+- As ours: a sapling's step 0.45, azaleas 0.45, mushrooms and fungi 0.4 (a fungus on the other nylium uses the meal up for nothing), nether vines with odds that fall by 0.83 a block, small
+  dripleaves of 2 to 5 blocks, and nothing for nether wart, cactus, leaf litter, bare netherrack and single dark and pale oak saplings.
+- Otherwise: `differences-found.md`, from *random ticks of kelp* on. The oddest is short grass: it grows at every click and the meal is mostly kept, in both worlds.
+- The corals around the sea pickles died because the pool did not cover them; that is the scene's doing.
+
+**Poplars.** `technical.py run grown_trees --repeat 2`, `backlog_tables.py poplars`: 96 trees from bone-mealed saplings. Fixture: `plants/poplars.json`. A sapling grows into what the pack's
+`select_poplar_tree_feature` picks: red 36, yellow 32, orange 28, one kind of leaves a tree; trunks of 7 to 10 blocks (27, 23, 28, 18); leaves from 5 below the trunk's top to its top or
+one above, 4 to 7 blocks out, 131 to 566 of them; 1 to 16 logs beside the trunk; one to three shelf mushrooms on 60 of the 96; no vines.
+
+Tests: `crates/unastar/src/server/game/growth/tests/measured.rs`, with the rows known to differ in `GROWTH_DIFFERS` and `BONE_MEAL_DIFFERS`.
+
+## B14. Border blocks as walls
+
+`technical.py run border_walls|border_rights|border_pushed --repeat 2`, `backlog_tables.py borders`; `StartGame` says `education_features_enabled: false`. Fixture: `borders.json`. A row of
+border blocks across a corridor, the same with a cobblestone wall and with nothing; both worlds say the same everywhere.
+
+- **A wall without an end that was found:** at its height, 3 and 100 blocks above it and 5 and 60 below, a player and (3 above, 5 below) a cow and an item stop at the edge of the whole block, `6.0` less half
+  their width. A block that stands alone is as wide: a player whose side is 0.05 clear of it passes, one 0.05 over it does not.
+- **Who passes above and below:** an operator in creative mode, and nobody else of survival operator, creative, adventure and survival member. At the block's own height it stops that operator too.
+  A spectator passes everywhere.
+- **What passes** (3 above): arrow, snowball, splash potion, wind charge, and the vex and the ender dragon. **What does not:** cow, villager, iron golem, wither, armor stand, boat, minecart,
+  lit TNT, item, experience orb. Not seen: ender pearl, trident, fireball, fishing hook (scripts may not make them), zombie and bat (gone at once, no player was near).
+- **Who is pushed** by a piston, a sticky piston's slime or the lid of a shulker box, from beside the row, at its height and 3 above, ten times each: a survival player and a cow are held every time, a
+  creative operator at the block's height alone. Without the row all of them pass its edge. The player stops at 5.7 and is put back to 5.65; the cow is in the wall for one tick
+  (to 5.95 by the piston, 6.45 by the slime) and at its edge in the next. Calves among the cows stop at theirs, 5.78.
+- A cow that follows wheat walks up to the wall above and below, and stops a little sooner (5.29) at the block's own height.

@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | living | surroundings | mobs | pushed | handled
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | living | surroundings | mobs | pushed | handled | growth | bone-meal | poplars | borders
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -763,5 +763,132 @@ def handled() -> None:
            'despawns: the tick each was gone, by its distance from the only player, within 2,400 ticks')
 
 
+def agree(name: str, first: tuple[float, float], second: tuple[float, float]) -> None:
+    """Says so when two runs' rates (events, chances) are more than four deviations apart; the chances are counted at random too."""
+    (a, m), (b, n) = first, second
+    if not m or not n or not a + b:
+        return
+    p = (a + b) / (m + n)
+    if abs(a / m - b / n) > 4 * max(1e-9, (p * (1 / m + 1 / n)) ** 0.5):
+        print(f'the runs disagree: {name}: {a:g} of {m:.0f} and {b:g} of {n:.0f}')
+
+
+def growth() -> None:
+    """B5: what each plant's random ticks made of it, at noon and at midnight."""
+    sources, table = [], {}
+    for label in ('noon', 'midnight'):
+        pair = runs(f'garden_{label}')
+        sources += pair
+        first, second = ({plant: case['rows'][-1][2] for plant, case in json.loads(path.read_text(encoding='utf-8')).items()} for path in pair)
+        for plant in first:
+            ticks: list[dict[str, float]] = []
+            for run in (first, second):
+                dark, watched = run[plant]['control']
+                ticks.append({state: ticked * dark / watched for state, ticked in run[plant]['stood'].items()})
+            said = table.setdefault(plant, {}).setdefault(label, {})
+            moved = [run[plant]['moved'] for run in (first, second)]
+            for before in {**ticks[0], **ticks[1]}:
+                into = Counter()
+                for run in moved:
+                    into.update({what.split(' > ')[1]: n for what, n in run.items() if what.startswith(f'{before} > ')})
+                one, two = (sum(n for what, n in run.items() if what.startswith(f'{before} > ')) for run in moved)
+                chances = [run.get(before, 0) for run in ticks]
+                if min(chances) > 100:
+                    agree(f'{plant}, {label}, {before}', (one, chances[0]), (two, chances[1]))
+                if sum(chances) >= 1:
+                    said[before] = [round(sum(chances)), dict(into.most_common())]
+            if tall := Counter(moved[0]) + Counter(moved[1]):
+                heights = {int(what.split()[1]): n for what, n in tall.items() if what.startswith('height ')}
+                if heights:
+                    said['heights'] = {str(high): heights[high] for high in sorted(heights)}
+    text = '{\n' + ',\n'.join(f' {json.dumps(plant)}: {{\n' + ',\n'.join(
+        f'  {json.dumps(label)}: {{\n' + ',\n'.join(f'   {json.dumps(state)}: {json.dumps(row, separators=(",", ":"))}' for state, row in said.items()) + '\n  }'
+        for label, said in times.items()) + '\n }' for plant, times in table.items()) + '\n}\n'
+    commit('plant_growth', 'plants/growth.json', text, sum(len(said) for times in table.values() for said in times.values()), sources,
+           'per plant and time of day: by its state (climbers: the head, then the cell it grows into) the random ticks it had, told by lit redstone ore under the same chunk, and what it was '
+           'after those that changed it; a change by two stages is two ticks in one; `heights`: how tall the trees were. A plot that grew up is planted again at once. Cacti and canes of age 0 also count those that cannot grow: with a flower or a block on them, or full')
+    print(len(table), 'plants,', len(text) // 1024, 'KB')
+
+
+def bone_meal() -> None:
+    """B5: what a click with bone meal does to each plant."""
+    sources = runs('bonemeal')
+    first, second = ({what: value for case in json.loads(path.read_text(encoding='utf-8')).values() for _, what, value in case['rows']} for path in sources)
+    table = {}
+    for plant, a in first.items():
+        b = second[plant]
+        for key in ('used', 'changed'):
+            agree(f'{plant}, {key}', (a[key], a['tries']), (b[key], b['tries']))
+        around: dict[str, list[int]] = {}
+        for run in (a, b):
+            for block, (times, blocks) in run['around'].items():
+                kept = around.setdefault(block, [0, 0])
+                kept[0] += times
+                kept[1] += blocks
+        table[plant] = {**{key: a[key] + b[key] for key in ('tries', 'used', 'changed')}, 'plant': dict((Counter(a['plant']) + Counter(b['plant'])).most_common()),
+                        'around': dict(sorted(around.items(), key=lambda row: -row[1][1])),
+                        'cells': {n: k for n, k in sorted((Counter(a['cells']) + Counter(b['cells'])).items(), key=lambda row: int(row[0]))}}
+    text = '{\n' + ',\n'.join(f' {json.dumps(plant)}: {json.dumps(row, separators=(",", ":"))}' for plant, row in table.items()) + '\n}\n'
+    commit('bone_meal', 'plants/bone_meal.json', text, len(table), sources,
+           'survival players click a fresh plant with one bone meal: `tries`, how often the meal was `used` and anything `changed`, what the `plant` became, what came `around` it '
+           '(block, or offset and block: [tries it came in, blocks]) and how many `cells` changed. Plants that otherwise always grow also miss about one try in fifty, with the meal kept: taken for clicks that did not arrive')
+    print(len(table), 'plants,', len(text) // 1024, 'KB')
+
+
+def poplars() -> None:
+    """B5: the trees of 96 poplar saplings."""
+    sources = runs('grown_trees')
+    trees = []
+    for path in sources:
+        for case in json.loads(path.read_text(encoding='utf-8')).values():
+            for _, name, value in case['rows']:
+                if not name.startswith('poplar_sapling'):
+                    continue
+                cells = {kind: [tuple(map(int, at.split())) for at in places] for kind, places in value['blocks'].items()}
+                (leaves,) = (kind for kind in cells if kind.endswith('_leaves'))
+                logs = sorted(at for kind, places in cells.items() if kind.startswith('poplar_log') for at in places)
+                trunk = max(y for x, y, z in logs if x == z == 0) + 1
+                layers = Counter(y for _, y, _ in cells[leaves])
+                trees.append({'leaves': leaves, 'trunk': trunk, 'branches': [list(at) for at in logs if at[0] or at[2]],
+                              'layers': {str(y): layers[y] for y in sorted(layers)}, 'reach': max(max(abs(x), abs(z)) for x, _, z in cells[leaves]),
+                              'shelves': [[*at, kind.split('[')[1][:-1]] for kind, places in cells.items() if kind.startswith('shelf_mushroom') for at in places]})
+    text = '[\n' + ',\n'.join(f' {json.dumps(tree, separators=(",", ":"))}' for tree in trees) + '\n]\n'
+    commit('poplars', 'plants/poplars.json', text, len(trees), sources,
+           'poplars bone-mealed from a ready sapling on open grass: the leaves, the height of the trunk, logs off it, leaves by height over the sapling, how far they reach, shelf mushrooms')
+    print(len(trees), 'trees,', len(text) // 1024, 'KB')
+
+
+def borders() -> None:
+    """B14: who and what a row of border blocks lets through, at its height and far from it, and what is pushed against it."""
+    sources, parts, entries = [], [], 0
+    power = 18  # `PUSH` of border_pushed.js, whose trials take 44 ticks
+    for group in ('border_walls', 'border_rights', 'border_pushed'):
+        pair = runs(group)
+        sources += pair
+        table: dict[str, Counter] = {}
+        for path in pair:
+            for scenario, case in json.loads(path.read_text(encoding='utf-8')).items():
+                paths: dict[str, list] = {}
+                for tick, what, value in case['rows']:
+                    if isinstance(value, list) and len(value) == 3 and what not in ('is', 'ask'):
+                        paths.setdefault(what, []).append([tick, value[0]])
+                for trial, way in paths.items():
+                    name = f'{scenario}: ' + (trial if scenario == 'things' or 'alone' in trial else re.sub(r' \d+$', '', trial))
+                    if group == 'border_pushed':
+                        said = [[tick % 44 - power, round(x, 2)] for tick, x in way]
+                        said = [step for n, step in enumerate(said) if not n or step[1] != said[n - 1][1]]
+                    else:
+                        said = [round(max(x for _, x in way), 1), round(way[-1][1], 1)]
+                    table.setdefault(name, Counter())[json.dumps(said, separators=(',', ':'))] += 1
+        body = ',\n'.join(f'  {json.dumps(name)}: [' + ','.join(f'[{times},{said}]' for said, times in ways.most_common()) + ']' for name, ways in table.items())
+        parts.append(f' {json.dumps(group)}: {{\n{body}\n }}')
+        entries += len(table)
+    text = '{\n' + ',\n'.join(parts) + '\n}\n'
+    commit('borders', 'borders.json', text, entries, sources,
+           'corridors along x across a row at x 6 to 7, its height 0, everything from x 3.5: [times, [furthest x, last x]] of its middle; border_pushed: from beside the row, '
+           '[times, [[ticks after the power or the click that opens the box, x], ...]]. Education features are off (StartGame)')
+    print(entries, 'rows,', len(text) // 1024, 'KB')
+
+
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
+    {'borders': borders, 'growth': growth, 'bone-meal': bone_meal, 'poplars': poplars, 'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()

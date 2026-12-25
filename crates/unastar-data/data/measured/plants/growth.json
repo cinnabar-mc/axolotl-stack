@@ -1,0 +1,571 @@
+{
+ "wheat": {
+  "noon": {
+   "wheat[growth=0]": [3607,{"wheat[growth=1]":1152,"wheat[growth=2]":28,"wheat[growth=3]":6,"wheat[growth=4]":2}],
+   "wheat[growth=3]": [3551,{"wheat[growth=4]":1113,"wheat[growth=5]":7}],
+   "wheat[growth=1]": [3584,{"wheat[growth=2]":1129,"wheat[growth=3]":6}],
+   "wheat[growth=2]": [3720,{"wheat[growth=3]":1128,"wheat[growth=4]":10}],
+   "wheat[growth=4]": [3384,{"wheat[growth=5]":1092,"wheat[growth=6]":9}],
+   "wheat[growth=5]": [3497,{"wheat[growth=6]":1080,"wheat[growth=7]":7}],
+   "wheat[growth=6]": [3378,{"wheat[growth=7]":1065}]
+  },
+  "midnight": {
+   "wheat[growth=0]": [24614,{}]
+  }
+ },
+ "carrots": {
+  "noon": {
+   "carrots[growth=0]": [3683,{"carrots[growth=1]":1174,"carrots[growth=2]":34,"carrots[growth=3]":5,"carrots[growth=4]":4,"carrots[growth=5]":1}],
+   "carrots[growth=1]": [3519,{"carrots[growth=2]":1137,"carrots[growth=3]":15}],
+   "carrots[growth=2]": [3493,{"carrots[growth=3]":1148,"carrots[growth=4]":5}],
+   "carrots[growth=4]": [3453,{"carrots[growth=5]":1133,"carrots[growth=6]":12}],
+   "carrots[growth=3]": [3465,{"carrots[growth=4]":1145,"carrots[growth=5]":7}],
+   "carrots[growth=5]": [3494,{"carrots[growth=6]":1111,"carrots[growth=7]":11}],
+   "carrots[growth=6]": [3495,{"carrots[growth=7]":1101}]
+  },
+  "midnight": {
+   "carrots[growth=0]": [24774,{}]
+  }
+ },
+ "potatoes": {
+  "noon": {
+   "potatoes[growth=0]": [3668,{"potatoes[growth=1]":1212,"potatoes[growth=2]":39,"potatoes[growth=3]":10}],
+   "potatoes[growth=2]": [3691,{"potatoes[growth=3]":1195,"potatoes[growth=4]":6}],
+   "potatoes[growth=1]": [3682,{"potatoes[growth=2]":1185,"potatoes[growth=3]":7}],
+   "potatoes[growth=3]": [3703,{"potatoes[growth=4]":1192,"potatoes[growth=5]":8}],
+   "potatoes[growth=4]": [3475,{"potatoes[growth=5]":1174,"potatoes[growth=6]":6}],
+   "potatoes[growth=5]": [3616,{"potatoes[growth=6]":1151,"potatoes[growth=7]":7}],
+   "potatoes[growth=6]": [3494,{"potatoes[growth=7]":1144}]
+  },
+  "midnight": {
+   "potatoes[growth=0]": [24452,{}]
+  }
+ },
+ "beetroot": {
+  "noon": {
+   "beetroot[growth=0]": [3573,{"beetroot[growth=1]":1217,"beetroot[growth=2]":32,"beetroot[growth=3]":13,"beetroot[growth=5]":2}],
+   "beetroot[growth=1]": [3641,{"beetroot[growth=2]":1182,"beetroot[growth=3]":9}],
+   "beetroot[growth=3]": [3526,{"beetroot[growth=4]":1182,"beetroot[growth=5]":9}],
+   "beetroot[growth=2]": [3774,{"beetroot[growth=3]":1181,"beetroot[growth=4]":11}],
+   "beetroot[growth=5]": [3535,{"beetroot[growth=6]":1151,"beetroot[growth=7]":5}],
+   "beetroot[growth=4]": [3582,{"beetroot[growth=5]":1163,"beetroot[growth=6]":10}],
+   "beetroot[growth=6]": [3490,{"beetroot[growth=7]":1147}]
+  },
+  "midnight": {
+   "beetroot[growth=0]": [24566,{}]
+  }
+ },
+ "torchflower_crop": {
+  "noon": {
+   "torchflower_crop[growth=0]": [3575,{"torchflower_crop[growth=1]":1192,"torchflower_crop[growth=2]":31,"torchflower_crop[growth=3]":8,"torchflower_crop[growth=4]":4,"torchflower_crop[growth=5]":2}],
+   "torchflower_crop[growth=4]": [3449,{"torchflower_crop[growth=5]":1141,"torchflower_crop[growth=6]":10}],
+   "torchflower_crop[growth=1]": [3508,{"torchflower_crop[growth=2]":1166,"torchflower_crop[growth=3]":6}],
+   "torchflower_crop[growth=2]": [3479,{"torchflower_crop[growth=3]":1165,"torchflower_crop[growth=4]":8}],
+   "torchflower_crop[growth=3]": [3515,{"torchflower_crop[growth=4]":1150,"torchflower_crop[growth=5]":5}],
+   "torchflower_crop[growth=5]": [3654,{"torchflower_crop[growth=6]":1127,"torchflower":3}],
+   "torchflower_crop[growth=6]": [3291,{"torchflower":1126}]
+  },
+  "midnight": {
+   "torchflower_crop[growth=0]": [24374,{}]
+  }
+ },
+ "melon_stem": {
+  "noon": {
+   "melon_stem[facing_direction=0,growth=0]": [3555,{"melon_stem[facing_direction=0,growth=1]":1190,"melon_stem[facing_direction=0,growth=2]":25,"melon_stem[facing_direction=0,growth=3]":4,"melon_stem[facing_direction=0,growth=4]":2}],
+   "melon_stem[facing_direction=0,growth=1]": [3475,{"melon_stem[facing_direction=0,growth=2]":1156,"melon_stem[facing_direction=0,growth=3]":14}],
+   "melon_stem[facing_direction=0,growth=2]": [3648,{"melon_stem[facing_direction=0,growth=3]":1152,"melon_stem[facing_direction=0,growth=4]":9}],
+   "melon_stem[facing_direction=0,growth=3]": [3674,{"melon_stem[facing_direction=0,growth=4]":1139,"melon_stem[facing_direction=0,growth=5]":10}],
+   "melon_stem[facing_direction=0,growth=4]": [3477,{"melon_stem[facing_direction=0,growth=5]":1131,"melon_stem[facing_direction=0,growth=6]":5}],
+   "melon_stem[facing_direction=0,growth=5]": [3487,{"melon_stem[facing_direction=0,growth=6]":1121,"melon_stem[facing_direction=0,growth=7]":5}],
+   "melon_stem[facing_direction=0,growth=6]": [3344,{"melon_stem[facing_direction=0,growth=7]":1105,"melon_stem[facing_direction=3,growth=7]":4,"melon_stem[facing_direction=4,growth=7]":2,"melon_stem[facing_direction=5,growth=7]":2,"melon_stem[facing_direction=2,growth=7]":1}]
+  },
+  "midnight": {
+   "melon_stem[facing_direction=0,growth=0]": [24634,{}]
+  }
+ },
+ "pumpkin_stem": {
+  "noon": {
+   "pumpkin_stem[facing_direction=0,growth=0]": [3500,{"pumpkin_stem[facing_direction=0,growth=1]":1180,"pumpkin_stem[facing_direction=0,growth=2]":30,"pumpkin_stem[facing_direction=0,growth=3]":6,"pumpkin_stem[facing_direction=0,growth=5]":2}],
+   "pumpkin_stem[facing_direction=0,growth=1]": [3427,{"pumpkin_stem[facing_direction=0,growth=2]":1151,"pumpkin_stem[facing_direction=0,growth=3]":15}],
+   "pumpkin_stem[facing_direction=0,growth=2]": [3589,{"pumpkin_stem[facing_direction=0,growth=3]":1146,"pumpkin_stem[facing_direction=0,growth=4]":13}],
+   "pumpkin_stem[facing_direction=0,growth=5]": [3466,{"pumpkin_stem[facing_direction=0,growth=6]":1099,"pumpkin_stem[facing_direction=0,growth=7]":12}],
+   "pumpkin_stem[facing_direction=0,growth=3]": [3479,{"pumpkin_stem[facing_direction=0,growth=4]":1135,"pumpkin_stem[facing_direction=0,growth=5]":10}],
+   "pumpkin_stem[facing_direction=0,growth=6]": [3304,{"pumpkin_stem[facing_direction=0,growth=7]":1082,"pumpkin_stem[facing_direction=2,growth=7]":4,"pumpkin_stem[facing_direction=5,growth=7]":3,"pumpkin_stem[facing_direction=4,growth=7]":3,"pumpkin_stem[facing_direction=3,growth=7]":1}],
+   "pumpkin_stem[facing_direction=0,growth=4]": [3672,{"pumpkin_stem[facing_direction=0,growth=5]":1112,"pumpkin_stem[facing_direction=0,growth=6]":12}]
+  },
+  "midnight": {
+   "pumpkin_stem[facing_direction=0,growth=0]": [24446,{}]
+  }
+ },
+ "pitcher_crop": {
+  "noon": {
+   "pitcher_crop[upper_block_bit=false,growth=0]": [6695,{"pitcher_crop[upper_block_bit=false,growth=1]":2292,"pitcher_crop[upper_block_bit=false,growth=2]":40,"pitcher_crop[upper_block_bit=false,growth=3]":11,"pitcher_crop[upper_block_bit=false,growth=4]":1}],
+   "pitcher_crop[upper_block_bit=false,growth=1]": [6608,{"pitcher_crop[upper_block_bit=false,growth=2]":2238,"pitcher_crop[upper_block_bit=false,growth=3]":23}],
+   "pitcher_crop[upper_block_bit=false,growth=2]": [6628,{"pitcher_crop[upper_block_bit=false,growth=3]":2229,"pitcher_crop[upper_block_bit=false,growth=4]":26}],
+   "pitcher_crop[upper_block_bit=false,growth=3]": [6756,{"pitcher_crop[upper_block_bit=false,growth=4]":2231}]
+  },
+  "midnight": {
+   "pitcher_crop[upper_block_bit=false,growth=0]": [24425,{}]
+  }
+ },
+ "oak_sapling": {
+  "noon": {
+   "oak_sapling[age_bit=false,sapling_type=oak]": [3433,{"oak_sapling[age_bit=true,sapling_type=oak]":527,"oak_log[old_log_type=oak,pillar_axis=y]":3}],
+   "oak_sapling[age_bit=true,sapling_type=oak]": [3932,{"oak_log[old_log_type=oak,pillar_axis=y]":507}],
+   "heights": {"5":147,"6":160,"7":154,"8":4,"9":1,"10":12,"11":5,"12":27}
+  },
+  "midnight": {
+   "oak_sapling[age_bit=false,sapling_type=oak]": [6831,{}]
+  }
+ },
+ "spruce_sapling": {
+  "noon": {
+   "spruce_sapling[age_bit=false,sapling_type=spruce]": [994,{"spruce_sapling[age_bit=true,sapling_type=spruce]":125}],
+   "spruce_sapling[age_bit=true,sapling_type=spruce]": [842,{"spruce_log[old_log_type=spruce,pillar_axis=y]":120}],
+   "heights": {"5":5,"6":8,"7":21,"8":32,"9":21,"10":20,"11":9,"12":4}
+  },
+  "midnight": {
+   "spruce_sapling[age_bit=false,sapling_type=spruce]": [1542,{}]
+  }
+ },
+ "birch_sapling": {
+  "noon": {
+   "birch_sapling[age_bit=false,sapling_type=birch]": [3040,{"birch_sapling[age_bit=true,sapling_type=birch]":453,"birch_log[old_log_type=birch,pillar_axis=y]":3}],
+   "birch_sapling[age_bit=true,sapling_type=birch]": [3158,{"birch_log[old_log_type=birch,pillar_axis=y]":436}],
+   "heights": {"6":157,"7":146,"8":136}
+  },
+  "midnight": {
+   "birch_sapling[age_bit=false,sapling_type=birch]": [6129,{}]
+  }
+ },
+ "jungle_sapling": {
+  "noon": {
+   "jungle_sapling[age_bit=false,sapling_type=jungle]": [813,{"jungle_sapling[age_bit=true,sapling_type=jungle]":112,"jungle_log[old_log_type=jungle,pillar_axis=y]":1}],
+   "jungle_sapling[age_bit=true,sapling_type=jungle]": [705,{"jungle_log[old_log_type=jungle,pillar_axis=y]":110}],
+   "heights": {"5":13,"6":12,"7":14,"8":23,"9":15,"10":16,"11":18}
+  },
+  "midnight": {
+   "jungle_sapling[age_bit=false,sapling_type=jungle]": [1540,{}]
+  }
+ },
+ "acacia_sapling": {
+  "noon": {
+   "acacia_sapling[age_bit=false,sapling_type=acacia]": [735,{"acacia_sapling[age_bit=true,sapling_type=acacia]":104,"acacia_log[new_log_type=acacia,pillar_axis=y]":1}],
+   "acacia_sapling[age_bit=true,sapling_type=acacia]": [801,{"acacia_log[new_log_type=acacia,pillar_axis=y]":102}],
+   "heights": {"6":9,"7":24,"8":37,"9":17,"10":16}
+  },
+  "midnight": {
+   "acacia_sapling[age_bit=false,sapling_type=acacia]": [1535,{}]
+  }
+ },
+ "cherry_sapling": {
+  "noon": {
+   "cherry_sapling[age_bit=false]": [776,{"cherry_sapling[age_bit=true]":115}],
+   "cherry_sapling[age_bit=true]": [739,{"cherry_log[pillar_axis=y]":111}],
+   "heights": {"3":2,"4":9,"5":6,"7":7,"8":24,"9":20,"10":22,"11":21}
+  },
+  "midnight": {
+   "cherry_sapling[age_bit=false]": [1517,{}]
+  }
+ },
+ "mangrove_propagule": {
+  "noon": {
+   "mangrove_propagule[hanging=false,propagule_stage=0]": [470,{"air":16,"mangrove_roots":3}],
+   "heights": {"6":2,"7":4,"9":6,"10":1,"12":6}
+  },
+  "midnight": {
+   "mangrove_propagule[hanging=false,propagule_stage=0]": [470,{"air":14,"mangrove_roots":3}],
+   "heights": {"5":1,"6":2,"8":3,"9":2,"10":3,"11":1,"12":5}
+  }
+ },
+ "nether_wart": {
+  "noon": {
+   "nether_wart[age=0]": [9379,{"nether_wart[age=1]":972,"nether_wart[age=2]":6,"nether_wart[age=3]":2}],
+   "nether_wart[age=1]": [9267,{"nether_wart[age=2]":926,"nether_wart[age=3]":3}],
+   "nether_wart[age=2]": [9165,{"nether_wart[age=3]":885}]
+  },
+  "midnight": {
+   "nether_wart[age=0]": [8519,{"nether_wart[age=1]":884,"nether_wart[age=2]":3}],
+   "nether_wart[age=1]": [8233,{"nether_wart[age=2]":837,"nether_wart[age=3]":2}],
+   "nether_wart[age=2]": [7965,{"nether_wart[age=3]":796}]
+  }
+ },
+ "sweet_berry_bush": {
+  "noon": {
+   "sweet_berry_bush[growth=0]": [8133,{"sweet_berry_bush[growth=1]":1682,"sweet_berry_bush[growth=2]":20,"sweet_berry_bush[growth=3]":2}],
+   "sweet_berry_bush[growth=1]": [8007,{"sweet_berry_bush[growth=2]":1627,"sweet_berry_bush[growth=3]":8}],
+   "sweet_berry_bush[growth=2]": [8097,{"sweet_berry_bush[growth=3]":1604}]
+  },
+  "midnight": {
+   "sweet_berry_bush[growth=0]": [8396,{"sweet_berry_bush[growth=1]":1705,"sweet_berry_bush[growth=2]":15,"sweet_berry_bush[growth=3]":3}],
+   "sweet_berry_bush[growth=1]": [8408,{"sweet_berry_bush[growth=2]":1653,"sweet_berry_bush[growth=3]":11}],
+   "sweet_berry_bush[growth=2]": [7972,{"sweet_berry_bush[growth=3]":1626}]
+  }
+ },
+ "cactus": {
+  "noon": {
+   "cactus[age=0]": [12765,{"cactus[age=1]":798,"cactus[age=2]":55,"cactus[age=3]":26,"cactus[age=5]":19,"cactus[age=4]":14,"cactus[age=6]":7,"cactus[age=7]":1,"cactus[age=8]":1}],
+   "cactus[age=1]": [804,{"cactus[age=2]":777,"cactus[age=3]":20}],
+   "cactus[age=2]": [845,{"cactus[age=3]":800,"cactus[age=4]":29}],
+   "cactus[age=5]": [925,{"cactus[age=6]":870,"cactus[age=7]":17}],
+   "cactus[age=3]": [864,{"cactus[age=4]":818,"cactus[age=5]":27}],
+   "cactus[age=4]": [872,{"cactus[age=5]":842,"cactus[age=6]":18}],
+   "cactus[age=6]": [926,{"cactus[age=7]":871,"cactus[age=8]":20,"cactus[age=0]":3}],
+   "cactus[age=7]": [873,{"cactus[age=8]":786,"cactus[age=0]":77,"cactus[age=9]":26}],
+   "cactus[age=8]": [823,{"cactus[age=9]":786,"cactus[age=10]":20}],
+   "cactus[age=9]": [785,{"cactus[age=10]":798,"cactus[age=11]":13}],
+   "cactus[age=10]": [878,{"cactus[age=11]":795,"cactus[age=12]":20}],
+   "cactus[age=11]": [771,{"cactus[age=12]":784,"cactus[age=13]":22}],
+   "cactus[age=12]": [786,{"cactus[age=13]":784,"cactus[age=14]":17,"cactus[age=15]":2}],
+   "cactus[age=13]": [835,{"cactus[age=14]":787,"cactus[age=15]":12}],
+   "cactus[age=14]": [866,{"cactus[age=15]":781,"cactus[age=0]":21}]
+  },
+  "midnight": {
+   "cactus[age=0]": [15063,{"cactus[age=1]":642,"cactus[age=2]":50,"cactus[age=3]":28,"cactus[age=5]":23,"cactus[age=4]":11,"cactus[age=6]":2,"cactus[age=7]":1,"cactus[age=8]":1,"cactus[age=9]":1}],
+   "cactus[age=1]": [645,{"cactus[age=2]":628,"cactus[age=3]":14}],
+   "cactus[age=2]": [689,{"cactus[age=3]":656,"cactus[age=4]":19,"cactus[age=5]":1}],
+   "cactus[age=5]": [748,{"cactus[age=6]":720,"cactus[age=7]":17}],
+   "cactus[age=3]": [704,{"cactus[age=4]":682,"cactus[age=5]":15}],
+   "cactus[age=4]": [679,{"cactus[age=5]":700,"cactus[age=6]":11,"cactus[age=7]":1}],
+   "cactus[age=7]": [740,{"cactus[age=8]":637,"cactus[age=0]":84,"cactus[age=9]":7}],
+   "cactus[age=8]": [670,{"cactus[age=9]":633,"cactus[age=10]":23}],
+   "cactus[age=6]": [714,{"cactus[age=7]":710,"cactus[age=8]":19,"cactus[age=0]":2,"cactus[age=9]":1}],
+   "cactus[age=9]": [642,{"cactus[age=10]":630,"cactus[age=11]":11}],
+   "cactus[age=10]": [617,{"cactus[age=11]":637,"cactus[age=12]":15}],
+   "cactus[age=11]": [659,{"cactus[age=12]":635,"cactus[age=13]":12}],
+   "cactus[age=12]": [675,{"cactus[age=13]":636,"cactus[age=14]":10}],
+   "cactus[age=13]": [597,{"cactus[age=14]":627,"cactus[age=15]":21}],
+   "cactus[age=14]": [616,{"cactus[age=15]":613,"cactus[age=0]":22}]
+  }
+ },
+ "cocoa": {
+  "noon": {
+   "cocoa[age=0,direction=1]": [12373,{"cocoa[age=1,direction=1]":2505,"cocoa[age=2,direction=1]":15}],
+   "cocoa[age=1,direction=1]": [12382,{"cocoa[age=2,direction=1]":2449}]
+  },
+  "midnight": {
+   "cocoa[age=0,direction=1]": [12361,{"cocoa[age=1,direction=1]":2515,"cocoa[age=2,direction=1]":26}],
+   "cocoa[age=1,direction=1]": [12236,{"cocoa[age=2,direction=1]":2452}]
+  }
+ },
+ "twisting_vines": {
+  "noon": {
+   "twisting_vines[twisting_vines_age=3] + air": [1046,{"twisting_vines[twisting_vines_age=3] + twisting_vines[twisting_vines_age=4]":234}],
+   "twisting_vines[twisting_vines_age=16] + air": [1038,{"twisting_vines[twisting_vines_age=16] + twisting_vines[twisting_vines_age=17]":197}],
+   "twisting_vines[twisting_vines_age=23] + air": [1177,{"twisting_vines[twisting_vines_age=23] + twisting_vines[twisting_vines_age=24]":242}],
+   "twisting_vines[twisting_vines_age=4] + air": [948,{"twisting_vines[twisting_vines_age=4] + twisting_vines[twisting_vines_age=5]":202}],
+   "twisting_vines[twisting_vines_age=19] + air": [1033,{"twisting_vines[twisting_vines_age=19] + twisting_vines[twisting_vines_age=20]":211}],
+   "twisting_vines[twisting_vines_age=18] + air": [1019,{"twisting_vines[twisting_vines_age=18] + twisting_vines[twisting_vines_age=19]":224}],
+   "twisting_vines[twisting_vines_age=6] + air": [961,{"twisting_vines[twisting_vines_age=6] + twisting_vines[twisting_vines_age=7]":213}],
+   "twisting_vines[twisting_vines_age=7] + air": [1028,{"twisting_vines[twisting_vines_age=7] + twisting_vines[twisting_vines_age=8]":209}],
+   "twisting_vines[twisting_vines_age=22] + air": [1078,{"twisting_vines[twisting_vines_age=22] + twisting_vines[twisting_vines_age=23]":207}],
+   "twisting_vines[twisting_vines_age=12] + air": [925,{"twisting_vines[twisting_vines_age=12] + twisting_vines[twisting_vines_age=13]":201}],
+   "twisting_vines[twisting_vines_age=21] + air": [1088,{"twisting_vines[twisting_vines_age=21] + twisting_vines[twisting_vines_age=22]":236}],
+   "twisting_vines[twisting_vines_age=0] + air": [1044,{"twisting_vines[twisting_vines_age=0] + twisting_vines[twisting_vines_age=1]":236}],
+   "twisting_vines[twisting_vines_age=9] + air": [973,{"twisting_vines[twisting_vines_age=9] + twisting_vines[twisting_vines_age=10]":221}],
+   "twisting_vines[twisting_vines_age=8] + air": [897,{"twisting_vines[twisting_vines_age=8] + twisting_vines[twisting_vines_age=9]":199}],
+   "twisting_vines[twisting_vines_age=10] + air": [850,{"twisting_vines[twisting_vines_age=10] + twisting_vines[twisting_vines_age=11]":190}],
+   "twisting_vines[twisting_vines_age=13] + air": [911,{"twisting_vines[twisting_vines_age=13] + twisting_vines[twisting_vines_age=14]":217}],
+   "twisting_vines[twisting_vines_age=5] + air": [1061,{"twisting_vines[twisting_vines_age=5] + twisting_vines[twisting_vines_age=6]":214}],
+   "twisting_vines[twisting_vines_age=15] + air": [810,{"twisting_vines[twisting_vines_age=15] + twisting_vines[twisting_vines_age=16]":191}],
+   "twisting_vines[twisting_vines_age=1] + air": [1004,{"twisting_vines[twisting_vines_age=1] + twisting_vines[twisting_vines_age=2]":232}],
+   "twisting_vines[twisting_vines_age=17] + air": [964,{"twisting_vines[twisting_vines_age=17] + twisting_vines[twisting_vines_age=18]":222}],
+   "twisting_vines[twisting_vines_age=2] + air": [1084,{"twisting_vines[twisting_vines_age=2] + twisting_vines[twisting_vines_age=3]":235}],
+   "twisting_vines[twisting_vines_age=14] + air": [905,{"twisting_vines[twisting_vines_age=14] + twisting_vines[twisting_vines_age=15]":183}],
+   "twisting_vines[twisting_vines_age=11] + air": [1030,{"twisting_vines[twisting_vines_age=11] + twisting_vines[twisting_vines_age=12]":215}],
+   "twisting_vines[twisting_vines_age=20] + air": [815,{"twisting_vines[twisting_vines_age=20] + twisting_vines[twisting_vines_age=21]":204}],
+   "twisting_vines[twisting_vines_age=24] + air": [928,{"twisting_vines[twisting_vines_age=24] + twisting_vines[twisting_vines_age=25]":206}]
+  },
+  "midnight": {
+   "twisting_vines[twisting_vines_age=15] + air": [1157,{"twisting_vines[twisting_vines_age=15] + twisting_vines[twisting_vines_age=16]":220}],
+   "twisting_vines[twisting_vines_age=20] + air": [888,{"twisting_vines[twisting_vines_age=20] + twisting_vines[twisting_vines_age=21]":211}],
+   "twisting_vines[twisting_vines_age=5] + air": [1041,{"twisting_vines[twisting_vines_age=5] + twisting_vines[twisting_vines_age=6]":199}],
+   "twisting_vines[twisting_vines_age=0] + air": [947,{"twisting_vines[twisting_vines_age=0] + twisting_vines[twisting_vines_age=1]":187}],
+   "twisting_vines[twisting_vines_age=11] + air": [1011,{"twisting_vines[twisting_vines_age=11] + twisting_vines[twisting_vines_age=12]":212}],
+   "twisting_vines[twisting_vines_age=6] + air": [1018,{"twisting_vines[twisting_vines_age=6] + twisting_vines[twisting_vines_age=7]":223}],
+   "twisting_vines[twisting_vines_age=24] + air": [905,{"twisting_vines[twisting_vines_age=24] + twisting_vines[twisting_vines_age=25]":190}],
+   "twisting_vines[twisting_vines_age=18] + air": [1005,{"twisting_vines[twisting_vines_age=18] + twisting_vines[twisting_vines_age=19]":221}],
+   "twisting_vines[twisting_vines_age=16] + air": [1048,{"twisting_vines[twisting_vines_age=16] + twisting_vines[twisting_vines_age=17]":198}],
+   "twisting_vines[twisting_vines_age=21] + air": [1063,{"twisting_vines[twisting_vines_age=21] + twisting_vines[twisting_vines_age=22]":210}],
+   "twisting_vines[twisting_vines_age=2] + air": [986,{"twisting_vines[twisting_vines_age=2] + twisting_vines[twisting_vines_age=3]":209}],
+   "twisting_vines[twisting_vines_age=13] + air": [960,{"twisting_vines[twisting_vines_age=13] + twisting_vines[twisting_vines_age=14]":207}],
+   "twisting_vines[twisting_vines_age=1] + air": [909,{"twisting_vines[twisting_vines_age=1] + twisting_vines[twisting_vines_age=2]":214}],
+   "twisting_vines[twisting_vines_age=22] + air": [726,{"twisting_vines[twisting_vines_age=22] + twisting_vines[twisting_vines_age=23]":194}],
+   "twisting_vines[twisting_vines_age=10] + air": [949,{"twisting_vines[twisting_vines_age=10] + twisting_vines[twisting_vines_age=11]":198}],
+   "twisting_vines[twisting_vines_age=17] + air": [984,{"twisting_vines[twisting_vines_age=17] + twisting_vines[twisting_vines_age=18]":207}],
+   "twisting_vines[twisting_vines_age=23] + air": [934,{"twisting_vines[twisting_vines_age=23] + twisting_vines[twisting_vines_age=24]":186}],
+   "twisting_vines[twisting_vines_age=8] + air": [1036,{"twisting_vines[twisting_vines_age=8] + twisting_vines[twisting_vines_age=9]":223}],
+   "twisting_vines[twisting_vines_age=12] + air": [1058,{"twisting_vines[twisting_vines_age=12] + twisting_vines[twisting_vines_age=13]":225}],
+   "twisting_vines[twisting_vines_age=19] + air": [993,{"twisting_vines[twisting_vines_age=19] + twisting_vines[twisting_vines_age=20]":209}],
+   "twisting_vines[twisting_vines_age=3] + air": [1074,{"twisting_vines[twisting_vines_age=3] + twisting_vines[twisting_vines_age=4]":212}],
+   "twisting_vines[twisting_vines_age=7] + air": [992,{"twisting_vines[twisting_vines_age=7] + twisting_vines[twisting_vines_age=8]":196}],
+   "twisting_vines[twisting_vines_age=14] + air": [968,{"twisting_vines[twisting_vines_age=14] + twisting_vines[twisting_vines_age=15]":213}],
+   "twisting_vines[twisting_vines_age=9] + air": [1033,{"twisting_vines[twisting_vines_age=9] + twisting_vines[twisting_vines_age=10]":219}],
+   "twisting_vines[twisting_vines_age=4] + air": [871,{"twisting_vines[twisting_vines_age=4] + twisting_vines[twisting_vines_age=5]":189}]
+  }
+ },
+ "kelp": {
+  "noon": {
+   "kelp[kelp_age=1] + water[liquid_depth=0]": [645,{"kelp[kelp_age=1] + kelp[kelp_age=2] in water":122}],
+   "kelp[kelp_age=13] + water[liquid_depth=0]": [494,{"kelp[kelp_age=13] + kelp[kelp_age=14] in water":99}],
+   "kelp[kelp_age=17] + water[liquid_depth=0]": [648,{"kelp[kelp_age=17] + kelp[kelp_age=18] in water":127}],
+   "kelp[kelp_age=18] + water[liquid_depth=0]": [543,{"kelp[kelp_age=18] + kelp[kelp_age=19] in water":121}],
+   "kelp[kelp_age=4] + water[liquid_depth=0]": [449,{"kelp[kelp_age=4] + kelp[kelp_age=5] in water":118}],
+   "kelp[kelp_age=16] + water[liquid_depth=0]": [583,{"kelp[kelp_age=16] + kelp[kelp_age=17] in water":122}],
+   "kelp[kelp_age=9] + water[liquid_depth=0]": [585,{"kelp[kelp_age=9] + kelp[kelp_age=10] in water":139}],
+   "kelp[kelp_age=6] + water[liquid_depth=0]": [607,{"kelp[kelp_age=6] + kelp[kelp_age=7] in water":144}],
+   "kelp[kelp_age=21] + water[liquid_depth=0]": [555,{"kelp[kelp_age=21] + kelp[kelp_age=22] in water":121}],
+   "kelp[kelp_age=22] + water[liquid_depth=0]": [559,{"kelp[kelp_age=22] + kelp[kelp_age=23] in water":118}],
+   "kelp[kelp_age=15] + water[liquid_depth=0]": [535,{"kelp[kelp_age=15] + kelp[kelp_age=16] in water":125}],
+   "kelp[kelp_age=14] + water[liquid_depth=0]": [481,{"kelp[kelp_age=14] + kelp[kelp_age=15] in water":104}],
+   "kelp[kelp_age=19] + water[liquid_depth=0]": [587,{"kelp[kelp_age=19] + kelp[kelp_age=20] in water":136}],
+   "kelp[kelp_age=7] + water[liquid_depth=0]": [520,{"kelp[kelp_age=7] + kelp[kelp_age=8] in water":104}],
+   "kelp[kelp_age=3] + water[liquid_depth=0]": [652,{"kelp[kelp_age=3] + kelp[kelp_age=4] in water":118}],
+   "kelp[kelp_age=5] + water[liquid_depth=0]": [552,{"kelp[kelp_age=5] + kelp[kelp_age=6] in water":130}],
+   "kelp[kelp_age=8] + water[liquid_depth=0]": [510,{"kelp[kelp_age=8] + kelp[kelp_age=9] in water":108}],
+   "kelp[kelp_age=10] + water[liquid_depth=0]": [535,{"kelp[kelp_age=10] + kelp[kelp_age=11] in water":121}],
+   "kelp[kelp_age=20] + water[liquid_depth=0]": [522,{"kelp[kelp_age=20] + kelp[kelp_age=21] in water":115}],
+   "kelp[kelp_age=0] + water[liquid_depth=0]": [605,{"kelp[kelp_age=0] + kelp[kelp_age=1] in water":122}],
+   "kelp[kelp_age=11] + water[liquid_depth=0]": [495,{"kelp[kelp_age=11] + kelp[kelp_age=12] in water":121}],
+   "kelp[kelp_age=12] + water[liquid_depth=0]": [614,{"kelp[kelp_age=12] + kelp[kelp_age=13] in water":127}],
+   "kelp[kelp_age=23] + water[liquid_depth=0]": [571,{"kelp[kelp_age=23] + kelp[kelp_age=24] in water":126}],
+   "kelp[kelp_age=2] + water[liquid_depth=0]": [455,{"kelp[kelp_age=2] + kelp[kelp_age=3] in water":106}],
+   "kelp[kelp_age=24] + water[liquid_depth=0]": [466,{"kelp[kelp_age=24] + kelp[kelp_age=25] in water":100}]
+  },
+  "midnight": {
+   "kelp[kelp_age=9] + water[liquid_depth=0]": [559,{"kelp[kelp_age=9] + kelp[kelp_age=10] in water":116}],
+   "kelp[kelp_age=17] + water[liquid_depth=0]": [510,{"kelp[kelp_age=17] + kelp[kelp_age=18] in water":118}],
+   "kelp[kelp_age=16] + water[liquid_depth=0]": [605,{"kelp[kelp_age=16] + kelp[kelp_age=17] in water":122}],
+   "kelp[kelp_age=15] + water[liquid_depth=0]": [605,{"kelp[kelp_age=15] + kelp[kelp_age=16] in water":127}],
+   "kelp[kelp_age=4] + water[liquid_depth=0]": [537,{"kelp[kelp_age=4] + kelp[kelp_age=5] in water":134}],
+   "kelp[kelp_age=19] + water[liquid_depth=0]": [620,{"kelp[kelp_age=19] + kelp[kelp_age=20] in water":125}],
+   "kelp[kelp_age=20] + water[liquid_depth=0]": [415,{"kelp[kelp_age=20] + kelp[kelp_age=21] in water":105}],
+   "kelp[kelp_age=3] + water[liquid_depth=0]": [390,{"kelp[kelp_age=3] + kelp[kelp_age=4] in water":109}],
+   "kelp[kelp_age=11] + water[liquid_depth=0]": [531,{"kelp[kelp_age=11] + kelp[kelp_age=12] in water":108}],
+   "kelp[kelp_age=5] + water[liquid_depth=0]": [414,{"kelp[kelp_age=5] + kelp[kelp_age=6] in water":108}],
+   "kelp[kelp_age=13] + water[liquid_depth=0]": [445,{"kelp[kelp_age=13] + kelp[kelp_age=14] in water":101}],
+   "kelp[kelp_age=0] + water[liquid_depth=0]": [494,{"kelp[kelp_age=0] + kelp[kelp_age=1] in water":116}],
+   "kelp[kelp_age=21] + water[liquid_depth=0]": [649,{"kelp[kelp_age=21] + kelp[kelp_age=22] in water":138}],
+   "kelp[kelp_age=23] + water[liquid_depth=0]": [572,{"kelp[kelp_age=23] + kelp[kelp_age=24] in water":128}],
+   "kelp[kelp_age=24] + water[liquid_depth=0]": [573,{"kelp[kelp_age=24] + kelp[kelp_age=25] in water":130}],
+   "kelp[kelp_age=22] + water[liquid_depth=0]": [466,{"kelp[kelp_age=22] + kelp[kelp_age=23] in water":126}],
+   "kelp[kelp_age=2] + water[liquid_depth=0]": [555,{"kelp[kelp_age=2] + kelp[kelp_age=3] in water":129}],
+   "kelp[kelp_age=8] + water[liquid_depth=0]": [557,{"kelp[kelp_age=8] + kelp[kelp_age=9] in water":117}],
+   "kelp[kelp_age=7] + water[liquid_depth=0]": [598,{"kelp[kelp_age=7] + kelp[kelp_age=8] in water":128}],
+   "kelp[kelp_age=18] + water[liquid_depth=0]": [650,{"kelp[kelp_age=18] + kelp[kelp_age=19] in water":134}],
+   "kelp[kelp_age=10] + water[liquid_depth=0]": [630,{"kelp[kelp_age=10] + kelp[kelp_age=11] in water":140}],
+   "kelp[kelp_age=14] + water[liquid_depth=0]": [636,{"kelp[kelp_age=14] + kelp[kelp_age=15] in water":142}],
+   "kelp[kelp_age=12] + water[liquid_depth=0]": [616,{"kelp[kelp_age=12] + kelp[kelp_age=13] in water":119}],
+   "kelp[kelp_age=6] + water[liquid_depth=0]": [764,{"kelp[kelp_age=6] + kelp[kelp_age=7] in water":143}],
+   "kelp[kelp_age=1] + water[liquid_depth=0]": [472,{"kelp[kelp_age=1] + kelp[kelp_age=2] in water":102}]
+  }
+ },
+ "weeping_vines": {
+  "noon": {
+   "weeping_vines[weeping_vines_age=18] + air": [21,{"weeping_vines[weeping_vines_age=18] + weeping_vines[weeping_vines_age=19]":9}],
+   "weeping_vines[weeping_vines_age=4] + air": [21,{"weeping_vines[weeping_vines_age=4] + weeping_vines[weeping_vines_age=5]":12}],
+   "weeping_vines[weeping_vines_age=2] + air": [23,{"weeping_vines[weeping_vines_age=2] + weeping_vines[weeping_vines_age=3]":9}],
+   "weeping_vines[weeping_vines_age=7] + air": [21,{"weeping_vines[weeping_vines_age=7] + weeping_vines[weeping_vines_age=8]":9}],
+   "weeping_vines[weeping_vines_age=1] + air": [21,{"weeping_vines[weeping_vines_age=1] + weeping_vines[weeping_vines_age=2]":6}],
+   "weeping_vines[weeping_vines_age=22] + air": [21,{"weeping_vines[weeping_vines_age=22] + weeping_vines[weeping_vines_age=23]":9}],
+   "weeping_vines[weeping_vines_age=10] + air": [22,{"weeping_vines[weeping_vines_age=10] + weeping_vines[weeping_vines_age=11]":3}],
+   "weeping_vines[weeping_vines_age=0] + air": [24167,{"weeping_vines[weeping_vines_age=0] + weeping_vines[weeping_vines_age=1]":5171}],
+   "weeping_vines[weeping_vines_age=17] + air": [19,{"weeping_vines[weeping_vines_age=17] + weeping_vines[weeping_vines_age=18]":7}],
+   "weeping_vines[weeping_vines_age=5] + air": [18,{"weeping_vines[weeping_vines_age=5] + weeping_vines[weeping_vines_age=6]":2}],
+   "weeping_vines[weeping_vines_age=20] + air": [20,{"weeping_vines[weeping_vines_age=20] + weeping_vines[weeping_vines_age=21]":3}],
+   "weeping_vines[weeping_vines_age=9] + air": [23,{"weeping_vines[weeping_vines_age=9] + weeping_vines[weeping_vines_age=10]":3}],
+   "weeping_vines[weeping_vines_age=16] + air": [20,{"weeping_vines[weeping_vines_age=16] + weeping_vines[weeping_vines_age=17]":10}],
+   "weeping_vines[weeping_vines_age=15] + air": [22,{"weeping_vines[weeping_vines_age=15] + weeping_vines[weeping_vines_age=16]":8}],
+   "weeping_vines[weeping_vines_age=12] + air": [21,{"weeping_vines[weeping_vines_age=12] + weeping_vines[weeping_vines_age=13]":5}],
+   "weeping_vines[weeping_vines_age=21] + air": [22,{"weeping_vines[weeping_vines_age=21] + weeping_vines[weeping_vines_age=22]":9}],
+   "weeping_vines[weeping_vines_age=19] + air": [20,{"weeping_vines[weeping_vines_age=19] + weeping_vines[weeping_vines_age=20]":9}],
+   "weeping_vines[weeping_vines_age=3] + air": [18,{"weeping_vines[weeping_vines_age=3] + weeping_vines[weeping_vines_age=4]":2}],
+   "weeping_vines[weeping_vines_age=6] + air": [23,{"weeping_vines[weeping_vines_age=6] + weeping_vines[weeping_vines_age=7]":9}],
+   "weeping_vines[weeping_vines_age=24] + air": [21,{"weeping_vines[weeping_vines_age=24] + weeping_vines[weeping_vines_age=25]":6}],
+   "weeping_vines[weeping_vines_age=13] + air": [19,{"weeping_vines[weeping_vines_age=13] + weeping_vines[weeping_vines_age=14]":3}],
+   "weeping_vines[weeping_vines_age=11] + air": [20,{"weeping_vines[weeping_vines_age=11] + weeping_vines[weeping_vines_age=12]":7}],
+   "weeping_vines[weeping_vines_age=8] + air": [22,{"weeping_vines[weeping_vines_age=8] + weeping_vines[weeping_vines_age=9]":7}],
+   "weeping_vines[weeping_vines_age=14] + air": [21,{"weeping_vines[weeping_vines_age=14] + weeping_vines[weeping_vines_age=15]":5}],
+   "weeping_vines[weeping_vines_age=23] + air": [20,{"weeping_vines[weeping_vines_age=23] + weeping_vines[weeping_vines_age=24]":7}]
+  },
+  "midnight": {
+   "weeping_vines[weeping_vines_age=2] + air": [21,{"weeping_vines[weeping_vines_age=2] + weeping_vines[weeping_vines_age=3]":9}],
+   "weeping_vines[weeping_vines_age=10] + air": [24,{"weeping_vines[weeping_vines_age=10] + weeping_vines[weeping_vines_age=11]":6}],
+   "weeping_vines[weeping_vines_age=11] + air": [23,{"weeping_vines[weeping_vines_age=11] + weeping_vines[weeping_vines_age=12]":8}],
+   "weeping_vines[weeping_vines_age=15] + air": [17,{"weeping_vines[weeping_vines_age=15] + weeping_vines[weeping_vines_age=16]":6}],
+   "weeping_vines[weeping_vines_age=20] + air": [21,{"weeping_vines[weeping_vines_age=20] + weeping_vines[weeping_vines_age=21]":7}],
+   "weeping_vines[weeping_vines_age=5] + air": [19,{"weeping_vines[weeping_vines_age=5] + weeping_vines[weeping_vines_age=6]":8}],
+   "weeping_vines[weeping_vines_age=24] + air": [20,{"weeping_vines[weeping_vines_age=24] + weeping_vines[weeping_vines_age=25]":7}],
+   "weeping_vines[weeping_vines_age=1] + air": [19,{"weeping_vines[weeping_vines_age=1] + weeping_vines[weeping_vines_age=2]":6}],
+   "weeping_vines[weeping_vines_age=8] + air": [25,{"weeping_vines[weeping_vines_age=8] + weeping_vines[weeping_vines_age=9]":5}],
+   "weeping_vines[weeping_vines_age=0] + air": [24057,{"weeping_vines[weeping_vines_age=0] + weeping_vines[weeping_vines_age=1]":5243}],
+   "weeping_vines[weeping_vines_age=23] + air": [24,{"weeping_vines[weeping_vines_age=23] + weeping_vines[weeping_vines_age=24]":8}],
+   "weeping_vines[weeping_vines_age=12] + air": [22,{"weeping_vines[weeping_vines_age=12] + weeping_vines[weeping_vines_age=13]":8}],
+   "weeping_vines[weeping_vines_age=14] + air": [21,{"weeping_vines[weeping_vines_age=14] + weeping_vines[weeping_vines_age=15]":12}],
+   "weeping_vines[weeping_vines_age=13] + air": [18,{"weeping_vines[weeping_vines_age=13] + weeping_vines[weeping_vines_age=14]":8}],
+   "weeping_vines[weeping_vines_age=18] + air": [22,{"weeping_vines[weeping_vines_age=18] + weeping_vines[weeping_vines_age=19]":6}],
+   "weeping_vines[weeping_vines_age=22] + air": [24,{"weeping_vines[weeping_vines_age=22] + weeping_vines[weeping_vines_age=23]":7}],
+   "weeping_vines[weeping_vines_age=9] + air": [23,{"weeping_vines[weeping_vines_age=9] + weeping_vines[weeping_vines_age=10]":3}],
+   "weeping_vines[weeping_vines_age=3] + air": [24,{"weeping_vines[weeping_vines_age=3] + weeping_vines[weeping_vines_age=4]":9}],
+   "weeping_vines[weeping_vines_age=17] + air": [22,{"weeping_vines[weeping_vines_age=17] + weeping_vines[weeping_vines_age=18]":5}],
+   "weeping_vines[weeping_vines_age=6] + air": [21,{"weeping_vines[weeping_vines_age=6] + weeping_vines[weeping_vines_age=7]":4}],
+   "weeping_vines[weeping_vines_age=4] + air": [20,{"weeping_vines[weeping_vines_age=4] + weeping_vines[weeping_vines_age=5]":5}],
+   "weeping_vines[weeping_vines_age=16] + air": [24,{"weeping_vines[weeping_vines_age=16] + weeping_vines[weeping_vines_age=17]":10}],
+   "weeping_vines[weeping_vines_age=19] + air": [24,{"weeping_vines[weeping_vines_age=19] + weeping_vines[weeping_vines_age=20]":6}],
+   "weeping_vines[weeping_vines_age=21] + air": [22,{"weeping_vines[weeping_vines_age=21] + weeping_vines[weeping_vines_age=22]":6}],
+   "weeping_vines[weeping_vines_age=7] + air": [21,{"weeping_vines[weeping_vines_age=7] + weeping_vines[weeping_vines_age=8]":9}]
+  }
+ },
+ "cave_vines": {
+  "noon": {
+   "cave_vines[growing_plant_age=2] + air": [5,{"cave_vines[growing_plant_age=2] + cave_vines[growing_plant_age=3]":2}],
+   "cave_vines[growing_plant_age=25] + air": [108,{}],
+   "cave_vines[growing_plant_age=12] + air": [18,{"cave_vines[growing_plant_age=12] + cave_vines_head_with_berries[growing_plant_age=13]":1,"cave_vines[growing_plant_age=12] + cave_vines[growing_plant_age=13]":1}],
+   "cave_vines[growing_plant_age=23] + air": [17,{"cave_vines[growing_plant_age=23] + cave_vines[growing_plant_age=24]":1}],
+   "cave_vines[growing_plant_age=17] + air": [18,{"cave_vines[growing_plant_age=17] + cave_vines[growing_plant_age=18]":3,"cave_vines[growing_plant_age=17] + cave_vines_head_with_berries[growing_plant_age=18]":1}],
+   "cave_vines[growing_plant_age=20] + air": [17,{"cave_vines[growing_plant_age=20] + cave_vines_head_with_berries[growing_plant_age=21]":1}],
+   "cave_vines[growing_plant_age=11] + air": [22,{"cave_vines[growing_plant_age=11] + cave_vines[growing_plant_age=12]":3}],
+   "cave_vines[growing_plant_age=19] + air": [17,{"cave_vines[growing_plant_age=19] + cave_vines[growing_plant_age=20]":1}],
+   "cave_vines[growing_plant_age=16] + air": [15,{"cave_vines[growing_plant_age=16] + cave_vines[growing_plant_age=17]":2}],
+   "cave_vines[growing_plant_age=8] + air": [16,{"cave_vines[growing_plant_age=8] + cave_vines[growing_plant_age=9]":1}],
+   "cave_vines[growing_plant_age=22] + air": [21,{"cave_vines[growing_plant_age=22] + cave_vines[growing_plant_age=23]":2}],
+   "cave_vines[growing_plant_age=14] + air": [16,{"cave_vines[growing_plant_age=14] + cave_vines[growing_plant_age=15]":1}],
+   "cave_vines[growing_plant_age=6] + air": [11,{"cave_vines[growing_plant_age=6] + cave_vines[growing_plant_age=7]":2,"cave_vines[growing_plant_age=6] + cave_vines_head_with_berries[growing_plant_age=7]":1}],
+   "cave_vines[growing_plant_age=9] + air": [15,{"cave_vines[growing_plant_age=9] + cave_vines[growing_plant_age=10]":1}],
+   "cave_vines[growing_plant_age=24] + air": [17,{"cave_vines[growing_plant_age=24] + cave_vines[growing_plant_age=25]":3}],
+   "cave_vines[growing_plant_age=21] + air": [18,{"cave_vines[growing_plant_age=21] + cave_vines[growing_plant_age=22]":2,"cave_vines[growing_plant_age=21] + cave_vines_head_with_berries[growing_plant_age=22]":1}],
+   "cave_vines[growing_plant_age=10] + air": [17,{"cave_vines[growing_plant_age=10] + cave_vines[growing_plant_age=11]":3}],
+   "cave_vines[growing_plant_age=15] + air": [18,{}],
+   "cave_vines[growing_plant_age=18] + air": [18,{}],
+   "cave_vines[growing_plant_age=1] + air": [3,{}],
+   "cave_vines[growing_plant_age=13] + air": [15,{"cave_vines[growing_plant_age=13] + cave_vines[growing_plant_age=14]":3}],
+   "cave_vines[growing_plant_age=5] + air": [8,{}],
+   "cave_vines[growing_plant_age=0] + air": [23966,{"cave_vines[growing_plant_age=0] + cave_vines[growing_plant_age=1]":2212,"cave_vines[growing_plant_age=0] + cave_vines_head_with_berries[growing_plant_age=1]":279}],
+   "cave_vines[growing_plant_age=7] + air": [10,{"cave_vines[growing_plant_age=7] + cave_vines_head_with_berries[growing_plant_age=8]":1,"cave_vines[growing_plant_age=7] + cave_vines[growing_plant_age=8]":1}],
+   "cave_vines[growing_plant_age=3] + air": [6,{"cave_vines[growing_plant_age=3] + cave_vines[growing_plant_age=4]":1}],
+   "cave_vines[growing_plant_age=4] + air": [7,{}]
+  },
+  "midnight": {
+   "cave_vines[growing_plant_age=7] + air": [10,{"cave_vines[growing_plant_age=7] + cave_vines[growing_plant_age=8]":2,"cave_vines[growing_plant_age=7] + cave_vines_head_with_berries[growing_plant_age=8]":1}],
+   "cave_vines[growing_plant_age=9] + air": [12,{"cave_vines[growing_plant_age=9] + cave_vines[growing_plant_age=10]":4}],
+   "cave_vines[growing_plant_age=25] + air": [103,{}],
+   "cave_vines[growing_plant_age=13] + air": [16,{"cave_vines[growing_plant_age=13] + cave_vines[growing_plant_age=14]":7}],
+   "cave_vines[growing_plant_age=11] + air": [18,{"cave_vines[growing_plant_age=11] + cave_vines[growing_plant_age=12]":4}],
+   "cave_vines[growing_plant_age=21] + air": [19,{"cave_vines[growing_plant_age=21] + cave_vines[growing_plant_age=22]":5}],
+   "cave_vines[growing_plant_age=17] + air": [18,{"cave_vines[growing_plant_age=17] + cave_vines[growing_plant_age=18]":3}],
+   "cave_vines[growing_plant_age=20] + air": [21,{"cave_vines[growing_plant_age=20] + cave_vines[growing_plant_age=21]":5}],
+   "cave_vines[growing_plant_age=24] + air": [16,{"cave_vines[growing_plant_age=24] + cave_vines[growing_plant_age=25]":4,"cave_vines[growing_plant_age=24] + cave_vines_head_with_berries[growing_plant_age=25]":1}],
+   "cave_vines[growing_plant_age=8] + air": [15,{"cave_vines[growing_plant_age=8] + cave_vines[growing_plant_age=9]":1,"cave_vines[growing_plant_age=8] + cave_vines_head_with_berries[growing_plant_age=9]":1}],
+   "cave_vines[growing_plant_age=22] + air": [19,{}],
+   "cave_vines[growing_plant_age=23] + air": [18,{"cave_vines[growing_plant_age=23] + cave_vines[growing_plant_age=24]":2}],
+   "cave_vines[growing_plant_age=5] + air": [11,{"cave_vines[growing_plant_age=5] + cave_vines[growing_plant_age=6]":1,"cave_vines[growing_plant_age=5] + cave_vines_head_with_berries[growing_plant_age=6]":1}],
+   "cave_vines[growing_plant_age=14] + air": [18,{"cave_vines[growing_plant_age=14] + cave_vines[growing_plant_age=15]":3}],
+   "cave_vines[growing_plant_age=16] + air": [15,{"cave_vines[growing_plant_age=16] + cave_vines[growing_plant_age=17]":2}],
+   "cave_vines[growing_plant_age=10] + air": [18,{"cave_vines[growing_plant_age=10] + cave_vines[growing_plant_age=11]":4}],
+   "cave_vines[growing_plant_age=12] + air": [19,{"cave_vines[growing_plant_age=12] + cave_vines[growing_plant_age=13]":5,"cave_vines[growing_plant_age=12] + cave_vines_head_with_berries[growing_plant_age=13]":1}],
+   "cave_vines[growing_plant_age=15] + air": [18,{"cave_vines[growing_plant_age=15] + cave_vines[growing_plant_age=16]":2,"cave_vines[growing_plant_age=15] + cave_vines_head_with_berries[growing_plant_age=16]":1}],
+   "cave_vines[growing_plant_age=4] + air": [4,{"cave_vines[growing_plant_age=4] + cave_vines[growing_plant_age=5]":1}],
+   "cave_vines[growing_plant_age=6] + air": [8,{}],
+   "cave_vines[growing_plant_age=19] + air": [18,{"cave_vines[growing_plant_age=19] + cave_vines[growing_plant_age=20]":2}],
+   "cave_vines[growing_plant_age=0] + air": [23781,{"cave_vines[growing_plant_age=0] + cave_vines[growing_plant_age=1]":2119,"cave_vines[growing_plant_age=0] + cave_vines_head_with_berries[growing_plant_age=1]":265}],
+   "cave_vines[growing_plant_age=18] + air": [17,{"cave_vines[growing_plant_age=18] + cave_vines[growing_plant_age=19]":3}],
+   "cave_vines[growing_plant_age=2] + air": [5,{}],
+   "cave_vines[growing_plant_age=3] + air": [7,{}],
+   "cave_vines[growing_plant_age=1] + air": [4,{}]
+  }
+ },
+ "bamboo_sapling": {
+  "noon": {
+   "bamboo_sapling[age_bit=false]": [6280,{"bamboo_sapling[age_bit=true]":6173,"bamboo[bamboo_stalk_thickness=thin,age_bit=false,bamboo_leaf_size=no_leaves]":70,"bamboo[bamboo_stalk_thickness=thin,age_bit=true,bamboo_leaf_size=no_leaves]":30}],
+   "bamboo_sapling[age_bit=true]": [18409,{"bamboo[bamboo_stalk_thickness=thin,age_bit=false,bamboo_leaf_size=no_leaves]":5957,"bamboo[bamboo_stalk_thickness=thin,age_bit=true,bamboo_leaf_size=no_leaves]":126}]
+  },
+  "midnight": {
+   "bamboo_sapling[age_bit=false]": [7,{"bamboo_sapling[age_bit=true]":128}],
+   "bamboo_sapling[age_bit=true]": [24673,{}]
+  }
+ },
+ "sugar_cane": {
+  "noon": {
+   "reeds[age=0]": [8698,{"reeds[age=1]":2808,"reeds[age=2]":141,"reeds[age=3]":57,"reeds[age=4]":44,"reeds[age=5]":24,"reeds[age=6]":10,"reeds[age=8]":6,"reeds[age=7]":3}],
+   "reeds[age=2]": [2887,{"reeds[age=3]":2800,"reeds[age=4]":70,"reeds[age=5]":2}],
+   "reeds[age=4]": [2829,{"reeds[age=5]":2837,"reeds[age=6]":65}],
+   "reeds[age=3]": [2887,{"reeds[age=4]":2800,"reeds[age=5]":87,"reeds[age=6]":2}],
+   "reeds[age=8]": [2923,{"reeds[age=9]":2862,"reeds[age=10]":66}],
+   "reeds[age=5]": [2941,{"reeds[age=6]":2873,"reeds[age=7]":69,"reeds[age=8]":1}],
+   "reeds[age=1]": [2743,{"reeds[age=2]":2743,"reeds[age=3]":46}],
+   "reeds[age=6]": [2944,{"reeds[age=7]":2864,"reeds[age=8]":69,"reeds[age=9]":1}],
+   "reeds[age=7]": [2984,{"reeds[age=8]":2860,"reeds[age=9]":59}],
+   "reeds[age=9]": [2906,{"reeds[age=10]":2846,"reeds[age=11]":65,"reeds[age=12]":1}],
+   "reeds[age=10]": [2909,{"reeds[age=11]":2831,"reeds[age=12]":61,"reeds[age=13]":2}],
+   "reeds[age=11]": [2937,{"reeds[age=12]":2805,"reeds[age=13]":72}],
+   "reeds[age=12]": [2928,{"reeds[age=13]":2796,"reeds[age=14]":64}],
+   "reeds[age=13]": [2837,{"reeds[age=14]":2803,"reeds[age=15]":50,"reeds[age=0]":3}],
+   "reeds[age=14]": [2825,{"reeds[age=15]":2802,"reeds[age=0]":51}]
+  },
+  "midnight": {
+   "reeds[age=0]": [9989,{"reeds[age=1]":2705,"reeds[age=2]":118,"reeds[age=3]":67,"reeds[age=4]":52,"reeds[age=5]":17,"reeds[age=6]":12,"reeds[age=7]":5,"reeds[age=8]":4,"reeds[age=9]":1}],
+   "reeds[age=2]": [2742,{"reeds[age=3]":2670,"reeds[age=4]":57,"reeds[age=5]":3}],
+   "reeds[age=4]": [2811,{"reeds[age=5]":2763,"reeds[age=6]":68,"reeds[age=7]":2}],
+   "reeds[age=1]": [2775,{"reeds[age=2]":2625,"reeds[age=3]":68}],
+   "reeds[age=3]": [2820,{"reeds[age=4]":2732,"reeds[age=5]":59,"reeds[age=6]":3}],
+   "reeds[age=6]": [2794,{"reeds[age=7]":2770,"reeds[age=8]":60,"reeds[age=9]":1}],
+   "reeds[age=5]": [2789,{"reeds[age=6]":2761,"reeds[age=7]":71,"reeds[age=8]":1}],
+   "reeds[age=9]": [2825,{"reeds[age=10]":2744,"reeds[age=11]":56,"reeds[age=12]":1}],
+   "reeds[age=8]": [2846,{"reeds[age=9]":2741,"reeds[age=10]":77}],
+   "reeds[age=7]": [2797,{"reeds[age=8]":2767,"reeds[age=9]":65,"reeds[age=10]":2}],
+   "reeds[age=10]": [2828,{"reeds[age=11]":2747,"reeds[age=12]":62,"reeds[age=14]":1}],
+   "reeds[age=11]": [2815,{"reeds[age=12]":2714,"reeds[age=13]":72,"reeds[age=14]":3}],
+   "reeds[age=12]": [2794,{"reeds[age=13]":2706,"reeds[age=14]":54,"reeds[age=15]":4}],
+   "reeds[age=13]": [2746,{"reeds[age=14]":2706,"reeds[age=15]":59,"reeds[age=0]":2}],
+   "reeds[age=14]": [2741,{"reeds[age=15]":2676,"reeds[age=0]":69}]
+  }
+ },
+ "lit_redstone_ore": {
+  "noon": {
+   "lit_redstone_ore": [98008,{"redstone_ore":98323}]
+  },
+  "midnight": {
+   "lit_redstone_ore": [96896,{"redstone_ore":98193}]
+  }
+ },
+ "crimson_nylium": {
+  "noon": {
+   "crimson_nylium": [99292,{"netherrack":98369}]
+  },
+  "midnight": {
+   "crimson_nylium": [98864,{"netherrack":97983}]
+  }
+ },
+ "amethyst 0": {
+  "noon": {
+   "air": [9581,{"small_amethyst_bud[facing_direction=1,block_face=up]":348,"medium_amethyst_bud[facing_direction=1,block_face=up]":3}]
+  },
+  "midnight": {
+   "air": [9588,{"small_amethyst_bud[facing_direction=1,block_face=up]":344}]
+  }
+ },
+ "amethyst 1": {
+  "noon": {
+   "small_amethyst_bud[facing_direction=1,block_face=up]": [9708,{"medium_amethyst_bud[facing_direction=1,block_face=up]":323,"large_amethyst_bud[facing_direction=1,block_face=up]":1}]
+  },
+  "midnight": {
+   "small_amethyst_bud[facing_direction=1,block_face=up]": [9697,{"medium_amethyst_bud[facing_direction=1,block_face=up]":328}]
+  }
+ },
+ "amethyst 2": {
+  "noon": {
+   "medium_amethyst_bud[facing_direction=1,block_face=up]": [9519,{"large_amethyst_bud[facing_direction=1,block_face=up]":331,"amethyst_cluster[facing_direction=1,block_face=up]":1}]
+  },
+  "midnight": {
+   "medium_amethyst_bud[facing_direction=1,block_face=up]": [9550,{"large_amethyst_bud[facing_direction=1,block_face=up]":326,"amethyst_cluster[facing_direction=1,block_face=up]":1}]
+  }
+ },
+ "amethyst 3": {
+  "noon": {
+   "large_amethyst_bud[facing_direction=1,block_face=up]": [9627,{"amethyst_cluster[facing_direction=1,block_face=up]":329}]
+  },
+  "midnight": {
+   "large_amethyst_bud[facing_direction=1,block_face=up]": [9543,{"amethyst_cluster[facing_direction=1,block_face=up]":313}]
+  }
+ }
+}
