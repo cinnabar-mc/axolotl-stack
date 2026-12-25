@@ -10,11 +10,12 @@ use zuri_nbt::{NBTTag, tag};
 use crate::dimension::Dimension;
 use crate::dimension::portal::passers::CameThrough;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{Health, OnGround, Position, Rotation, Tags, Velocity};
+use crate::entity::components::{Effects, Health, OnGround, Position, Rotation, Tags, Velocity};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
+use crate::entity::effects::health_boost;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
 use crate::entity::mob::components::variant::appearance_id;
@@ -171,14 +172,17 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     );
     let mut attributes = Vec::new();
     if let Some(health) = world.get::<Health>(mob) {
+        // BDS has a Health Boost in `Max` alone.
+        let boost = world.get::<Effects>(mob).map_or(0.0, health_boost);
+        let own = health.max - boost;
         attributes.push(
             tag::Compound::builder()
                 .with_string("Name", HEALTH_ATTRIBUTE)
-                .with_float("Base", health.max)
+                .with_float("Base", own)
                 .with_float("Current", health.current)
                 .with_float("Max", health.max)
                 .with_float("Min", 0.0)
-                .with_float("DefaultMax", health.max)
+                .with_float("DefaultMax", own)
                 .with_float("DefaultMin", 0.0)
                 .build(),
         );

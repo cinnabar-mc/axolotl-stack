@@ -954,6 +954,33 @@ fn a_menagerie_of_bds_is_written_back_as_it_came() {
                 "{name}: viewers see it"
             );
         }
+        if name == "cow with Health Boost" {
+            use crate::entity::components::EffectType;
+            let health = |world: &World| {
+                let health = world.get::<Health>(actor).unwrap();
+                (health.current, health.max)
+            };
+            assert_eq!(health(world), (7.0, 22.0));
+            let own = |fields: &HashMap<String, NBTTag>| {
+                let Some(NBTTag::List(attributes)) = fields.get("Attributes") else {
+                    panic!("no attributes");
+                };
+                let found = attributes.0.iter().find_map(|attribute| match attribute {
+                    NBTTag::Compound(fields)
+                        if fields.0.get("Name")
+                            == Some(&NBTTag::String("minecraft:health".into())) =>
+                    {
+                        let of = |name: &str| fields.0.get(name).cloned();
+                        Some(["Base", "Current", "Max", "DefaultMax"].map(of))
+                    }
+                    _ => None,
+                });
+                found.expect("its health")
+            };
+            assert_eq!(own(&went), own(&came));
+            crate::entity::effects::take(world, actor, EffectType::HEALTH_BOOST).unwrap();
+            assert_eq!(health(world), (7.0, 10.0));
+        }
         if name.starts_with("zombie") {
             let speed = world
                 .get::<crate::entity::components::Effects>(actor)
@@ -984,7 +1011,7 @@ fn a_menagerie_of_bds_is_written_back_as_it_came() {
         world.despawn(actor);
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
-    assert_eq!(bds.records.len(), 14);
+    assert_eq!(bds.records.len(), 15);
 }
 
 /// A mob that walked into another chunk, which was not saved since, and died there:
@@ -1017,36 +1044,6 @@ fn a_mob_that_dies_between_two_lists_leaves_no_record() {
     let after = snapshot_chunks(world, &[entered], false).remove(0);
     let after = after.column.map(|column| column.removed_actors);
     assert_eq!(after.unwrap_or_default(), Vec::<i64>::new(), "once");
-}
-
-/// BDS lists the actors of a chunk that nobody changed and does not save the chunk. They
-/// are in the one that is generated in its place, which gets no animals of its own, and
-/// in the lists afterwards.
-#[test]
-fn actors_of_a_chunk_bds_did_not_save_are_in_the_new_one() {
-    let bds: StoredByBds =
-        serde_json::from_str(include_str!("testdata/bds-1.26.51-stored-actors.json")).unwrap();
-    let dir = TempDir::new();
-    bds.put_actors_into(&dir.0);
-    let here = |world: &mut World| world.query::<&MobUniqueId>().iter(world).count();
-    for round in 0..2 {
-        let mut server = stored_server(&dir.0);
-        let world = server.ecs.world_mut();
-        for chunk in &bds.chunks {
-            let chunk = world.get_or_create_chunk(chunk.at.0, chunk.at.1).unwrap();
-            let flags = world.get::<ChunkStateFlags>(chunk).unwrap();
-            assert!(!flags.needs_population(), "round {round}");
-        }
-        assert_eq!(here(world), bds.records.len(), "round {round}");
-        save_all_chunks(&mut server);
-        drop(server);
-        let (records, lists) = actors_on_disk(&dir.0);
-        let listed: usize = lists.values().map(|list| list.len() / 8).sum();
-        assert_eq!(
-            (records.len(), listed),
-            (bds.records.len(), bds.records.len())
-        );
-    }
 }
 
 fn fields_of(record: &[u8]) -> HashMap<String, NBTTag> {
@@ -1199,4 +1196,70 @@ fn a_timer_goes_on_where_it_was() {
     let mob = restore_mob(world, &bytes_of(old)).unwrap();
     assert_eq!(deadline(world, mob), 2_070);
     assert_eq!(world.get::<Timer>(mob).unwrap().span_ticks, 900);
+}
+
+/// BDS 1.26.51 lists the actors of a chunk that nobody changed and does not save its
+/// ground. They are in the chunk that is made in its place, which gets no animals of its
+/// own, and in its list afterwards.
+#[test]
+fn actors_of_a_chunk_without_its_ground_are_in_the_new_one() {
+    let bds: StoredByBds =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-groundless-actors.json")).unwrap();
+    assert!(bds.records.len() >= 7);
+    let dir = TempDir::new();
+    bds.put_actors_into(&dir.0);
+    // Twice: the second time the chunks have their ground.
+    for round in 0..2 {
+        let mut server = stored_server(&dir.0);
+        let world = server.ecs.world_mut();
+        for chunk in &bds.chunks {
+            let chunk = world.get_or_create_chunk(chunk.at.0, chunk.at.1).unwrap();
+            let flags = world
+                .get::<crate::world::ecs::ChunkStateFlags>(chunk)
+                .unwrap();
+            assert!(!flags.needs_population(), "round {round}");
+        }
+        let here = world.query::<&MobUniqueId>().iter(world).count();
+        assert_eq!(here, bds.records.len(), "round {round}");
+        save_all_chunks(&mut server);
+        drop(server);
+        let (records, lists) = actors_on_disk(&dir.0);
+        let listed: usize = lists.values().map(|list| list.len() / 8).sum();
+        let all = bds.records.len();
+        assert_eq!((records.len(), listed), (all, all), "round {round}");
+    }
+}
+
+/// The same on the way the chunks around a player take.
+#[test]
+fn a_chunk_without_its_ground_streams_with_its_actors() {
+    use crate::world::ecs::streaming::ColumnLoads;
+    use crate::world::ecs::systems::apply_loaded_columns;
+    use crate::world::ecs::{ChunkStateFlags, StreamStats};
+    let bds: StoredByBds =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-groundless-actors.json")).unwrap();
+    let dir = TempDir::new();
+    bds.put_actors_into(&dir.0);
+    let mut server = stored_server(&dir.0);
+    let world = server.ecs.world_mut();
+    let ids = world.resource::<ChunkLoadConfig>().block_network_ids;
+    let stats = world.resource::<StreamStats>().clone();
+    world.resource_scope(|world, mut loads: Mut<ColumnLoads>| {
+        let manager = world.resource::<ChunkManager>();
+        for chunk in &bds.chunks {
+            loads.start_read(chunk.at, manager, ids, &stats);
+        }
+    });
+    world.run_system_cached(apply_loaded_columns).unwrap();
+    let mut waiting = 0;
+    for chunk in &bds.chunks {
+        let manager = world.resource::<ChunkManager>();
+        let chunk = manager
+            .get_by_coords(chunk.at.0, chunk.at.1)
+            .expect("there after one tick");
+        let flags = world.get::<ChunkStateFlags>(chunk).unwrap();
+        assert!(!flags.needs_population());
+        waiting += world.get::<PendingActorRestore>(chunk).unwrap().0.len();
+    }
+    assert_eq!(waiting, bds.records.len());
 }
