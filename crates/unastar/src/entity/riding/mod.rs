@@ -184,13 +184,17 @@ fn box_of(world: &World, actor: Entity) -> Option<(f64, f64)> {
 
 fn place_of(world: &World, mount: Entity) -> Option<MountPlace> {
     let (width, height) = box_of(world, mount)?;
-    let seat_rise = if world.get::<Player>(mount).is_some() {
-        PLAYER_EYE_HEIGHT
+    let position = world.get::<Position>(mount)?.0;
+    // A seat counts from the place clients are told of: a player's eyes, and what is
+    // above the feet of a boat or a minecart (BDS 1.26.51, `technical/riders.json`).
+    let (feet, seat_rise) = if world.get::<Player>(mount).is_some() {
+        (position - DVec3::Y * PLAYER_EYE_HEIGHT, PLAYER_EYE_HEIGHT)
     } else {
-        0.0
+        let body = world.get::<PhysicsBody>(mount);
+        (position, body.map_or(0.0, |body| body.network_y_offset))
     };
     Some(MountPlace {
-        feet: world.get::<Position>(mount)?.0 - DVec3::Y * seat_rise,
+        feet,
         yaw: world.get::<Rotation>(mount)?.yaw,
         width,
         height,
