@@ -41,7 +41,9 @@ use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
+use crate::server::game::test_support::tick_until_viewed;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
+use crate::world::rules::GameRules;
 
 const BDS: &str = include_str!("testdata/bds-spears.jsonl");
 const SESSION: u64 = 7;
@@ -259,15 +261,14 @@ impl Harness {
             rx,
             pigs: HashMap::new(),
         };
-        for _ in 0..40 {
-            if [(-1, -1), (-1, 1), (1, -1), (1, 1)]
-                .iter()
-                .all(|&(x, z)| h.world().block_at(IVec3::new(x, -61, z)).is_some())
-            {
-                break;
-            }
-            h.server.tick();
-        }
+        // The columns load on background workers: on a busy machine no number of ticks
+        // is enough, and blocks set before are lost. The viewer has to have them too,
+        // or it hears nothing of the pigs.
+        h.world().resource_mut::<GameRules>().do_mob_spawning = false;
+        let around = [(-1, -1), (-1, 1), (1, -1), (1, 1)].map(|(x, z)| IVec3::new(x, -61, z));
+        tick_until_viewed(&mut h.server, player, &around, GameServer::tick);
+        h.world()
+            .insert_resource(crate::entity::EntityRandom::seeded(11));
         *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
         for x in -4..=12 {
             for z in -4..=4 {

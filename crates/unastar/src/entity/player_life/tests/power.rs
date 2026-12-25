@@ -165,6 +165,43 @@ fn gets(h: &mut Harness, effect: EffectType, ticks: usize) -> Option<u8> {
     })
 }
 
+/// What a beacon's power depends on, for a failure's message.
+fn around_the_beacon(h: &mut Harness) -> String {
+    use crate::entity::mob::MobKind;
+    use crate::server::game::power::beacon;
+    let player = h.player;
+    let world = h.world();
+    let mobs: Vec<String> = world
+        .query::<(&MobKind, &Position)>()
+        .iter(world)
+        .map(|(kind, at)| format!("{} at {}", kind.0.identifier, at.0))
+        .collect();
+    let loaded: Vec<(i32, i32)> = (-4..=4)
+        .flat_map(|x| (-4..=4).map(move |z| (x, z)))
+        .filter(|&(x, z)| world.block_at(IVec3::new(x * 16, 15, z * 16)).is_some())
+        .collect();
+    format!(
+        "tick {}, time {:?}, player at {:?}, health {:?}, dead {}, mode {:?}, last hurt {:?}, \
+         effects {:?}; beacon {:?}, level {}; mobs {mobs:?}; loaded {loaded:?}",
+        world
+            .resource::<crate::ecs::resources::TickCounter>()
+            .current,
+        world.resource::<crate::world::rules::WorldTime>().ticks,
+        world.get::<Position>(player).map(|at| at.0),
+        world.get::<Health>(player).map(|health| health.current),
+        world
+            .get::<crate::entity::player_life::Dead>(player)
+            .is_some(),
+        world.get::<GameMode>(player),
+        world.get::<LastHurt>(player),
+        world.get::<Effects>(player),
+        world
+            .block_at(BEACON)
+            .and_then(|state| world.registry().block_id(state)),
+        beacon::level(world, BEACON),
+    )
+}
+
 const SPEED: i32 = 1;
 const STRENGTH: i32 = 5;
 const REGENERATION: i32 = 10;
@@ -193,7 +230,8 @@ fn a_paid_beacon_gives_its_power_to_who_is_near() {
         for (distance, reaches) in [(20.9, true), (21.1, false)] {
             h.put(corner + side * distance);
             let power = gets(&mut h, EffectType::SPEED, 81);
-            assert_eq!(power.is_some(), reaches, "{distance} along {side}");
+            let state = around_the_beacon(&mut h);
+            assert_eq!(power.is_some(), reaches, "{distance} along {side}: {state}");
         }
     }
 }
