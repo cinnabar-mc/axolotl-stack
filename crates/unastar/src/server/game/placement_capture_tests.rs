@@ -755,11 +755,12 @@ fn compare_case(case: &Value) -> Option<String> {
     (!problems.is_empty()).then(|| format!("{key}:\n    {}", problems.join("\n    ")))
 }
 
+/// What a packet tells: its kind or sound, and the blocks in it.
+type Told = (String, Vec<([i32; 3], u32)>);
+
 /// The block and sound packets among `packets`, in order: every block with its
 /// position and state.
-fn blocks_and_sounds<'a>(
-    packets: impl IntoIterator<Item = &'a McpePacketData>,
-) -> Vec<(String, Vec<([i32; 3], u32)>)> {
+fn blocks_and_sounds<'a>(packets: impl IntoIterator<Item = &'a McpePacketData>) -> Vec<Told> {
     let step = |packet: &McpePacketData| match packet {
         McpePacketData::UpdateBlockPacket(update) => {
             let pos = &update.block_position;

@@ -191,7 +191,8 @@ mod tests {
     /// the client two round trips and the margin. Standing still does not.
     #[test]
     fn what_the_server_does_gives_the_client_time() {
-        let causes: [(&str, fn(&mut Moment)); 5] = [
+        type Cause = (&'static str, fn(&mut Moment));
+        let causes: [Cause; 5] = [
             ("push", |moment| moment.pushed = true),
             ("teleport", |moment| moment.eye.x += 0.5),
             ("mount", |moment| moment.riding = true),

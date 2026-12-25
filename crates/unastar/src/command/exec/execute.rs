@@ -182,7 +182,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: ExecuteArgs) -> CommandResult {
     let mut end = run_chain(ctx, vec![ctx.source.clone()], args);
     loop {
         match end {
-            ChainEnd::Run(frame) => frames.push(frame),
+            ChainEnd::Run(frame) => frames.push(*frame),
             ChainEnd::TooDeep => {
                 if let Some(frame) = frames.into_iter().next() {
                     ctx.source = frame.source;
@@ -229,7 +229,7 @@ enum ChainEnd {
     /// answers nothing at all.
     TooDeep,
     /// At `run`: the command still runs for each context.
-    Run(RunFrame),
+    Run(Box<RunFrame>),
 }
 
 /// A `run` subcommand running its command for one context after another.
@@ -291,14 +291,14 @@ fn run_chain(
                 let name = crate::command::parser::command_name(&command)
                     .trim_start_matches('/')
                     .to_owned();
-                return ChainEnd::Run(RunFrame {
+                return ChainEnd::Run(Box::new(RunFrame {
                     contexts: contexts.into_iter(),
                     command: String::from(&*command),
                     name,
                     executor: String::new(),
                     output: CommandOutput::default(),
                     source: ctx.source.clone(),
-                });
+                }));
             }
             Ok(Flow::Next(next, chained)) => match next_subcommand(ctx, &chained) {
                 Ok(next_args) => {

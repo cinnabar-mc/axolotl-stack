@@ -251,9 +251,9 @@ impl Rule {
             // BDS 1.26.51: on stone only the third stage goes, at the first change
             // on any side (`support.json`); the first one goes on grass, where the
             // second stays. That the third stays on farmland is a public reference.
-            Self::Pitcher { growth: 0 } => !blocks
+            Self::Pitcher { growth: 0 } => blocks
                 .block_at(below)
-                .is_some_and(|soil| blocks.registry().block_id(soil) == Some(BlockId::GRASS_BLOCK)),
+                .is_none_or(|soil| blocks.registry().block_id(soil) != Some(BlockId::GRASS_BLOCK)),
             Self::Pitcher { .. } => is_one_of(blocks, below, &[BlockId::FARMLAND]),
             Self::WaterPlant => water_plant_stands(blocks, below),
             Self::Anything | Self::Coral => blocks

@@ -162,14 +162,12 @@ impl GoalContext<'_> {
 
     pub(super) fn dolphin_tick(&mut self, goal: Goal) {
         match goal {
-            Goal::SwimUpForBreath => {
-                if self.nav.is_done() {
-                    let speed = self
-                        .config::<SwimUpForBreathGoal>()
-                        .map_or(1.0, |goal| goal.speed_multiplier);
-                    self.movement
-                        .set_swim_wanted(self.states.dolphin.surface, speed, true);
-                }
+            Goal::SwimUpForBreath if self.nav.is_done() => {
+                let speed = self
+                    .config::<SwimUpForBreathGoal>()
+                    .map_or(1.0, |goal| goal.speed_multiplier);
+                self.movement
+                    .set_swim_wanted(self.states.dolphin.surface, speed, true);
             }
             Goal::RandomBreach => self.breach_tick(),
             Goal::SwimWithEntity => self.friend_tick(),

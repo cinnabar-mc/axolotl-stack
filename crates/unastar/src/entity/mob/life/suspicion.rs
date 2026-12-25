@@ -536,7 +536,7 @@ pub fn save(world: &World, mob: Entity) -> Option<(&'static str, NBTTag)> {
             NBTTag::Compound(nuisance.build())
         })
         .collect();
-    (!nuisances.is_empty()).then(|| (NUISANCES, NBTTag::List(tag::List(nuisances))))
+    (!nuisances.is_empty()).then_some((NUISANCES, NBTTag::List(tag::List(nuisances))))
 }
 
 /// Give a restored `mob` its grudges back, at most as many as it keeps.
