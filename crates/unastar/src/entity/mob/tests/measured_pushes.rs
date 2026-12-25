@@ -241,14 +241,18 @@ fn a_piston_moves_every_actor_as_on_bds() {
                 found.push(format!("{kind}: moved {way}: ours cannot be made"));
                 break;
             };
+            let thrown = a.world().get::<Projectile>(actor).is_some();
             if way == "from below" {
                 piston(&mut a, IVec3::new(2, 64, 0), 1, IVec3::new(1, 64, 0));
             } else {
                 piston(&mut a, IVec3::new(1, 64, 0), 4, IVec3::new(0, 64, 0));
             }
             let world = a.world();
-            // An evoker's fang and the like do not live until the piston comes.
             let Some(mut at) = world.get_mut::<Position>(actor) else {
+                // What is thrown may break before the piston comes: not compared then.
+                if !thrown {
+                    found.push(format!("{kind}: moved {way}: gone before the piston came"));
+                }
                 continue;
             };
             at.0 = feet;
@@ -369,6 +373,7 @@ fn a_cow_and_every_actor_push_each_other_as_on_bds() {
             world.get_mut::<Velocity>(actor).unwrap().0 = DVec3::ZERO;
         }
         if a.world().get::<Position>(one).is_none() {
+            found.push(format!("{kind}: shoved: gone before the cow came"));
             continue;
         }
         let (theirs, cows) = (numbers(bds.get("it")), numbers(bds.get("cow")));

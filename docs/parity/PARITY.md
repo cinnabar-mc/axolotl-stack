@@ -15,8 +15,8 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 53 | 2961 | 923 | 145 | 98.7% | 923 | 23.4% |
-| [Blocks](#blocks) | 1477 | 0 | 5 | 547 | 758 | 167 | 99.6% | 758 | 57.9% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 53 | 3132 | 752 | 145 | 98.7% | 752 | 19.1% |
+| [Blocks](#blocks) | 1477 | 0 | 5 | 564 | 741 | 167 | 99.6% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 3 | 40 | 38 | 1 | 96.3% | 38 | 46.9% |
@@ -127,15 +127,15 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| pushable_by_entity | 109 | 0 | 28 | 11 | 68 | 2 | 73.8% | 68 | 63.6% |
-| pushable_by_block | 117 | 0 | 11 | 3 | 101 | 2 | 90.4% | 101 | 87.8% |
+| pushable_by_entity | 109 | 0 | 28 | 17 | 62 | 2 | 73.8% | 62 | 57.9% |
+| pushable_by_block | 117 | 0 | 11 | 30 | 74 | 2 | 90.4% | 74 | 64.3% |
 | is_collidable | 4 | 0 | 4 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.squid_flee | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.squid_idle | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.swim_with_entity | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | interact | 32 | 0 | 1 | 29 | 1 | 1 | 96.8% | 1 | 3.2% |
 | navigation.generic | 14 | 0 | 1 | 13 | 0 | 0 | 92.9% | 0 | 0.0% |
-| physics | 125 | 0 | 1 | 95 | 26 | 3 | 99.2% | 26 | 21.3% |
+| physics | 125 | 0 | 1 | 99 | 22 | 3 | 99.2% | 22 | 18.0% |
 | rideable | 36 | 0 | 1 | 32 | 2 | 1 | 97.1% | 2 | 5.7% |
 | spawn_rules | 59 | 0 | 1 | 58 | 0 | 0 | 98.3% | 0 | 0.0% |
 | addrider | 6 | 0 | 0 | 6 | 0 | 0 | 100.0% | 0 | 0.0% |
@@ -1095,7 +1095,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | ores | 19 | 0 | 0 | 4 | 15 | 0 | 100.0% | 15 | 78.9% |
 | panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% | 22 | 84.6% |
 | plants | 54 | 0 | 0 | 36 | 18 | 0 | 100.0% | 18 | 33.3% |
-| pressure_plates | 17 | 0 | 0 | 0 | 17 | 0 | 100.0% | 17 | 100.0% |
+| pressure_plates | 17 | 0 | 0 | 17 | 0 | 0 | 100.0% | 0 | 0.0% |
 | rails | 4 | 0 | 0 | 3 | 1 | 0 | 100.0% | 1 | 25.0% |
 | redstone | 39 | 0 | 2 | 20 | 17 | 0 | 94.9% | 17 | 43.6% |
 | saplings | 10 | 0 | 0 | 10 | 0 | 0 | 100.0% | 0 | 0.0% |

@@ -1,4 +1,5 @@
-// The wither (M15), one after the other in the same place, two creative players 30 and 70 blocks away.
+// The wither (M15), one after the other in the same place, two creative players 30 and 70 blocks away, on
+// bedrock: it digs through anything else and falls out of the flat world.
 //   grows     summoned and built of soul sand and skulls: its health every tick, the burst, which blocks it takes
 //   fights    a golem 20 blocks away that cannot die: how high and how near it hovers, every skull with its place, speed and tick
 //   half      brought under half its health: what comes, whether arrows still hurt it, where it hovers then
@@ -25,8 +26,7 @@ const add = (name, ticks, { build = () => {}, acts = {}, each = () => {}, summon
     at: {
       0(c) {
         for (const e of c.dimension.getEntities()) if (e.typeId !== 'minecraft:player') e.remove();
-        for (const y of [-4, 0, 8, 16, 24]) c.fill([-20, y, -20], [20, y + (y < 0 ? 3 : 7), 20], y < 0 ? 'dirt' : 'air');
-        c.fill([-20, -1, -20], [20, -1, 20], 'grass_block');
+        for (const y of [-4, 0, 8, 16, 24]) c.fill([-20, y, -20], [20, y + (y < 0 ? 3 : 7), 20], y < 0 ? 'bedrock' : 'air');
         for (const name of options.players) c.run(`gamemode creative ${name}`, false);
         build(c);
       },
@@ -104,7 +104,7 @@ add('fights a golem under half its health', 1400, {
   each: watched,
 });
 // Blocks in a ring at its feet, one kind each: hurt at 0, 40 and 80.
-const KINDS = ['stone', 'obsidian', 'bedrock', 'reinforced_deepslate', 'barrier', 'allow', 'deny', 'border_block', 'crying_obsidian', 'chest', 'glass', 'water', 'end_portal_frame', 'command_block', 'light_block_15', 'moving_block'];
+const KINDS = ['stone', 'obsidian', 'bedrock', 'reinforced_deepslate', 'barrier', 'allow', 'deny', 'border_block', 'crying_obsidian', 'chest', 'glass', 'water', 'end_portal_frame', 'command_block', 'light_block_15'];
 const ring = (n) => [[-1, 0, -1], [0, 0, -1], [1, 0, -1], [-1, 0, 0], [1, 0, 0], [-1, 0, 1], [0, 0, 1], [1, 0, 1], [-1, 1, -1], [0, 1, -1], [1, 1, -1], [-1, 1, 0], [1, 1, 0], [-1, 1, 1], [0, 1, 1], [1, 1, 1]][n];
 add('hurt among blocks', 300, {
   acts: {
