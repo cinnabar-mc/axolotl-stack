@@ -678,29 +678,28 @@ pub const BUILTIN_BLOCKS: &[(&str, Spec)] = &[
             "minecraft:deepslate",
         ]),
     ),
-    // Rock a sulfur spring trail may run through: the `block_allowlist` of
-    // the shipped `sulfur_spring_*` structure features, minus air and its
-    // dirt/sand/gravel tags (tested in code with `dirt_like`, `sand_like`
-    // and `GRAVEL`).
+    // The plants found under BDS's generated snow.
     (
-        "sulfur_trail_rock",
+        "snow_covers",
         Blocks(&[
-            "minecraft:stone",
-            "minecraft:granite",
-            "minecraft:diorite",
-            "minecraft:andesite",
-            "minecraft:tuff",
-            "minecraft:deepslate",
-            "minecraft:calcite",
-            "minecraft:sandstone",
-            "minecraft:red_sandstone",
-            "minecraft:hardened_clay",
-            "minecraft:brown_terracotta",
-            "minecraft:orange_terracotta",
-            "minecraft:light_gray_terracotta",
-            "minecraft:red_terracotta",
-            "minecraft:white_terracotta",
-            "minecraft:yellow_terracotta",
+            "minecraft:short_grass",
+            "minecraft:fern",
+            "minecraft:bush",
+            "minecraft:dandelion",
+            "minecraft:poppy",
+        ]),
+    ),
+    // Java's `features_cannot_replace`.
+    (
+        "pool_keeps",
+        Blocks(&[
+            "minecraft:bedrock",
+            "minecraft:mob_spawner",
+            "minecraft:chest",
+            "minecraft:end_portal_frame",
+            "minecraft:reinforced_deepslate",
+            "minecraft:trial_spawner",
+            "minecraft:vault",
         ]),
     ),
     // Bottom half (the slab's first canonical state).
@@ -1842,5 +1841,55 @@ pub const BUILTIN_BLOCKS: &[(&str, Spec)] = &[
             "minecraft:red_terracotta",
             "minecraft:black_terracotta",
         ]),
+    ),
+    // The Nether (`nether_noise.rs`, `nether_ores.rs`, `builtin/nether.rs`)
+    ("NETHERRACK", State("minecraft:netherrack", &[])),
+    ("QUARTZ_ORE", State("minecraft:quartz_ore", &[])),
+    ("NETHER_GOLD_ORE", State("minecraft:nether_gold_ore", &[])),
+    ("BLACKSTONE", State("minecraft:blackstone", &[])),
+    ("ANCIENT_DEBRIS", State("minecraft:ancient_debris", &[])),
+    (
+        "nether_base_stone",
+        Blocks(&[
+            "minecraft:netherrack",
+            "minecraft:basalt",
+            "minecraft:blackstone",
+        ]),
+    ),
+    // The End (`end.rs`)
+    ("CHORUS_PLANT", State("minecraft:chorus_plant", &[])),
+    (
+        "CHORUS_FLOWER_GROWN",
+        State("minecraft:chorus_flower", &[("age", I(5))]),
+    ),
+    ("CRIMSON_NYLIUM", State("minecraft:crimson_nylium", &[])),
+    ("WARPED_NYLIUM", State("minecraft:warped_nylium", &[])),
+    (
+        "DRIED_GHAST_SOUTH",
+        State(
+            "minecraft:dried_ghast",
+            &[("minecraft:cardinal_direction", S("south"))],
+        ),
+    ),
+    (
+        "DRIED_GHAST_WEST",
+        State(
+            "minecraft:dried_ghast",
+            &[("minecraft:cardinal_direction", S("west"))],
+        ),
+    ),
+    (
+        "DRIED_GHAST_NORTH",
+        State(
+            "minecraft:dried_ghast",
+            &[("minecraft:cardinal_direction", S("north"))],
+        ),
+    ),
+    (
+        "DRIED_GHAST_EAST",
+        State(
+            "minecraft:dried_ghast",
+            &[("minecraft:cardinal_direction", S("east"))],
+        ),
     ),
 ];

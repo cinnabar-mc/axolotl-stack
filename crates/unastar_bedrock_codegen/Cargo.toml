@@ -17,6 +17,7 @@ syn = { workspace = true }
 prettyplease = { workspace = true }
 thiserror = { workspace = true }
 flate2 = "1"
+md5 = { package = "md-5", version = "0.10" }
 
 [dev-dependencies]
 tempfile = "3"
