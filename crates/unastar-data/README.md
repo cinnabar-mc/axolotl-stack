@@ -158,7 +158,7 @@ Current golden artifacts:
   [BedrockItemUpgradeSchema](https://github.com/pmmp/BedrockItemUpgradeSchema), both
   CC0-1.0; the file names the commits. `python tools/extract_block_upgrades.py` writes it and,
   with a checkout of their BedrockBlockPaletteArchive, takes every recorded old state through it
-  ([decision 0154](../../docs/decisions/0154-upgrade-old-worlds-with-the-public-schemas.md)).
+  ([decision 0156](../../docs/decisions/0156-upgrade-old-worlds-with-the-public-schemas.md)).
 - `lang::en_us()`: the vanilla `en_US.lang`, read from the samples submodule at
   build time (nothing committed), for console command feedback and the English
   item/entity names BDS writes into command messages.

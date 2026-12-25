@@ -16,5 +16,5 @@ and the oldest were taken for missing and generated over. A block of a newer gam
 
 ## Impact
 
-`world-storage` spec; decision 0154, which replaces a part of 0039; `unastar-data::block_upgrade`, `unastar::storage`,
+`world-storage` spec; decision 0156, which replaces a part of 0039; `unastar-data::block_upgrade`, `unastar::storage`,
 `unastar::server::game::upgraded`.

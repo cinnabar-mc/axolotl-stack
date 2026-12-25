@@ -38,7 +38,7 @@ longer than its width) are still copied.
 
 ## More Information
 
-Since [0154](0154-upgrade-old-worlds-with-the-public-schemas.md) a name or state nobody knows no longer fails the column: it is
+Since [0156](0156-upgrade-old-worlds-with-the-public-schemas.md) a name or state nobody knows no longer fails the column: it is
 kept beside `minecraft:unknown` and written back. The rest stands.
 
 Measurements: `docs/solutions/storage/bds-subchunk-palettes-are-nbt-block-states.md`.
