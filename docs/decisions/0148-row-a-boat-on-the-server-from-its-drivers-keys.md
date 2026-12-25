@@ -39,7 +39,9 @@ Chosen option: 3.
 - The height is the server's own. BDS takes a reported height within the same 0.1 and starts the fall anew from
   there, so on BDS a client can climb and hover with its boat. That is a way to fly, and an honest client never
   needs it.
-- Kept from 0101: one step a server tick with 20 inputs in hand, the sweep of the whole box against blocks on the
+- Every input that comes in time is one step. Until riders use the movement's budget of inputs by the clock, that is
+  one a server tick with 20 in hand, so a server below 20 ticks a second corrects an honest rower.
+- Kept from 0101: the sweep of the whole box against blocks on the
   way to a reported place, one driver, minecarts moved by the server alone, and a boat that drifts once its driver
   was silent for 10 ticks.
 

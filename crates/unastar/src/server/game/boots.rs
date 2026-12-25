@@ -3,7 +3,7 @@
 //! - **Frost Walker** freezes the still water on the level a player walks on,
 //!   under open air, 2 blocks and one more for each level to each side of the
 //!   block it stands in: a square, 7 by 7 at level I (BDS 1.26.51,
-//!   `docs/research/differences-found.md`). What stands in the way of the ice keeps its water.
+//!   `unastar-data/data/measured/technical/frost.json`). What stands in the way of the ice keeps its water.
 //! - **Soul Speed** wears the boots by 1 in one of 25 blocks walked on soul
 //!   sand or soul soil.
 //!

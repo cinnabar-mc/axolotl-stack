@@ -16,11 +16,12 @@
 //! server's: BDS takes a reported height within the same 0.1, which lets a
 //! client climb with its boat, and that is left out. **Walls**: the box goes
 //! to the reported place against every block, and blocks that are not loaded
-//! are solid. **Time**: one step a server tick, with [`MAX_CREDIT`] in hand
-//! after a delay, so sending faster moves nobody faster.
+//! are solid. **Time**: every input that comes [`in_time`] is one step, so
+//! sending faster moves nobody faster.
 //!
 //! A driver that sends nothing for [`SILENCE`] ticks leaves the boat to
-//! drift. Minecarts take no position at all (`super::cart`).
+//! drift; that way is made, and of the inputs it then sends at once so many do
+//! not make it again. Minecarts take no position at all (`super::cart`).
 
 use std::collections::HashMap;
 
@@ -37,8 +38,10 @@ use super::boat::{Hull, Motion};
 use crate::entity::components::PlayerSession;
 use crate::entity::systems::physics::LayeredBlocks;
 
-/// Inputs a player may have in hand after a delay.
+/// Inputs a rider may have in hand after a delay ([`in_time`]).
 const MAX_CREDIT: u32 = 20;
+/// Riders whose pace is kept at once; past that those gone for a while go.
+const PACES_KEPT: usize = 256;
 /// Ticks without an input until a boat drifts by itself. Provisional: BDS
 /// moves a boat in no tick without an input; for how long is not measured.
 const SILENCE: u32 = 10;
@@ -105,22 +108,43 @@ impl SteerReport {
 pub struct SteerReports(pub HashMap<Entity, Vec<SteerReport>>);
 
 impl SteerReports {
-    /// Keep `report`, of the latest [`MAX_CREDIT`] of its player: no more
-    /// could be used.
+    /// Keep `report`, whose player sent it [`in_time`].
     pub fn push(&mut self, player: Entity, report: SteerReport) {
-        let reports = self.0.entry(player).or_default();
-        if reports.len() >= MAX_CREDIT as usize {
-            reports.remove(0);
-        }
-        reports.push(report);
+        self.0.entry(player).or_default().push(report);
     }
+}
+
+/// When each rider last sent an input, and how many it has in hand since.
+#[derive(Debug, Default)]
+pub struct RiderPaces(HashMap<Entity, (u64, u32)>);
+
+/// Whether the input `rider` sends in the server tick `now` counts for what it
+/// rides: one a tick, and [`MAX_CREDIT`] after a delay.
+///
+/// Until the movement's own budget of inputs, by the clock as well as by the
+/// ticks, is there: then its answer for the input is this one, or a server
+/// below 20 ticks a second drops what an honest rower sends.
+pub fn in_time(paces: &mut RiderPaces, rider: Entity, now: u64) -> bool {
+    if paces.0.len() >= PACES_KEPT && !paces.0.contains_key(&rider) {
+        let recent = now.saturating_sub(u64::from(MAX_CREDIT));
+        paces.0.retain(|_, (last, _)| *last > recent);
+    }
+    let (last, left) = paces.0.entry(rider).or_insert((now, 1));
+    let earned = u32::try_from(now.saturating_sub(*last)).unwrap_or(u32::MAX);
+    *left = left.saturating_add(earned).min(MAX_CREDIT);
+    *last = now;
+    let counts = *left > 0;
+    *left = left.saturating_sub(1);
+    counts
 }
 
 /// What is remembered of a rowed boat between two inputs.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct Helm {
-    credit: u32,
     silent: u32,
+    /// Ticks in which the boat drifted on without its silent driver, whose
+    /// inputs of that time may still come.
+    drifted: u32,
     /// Inputs since the keys were pressed, up to a stroke.
     held: u8,
     /// Degrees an input the boat turns.
@@ -224,7 +248,6 @@ pub(super) fn take(
         paddles: Paddles::default(),
         predicted: false,
     };
-    helm.credit = (helm.credit + 1).min(MAX_CREDIT);
     if reports.is_empty() {
         // A new driver has its first ticks to be heard, too.
         helm.silent = if boat.has_driver {
@@ -234,11 +257,15 @@ pub(super) fn take(
         };
         if !boat.has_driver || helm.silent > SILENCE {
             turn.motion = hull.drift(blocks, from);
-            // Its way in this tick is made: no input makes it again.
-            helm.credit -= 1;
+            let moved = turn.motion.feet.with_y(0.0) != from.feet.with_y(0.0);
+            let drifted = if boat.has_driver {
+                helm.drifted.saturating_add(u32::from(moved))
+            } else {
+                0
+            };
             *helm = Helm {
-                credit: helm.credit,
                 silent: helm.silent,
+                drifted,
                 row: helm.row,
                 ..Helm::default()
             };
@@ -248,11 +275,12 @@ pub(super) fn take(
         return turn;
     }
     helm.silent = 0;
-    for report in reports {
-        if helm.credit == 0 {
-            break;
+    for (index, report) in reports.iter().enumerate() {
+        // More than one a tick were kept while the boat drifted.
+        if index > 0 && helm.drifted > 0 {
+            helm.drifted -= 1;
+            continue;
         }
-        helm.credit -= 1;
         let keys = if boat.adrift {
             Keys::NONE
         } else {
@@ -425,29 +453,53 @@ mod tests {
         }
     }
 
-    /// A boat the server moves by itself saves up no time.
+    /// Sending faster is no faster, and what a rider could not send in time it
+    /// may catch up on.
     #[test]
-    fn a_drifting_boat_leaves_its_driver_no_time_in_hand() {
-        let blocks = TestBlocks::floor("minecraft:ice", 64);
-        let empty = Steered {
-            id: 1,
-            offset: 0.0,
-            has_driver: false,
-            adrift: false,
+    fn a_rider_has_one_input_a_tick_and_some_in_hand() {
+        let mut paces = RiderPaces::default();
+        let rider = Entity::from_raw_u32(1).unwrap();
+        let mut taken = |now, sent| {
+            (0..sent)
+                .filter(|_| in_time(&mut paces, rider, now))
+                .count()
         };
+        for tick in 0..50 {
+            assert_eq!(taken(tick, 3), 1, "tick {tick}");
+        }
+        // Silent for six ticks, and for a hundred.
+        assert_eq!(taken(55, 30), 6);
+        assert_eq!(taken(155, 30), MAX_CREDIT as usize);
+        assert_eq!(taken(156, 30), 1);
+    }
+
+    /// A driver that lets its boat glide in silence and then sends what it kept
+    /// has the way of the glide or of the inputs, not both.
+    #[test]
+    fn a_drift_is_not_rowed_again() {
+        let blocks = TestBlocks::floor("minecraft:ice", 64);
         let mut helm = Helm::default();
         let mut boat = Motion {
-            velocity: DVec3::Z * 0.05,
+            velocity: DVec3::X * 0.05,
             ..lying_at(0.0)
         };
-        for _ in 0..30 {
-            boat = take(&blocks, &HULL, boat, &mut helm, &[], &empty).motion;
-        }
-        assert_eq!(helm.credit, 0);
-        // A driver that is only late does.
-        for _ in 0..SILENCE {
+        for _ in 0..SILENCE + 8 {
             boat = take(&blocks, &HULL, boat, &mut helm, &[], &BOAT).motion;
         }
-        assert_eq!(helm.credit, SILENCE);
+        assert_eq!(helm.drifted, 8);
+        let mut kept = claim(0.0, 40.0, 1);
+        kept.keys = [0.0, 1.0];
+        let after = take(&blocks, &HULL, boat, &mut helm, &[kept; 9], &BOAT);
+        let once = take(&blocks, &HULL, boat, &mut Helm::default(), &[kept], &BOAT);
+        assert_eq!(after.motion, once.motion);
+        assert_eq!(helm.drifted, 0);
+        // Without a driver nobody has anything to send.
+        let empty = Steered {
+            has_driver: false,
+            ..BOAT
+        };
+        helm.drifted = 3;
+        take(&blocks, &HULL, boat, &mut helm, &[], &empty);
+        assert_eq!(helm.drifted, 0);
     }
 }
