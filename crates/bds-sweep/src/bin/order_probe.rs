@@ -14,7 +14,10 @@
 //!   a `PlayerAuthInput` (`pos` and `dpos` change the position the player
 //!   reports from then on; `flags` are input-data names such as
 //!   `startsprinting`; `act=start:X,Y,Z,FACE|predict:X,Y,Z,FACE` adds block
-//!   actions, by the names of [`block_action`]);
+//!   actions, by the names of [`block_action`]; `head=YAW`, `delta=X,Y,Z`,
+//!   `interact=PITCH,YAW`, `analog=X,Z`, `raw=X,Z`, `camera=X,Y,Z` and
+//!   `vehicle=PITCH,YAW`, `turn=PITCH,YAW` (the rotation) set these fields of this input alone, and `at=X,Y,Z` its
+//!   position; every number may be `NaN`, `inf` or `-inf`);
 //! * `noinput`: send no input this tick (the client tick does not advance);
 //! * `select N`: a `MobEquipment` that selects hotbar slot `N` (0 at the start);
 //! * `attack P [from=X,Y,Z] [slot=N] [item=N]`: an `InventoryTransaction` attack on player
@@ -151,6 +154,17 @@ struct InputSpec {
     rot: Option<(f32, f32)>,
     flags: Vec<Flag>,
     actions: Vec<PlayerBlockActionData>,
+    /// Fields of this input alone, as they are sent.
+    head: Option<f32>,
+    at: Option<[f32; 3]>,
+    delta: Option<[f32; 3]>,
+    interact: Option<[f32; 2]>,
+    analog: Option<[f32; 2]>,
+    raw: Option<[f32; 2]>,
+    camera: Option<[f32; 3]>,
+    vehicle: Option<[f32; 2]>,
+    /// The rotation of this input alone.
+    turn: Option<[f32; 2]>,
 }
 
 #[derive(Debug, Clone)]
@@ -277,6 +291,15 @@ fn parse_action(text: &str) -> Result<Action> {
                     "flags" => {
                         spec.flags = value.split('|').map(flag).collect::<Result<_>>()?;
                     }
+                    "head" => spec.head = Some(floats::<1>(value)?[0]),
+                    "at" => spec.at = Some(floats::<3>(value)?),
+                    "delta" => spec.delta = Some(floats::<3>(value)?),
+                    "interact" => spec.interact = Some(floats::<2>(value)?),
+                    "analog" => spec.analog = Some(floats::<2>(value)?),
+                    "raw" => spec.raw = Some(floats::<2>(value)?),
+                    "camera" => spec.camera = Some(floats::<3>(value)?),
+                    "vehicle" => spec.vehicle = Some(floats::<2>(value)?),
+                    "turn" => spec.turn = Some(floats::<2>(value)?),
                     "act" => {
                         spec.actions = value.split('|').map(block_action).collect::<Result<_>>()?;
                     }
@@ -445,14 +468,25 @@ impl Player {
             Some(spec.actions.clone())
         };
         let (mx, mz) = spec.move_vector.unwrap_or((0.0, 0.0));
+        let flat = |own: Option<[f32; 2]>, other: Vec2| own.map_or(other, |[x, y]| Vec2 { x, y });
+        let moves = || Vec2 { x: mx, y: mz };
+        let rotation = flat(spec.turn, self.rotation.clone());
         McpePacket::from(PlayerAuthInputPacket {
-            player_rotation: self.rotation.clone(),
-            player_head_rotation: self.rotation.y,
-            interact_rotation: self.rotation.clone(),
-            position: self.position.clone(),
-            move_vector: Vec2 { x: mx, y: mz },
-            analog_move_vector: Vec2 { x: mx, y: mz },
-            raw_move_vector: Vec2 { x: mx, y: mz },
+            player_head_rotation: spec.head.unwrap_or(self.rotation.y),
+            interact_rotation: flat(spec.interact, self.rotation.clone()),
+            player_rotation: rotation,
+            position: spec
+                .at
+                .map_or_else(|| self.position.clone(), |[x, y, z]| Vec3 { x, y, z }),
+            move_vector: moves(),
+            analog_move_vector: flat(spec.analog, moves()),
+            raw_move_vector: flat(spec.raw, moves()),
+            camera_orientation: spec.camera.map_or_else(Vec3::default, |[x, y, z]| Vec3 {
+                x,
+                y,
+                z,
+            }),
+            vehicle_rotation: spec.vehicle.map(|[x, y]| Vec2 { x, y }),
             input_data,
             input_mode: EnumsInputMode::Mouse,
             play_mode: EnumsClientPlayMode::Normal,
@@ -460,7 +494,7 @@ impl Player {
             client_tick: PlayerInputTick {
                 inputtick: self.tick,
             },
-            pos_delta: delta,
+            pos_delta: spec.delta.map_or(delta, |[x, y, z]| Vec3 { x, y, z }),
             player_block_actions,
             ..Default::default()
         })
