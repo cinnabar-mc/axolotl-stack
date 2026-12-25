@@ -30,7 +30,7 @@ tick. A failure names the seed, the tick, its steps, and where the items were an
 | Long run | `cargo test -p unastar --lib nothing_is_doubled_or_lost_in_a_long_run -- --ignored --nocapture`; `CONSERVATION_SEED`, `_RUNS` and `_STEPS` change it |
 | Lists for BDS, each with what it leads to here | `cargo test -p unastar --lib write_down_what_the_steps_lead_to -- --ignored --nocapture`; `CONSERVATION_OUT` is the folder, `CONSERVATION_LIST` plays a list from a file instead |
 
-It does not play brewing, looms, smithing, bows, endermen, creative mode, real storage or a kill of the server; the tests of
+It does not play brewing, looms, smithing, endermen, creative mode, real storage or a kill of the server; the tests of
 the autosave have kills. A reload leaves mobs somebody rides or leads as they are. The test holds the despawn timer back and
 does not count loot, tools or experience. It breaks blocks with the event an approved break sends, and moves players by `/tp`, not by movement input. The generator does not see what its steps lead to, so part of them
 do nothing; the end of a run says how many of each kind could be done.
@@ -40,11 +40,13 @@ do nothing; the end of a run says how many of each kind could be done.
 | Path | Steps |
 |---|---|
 | Villager trades | A farmer; `use-on`, then `trade 0` to `2`. Lost payment alone looks like a trade's price to the count; the engine refuses it (`a_trade_that_leaves_its_output_is_refused`) |
-| Mounts | A tame donkey, llama and trader llama get a chest, are ridden and opened. The trader that leads its llamas is missing: no command puts a mob on its lead |
+| Mounts | A tame donkey, llama and trader llama get a chest, are ridden and opened |
+| Wandering trader | It is summoned as a scheduled one and brings its llamas. They are tamed, and `use-on led:NAME`, the nearest mob on the lead of the one with that name tag, gives them a chest. It never leaves in the random play, because it only does so with every player more than 24 blocks away; `finds/trader_leaves.steps` has that |
 | Vehicles | A chest boat is ridden, led and opened, a hopper minecart opened. Chest minecarts are missing |
 | Mobs that take items | Piglin, allay, fox and copper golem, which has a copper chest to empty; an armor stand is given things and broken |
 | Mob buckets, hives | An axolotl, a full hive. No fish: they need water in the room |
-| Paintings | Hung on the west wall, at which every second trident is thrown |
+| Paintings | Hung on the west wall, at which every second trident is thrown and every second bow shot |
+| Bows | An arrow that hits somebody is used up, all others are counted. No crossbows and no tipped arrows |
 
 **Missing**, each with what it needs first:
 
@@ -80,7 +82,7 @@ half does the same, in `requests.rs`.
 | `click X Y Z FACE` | Use the held item on a block | `use-on X Y Z FACE` |
 | `hit X Y Z` | Begin to break a block and stop | `action start` and `action abort` in one input |
 | `break X Y Z` | The block is broken now | `mine X Y Z FACE PREDICT`, but BDS takes its time: give Haste 255, begin earlier, and measure how much |
-| `use-on NAME`, `attack NAME` | Use the held item on, or hit, the mob with that name tag | `interact-named`, `attack-named` |
+| `use-on NAME`, `attack NAME` | Use the held item on, or hit, the mob with that name tag; `led:NAME` is the nearest one on that mob's lead | `interact-named`, `attack-named`; `led:` is **missing** |
 | `use`, `finish-use`, `let-go` | Item use in the air, and the two kinds of release | `use`, `consume`, `release-item` |
 | `select N` | Hold hotbar slot N | `select N` |
 | `close` | Close the open screen | `close-inventory` closes any window it saw open |
@@ -166,6 +168,8 @@ chunk loaded when the set-up fills it.
 | A chest that a piston moves is blown up | It was gone with all it held; now a blast leaves a block in motion, which lands | Unknown, D21 | `a_chest_in_motion_outlasts_a_blast` |
 | A player that dies in a boat or minecart | Its seat has its feet inside the floor. Everything it carried, and its experience, fell from there out of the world. Found from seed 12 of batch 4. A mob sits less deep and lost things only when a piston pushed it further down (seed 3) | Unknown, D22 | `a_player_that_dies_in_a_boat_drops_everything_above_the_floor` |
 | A boat on a lead that breaks | The lead was gone with it. Found from seeds 3, 4, 8, 9 and 13 of batch 4 | Unknown, D22 | `a_boat_that_breaks_leaves_its_lead` |
+| A trident that hits a mob right before a wall | It kept its way and speed for the rest of the tick, up to 4 blocks, whatever was behind the mob, and fell out of the world behind the wall. Found from seeds 4, 8, 9, 12 and 13 of batch 4. Now the tick ends where it hit, and it falls down there | Unknown, D23 | `a_trident_that_hits_a_mob_at_a_wall_stays_before_the_wall` |
+| A wandering trader that gets into a boat in the tick it appears | It brought its llamas from the seat, which is lower than the floor: they fell out of the world on their leads. A chicken's egg started there too | Unknown, D24 | `a_trader_in_a_boat_brings_its_llamas_above_the_floor` |
 | A piston lets a block down on a mob | It pushed the mob through the floor, and the mob fell out of the world with what it carried. Found by the long runs from seeds 100, 104, 107, 109 and 110. Now the push ends at the blocks in its way | Unknown | `a_piston_pushes_no_mob_through_the_floor` |
 | A mob beside a wall that was saved, summoned or teleported there | Its position is a 32-bit float, which can put it further into the wall than the collision tolerated, so it walked through. Found from seed 102 | Unlikely | `a_mob_at_a_wall_does_not_leave_through_it` |
 | A connection task that panics | The player stayed in the world and its account taken until a restart; now its end is reported like any other | No | `a_connection_task_that_panics_still_says_goodbye` |

@@ -335,6 +335,12 @@ const fn beast(
 }
 
 const PIGLIN: &str = "piglin";
+/// A wandering trader, which brings its own llamas. They have no name tags:
+/// [`LED`] before a name is the nearest mob on the lead of the one so called.
+const WANDERER: &str = "wanderer";
+pub(super) const LED: &str = "led:";
+/// The llamas a trader brought.
+const BROUGHT: &str = "type=trader_llama,name=!traderllama";
 const TRADER: &str = "farmer";
 /// Mobs of [`BEASTS`] every server here has long known.
 const COMMON: usize = 4;
@@ -342,7 +348,7 @@ const COMMON: usize = 4;
 /// The last ones came with villager trading, mounts' chests, vehicles that carry
 /// items and mobs in buckets. A server without one refuses its summon, and the
 /// steps for it find nobody.
-static BEASTS: [Beast; 15] = [
+static BEASTS: [Beast; 17] = [
     beast("pig", "pig", &["saddle", "potato", "lead"]),
     beast("cow", "cow", &["bucket", "lead"]),
     beast("sheep", "sheep", &["shears", "lead"]),
@@ -389,10 +395,19 @@ static BEASTS: [Beast; 15] = [
         rides: true,
         ..beast("traderllama", "trader_llama", &["chest", "lead"])
     },
+    Beast {
+        event: "minecraft:scheduled",
+        ..beast(WANDERER, "wandering_trader", &[])
+    },
+    Beast {
+        window: &[("chest", 1, 15)],
+        rides: true,
+        ..beast("led:wanderer", "trader_llama", &["chest", "lead"])
+    },
 ];
 
 /// What players are given: item, how many, data value.
-static SUPPLIES: [(&str, u8, u8); 31] = [
+static SUPPLIES: [(&str, u8, u8); 33] = [
     ("oak_log", 8, 0),
     ("oak_planks", 16, 0),
     ("stick", 8, 0),
@@ -419,6 +434,8 @@ static SUPPLIES: [(&str, u8, u8); 31] = [
     ("red_dye", 4, 0),
     ("diamond_sword", 1, 0),
     ("trident", 1, 0),
+    ("bow", 1, 0),
+    ("arrow", 8, 0),
     ("painting", 1, 0),
     ("lapis_lazuli", 16, 0),
     ("glass_bottle", 2, 0),
@@ -444,7 +461,7 @@ const PLACED: [&str; 8] = [
 const MEALS: [&str; 3] = ["bread", "potato", "potion"];
 /// Ticks a meal takes.
 const MEAL_TICKS: u32 = 32;
-/// Ticks a trident is drawn, and a few to spare.
+/// Ticks a trident or bow is drawn, and a few to spare.
 const DRAW_TICKS: u32 = 14;
 
 /// A grid recipe of one ingredient that keeps its worth.
@@ -632,6 +649,9 @@ impl Writer<'_> {
         ] {
             self.server(format!("/fill {} {} bedrock", block(from), block(to)));
         }
+        // What flies would leave over the walls, and come back below the floor.
+        let [from, to] = [[first, top + 1, first], [last, top + 1, last]].map(block);
+        self.server(format!("/fill {from} {to} barrier"));
         let [from, to] = PYRAMID.map(block);
         self.server(format!("/fill {from} {to} netherite_block"));
         self.tick += 1;
@@ -659,19 +679,27 @@ impl Writer<'_> {
             let at = block(fixture.pos);
             self.server(format!("/setblock {at} {}{states}{keep}", fixture.block));
         }
+        let fresh = round.is_multiple_of(FRESH);
         if self.tick - self.piglin >= PIGLIN_TICKS {
             self.piglin = self.tick;
             self.server(format!("/kill @e[name={PIGLIN}]"));
             self.server("/kill @e[type=zombie_pigman]");
+            if fresh {
+                self.server("/kill @e[type=wandering_trader]");
+                self.server(format!("/kill @e[{BROUGHT}]"));
+            }
             // Until the dead are gone and a new one can come.
             self.tick += 25;
         }
-        let fresh = round.is_multiple_of(FRESH);
         if fresh {
             self.server("/clear @a");
             self.server("/kill @e[type=item]");
         }
-        for beast in &BEASTS {
+        // Once each: a second time would let it take a second chest.
+        let new = format!("@e[{BROUGHT},tag=!tame]");
+        self.server(format!("/event entity {new} minecraft:on_tame"));
+        self.server(format!("/tag {new} add tame"));
+        for beast in BEASTS.iter().filter(|beast| !beast.name.starts_with(LED)) {
             // Off the walls: a boat or a donkey is wider than a cell, and what
             // is put half into a wall is not held by it.
             let [x, y, z] = self.floor();
@@ -910,7 +938,11 @@ impl Writer<'_> {
             self.rng.pick(&BEASTS[COMMON..])
         };
         let name = beast.name;
-        let near = Some(format!("@e[name={name},c=1]"));
+        let near = Some(if name.starts_with(LED) {
+            format!("@e[{BROUGHT},c=1]")
+        } else {
+            format!("@e[name={name},c=1]")
+        });
         if name != PIGLIN && self.rng.chance(15) {
             return self.act(who, near, format!("attack {name}"));
         }
@@ -950,7 +982,7 @@ impl Writer<'_> {
         if self.rng.chance(25) {
             // Half of them at a wall, where paintings hang.
             let place = self.rng.chance(50).then(|| self.at_a_wall().0);
-            self.with(who, &["trident"], place, "use");
+            self.with(who, &["trident", "bow"], place, "use");
             let drawn = 2 + DRAW_TICKS / self.shape.pace;
             self.players[who].busy = self.step + drawn;
             return self.later(drawn, who, None, "let-go");

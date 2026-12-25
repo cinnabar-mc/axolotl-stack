@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_flags;
+use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::{NBTTag, tag};
 
 use super::{INSIDE, Room, WALL};
@@ -27,7 +28,7 @@ use crate::entity::mob::gear::body::BodyGear;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{GearSlot, MobEquipment, PendingEquip};
 use crate::entity::mob::leash::Leashed;
-use crate::entity::mob::state::Dead;
+use crate::entity::mob::state::{Dead, StruckBy};
 use crate::entity::painting::Painting;
 use crate::entity::projectile::ProjectileItem;
 use crate::item::ItemStack;
@@ -69,6 +70,7 @@ pub(super) fn worth(item: &str) -> Option<(Kind, i64)> {
         "bundle" | "red_bundle" => ("bundle", 1),
         "diamond_sword" => ("sword", 1),
         "trident" => ("trident", 1),
+        "arrow" => ("arrow", 1),
         "painting" => ("painting", 1),
         "lapis_lazuli" => ("lapis", 1),
         _ => return None,
@@ -119,7 +121,11 @@ impl Census {
                 self.add(place, &name.0, times);
             }
         }
-        for value in compound.0.values() {
+        for (key, value) in &compound.0 {
+            // What a mob's crossbow is loaded with came from nowhere.
+            if key == "chargedItem" {
+                continue;
+            }
             match value {
                 NBTTag::Compound(inner) => self.add_nested(place, inner, times),
                 NBTTag::List(list) => {
@@ -187,6 +193,10 @@ pub(super) struct Snapshot {
     pub owed: i64,
     /// How many of each mob are alive.
     pub mobs: BTreeMap<String, i64>,
+    /// Leads in the hand of a wandering trader, which brings them along.
+    pub traders_leads: i64,
+    /// Actors an arrow has hit, and when: the last one that hit each.
+    pub shot: Vec<(Entity, u64)>,
     /// What dead mobs did not drop and take with them: a villager's inventory is
     /// its own.
     pub doomed: BTreeMap<Kind, i64>,
@@ -346,10 +356,23 @@ impl Room {
             out.items.add("walls", "minecraft:painting", hung);
         }
         let mut leads = world.query::<&Leashed>();
-        let leads = leads.iter(world).count() as i64;
-        if leads > 0 {
-            out.items.add("on mobs", "minecraft:lead", leads);
+        let holders: Vec<_> = leads.iter(world).map(|lead| lead.holder).collect();
+        if !holders.is_empty() {
+            out.items
+                .add("on mobs", "minecraft:lead", holders.len() as i64);
         }
+        let of_trader = |holder: &&Option<Entity>| {
+            holder
+                .and_then(|holder| world.get::<MobKind>(holder))
+                .is_some_and(|kind| kind.0.actor_type == ActorType::WanderingTrader)
+        };
+        out.traders_leads = holders.iter().filter(of_trader).count() as i64;
+        let mut struck = world.query::<(Entity, &StruckBy)>();
+        out.shot = struck
+            .iter(world)
+            .filter(|(_, by)| by.actor_type == ActorType::Arrow)
+            .map(|(actor, by)| (actor, by.tick))
+            .collect();
         let mut mobs = world.query::<(EntityRef, &MobKind)>();
         for (mob, kind) in mobs.iter(world) {
             let identifier = &kind.0.identifier;

@@ -111,6 +111,8 @@ What BDS 1.26.51 really duplicates, so that each one can be left out knowingly o
 | D20 | What stays of a furnace's stored experience and of a brewing stand's fuel when they break, and whether brewing with dragon's breath leaves a bottle | open |
 | D21 | A chest that a piston is moving when an explosion reaches it: whether the chest or what it holds is left, and where | open |
 | D22 | Where the items of a player fall that dies in a boat or minecart, and what is left of the lead of a boat that breaks | open |
+| D23 | A thrown trident that hits a mob standing right before a wall: where it is in the ticks after the hit, and where it comes to rest | open |
+| D24 | A wandering trader that appears in a boat or minecart, and a chicken that lays in one: where the llamas and the egg appear | open |
 
 ## Finding and placing generated things
 

@@ -1,0 +1,17 @@
+# The long runs from seeds 4, 8, 9 and 12 of batch 4, cut down: a trident hits a cow
+# that stands before a wall, and went on through both, out of the world.
+format 1
+seed 9
+players Player1
+0 server /summon cow cow 6.5 64 14.4
+0 server /give Player1 trident 1
+0 server /give Player1 stick 1
+1 Player1 run /tp Player1 6.5 64 12 facing 6.5 63.4 14.5
+2 Player1 select 0
+3 Player1 use
+18 Player1 run /tp @e[name=cow] 6.5 64 14.4
+18 Player1 run /tp Player1 6.5 64 12 facing 6.5 63.4 14.5
+18 Player1 let-go
+20 Player1 open
+21 Player1 request drop all first:minecraft:stick
+160 server settle

@@ -94,6 +94,8 @@ fn fire(world: &mut World, mob: Entity, rule: &SpawnRule) {
     ) else {
         return;
     };
+    // A trader brings its llamas, and a chicken lays, in a boat too.
+    let feet = crate::entity::riding::above_floor(world, mob, feet);
     // The ocelot's kittens come without a sound.
     if !rule.sound.is_empty() {
         play_level_sound(world, Some(mob), centre, &rule.sound, -1);
