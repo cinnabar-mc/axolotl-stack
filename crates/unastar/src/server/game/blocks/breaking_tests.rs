@@ -657,10 +657,7 @@ const SCENARIOS_2: [Scenario; 13] = [
 ];
 
 /// `events` without the block updates that repeat what their position was
-/// last sent. BDS sends the block changes of a tick before it reads the next
-/// inputs, this server after them: a creative break's update for every viewer
-/// comes after the corrections of the next input's refused prediction here,
-/// before them on BDS, and the corrections leave it a repeat.
+/// last sent.
 fn changes_only(events: Vec<Event>) -> Vec<Event> {
     let mut last = std::collections::HashMap::new();
     events

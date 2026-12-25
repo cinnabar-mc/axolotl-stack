@@ -4,8 +4,8 @@
 //!
 //! A station has no storage: its input slots are slots of the player's UI
 //! container ([`super::containers`]), as the BDS 1.26.51 client addresses them,
-//! and closing the window gives them back. The server works every result out
-//! itself from those slots ([`super::engine`]); a request only says that the
+//! and what lies there when the window closes stays for the next one. The server works
+//! every result out itself from those slots ([`super::engine`]); a request only says that the
 //! client wants it and which inputs it takes.
 //!
 //! - [`anvil`], [`grindstone`], [`smithing`], [`loom`], [`crate::item::enchanting`]

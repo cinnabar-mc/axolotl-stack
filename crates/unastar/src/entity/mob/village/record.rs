@@ -6,15 +6,17 @@
 //! | `UnastarBed`, `UnastarJobSite`, `UnastarBell` | List of three Int | the blocks it claims |
 //! | `Willing` | Byte | it wants children; BDS's own tag |
 //! | `UnastarSettled` | Byte | it has lived in a village |
-//! | `UnastarStandings` | List of Compound | what its village thinks of players: `Player` (String, a UUID), `Standing` and `Changes` (Int) |
+//! | `UnastarStandings` | List of Compound | what its village thinks of players: `Player` (String, a UUID) and `Id` (Long, a unique id) or one of them, `Standing` and `Changes` (Int) |
 //!
 //! One villager of a village saves its standings, the one that has been there
 //! longest, so that a blow changes one record and not everyone's. When that one
 //! unloads or dies the next one saves them.
 //!
-//! BDS keeps them in records of the village, which this server neither reads
-//! nor writes (decisions 0103 and 0129); a villager it saved looks for its
-//! places again.
+//! BDS keeps all of it in records of the village (`super::saved`), which this server
+//! reads and writes too. A villager without `UnastarSettled` that they name was saved
+//! by BDS: it takes its places and what its village thinks of players from there. What
+//! a villager carries itself counts for more: it is copied with its chunk, and knows
+//! players whose unique id was never seen.
 
 use std::collections::HashMap;
 
@@ -24,10 +26,12 @@ use zuri_nbt::{NBTTag, tag};
 
 use super::love::Willing;
 use super::poi::Claims;
+use super::saved::SavedVillages;
 use super::settlement::{Member, Role, Villages, enrol, returned};
-use super::standing::{MAX_STANDINGS, Standing};
-use super::{Settled, home};
+use super::standing::{MAX_STANDINGS, Standing, Who};
+use super::{Settled, home, saved};
 use crate::entity::components::Position;
+use crate::entity::mob::components::village::{DwellerConfig, DwellerRole};
 use crate::entity::mob::persistence::ActorDecodeError;
 
 const BED: &str = "UnastarBed";
@@ -37,6 +41,7 @@ const WILLING: &str = "Willing";
 const SETTLED: &str = "UnastarSettled";
 const STANDINGS: &str = "UnastarStandings";
 const PLAYER: &str = "Player";
+const ID: &str = "Id";
 const STANDING: &str = "Standing";
 const CHANGES: &str = "Changes";
 
@@ -65,36 +70,47 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
 
 fn standing(standing: &Standing) -> NBTTag {
     let changes = i32::try_from(standing.changes).unwrap_or(i32::MAX);
-    let player = standing.player.to_string();
+    let Who { uuid, id } = standing.who;
+    let uuid = uuid.map(|uuid| NBTTag::String(tag::String(uuid.to_string())));
+    let id = id.map(|id| NBTTag::Long(id.into()));
+    let fields = [
+        (PLAYER, uuid),
+        (ID, id),
+        (STANDING, Some(NBTTag::Int(tag::Int(standing.value)))),
+        (CHANGES, Some(NBTTag::Int(tag::Int(changes)))),
+    ];
+    let fields = fields.into_iter();
     NBTTag::Compound(tag::Compound(
-        [
-            (PLAYER.to_owned(), NBTTag::String(tag::String(player))),
-            (STANDING.to_owned(), NBTTag::Int(tag::Int(standing.value))),
-            (CHANGES.to_owned(), NBTTag::Int(tag::Int(changes))),
-        ]
-        .into(),
+        fields
+            .filter_map(|(name, value)| Some((name.to_owned(), value?)))
+            .collect(),
     ))
 }
 
 fn read_standing(entry: &NBTTag) -> Result<Standing, ActorDecodeError> {
     let wrong = || ActorDecodeError::WrongType {
         name: STANDINGS,
-        kind: "a list of a player's UUID, standing and changes",
+        kind: "a list of a player's UUID or unique id, standing and changes",
     };
     let NBTTag::Compound(fields) = entry else {
         return Err(wrong());
     };
-    match (
-        fields.0.get(PLAYER),
-        fields.0.get(STANDING),
-        fields.0.get(CHANGES),
-    ) {
-        (Some(NBTTag::String(player)), Some(NBTTag::Int(value)), Some(NBTTag::Int(changes))) => {
-            Ok(Standing::remembered(
-                player.0.parse().map_err(|_| wrong())?,
-                value.0,
-                u32::try_from(changes.0).unwrap_or(0),
-            ))
+    let uuid = match fields.0.get(PLAYER) {
+        None => None,
+        Some(NBTTag::String(uuid)) => Some(uuid.0.parse().map_err(|_| wrong())?),
+        Some(_) => return Err(wrong()),
+    };
+    let id = match fields.0.get(ID) {
+        None => None,
+        Some(NBTTag::Long(id)) => Some(id.0),
+        Some(_) => return Err(wrong()),
+    };
+    match (fields.0.get(STANDING), fields.0.get(CHANGES)) {
+        (Some(NBTTag::Int(value)), Some(NBTTag::Int(changes)))
+            if uuid.is_some() || id.is_some() =>
+        {
+            let changes = u32::try_from(changes.0).unwrap_or(0);
+            Ok(Standing::remembered(Who { uuid, id }, value.0, changes))
         }
         _ => Err(wrong()),
     }
@@ -126,8 +142,14 @@ pub fn restore(
     mob: Entity,
     fields: &HashMap<String, NBTTag>,
 ) -> Result<(), ActorDecodeError> {
+    let mut dweller = None;
     if let Some(NBTTag::Long(id)) = fields.get("UniqueID") {
         returned(world, mob, id.0);
+        let dwells = world.get::<DwellerConfig>(mob);
+        if dwells.is_some_and(|config| config.role == DwellerRole::Inhabitant) {
+            saved::adopt(world);
+            dweller = world.resource::<SavedVillages>().villager(id.0);
+        }
     }
     let place = |name: &'static str| match fields.get(name) {
         None => Ok(None),
@@ -143,7 +165,7 @@ pub fn restore(
             kind: "a list",
         }),
     };
-    let claims = Claims {
+    let mut claims = Claims {
         bed: place(BED)?,
         job: place(JOB_SITE)?,
         bell: place(BELL)?,
@@ -163,13 +185,17 @@ pub fn restore(
             });
         }
     };
+    let settled = fields.contains_key(SETTLED);
+    if let Some(dweller) = dweller.as_ref().filter(|_| !settled) {
+        claims = dweller.claims;
+    }
     if claims != Claims::default() {
         world.entity_mut(mob).insert(claims);
     }
     if matches!(fields.get(WILLING), Some(NBTTag::Byte(willing)) if willing.0 != 0) {
         world.entity_mut(mob).insert(Willing);
     }
-    if !fields.contains_key(SETTLED) {
+    if !settled && dweller.is_none() {
         return Ok(());
     }
     world.entity_mut(mob).insert(Settled);
@@ -189,6 +215,9 @@ pub fn restore(
         for memory in standings {
             village.standings.learn(memory);
         }
+    }
+    if let Some(dweller) = dweller {
+        saved::recognise(world, village, &dweller.village);
     }
     Ok(())
 }

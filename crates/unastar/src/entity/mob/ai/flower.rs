@@ -6,9 +6,12 @@
 //! mob looks on for its `min_wait_time` to `max_wait_time`, walks up and has
 //! it: its `on_take_flower` fires and the golem stops.
 //!
-//! Provisional: that the golem only offers one to somebody who may take it.
-//! How clients are shown the flower in the golem's hand is not known: no
-//! actor event or flag of the protocol names it.
+//! Clients show the golem's arm and the flower from the actor event
+//! `StartOfferFlower` to `StopOfferFlower` (the `offer_flower_tick` of its animations).
+//! The child has no animation for one.
+//!
+//! Provisional: that the golem only offers one to somebody who may take it, and that
+//! those two events are what BDS sends.
 
 use bevy_ecs::prelude::*;
 use rand::Rng;

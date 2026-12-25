@@ -6,7 +6,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use jolyne::valentine::actor_flags;
+use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use serde::Deserialize;
 
 use super::facets::{Arena, floor};
@@ -701,6 +701,94 @@ fn a_reloaded_vex_keeps_its_damage_timer() {
         world.despawn(vex);
         let vex = restore_mob(world, &nbt).unwrap();
         assert_eq!(world.get::<Timer>(vex), Some(&before), "fired: {fired}");
+    }
+}
+
+/// A vex that is loaded again is its evoker's, whichever of the two comes back first,
+/// and clients see it in `OWNER`.
+#[test]
+fn a_reloaded_vex_finds_its_evoker() {
+    use super::raiders::{EVOKER, GROUND, data};
+    use crate::entity::components::RuntimeId;
+    use crate::entity::mob::ai::spell::{SummonedBy, Summoner};
+    use crate::entity::mob::persistence::{MobUniqueId, encode_for_tests, restore_mob};
+    for vex_first in [false, true] {
+        let mut a = floor(9, Difficulty::Normal, GameMode::Creative);
+        let evoker = a.adult(EVOKER, GROUND);
+        let vex = vex_at(&mut a, GROUND + DVec3::Y * 3.0);
+        let world = a.world();
+        let caster = encode_for_tests(world, evoker);
+        let id = world.get::<MobUniqueId>(evoker).unwrap().0;
+        world.entity_mut(vex).insert(Summoner(id));
+        let summoned = encode_for_tests(world, vex);
+        for mob in [evoker, vex] {
+            world.despawn(mob);
+        }
+        let back = |a: &mut Arena, record: &[u8]| {
+            let mob = restore_mob(a.world(), record).unwrap();
+            a.ticks(25);
+            mob
+        };
+        let (evoker, vex) = if vex_first {
+            let vex = back(&mut a, &summoned);
+            assert!(a.world().get::<SummonedBy>(vex).is_none(), "nobody is here");
+            (back(&mut a, &caster), vex)
+        } else {
+            let evoker = back(&mut a, &caster);
+            (evoker, back(&mut a, &summoned))
+        };
+        assert_eq!(a.world().get::<SummonedBy>(vex), Some(&SummonedBy(evoker)));
+        let id = a.world().get::<RuntimeId>(evoker).unwrap().0;
+        assert_eq!(data(&mut a, vex, ids::OWNER), Some(id));
+    }
+}
+
+/// `behavior.look_at_player`, `behavior.look_at_entity`: a vex turns its head to whom
+/// it looks at while its body keeps its course.
+#[test]
+fn a_vex_turns_its_head() {
+    let mut a = floor(10, Difficulty::Normal, GameMode::Creative);
+    let vex = vex_at(&mut a, DVec3::new(8.5, 66.0, 8.5));
+    a.move_player(DVec3::new(4.5, 64.0, 8.5));
+    let turned = (0..1_000).any(|_| {
+        a.ticks(1);
+        let rotation = a.world().get::<Rotation>(vex).unwrap();
+        let off = (rotation.head_yaw - rotation.yaw + 540.0).rem_euclid(360.0) - 180.0;
+        off.abs() > 10.0
+    });
+    assert!(turned, "its head follows its body");
+}
+
+/// `can_climb`, `jump.static`, `navigation.walk`: a vex has them all, and still flies
+/// the same course through a ladder's cell and through a wall as through air: its move
+/// control alone moves it. In water it rises ([`a_vex_rises_in_water`]).
+#[test]
+fn nothing_but_its_control_moves_a_vex() {
+    let flight = |name: Option<&str>| {
+        let filling = name.map(super::facets::block);
+        let mut a = super::facets::arena(11, Difficulty::Normal, GameMode::Creative, move |pos| {
+            let inside = (6..=11).contains(&pos.x) && (66..=72).contains(&pos.y);
+            filling.filter(|_| inside)
+        });
+        let vex = vex_at(&mut a, DVec3::new(3.5, 68.0, 8.5));
+        let push = VEX_WANDER_SPEED * VEX_PUSH_SCALE;
+        set_course(a.world(), vex, DVec3::new(14.5, 68.0, 8.5), push);
+        let mut way = Vec::new();
+        for _ in 0..60 {
+            a.ticks(1);
+            way.push(a.feet(vex));
+        }
+        way
+    };
+    let air = flight(None);
+    assert!(air.last().unwrap().x > 6.5, "it came into the filling");
+    for name in ["minecraft:ladder", "minecraft:stone"] {
+        for (tick, (ours, air)) in flight(Some(name)).iter().zip(&air).enumerate() {
+            assert!(
+                ours.distance(*air) < 1e-6,
+                "{name}, tick {tick}: {ours} {air}"
+            );
+        }
     }
 }
 

@@ -441,6 +441,7 @@ Struck
 Stuck
 SummonEntityGoal
 SummonedBy
+Summoner
 Sunk
 SurfaceMob
 SuspectTracking

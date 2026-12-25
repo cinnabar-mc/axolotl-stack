@@ -4,6 +4,7 @@
 use super::*;
 use crate::config::{CompressionAlgorithm, DEFAULT_CONFIG_TOML, UnastarConfig};
 use crate::registry::block::BlockNetworkIds;
+use crate::server::house_rules::{ChatRestriction, HouseRules};
 use crate::world::WorldGenerator;
 
 /// A generator that needs no build-time game files.
@@ -50,7 +51,10 @@ fn each_key_sets_ours() {
          player-idle-timeout=30\r\nmax-threads=1\r\nlevel-name=Bedrock level\r\n\
          default-player-permission-level=visitor\r\ntexturepack-required=true\r\n\
          compression-threshold=256\r\ncompression-algorithm=snappy\r\n\
-         block-network-ids-are-hashes=false\r\ndisable-client-vibrant-visuals=true\r\n",
+         block-network-ids-are-hashes=false\r\ndisable-client-vibrant-visuals=true\r\n\
+         force-gamemode=true\r\nallow-cheats=false\r\nallow-player-joining=false\r\n\
+         chat-restriction=Dropped\r\ndisable-player-interaction=true\r\n\
+         disable-persona=true\r\ndisable-custom-skins=true\r\n",
     )
     .unwrap();
     let file = &config.server;
@@ -80,6 +84,16 @@ fn each_key_sets_ours() {
         server.default_player_permission_level,
         crate::command::exec::PermissionLevel::Visitor
     );
+    let house = HouseRules {
+        force_gamemode: true,
+        allow_cheats: false,
+        chat_restriction: ChatRestriction::Dropped,
+        disable_player_interaction: true,
+        disable_custom_skins: true,
+        disable_persona: true,
+        allow_player_joining: false,
+    };
+    assert_eq!(server.house, house);
 }
 
 #[test]
@@ -236,6 +250,14 @@ fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
                 ("default-player-permission-level", _) => "member",
                 ("compression-threshold", _) => "1",
                 ("compression-algorithm", _) => "zlib",
+                ("chat-restriction", _) => "None",
+                (
+                    "force-gamemode"
+                    | "disable-player-interaction"
+                    | "disable-persona"
+                    | "disable-custom-skins",
+                    _,
+                ) => "false",
                 (_, Always(only)) => *only,
                 _ => "true",
             };
@@ -244,6 +266,8 @@ fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
         .collect();
     let config = load(VOID, &shipped).unwrap();
     assert_eq!(config.level_seed, Some(LevelSeed::Drawn));
+    // As shipped they forbid nothing, like ours.
+    assert_eq!(config.server_config().house, HouseRules::default());
     let report = report(VOID, &shipped);
     assert_eq!(report.unknown, Vec::<String>::new());
     let named = |key: &str| report.without_effect.iter().any(|name| name == key);
@@ -295,6 +319,8 @@ fn a_value_a_key_cannot_have_stops_the_start() {
         "level-name=a/b",
         "level-name=",
         "server-name=a;b",
+        "chat-restriction=Quiet",
+        "allow-cheats=no",
     ] {
         let (key, _) = line.split_once('=').unwrap();
         match load(VOID, line) {

@@ -36,6 +36,7 @@ use crate::command::prelude::*;
 use crate::entity::components::{Player, PlayerName, PlayerSession};
 use crate::server::autosave::Autosave;
 use crate::server::game::ServerConfigResource;
+use crate::world::rules::Difficulty;
 use bevy_ecs::prelude::{Resource, With};
 use jolyne::valentine::types::EnumsShowStoreOfferRedirectType;
 use jolyne::valentine::{ShowStoreOfferPacket, TransferPacket};
@@ -263,8 +264,9 @@ overloads! {
     }
 }
 
-/// The server settings `/changesetting` changes: neither server.properties
-/// nor (as measured: no packet follows) the running world.
+/// The server settings `/changesetting` changed since the start. BDS's manual says of it
+/// that it changes them "without having to restart the server" and leaves
+/// server.properties alone; no packet follows (measured), so nobody is told.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ServerSettings {
     pub allow_cheats: Option<bool>,
@@ -301,6 +303,14 @@ pub fn run_changesetting(ctx: &mut CommandContext<'_>, args: ChangeSettingArgs) 
         }
     };
     ctx.world.insert_resource(settings);
+    if name == "difficulty" {
+        ctx.world.insert_resource(match settings.difficulty {
+            Some(0) => Difficulty::Peaceful,
+            Some(1) => Difficulty::Easy,
+            Some(2) => Difficulty::Normal,
+            _ => Difficulty::Hard,
+        });
+    }
     success!("commands.change-setting.success", name)
 }
 

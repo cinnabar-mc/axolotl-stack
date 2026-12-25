@@ -30,7 +30,7 @@ use crate::entity::mob::components::village_life::DefendVillageGoal;
 use crate::entity::mob::components::village_walks::PreferredPath;
 use crate::entity::mob::components::{
     AdmireItemGoal, AquaticChargeGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal,
-    BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal,
+    BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal, Cry, DrinkPotionGoal, EatBlockGoal,
     EquipItemGoal, FindMountGoal, FireAtTargetGoal, FleeSunGoal, FloatGoal, FloatWanderGoal,
     FollowParentGoal, GoHomeGoal, GroupSize, GuardianAttackGoal, HighestDamageGoal,
     HomeRestrictionGoal, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopRandomDirectionGoal,
@@ -1190,10 +1190,10 @@ struct TemptState {
     player: Option<Entity>,
     cooldown: u32,
     repath: u32,
+    /// The tick of its next `tempt_sound`.
+    cry: u64,
     /// Player feet, yaw and pitch last tick (`can_get_scared`).
     last_seen: Option<(DVec3, f32, f32)>,
-    /// The tick of its next `tempt_sound`.
-    cry_at: u64,
 }
 
 #[derive(Debug, Default)]
@@ -1689,9 +1689,24 @@ impl<'a> GoalContext<'a> {
         if self.tick < self.states.panic_cry {
             return;
         }
+        self.states.panic_cry = self.cry_out(cry);
+    }
+
+    /// `behavior.tempt`'s `tempt_sound`, likewise.
+    fn tempt_cry(&mut self) {
+        let Some(cry) = self.tempt_goal().and_then(|goal| goal.cry.as_ref()) else {
+            return;
+        };
+        if self.tick >= self.states.tempt.cry {
+            self.states.tempt.cry = self.cry_out(cry);
+        }
+    }
+
+    /// The tick of the next cry after this one.
+    fn cry_out(&mut self, cry: &Cry) -> u64 {
         self.effects.sounds.push(cry.sound.clone());
         let wait = view_range(cry.ticks, self.rng).max(1);
-        self.states.panic_cry = self.tick + u64::from(wait.unsigned_abs());
+        self.tick + u64::from(wait.unsigned_abs())
     }
 
     /// Whether the mob's fuse is lit (`IGNITED`).
@@ -2285,11 +2300,6 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.effects.persistent = true;
                 self.effects.tempted = Some(true);
                 self.states.tempt.repath = 0;
-                self.states.tempt.cry_at = 0;
-                if let Some(cry) = self.tempt_goal().and_then(|goal| goal.cry.as_ref()) {
-                    let wait = view_range(cry.ticks, self.rng);
-                    self.states.tempt.cry_at = self.tick + u64::from(wait.unsigned_abs());
-                }
                 let event = self.config::<TemptGoal>().and_then(|g| g.on_start.clone());
                 self.effects.events.extend(event);
             }
@@ -2834,19 +2844,13 @@ impl GoalCallbacks for GoalContext<'_> {
                 let Some(player) = self.player(self.states.tempt.player) else {
                     return;
                 };
-                if let Some(cry) = &goal.cry
-                    && self.tick >= self.states.tempt.cry_at
-                {
-                    self.effects.sounds.push(cry.sound.clone());
-                    let wait = view_range(cry.ticks, self.rng).max(1);
-                    self.states.tempt.cry_at = self.tick + u64::from(wait.unsigned_abs());
-                }
                 let (speed, vertical) = (goal.base.speed_multiplier, goal.can_tempt_vertically);
                 let stop = if goal.stop_distance < 0.0 {
                     TEMPT_DEFAULT_STOP_DISTANCE
                 } else {
                     goal.stop_distance
                 };
+                self.tempt_cry();
                 self.look.look_at(player.eye, TEMPT_HEAD_TURN);
                 let mut delta = player.feet - self.body.feet;
                 if !vertical {

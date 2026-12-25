@@ -71,6 +71,10 @@ pub struct TargetStates {
     pub target: Option<Entity>,
     /// The goal that set it.
     source: Option<TargetSource>,
+    /// `behavior.nearest_attackable_target` set it before the goals were rebuilt: the
+    /// new goal still judges it (a vindicator's target turns it angry, which
+    /// rebuilds them).
+    orphaned: bool,
     /// The target `can_start` found, adopted by `start`.
     pub(super) staged: Option<Entity>,
     /// The entry of the nearest-attackable-target goal the target matched.
@@ -214,6 +218,14 @@ impl GoalContext<'_> {
     /// and 49 blocks from a survival player kept it until they calmed.
     pub(super) fn check_unheld_target(&mut self) {
         if self.states.targets.source.is_some() {
+            return;
+        }
+        let entry = self.states.targets.entry;
+        let judged = self.states.targets.orphaned
+            && self
+                .config::<NearestAttackableTargetGoal>()
+                .is_some_and(|goal| entry.is_some_and(|entry| entry < goal.base.entries.len()));
+        if judged && !self.nearest_target_can_continue() {
             return;
         }
         let Some(target) = self.states.targets.target else {
@@ -536,6 +548,7 @@ impl GoalContext<'_> {
         self.start_targeting();
         self.set_target(target);
         self.states.targets.source = Some(source);
+        self.states.targets.orphaned = false;
     }
 
     /// Whether the current target stays valid this tick; drops the target
@@ -790,13 +803,27 @@ impl TargetStates {
         };
     }
 
-    /// Forget everything when the goal composition is rebuilt.
+    /// Forget everything when the goal composition is rebuilt but the target, and
+    /// how the nearest-attackable-target goal judges the one it set.
     pub fn reset(&mut self) {
-        let target = self.target;
+        let orphaned = self.orphaned || self.source == Some(TargetSource::Nearest);
+        let rule = if orphaned {
+            Self {
+                orphaned: self.target.is_some(),
+                entry: self.entry,
+                must_see: self.must_see,
+                forget_ticks: self.forget_ticks,
+                unseen: self.unseen,
+                reevaluate: self.reevaluate,
+                ..Self::default()
+            }
+        } else {
+            Self::default()
+        };
         *self = Self {
-            target,
+            target: self.target,
             retaliated_for: self.retaliated_for,
-            ..Self::default()
+            ..rule
         };
     }
 }

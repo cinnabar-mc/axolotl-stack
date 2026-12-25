@@ -2,7 +2,8 @@
 //! of `block_update::trial_spawner`, no recording of BDS.
 
 use super::*;
-use crate::entity::components::ItemEntityStack;
+use crate::entity::components::{ActiveEffect, EffectType, Effects, ItemEntityStack};
+use crate::entity::effects;
 use crate::entity::mob::interaction::interact::use_spawn_egg_on_spawner;
 use crate::entity::mob::persistence::{encode_for_tests, unique_id, unload_mob};
 use crate::item::test_support::stack;
@@ -95,6 +96,116 @@ fn until((server, rx): &mut TestServer, wanted: i32) {
         tick(server, rx, 1);
     }
     panic!("state {} for {wanted}", state(server));
+}
+
+fn is_ominous(server: &mut GameServer) -> bool {
+    let state = block_at(server.ecs.world(), CAGE.into()).unwrap();
+    let block = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+    block.state_value(state, "ominous") == Some(StateValue::Byte(1))
+}
+
+fn effect(name: &str) -> EffectType {
+    EffectType::from_name(name).unwrap()
+}
+
+/// The level and the ticks left of `name` on the only player.
+fn omen(server: &mut GameServer, name: &str) -> Option<(u8, u32)> {
+    let world = server.ecs.world_mut();
+    let mut players = world.query_filtered::<Option<&Effects>, With<Player>>();
+    let effects = players.single(world).unwrap()?;
+    let active = effects.get(effect(name))?;
+    Some((active.level, active.duration_ticks))
+}
+
+fn give_omen(server: &mut GameServer, name: &str, level: u8) {
+    let world = server.ecs.world_mut();
+    let mut players = world.query_filtered::<Entity, With<Player>>();
+    let player = players.single(world).unwrap();
+    effects::give(world, player, effect(name), ActiveEffect::new(level, 6000)).unwrap();
+}
+
+/// Bad Omen turns into Trial Omen, 15 minutes for each of its levels, and makes the
+/// spawner ominous. Trial Omen does so too and stays as it is. In a fight the blazes
+/// that were there vanish and all of them come anew.
+#[test]
+fn an_omen_makes_a_trial_ominous() {
+    for (name, level, ticks) in [
+        ("bad_omen", 0, 18_000),
+        ("bad_omen", 2, 54_000),
+        ("trial_omen", 0, 6000),
+    ] {
+        let mut server = trial(1, 96);
+        until(&mut server, 2);
+        while mobs(&mut server.0).len() < 2 {
+            tick(&mut server.0, &mut server.1, 1);
+        }
+        assert!(!is_ominous(&mut server.0));
+        give_omen(&mut server.0, name, level);
+        for _ in 0..10 {
+            if is_ominous(&mut server.0) {
+                break;
+            }
+            tick(&mut server.0, &mut server.1, 1);
+        }
+        assert!(is_ominous(&mut server.0), "{name}");
+        assert!(mobs(&mut server.0).is_empty(), "the old ones vanish");
+        assert_eq!(omen(&mut server.0, "bad_omen"), None);
+        let (left_level, left) = omen(&mut server.0, "trial_omen").unwrap();
+        assert_eq!(left_level, 0);
+        assert!(
+            (ticks - 10..=ticks).contains(&left),
+            "{name} {level}: {left}"
+        );
+        assert_eq!(wave(&mut server), 6, "all of them again");
+        assert!(is_ominous(&mut server.0));
+    }
+}
+
+/// An omen ends a rest, once: the ominous spawner rests its time whatever omens come,
+/// and is an ordinary one after it.
+#[test]
+fn an_omen_ends_a_rest_once() {
+    let mut server = trial(1, 97);
+    wave(&mut server);
+    until(&mut server, 5);
+    give_omen(&mut server.0, "trial_omen", 0);
+    until(&mut server, 2);
+    assert!(is_ominous(&mut server.0));
+    wave(&mut server);
+    until(&mut server, 5);
+    give_omen(&mut server.0, "bad_omen", 0);
+    let (server, rx) = &mut server;
+    tick(server, rx, 200);
+    assert_eq!(state(server), 5, "it rests");
+    assert!(omen(server, "bad_omen").is_some(), "nothing takes it");
+
+    let world = server.ecs.world_mut();
+    let mut players = world.query_filtered::<Entity, With<Player>>();
+    let player = players.single(world).unwrap();
+    for name in ["bad_omen", "trial_omen"] {
+        effects::take(world, player, effect(name));
+    }
+    world.resource_mut::<TickCounter>().current += 36_000;
+    tick(server, rx, 60);
+    assert_eq!(state(server), 2);
+    assert!(!is_ominous(server), "an ordinary one again");
+}
+
+/// Nobody's omen counts who does not fight, nor on peaceful.
+#[test]
+fn an_omen_counts_only_for_who_fights() {
+    let quiet: [&dyn Fn(&mut World); 2] =
+        [&|world| set_mode(world, GameMode::Creative), &|world| {
+            world.insert_resource(Difficulty::Peaceful)
+        }];
+    for change in quiet {
+        let (mut server, mut rx) = trial(1, 98);
+        change(server.ecs.world_mut());
+        give_omen(&mut server, "bad_omen", 0);
+        tick(&mut server, &mut rx, 100);
+        assert!(!is_ominous(&mut server));
+        assert!(omen(&mut server, "bad_omen").is_some());
+    }
 }
 
 /// Six blazes, and two more for a second player; then a reward, and rest until half

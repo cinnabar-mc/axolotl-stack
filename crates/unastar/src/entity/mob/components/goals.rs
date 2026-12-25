@@ -95,7 +95,7 @@ pub struct TemptGoal {
     pub stop_distance: f32,
     pub on_start: Option<SelfEvent>,
     pub on_end: Option<SelfEvent>,
-    /// `tempt_sound`, made as it follows.
+    /// `tempt_sound`, heard while it is tempted.
     pub cry: Option<Cry>,
 }
 
@@ -303,6 +303,10 @@ pub(super) fn compile_tempt(
         } else {
             b.stop_distance
         },
+        // Ticks: the published text says so of this goal and `float_tempt`, where that
+        // of every other `sound_interval` with a unit says seconds, and the wild cat's
+        // 0 to 100 fits Java Edition's, which begs every 100 ticks. The strider's 2 to 5
+        // is then many calls a second: BDS is to be asked (`minecraft:strider/behavior.tempt`).
         cry: b.tempt_sound.sound_name().map(|sound| Cry {
             sound: Arc::from(sound),
             ticks: (b.sound_interval.min as i32, b.sound_interval.max as i32),

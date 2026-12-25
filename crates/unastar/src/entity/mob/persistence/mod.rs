@@ -47,6 +47,7 @@
 //! | `ShowBottom` | Byte | the foot of an end crystal shows |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //! | `Offers`, `TradeTier`, `TradeExperience`, ... | | a trader's offers and level ([`crate::entity::mob::trade::record`]) |
+//! | `UnastarSummoner` | Long | the `UniqueID` of the evoker that summoned a vex ([`crate::entity::mob::ai::spell`]) |
 //! | `UnastarBed`, `UnastarJobSite`, `UnastarBell` | List of Int | a villager's claims ([`crate::entity::mob::village::record`]) |
 //! | `PortalCooldown` | Int | ticks until a portal takes it again, for one that came through |
 //! | `DimensionId` | Int | the dimension it is in. Our name: a chunk of the one it left may still list it after a crash, and then leaves it alone |
@@ -97,8 +98,8 @@ use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{MobEquipment, PendingEquip};
 use crate::entity::mob::leash::knot::LeashKnot;
 use crate::entity::mob::state::Dead;
+use crate::entity::mob::village::saved::SavedVillages;
 use crate::entity::painting::{self, Painting};
-use crate::entity::projectile::cloud::AreaEffectCloud;
 use crate::entity::xp_orb::XpOrb;
 use crate::server::game::item_use::fishing::FishingHook;
 use crate::server::game::waits::{self, StoredWaits, Waits};
@@ -210,8 +211,7 @@ type Loose = Or<(
     With<Projectile>,
 )>;
 
-/// The actors a chunk is saved with. A fishing hook goes with its line, and an
-/// area effect cloud has no saved form here yet: it stays in memory.
+/// The actors a chunk is saved with. A fishing hook goes with its line.
 type Savable = (
     Or<(
         With<MobKind>,
@@ -222,7 +222,6 @@ type Savable = (
         With<FallingBlock>,
     )>,
     Without<FishingHook>,
-    Without<AreaEffectCloud>,
 );
 
 /// What became of the actors with a unique ID.
@@ -312,6 +311,9 @@ pub(crate) fn take_record(world: &mut World, mob: Entity) -> (i64, Vec<u8>) {
     if let Some(mut ids) = world.get_resource_mut::<ActorIds>() {
         ids.live.remove(&id);
     }
+    if let Some(mut villages) = world.get_resource_mut::<SavedVillages>() {
+        villages.forget(id);
+    }
     world.entity_mut(mob).remove::<MobUniqueId>();
     (id, record)
 }
@@ -351,6 +353,13 @@ pub(crate) fn unique_id(world: &mut World, mob: Entity) -> i64 {
     let id = fresh_unique_id(world);
     world.entity_mut(mob).insert(MobUniqueId(id));
     id
+}
+
+/// Whether the actor `id` is in this world now.
+pub(in crate::entity::mob) fn is_loaded(world: &World, id: i64) -> bool {
+    world
+        .get_resource::<ActorIds>()
+        .is_some_and(|ids| ids.live.contains(&id))
 }
 
 /// A unique ID no loaded mob has.

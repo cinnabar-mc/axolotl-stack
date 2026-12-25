@@ -80,57 +80,10 @@ impl<T> Repr<T> {
     }
 }
 
-/// The wait between two sounds, in ticks. The published form counts it in ticks,
-/// which fits the bounds vanilla writes as a pair (`[0, 100]`). Where it writes
-/// `range_min` and `range_max` (2 to 5), as the piglin's celebration does, they
-/// are seconds: a sound every few ticks would be one long noise. Provisional.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SoundTicks {
-    pub max: f32,
-    pub min: f32,
-}
-
-/// Ticks in a second.
-const TICKS: f32 = 20.0;
-
-impl<'de> Deserialize<'de> for SoundTicks {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let range = Repr::<f32>::deserialize(deserializer)?;
-        let unit = match range {
-            Repr::RandomRange(_) => TICKS,
-            _ => 1.0,
-        };
-        let (min, max) = range.bounds();
-        Ok(Self {
-            max: max * unit,
-            min: min * unit,
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn a_wait_between_sounds_is_in_ticks_or_seconds() {
-        let wait = |value| serde_json::from_value::<SoundTicks>(value).unwrap();
-        assert_eq!(
-            wait(json!([0, 100])),
-            SoundTicks {
-                max: 100.0,
-                min: 0.0
-            }
-        );
-        assert_eq!(
-            wait(json!({"range_min": 2.0, "range_max": 5.0})),
-            SoundTicks {
-                max: 100.0,
-                min: 40.0
-            }
-        );
-    }
 
     #[test]
     fn every_authored_range_shape_decodes() {

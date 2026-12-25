@@ -177,7 +177,6 @@ fn a_strider_walks_across_lava_to_warped_fungus() {
     let player = DVec3::new(8.5, SURFACE, 0.5);
     a.move_player(player);
     a.hold(FUNGUS, 1);
-    a.packets();
     let mut crossed = 0;
     let arrived = (0..1500).any(|_| {
         a.ticks(1);
@@ -188,8 +187,9 @@ fn a_strider_walks_across_lava_to_warped_fungus() {
     });
     assert!(arrived, "stopped at {}", a.feet(strider));
     assert!(crossed > 20, "went around: {crossed} ticks on lava");
-    // `tempt_sound` every two to five seconds, not every few ticks.
-    a.ticks(200);
+    // `tempt_sound` every two to five ticks, as its `sound_interval` is written.
+    a.packets();
+    a.ticks(100);
     let calls = a
         .packets()
         .iter()
@@ -198,7 +198,7 @@ fn a_strider_walks_across_lava_to_warped_fungus() {
                 if &*sound.sound_event == "tempt")
         })
         .count();
-    assert!((2..=42).contains(&calls), "{calls} calls");
+    assert!((20..=51).contains(&calls), "{calls} calls");
 }
 
 /// Left alone on a lake too deep to see the ground of, it strolls about on

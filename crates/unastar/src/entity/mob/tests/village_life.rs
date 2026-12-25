@@ -6,33 +6,38 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::actor_flags;
+use jolyne::valentine::types::EnumsActorEvent;
+use jolyne::valentine::{McpePacketData, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::game_rules::GameRuleValue;
 use uuid::Uuid;
+use zuri_nbt::NBTTag;
 
 use super::drowned::summon;
 use super::facets::{Arena, SURFACE};
-use super::pets::{flag, wait};
+use super::pets::{decode, encode, flag, wait};
 use super::raiders::{GROUND, hit, target, tough_player};
 use super::villager::{
     UNSKILLED, VILLAGER, WORK, claims, family, fire, look, put, put_bed, village, villager,
 };
+use crate::dimension::Dimension;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
-    DroppedItem, GameMode, Health, ItemEntityStack, PlayerUuid, Position,
+    DroppedItem, GameMode, Health, ItemEntityStack, PlayerUuid, Position, RuntimeId,
 };
 use crate::entity::mob::ai::flower::Offers;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::RandomStrollGoal;
 use crate::entity::mob::components::copper_golem::{OfferFlowerGoal, TakeFlowerGoal};
 use crate::entity::mob::gear::inventory::MobInventory;
-use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
-use crate::entity::mob::state::{BreedCooldown, Dead};
+use crate::entity::mob::persistence::{MobUniqueId, encode_for_tests, restore_mob};
+use crate::entity::mob::state::Dead;
 use crate::entity::mob::village::NextLook;
 use crate::entity::mob::village::census::{LastWorked, tick_villages};
+use crate::entity::mob::village::poi::Claims;
+use crate::entity::mob::village::saved;
 use crate::entity::mob::village::settlement::{Member, Role, VillageId, Villages};
-use crate::entity::mob::village::standing::HOSTILE;
+use crate::entity::mob::village::standing::{HOSTILE, Who};
 use crate::entity::mob::*;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -40,8 +45,10 @@ use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
 use crate::server::game::farming::{self, FarmWork};
 use crate::server::game::world_stack;
+use crate::storage::level::RawRecord;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
 use crate::world::rules::{Difficulty, GameRules};
+use crate::world::scoreboard::PlayerUniqueId;
 
 const GOLEM: &str = "minecraft:iron_golem";
 const FROM_VILLAGE: &str = "minecraft:from_village";
@@ -143,6 +150,37 @@ fn a_village_lives_as_long_as_somebody_claims_a_place_in_it() {
     assert_eq!(village_of(&mut a, golem), None);
 }
 
+/// A villager by a composter takes the job only while a player is near, also in chunks
+/// that tick without one: as in each of BDS 1.26.51's recorded rooms.
+#[test]
+fn a_villager_takes_a_job_only_near_a_player_as_on_bds() {
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_player.json"
+    ))
+    .unwrap();
+    let mut rooms = [0, 0];
+    for (room, seen) in recorded["cases"].as_object().unwrap() {
+        let away = room.split(' ').nth(1).unwrap().parse::<f64>().unwrap();
+        let took = |entry: &serde_json::Value| {
+            entry[1] == "profession 0" && entry[2].as_i64().is_some_and(|job| job != 0)
+        };
+        let runs = seen["only"].as_array().unwrap();
+        let on_bds = runs
+            .iter()
+            .all(|run| run.as_array().unwrap().iter().any(took));
+        let mut a = village(43, WORK);
+        a.move_player(GROUND + DVec3::X * away);
+        let site = IVec3::new(4, 64, 0);
+        put(&mut a, site, "minecraft:composter");
+        let mob = villager(&mut a, UNSKILLED, GROUND);
+        look(&mut a, mob);
+        let ours = claims(&mut a, mob).job;
+        assert_eq!(ours, on_bds.then_some(site), "{room}");
+        rooms[usize::from(on_bds)] += 1;
+    }
+    assert_eq!(rooms, [5, 7]);
+}
+
 /// Hurting and killing villagers costs a player its standing, which one of the
 /// villagers takes along when it unloads and gives back when it returns.
 #[test]
@@ -187,6 +225,98 @@ fn a_village_remembers_a_player_over_a_reload() {
     let back = restore_mob(a.world(), &record).unwrap();
     let id = village_of(&mut a, back).expect("its bed is there");
     assert_eq!(standing(&mut a, id), before - 6);
+}
+
+/// A villager BDS saved has none of our tags: its bed, its job site, its village and
+/// what that thinks of a player are in the village's records, and so is the golem
+/// that is not loaded. The village is saved under the same name again.
+#[test]
+fn a_village_bds_saved_goes_on() {
+    let mut a = village(60, WORK);
+    let player = steve(&mut a);
+    a.world().entity_mut(player).insert(PlayerUniqueId(-5));
+    put_bed(&mut a, BED);
+    put(&mut a, BED + IVec3::Z * 2, "minecraft:fletching_table");
+    let mob = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, mob);
+    let golem = summon(&mut a, GOLEM, FROM_VILLAGE, GROUND + DVec3::X * 6.0, 0.0);
+    a.world().entity_mut(golem).insert(NextLook(0));
+    a.ticks(2);
+    let id = village_of(&mut a, mob).unwrap();
+    let places = claims(&mut a, mob);
+    assert!(places.bed.is_some() && places.job.is_some());
+    let bounds = a.world().resource::<Villages>().get(id).unwrap().bounds();
+    {
+        let mut villages = a.world().resource_mut::<Villages>();
+        let village = villages.get_mut(id).unwrap();
+        let met = Who {
+            uuid: Some(STEVE),
+            id: Some(-5),
+        };
+        village.standings.change(met, -4);
+    }
+    let records = saved::save(a.world()).expect("the world has its villages");
+    assert_eq!(records.len(), 4);
+
+    let bds = |a: &mut Arena, mob: Entity| {
+        let mut fields = decode(&encode_for_tests(a.world(), mob));
+        fields.retain(|name, _| !name.starts_with("Unastar"));
+        encode(fields)
+    };
+    let (person, guard) = (bds(&mut a, mob), bds(&mut a, golem));
+    for mob in [mob, golem] {
+        a.world().despawn(mob);
+    }
+    a.ticks(2);
+    assert_eq!(a.world().resource::<Villages>().len(), (0, 0));
+    let gone = saved::save(a.world()).unwrap();
+    assert!(gone.is_empty(), "both died");
+
+    let known = saved::read(&records).remove(&Dimension::Overworld).unwrap();
+    a.world().insert_resource(known);
+    let mob = restore_mob(a.world(), &person).unwrap();
+    // There is no bell.
+    assert_eq!(claims(&mut a, mob), places);
+    let id = village_of(&mut a, mob).expect("its bed founds it again");
+    let villages = a.world().resource::<Villages>();
+    let village = villages.get(id).unwrap();
+    assert_eq!(village.bounds(), bounds);
+    assert_eq!(village.standings.of(Who::by_id(-5)), -4);
+    assert_eq!(village.standings.of(STEVE), 0, "not met yet");
+    assert_eq!(villages.golems(id), 1, "it is somewhere");
+    let known = Who::of(a.world(), player).unwrap();
+    let villages = a.world().resource::<Villages>();
+    assert_eq!(villages.get(id).unwrap().standings.of(known), -4);
+    let golem = restore_mob(a.world(), &guard).unwrap();
+    assert_eq!(village_of(&mut a, golem), Some(id));
+    assert_eq!(a.world().resource::<Villages>().golems(id), 1);
+    look(&mut a, mob);
+    let keys = |records: Vec<RawRecord>| records.into_iter().map(|(key, _)| key);
+    let again = saved::save(a.world()).unwrap();
+    assert!(keys(again).eq(keys(records)));
+}
+
+/// A cow that a village's records name is no villager for it.
+#[test]
+fn a_records_word_makes_nobody_a_villager() {
+    let mut a = village(61, WORK);
+    put_bed(&mut a, BED);
+    let mob = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, mob);
+    let records = saved::save(a.world()).unwrap();
+    let cow = a.adult("minecraft:cow", GROUND + DVec3::X * 4.0);
+    let named = a.world().get::<MobUniqueId>(mob).unwrap().0;
+    let mut fields = decode(&encode_for_tests(a.world(), cow));
+    fields.insert("UniqueID".into(), NBTTag::Long(named.into()));
+    for mob in [mob, cow] {
+        a.world().despawn(mob);
+    }
+    a.ticks(2);
+    let known = saved::read(&records).remove(&Dimension::Overworld).unwrap();
+    a.world().insert_resource(known);
+    let cow = restore_mob(a.world(), &encode(fields)).unwrap();
+    assert_eq!(village_of(&mut a, cow), None);
+    assert!(a.world().get::<Claims>(cow).is_none());
 }
 
 /// What the village BDS 1.26.51 saved thought of players who each did one thing to a
@@ -238,7 +368,7 @@ fn a_village_thinks_of_players_as_on_bds() {
         }
         let villages = a.world().resource::<Villages>();
         let mut standings = villages.get(id).unwrap().standings.iter();
-        let ours = standings.find(|one| one.player == uuid);
+        let ours = standings.find(|one| one.who.uuid == Some(uuid));
         let ours = ours.map(|one| i64::from(one.value));
         // The same 40 seconds and more than four minutes later.
         for later in seen.as_object().unwrap().values() {
@@ -332,12 +462,27 @@ fn a_child_goes_to_the_golems_poppy() {
     a.ticks(1);
     a.world().get_mut::<OfferFlowerGoal>(golem).unwrap().chance = 1.0;
     a.world().get_mut::<TakeFlowerGoal>(child).unwrap().wait = (5, 10);
+    let shown = |a: &mut Arena, event: EnumsActorEvent| {
+        let id = a.world().get::<RuntimeId>(golem).unwrap().0;
+        let packets = a.packets();
+        packets.iter().any(|packet| {
+            matches!(packet, McpePacketData::ActorEventPacket(sent)
+                if sent.event_id == event && sent.target_runtime_id.actor_runtime_id == id as u64)
+        })
+    };
+    a.packets();
     wait(&mut a, 40, "it offers the child one", |a| {
         a.world().get::<Offers>(golem) == Some(&Offers(child))
     });
+    assert!(shown(&mut a, EnumsActorEvent::StartOfferFlower));
+    a.world().get_mut::<OfferFlowerGoal>(golem).unwrap().chance = 0.0;
     wait(&mut a, 600, "the child is there", |a| {
         a.feet(child).distance(a.feet(golem)) < 3.0
     });
+    wait(&mut a, 600, "it takes the flower", |a| {
+        a.world().get::<Offers>(golem).is_none()
+    });
+    assert!(shown(&mut a, EnumsActorEvent::StopOfferFlower));
 }
 
 /// A golem whose chunk is unloaded still counts for its village, and belongs to
@@ -436,46 +581,67 @@ fn a_working_village_makes_one_golem() {
     assert_eq!(count_of(&mut a, GOLEM), 1);
 }
 
-/// `behavior.make_love`, `behavior.receive_love`: two fed villagers eat and
-/// have a child when the village has a bed for it, and rest then. Without a
-/// bed for it they keep their food.
+/// Two villagers have as many children as there are free beds and bread for, a few
+/// hundred ticks apart, and each child costs both three loaves: as many as on BDS
+/// 1.26.51 with the same beds and bread, in every session.
 #[test]
-fn villagers_have_a_child_when_there_is_a_bed_for_it() {
+fn villagers_have_the_children_they_have_on_bds() {
+    #[derive(serde::Deserialize)]
+    struct Recording {
+        scenes: std::collections::BTreeMap<String, Vec<Session>>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Session {
+        #[serde(rename = "children at")]
+        children: Vec<u64>,
+        #[serde(rename = "loaves left")]
+        loaves: Vec<u32>,
+    }
     const BREAD: &str = "minecraft:bread";
-    for beds in [3, 2] {
+    let recording: Recording = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_children.json"
+    ))
+    .unwrap();
+    assert_eq!(recording.scenes.len(), 4);
+    for (scene, sessions) in recording.scenes {
+        let (_, beds) = scene.split_once(", ").unwrap();
+        let beds: i32 = beds.split_once(' ').unwrap().0.parse().unwrap();
         let mut a = village(45, WORK);
         for index in 0..beds {
             put_bed(&mut a, BED - IVec3::X * index * 2);
         }
         let pair = [0.0, 2.0].map(|x| villager(&mut a, UNSKILLED, GROUND + DVec3::X * x));
         for mob in pair {
-            give(&mut a, mob, BREAD, 4);
+            if !scene.ends_with("no bread") {
+                give(&mut a, mob, BREAD, 12);
+            }
             look(&mut a, mob);
         }
-        let born = |a: &mut Arena| count_of(a, VILLAGER) > 2;
-        if beds == 2 {
-            a.ticks(3000);
-            assert!(!born(&mut a), "there is no bed for a child");
-            for mob in pair {
-                assert_eq!(has(&mut a, mob, BREAD), 4, "nobody ate");
-            }
-            continue;
+        let children = sessions[0].children.len();
+        if children > 0 {
+            wait(&mut a, 6000, "the children", |a| {
+                count_of(a, VILLAGER) == 2 + children
+            });
         }
-        wait(&mut a, 4500, "a child", born);
+        // There is no bed for another one.
+        a.ticks(1500);
+        assert_eq!(count_of(&mut a, VILLAGER), 2 + children, "{scene}");
+        let left = pair.map(|mob| has(&mut a, mob, BREAD));
+        for session in &sessions {
+            assert_eq!(session.children.len(), children, "{scene}");
+            // The children were born with nothing.
+            let theirs = session.loaves.iter().sum::<u32>() + dropped(&mut a, BREAD);
+            assert_eq!(left.iter().sum::<u32>(), theirs, "{scene}");
+        }
         let world = a.world();
         let mut mobs = world.query_filtered::<Entity, With<MobKind>>();
-        let child = mobs.iter(world).find(|mob| !pair.contains(mob)).unwrap();
-        a.ticks(1);
-        assert!(flag(&mut a, child, actor_flags::BABY));
-        assert!(family(&mut a, child, "villager"));
-        assert_eq!(village_of(&mut a, child), village_of(&mut a, pair[0]));
-        for mob in pair {
-            assert_eq!(has(&mut a, mob, BREAD), 1, "three loaves each");
-            assert!(a.world().get::<BreedCooldown>(mob).is_some());
+        let born: Vec<Entity> = mobs.iter(world).filter(|mob| !pair.contains(mob)).collect();
+        for child in born {
+            assert!(flag(&mut a, child, actor_flags::BABY));
+            assert!(family(&mut a, child, "villager"));
+            assert_eq!(village_of(&mut a, child), village_of(&mut a, pair[0]));
+            assert_eq!(has(&mut a, child, BREAD), 0);
         }
-        // The village is full, and they rest.
-        a.ticks(1500);
-        assert_eq!(count_of(&mut a, VILLAGER), 3);
     }
 }
 

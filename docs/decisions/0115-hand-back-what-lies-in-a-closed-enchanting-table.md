@@ -35,3 +35,11 @@ rule of copying BDS decides again.
 ### Confirmation
 
 The row `crafting.enchanting` in `docs/parity/systems.toml` stays `partial` with the difference in its `gaps`.
+
+## Since then
+
+2026-12-25: the sweeps of the crafting grids and of trades (`technical/crafts.json`, `trade_left.json`) showed what happens: the
+items stay in their slots, unseen, through distance, the trader's death and the player's own with `keepInventory`, and are taken
+back when such a screen is opened again. The sword of the enchanting table fits that. So the rule of copying BDS decides again:
+every station keeps what lies in it, and only leaving the world gives it back. That the other stations do so on BDS, and what
+BDS does when the player leaves, is not measured (`provisional` in `player.inventory` and `crafting.enchanting`).

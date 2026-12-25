@@ -16,9 +16,9 @@
 //! **What a stored command may do.** It runs from a source of its own at the
 //! level `gamedirectors` ([`runner::run_stored`]).
 //!
-//! No BDS capture has these blocks. The packets are the published protocol's,
-//! the actors' fields those of public descriptions of saved worlds; what is
-//! ours is listed in the blocks' parity rows.
+//! No BDS capture has these blocks but for when in a tick a repeating one runs.
+//! The packets are the published protocol's, the actors' fields those of public
+//! descriptions of saved worlds; what is ours is listed in the blocks' parity rows.
 
 mod command_block;
 pub(crate) mod minecart;
@@ -216,7 +216,7 @@ pub(crate) fn structure_block_update(
     else {
         return Err(Refusal::WrongBlock);
     };
-    let edit = structure_block::read_edit(&packet.structure_data)?;
+    let edit = structure_block::read_edit(packet)?;
     structure_block::edit(world, pos, state, edit);
     if packet.trigger {
         structure_block::press(world, pos);
@@ -348,11 +348,36 @@ pub(super) fn copied(world: &mut World, pos: IVec3) {
     }
 }
 
-/// Runs what is due this tick, after the circuit (exclusive: commands change
-/// everything).
+/// A repeating command block at `pos` that is always active and runs `command` every
+/// `delay` ticks.
+#[cfg(test)]
+pub(crate) fn stored(world: &mut World, pos: IVec3, command: &str, delay: i32) {
+    let repeating = Mode::Repeating.block().0;
+    super::blocks::set_block(world, pos, repeating, false);
+    let mut actor = block_actors::header("CommandBlock", pos);
+    actor.insert("Command".into(), block_actors::string(command));
+    actor.insert("auto".into(), block_actors::byte(1));
+    actor.insert("TickDelay".into(), block_actors::int(delay));
+    actor.insert("TrackOutput".into(), block_actors::byte(1));
+    block_actors::write(world, pos, zuri_nbt::tag::Compound(actor)).expect("a loaded chunk");
+    copied(world, pos);
+}
+
+/// A tick begins, before the first chunk's turn.
+pub(super) fn begin(world: &mut World) {
+    runner::begin(world);
+}
+
+/// The stored commands of `chunk` that are due run, in its turn.
+pub(super) fn tick_chunk(world: &mut World, chunk: super::chunk_work::Column) {
+    runner::tick_chunk(world, chunk);
+}
+
+/// Runs what comes after the circuit: the structure blocks it set off, and minecarts,
+/// which have their turn with the entities (exclusive: commands change everything).
 pub(super) fn tick(world: &mut World) {
     structure_block::run_triggered(world);
-    runner::tick(world);
+    runner::end(world);
     minecart::tick(world);
 }
 

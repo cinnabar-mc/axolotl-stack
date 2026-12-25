@@ -13,7 +13,6 @@ use super::body::{
     LeashSpringType, LevelSoundEvent, MolangValue, MutationStrategy, RideableSeat, VariantInterval,
     Vec3,
 };
-use super::range::SoundTicks;
 
 // minecraft:ageable
 
@@ -112,7 +111,7 @@ pub const BEHAVIOR_TEMPT_CAN_TEMPT_VERTICALLY: bool = false;
 /// ML `minecraftbehavior_tempt`: `can_tempt_while_ridden` false.
 pub const BEHAVIOR_TEMPT_CAN_TEMPT_WHILE_RIDDEN: bool = false;
 /// ML `minecraftbehavior_tempt`: `sound_interval` `{"max": 0, "min": 0}`.
-pub const BEHAVIOR_TEMPT_SOUND_INTERVAL: SoundTicks = SoundTicks { max: 0.0, min: 0.0 };
+pub const BEHAVIOR_TEMPT_SOUND_INTERVAL: FloatRange = FloatRange { max: 0.0, min: 0.0 };
 /// ML `minecraftbehavior_tempt`: `speed_multiplier` 1.
 pub const BEHAVIOR_TEMPT_SPEED_MULTIPLIER: f32 = 1.0;
 /// ML `minecraftbehavior_tempt`: `stop_distance` 1.5.

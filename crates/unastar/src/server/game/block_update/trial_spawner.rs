@@ -9,11 +9,14 @@
 //!   for each player it remembers: a key or provisions, of the tables of the vanilla
 //!   pack, those of an ominous one if it is.
 //! - It then rests for [`REST`] ticks.
+//! - A player with Trial Omen near one that waits, fights or rests makes it ominous,
+//!   and Bad Omen turns into Trial Omen there ([`TRIAL_OMEN`]). The fight begins anew:
+//!   the mobs of the old one vanish, and a rest ends at once. Its next rest over, it is
+//!   an ordinary one again.
 //!
 //! The states and the tables are the game's own data. Everything else, the order of
 //! the states included, follows public reference (minecraft.wiki "Trial Spawner",
-//! Java Edition's numbers): nothing of it is measured on BDS 1.26.51. An omen that
-//! turns one ominous is missing.
+//! Java Edition's numbers): nothing of it is measured on BDS 1.26.51.
 //!
 //! What a spawner is at stays in its block actor, in a compound of our own
 //! ([`OURS`]): a restart in the middle goes on. How BDS keeps its own was never
@@ -31,10 +34,15 @@ use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::{NBTTag, tag};
 
 use crate::ecs::TickCounter;
-use crate::entity::components::{GameMode, Player, Position};
+use crate::entity::components::{ActiveEffect, EffectType, Effects, GameMode, Player, Position};
+use crate::entity::effects;
+use crate::entity::mob::gear::drops::drop_equipment;
+use crate::entity::mob::leash;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::persistence::{MobUniqueId, unique_id};
+use crate::entity::mob::raid::omen::hear_omen;
 use crate::entity::mob::state::Dead;
+use crate::entity::riding;
 use crate::entity::spawning::spawner::bring_one;
 use crate::entity::systems::BlockSource;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
@@ -51,6 +59,7 @@ use crate::world::rules::Difficulty;
 use crate::world::scoreboard::PlayerUniqueId;
 
 const STATE: &str = "trial_spawner_state";
+const OMINOUS: &str = "ominous";
 const INACTIVE: i32 = 0;
 const WAITING: i32 = 1;
 const ACTIVE: i32 = 2;
@@ -72,6 +81,8 @@ const RANGE: i32 = 4;
 const OPENS: i64 = 40;
 const BETWEEN_REWARDS: i64 = 30;
 const REST: i64 = 36_000;
+/// How long Trial Omen lasts for each level of the Bad Omen it comes from.
+const TRIAL_OMEN: u32 = 18_000;
 /// Players it remembers (ours; it bounds the mobs too).
 const MOST_PLAYERS: usize = 16;
 
@@ -236,13 +247,19 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
     let now = world
         .get_resource::<TickCounter>()
         .map_or(0, |ticks| i64::try_from(ticks.current).unwrap_or(i64::MAX));
-    let ominous = entry.state_value(state, "ominous") == Some(StateValue::Byte(1));
+    let mut ominous = entry.state_value(state, OMINOUS) == Some(StateValue::Byte(1));
+    let peaceful = world.get_resource::<Difficulty>() == Some(&Difficulty::Peaceful);
+    if !ominous && !peaceful && matches!(at, WAITING | ACTIVE | RESTING) && omen_comes(world, pos) {
+        trial.begin_ominous(world, pos, now);
+        trial.keep(world, pos, actor);
+        write_states(world, pos, entry, state, ACTIVE, true);
+        return true;
+    }
     let next = match at {
         INACTIVE => Some(WAITING),
         WAITING => {
-            trial.players = near(world, pos);
+            trial.players = near(world, pos).into_iter().map(|(_, id)| id).collect();
             trial.players.truncate(MOST_PLAYERS);
-            let peaceful = world.get_resource::<Difficulty>() == Some(&Difficulty::Peaceful);
             (!trial.players.is_empty() && !peaceful).then(|| {
                 (trial.alive, trial.came, trial.next) = (Vec::new(), 0, now);
                 sound(world, pos, "trial_spawner.detect_player");
@@ -267,29 +284,104 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
             }
         }
         // It never rests longer than it does at most, whatever its actor says.
-        RESTING => (now >= trial.rested || trial.rested > now + REST).then_some(WAITING),
+        RESTING => (now >= trial.rested || trial.rested > now + REST).then(|| {
+            ominous = false;
+            WAITING
+        }),
         _ => None,
     };
     let idle = next.is_none() && matches!(at, WAITING | RESTING);
     if !idle {
         trial.keep(world, pos, actor);
     }
-    if let Some(next) = next
-        && let Some(next) = entry.with_state_value(state, STATE, StateValue::Int(next))
-    {
-        write_block(world, pos, next, false);
+    if let Some(next) = next {
+        write_states(world, pos, entry, state, next, ominous);
     }
     true
 }
 
+fn write_states(
+    world: &mut World,
+    pos: IVec3,
+    entry: &BlockEntry,
+    state: u32,
+    at: i32,
+    ominous: bool,
+) {
+    let next = entry
+        .with_state_value(state, STATE, StateValue::Int(at))
+        .and_then(|next| {
+            entry.with_state_value(next, OMINOUS, StateValue::Byte(u8::from(ominous)))
+        });
+    if let Some(next) = next {
+        write_block(world, pos, next, false);
+    }
+}
+
+/// Whether an omen of a player near `pos` makes the spawner there ominous. Who has
+/// Trial Omen keeps it; otherwise the first Bad Omen turns into it.
+fn omen_comes(world: &mut World, pos: IVec3) -> bool {
+    let (Some(bad), Some(omen)) = (
+        EffectType::from_name("bad_omen"),
+        EffectType::from_name("trial_omen"),
+    ) else {
+        return false;
+    };
+    let near = near(world, pos);
+    let has = |player: Entity, effect| {
+        world
+            .get::<Effects>(player)
+            .is_some_and(|effects| effects.has(effect))
+    };
+    if near.iter().any(|&(player, _)| has(player, omen)) {
+        return true;
+    }
+    let Some(&(player, _)) = near.iter().find(|&&(player, _)| has(player, bad)) else {
+        return false;
+    };
+    let level = effects::take(world, player, bad).map_or(0, |bad| u32::from(bad.level));
+    let ticks = TRIAL_OMEN.saturating_mul(level + 1);
+    if effects::give(world, player, omen, ActiveEffect::new(0, ticks)).is_some() {
+        effects::show_on_screen(world, player, omen);
+    }
+    hear_omen(world, player, "apply_effect.trial_omen");
+    true
+}
+
 impl Trial {
-    /// A look during the fight; whether it is won.
-    fn fight(&mut self, world: &mut World, pos: IVec3, now: i64) -> bool {
-        for player in near(world, pos) {
+    /// The fight begins anew, against an ominous spawner: its mobs vanish, and who is near is remembered beside who was.
+    fn begin_ominous(&mut self, world: &mut World, pos: IVec3, now: i64) {
+        let mut mobs = world.query_filtered::<(Entity, &MobUniqueId), Without<Dead>>();
+        let old: Vec<Entity> = mobs
+            .iter(world)
+            .filter(|(_, id)| self.alive.contains(&id.0))
+            .map(|(mob, _)| mob)
+            .collect();
+        for mob in old {
+            // What a player gave or lost to it stays behind: a lead, things it took up.
+            drop_equipment(world, mob, false);
+            leash::release(world, mob, None);
+            riding::let_off(world, mob);
+            world.despawn(mob);
+        }
+        self.alive.clear();
+        self.came = 0;
+        self.next = now + BETWEEN_MOBS;
+        self.remember(near(world, pos));
+        sound(world, pos, "trial_spawner.charge_activate");
+    }
+
+    fn remember(&mut self, near: Vec<(Entity, i64)>) {
+        for (_, player) in near {
             if self.players.len() < MOST_PLAYERS && !self.players.contains(&player) {
                 self.players.push(player);
             }
         }
+    }
+
+    /// A look during the fight; whether it is won.
+    fn fight(&mut self, world: &mut World, pos: IVec3, now: i64) -> bool {
+        self.remember(near(world, pos));
         let middle = pos.as_dvec3() + 0.5;
         let mut mobs = world.query_filtered::<(&MobUniqueId, &Position), Without<Dead>>();
         let here: Vec<i64> = mobs
@@ -350,21 +442,21 @@ fn surroundings_are_here(world: &mut World, pos: IVec3) -> bool {
     here
 }
 
-/// The unique ids of the players near enough to `pos` who fight.
-fn near(world: &mut World, pos: IVec3) -> Vec<i64> {
+/// The players near enough to `pos` who fight, with their unique ids.
+fn near(world: &mut World, pos: IVec3) -> Vec<(Entity, i64)> {
     let middle = pos.as_dvec3() + 0.5;
     let mut players = world.query_filtered::<
-        (&Position, &GameMode, &PlayerUniqueId),
+        (Entity, &Position, &GameMode, &PlayerUniqueId),
         (With<Player>, Without<crate::entity::player_life::Dead>),
     >();
     players
         .iter(world)
-        .filter(|(at, mode, _)| {
+        .filter(|(_, at, mode, _)| {
             let feet = at.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
             matches!(mode, GameMode::Survival | GameMode::Adventure)
                 && feet.distance_squared(middle) <= WAKES * WAKES
         })
-        .map(|(.., id)| id.0)
+        .map(|(player, .., id)| (player, id.0))
         .collect()
 }
 

@@ -112,17 +112,38 @@ fn fish_tempts_wild_cats_and_ocelots() {
         let player = GROUND + DVec3::X * 8.0;
         a.hold(COD, 1);
         a.move_player(player);
-        a.packets();
         wait(&mut a, 600, "it comes for the fish", |a| {
             a.feet(shy).distance(player) < 3.0
         });
-        // `tempt_sound`, after up to 100 ticks each time: the wild cat's alone.
-        a.ticks(110);
-        let calls = a.packets().iter().any(|packet| {
-            matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
-                if &*sound.sound_event == "tempt")
+    }
+}
+
+/// `tempt_sound`: a wild cat is heard as the fish tempts it, and again after its
+/// `sound_interval` of up to 100 ticks; the ocelot has none.
+#[test]
+fn a_tempted_cat_is_heard() {
+    for (identifier, sounds) in [(CAT, true), (OCELOT, false)] {
+        let mut a = yard(44, GameMode::Survival);
+        let shy = adult(&mut a, identifier, GROUND);
+        let player = GROUND + DVec3::X * 8.0;
+        let heard = |a: &mut Arena| {
+            let packets = a.packets();
+            let tempted = packets.iter().filter(|packet| {
+                matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+                    if &*sound.sound_event == "tempt")
+            });
+            tempted.count()
+        };
+        a.ticks(40);
+        assert_eq!(heard(&mut a), 0, "{identifier}: nobody tempts it");
+        a.hold(COD, 1);
+        a.move_player(player);
+        wait(&mut a, 600, "it comes for the fish", |a| {
+            a.feet(shy).distance(player) < 3.0
         });
-        assert_eq!(calls, identifier == CAT, "{identifier}");
+        let first = heard(&mut a);
+        assert_eq!(first > 0, sounds, "{identifier}");
+        assert!(first < 40, "not every tick: {first}");
     }
 }
 

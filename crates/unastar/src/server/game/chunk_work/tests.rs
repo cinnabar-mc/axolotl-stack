@@ -9,6 +9,7 @@ use serde_json::Value;
 use super::*;
 use crate::command::exec::test_support::Harness;
 
+mod commands;
 mod machines;
 mod tick;
 
