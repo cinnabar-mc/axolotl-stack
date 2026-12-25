@@ -1891,6 +1891,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - BDS passes on nothing else a client sends of its own, a bite with nothing in its hand included: `ActorEventPacket`
 - a blob is forgotten when the client has it or was sent it: `ClientCacheBlobStatusPacket`
 - a block with an actor is sent alone when it is made, ahead of its data, where BDS batches it and sends the data after: `UpdateSubChunkBlocksPacket`
+- a block's item in an item frame is shown by its name alone; BDS saves such items with the block's state (Block), and no recording has one in a frame (two hold a potato): `BlockActorDataPacket`
 - a boss with a name tag shows that name, one whose component has a name that: `BossEventPacket`
 - a button is named by its place in the whole list of actions, and a look by its variant: `NpcRequestPacket`
 - a change of a script's sound stands in all seven places of the packet, as public server software sends it: `ClientboundUpdateSoundDataPacket`

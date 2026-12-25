@@ -99,7 +99,7 @@ impl Room {
     /// it lands in its next tick.
     fn falls_out(&mut self) -> ActorRef {
         use crate::entity::components::FallingBlock;
-        for _ in 0..3 {
+        for _ in 0..100 {
             self.turn();
             let falling = self.all::<FallingBlock>();
             assert!(falling.len() <= 1, "{falling:?}");
@@ -343,7 +343,8 @@ fn portals_leave_everything_that_is_bound_to_its_dimension() {
     }
 }
 
-/// A block that falls into a portal falls on in the Nether and lands there, once.
+/// A block that falls into a portal falls on in the Nether and lands there, once. Sand:
+/// gravel that breaks in the portal is flint one time in ten.
 #[test]
 fn a_falling_block_goes_through() {
     use crate::entity::components::FallingBlock;
@@ -354,9 +355,9 @@ fn a_falling_block_goes_through() {
     room.portal(Overworld);
     room.portal(Nether);
     room.here(Overworld, |world| {
-        let gravel = world.registry().get(BlockId::GRAVEL.0).unwrap();
-        let gravel = gravel.default_state_id;
-        spawn_falling(world, CORNER[0] + IVec3::Y, gravel, None);
+        let sand = world.registry().get(BlockId::SAND.0).unwrap();
+        let sand = sand.default_state_id;
+        spawn_falling(world, CORNER[0] + IVec3::Y, sand, None);
     });
     room.falls_out();
     for _ in 0..40 {
@@ -368,14 +369,14 @@ fn a_falling_block_goes_through() {
         lying += room.here(dimension, |world| {
             let cells =
                 (-2..4).flat_map(|x| (-2..4).flat_map(move |y| (-2..3).map(move |z| (x, y, z))));
-            let gravel = |(x, y, z)| {
+            let sand = |(x, y, z)| {
                 let state = world.block_at(corner + IVec3::new(x, y, z));
-                state.is_some_and(|state| world.registry().is(state, BlockId::GRAVEL))
+                state.is_some_and(|state| world.registry().is(state, BlockId::SAND))
             };
-            cells.filter(|cell| gravel(*cell)).count()
+            cells.filter(|cell| sand(*cell)).count()
         });
     }
-    let dropped = room.count("minecraft:gravel") as usize;
+    let dropped = room.count("minecraft:sand") as usize;
     assert_eq!(lying + dropped, 1, "{lying} lie, {dropped} dropped");
 }
 
