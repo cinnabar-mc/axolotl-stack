@@ -9,15 +9,49 @@
 use bevy_ecs::prelude::{Entity, World};
 use glam::IVec3;
 
+use crate::entity::components::{GameMode, Player};
 use crate::registry::block::BlockId;
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
+use crate::world::rules::GameRules;
 
 /// Whether `player` may change the block at `pos` as far as allow and deny
 /// blocks go. Looks down one column, once an action.
 pub(crate) fn may_change(world: &World, player: Entity, pos: IVec3) -> bool {
     !denied(world, pos) || may(world, player, Ability::OperatorCommands)
+}
+
+/// Whether what `owner` set off elsewhere (its projectile's hit, its potion, its
+/// death, the lightning it called) may change the block at `pos`: a player as if it
+/// broke (`ability` [`Ability::Mine`]) or placed ([`Ability::Build`]) it there
+/// itself, in a game mode that does so freely, a mob where `mobGriefing` lets it. An
+/// owner that is gone changes nothing, because nobody can tell what it might. For
+/// nobody only the path's own game rule counts, which its caller asks.
+///
+/// Every cell is asked for on its own: a deny block guards single columns.
+pub(crate) fn owner_may_change(
+    world: &World,
+    owner: Option<Entity>,
+    ability: Ability,
+    pos: IVec3,
+) -> bool {
+    let Some(owner) = owner else {
+        return true;
+    };
+    if world.get_entity(owner).is_err() {
+        return false;
+    }
+    if world.get::<Player>(owner).is_none() {
+        return world
+            .get_resource::<GameRules>()
+            .is_none_or(|rules| rules.mob_griefing);
+    }
+    matches!(
+        world.get::<GameMode>(owner),
+        Some(GameMode::Survival | GameMode::Creative)
+    ) && may(world, owner, ability)
+        && may_change(world, owner, pos)
 }
 
 /// Whether the nearest allow or deny block at or below `pos` denies. A deny
