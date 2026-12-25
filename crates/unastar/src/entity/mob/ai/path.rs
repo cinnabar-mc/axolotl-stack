@@ -45,7 +45,8 @@ const GRASS: u8 = 4;
 /// Any door half (wooden, copper or iron).
 const DOOR: u8 = 8;
 const IRON_DOOR: u8 = 16;
-/// A door half whose own state is open.
+/// A door state that is open. A search asks for the state a door half
+/// collides as, which has the whole door's open bit.
 const OPEN: u8 = 32;
 
 /// Navigation facts per block runtime state, built once from the registry.
@@ -584,6 +585,30 @@ mod tests {
         assert!(crosses(&open, policy(false, true, false, false)));
         assert!(crosses(&open, policy(true, true, false, false)));
         assert!(!crosses(&open, policy(false, false, false, false)));
+    }
+
+    /// A door opened by hand or by redstone has only its lower half's
+    /// `open_bit` set: the path leads through it as through a door with both
+    /// set, also for the mobs that classify doors by that bit.
+    #[test]
+    fn a_door_with_only_its_lower_half_open_is_open() {
+        for name in ["minecraft:wooden_door", "minecraft:iron_door"] {
+            let mut blocks = walled(name, true);
+            blocks.set_state(IVec3::new(1, 2, 0), door_state(name, true, false));
+            for breaker in [false, true] {
+                assert!(
+                    crosses(&blocks, policy(breaker, true, false, false)),
+                    "{name}, breaker {breaker}"
+                );
+            }
+            // And the other way round: closed, with a stale upper half.
+            let mut blocks = walled(name, false);
+            blocks.set_state(IVec3::new(1, 2, 0), door_state(name, true, true));
+            assert!(
+                !crosses(&blocks, policy(false, true, false, false)),
+                "{name}"
+            );
+        }
     }
 
     #[test]

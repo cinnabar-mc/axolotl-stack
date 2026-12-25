@@ -12,13 +12,15 @@
 //! the other daylight checks (spawning, burning, fleeing the sun) still
 //! ignore the weather.
 //!
-//! Light is not tracked by the server, so the sky light at a block is
-//! derived from its chunk column: at or above the column's heightmap (the
-//! first air block above the highest non-air block) it is full sky light;
-//! below, sky light falls by the light filtering of every block from the
-//! heightmap down to and including the block. Block light is not modelled
-//! (0). The model is the overworld's: the server runs one dimension and
-//! treats it as having a sky.
+//! Sky light is not stored: the sky light at a block is derived from its
+//! chunk column. At or above the column's heightmap (the first air block
+//! above the highest non-air block) it is full sky light; below, sky light
+//! falls by the dampening of every block from the heightmap down to and
+//! including the block, and does not spread sideways. The model is the
+//! overworld's: the server runs one dimension and treats it as having a sky.
+//!
+//! Gameplay reads the light at a position with [`super::light::brightness`],
+//! which adds the block light.
 
 use std::f32::consts::PI;
 
@@ -38,7 +40,6 @@ use super::rules::{Difficulty, GameRules, StartGameWorldState, WorldTime};
 use super::weather::WeatherLevels;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::PlayerSession;
-use crate::server::game::types::BlockRegistryResource;
 
 /// Ticks between two clock-state broadcasts (BDS syncs the clocks when
 /// more than 255 level ticks passed since the last sync; confirmed).
@@ -218,9 +219,9 @@ pub fn weather_sky_darken(world: &World) -> u8 {
     ((1.0 - daylight) * SKY_DARKEN_MAX) as u8
 }
 
-/// Sky light at `pos` after the time of day darkened it (block light is
-/// not modelled). Below the world it is 0; above it and in unloaded chunks
-/// it is full sky light, as BDS reads it.
+/// Sky light at `pos` after the time of day darkened it, without block light
+/// ([`super::light::brightness`] has both). Below the world it is 0; above it
+/// and in unloaded chunks it is full sky light, as BDS reads it.
 pub fn sky_brightness(world: &World, pos: IVec3) -> u8 {
     sky_brightness_with_darken(world, pos, sky_darken(world))
 }
@@ -242,16 +243,13 @@ pub fn sky_brightness_with_darken(world: &World, pos: IVec3, darken: u8) -> u8 {
     else {
         return SKY_LIGHT_MAX;
     };
-    let blocks = &world.resource::<BlockRegistryResource>().0;
     let (lx, _, lz) = world_to_local_coords(pos.x, pos.y, pos.z);
     let height = i32::from(chunk.inner.height_map().at(lx, lz));
     let mut sky = SKY_LIGHT_MAX;
     for y in (pos.y..height).rev() {
         let (x, ly, z) = world_to_local_coords(pos.x, y, pos.z);
-        let filter = blocks
-            .get_by_runtime_id(chunk.inner.get_block(x, ly, z))
-            .map_or(0, |entry| entry.data.filter_light);
-        sky = sky.saturating_sub(filter);
+        let block = unastar_data::light::of(chunk.inner.get_block(x, ly, z));
+        sky = sky.saturating_sub(block.dampening);
         if sky == 0 {
             return 0;
         }

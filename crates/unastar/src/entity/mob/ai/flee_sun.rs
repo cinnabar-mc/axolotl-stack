@@ -15,10 +15,10 @@
 //! The walk-target value is the native rule of the mob's class
 //! (`entity::spawning::spawn_check::walk_target_value`): a monster takes
 //! blocks brighter than 0.5 on the brightness ramp, or any block above
-//! magma unless it is fire immune. Brightness reads the server's sky light,
-//! which has no sideways spread and no block light, so a block under a
-//! solid roof is dark here where BDS lights it from the open sides
-//! (recorded as a gap on the parity rows).
+//! magma unless it is fire immune. Brightness counts block light, but the
+//! server's sky light has no sideways spread, so a block under a solid roof
+//! is dark here unless a block lights it, where BDS lights it from the open
+//! sides (recorded as a gap on the parity rows).
 
 use glam::{DVec3, IVec3};
 use rand::Rng;

@@ -10,9 +10,9 @@
 //! player, once a player is near enough for a mob to spawn there
 //! ([`population_due`]).
 //!
-//! Brightness is the sky light at the block after the time of day darkened
-//! it ([`crate::world::clock::sky_brightness`], which derives sky light
-//! from the chunk column; block light is not modelled). The server has no
+//! Brightness is the light at the block
+//! ([`crate::world::light::brightness`]: the brighter of the block light and
+//! the sky light after the time of day darkened it). The server has no
 //! weather, so `adjust_for_weather` (the brightness recomputed with the sky
 //! darkened by 10 while it rains) never changes the brightness, and no
 //! position is in a bubble column, so `disallow_spawns_in_bubble` never
@@ -53,9 +53,9 @@ use crate::registry::block::BlockId;
 use crate::registry::collision::Aabb;
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
-use crate::world::clock::sky_brightness;
 use crate::world::ecs::systems::{world_to_chunk_coords, world_to_local_coords};
 use crate::world::ecs::{ChunkData, ChunkLoadConfig, ChunkManager, ChunkStateFlags};
+use crate::world::light::brightness;
 use crate::world::rules::{Difficulty, GameRules};
 
 /// One above the highest block (the spawn column search starts here).
@@ -268,7 +268,7 @@ fn spawn_cluster(
     {
         return;
     }
-    conditions.brightness = i32::from(sky_brightness(world, conditions.pos + IVec3::Y));
+    conditions.brightness = i32::from(brightness(world, conditions.pos + IVec3::Y));
     let lookup = if conditions.water || conditions.lava {
         Conditions {
             pos: conditions.pos + IVec3::Y,

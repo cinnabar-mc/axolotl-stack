@@ -497,6 +497,8 @@ pub enum ScreenKind {
     Workbench,
     /// A container block's window (chest, barrel, furnace, hopper, ...).
     Block(BlockScreen),
+    /// A station's window (anvil, grindstone, enchanting table, ...).
+    Station(StationScreen),
 }
 
 /// The container block a window shows: the clicked block, its kind and the
@@ -506,6 +508,19 @@ pub struct BlockScreen {
     pub kind: crate::block_entity::ContainerKind,
     pub at: glam::IVec3,
     pub size: u8,
+}
+
+pub use unastar_data::stations::StationKind;
+
+/// The station a window works at and the clicked block. The items worked on
+/// are in the player's UI container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StationScreen {
+    pub kind: StationKind,
+    pub at: glam::IVec3,
+    /// The player's own work broke the anvil: the window goes on without its
+    /// block.
+    pub outlives_block: bool,
 }
 
 /// The player's open container window and window-ID counter.
@@ -532,6 +547,21 @@ impl ContainerWindows {
     /// The open screen, [`ScreenKind::None`] when nothing is open.
     pub fn screen(&self) -> ScreenKind {
         self.open.map_or(ScreenKind::None, |(_, screen)| screen)
+    }
+
+    /// The open station window.
+    pub fn station(&self) -> Option<StationScreen> {
+        match self.screen() {
+            ScreenKind::Station(station) => Some(station),
+            _ => None,
+        }
+    }
+
+    /// The open station window loses its block and stays open.
+    pub fn outlive_block(&mut self) {
+        if let Some((_, ScreenKind::Station(station))) = &mut self.open {
+            station.outlives_block = true;
+        }
     }
 
     /// The open window's ID.

@@ -534,6 +534,7 @@ async fn network_tick(
                 runtime_id,
                 initial_position,
                 saved_data,
+                enchanting_seed,
                 client_data,
                 chunk_radius,
                 outbound_tx,
@@ -558,8 +559,11 @@ async fn network_tick(
                         chunk_radius,
                     },
                 );
-                if let (Some(player), Some(probe)) = (player, send_queue) {
-                    server.attach_send_queue(player, probe);
+                if let Some(player) = player {
+                    server.set_enchanting_seed(player, enchanting_seed);
+                    if let Some(probe) = send_queue {
+                        server.attach_send_queue(player, probe);
+                    }
                 }
             }
             NetworkEvent::Disconnected { session_id } => disconnected.push(session_id),
@@ -728,6 +732,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                 identity,
                                 position: initial_position,
                                 saved_data,
+                                enchanting_seed,
                                 client_data,
                                 reservation,
                             }) => {
@@ -766,6 +771,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                         runtime_id: session_id as i64,
                                         initial_position: spawn_to_dvec3(&initial_position),
                                         saved_data: saved_data.map(Box::new),
+                                        enchanting_seed,
                                         client_data: Some(Box::new(client_data)),
                                         chunk_radius,
                                         outbound_tx: outbound_tx.clone(),
@@ -1026,6 +1032,7 @@ mod network_tick_tests {
                 runtime_id: SESSION as i64,
                 initial_position: glam::DVec3::new(START_X, 17.0, 0.5),
                 saved_data: None,
+                enchanting_seed: 7,
                 client_data: None,
                 chunk_radius: 0,
                 outbound_tx,

@@ -877,6 +877,55 @@ fn an_explosion_closes_containers_and_drops_all_they_hold() {
     });
 }
 
+/// With `doTileDrops` off an explosion's blocks drop nothing, but what a
+/// container holds still falls (both unmeasured on BDS, `provisional` in the
+/// `world.game_rules` parity row).
+#[test]
+fn an_explosion_drops_only_what_containers_hold_without_tile_drops() {
+    use crate::server::game::explosion::{Blast, explode};
+    use crate::world::rules::{GameRule, GameRules};
+    with_world(GameMode::Creative, |h| {
+        for (tile_drops, expected) in [
+            (true, vec!["minecraft:chest", "minecraft:diamond"]),
+            (false, vec!["minecraft:diamond"]),
+        ] {
+            let chest = IVec3::new(3, 80, 5);
+            h.place(chest, "minecraft:chest", &[north()]);
+            let world = h.world();
+            container_mut(world, chest)
+                .unwrap()
+                .items
+                .set_item(1, stack("minecraft:diamond", 40).into_slot())
+                .unwrap();
+            world
+                .resource_mut::<GameRules>()
+                .set(GameRule::DoTileDrops, tile_drops);
+            // In the air: only the chest is in reach. Every block drops.
+            let blast = Blast {
+                power: 3.0,
+                causes_fire: false,
+                drop_chance: 1.0,
+                ..crate::server::game::respawn_anchor::anchor_blast(chest + IVec3::X)
+            };
+            explode(world, &blast);
+            assert_ne!(h.block_name(chest), "minecraft:chest", "broken");
+            let world = h.world();
+            let mut fallen: Vec<(Entity, String)> = world
+                .query::<(Entity, &ItemEntityStack)>()
+                .iter(world)
+                .map(|(entity, stack)| (entity, stack.0.item_id().to_owned()))
+                .collect();
+            for (entity, _) in &fallen {
+                world.despawn(*entity);
+            }
+            fallen.sort_by(|a, b| a.1.cmp(&b.1));
+            fallen.dedup_by(|a, b| a.1 == b.1);
+            let fallen: Vec<String> = fallen.into_iter().map(|(_, item)| item).collect();
+            assert_eq!(fallen, expected, "doTileDrops {tile_drops}");
+        }
+    });
+}
+
 #[test]
 fn an_explosion_breaking_half_a_double_chest_unpairs_the_other() {
     with_world(GameMode::Creative, |h| {

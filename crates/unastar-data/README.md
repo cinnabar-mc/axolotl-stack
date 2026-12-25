@@ -100,6 +100,9 @@ Current golden artifacts:
   NBT order**; each state retains typed properties, network hash and physical measurements.
   Native property tables and tags are also preserved. Generated block physical fields
   project the first state; state-dependent measurements remain in KDL.
+- `block_light.bin` (**OUT_DIR only**, `build/block_light.rs`): light emission and dampening of
+  every canonical state, from the native per-state table; `light::of(state)`. Read it instead of
+  `BlockData::{emit_light,filter_light}`, which are those of the first state.
 - `biomes.json` (**OUT_DIR only**): 89 native IDs/definitions enriched with
   complete pack components, tags and climate; `biomes::{vanilla,get,iter}`.
 - `items.kdl`: 2,076 native IDs/stack limits/properties/tags plus packet registry metadata.

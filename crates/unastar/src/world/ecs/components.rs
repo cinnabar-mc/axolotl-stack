@@ -139,7 +139,10 @@ pub struct ChunkData {
 }
 
 impl ChunkData {
-    pub fn new(chunk: Chunk) -> Self {
+    /// A chunk loaded into the world: from here on it records the cells that
+    /// change what they do to light, for `world::light`.
+    pub fn new(mut chunk: Chunk) -> Self {
+        chunk.start_light_log();
         Self { inner: chunk }
     }
 }
