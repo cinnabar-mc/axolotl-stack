@@ -882,7 +882,6 @@ fn pistons_push_pistons_like_bds() {
 const POPPED_DROP_GAPS: &[&str] = &[
     "bush",
     "campfire",
-    "chorus_plant",
     "orange_poplar_leaves",
     "poplar_standing_sign",
     "red_poplar_leaves",
@@ -893,7 +892,6 @@ const POPPED_DROP_GAPS: &[&str] = &[
     "suspicious_gravel",
     "suspicious_sand",
     "tall_dry_grass",
-    "twisting_vines",
     "yellow_poplar_leaves",
 ];
 

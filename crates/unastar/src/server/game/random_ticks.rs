@@ -24,6 +24,7 @@
 //! - Copper oxidises one stage with chance 0.0569 x (the share of nearby
 //!   copper that is not younger)^2 (x 0.75 for fresh copper); copper
 //!   younger nearby holds it back.
+//! - Lit redstone ore goes dark (not measured: public references).
 //!
 //! Crops grow and grass spreads only in light ([`CROP_MIN_LIGHT`],
 //! [`GRASS_SPREAD_MIN_LIGHT`]). BDS's fields were measured under the open sky
@@ -79,6 +80,10 @@ enum Rule {
     },
     /// Oxidised copper: counts as age 3 for its neighbours.
     Oxidised,
+    /// Lit redstone ore and the dark ore it goes back to.
+    LitOre {
+        dark: u32,
+    },
 }
 
 struct Rules {
@@ -110,6 +115,11 @@ impl Rules {
                         "minecraft:cactus" => Rule::Cactus,
                         "minecraft:farmland" => Rule::Farmland,
                         "minecraft:grass_block" => Rule::Grass,
+                        "minecraft:lit_redstone_ore" | "minecraft:lit_deepslate_redstone_ore" => {
+                            registry
+                                .default_state_id_by_name(&id.replacen("lit_", "", 1))
+                                .map_or(Rule::None, |dark| Rule::LitOre { dark })
+                        }
                         _ if id.ends_with("_leaves")
                             || id == "minecraft:azalea_leaves_flowered" =>
                         {
@@ -204,6 +214,7 @@ pub(crate) fn random_tick<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, r
         Rule::Grass => grass(world, pos, rng),
         Rule::Leaves => leaves(world, pos, state),
         Rule::Copper { age, next } => copper(world, pos, age, next, rng),
+        Rule::LitOre { dark } => set(world, pos, dark),
     }
 }
 
@@ -508,6 +519,10 @@ impl BlockSource for Live<'_> {
 
     fn registry(&self) -> &BlockRegistry {
         self.0.registry()
+    }
+
+    fn brightness_at(&self, pos: IVec3) -> Option<u8> {
+        self.0.brightness_at(pos)
     }
 }
 

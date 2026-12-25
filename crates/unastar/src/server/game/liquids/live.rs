@@ -112,6 +112,10 @@ impl BlockSource for Live<'_> {
     fn registry(&self) -> &BlockRegistry {
         self.0.registry()
     }
+
+    fn brightness_at(&self, pos: IVec3) -> Option<u8> {
+        self.0.brightness_at(pos)
+    }
 }
 
 impl UpdateTarget for Live<'_> {
@@ -132,7 +136,7 @@ impl UpdateTarget for Live<'_> {
                 state,
             });
         }
-        crate::server::game::block_use::coral_changed(self.0, pos, false);
+        crate::server::game::block_update::coral::changed(self.0, pos, false);
     }
 
     fn pop(&mut self, pos: IVec3, state: u32) {

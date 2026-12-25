@@ -1,0 +1,123 @@
+//! Pointed dripstone and sulfur spikes: which way they point, how thick each
+//! segment of a column is, what holds them, and the fall of a hanging one.
+//!
+//! BDS 1.26.51: a spike stands on the block below it or hangs from the one
+//! above and goes when that goes (`block_updates/support.json`); every
+//! thickness a lone spike is set with becomes `tip` at the next change beside
+//! it (`redstone/redstone_dust_blocks.json`, all five of the sulfur spike).
+//! The thickness along a column is the one the world generator builds. Java
+//! Edition's rules fill in the rest: a full face holds a spike, two tips that
+//! meet become `merge`, and a hanging column falls when it loses its hold.
+
+use glam::IVec3;
+
+use super::plants::full_face;
+use super::support::Face;
+use crate::entity::systems::BlockSource;
+use crate::registry::block::{BlockEntry, BlockId, StateValue};
+
+pub(crate) fn is_spike(entry: &BlockEntry) -> bool {
+    matches!(
+        entry.block_id(),
+        BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE
+    )
+}
+
+/// Whether the spike `state` hangs (points down).
+pub(crate) fn hangs(entry: &BlockEntry, state: u32) -> bool {
+    entry.state_value(state, "hanging") == Some(StateValue::Byte(1))
+}
+
+/// Whether `state` ends its column.
+pub(crate) fn is_tip(entry: &BlockEntry, state: u32) -> bool {
+    matches!(
+        entry.state_value(state, "dripstone_thickness"),
+        Some(StateValue::Str("tip" | "merge"))
+    )
+}
+
+/// The block at `pos`, when it is the same kind of spike.
+fn spike_at(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry) -> Option<u32> {
+    blocks
+        .block_at(pos)
+        .filter(|state| (entry.min_state_id..=entry.max_state_id).contains(state))
+}
+
+/// The side a spike is held on.
+fn root(hanging: bool) -> Face {
+    if hanging { Face::Up } else { Face::Down }
+}
+
+/// Whether a spike of `entry` pointing that way is held at `pos`: by the full
+/// face behind it or by the next segment of its column.
+pub(crate) fn holds(
+    blocks: &impl BlockSource,
+    pos: IVec3,
+    entry: &BlockEntry,
+    hanging: bool,
+) -> bool {
+    let root = root(hanging);
+    match spike_at(blocks, pos + root.offset(), entry) {
+        Some(behind) => hangs(entry, behind) == hanging,
+        None => full_face(blocks, pos, root),
+    }
+}
+
+/// `state` with the thickness its column gives it. `merge`: it joins the tip
+/// of a spike that points at it (a tip already joined always does).
+fn thickness(
+    blocks: &impl BlockSource,
+    pos: IVec3,
+    entry: &BlockEntry,
+    state: u32,
+    merge: bool,
+) -> u32 {
+    let hanging = hangs(entry, state);
+    let behind = root(hanging);
+    let ahead = spike_at(blocks, pos + behind.opposite().offset(), entry);
+    let is_merged = |state: u32| {
+        entry.state_value(state, "dripstone_thickness") == Some(StateValue::Str("merge"))
+    };
+    let name = match ahead {
+        None => "tip",
+        Some(ahead) if hangs(entry, ahead) != hanging => {
+            if is_tip(entry, ahead) && (merge || is_merged(ahead)) {
+                "merge"
+            } else {
+                "tip"
+            }
+        }
+        Some(ahead) if is_tip(entry, ahead) => "frustum",
+        Some(_) => match spike_at(blocks, pos + behind.offset(), entry) {
+            Some(behind) if hangs(entry, behind) == hanging => "middle",
+            _ => "base",
+        },
+    };
+    entry
+        .with_state_value(state, "dripstone_thickness", StateValue::Str(name))
+        .unwrap_or(state)
+}
+
+/// `state` at `pos` after a change beside it.
+pub(crate) fn shaped(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry, state: u32) -> u32 {
+    let merged = entry.state_value(state, "dripstone_thickness") == Some(StateValue::Str("merge"));
+    thickness(blocks, pos, entry, state, merged)
+}
+
+/// The spike a player looking at `pitch` places at `pos`: pointing up when it
+/// looks down (and level) and hanging when it looks up, else the other way
+/// round; `None` where neither holds.
+pub(crate) fn placed(
+    blocks: &impl BlockSource,
+    pos: IVec3,
+    entry: &BlockEntry,
+    state: u32,
+    pitch: f32,
+) -> Option<u32> {
+    let looks_up = pitch < 0.0;
+    let hanging = [looks_up, !looks_up]
+        .into_iter()
+        .find(|&hanging| holds(blocks, pos, entry, hanging))?;
+    let state = entry.with_state_value(state, "hanging", StateValue::Byte(u8::from(hanging)))?;
+    Some(thickness(blocks, pos, entry, state, true))
+}

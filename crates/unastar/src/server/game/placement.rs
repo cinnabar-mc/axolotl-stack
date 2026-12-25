@@ -48,6 +48,7 @@ use crate::registry::block::BlockId;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::registry::collision::{Aabb, block_collision_boxes};
 use crate::server::game::block_update::support::{Face, face_covered};
+use crate::server::game::block_update::{plants, scaffold, spikes};
 
 /// Offset of each block face (`0` down, `1` up, `2` north, `3` south,
 /// `4` west, `5` east).
@@ -193,8 +194,10 @@ pub fn cave_vine_age(rng: &mut impl rand::Rng) -> i32 {
     rng.gen_range(1..=32).min(25)
 }
 
-/// `placement` with the random state BDS gives some placed blocks (a cave
-/// vine's age, [`cave_vine_age`]).
+/// `placement` with the random state BDS gives some placed blocks: the age of
+/// a cave vine ([`cave_vine_age`]), and of twisting and weeping vines, which BDS
+/// draws too (one set with age 0 reads back 5 to 10, `block_updates/support.json`
+/// and `redstone/redstone_*.json`), taken to be drawn alike.
 pub fn with_random_state(world: &mut World, mut placement: Placement) -> Placement {
     let Some(entry) = world
         .get_resource::<crate::server::game::types::BlockRegistryResource>()
@@ -202,18 +205,19 @@ pub fn with_random_state(world: &mut World, mut placement: Placement) -> Placeme
     else {
         return placement;
     };
-    if entry.block_id() == BlockId::CAVE_VINES {
+    let property = match entry.block_id() {
+        BlockId::CAVE_VINES => Some("growing_plant_age"),
+        BlockId::TWISTING_VINES => Some("twisting_vines_age"),
+        BlockId::WEEPING_VINES => Some("weeping_vines_age"),
+        _ => None,
+    };
+    if let Some(property) = property {
         let age = cave_vine_age(
             &mut world
                 .get_resource_or_init::<crate::entity::EntityRandom>()
                 .0,
         );
-        placement.state = set(
-            &entry,
-            placement.state,
-            "growing_plant_age",
-            StateValue::Int(age),
-        );
+        placement.state = set(&entry, placement.state, property, StateValue::Int(age));
     }
     placement
 }
@@ -285,6 +289,13 @@ pub fn item_block_override(item: &str) -> Option<&'static str> {
         "minecraft:bamboo" => Some("minecraft:bamboo_sapling"),
         _ => None,
     }
+}
+
+/// Whether `item` only shares its name with a block: the harvested wheat and
+/// beetroot, whose crops their seeds plant ([`item_placed_block`]). BDS 1.26.51
+/// describes neither stack with a block (`item_blocks.json`).
+pub fn places_nothing(item: &str) -> bool {
+    matches!(item, "minecraft:wheat" | "minecraft:beetroot")
 }
 
 /// The wall sign of a standing sign block.
@@ -424,8 +435,8 @@ fn upper_half(input: &PlacementInput) -> bool {
 /// big dripleaf (its head) and suspicious sand and gravel (`hanging`), which
 /// no capture places: there the stack's state is our inference. Pointed
 /// dripstone, sulfur spikes and small dripleaves describe one of the two
-/// forms a click chooses between, and no click of them is measured: they keep
-/// the first state.
+/// forms a click chooses between, and no click of them is measured: they start
+/// from the first state ([`spikes::placed`] turns the spikes).
 fn unclicked_state(registry: &BlockRegistry, block: &BlockEntry) -> u32 {
     match block.block_id() {
         BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE | BlockId::SMALL_DRIPLEAF_BLOCK => {
@@ -904,8 +915,9 @@ fn sign_direction(yaw: f32) -> i32 {
 
 /// Where-it-may-go rules measured in round 2
 /// (`testdata/bds-placements-crops.json`, `-plants_and_stacks.json`): kelp
-/// only into water; cocoa only on the side of a jungle log; sugar cane only
-/// next to water.
+/// only into water, and seagrass with it; cocoa only on the side of a jungle
+/// log; sugar cane only next to water; a pitcher pod only on farmland, where
+/// alone BDS is seen planting it.
 fn placeable_here(
     blocks: &impl BlockSource,
     held: &BlockEntry,
@@ -922,7 +934,8 @@ fn placeable_here(
             .map_or("", |entry| entry.string_id.as_str())
     };
     match held.string_id.as_str() {
-        "minecraft:kelp" => is_water(registry, target, target_state),
+        "minecraft:kelp" | "minecraft:seagrass" => is_water(registry, target, target_state),
+        "minecraft:pitcher_crop" => name_at(position - IVec3::Y) == "minecraft:farmland",
         "minecraft:cocoa" => matches!(
             name_at(input.clicked),
             "minecraft:jungle_log" | "minecraft:jungle_wood"
@@ -1137,6 +1150,25 @@ pub fn resolve_placement(
         _ => held,
     };
     let mut state = placed_state(registry, held, input)?;
+    // Spikes, scaffolding and moss carpets take their state from the blocks
+    // around them, and a dripleaf on another faces the way that one does.
+    match held.block_id() {
+        BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE => {
+            state = spikes::placed(blocks, position, held, state, input.pitch)?;
+        }
+        BlockId::SCAFFOLDING => state = scaffold::placed(blocks, position, held, state)?,
+        BlockId::PALE_MOSS_CARPET => state = plants::shaped(blocks, position, held, state),
+        BlockId::BIG_DRIPLEAF => {
+            const FACING: &str = "minecraft:cardinal_direction";
+            let below = blocks.block_at(position - IVec3::Y)?;
+            if registry.is(below, held.block_id())
+                && let Some(facing) = held.state_value(below, FACING)
+            {
+                state = set(held, state, FACING, facing);
+            }
+        }
+        _ => {}
+    }
     // A sea pickle out of water is placed dead.
     if held.block_id() == BlockId::SEA_PICKLE && !is_water(registry, target, target_state) {
         state = set(held, state, "dead_bit", StateValue::Byte(1));
@@ -1231,8 +1263,16 @@ pub fn second_block(
         entry.state_value(state, "upper_block_bit"),
         entry.state_value(state, "head_piece_bit"),
     ) {
-        // A pitcher pod plants only the lower half (BDS 1.26.51).
-        (Some(StateValue::Byte(0)), _) if entry.block_id() == BlockId::PITCHER_CROP => Some(None),
+        // A pitcher pod plants only the lower half (BDS 1.26.51), and a moss
+        // carpet has an upper part only where it climbs a wall.
+        (Some(StateValue::Byte(0)), _)
+            if matches!(
+                entry.block_id(),
+                BlockId::PITCHER_CROP | BlockId::PALE_MOSS_CARPET
+            ) =>
+        {
+            Some(None)
+        }
         (Some(StateValue::Byte(0)), _) => {
             let above = position + IVec3::Y;
             let mut upper = set(entry, state, "upper_block_bit", StateValue::Byte(1));
@@ -1417,7 +1457,10 @@ mod tests {
                 .flatten()
                 .expect(name);
             assert_eq!(described.states.get(property), Some(&true.into()), "{name}");
-            let placed = resolve_placement(&world(), entry(name), &input(1, 1.0, 0.0)).unwrap();
+            // A dripleaf only goes on a soil.
+            let mut blocks = world();
+            blocks.set(IVec3::new(0, 64, 0), "minecraft:grass_block");
+            let placed = resolve_placement(&blocks, entry(name), &input(1, 1.0, 0.0)).unwrap();
             assert_eq!(
                 value(&placed, property),
                 Some(StateValue::Byte(1)),
@@ -1612,6 +1655,40 @@ mod tests {
             let on = resolve_placement(&world(), entry(name), &input(1, 1.0, 0.0)).unwrap();
             assert_eq!(value(&on, "hanging"), Some(StateValue::Byte(0)), "{name}");
         }
+    }
+
+    /// Kelp and seagrass go into water, onto a full face; a moss carpet is one
+    /// block and climbs the full blocks beside it; a pitcher pod needs farmland.
+    #[test]
+    fn water_plants_moss_and_pitcher_pods_go_where_they_can_stay() {
+        let above = IVec3::new(0, 65, 0);
+        for name in ["minecraft:kelp", "minecraft:seagrass"] {
+            let on_top = |blocks: &TestBlocks| {
+                resolve_placement(blocks, entry(name), &input(1, 1.0, 0.0)).map(|p| p.position)
+            };
+            let mut blocks = world();
+            assert_eq!(on_top(&blocks), None, "{name} out of water");
+            blocks.set(above, "minecraft:water");
+            assert_eq!(on_top(&blocks), Some(above), "{name}");
+            blocks.set(IVec3::new(0, 64, 0), "minecraft:oak_fence");
+            assert_eq!(on_top(&blocks), None, "{name} on a fence");
+        }
+        let mut blocks = world();
+        blocks.set(IVec3::new(1, 65, 0), "minecraft:stone");
+        let carpet = entry("minecraft:pale_moss_carpet");
+        let placed = resolve_placement(&blocks, carpet, &input(1, 1.0, 0.0)).unwrap();
+        let sides =
+            ["east", "west"].map(|side| value(&placed, &format!("pale_moss_carpet_side_{side}")));
+        assert_eq!(
+            sides,
+            ["short", "none"].map(|side| Some(StateValue::Str(side)))
+        );
+        assert_eq!(placed.upper, None);
+
+        let crop = entry("minecraft:pitcher_crop");
+        assert_eq!(resolve_placement(&blocks, crop, &input(1, 1.0, 0.0)), None);
+        blocks.set(IVec3::new(0, 64, 0), "minecraft:farmland");
+        assert!(resolve_placement(&blocks, crop, &input(1, 1.0, 0.0)).is_some());
     }
 
     /// Every sign item places a standing sign on a top face and its wall sign

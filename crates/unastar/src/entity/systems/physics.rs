@@ -32,6 +32,12 @@ pub trait BlockSource {
 
     /// Registry used to resolve runtime IDs.
     fn registry(&self) -> &BlockRegistry;
+
+    /// The light at `pos` by day: the brighter of the block light and the
+    /// undarkened sky light. `None` for a source that has no light.
+    fn brightness_at(&self, _pos: IVec3) -> Option<u8> {
+        None
+    }
 }
 
 /// Block sources that also read the second block layer, where a
@@ -92,6 +98,12 @@ impl BlockSource for World {
 
     fn registry(&self) -> &BlockRegistry {
         &self.resource::<BlockRegistryResource>().0
+    }
+
+    fn brightness_at(&self, pos: IVec3) -> Option<u8> {
+        use crate::world::light::{WorldLight, brightness_with_darken};
+        self.contains_resource::<WorldLight>()
+            .then(|| brightness_with_darken(self, pos, 0))
     }
 }
 

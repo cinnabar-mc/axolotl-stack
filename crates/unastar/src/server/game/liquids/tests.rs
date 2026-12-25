@@ -351,10 +351,10 @@ fn skip_reason(family: &str, name: &Value) -> Option<&'static str> {
             Some("the wall re-shapes on the stone set beside it (block updates, not liquids)")
         }
         "liquids_logged" if text.contains("kelp") || text.contains("seagrass") => Some(
-            "Endstone fills kelp and seagrass with water when it sets them; unastar's placement does not yet",
+            "the water kelp and seagrass bring (`brings_water`) starts to spread when they are set; the engine here is only woken by the stone set 5 ticks later",
         ),
         // Coral set by Endstone holds no water and dies (a coral rule, not
-        // a liquid one; see `block_use`).
+        // a liquid one; see `block_update::coral`).
         "liquids_logged" if text.contains("coral") => {
             Some("coral death is not part of the liquid engine")
         }

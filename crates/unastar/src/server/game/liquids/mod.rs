@@ -754,8 +754,9 @@ impl Liquids {
 
 /// Which storage a block set at a position keeps for the water there: a
 /// block that holds water keeps a water source in its liquid layer; air
-/// set over a block holding water leaves that water as the block; anything
-/// else clears the liquid layer. Returns `(block, liquid layer)`.
+/// set over a block holding water leaves that water as the block; a block that
+/// brings its own water ([`brings_water`]) has a source wherever it is set;
+/// anything else clears the liquid layer. Returns `(block, liquid layer)`.
 pub(crate) fn stored(
     registry: &BlockRegistry,
     old_block: u32,
@@ -776,7 +777,12 @@ pub(crate) fn stored(
         None
     };
     let Some(water) = water else {
-        return (new_block, air);
+        let own = if brings_water(registry, new_block) {
+            *crate::world::chunk::blocks::WATER
+        } else {
+            air
+        };
+        return (new_block, own);
     };
     if new_block == air && registry.liquid_state(old_layer).is_some() {
         return (old_layer, air);
@@ -785,6 +791,26 @@ pub(crate) fn stored(
         return (new_block, water);
     }
     (new_block, air)
+}
+
+/// Whether BDS 1.26.51 puts a water source into the block `state` when it is
+/// set into the open: live coral fans, kelp, seagrass and live sea pickles, the
+/// blocks that leave water behind when they go (`block_updates/support.json`;
+/// the layer itself is in the packets of `liquids/liquids_logged.json`). A
+/// player's click never sets one out of water.
+pub(crate) fn brings_water(registry: &BlockRegistry, state: u32) -> bool {
+    let Some(entry) = registry.get_by_runtime_id(state) else {
+        return false;
+    };
+    match entry.block_id() {
+        BlockId::KELP | BlockId::SEAGRASS => true,
+        BlockId::SEA_PICKLE => entry.state_value(state, "dead_bit") == Some(StateValue::Byte(0)),
+        _ => {
+            let id = entry.string_id.as_str();
+            (id.ends_with("_coral_fan") || id.ends_with("_coral_wall_fan"))
+                && !id.starts_with("minecraft:dead_")
+        }
+    }
 }
 
 /// The measured liquid facts of the block `state` (`liquids/blocks.json`).

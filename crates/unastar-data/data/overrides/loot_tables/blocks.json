@@ -1586,6 +1586,26 @@
       }
     ]
   },
+  "blocks/chorus_plant": {
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/chorus_plant.json): a chorus fruit half of the time, whatever the tool (2,800 breaks)",
+    "pools": [
+      {
+        "rolls": 1,
+        "conditions": [
+          {
+            "condition": "random_chance",
+            "chance": 0.5
+          }
+        ],
+        "entries": [
+          {
+            "type": "item",
+            "name": "minecraft:chorus_fruit"
+          }
+        ]
+      }
+    ]
+  },
   "blocks/cinnabar_brick_double_slab": {
     "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/cinnabar_brick_double_slab.json): every tool that harvests it drops two of its slab",
     "pools": [
@@ -8373,6 +8393,54 @@
       }
     ]
   },
+  "blocks/twisting_vines": {
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/twisting_vines.json): one vine by chance, 33 / 55 / 78 / 100 % at fortune 0 to 3 whatever the tool, shears too (Java's chances fit), always with silk touch",
+    "pools": [
+      {
+        "rolls": 1,
+        "entries": [
+          {
+            "type": "alternatives",
+            "children": [
+              {
+                "type": "item",
+                "name": "minecraft:twisting_vines",
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "enchantments": [
+                      {
+                        "enchantment": "silk_touch",
+                        "levels": {
+                          "range_min": 1
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:twisting_vines",
+                "conditions": [
+                  {
+                    "condition": "table_bonus",
+                    "enchantment": "fortune",
+                    "chances": [
+                      0.33,
+                      0.55,
+                      0.77,
+                      1.0
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
   "blocks/unlit_redstone_torch": {
     "//source": "Java Edition vanilla loot table of the same block, with Bedrock identifiers (BDS ships no loot table for this block); not yet measured against BDS",
     "pools": [
@@ -8554,6 +8622,54 @@
               {
                 "type": "item",
                 "name": "minecraft:string"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "blocks/weeping_vines": {
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/weeping_vines.json): one vine by chance, 33 / 55 / 78 / 100 % at fortune 0 to 3 whatever the tool, shears too (Java's chances fit), always with silk touch",
+    "pools": [
+      {
+        "rolls": 1,
+        "entries": [
+          {
+            "type": "alternatives",
+            "children": [
+              {
+                "type": "item",
+                "name": "minecraft:weeping_vines",
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "enchantments": [
+                      {
+                        "enchantment": "silk_touch",
+                        "levels": {
+                          "range_min": 1
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:weeping_vines",
+                "conditions": [
+                  {
+                    "condition": "table_bonus",
+                    "enchantment": "fortune",
+                    "chances": [
+                      0.33,
+                      0.55,
+                      0.77,
+                      1.0
+                    ]
+                  }
+                ]
               }
             ]
           }

@@ -165,6 +165,10 @@ fn process_auth_input_block_actions(
                     });
                 }
                 if !creative {
+                    super::block_update::stepped::touched(
+                        world,
+                        IVec3::new(position.0, position.1, position.2),
+                    );
                     start_breaking(world, player_entity, position, face);
                 } else if breaks_in_creative(world, player_entity)
                     && break_block(world, player_entity, position, true)
@@ -452,7 +456,9 @@ fn guard_input(
     state: &mut BreakingState,
 ) -> bool {
     let block = block_at(world, position).unwrap_or(*blocks::AIR);
-    if block != state.block {
+    if super::block_update::stepped::same_ore(world, block, state.block) {
+        state.block = block;
+    } else if block != state.block {
         state.retarget(block);
     }
     // The app always has the tick counter; a guard without it would count
@@ -642,6 +648,9 @@ fn held_block(world: &World, entity: Entity) -> Option<(u32, &crate::item::ItemS
     let registry = &world
         .get_resource::<super::types::BlockRegistryResource>()?
         .0;
+    if super::placement::places_nothing(stack.item_id()) {
+        return None;
+    }
     let block = super::placement::item_block_override(stack.item_id())
         .and_then(|name| registry.get_by_name(name))
         .or_else(|| registry.get_by_name(stack.item_id()))
@@ -1372,6 +1381,7 @@ fn interact_with_block(
     if sneaking_with_item(world, entity) {
         return None;
     }
+    super::block_update::stepped::touched(world, clicked);
     let held = held_item(world, entity).filter(|stack| !stack.is_empty());
     let held_id = held.as_ref().map(|stack| stack.item_id().to_owned());
     super::signs::used(world, entity, clicked, held_id.as_deref())
@@ -1484,13 +1494,22 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
 /// layer is sent, even when the liquid layer changed. BDS 1.26.51 sends no
 /// liquid-layer update when a command sets a block that keeps water into
 /// water, or air over a waterlogged block (the client keeps or drops the
-/// water itself; `tools/bds-sweep/scripts/liquid-layer-writes.txt`).
+/// water itself; `tools/bds-sweep/scripts/liquid-layer-writes.txt`). Water a
+/// block brings into a dry place is sent: the client cannot know of it.
 pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_id: u32) {
+    let was_dry = world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .is_some_and(|registry| {
+            [block_at(world, (pos.x, pos.y, pos.z)), layer_at(world, pos)]
+                .into_iter()
+                .flatten()
+                .all(|state| registry.0.liquid_state(state).is_none())
+        });
     let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
         return;
     };
     let block_layer = Stored {
-        layer: None,
+        layer: stored.layer.filter(|_| was_dry),
         ..stored
     };
     send_block(world, &block_layer, pos, false);

@@ -19,6 +19,10 @@ use crate::registry::block::StateValue;
 struct Cell {
     blocks: TestBlocks,
     popped: Vec<(IVec3, u32)>,
+    /// The light everywhere. Dark unless a test says otherwise: BDS had not
+    /// lit a cell again when the blocks set in it were looked at (a mushroom
+    /// set in place of a dirt block still stood on dirt).
+    light: u8,
 }
 
 impl Cell {
@@ -34,6 +38,7 @@ impl Cell {
         Self {
             blocks,
             popped: Vec::new(),
+            light: 0,
         }
     }
 
@@ -58,6 +63,10 @@ impl BlockSource for Cell {
 
     fn registry(&self) -> &BlockRegistry {
         BlockRegistry::vanilla()
+    }
+
+    fn brightness_at(&self, _pos: IVec3) -> Option<u8> {
+        Some(self.light)
     }
 }
 
@@ -552,22 +561,19 @@ fn two_block_structures_come_apart_like_bds() {
 /// support, with the reason; their rows keep these behaviours as gaps.
 fn unmodelled_support(block: &str) -> Option<&'static str> {
     let entry = BlockRegistry::vanilla().get_by_name(block)?;
-    if entry.data.falling {
-        return Some("falls as a gravity block");
+    if entry.data.falling && !super::spikes::is_spike(entry) {
+        return Some("falls as a gravity block (scaffolding: `live_tests`)");
     }
     let name = block.strip_prefix("minecraft:").unwrap();
-    let dead_coral_attachment = name.starts_with("dead_")
-        && (name.ends_with("_coral_fan") || name.ends_with("_coral_wall_fan"));
     Some(match name {
         "unlit_redstone_torch" | "lit_redstone_lamp" | "powered_repeater" => "redstone",
         "farmland" | "grass_path" => "turns to dirt under a block",
-        "brown_mushroom" | "red_mushroom" => "light level",
-        "big_dripleaf" | "chorus_flower" | "chorus_plant" | "cactus" | "reeds" | "frog_spawn"
-        | "seagrass" | "kelp" | "twisting_vines" | "cocoa" | "pitcher_crop"
-        | "pale_moss_carpet" | "bed" | "straw_bed" | "grindstone" | "shelf_mushroom"
-        | "mangrove_propagule" | "wall_banner" | "chalkboard" => "not modelled",
-        _ if dead_coral_attachment => return None,
-        _ if name.contains("coral") && !name.ends_with("_block") => "coral death",
+        "brown_mushroom" | "red_mushroom" => "the light comes in as the shell opens",
+        "cocoa" => "looked at only when its log's side changes (`plants::Rule::watches`)",
+        "cactus" | "reeds" | "frog_spawn" | "pitcher_crop" | "bed" | "straw_bed" | "grindstone"
+        | "wall_banner" | "chalkboard" => "not modelled",
+        // `live_tests` replays the death of coral.
+        _ if name.ends_with("_coral") => "goes or dies some ticks after a change",
         _ => return None,
     })
 }
@@ -873,19 +879,13 @@ fn more_plants_stay_on_the_soils_bds_keeps_them_on() {
     let stone = default_state("minecraft:stone");
     let mut checked = 0;
     let mut wrong = Vec::new();
-    let mut skipped = 0;
     for row in &rows {
         let plant = row[0].as_str().unwrap();
-        // Mushrooms stay on any block in low light; unastar has no light
-        // levels, so their measured daylight soils are not applied.
-        if plant.ends_with("_mushroom") {
-            skipped += 1;
-            continue;
-        }
         let plant_state = state(plant, &row[1]);
         for case in row[2].as_array().unwrap() {
             let soil = state(case[0].as_str().unwrap(), &case[1]);
             let mut cell = Cell::new();
+            cell.light = 15;
             cell.write(IVec3::NEG_Y, soil);
             cell.set(IVec3::ZERO, plant_state, true);
             cell.set(IVec3::Y, stone, true);
@@ -905,6 +905,176 @@ fn more_plants_stay_on_the_soils_bds_keeps_them_on() {
         wrong.len(),
         wrong.join("\n")
     );
-    assert_eq!(skipped, 2);
-    assert!(checked > 6_800, "{checked}");
+    assert!(checked > 9_000, "{checked}");
+}
+
+fn property(state: u32, name: &str) -> String {
+    value_str(state, name)
+}
+
+/// A chorus tree comes down whole once its end stone goes: a stem, a branch, a
+/// flower on top and one at the end of the branch.
+#[test]
+fn a_chorus_tree_stands_on_its_end_stone() {
+    let (plant, flower) = (
+        default_state("minecraft:chorus_plant"),
+        default_state("minecraft:chorus_flower"),
+    );
+    let mut cell = Cell::new();
+    cell.write(IVec3::ZERO, default_state("minecraft:end_stone"));
+    let tree = [
+        (IVec3::Y, plant),
+        (IVec3::Y * 2, plant),
+        (IVec3::new(1, 2, 0), plant),
+        (IVec3::Y * 3, flower),
+        (IVec3::new(2, 2, 0), flower),
+    ];
+    for (at, block) in tree {
+        cell.set(at, block, true);
+    }
+    assert!(cell.popped.is_empty(), "{:?}", cell.popped);
+    cell.set(IVec3::ZERO, air(), true);
+    assert_eq!(cell.popped.len(), tree.len());
+}
+
+/// A leaf placed on a big dripleaf turns it into stem; the stem goes with the
+/// leaf.
+#[test]
+fn a_big_dripleaf_grows_a_stem_and_goes_with_its_leaf() {
+    let leaf = state(
+        "minecraft:big_dripleaf",
+        &serde_json::json!({"big_dripleaf_head": true}),
+    );
+    let mut cell = Cell::new();
+    cell.set(IVec3::ZERO, leaf, true);
+    cell.set(IVec3::Y, leaf, true);
+    let stem = state("minecraft:big_dripleaf", &serde_json::json!({}));
+    assert_eq!(cell.get(IVec3::ZERO), stem);
+    assert_eq!(cell.get(IVec3::Y), leaf);
+    cell.set(IVec3::Y, air(), true);
+    assert_eq!(cell.get(IVec3::ZERO), air());
+}
+
+/// A hanging propagule goes with the mangrove leaves above it.
+#[test]
+fn a_hanging_propagule_needs_its_leaves() {
+    let propagule = state(
+        "minecraft:mangrove_propagule",
+        &serde_json::json!({"hanging": true}),
+    );
+    let mut cell = Cell::new();
+    cell.set(IVec3::Y, default_state("minecraft:mangrove_leaves"), true);
+    cell.set(IVec3::ZERO, propagule, true);
+    cell.set(IVec3::X, default_state("minecraft:stone"), true);
+    assert_eq!(cell.get(IVec3::ZERO), propagule);
+    cell.set(IVec3::Y, air(), true);
+    assert_eq!(cell.get(IVec3::ZERO), air());
+}
+
+/// Cocoa goes with the jungle log it grows on, not with another block.
+#[test]
+fn cocoa_goes_with_its_log() {
+    // `direction` 3: the log is east of it.
+    let cocoa = state("minecraft:cocoa", &serde_json::json!({"direction": 3}));
+    let mut cell = Cell::new();
+    cell.set(IVec3::X, default_state("minecraft:jungle_log"), true);
+    cell.set(IVec3::ZERO, cocoa, true);
+    cell.set(IVec3::NEG_X, default_state("minecraft:stone"), true);
+    cell.set(IVec3::NEG_X, air(), true);
+    assert_eq!(cell.get(IVec3::ZERO), cocoa);
+    cell.set(IVec3::X, air(), true);
+    assert_eq!(cell.get(IVec3::ZERO), air());
+}
+
+/// A mushroom off its own soils stays below light 13.
+#[test]
+fn mushrooms_stay_on_stone_in_the_dark() {
+    let mushroom = default_state("minecraft:red_mushroom");
+    let stone = default_state("minecraft:stone");
+    for (light, stays) in [(0, true), (12, true), (13, false)] {
+        let mut cell = Cell::new();
+        cell.light = light;
+        cell.set(IVec3::NEG_Y, stone, true);
+        cell.set(IVec3::ZERO, mushroom, true);
+        cell.set(IVec3::X, stone, true);
+        assert_eq!(cell.get(IVec3::ZERO) == mushroom, stays, "light {light}");
+    }
+}
+
+/// A moss carpet climbs the full blocks beside it (BDS: a lamp set beside one,
+/// `redstone_conductors.json`), and its upper part goes with the last of them.
+#[test]
+fn a_pale_moss_carpet_takes_its_sides_from_its_neighbours() {
+    const EAST: &str = "pale_moss_carpet_side_east";
+    let carpet = default_state("minecraft:pale_moss_carpet");
+    let top = state(
+        "minecraft:pale_moss_carpet",
+        &serde_json::json!({"upper_block_bit": true, EAST: "short"}),
+    );
+    let lamp = default_state("minecraft:redstone_lamp");
+    let mut cell = Cell::new();
+    cell.set(IVec3::ZERO, carpet, true);
+    cell.set(IVec3::X, lamp, true);
+    assert_eq!(property(cell.get(IVec3::ZERO), EAST), "short");
+    cell.set(IVec3::new(1, 1, 0), lamp, true);
+    cell.set(IVec3::Y, top, true);
+    assert_eq!(property(cell.get(IVec3::ZERO), EAST), "tall");
+    assert_eq!(cell.get(IVec3::Y), top);
+    cell.set(IVec3::new(1, 1, 0), air(), true);
+    assert_eq!(cell.get(IVec3::Y), air());
+    assert_eq!(property(cell.get(IVec3::ZERO), EAST), "short");
+}
+
+/// The lowest block of hanging moss is its tip.
+#[test]
+fn hanging_moss_ends_in_one_tip() {
+    let moss = default_state("minecraft:pale_hanging_moss");
+    let mut cell = Cell::new();
+    cell.set(IVec3::Y * 2, default_state("minecraft:stone"), true);
+    cell.set(IVec3::Y, moss, true);
+    cell.set(IVec3::ZERO, moss, true);
+    let tips = |cell: &Cell| [IVec3::Y, IVec3::ZERO].map(|at| property(cell.get(at), "tip"));
+    assert_eq!(tips(&cell), ["false", "true"]);
+    cell.set(IVec3::ZERO, air(), true);
+    assert_eq!(property(cell.get(IVec3::Y), "tip"), "true");
+}
+
+/// Spikes thin out toward their tip, and two tips that meet merge until one of
+/// them goes. Every thickness the sweep set on a lone spike becomes a tip at a
+/// change above it (`redstone_dust_blocks.json`).
+#[test]
+fn spikes_take_their_thickness_from_their_column() {
+    use super::spikes;
+    let entry = BlockRegistry::vanilla()
+        .get_by_name("minecraft:sulfur_spike")
+        .unwrap();
+    let thickness = |cell: &Cell, y: i32| property(cell.get(IVec3::Y * y), "dripstone_thickness");
+    let place = |cell: &mut Cell, y: i32, pitch: f32| {
+        let at = IVec3::Y * y;
+        let placed = spikes::placed(cell, at, entry, entry.default_state_id, pitch);
+        cell.set(at, placed.expect("a spike goes there"), true);
+    };
+    let mut cell = Cell::new();
+    cell.set(IVec3::Y * 4, default_state("minecraft:stone"), true);
+    place(&mut cell, 3, -30.0);
+    for y in 0..3 {
+        place(&mut cell, y, 30.0);
+    }
+    let column = |cell: &Cell| [0, 1, 2, 3].map(|y| thickness(cell, y));
+    assert_eq!(column(&cell), ["base", "frustum", "merge", "merge"]);
+    cell.set(IVec3::Y * 4, air(), true);
+    assert_eq!(cell.get(IVec3::Y * 3), air());
+    assert_eq!(thickness(&cell, 2), "tip");
+
+    for set in ["base", "frustum", "merge", "middle", "tip"] {
+        let mut cell = Cell::new();
+        let spike = state(
+            "minecraft:sulfur_spike",
+            &serde_json::json!({"dripstone_thickness": set, "hanging": false}),
+        );
+        cell.set(IVec3::ZERO, spike, true);
+        assert_eq!(cell.get(IVec3::ZERO), spike, "kept as it was set");
+        cell.set(IVec3::Y, default_state("minecraft:redstone_wire"), true);
+        assert_eq!(thickness(&cell, 0), "tip", "{set}");
+    }
 }
