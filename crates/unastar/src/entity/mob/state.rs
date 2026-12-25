@@ -98,8 +98,9 @@ pub struct BreedCooldown {
 pub struct AttackTarget(pub Entity);
 
 /// The mob has landed its one melee hit (`behavior.melee_box_attack`
-/// `attack_once`); the melee goal no longer starts or continues. Written by
-/// `mob::combat::melee` after a hit that hurt the target.
+/// `attack_once`); the melee goal no longer starts or continues until the mob
+/// takes another target, which removes this. Written by `mob::combat::melee`
+/// after a hit that hurt the target, which it then drops.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[component(storage = "SparseSet")]
 pub struct MeleeAttackedOnce;

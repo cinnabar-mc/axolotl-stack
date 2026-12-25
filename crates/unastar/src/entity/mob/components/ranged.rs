@@ -259,32 +259,42 @@ fn shot(def: &str, aux_val: i32) -> Result<(Arc<str>, Option<u8>), RangedError> 
     Ok((Arc::from(projectile.as_str()), aux))
 }
 
+/// The published `max_flee` of the goal and of its entries.
+const DEFAULT_MAX_FLEE: f32 = 10.0;
+
 fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeGoal, RangedError> {
-    // A field only the wandering trader authors, whose behaviour is not
-    // measured: rejected rather than guessed. `probability_per_strength` is accepted without behaviour:
-    // it scales with the strength of the avoided actor, which only llamas
-    // have, and no llama can spawn yet.
-    if b.max_flee != 10.0 {
-        return Err(RangedError::Avoid("a goal-level max_flee"));
-    }
+    // `probability_per_strength` is accepted without behaviour: it scales with
+    // the strength of the avoided actor, which only llamas have, and no llama
+    // can spawn yet.
     let list: &[MobDescriptor] = match &b.entity_types {
         EntityTypes::List(list) => list,
         EntityTypes::MobDescriptor(one) => std::slice::from_ref(one),
     };
+    // The panda's goal and its entry have the same `max_dist`. What the goal's
+    // means where they differ (the wandering trader) is not
+    // measured: rejected rather than guessed.
+    if b.max_dist != 3.0 && list.iter().any(|entry| entry.max_dist != b.max_dist) {
+        return Err(RangedError::Avoid("a goal-level max_dist"));
+    }
     let entries = list
         .iter()
         .map(|entry| {
             // An entry always carries its own distances and speeds (the
             // descriptor's published defaults); only the sprint distance is
-            // the goal's. A goal-level `max_dist` (the phantom's 16) is what
-            // its entry has by default.
+            // the goal's. Provisional: an entry that leaves its flight at the
+            // default takes the goal's `max_flee` (the panda's 20).
+            let max_flee = if entry.max_flee == DEFAULT_MAX_FLEE {
+                b.max_flee
+            } else {
+                entry.max_flee
+            };
             Ok(AvoidEntry {
                 filter: match &entry.filters {
                     Some(json) => filter(json)?,
                     None => Filter::always(),
                 },
                 max_dist: entry.max_dist,
-                max_flee: entry.max_flee,
+                max_flee,
                 sprint_distance: b.sprint_distance,
                 walk_speed_multiplier: entry.walk_speed_multiplier,
                 sprint_speed_multiplier: entry.sprint_speed_multiplier,

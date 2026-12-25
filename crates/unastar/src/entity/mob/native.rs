@@ -6,12 +6,12 @@ use unastar_data::actor_identifiers::ActorType;
 use super::constants::{
     ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
     BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER,
-    CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL, GHAST_AMBIENT_SOUND_INTERVAL,
-    GOAT_HORNS, HUSK_ARMOUR_POINTS, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
-    MOB_CHARGE_SOUND, MOB_SHOOT_SOUND, MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER,
-    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
-    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
-    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL, FOX_SAFE_FALL_BONUS,
+    GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
+    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_CHARGE_SOUND, MOB_SHOOT_SOUND,
+    MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE,
+    VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG,
+    WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -91,6 +91,14 @@ pub struct NativeTraits {
     /// native summon carries 0 with variant 0. Provisional: that it follows
     /// the variant.
     pub puffs: bool,
+    /// The class sends how far it sits and lies (`SITTING_AMOUNT`,
+    /// `LAYING_AMOUNT` and what they were), all 0 in its native summon: the
+    /// panda. The client moves them itself, from the actor flags.
+    pub poses: bool,
+    /// Blocks the class falls unhurt beyond the usual three
+    /// (`mob::combat::fall`): two for the fox, which comes down from nearly
+    /// five after every pounce (Minecraft Wiki; not measured).
+    pub safe_fall_bonus: f64,
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
@@ -264,6 +272,11 @@ impl NativeTraits {
         );
         let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
         let puffs = matches!(actor_type, ActorType::Pufferfish);
+        let poses = matches!(actor_type, ActorType::Panda);
+        let safe_fall_bonus = match actor_type {
+            ActorType::Fox => FOX_SAFE_FALL_BONUS,
+            _ => 0.0,
+        };
         let slime = match actor_type {
             ActorType::Slime => Some(SlimeClass { jump_per_size: 0.0 }),
             ActorType::MagmaCube => Some(SlimeClass {
@@ -295,6 +308,8 @@ impl NativeTraits {
                 flops,
                 squid,
                 puffs,
+                poses,
+                safe_fall_bonus,
                 witch,
                 throws_target,
             },
@@ -334,6 +349,8 @@ impl NativeTraits {
                 flops,
                 squid,
                 puffs,
+                poses,
+                safe_fall_bonus,
                 witch,
                 throws_target,
             },

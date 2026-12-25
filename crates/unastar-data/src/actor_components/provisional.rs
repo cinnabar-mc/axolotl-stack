@@ -696,3 +696,14 @@ pub const BRIBE_COOLDOWN: f32 = 2.0;
 
 /// `regeneration_duration` 5 seconds.
 pub const COMBAT_REGENERATION_DURATION: f32 = 5.0;
+
+// minecraft:giveable (Mojang form `minecraft_giveable.form.json`)
+
+/// `cooldown` 0 seconds.
+pub const GIVEABLE_COOLDOWN: f32 = 0.0;
+
+// minecraft:scheduler (Mojang form `minecraft_scheduler.form.json`, which
+// publishes the fields without defaults; the fox authors 0 for both)
+
+/// `min_delay_secs` and `max_delay_secs` 0.
+pub const SCHEDULER_DELAY_SECS: f32 = 0.0;

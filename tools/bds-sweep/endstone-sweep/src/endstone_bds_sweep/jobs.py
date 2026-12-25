@@ -398,6 +398,47 @@ def armor_values(ctx: Context, job: dict):
     ctx.must(f'gamemode creative "{name}"')
 
 
+def armor_causes(ctx: Context, job: dict):
+    """What worn armour takes from each damage cause: per item the survival
+    player (raised max health, no regeneration) wears `worn` ({slot: item
+    spec}) and takes `hits` x `/damage <player> `amount` `cause``, 12 ticks
+    apart; the health lost (whole points) and what the damage events said."""
+    name = job['player']
+    inventory = ctx.player.inventory
+    for line in ('gamerule naturalregeneration false', 'difficulty normal', f'gamemode survival "{name}"'):
+        ctx.must(line)
+    ctx.player.max_health = int(job['max_health'])
+    for item in job['items']:
+        if item['key'] in ctx.done:
+            continue
+        # Empty slots first: setting a plain piece over an enchanted one of its
+        # kind leaves the enchanted one in the slot (read back in `swap` runs).
+        if job.get('clear_first', True):
+            for attribute in ARMOR_ATTRIBUTES.values():
+                setattr(inventory, attribute, None)
+            yield 2
+        for slot, attribute in ARMOR_ATTRIBUTES.items():
+            setattr(inventory, attribute, ctx.stack(item['worn'].get(slot)))
+        ctx.player.health = ctx.player.max_health
+        yield 12
+        ctx.plugin.damage.clear()
+        worn = [getattr(inventory, attribute) for attribute in ARMOR_ATTRIBUTES.values()]
+        before, refused = ctx.player.health, 0
+        for _ in range(int(item['hits'])):
+            refused += not ctx.cmd(f'damage "{name}" {item["amount"]} {item["cause"]}')
+            yield 12
+        ctx.record({'key': item['key'], 'cause': item['cause'], 'amount': item['amount'], 'hits': item['hits'],
+                    'health_lost': before - ctx.player.health, 'refused': refused,
+                    'worn_enchants': sorted({f'{enchant} {level}' for stack in worn if stack and stack.item_meta
+                                             for enchant, level in stack.item_meta.enchants.items()}),
+                    'event_damage': [[round(d, 4), cause] for _, kind, d, cause in ctx.plugin.damage
+                                     if kind == 'minecraft:player']})
+    for attribute in ARMOR_ATTRIBUTES.values():
+        setattr(inventory, attribute, None)
+    ctx.player.health = ctx.player.max_health
+    ctx.must(f'gamemode creative "{name}"')
+
+
 def armor_wear(ctx: Context, job: dict):
     """Durability a hit costs worn armour: the sweep player (survival, raised
     max health, no natural regeneration) wears one breakable piece and takes
@@ -919,6 +960,14 @@ def effects(ctx: Context, job: dict):
             actor = find_actor(ctx, runtime_id)
             if actor is not None:
                 actor.remove()
+        report = None
+        if item.get('report'):
+            # The player's level and stacks as the server has them.
+            report = {'level': ctx.player.exp_level, 'inventory': [
+                [slot, stack.type.id, stack.amount,
+                 {str(k): v for k, v in (stack.item_meta.enchants if stack.item_meta else {}).items()}]
+                for slot, stack in enumerate(ctx.player.inventory.contents)
+                if stack is not None and stack.type.id != 'minecraft:air']}
         # Tracked actors go without dying (a killed slime would split into
         # the next item).
         for actor in list(ctx.dimension.actors):
@@ -938,6 +987,7 @@ def effects(ctx: Context, job: dict):
             'failed_commands': failed,
             'damage': [list(d) for d in ctx.plugin.damage],
             'samples': samples,
+            **({'report': report} if report else {}),
         })
         yield 10
 
@@ -988,6 +1038,11 @@ def spawn_watch(ctx: Context, job: dict):
         if item['key'] in ctx.done:
             continue
         ctx.begin(item)
+        # Until the chunks `fills` names are loaded; those that never are
+        # refuse the command, and nothing spawns there.
+        yield int(item.get('settle', 0))
+        filled = sum(ctx.cmd(line) for line in item.get('fills', []))
+        yield 5 if filled else 0
         for line in item.get('setup', []):
             ctx.must(line)
         spot = item['player']
@@ -1001,7 +1056,12 @@ def spawn_watch(ctx: Context, job: dict):
                 if not actor.is_valid:
                     continue
                 if actor.type in watch:
-                    spawns.append({'t': t, 'id': actor.runtime_id, 'type': actor.type, **living_state(actor)})
+                    row = {'t': t, 'id': actor.runtime_id, 'type': actor.type, **living_state(actor)}
+                    # What stands in the same block: a mount, say.
+                    beside = [other.type for other in ctx.dimension.actors
+                              if other.is_valid and other.runtime_id != actor.runtime_id
+                              and max(abs(a - b) for a, b in zip(actor_state(other)['pos'], row['pos'])) < 1]
+                    spawns.append({**row, 'beside': beside} if beside else row)
                     actor.remove()
                 elif actor.type in clear:
                     cleared[actor.type] += 1
@@ -1011,7 +1071,7 @@ def spawn_watch(ctx: Context, job: dict):
             ctx.cmd(line)
         ctx.record({'key': item['key'], 'spec': {k: item[k] for k in ('player', 'setup', 'ticks', 'every',
                                                                         'watch', 'clear') if k in item},
-                    'first_tick': first_tick, 'spawns': spawns, 'cleared': dict(sorted(cleared.items()))})
+                    'filled': filled, 'first_tick': first_tick, 'spawns': spawns, 'cleared': dict(sorted(cleared.items()))})
         yield 10
 
 
@@ -1721,7 +1781,7 @@ def item_blocks(ctx: Context, job: dict):
 
 
 JOBS = {'drops': drops, 'armor_slots': armor_slots, 'armor_values': armor_values, 'armor_wear': armor_wear,
-        'attack': attack, 'fuel': fuel, 'mining': mining, 'scenarios': scenarios, 'placements': placements,
+        'armor_causes': armor_causes, 'attack': attack, 'fuel': fuel, 'mining': mining, 'scenarios': scenarios, 'placements': placements,
         'item_blocks': item_blocks, 'knockback': knockback, 'knockback_reload': knockback_reload,
         'send_range': send_range, 'spawn_bonus': spawn_bonus, 'walk': walk, 'effects': effects,
         'entity_loot': entity_loot, 'pvp': pvp, 'spawn_watch': spawn_watch}

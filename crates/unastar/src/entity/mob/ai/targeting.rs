@@ -55,6 +55,8 @@ pub enum TargetSource {
     /// `behavior.nearest_prioritized_attackable_target`
     /// (`super::prioritized`).
     Prioritized,
+    /// `behavior.defend_trusted_target` (`super::fox`).
+    DefendTrusted,
 }
 
 /// Runtime state of the target goals.

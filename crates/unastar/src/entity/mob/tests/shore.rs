@@ -800,6 +800,38 @@ fn a_frog_eats_small_slimes() {
     }
 }
 
+/// Prey on ground a frog cannot get to costs it a search for a way every ten
+/// ticks, not every tick.
+#[test]
+fn a_frog_rests_between_searches_for_prey_out_of_reach() {
+    // The slime's island: nothing under the three blocks around it.
+    let mut a = field(46, GameMode::Creative, 1, |pos| {
+        let off = (pos.x - 7).abs().max(pos.z.abs());
+        (pos.y == 63 && (2..=4).contains(&off)).then(|| block("minecraft:air"))
+    });
+    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+    let frog = with_groups(&mut a, FROG, ASHORE, &["temperate_frog"]);
+    calm(&mut a, frog);
+    let island = ASHORE + DVec3::X * 7.0;
+    let slime = super::drowned::summon(&mut a, "minecraft:slime", "spawn_small", island, 0.0);
+    a.world().entity_mut(slime).remove::<ai::MobBrain>();
+    let hunts = |a: &mut Arena| {
+        let target = a.world().get::<AttackTarget>(frog);
+        target.is_some_and(|target| target.0 == slime)
+    };
+    let found = (0..600).any(|_| {
+        a.ticks(1);
+        hunts(&mut a)
+    });
+    assert!(found, "the frog never saw the slime");
+    let searches = |a: &mut Arena| a.world().get::<ai::MobBrain>(frog).unwrap().searches();
+    let before = searches(&mut a);
+    a.ticks(100);
+    assert!(hunts(&mut a));
+    let made = searches(&mut a) - before;
+    assert!((3..=15).contains(&made), "{made} searches in 100 ticks");
+}
+
 /// A frog leaves a slime of a larger size alone.
 #[test]
 fn a_frog_leaves_big_slimes_alone() {

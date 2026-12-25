@@ -28,6 +28,7 @@ pub mod common;
 pub mod crossbow;
 pub mod damage_sensor;
 pub mod despawn;
+pub mod dig;
 pub mod dolphin;
 pub mod doors;
 pub mod effect_aura;
@@ -35,6 +36,7 @@ pub mod entity_sensor;
 pub mod equipment;
 pub mod explode;
 pub mod flight;
+pub mod fox;
 pub mod frog;
 pub mod genetics;
 pub mod glide;
@@ -54,6 +56,7 @@ pub mod loot;
 pub mod move_to_block;
 pub mod movement;
 pub mod ocelot;
+pub mod panda;
 pub mod piglin;
 pub mod potion;
 pub mod prioritized;
@@ -61,6 +64,7 @@ pub mod raid_garden;
 pub mod ram;
 pub mod ranged;
 pub mod riding;
+pub mod scheduler;
 pub mod sensors;
 pub mod shearing;
 pub mod shore;
@@ -284,6 +288,10 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "villages are not implemented; only raiders use the goal",
     ),
     (
+        ActorComponent::BehaviorStrollTowardsVillage,
+        "villages are not implemented: a fox has none to stroll to at night",
+    ),
+    (
         ActorComponent::CanJoinRaid,
         "raids are not implemented; there is none to join",
     ),
@@ -336,6 +344,11 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorMoveToRandomBlock>(builder)?;
     inert::<bodies::BehaviorMoveToVillage>(builder)?;
     inert::<bodies::CanJoinRaid>(builder)?;
+    inert::<bodies::BehaviorStrollTowardsVillage>(builder)?;
+    fox::register_component_kinds(builder)?;
+    panda::register_component_kinds(builder)?;
+    dig::register_component_kinds(builder)?;
+    scheduler::register_component_kinds(builder)?;
     ranged::register_component_kinds(builder)?;
     riding::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
