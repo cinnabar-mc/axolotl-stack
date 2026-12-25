@@ -392,7 +392,9 @@ fn impulse_blocks_run_a_tick_after_their_power_as_on_bds() {
         let row = rows.iter().find(|row| row[1] == name);
         row.map(|row| row[2][1].as_u64().unwrap())
     };
-    let place = |n: i32, y: i32| [1 + 2 * (n % 7), y, 1 + 2 * (n / 7)];
+    // Two layers: at the edge of the chunk, the only one there is, a circuit waits for the
+    // next one.
+    let place = |n: i32, y: i32| [1 + 2 * (n % 7), y + 5 * (n / 49), 1 + 2 * (n % 49 / 7)];
     let powers: Vec<(i32, u64)> = (0..).zip(5..=60).collect();
     let mut scene = Scene::new(1);
     for &(n, _) in &powers {
