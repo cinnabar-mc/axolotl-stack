@@ -14,7 +14,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 50 | 9 | 25 | 49 | 4 | 55.6% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 511 | 1723 | 1521 | 281 | 46 | 44.6% |
-| [Blocks](#blocks) | 1477 | 0 | 191 | 687 | 432 | 167 | 85.4% |
+| [Blocks](#blocks) | 1477 | 0 | 198 | 680 | 432 | 167 | 84.9% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 47 | 187 | 1149 | 789 | 175 | 89.2% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 0 | 37 | 7 | 37 | 1 | 54.3% |
@@ -45,13 +45,13 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 20 |
 
-**Blocks**: 113 open rows free, 78 claimed.
+**Blocks**: 120 open rows free, 78 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | functional (part claimed) | 52 | 0 | 52 |
 | surface_dynamic (part claimed) | 25 | 0 | 25 |
-| building_blocks | 10 | 0 | 10 |
+| building_blocks | 17 | 0 | 17 |
 | plants | 10 | 0 | 10 |
 | technical | 8 | 0 | 8 |
 | saplings | 5 | 0 | 5 |
@@ -235,7 +235,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a charge grows 1 a tick while the target is seen in range and falls 1 otherwise, is shown (CHARGED) from charge_shoot_trigger and fires at twice charge_shoot_trigger, 160 ticks, also before the first burst: `minecraft:blaze/behavior.ranged_attack`
 - a client reports a boat 0.375 above its feet, where BDS shows it: `minecraft:boat/rideable`
 - a cooldown runs from the start of a cast: `minecraft:evocation_illager/behavior.summon_entity`
-- a creeper's damage falls off from its middle, as TNT's does; only where it explodes was captured: `minecraft:creeper/explode`
 - a dead or spectating owner is not followed: `minecraft:cat/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`
 - a duration that does not divide by 4 is rounded down: `minecraft:area_effect_cloud`
 - a fang bites once, 8 ticks after it rose, for 6 magic damage without knockback (Java Edition's, whose jaws the client animation shares): `minecraft:evocation_fang`
@@ -274,7 +273,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player that gets into a boat with a mob in it takes the first seat and steers: `minecraft:boat/rideable`
 - a player ties the mobs it leads to this one by sneaking and using it, as in Java Edition 1.21: `minecraft:zoglin/leashable_to`, `minecraft:boat/leashable_to`, `minecraft:armadillo/leashable_to`, `minecraft:cat/leashable_to`, `minecraft:chicken/leashable_to`, `minecraft:cow/leashable_to`, `minecraft:goat/leashable_to`, `minecraft:mooshroom/leashable_to`, `minecraft:ocelot/leashable_to`, `minecraft:pig/leashable_to`, `minecraft:polar_bear/leashable_to`, `minecraft:rabbit/leashable_to` and 4 more
 - a player uses an item on the mob from 6 blocks, the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `minecraft:bogged/interact`, `minecraft:drowned/spawn_egg_interaction`, `minecraft:husk/spawn_egg_interaction`, `minecraft:zoglin/spawn_egg_interaction`, `minecraft:zombie/spawn_egg_interaction`, `minecraft:zombie_pigman/spawn_egg_interaction`, `minecraft:zombie_villager_v2/spawn_egg_interaction`, `minecraft:chicken/ageable`, `minecraft:chicken/breedable`, `minecraft:chicken/spawn_egg_interaction`, `minecraft:cow/ageable`, `minecraft:cow/breedable` and 16 more
-- a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
 - a player's hit within reach sends it along the player's look at its own speed (Java Edition) and makes it the player's: `minecraft:fireball/projectile`, `minecraft:small_fireball/projectile`
 - a potion without effects leaves its cloud's radius alone: `minecraft:area_effect_cloud`
 - a rider of a falling vehicle takes no fall damage: `minecraft:boat/rideable`, `minecraft:minecart/rideable`
@@ -303,7 +301,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an admired item is worn or held when the mob wants it more than what it has there, else carried: `minecraft:piglin/shareables`
 - an adult's hit throws its target 0.2 to 0.7 farther and up to 0.5 higher than plain knockback: Java Edition's strength, BDS's is not measured: `minecraft:hoglin/attack`
 - an adult's hit throws its target like the hoglin's (Java Edition's strength; BDS's is not measured); tested on the hoglin: `minecraft:zoglin/attack`
-- an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
 - another player's pet is left alone, unless it is a wolf: `minecraft:wolf/behavior.owner_hurt_by_target`, `minecraft:wolf/behavior.owner_hurt_target`
 - any player may dye the collar, not only the owner: `minecraft:cat/is_dyeable`, `minecraft:wolf/is_dyeable`
 - burns what it hurt for on_fire_time and lights the cell in front of the block it hits: `minecraft:small_fireball/projectile`
@@ -314,7 +311,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - each actor served takes radius_on_use, also several in one look: `minecraft:area_effect_cloud`
 - effects and fire do nothing to a boat: `minecraft:boat`
 - every look starts the cooldown, also one that fires nothing: `minecraft:armadillo/entity_sensor`
-- every projectile is dodged like an arrow: `minecraft:enderman/teleport`
 - fangs rise on the highest ground from one block above the higher to one below the lower of evoker and target: `minecraft:evocation_illager/behavior.summon_entity`
 - fireballs start at the middle of the blaze plus their offset, one block ahead; spread as measured for arrows: `minecraft:blaze/shooter`
 - frozen through it takes 5 freezing damage every 40 ticks (Minecraft Wiki): `minecraft:magma_cube/freezing_vulnerable`
@@ -327,11 +323,11 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - inside a solid block it takes 1 suffocation damage every 10 ticks from the first tick on (Minecraft Wiki), while its air falls: `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:magma_cube/breathable`, `minecraft:piglin/breathable`, `minecraft:piglin_brute/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable`, `minecraft:spider/breathable`, `minecraft:bat/breathable`, `minecraft:chicken/breathable` and 6 more
 - instant effects act at half strength: `minecraft:area_effect_cloud`
 - is_snow_covered holds in a biome colder than 0.15 (every biome tagged spawns_white_rabbits is): `minecraft:rabbit/variant`
-- it also hits a target it cannot see, such as one behind a closed door: its goal sets track_target, which BDS was not measured with: `minecraft:cave_spider/behavior.melee_box_attack`, `minecraft:endermite/behavior.melee_box_attack`, `minecraft:piglin/behavior.melee_box_attack`, `minecraft:piglin_brute/behavior.melee_box_attack`, `minecraft:silverfish/behavior.melee_box_attack`, `minecraft:spider/behavior.melee_box_attack`, `minecraft:wither_skeleton/behavior.melee_box_attack`, `minecraft:zoglin/behavior.melee_box_attack`, `minecraft:hoglin/behavior.melee_box_attack`
+- it also hits a target it cannot see, such as one behind a closed door, because its goal sets track_target: probably wrong, as BDS's spider, silverfish and wither skeleton, whose goals set it too, hit only what they see; this mob was not measured: `minecraft:cave_spider/behavior.melee_box_attack`, `minecraft:endermite/behavior.melee_box_attack`, `minecraft:zoglin/behavior.melee_box_attack`
+- it also hits a target it cannot see, such as one behind a closed door: its goal sets track_target, which BDS was not measured with: `minecraft:piglin/behavior.melee_box_attack`, `minecraft:piglin_brute/behavior.melee_box_attack`, `minecraft:hoglin/behavior.melee_box_attack`
 - it does not look for ladders or vines on its paths, it only climbs one it walks into (Minecraft Wiki): `minecraft:bogged/can_climb`, `minecraft:cave_spider/can_climb`, `minecraft:creeper/can_climb`, `minecraft:drowned/can_climb`, `minecraft:enderman/can_climb`, `minecraft:endermite/can_climb`, `minecraft:husk/can_climb`, `minecraft:magma_cube/can_climb`, `minecraft:parched/can_climb`, `minecraft:silverfish/can_climb`, `minecraft:skeleton/can_climb`, `minecraft:slime/can_climb` and 14 more
-- it does not rain where it snows or in a biome without rain: `minecraft:enderman/hurt_on_condition`
 - it goes off as it lands from 3 blocks or more, and by fire and explosions; hits only break it: `minecraft:tnt_minecart`
-- it hits only what it sees, as measured on the zombie, whose goal does not set track_target either: `minecraft:drowned/behavior.melee_box_attack`, `minecraft:enderman/behavior.melee_box_attack`, `minecraft:husk/behavior.melee_box_attack`, `minecraft:zombie_pigman/behavior.melee_box_attack`, `minecraft:zombie_villager_v2/behavior.melee_box_attack`
+- it hits only what it sees, as measured on the zombie, the spider, the silverfish and the wither skeleton: `minecraft:drowned/behavior.melee_box_attack`, `minecraft:enderman/behavior.melee_box_attack`, `minecraft:husk/behavior.melee_box_attack`, `minecraft:zombie_pigman/behavior.melee_box_attack`, `minecraft:zombie_villager_v2/behavior.melee_box_attack`
 - it holds back hunting hoglins and spreading anger, not attacking players: `minecraft:piglin/attack_cooldown`
 - it launches from the middle of the clicked face, just clear of a side or bottom face: `minecraft:fireworks_rocket`
 - it looks for a potion every 6 ticks (all four first drinks of the sweep fit it): `minecraft:witch/behavior.drink_potion`
@@ -381,7 +377,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - out of air it takes 2 drowning damage as often as the hurt timer lets, every 10 ticks: its suffocate_time of 0 read by the rule measured on the player: `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:magma_cube/breathable`, `minecraft:piglin/breathable`, `minecraft:piglin_brute/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable`, `minecraft:spider/breathable`, `minecraft:bat/breathable`, `minecraft:chicken/breathable` and 6 more
 - out of water and out of air it takes 2 drowning damage every 10 ticks, by the rule measured on the player under water; how BDS hurts a mob on land (cause, interval) is not measured: `minecraft:cod/breathable`, `minecraft:glow_squid/breathable`, `minecraft:pufferfish/breathable`, `minecraft:salmon/breathable`, `minecraft:squid/breathable`, `minecraft:tadpole/breathable`, `minecraft:tropicalfish/breathable`
 - percent_chance is drawn per tick and touching mob: `minecraft:iron_golem/behavior.target_when_pushed`
-- pistons push every mob, also those without minecraft:pushable_by_block (the vex and the bat); what BDS does with those was not measured: `minecraft:bogged/pushable_by_block`
 - players are left alone while the pvp game rule is off: `minecraft:wolf/behavior.owner_hurt_by_target`, `minecraft:wolf/behavior.owner_hurt_target`
 - rain ends for mobs with /weather clear when our rain level says so: `minecraft:enderman/hurt_on_condition`
 - read from a BDS 1.26.51 sweep whose recording is not committed (docs/research/tadpole-and-vex-bds-1.26.51.md): 34 ticks from RAM_ATTACK to the hit, 20 of them standing, 1.05 blocks a tick, a push of 2 blocks a tick and 0.4 up, a cooldown before the first ram, at most one ram in 600 ticks: `minecraft:goat/behavior.ram_attack`
@@ -390,9 +385,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - removed once it leaves the loaded chunks or flies 64 blocks over the world: `minecraft:fireball`, `minecraft:small_fireball`, `minecraft:wither_skull`, `minecraft:wither_skull_dangerous`
 - riders get off a mob that transforms, a transforming rider gets off its mount, and a saddle is lost; no capture has a ridden mob transform: `minecraft:pig/transformation`
 - saved as ChestItems and InventoryVersion, the form the Minecraft Wiki gives for Bedrock actors; no BDS record of a piglin with items has been read: `minecraft:piglin/inventory`
-- sight is a line from eye to eye that no collision box crosses; BDS was measured at a closed door only: `minecraft:zombie/behavior.melee_box_attack`
 - sitting cats breed only where they sit, once their boxes are within 0.4 blocks: `minecraft:cat/breedable`
-- sky light alone decides whether daylight makes an enderman teleport: `minecraft:enderman/teleport`
 - spectators are not sensed: `minecraft:pufferfish/entity_sensor`, `minecraft:armadillo/entity_sensor`
 - speed_modifier is added to the movement speed, so a drinking witch stands still: `minecraft:witch/behavior.drink_potion`
 - start_delay counted in ticks: `minecraft:drowned/behavior.find_mount`, `minecraft:husk/behavior.find_mount`, `minecraft:zombie/behavior.find_mount`, `minecraft:zombie_pigman/behavior.find_mount`
@@ -405,7 +398,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the `shoot` sound: the vanilla resource pack defines it for the mob, no capture shows it sent: `minecraft:blaze`, `minecraft:ghast`, `minecraft:snow_golem`
 - the `throw` sound as it hits: defined by the vanilla resource pack, not captured: `minecraft:iron_golem`
 - the `warn` sound as it starts showing its charge: defined by the vanilla resource pack, not captured: `minecraft:ghast`
-- the ambient.in.water name is chosen by the is_underwater rule (the breathing point below the water's surface); when BDS chooses it is not measured: `minecraft:drowned/ambient_sound_interval`
 - the banner is worn on the chest, the slot a captain always drops, and is one of the pile: `minecraft:evocation_illager/equip_item`, `minecraft:pillager/equip_item`, `minecraft:vindicator/equip_item`
 - the biome test is_snow_covered holds in a biome colder than 0.15: `minecraft:rabbit/spawn_rules`
 - the biome's temperature, not cooled by height: `minecraft:snow_golem/hurt_on_condition`, `minecraft:snow_golem/trail`
@@ -487,7 +479,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | attached_lights | 25 | 0 | 3 | 19 | 3 | 0 | 88.0% |
 | banners | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% |
 | beds | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
-| building_blocks | 230 | 0 | 10 | 217 | 3 | 0 | 95.7% |
+| building_blocks | 230 | 0 | 17 | 210 | 3 | 0 | 92.6% |
 | buttons | 15 | 0 | 0 | 0 | 15 | 0 | 100.0% |
 | candles | 34 | 0 | 0 | 0 | 34 | 0 | 100.0% |
 | carpets | 18 | 0 | 1 | 0 | 17 | 0 | 94.4% |
@@ -531,12 +523,12 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **building_blocks**
 
+- `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`: a TNT, a creeper and a command's destroy mode let no silverfish out: on BDS each infested block they break lets one out in the same tick, unhurt by that explosion, with doTileDrops on and above peaceful (infested_release.json; creative breaks let none out there either)
 - `minecraft:deprecated_purpur_block_1`, `minecraft:deprecated_purpur_block_2`: legacy block; load upgrade not checked against BDS
 - `minecraft:creaking_heart`: no activation or creaking spawning
 - `minecraft:dried_ghast`: does not rehydrate in water or hatch a ghastling
 - `minecraft:netherreactor`: no reactor activation
-- `minecraft:potent_sulfur`: potent_sulfur_state changes not modelled
-- 4 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- 5 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **carpets**
 
@@ -548,12 +540,12 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **crops_growing**
 
-- `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`: bone meal follows public references, not a BDS measurement; sky light does not spread sideways, so under a solid roof with open sides it needs a torch, where BDS lights it from the sides
+- `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`: bone meal follows public references, not a BDS measurement; sky light does not spread sideways, so under a solid roof with open sides it needs a torch, where BDS lights it from the sides; it grows all night under the open sky, because the sky counts undarkened here; on BDS it stops at dusk, when the darkened sky leaves less than 9 (measured on wheat)
 - `minecraft:big_dripleaf`: no bone meal growth; no tilt sounds; redstone does not raise a tilted leaf, which BDS shows; projectiles do not tilt it
 - `minecraft:cactus`: a block set beside it does not break it; no contact damage
 - `minecraft:chorus_flower`: a projectile does not break it
 - `minecraft:pitcher_crop`: stays when its farmland goes: BDS drops some stages off farmland and keeps others (block_updates/support.json, redstone/redstone_dust_blocks.json), and the rule is not worked out
-- 4 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- 5 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **doors**
 
@@ -730,7 +722,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - needs the room Java Edition's tree checks, where logs, leaves and water are no obstacle (public references say that logs overhead stop it on Bedrock Edition): `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:mangrove_propagule`, `minecraft:oak_sapling`
 - needs the room Java Edition's trees check, where logs, leaves and water are no obstacle (public references say that on Bedrock Edition logs overhead stop it and giant trees need more room around them): `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
 - no ContainerOpen is sent: the client opens the reading screen from the block actor: `minecraft:lectern`
-- no silverfish comes out when a creative player, an explosion or a command's destroy mode breaks an infested block: `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`
 - nuggets in 1 of 7 breaks with Fortune I (45 in 400 samples): 1 in 8 fits the drop sweep as well: `minecraft:gilded_blackstone`
 - of the pages a player asks for in one tick only the last is turned: `minecraft:lectern`
 - off its own soils it stays on opaque blocks in light below 13 (Java Edition); BDS keeps it on stone in the dark and not in daylight: `minecraft:brown_mushroom`, `minecraft:red_mushroom`
@@ -743,9 +734,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - pattern ids, the pattern item each needs, the dye colours and the limit of 6 patterns follow minecraft.wiki; captured are the ids bo and flo in two colours: `minecraft:loom`
 - picking drops what breaking it by hand does and leaves stage 1: `minecraft:sweet_berry_bush`
 - potions, eggs and experience bottles fly at their definition's power without spread, as the measured snowball: `minecraft:dispenser`
-- powder placed or landing with water above or beside it hardens in that tick: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
 - powder snow goes like the captured water and lava buckets: `minecraft:cauldron`
-- powder that takes the place of the only water there stays powder: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
 - rain on it makes farmland fully moist at its random tick: `minecraft:farmland`
 - rain puts fire out with a chance of 0.2 + 0.03 per age at each of its ticks (Java Edition): `minecraft:fire`
 - shakes 10 ticks, tilts 10, lies flat 100 (Java Edition): `minecraft:big_dripleaf`
@@ -753,7 +742,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - snowfall adds layers up to the biome's largest snow_accumulation, eight a block: `minecraft:snow_layer`
 - soul fire never ages, spreads or goes out in rain, and fire whose base becomes soul sand or soul soil turns into it at once: `minecraft:soul_fire`
 - spreads and dies by the rule measured for grass: `minecraft:mycelium`
-- spreads by daylight, whatever the hour (its light of 9 above the spreading block is measured on BDS 1.26.51, and that the dirt needs none; what the night does to it is not): `minecraft:grass_block`
 - spreads on one random tick in 25 while fewer than 5 are within 4 blocks, to where it would stay: `minecraft:brown_mushroom`, `minecraft:red_mushroom`
 - spreads on one random tick in 4 by Java Edition's rule, sideways and up only with fewer than 5 vines within 4 blocks: `minecraft:vine`
 - stands on chorus or end stone, or hangs out from a plant that does (Java Edition); BDS is only measured refusing stone, grass and dust: `minecraft:chorus_plant`
@@ -780,8 +768,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - turns to netherrack on its first random tick under a block that lets no light through: `minecraft:crimson_nylium`, `minecraft:warped_nylium`
 - two chests joining both become the younger age, unwaxed when only one was waxed: `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`, `minecraft:weathered_copper_chest`
 - two tips that meet merge, also for a sneaking player: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
-- water arriving above or beside powder, also inside a waterlogged block, hardens it in that tick: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
-- water below powder does not harden it: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
 - water inside a neighbouring block, and ice, keep it alive like a block of water: `minecraft:brain_coral_block`, `minecraft:bubble_coral_block`, `minecraft:fire_coral_block`, `minecraft:horn_coral_block`, `minecraft:tube_coral_block`
 - water or ice in the plant or beside it keeps it alive, as water beside a coral block is measured to: `minecraft:brain_coral`, `minecraft:bubble_coral`, `minecraft:fire_coral`, `minecraft:horn_coral`, `minecraft:tube_coral`
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`
@@ -994,11 +980,8 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - /weather rain in a thunderstorm also sends 3004: `weather`
-- a command that gives a player the mode it already plays sends no UpdatePlayerGameType; measured only for survival right after default in a survival world: `gamemode`
-- a mob's chest, leg, foot and offhand pieces sound at the middle of its body or at its feet, as a player's do: `replaceitem`
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`
-- leather, chain, copper, gold and netherite armour make the vanilla equip sound named after the material (diamond, iron, elytra and shield are measured): `replaceitem`
 - no_ride_change summons the ride and leaves the rider where it is: `ride`
 - success and refusal messages other than the captured startRiding.failure, summonRide.notRideable and empty answers, their order and success counts: `ride`
 - the abilities of a visitor: none of the six a member has: `permission`
@@ -1208,7 +1191,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `crafting.crafting_grid`: shaped and shapeless 2x2/3x3 recipes work; recipe-book auto-craft, ingredient remainders (buckets, bottles) and special/multi recipes (repair, dyeing, fireworks) are rejected
 - `crafting.enchantments`: efficiency, unbreaking, respiration, sharpness, knockback, protection against melee and feather falling follow BDS captures; aqua affinity, silk touch, fortune and looting act; depth strider, soul speed and swift sneak move the player as its client reports: the server trusts the client where they act and simulates none of them; smite, bane of arthropods, fire aspect, impaling (melee), breach, density, wind burst, thorns, the other protection enchantments, power, punch, flame, infinity, multishot, piercing, quick charge, mending, vanishing and binding act with the provisional numbers below, for players and for mobs' melee weapons and armour; a mob's enchanted bow shoots plain arrows (a pillager's crossbow gives them its enchantments) and a mob's armour does not wear from thorns; fire protection does not shorten burning, blast protection does not lessen an explosion's push, a smash does not push the mobs around the target, a killing fire aspect hit does not cook the drop and flame lights no TNT, campfire or candle; missing: frost walker (frosted ice does not melt), lunge, riptide, loyalty and channeling (no thrown trident)
 - `crafting.loot_tables`: every table the pack ships rolls, with every function and condition but one: exploration_map is refused (five chest tables), so its entry gives no item, because the server neither locates structures nor draws maps; a seeded container does not get BDS's contents (its draw order and slot scatter are not reproduced)
-- `crafting.recipe_book`: recipe-book auto-craft requests are rejected; the used_contexts number of BDS's player record is not kept, and players are not saved as BDS records yet (the recipe list itself has the same content)
+- `crafting.recipe_book`: recipe-book auto-craft requests are rejected; the used_contexts number of BDS's player record is not kept, and players are not saved as BDS records yet (the recipe list itself has the same content); doLimitedCrafting refuses a locked craft here, while BDS accepts it in the 2 x 2 grid in every mode and leaves the rule to the client; items unlock here by recipesUnlock, on BDS by doLimitedCrafting alone: off they unlock whatever recipesUnlock is, on they never do; recipes for being in water come one tick later on BDS, in a list of their own, and come back at once when taken in the water (bds-1.26.51-recipe-unlocks.json)
 - 1 more partial rows with other gaps (see [systems.toml](systems.toml))
 - missing: `crafting.trading`
 
@@ -1267,8 +1250,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - /weather without a duration lasts 6000 to 18000 ticks: `world.weather`
 - SetActorLink: one per ride and client, the first rider as riding, the others as passengers, immediate never set; an AddActor lists the links to its riders and to its mount: `mobs.riding`
 - a bite lasts 20 to 40 ticks: `player.fishing`
-- a block and the liquid in its cell give off and dampen light by the larger of their two values: `world.lighting`
-- a block that is blown up, pops off or is destroyed by a command drops no experience: `player.experience`
 - a brew ends without a result when its ingredient is taken out or replaced: `crafting.brewing`
 - a broken stand drops whole stacks, not random parts: `crafting.brewing`
 - a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so past the speeds the runs show the copy follows its client between a limit just above them and none at all, or 1.8 up: `player.movement`
@@ -1276,7 +1257,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a click with anything in hand ties the led mobs to a fence, unless the player sneaks with an item: `mobs.leads`
 - a client that repeats long messages is not heard until they are paid off (512 bytes a relay, 40 relays a second): `interface.chat`
 - a cobweb, a sweet berry bush, a bubble column, the side of honey, climbing and a teleport end a fall, and a slow-falling player counts none: measured are water and powder snow, and Slow Falling on a cow: `player.damage_sources`
-- a craft doLimitedCrafting refuses answers status 3 (action request not allowed); BDS's status is not measured: `crafting.recipe_book`
 - a current next to a cell without water that would not stop a body follows the water under that cell: no BDS run shows it for a player, and it is judged: `player.movement`
 - a dead or spectating holder, or one that leaves the game, drops the lead: `mobs.leads`
 - a fire's tick comes 30 to 39 ticks after the last, the first one too (Minecraft Wiki; eight recorded lifetimes agree): `world.fire`
@@ -1291,14 +1271,12 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a live coral plant or small dripleaf with an empty liquid layer, under a water source or between two, counts as standing in water (worlds of the Bedrock-style generator): `world.liquids`
 - a look fills a cauldron by one of its six levels with chance 0.05 in rain and 0.1 in snow: `world.weather`
 - a mob's enchanted weapon adds what it adds in a player's hand: `crafting.enchantments`
-- a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
 - a photo name over 256 characters and a player id over 64 are refused; BDS's limits are not measured: `player.books`
 - a player joining a thunder without rain is sent 3002, as one joining a thunderstorm is, though nobody online was told of it: `world.weather`
 - a player mounts from as far as it can hit, when it sees some point of the mount: `mobs.riding`
 - a player without the ability to use doors and switches uses no lead and no knot, and lets go of the mobs it leads when it loses that ability; hitting a knot takes the ability to attack mobs: `mobs.leads`
 - a player's feet are 0.4 below its seat (actor data key 56 is the seat + 1.22001), from the boat offset public servers send: `mobs.riding`
 - a pulled actor gets a tenth of the way to its owner and a lift fitted to one captured cow: `player.fishing`
-- a recipe taken with /recipe returns when the main inventory gets more of its item, not while the item is only held or moves between the slots, the cursor, the crafting grid, the armour and the off hand; the chest recipe also returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - a rider gets off to the mount's right, left, then behind and ahead, onto ground at most 1 up or 3 down, with a teleport of cause 0: `mobs.riding`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
@@ -1313,13 +1291,11 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a wait of 100 to 600 ticks before Lure (the four captured waits with Lure III, 80 and three times 20 ticks, fit it better than 100 to 900): `player.fishing`
 - an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
 - an armour trim is stored as Trim with bare Material and Pattern ids (public format): `crafting.loot_tables`
-- an emitter that lets no light in (glowstone, lava) is as bright inside as it emits: `world.lighting`
 - an enchanted book becomes a plain book that keeps its name: `crafting.grindstone`
 - an enchanted book in the hand hits like the empty hand, whatever it stores (Minecraft Wiki, which names two exceptions on Bedrock: Fortune, which acts on blocks here as Silk Touch does, and Fire Aspect on TNT, which is not done): `crafting.enchantments`
 - an enchantment of selection weight 1 costs 8 levels a level, and books of weights 2 and 1 half their price: `crafting.anvil`
 - an illager banner from set_banner_details has data value 15, as in the creative inventory: `crafting.loot_tables`
 - an item with a curse is refused: `crafting.grindstone`
-- an offer that costs less than its position is refused below its position in levels: `crafting.enchanting`
 - an offer without enchantments is refused: `crafting.enchanting`
 - another rod in the hand keeps the hook out: `player.fishing`
 - armour and shields put on in the inventory screen sound as with /replaceitem: `interface.sounds_particles`
@@ -1327,7 +1303,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - at most 128 fires tick in one server tick (our safety limit): `world.fire`
 - bane of arthropods slows for 20 ticks and a draw below 10 more a level, with slowness IV (Minecraft Wiki): `crafting.enchantments`
 - banner patterns, their items and dye colours follow minecraft.wiki: `crafting.stonecutter_loom_cartography`
-- bodies pass a door whose lower half alone is stored open, at head height too: read from the halves BDS stores and its shape table, no capture has a body crossing one: `mobs.pathfinding`
 - bookshelves count two blocks out on the table's level and the one above unless a block stands between; four layouts are captured, other positions and blockers are not: `crafting.enchanting`
 - breach takes 15 points a level off the share armour points stop (Minecraft Wiki): `crafting.enchantments`
 - bubble columns side by side each push, and one under another block pushes as below its top: no BDS run has either, so the copy follows its client between one push and all of them: `player.movement`
@@ -1339,7 +1314,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - deals 2 for each block it fell after the first, at most 40, to every living actor it touches where it lands (Java Edition): `world.falling_blocks`
 - distances are measured from the feet of the holder to the feet of the mob: `mobs.leads`
 - doLimitedCrafting also refuses locked stonecutter and cartography table recipes; smithing recipes have no unlock condition: `crafting.recipe_book`
-- doLimitedCrafting applies in every game mode, and recipes without an unlock condition stay craftable under it: `crafting.recipe_book`
 - enchant_book_for_trading and set_stew_effect take each listed choice as equally likely: `crafting.loot_tables`
 - enchant_randomly takes every enchantment the item can have as equally likely, at any of its levels, and treasure only when the table says so: `crafting.loot_tables`
 - everything about lecterns (minecraft:lectern in blocks.toml): `player.books`
@@ -1348,14 +1322,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - fire aspect burns 80 ticks a level, flame 100 (Minecraft Wiki): `crafting.enchantments`
 - fire in a chunk that does not tick sleeps and goes on 30 to 39 ticks after the chunk ticks again, looked for every 20 ticks: `world.fire`
 - fire, blast and projectile protection take 8 % a level, all protection together at most 80 %, and protection counts against every cause but hunger, the void, a sonic boom and /kill (Minecraft Wiki): `crafting.enchantments`
-- grass spreads by daylight, whatever the hour (its light of 9 above the spreading block is measured, what the night does to it is not): `world.random_ticks`
 - hoppers put ingredients in from above and blaze powder and potions in from a side, and take bottles brewed or not from below: `crafting.brewing`
-- in creative an enchant needs neither levels nor lapis, and lapis a request pays anyway is taken: `crafting.enchanting`
 - interacting with a mob one leads takes the lead off and drops it, but not in creative mode: `mobs.leads`
 - items and other players can be hooked, players only with pvp on; both cost the rod 3 like a mob: `player.fishing`
-- items that arrive while recipesUnlock is off unlock nothing when it is turned on; at the next join everything held counts as arriving: `crafting.recipe_book`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `world.fire`
-- light entering a cell loses the cell's dampening, at least 1: `world.lighting`
 - mending repairs 2 durability a point on one damaged item drawn from the hand, the off hand and the armour (Minecraft Wiki): `crafting.enchantments`
 - mobs climb a ladder or vines they walk into by the rule measured on the player, so pens lined with them do not hold mobs, and never look for one on a path (Minecraft Wiki): `mobs.pathfinding`
 - multishot turns two more arrows 10 degrees aside for one arrow and 3 durability, and only the middle one can be picked up; piercing goes through one actor a level and through shields (Minecraft Wiki): `crafting.enchantments`
@@ -1371,7 +1341,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - rain stops at a block with the native blocksPrecipitation flag, snow falls instead below a temperature of 0.15, which drops by 0.00125 a block above y 80: `world.weather`
 - rain that starts by itself sends 3001 and thunder that starts in rain 3002, both with data 65535, thunder that ends 3004 with 0; /weather rain in a thunderstorm also sends 3004: `world.weather`
 - random ticks try to grow at most 4 trees in a game tick, all chunks together, as a safety limit; the other saplings try again later: `world.random_ticks`
-- recipes of several items that arrive in one tick are sorted together in the /recipe syntax order; only lists from one item are captured: `crafting.recipe_book`
 - riders are saved as LinksTag (entityID, LinkID), as published descriptions of the format say: `mobs.riding`
 - riders of a mount do not push and are not pushed: `mobs.riding`
 - saplings, stems, cocoa, berries, bamboo, kelp, vines, chorus, mushrooms and amethyst grow at the rates of public references, listed in their rows: `world.random_ticks`
@@ -1384,7 +1353,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - someone under the open sky within 3 blocks draws a strike: `world.weather`
 - specific_enchants puts every listed enchantment on, also ones that exclude each other: `crafting.loot_tables`
 - survival work costing 40 levels or more is refused: BDS did work costing 35, where it stops is not captured: `crafting.anvil`
-- the boat and raft recipes (their data names only being in water) unlock when the player gets into water, that is when a block its 0.6 x 1.8 box touches holds water, listed before the recipes of that tick's items; one taken with /recipe returns with the next time in; no capture has a player unlock them: `crafting.recipe_book`
+- the chest recipe, taken with /recipe, returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - the hook is removed more than 32 blocks from its owner and 1,200 ticks after it stuck in a block: `player.fishing`
 - the hook stays out while its owner sleeps: `player.fishing`
 - the lift of a catch is measured at one distance (3.4 blocks): `player.fishing`
@@ -1404,10 +1373,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `interface.chat`
 - while it rains monsters and adjust_for_weather entries judge the light under a sky darkened by 10 (26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
 - wind burst throws the attacker up at 1.2, 1.75 and 2.2 blocks a tick (Minecraft Wiki): `crafting.enchantments`
-- with doTileDrops off a block drops no items either when it pops, is washed away, is broken by an explosion or by a mob, or is snow dug with a shovel (BDS: only a survival player's breaks and the destroy mode of /setblock and /fill are measured): `world.game_rules`
-- with doTileDrops off a container that is mined, destroyed, popped or exploded still drops what it holds (BDS: only a chest replaced by /setblock or /fill with air is measured, and nothing falls out of it): `world.game_rules`
-- with doTileDrops off a falling block that cannot land still drops as an item: `world.game_rules`
-- with doTileDrops off a hurt silverfish still wakes the ones in infested blocks around it: `world.game_rules`
-- with doTileDrops off a mined ore drops no experience: `world.game_rules`
+- with doTileDrops off a block a mob breaks (a door) drops no item: `world.game_rules`
 - work is free and wears nothing in creative: `crafting.anvil`
 
