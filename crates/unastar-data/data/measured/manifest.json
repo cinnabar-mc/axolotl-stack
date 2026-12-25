@@ -8694,6 +8694,29 @@
      "items": 112
     }
    ]
+  },
+  "technical_nan_pitch": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/nan_pitch.json",
+     "rows": 4,
+     "sha256": "b12d342949304af40643221625a0c7a53609fdcd931393589b5b890304903b56"
+    }
+   ],
+   "harness": "tools/movement-diff (relays.py) at 7b7a9789c6282f6f2e9e66b8ebd54f11b382a693",
+   "method": "corpus-nan.json: a player whose inputs carry a pitch that is no number for a while; the feet a viewer was told after each input, null where it was told nothing",
+   "source": "movement_diff",
+   "sweeps": [
+    {
+     "dir": "nan1",
+     "items": 4
+    },
+    {
+     "dir": "nan2",
+     "items": 4
+    }
+   ]
   }
  }
 }

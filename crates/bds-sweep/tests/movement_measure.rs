@@ -48,8 +48,8 @@ macro_rules! measured {
     };
 }
 
-fn all() -> [Measured; 2] {
-    [measured!("measure"), measured!("gear")]
+fn all() -> [Measured; 3] {
+    [measured!("measure"), measured!("gear"), measured!("glide")]
 }
 
 #[test]

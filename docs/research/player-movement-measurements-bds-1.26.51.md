@@ -200,12 +200,13 @@ A swimmer that sends a pitch of 120 or -120 is neither refused nor clamped: it s
 ours does (`pitch_*_swim`). The same with 95, -95, 180, 400 and -320, walking, swimming and gliding (`corpus-glide.json`, `pitch_*`): taken as it is, and the
 glide goes where the formula sends it, and ours is the same bit for bit; a swimmer's pitch is wrapped first (-320 swims as 40, #274).
 
-**A pitch that is no number** (`corpus-nan.json`) is different: BDS throws the whole input away. The player does not move, viewers are told nothing, no correction comes, and the player
-stays connected. With the next good input it goes on with the speed it had. A client that keeps sending it hangs in the air as long as it likes.
+**A pitch that is no number** (`corpus-nan.json`; `crates/unastar-data/data/measured/technical/nan_pitch.json`, two sessions, the same) is different: BDS throws the whole input away. The player does not move, viewers are told nothing, no correction comes, and the player
+stays connected. With the next good input it goes on with the speed it had. A client that keeps sending it hangs in the air as long as it likes: a fall stood still for 40 inputs (`pitch_nan_fall`).
 
 ## Falls and an elytra
 
-Measured on 2026-12-25: `tools/movement-diff/corpus-glide.json`, traces `crates/bds-sweep/testdata/bds-1.26.51-movement-glide.json` (one session; the second is still to come). The damage shows how many blocks BDS
+Measured on 2026-12-25: `tools/movement-diff/corpus-glide.json`, traces `crates/bds-sweep/testdata/bds-1.26.51-movement-glide.json` and
+a second session in `…-glide-checks.json`, the same but for what follows three deadly falls. The damage shows how many blocks BDS
 had counted (absorption takes 16 of it beside the 20 of health).
 
 - **What opens and closes it is the press of the jump key**, and nothing else. A press in the air opens it, a press in a glide closes it, each on that input, and one more opens it again (`open_jump_only`, `stop_jump`,
@@ -215,7 +216,8 @@ had counted (absorption takes 16 of it beside the 20 of health).
   kill, with steady glides that sink 0.2 to 0.85 (`land_*`), falls out of them after the elytra is lost (`stop_*`), and falls before them (`before_*`). Landing out of a glide from 30 blocks costs nothing at 0.495 a tick and 9 at 0.505, which it reaches near the end.
 - **Opened just above the ground**, looking level, in falls of 15, 25 and 35 blocks (`late_*`): 1, 2, 3 and 4 inputs before the one that would land, nothing is saved, and the fall may cost one more as it lasts longer
   (12, 21 and 31 without, 12, 22 and 31 to 32 with). **From 6 inputs on nothing is lost**: the level glide slows the fall under 0.5 before the ground comes. Looking 60 up or down it does not, not even 15 inputs before.
-- **A worn elytra**: with 1 use left (431 of 432) it does not open. With 2, 3 and 4 left it closes after 19, 39 and 59 inputs of gliding, on the input that would take the last use, and the player falls from there (`worn_*`).
+- **A worn elytra**: with 1 use left (431 of 432) it does not open. With 2, 3, 4 and 12 left it closes after 19, 39, 59 and 219 inputs of gliding, with the point of wear that leaves one use, and the player falls from there (`worn_*`). Every point is told by
+  `PlayerArmorDamage`. The wear counts the server's ticks, 20 a point: while BDS stalled, the same 11 points took 319 inputs.
 
 unastar's count is the same (`entity/player_life/environment.rs`, `PlayerFall::after_move`). #274 made its simulation go by the jump key too, and explained the last millionth of a block of the circles: **BDS does not wrap
 the yaw for the one input that crosses half a turn** (from 180 to 225 it goes by 225), only from the next one on.
