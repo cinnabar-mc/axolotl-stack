@@ -377,9 +377,8 @@ pub const XP_ORB_SIZES: [u32; 11] = [2477, 1237, 617, 307, 149, 73, 37, 17, 7, 3
 /// Knockback adds `KNOCKBACK_VERTICAL × this` to the vertical velocity
 /// (before the cap), so a grounded mob leaves at the 0.4 cap.
 pub const KNOCKBACK_VERTICAL_SCALE: f64 = 1.2;
-/// Farthest a player's eye may be from the nearest box of a mob that has several
-/// (`minecraft:custom_hit_test`, the dragon's parts) to land a melee hit; ours. Other
-/// mobs are reached by where they stand (`player_life::pvp::SURVIVAL_REACH`).
+/// Farthest a player's eye may be from the nearest part of a dragon to land a melee hit;
+/// ours. Mobs are reached by where they stand (`mob::interaction::interact::reach`).
 pub const MELEE_REACH: f64 = 6.0;
 /// A mob counts as "last hit by a player" (loot `killed_by_player`,
 /// `query.last_hit_by_player`) for this many ticks after a player's hit
@@ -396,8 +395,9 @@ pub const FALL_SAFE_DISTANCE: f64 = 3.0;
 pub const HORSE_SAFE_FALL_BONUS: f64 = 3.0;
 pub const HORSE_FALL_DAMAGE_SHARE: f64 = 0.5;
 /// ... and this much farther for a fox that comes down from its pounce, which
-/// lifts it nearly five blocks. Provisional: the Minecraft Wiki's five safe
-/// blocks; without a pounce BDS 1.26.51 hurts it like others.
+/// lifts it 4.17 blocks: none of 21 pounces hurt a fox on BDS 1.26.51
+/// (`measured/mobs/hands.json`), which without a pounce it hurts like others.
+/// How much farther it could fall is the Minecraft Wiki's (five blocks in all).
 pub const POUNCE_SAFE_FALL_BONUS: f64 = 2.0;
 /// The landing block is the one this far below the feet.
 pub const FALL_LANDING_PROBE: f64 = 0.2;

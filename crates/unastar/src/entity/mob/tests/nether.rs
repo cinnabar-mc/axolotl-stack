@@ -389,8 +389,8 @@ fn they_stay_alive_in_the_nether() {
 }
 
 /// A piglin that never despawns, as one that took a player's armour does not,
-/// is a zombified piglin that never despawns either, with its tags and the
-/// armour.
+/// is a zombified piglin that never despawns either, with the armour. Its tags
+/// are gone, as on BDS.
 #[test]
 fn a_converted_piglin_keeps_what_it_took_and_stays() {
     let mut a = floor(222, Difficulty::Normal, GameMode::Creative);
@@ -406,7 +406,7 @@ fn a_converted_piglin_keeps_what_it_took_and_stays() {
     let undead = mobs_of(&mut a, into)[0];
     let world = a.world();
     assert!(world.get::<Persistent>(undead).is_some());
-    assert_eq!(world.get::<Tags>(undead), Some(&Tags(vec!["mine".into()])));
+    assert_eq!(world.get::<Tags>(undead), None);
     let gear = world.get::<MobEquipment>(undead).unwrap();
     assert_eq!(
         gear.get(GearSlot::Head).item_id(),

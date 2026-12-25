@@ -41,6 +41,8 @@ use crate::entity::mob::components::{
     NotPickableFromInside,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
+use crate::entity::mob::interaction::interact::reach;
+use crate::entity::mob::life::despawn::Inactivity;
 use crate::entity::mob::life::shulker;
 use crate::entity::mob::life::suspicion;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
@@ -130,12 +132,8 @@ fn feet_in_water(world: &World, actor: Entity) -> bool {
 /// selected hotbar slot; the item and positions the client reports in the
 /// transaction are not trusted.
 ///
-/// Spectators, dead players and players whose eye is farther than
-/// [`pvp::SURVIVAL_REACH`] from where the mob stands cannot hit (BDS 1.26.51: a cow
-/// 6.45 blocks away, feet to feet, is hit and one 6.55 away is not, which is the reach
-/// to a player, whose place is its eyes). A mob with `minecraft:custom_hit_test` and a
-/// dragon are also reached within [`constants::MELEE_REACH`] of one of their boxes. Nor
-/// can an item whose attack cooldown runs (`crate::item::cooldown`). Creative
+/// Spectators, dead players and players whose eye is out of [`reach`] of the
+/// mob's place cannot hit, nor can an item whose attack cooldown runs (`crate::item::cooldown`). Creative
 /// players deal normal melee damage. The hit is worked out as one on a player
 /// is ([`Strike`]).
 pub fn player_attack(
@@ -154,25 +152,12 @@ pub fn player_attack(
         return;
     };
     let mob_box = Aabb::from_feet(feet, body.width, body.height);
-    let distance_sq = |aabb: &Aabb| eye.distance_squared(eye.clamp(aabb.min, aabb.max));
-    // `minecraft:custom_hit_test` boxes count as much as the collision box.
-    let hit_test = world
-        .get::<crate::entity::mob::components::stats::CustomHitTest>(target)
-        .map(|hit_test| {
-            hit_test
-                .0
-                .iter()
-                .map(|hitbox| distance_sq(&hitbox.at(feet)))
-                .fold(distance_sq(&mob_box), f64::min)
-        });
-    // A dragon is struck on one of its parts, not anywhere in its box.
-    let parts = crate::entity::dragon::aim_blow(world, target, player, eye).or(hit_test);
-    let near = eye.distance(feet) <= pvp::SURVIVAL_REACH;
-    let reached = match parts {
-        Some(nearest_sq) => near || nearest_sq <= constants::MELEE_REACH * constants::MELEE_REACH,
-        None => near,
+    // A dragon is struck on one of its parts, by the distance to it.
+    let (far_sq, reach) = match crate::entity::dragon::aim_blow(world, target, player, eye) {
+        Some(part) => (part, constants::MELEE_REACH),
+        None => (eye.distance_squared(feet), reach(world, player)),
     };
-    if !reached && !Protection::of(world).allows(Exploit::DistantHits) {
+    if far_sq > reach * reach && !Protection::of(world).allows(Exploit::DistantHits) {
         report(world, player, Exploit::DistantHits);
         return;
     }
@@ -428,6 +413,10 @@ fn hurt_mob_with(
         ));
         if hit.by_player {
             entity.insert(LastPlayerHit { tick: now });
+        }
+        // A hurt mob is not idle, whatever the blow cost it.
+        if let Some(mut inactivity) = entity.get_mut::<Inactivity>() {
+            inactivity.last_near_tick = now;
         }
         let mut health = entity.get_mut::<Health>().expect("health checked above");
         health.damage(to_health);
