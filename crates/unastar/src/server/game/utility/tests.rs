@@ -35,6 +35,7 @@ mod cauldrons;
 mod hives;
 mod keepers;
 mod shelves;
+mod vaults;
 
 const CAPTURE: &str = include_str!("testdata/bds-1.26.51-utility.json");
 /// Where the tests put their block: the player reaches it, but not what drops
