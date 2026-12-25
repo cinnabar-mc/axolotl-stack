@@ -8740,6 +8740,25 @@
     }
    ]
   },
+  "technical_fire_hurts": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/fire_hurts.json",
+     "rows": 12,
+     "sha256": "f88bae3e8be8f3abf1a8e0bb746228248b50f529cd199a104f41b0c31e009d07"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 27c5585361ebdb3ede8c40459c890099cd99f82a",
+   "method": "a player stands in a fire block for 140 ticks, natural regeneration off, 1 session(s) of three trials: with an input every tick, with none for the first 100, with two every second tick, and in soul fire. Every hurt: [ticks since the fire was told of, number of the input BDS had handled last, cause, health after it]; a hurt in the very tick of the fire may be missing",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "fire1",
+     "items": 12
+    }
+   ]
+  },
   "technical_lead_pull": {
    "bds_version": "1.26.51",
    "files": [

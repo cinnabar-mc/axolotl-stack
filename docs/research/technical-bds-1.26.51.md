@@ -814,3 +814,11 @@ whatever stands between them, it is the same.
   input sent **before** it. Step in, then attack: a hit; attack, then step in: none; step out, then attack: none; attack, then step out: a hit. In one tick or a tick apart, twelve variants each for a player and a cow, all the same.
 - **Attacks without inputs** [`silent`, `pvp-race-silent.jsonl`: two sessions, 8 trials a variant, all the same]: 6 attacks 10, 11 or 20 ticks apart, 12 attacks 5 apart, 60 attacks in 60 ticks and 40 attacks 11 apart, then one input: all come at once, each makes its sound, and **exactly one hits**. Chat in between changes nothing.
 - **The hurt time counts from the tick in which an attack is carried out, not from the one in which it arrived**: two attacks that arrive 9 ticks apart and are carried out 14 apart both hit; arriving 12 apart and carried out 6 apart, only the first does.
+
+## What hurts a player in a fire block (for #313)
+
+[`fire_hurts`: the player stands in the fire, the scripted client decides on every input; **one session so far**, three trials each]
+
+- **No inputs, no hurt**: 100 ticks in the fire without an input cost nothing. The first input afterwards hurts at once (cause 6), the next hurts follow every 10 ticks. So both the fire's touch and the burning are part of the player's input, not of the server's tick.
+- With an input every tick, or two every second tick, 1 every 10 ticks, now with cause 6 (`fire`), now with 7 (`fire_tick`), in runs of several of a kind.
+- **Soul fire** takes 2 every 10 ticks: at once with cause 6, or 1 with cause 7 and the other 1 with cause 6 by the next input: the burning hits first, and the touch then deals what it exceeds it by.
