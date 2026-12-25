@@ -26,8 +26,8 @@
 //! - it is sent its view again every tick.
 //!
 //! There is no limit to that, as BDS has none: a client that never answers
-//! stays where it is and can do nothing. That the rest of what it does in the
-//! world is dropped like its inputs is ours ([`drops`]).
+//! stays where it is and can do nothing. That what else it does to blocks,
+//! actors and to be seen is dropped like its inputs is ours ([`drops`]).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -249,11 +249,21 @@ pub fn protected(world: &World, player: Entity) -> bool {
         .is_some_and(|arriving| !arriving.loaded)
 }
 
-/// Whether a packet of `player`'s client is dropped because the client has not
-/// said yet that it is in the player's dimension: what it does it still does
-/// in the old one.
-pub fn drops(world: &World, player: Entity, packet: McpePacketName) -> bool {
+/// Whether `player`'s client has not said yet that it is in the player's
+/// dimension: what it does it still does in the old one.
+pub fn arriving(world: &World, player: Entity) -> bool {
     world.get::<Arriving>(player).is_some()
+}
+
+/// Whether a packet of `player`'s client is dropped because it is still
+/// [`arriving`]. So is a `PlayerAction` that is neither the acknowledgement nor
+/// a respawn, by the router.
+///
+/// `ItemStackRequest` and `MobEquipment` count: they reach only what the player
+/// carries, since its windows closed, and the client would show another
+/// inventory and another slot than the server has if they were lost.
+pub fn drops(world: &World, player: Entity, packet: McpePacketName) -> bool {
+    arriving(world, player)
         && matches!(
             packet,
             McpePacketName::PlayerAuthInputPacket

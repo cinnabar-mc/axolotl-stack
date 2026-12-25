@@ -254,7 +254,8 @@ pub enum Arrival {
 `travel::begin(world, actor, to, arrival)` is the only way to ask. It refuses a dimension the server does not run, an actor
 that is departing, a dead one that does not respawn, and until lane 6 whatever is not a player (later a `dimension_bound`
 actor). `travel::run` comes after all schedules and after the plugins, whose events still name the actor in its old world. It
-takes every `Departing`:
+takes every `Departing`, and enters each destination once a tick however many wait. What plugins asked for in that tick goes
+along with the player, but for a teleport, whose place was one of the old dimension:
 
 1. **Loading.** Inside the target it asks for the columns the arrival needs, with the existing `request_column`. Until
    all are loaded, the actor stays where it is, in its old world, and can walk away, be hurt or leave.
@@ -267,9 +268,10 @@ A player:
 - `leave_world` ends what ties it to the old world: it dismounts, wakes up, its windows close and give their items back, and
   it stops breaking and editing. A line it cast, leads it holds and mobs after it find it gone, as when it disconnects.
 - What goes along is one typed list, `Carried` in `travel/player.rs`; what is about the old place is another,
-  `stays_behind`. After both, nothing may be left on the entity: a component on neither list is an error in the log, and a
-  panic where debug assertions are on, which names it. So a new component fails the first test that sends a player that
-  has it. `a_travelling_player_loses_nothing` compares the record and the components of both sides. (Planned were two
+  `stays_behind`. After both, nothing may be left on the entity. A test reads the sources and asks for every
+  component the crate defines whether it goes along, stays, or is never on a player (`travel/not_a_players.txt`); one that is met
+  all the same is logged and left behind.
+  `a_travelling_player_loses_nothing` compares the record and the components of both sides. (Planned were two
   bundles taken apart without `..`; many components are optional and no bundle has them.)
 - Rebuilt in the target: `Position`, `ChunkLoader`, `LastPublisherState`, `SpatialChunk`, `LastBroadcastPosition`,
   `ActorViewers`, `BreakingState`, `PlayerMotion::spawned`, fall and move state. Everything else is carried.
@@ -281,8 +283,9 @@ A player:
 data, effects, equipment) is carried too. Loading screens are numbered over the whole server.
 
 Then `Arriving`: the player is in the target world and its chunks stream, whatever the client does. Its
-`PlayerAction` `ChangeDimensionAck` ends it. Until then its inputs are dropped, and so, ours, is everything else it does in the
-world. Mobs do not target it and nothing hurts it before the acknowledgement or the `ServerboundLoadingScreen` end that names
+`PlayerAction` `ChangeDimensionAck` ends it. Until then its inputs are dropped, and so, ours, is everything else it does to
+blocks and actors. What it does in its own inventory (`ItemStackRequest`, `MobEquipment`) counts, or its client would show
+another one than the server has. Mobs do not target it and nothing hurts it before the acknowledgement or the `ServerboundLoadingScreen` end that names
 its screen. It may change dimension again before it has answered, and one acknowledgement is enough for both (Q3).
 
 A dead player lies where it died until its client asks to respawn. Then it travels dead (`Arrival::Respawn`) to the Overworld

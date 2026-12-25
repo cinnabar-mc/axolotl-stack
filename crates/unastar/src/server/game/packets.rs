@@ -119,7 +119,9 @@ impl GameServer {
                     == jolyne::valentine::types::EnumsPlayerActionType::Changedimensionack
                 {
                     exchange::acknowledged(world, entity);
-                } else if let Some(mut q) = world.get_resource_mut::<MovementPacketQueue>() {
+                } else if !exchange::arriving(world, entity)
+                    && let Some(mut q) = world.get_resource_mut::<MovementPacketQueue>()
+                {
                     q.0.push((entity, MovementInput::PlayerAction(pk.into())));
                 }
             }

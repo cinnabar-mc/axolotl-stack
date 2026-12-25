@@ -4,20 +4,22 @@
 //! entity, and its components move over one by one. Each is on one of two
 //! lists: [`Carried`] goes along, [`stays_behind`] names what is about the old
 //! place and is made anew. A component on neither would be lost without a
-//! word, so meeting one is an error ([`check_left`]): a panic where debug
-//! assertions are on, which every test that sends a player is.
+//! word: the test `every_component_has_a_place_in_a_journey` asks for a
+//! decision about each one the crate defines, and [`check_left`] logs one that
+//! is met all the same.
 
 use std::any::TypeId;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 
-use super::exchange;
+use super::exchange::{self, Arriving, Landing};
 use super::{Arrival, Departing};
 use crate::command::Operator;
 use crate::command::exec::{CameraState, FogStack, FunctionSchedule, Kicked, UnlockedRecipes};
 use crate::crafting::unlocks::RecipeWatch;
 use crate::dimension::{ActorRef, Dimension, OnlinePlayers, within};
+use crate::ecs::events::{ActionQueue, PluginAction};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     ActorViewers, ArmourInventory, BreakingState, ChunkRadius, ContainerWindows, DamageImmunity,
@@ -30,7 +32,9 @@ use crate::entity::effects::{
     EffectFlags, EffectModifiers, EffectPhysics, EffectsChanged, GivenByItem, PendingInstant,
 };
 use crate::entity::mob::combat::HurtTimer;
+use crate::entity::mob::components::RideableConfig;
 use crate::entity::mob::environment::exposure::Freezing;
+use crate::entity::mob::life::pets::LastPetHit;
 use crate::entity::mob::state::{LastAttack, LastHurt, LastPlayerHit, StruckBy};
 use crate::entity::player_life::actor_data::{ExplicitGameMode, PlayerActorData};
 use crate::entity::player_life::authority::PlayerMotion;
@@ -40,6 +44,7 @@ use crate::entity::player_life::motion::{InWater, PlayerMoves};
 use crate::entity::player_life::pvp::InputStart;
 use crate::entity::player_life::respawn::{PlayerSpawnPoint, RespawnQueue, feet_block};
 use crate::entity::player_life::{Dead, respawn::WorldSpawn, sleep};
+use crate::entity::projectile::wind::ThrownUp;
 use crate::entity::riding::{self, requests::LooksAt, requests::RideText};
 use crate::item::cooldown::ItemCooldowns;
 use crate::server::game::appearance::equipment::{HandReport, ShownEquipment};
@@ -83,6 +88,10 @@ macro_rules! carried {
                 })*
             }
         }
+
+        /// Their names.
+        #[cfg(test)]
+        pub(in crate::dimension) const CARRIED: &[&str] = &[$(stringify!($component)),*];
     };
 }
 
@@ -145,6 +154,8 @@ carried! {
     enchanting: PlayerEnchanting,
     item_cooldowns: ItemCooldowns,
     unlocked_recipes: UnlockedRecipes,
+    // Its shoulders, where parrots sit.
+    seats: RideableConfig,
     recipe_watch: RecipeWatch,
     // What its client was told: BDS repeats none of it.
     actor_data: PlayerActorData,
@@ -160,40 +171,52 @@ carried! {
     next_skin_change: NextSkinChange,
 }
 
-/// The components that are about the place a player leaves, or name an actor
-/// there.
-fn stays_behind(component: TypeId) -> bool {
-    [
-        TypeId::of::<Position>(),
-        TypeId::of::<SpatialChunk>(),
-        TypeId::of::<LastBroadcastPosition>(),
-        TypeId::of::<ActorViewers>(),
-        TypeId::of::<ChunkLoader>(),
-        TypeId::of::<LastPublisherState>(),
-        TypeId::of::<BreakingState>(),
-        TypeId::of::<PlayerMotion>(),
-        TypeId::of::<PlayerMoves>(),
-        TypeId::of::<PlayerFall>(),
-        TypeId::of::<InWater>(),
-        TypeId::of::<InputStart>(),
-        TypeId::of::<SneakTicks>(),
-        TypeId::of::<GlideTicks>(),
-        TypeId::of::<ItemUsing>(),
-        TypeId::of::<HandReport>(),
-        TypeId::of::<OpenBook>(),
-        TypeId::of::<CastHook>(),
-        TypeId::of::<LooksAt>(),
-        TypeId::of::<LastHurt>(),
-        TypeId::of::<LastAttack>(),
-        // It may go on before its client has acknowledged the last change.
-        TypeId::of::<exchange::Arriving>(),
-        TypeId::of::<exchange::Landing>(),
-    ]
-    .contains(&component)
+/// Lists the components that stay.
+macro_rules! left_behind {
+    ($($component:ty),* $(,)?) => {
+        /// The components that are about the place a player leaves, or name an
+        /// actor there.
+        fn stays_behind(component: TypeId) -> bool {
+            [$(TypeId::of::<$component>()),*].contains(&component)
+        }
+
+        /// Their names.
+        #[cfg(test)]
+        pub(in crate::dimension) const LEFT_BEHIND: &[&str] = &[$(stringify!($component)),*];
+    };
+}
+
+left_behind! {
+    Position,
+    SpatialChunk,
+    LastBroadcastPosition,
+    ActorViewers,
+    ChunkLoader,
+    LastPublisherState,
+    BreakingState,
+    PlayerMotion,
+    PlayerMoves,
+    PlayerFall,
+    InWater,
+    InputStart,
+    ThrownUp,
+    SneakTicks,
+    GlideTicks,
+    ItemUsing,
+    HandReport,
+    OpenBook,
+    CastHook,
+    LooksAt,
+    LastHurt,
+    LastAttack,
+    LastPetHit,
+    // It may go on before its client has acknowledged the last change.
+    Arriving,
+    Landing,
 }
 
 /// Says so when `player`, whose [`Carried`] was taken, has something left that
-/// nobody decided about.
+/// nobody decided about. The player goes without it.
 fn check_left(world: &World, player: Entity) {
     let left = world.inspect_entity(player).expect("still in its world");
     for component in left {
@@ -202,7 +225,7 @@ fn check_left(world: &World, player: Entity) {
         }
         let name = component.name();
         tracing::error!(component = %name, "A player lost a component changing dimension");
-        if cfg!(debug_assertions) {
+        if cfg!(test) {
             panic!("say in dimension/travel/player.rs what becomes of {name}");
         }
     }
@@ -216,6 +239,8 @@ struct Luggage {
     was: ActorRef,
     /// Where its eyes were.
     left: DVec3,
+    /// What plugins asked for in the tick it leaves in.
+    actions: Vec<PluginAction>,
 }
 
 /// Moves `player` from `from` to `to` and tells everybody.
@@ -239,6 +264,9 @@ pub(super) fn cross(
 fn pack(world: &mut World, player: Entity) -> Option<Luggage> {
     let departing = world.get_entity_mut(player).ok()?.take::<Departing>()?;
     leave_world(world, player);
+    let actions = world
+        .get_resource_mut::<ActionQueue>()
+        .map_or_else(Vec::new, |mut queue| queue.take_of(player));
     exchange::forget_actors(world, player);
     let left = world
         .get::<Position>(player)
@@ -256,14 +284,17 @@ fn pack(world: &mut World, player: Entity) -> Option<Luggage> {
         departing,
         was: ActorRef::of(world, player),
         left,
+        actions,
     })
 }
 
-/// Ends what ties `player` to its world: its ride and sleep, its windows, whose
+/// Ends what ties `player` to its world: its ride and who rides it, its sleep,
+/// its windows, whose
 /// items it gets back, the block it breaks and the sign it writes. A line it
 /// cast, leads it holds and mobs after it find it gone, as when it disconnects.
 fn leave_world(world: &mut World, player: Entity) {
     riding::dismount(world, player, riding::Leave::Moved);
+    riding::let_off(world, player);
     sleep::wake(world, player, sleep::WakeCause::Moved);
     crate::server::game::close_every_window(world, player);
     blocks::abandon_break(world, player);
@@ -277,6 +308,7 @@ fn unpack(world: &mut World, luggage: Luggage, arrival: Arrival) {
         departing,
         was,
         left,
+        actions,
     } = luggage;
     let feet = match arrival {
         Arrival::At { feet, yaw, pitch } => {
@@ -331,6 +363,17 @@ fn unpack(world: &mut World, luggage: Luggage, arrival: Arrival) {
     }
     if let Some(mut schedule) = world.get_resource_mut::<FunctionSchedule>() {
         schedule.follow(was, actor);
+    }
+    for mut action in actions {
+        // A place a plugin named is one of the dimension the player left.
+        if matches!(action, PluginAction::Teleport { .. }) {
+            tracing::debug!(?action, "A plugin's teleport ends with the dimension");
+            continue;
+        }
+        if let Some(named) = action.player_mut() {
+            *named = player;
+        }
+        world.resource_mut::<ActionQueue>().push(action);
     }
     let respawns = arrival == Arrival::Respawn;
     if respawns {

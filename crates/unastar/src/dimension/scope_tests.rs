@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use super::scope;
+use super::{scope, travel};
 
 /// A Rust source file without its comments, strings and unit tests.
 struct Source {
@@ -217,13 +217,14 @@ fn meant<'a>(
     }
 }
 
-/// The names of the types `source` makes resources.
-fn resources(source: &Source) -> Vec<String> {
+/// The names of the types `source` derives or implements `kind` for, without
+/// the ones a macro names.
+fn types_of_kind(source: &Source, kind: &str) -> Vec<String> {
     let mut found = Vec::new();
     for (at, _) in source.text.match_indices("#[derive(") {
         let rest = &source.text[at..];
         let (derives, item) = rest.split_once(")]").expect("a derive ends");
-        if !words(derives).any(|word| word == "Resource") {
+        if !words(derives).any(|word| word == kind) {
             continue;
         }
         let mut words = words(item);
@@ -231,9 +232,11 @@ fn resources(source: &Source) -> Vec<String> {
             .by_ref()
             .find(|word| matches!(*word, "struct" | "enum"))
             .expect("a derive is on a type");
-        found.extend(words.next().map(str::to_owned));
+        let name = words.next();
+        let name = name.filter(|name| name.starts_with(char::is_uppercase));
+        found.extend(name.map(str::to_owned));
     }
-    for after in source.text.split("Resource for ").skip(1) {
+    for after in source.text.split(&format!(" {kind} for ")).skip(1) {
         found.extend(words(after).next().map(str::to_owned));
     }
     found
@@ -246,7 +249,7 @@ fn resources(source: &Source) -> Vec<String> {
 fn every_resource_has_a_scope() {
     let mut defined: BTreeMap<String, String> = BTreeMap::new();
     for source in sources() {
-        for name in resources(&source) {
+        for name in types_of_kind(&source, "Resource") {
             defined.insert(name, source.path.clone());
         }
     }
@@ -263,6 +266,34 @@ fn every_resource_has_a_scope() {
     assert!(
         unlisted.is_empty(),
         "say in dimension/scope.rs whether these are the server's or a dimension's: {unlisted:?}"
+    );
+}
+
+/// A player that changes dimension is taken apart component by component. Each
+/// one the crate defines goes along, stays, or is none a player has when it
+/// leaves: somebody decided which, before a player meets it.
+#[test]
+fn every_component_has_a_place_in_a_journey() {
+    let mut defined = BTreeMap::new();
+    for source in sources() {
+        for name in types_of_kind(&source, "Component") {
+            defined.insert(name, source.path.clone());
+        }
+    }
+    let never = include_str!("travel/not_a_players.txt")
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let mut listed = BTreeSet::new();
+    let lists = travel::CARRIED.iter().chain(travel::LEFT_BEHIND);
+    for name in lists.copied().chain(never) {
+        assert!(listed.insert(name), "`{name}` is listed twice");
+        assert!(defined.contains_key(name), "`{name}` is no component");
+    }
+    defined.retain(|name, _| !listed.contains(name.as_str()));
+    assert!(
+        defined.is_empty(),
+        "say in dimension/travel/player.rs what becomes of these when a player changes \
+         dimension, or in travel/not_a_players.txt that no player has them: {defined:?}"
     );
 }
 
