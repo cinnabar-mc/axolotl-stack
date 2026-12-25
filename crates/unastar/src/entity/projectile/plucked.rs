@@ -15,8 +15,14 @@ use crate::world::rules::GameRules;
 /// How far along its flight the block it hit is looked for.
 const INTO_BLOCK: f64 = 1.0e-3;
 
-/// A projectile of `owner` that flew from `origin` hit a block at `at`.
-pub(super) fn break_flower(world: &mut World, owner: Option<Entity>, origin: DVec3, at: DVec3) {
+/// A projectile of `owner` that flew from `origin` hit a block at `at`. Whether
+/// that was a flower and broke.
+pub(super) fn break_flower(
+    world: &mut World,
+    owner: Option<Entity>,
+    origin: DVec3,
+    at: DVec3,
+) -> bool {
     let cell = (at + (at - origin).normalize_or_zero() * INTO_BLOCK)
         .floor()
         .as_ivec3();
@@ -24,9 +30,11 @@ pub(super) fn break_flower(world: &mut World, owner: Option<Entity>, origin: DVe
         .block_at(cell)
         .and_then(|state| world.registry().get_by_runtime_id(state))
         .is_some_and(|block| block.block_id() == BlockId::CHORUS_FLOWER);
-    if is_flower && may_break(world, owner) {
+    let breaks = is_flower && may_break(world, owner);
+    if breaks {
         destroy_block(world, cell);
     }
+    breaks
 }
 
 /// Whether what `owner` shot may break blocks: a player's as the player may, a

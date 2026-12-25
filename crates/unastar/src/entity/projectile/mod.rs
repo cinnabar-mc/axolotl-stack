@@ -82,6 +82,7 @@ pub mod hit;
 pub(crate) mod homing;
 mod incendiary;
 pub mod launch;
+mod neighbours;
 pub mod pearl;
 pub mod pickup;
 mod plucked;

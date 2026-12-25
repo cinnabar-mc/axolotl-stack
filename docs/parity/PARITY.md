@@ -389,6 +389,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - hovering: rises to a target above it and falls at 0.6 of its speed a tick, with Java Edition's numbers: `minecraft:blaze`
 - how deep a boat floats (0.65 of its height) and how fast it gets there: `minecraft:boat/buoyant`
 - how high a cart sits on a rail (1/16), the pull of a slope (0.0078 a tick), and the friction (0.96 kept empty, 0.997 ridden): `minecraft:command_block_minecart/rail_movement`, `minecraft:minecart/rail_movement`, `minecraft:tnt_minecart/rail_movement`
+- in a boat or minecart it opens and shuts as anywhere, nothing holds it, and it teleports out: `minecraft:shulker/peek`
 - in water it swims to its waypoint as the measured drowned does and does not sink (the pack says can_sink false); neither is measured on it: `minecraft:axolotl`, `minecraft:axolotl/movement.amphibious`, `minecraft:frog`, `minecraft:frog/movement.amphibious`, `minecraft:turtle`, `minecraft:turtle/movement.amphibious`
 - inside a solid block it takes 1 suffocation damage every 10 ticks from the first tick on (Minecraft Wiki), while its air falls: `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:magma_cube/breathable`, `minecraft:piglin/breathable`, `minecraft:piglin_brute/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable`, `minecraft:spider/breathable`, `minecraft:bat/breathable`, `minecraft:chicken/breathable` and 9 more
 - instant effects act at half strength: `minecraft:area_effect_cloud`
@@ -405,10 +406,12 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it does not fall although its summon says it has gravity: `minecraft:ender_crystal`, `minecraft:ender_crystal/physics`
 - it does not fall although its summon says it has gravity: of all living summons only its has no falling velocity: `minecraft:shulker/physics`
 - it does not look for ladders or vines on its paths, it only climbs one it walks into (Minecraft Wiki): `minecraft:bogged/can_climb`, `minecraft:cave_spider/can_climb`, `minecraft:creeper/can_climb`, `minecraft:drowned/can_climb`, `minecraft:enderman/can_climb`, `minecraft:endermite/can_climb`, `minecraft:husk/can_climb`, `minecraft:magma_cube/can_climb`, `minecraft:parched/can_climb`, `minecraft:silverfish/can_climb`, `minecraft:skeleton/can_climb`, `minecraft:slime/can_climb` and 17 more
+- it ends after 1200 ticks of flight, a safety cap of ours: `minecraft:shulker_bullet/projectile`
 - it falls once its target is dead, gone or a spectator, and hits its own shooter once it has left it: `minecraft:shulker_bullet/projectile`
 - it flies as Java Edition's dragon does, whose numbers the published defaults of its goals repeat: rounds over rings of 12, 8 and 4 points 60, 40 and 20 blocks from its centre, the outer one only while crystals stand: `minecraft:ender_dragon`
 - it flies at the player and spits as soon as they were in range and in sight for target_in_range_and_in_view_time and are within view_angle of its heading; flight_speed is not read: `minecraft:ender_dragon/behavior.dragonstrafeplayer`
 - it flies on the way it looks and starts its rounds 10 blocks from the perch: `minecraft:ender_dragon/behavior.dragontakeoff`
+- it gives its levitation to whom it hits, also when the hit does no damage: `minecraft:shulker_bullet/projectile`
 - it goes off as it lands from 3 blocks or more, and by fire and explosions; hits only break it: `minecraft:tnt_minecart`
 - it goes off in the tick of the hit, and one set off by another crystal a tick after it: `minecraft:ender_crystal/explode`
 - it goes up with less than 140 ticks of air left, as in Java Edition: `minecraft:dolphin/behavior.swim_up_for_breath`
@@ -461,7 +464,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - its health rises evenly over the 200 ticks it grows, then it bursts with power 7 at its eyes: `minecraft:wither`
 - its phase is not saved: a loaded dragon lands again if it was down, else it flies on, around where it was: `minecraft:ender_dragon`
 - its power is 3 however fast it goes: `minecraft:tnt_minecart/explode`
+- its record keeps the tags this server does not know: `minecraft:shulker`
+- its record keeps the tags this server does not know, such as what BDS writes of its beam and base: `minecraft:ender_crystal`
 - its seat, which locks nothing, is sent with a turn of 181 degrees, as BDS sends a horse's: `minecraft:minecart/rideable`
+- its shot plays shoot, the sound its class has among the sound events: `minecraft:shulker/shooter`
 - its shots come at the pace measured on skeletons, with its own intervals: `minecraft:shulker/behavior.ranged_attack`
 - its side is saved as AttachFace (0 down to 5 east); BDS's name for it is not known: `minecraft:shulker`
 - its stars hurt within 5 blocks where they see an actor: (5 + 2 a star) x sqrt(1 - distance / 5), the gliding player in full: `minecraft:fireworks_rocket`
@@ -481,6 +487,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - must_reach: a point counts when the ghast's box meets no block on the straight way, checked every block: `minecraft:ghast/behavior.float_wander`
 - needs mobGriefing: `minecraft:snow_golem/trail`
 - no goal interrupts a jump: `minecraft:breeze/behavior.jump_around_target`
+- no hit knocks it back: `minecraft:shulker`, `minecraft:ender_crystal`
 - no mob takes or keeps it as a target meanwhile: `minecraft:axolotl/behavior.play_dead`
 - no push brings an actor beyond 1 block a tick: `minecraft:boat/pushable_by_entity`, `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
 - no wind-up before the jump: `minecraft:goat/behavior.jump_to_block`

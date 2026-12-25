@@ -38,9 +38,10 @@
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //! | `AttachFace` | Byte | the side a shulker's holder is on (0 down, 1 up, 2 north, 3 south, 4 west, 5 east) |
 //!
-//! A boat's or minecart's record keeps every other tag it was loaded with
-//! ([`save::KeptTags`]), such as a command block minecart's `Command`: BDS
-//! writes them, and this server does not act on them yet.
+//! The record of a boat, a minecart, an end crystal or a shulker keeps every
+//! other tag it was loaded with ([`save::KeptTags`]), such as a command block
+//! minecart's `Command`: BDS writes them, and this server does not act on them
+//! yet.
 //!
 //! Restoring spawns the mob without its lifecycle event, replays the saved
 //! groups (so a baby stays a baby and an adult keeps its adult components)

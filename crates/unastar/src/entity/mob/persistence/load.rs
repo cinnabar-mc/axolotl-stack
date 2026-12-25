@@ -188,7 +188,7 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
                 .entity_mut(mob)
                 .remove::<super::Restoring>()
                 .insert(MobUniqueId(unique_id));
-            if world.get::<crate::entity::vehicle::Vehicle>(mob).is_some() {
+            if keeps_tags(world, mob) {
                 world.entity_mut(mob).insert(KeptTags::of(&root.0));
             }
             // Viewers first see the restored state, not the spawn defaults.
@@ -200,6 +200,17 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
             Err(error.into())
         }
     }
+}
+
+/// Whether the record of `mob` keeps what this server does not know: a boat's or
+/// minecart's, an end crystal's and a shulker's. The first says what BDS runs and
+/// this server does not; no BDS record of the others was seen, so what theirs say
+/// beside [`super`]'s tags is not known.
+fn keeps_tags(world: &World, mob: Entity) -> bool {
+    let mob = world.entity(mob);
+    mob.contains::<crate::entity::vehicle::Vehicle>()
+        || mob.contains::<crate::entity::end_crystal::EndCrystal>()
+        || mob.contains::<crate::entity::mob::life::shulker::Shell>()
 }
 
 /// Re-apply the saved composition and runtime state to a freshly spawned mob.

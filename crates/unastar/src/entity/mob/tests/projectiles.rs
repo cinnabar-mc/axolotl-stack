@@ -15,7 +15,7 @@ use crate::entity::components::{
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::net::network::add_actor_packet;
 use crate::entity::mob::*;
-use crate::entity::projectile::ProjectileFlight;
+use crate::entity::projectile::{ProjectileFlight, Stuck};
 use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
 use crate::world::rules::{Difficulty, GameRules};
@@ -420,4 +420,25 @@ fn projectiles_break_chorus_flowers() {
         let expected: &[(String, u32)] = &[("minecraft:chorus_flower".to_owned(), 1)];
         assert_eq!(drops, &expected[..usize::from(breaks)]);
     }
+}
+
+/// An arrow that breaks a chorus flower does not stick in the air it leaves.
+#[test]
+fn an_arrow_flies_on_through_the_chorus_flower_it_breaks() {
+    let mut a = floor(22, Difficulty::Normal, GameMode::Survival);
+    a.world().resource_mut::<GameRules>().do_mob_spawning = false;
+    let flower = IVec3::new(4, 65, 0);
+    a.set_block(flower - IVec3::Y, "minecraft:end_stone");
+    a.set_block(flower, "minecraft:chorus_flower");
+    let player = a.player;
+    let world = a.world();
+    let from = DVec3::new(1.5, 65.5, 0.5);
+    let arrow = spawn_mob(world, "minecraft:arrow", from, 0.0, SpawnCause::Spawned).unwrap();
+    world.get_mut::<ProjectileFlight>(arrow).unwrap().owner = Some(player);
+    world.entity_mut(arrow).insert(Velocity(DVec3::X));
+    a.ticks(5);
+    assert_eq!(a.world().block_at(flower), Some(block("minecraft:air")));
+    assert!(a.world().get::<Stuck>(arrow).is_none());
+    let at = a.feet(arrow);
+    assert!(at.x > 5.5, "{at}");
 }

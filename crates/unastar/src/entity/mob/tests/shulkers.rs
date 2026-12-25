@@ -14,6 +14,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use super::drowned::pool;
 use super::facets::{Arena, SURFACE, arena_of};
 use super::hostile::{assert_add_actor_matches, native};
+use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
     AirSupply, EffectType, Effects, GameMode, Health, Position, RuntimeId, Velocity,
 };
@@ -23,11 +24,12 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::ranged::shoot;
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::interaction::actions::MobActionQueue;
-use crate::entity::mob::life::shulker::Shell;
+use crate::entity::mob::life::shulker::{Shell, is_shut, teleport};
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::mob::*;
 use crate::entity::projectile::ProjectileFlight;
+use crate::entity::riding::{Boarding, mount, mount_of};
 use crate::world::rules::{Difficulty, GameRules};
 
 const SHULKER: &str = "minecraft:shulker";
@@ -290,6 +292,21 @@ fn a_bullet_that_breaks_a_boat_lifts_nobody() {
     panic!("the boat never broke");
 }
 
+/// A bullet that reaches nothing does not fly for good.
+#[test]
+fn a_bullet_ends_after_a_minute() {
+    let mut a = quiet(18, GameMode::Creative);
+    let mob = dummy(&mut a, SHULKER, GROUND);
+    let cow = dummy(&mut a, COW, GROUND + DVec3::X * 20.0);
+    shoot(a.world(), mob, cow);
+    a.ticks(3);
+    assert_eq!(all(&mut a, BULLET).len(), 1);
+    a.world().resource_mut::<TickCounter>().current += 1200;
+    a.ticks(1);
+    assert!(all(&mut a, BULLET).is_empty());
+    assert_eq!(lost(&mut a, cow), 0.0);
+}
+
 /// An arrow of nobody flies at `mob` from three blocks east.
 fn arrow_at(a: &mut Arena, mob: Entity) {
     let from = a.feet(mob) + DVec3::new(3.0, 0.5, 0.0);
@@ -344,6 +361,29 @@ fn a_shut_shell_turns_arrows_away_and_softens_blows() {
     a.ticks(20);
     arrow_at(&mut a, mob);
     assert!(lost(&mut a, mob) > before);
+}
+
+/// Boats pull shulkers in. In one the shell opens for a target and shields no
+/// more, as anywhere, and a shulker that teleports is out of the boat.
+#[test]
+fn a_shulker_in_a_boat_opens_and_teleports_out() {
+    let mut a = quiet(19, GameMode::Creative);
+    let cow = dummy(&mut a, COW, GROUND + DVec3::new(-10.0, 0.0, -10.0));
+    let mob = dummy(&mut a, SHULKER, GROUND + DVec3::Z * 4.0);
+    let world = a.world();
+    let boat = spawn_mob(world, "minecraft:boat", GROUND, 0.0, SpawnCause::Spawned).unwrap();
+    mount(world, mob, boat, Boarding::Placed).unwrap();
+    assert!(is_shut(world, mob));
+
+    open_for(&mut a, mob, cow);
+    assert_eq!(mount_of(a.world(), mob), Some(boat));
+    let blow = hit(10.0, ActorDamageCause::EntityAttack);
+    assert_eq!(combat::hurt_mob(a.world(), mob, blow), 10.0);
+
+    assert!((0..500).any(|_| teleport(a.world(), mob)));
+    assert_eq!(mount_of(a.world(), mob), None);
+    let feet = a.feet(mob);
+    assert_eq!(feet, feet.floor() + DVec3::new(0.5, 0.0, 0.5));
 }
 
 /// `peek`, persistence of the side: a shulker whose block goes turns to another

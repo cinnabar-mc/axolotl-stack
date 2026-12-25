@@ -48,9 +48,9 @@ const OPTIONAL_TAGS: [&str; 15] = [
     TIMER_SPAN,
 ];
 
-/// What a vehicle's record says that this server does not run: the command of
-/// a command block minecart, the block a minecart shows, a chest's loot
-/// table. It is written back as it came, so that a world made on BDS loses
+/// What the record of a vehicle, an end crystal or a shulker says that this
+/// server does not run: the command of a command block minecart, the block a
+/// minecart shows, a chest's loot table, whatever holds a crystal's beam. It is written back as it came, so that a world made on BDS loses
 /// none of it by being loaded here.
 #[derive(Component, Debug, Clone)]
 #[component(storage = "SparseSet")]

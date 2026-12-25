@@ -14,6 +14,9 @@
 //!   difference; drag and gravity do not act on it.
 //! - Once its target is dead or gone it falls.
 //! - It can hit its shooter as soon as it has left it.
+//!
+//! Java Edition's flies until it hits something; ours ends after [`LIFETIME`]
+//! ticks, so that those that reach nothing do not add up.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -43,6 +46,8 @@ const STRAIGHT_RANGE: f64 = 2.0;
 const COURSE_TICKS: u32 = 10;
 /// Tries to find a free way when none leads to the target.
 const WAY_TRIES: usize = 5;
+/// The ticks one flies at most, a safety cap of ours.
+pub(super) const LIFETIME: u64 = 1200;
 /// It has left its shooter when their boxes are this far apart.
 const LEFT_BY: f64 = 1.0;
 
