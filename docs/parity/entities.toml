@@ -92,7 +92,7 @@
 "minecraft:nautilus/equippable" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:nautilus/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but nautilus cannot spawn yet" }
 "minecraft:nautilus/free_camera_controlled" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:nautilus/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:nautilus/healable" = { status = "missing", gaps = "not implemented: items with a result item (the fish buckets) are rejected" }
 "minecraft:nautilus/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but nautilus cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:nautilus/home" = { status = "missing", gaps = "not implemented: needs villages and raids" }
 "minecraft:nautilus/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but nautilus cannot spawn yet" }
@@ -102,7 +102,7 @@
 "minecraft:nautilus/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but nautilus cannot spawn yet" }
 "minecraft:nautilus/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but nautilus cannot spawn yet" }
 "minecraft:nautilus/is_saddled" = { status = "partial", owner = "entities", gaps = "saddling sets the SADDLED flag through the interact row, untested; saddled mobs cannot be ridden; nautilus cannot spawn yet" }
-"minecraft:nautilus/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:nautilus/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the nautilus cannot spawn yet" }
 "minecraft:nautilus/knockback_resistance" = { status = "partial", owner = "entities", gaps = "implemented from the definition: pushes and lifts scale by 1 - resistance, and a resistance of 1 stops the knockback; nautilus cannot spawn yet" }
 "minecraft:nautilus/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:nautilus/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
@@ -121,7 +121,7 @@
 "minecraft:nautilus/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
 "minecraft:nautilus/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but nautilus cannot spawn yet" }
 "minecraft:nautilus/spawn_rules" = { status = "partial", gaps = "nautilus cannot spawn yet, so drawn entries spawn nothing; the native spawn check of nautilus's class is not modelled" }
-"minecraft:nautilus/tameable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:nautilus/tameable" = { status = "missing", gaps = "not implemented: items with a result item (the fish buckets) are rejected" }
 "minecraft:nautilus/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but nautilus cannot spawn yet" }
 "minecraft:nautilus/underwater_mount_breathing" = { status = "missing", gaps = "component behaviour not implemented" }
 "minecraft:nautilus/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
@@ -535,7 +535,7 @@
 "minecraft:creaking/variable_max_auto_step" = { status = "partial", owner = "entities", gaps = "implemented (base_value as the step height, replayed on the enderman); controlled_value and jump_prevented_value have no effect (no riding, nothing prevents jumping); creaking cannot spawn yet" }
 "minecraft:creeper" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/creeper.rs::spawned_creeper_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/creeper.rs::an_approaching_creeper_walks_in_lights_and_explodes_like_bds", "crates/unastar/src/entity/mob/tests/creeper.rs::a_lit_creeper_puts_its_fuse_out_like_bds", "crates/unastar/src/entity/mob/tests/creeper.rs::flint_and_steel_lights_a_creeper_like_bds", "crates/unastar/src/entity/mob/tests/creeper.rs::charged_and_griefing_creepers_explode_like_bds", "crates/unastar/src/entity/mob/tests/creeper.rs::the_creeper_sensor_lights_and_puts_out_the_fuse_on_bds_ticks", "crates/unastar/src/entity/mob/tests/creeper.rs::losing_sight_inside_the_range_puts_the_fuse_out", "crates/unastar/src/entity/mob/tests/creeper.rs::the_forced_groups_switch_the_sensor_off"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-creeper.json", notes = "Walk-in, fuse, flint and steel, charged and griefing runs of sweep.py creeper replayed in the running game; the AddActor matches the native summon. Lightning cannot charge it (no lightning)." }
 "minecraft:creeper/attack" = { status = "partial", owner = "entities", gaps = "compiled; behavior.melee_attack never hits (reach_multiplier 0), so the creeper deals no melee damage" }
-"minecraft:creeper/behavior.avoid_mob_type" = { status = "partial", owner = "entities", gaps = "implemented (replayed against BDS on the skeleton), not run on the creeper; goal-level distances, sounds, remove_target, on_escape_event, probability_per_strength and check_if_outnumbered are rejected" }
+"minecraft:creeper/behavior.avoid_mob_type" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::a_creeper_runs_from_a_cat"] }
 "minecraft:creeper/behavior.float" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_float_up_in_water"] }
 "minecraft:creeper/behavior.hurt_by_target" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the creeper" }
 "minecraft:creeper/behavior.look_at_player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_turn_their_heads_toward_a_nearby_player"] }
@@ -1227,7 +1227,7 @@
 "minecraft:silverfish/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
 "minecraft:skeleton" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/hostile.rs::spawned_skeleton_family_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::shots_follow_the_target_at_the_bds_ticks", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::the_first_shot_starts_and_sounds_like_bds"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/skeleton.bin", notes = "Sub-row gaps: no melee fallback replay (the bow is the only ranged weapon), mobs do not drown, climb or freeze, the shot sounds go out before the arrow AddActor (BDS: after). Ranged attack, shooter and avoidance replayed against BDS 1.26.51 (crates/unastar/src/entity/mob/combat/testdata/bds-1.26.51-ranged.json). Prior art: PR #71 commits 566bcfab, 61fcbad2, 59216af7." }
 "minecraft:skeleton/attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::skeletons_without_a_bow_hit_for_their_authored_damage"] }
-"minecraft:skeleton/behavior.avoid_mob_type" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/combat/bds_ranged.rs::a_skeleton_flees_a_wolf_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::flights_end_beyond_max_flee_like_bds"], evidence = "crates/unastar/src/entity/mob/combat/testdata/bds-1.26.51-ranged.json", notes = "Replayed with a frozen cow in the wolf family (wolves are not spawnable yet)." }
+"minecraft:skeleton/behavior.avoid_mob_type" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/combat/bds_ranged.rs::a_skeleton_flees_a_wolf_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::flights_end_beyond_max_flee_like_bds"], evidence = "crates/unastar/src/entity/mob/combat/testdata/bds-1.26.51-ranged.json", notes = "Replayed with a frozen cow in the wolf family, since a real wolf would hunt the skeleton." }
 "minecraft:skeleton/behavior.equip_item" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_swap_a_wooden_sword_for_an_iron_one"] }
 "minecraft:skeleton/behavior.flee_sun" = { status = "partial", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::burning_mobs_flee_the_sun_under_cover"], gaps = "brightness reads sky light without sideways spread, so blocks under a solid roof are dark here and never chosen (BDS lights them from the open sides)" }
 "minecraft:skeleton/behavior.hurt_by_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::hurt_mobs_turn_on_the_cow_that_hurt_them"] }
@@ -1677,7 +1677,7 @@
 "minecraft:zombie_nautilus/equippable" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:zombie_nautilus/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_nautilus cannot spawn yet" }
 "minecraft:zombie_nautilus/free_camera_controlled" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:zombie_nautilus/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:zombie_nautilus/healable" = { status = "missing", gaps = "not implemented: items with a result item (the fish buckets) are rejected" }
 "minecraft:zombie_nautilus/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_nautilus cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:zombie_nautilus/home" = { status = "missing", gaps = "not implemented: needs villages and raids" }
 "minecraft:zombie_nautilus/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_nautilus cannot spawn yet" }
@@ -1686,7 +1686,7 @@
 "minecraft:zombie_nautilus/inventory" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:zombie_nautilus/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_nautilus cannot spawn yet" }
 "minecraft:zombie_nautilus/is_saddled" = { status = "partial", owner = "entities", gaps = "saddling sets the SADDLED flag through the interact row, untested; saddled mobs cannot be ridden; zombie_nautilus cannot spawn yet" }
-"minecraft:zombie_nautilus/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:zombie_nautilus/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the zombie_nautilus cannot spawn yet" }
 "minecraft:zombie_nautilus/knockback_resistance" = { status = "partial", owner = "entities", gaps = "implemented from the definition: pushes and lifts scale by 1 - resistance, and a resistance of 1 stops the knockback; zombie_nautilus cannot spawn yet" }
 "minecraft:zombie_nautilus/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:zombie_nautilus/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
@@ -1702,7 +1702,7 @@
 "minecraft:zombie_nautilus/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); zombie_nautilus cannot spawn yet" }
 "minecraft:zombie_nautilus/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_nautilus cannot spawn yet" }
 "minecraft:zombie_nautilus/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
-"minecraft:zombie_nautilus/tameable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:zombie_nautilus/tameable" = { status = "missing", gaps = "not implemented: items with a result item (the fish buckets) are rejected" }
 "minecraft:zombie_nautilus/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_nautilus cannot spawn yet" }
 "minecraft:zombie_nautilus/underwater_mount_breathing" = { status = "missing", gaps = "component behaviour not implemented" }
 "minecraft:zombie_nautilus/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
@@ -2018,11 +2018,11 @@
 "minecraft:xp_orb/type_family" = { status = "missing", gaps = "orbs carry no family membership in the runtime" }
 
 # passive (1846)
-"minecraft:allay" = { status = "missing", gaps = "not spawnable: needs behavior.follow_owner, behavior.go_and_give_items_to_noteblock, behavior.go_and_give_items_to_owner, behavior.random_hover, behavior.stay_near_noteblock, can_fly (+6 more)" }
+"minecraft:allay" = { status = "missing", gaps = "not spawnable: needs behavior.go_and_give_items_to_noteblock, behavior.go_and_give_items_to_owner, behavior.random_hover, behavior.stay_near_noteblock, can_fly (+6 more)" }
 "minecraft:allay/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but allay cannot spawn yet" }
 "minecraft:allay/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
 "minecraft:allay/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but allay cannot spawn yet" }
-"minecraft:allay/behavior.follow_owner" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:allay/behavior.follow_owner" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the allay cannot spawn yet" }
 "minecraft:allay/behavior.go_and_give_items_to_noteblock" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:allay/behavior.go_and_give_items_to_owner" = { status = "missing", gaps = "component behaviour not implemented" }
 "minecraft:allay/behavior.look_at_player" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but allay cannot spawn yet" }
@@ -2229,7 +2229,7 @@
 "minecraft:bee/spell_effects" = { status = "partial", owner = "entities", gaps = "implemented (mob effects do not tick or replicate) and tested on the zombie villager, but bee cannot spawn yet" }
 "minecraft:bee/timer" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
 "minecraft:bee/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
-"minecraft:camel" = { status = "missing", gaps = "not spawnable: needs behavior.player_ride_tamed, behavior.random_look_around_and_sit, dash_action, equippable, healable, input_ground_controlled (+3 more)" }
+"minecraft:camel" = { status = "missing", gaps = "not spawnable: needs behavior.player_ride_tamed, behavior.random_look_around_and_sit, dash_action, equippable, input_ground_controlled (+3 more)" }
 "minecraft:camel/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet" }
 "minecraft:camel/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
 "minecraft:camel/behavior.breed" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet" }
@@ -2252,7 +2252,7 @@
 "minecraft:camel/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet" }
 "minecraft:camel/equippable" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:camel/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet" }
-"minecraft:camel/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:camel/healable" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the camel cannot spawn yet" }
 "minecraft:camel/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:camel/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet" }
 "minecraft:camel/input_ground_controlled" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
@@ -2261,7 +2261,7 @@
 "minecraft:camel/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet" }
 "minecraft:camel/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet" }
 "minecraft:camel/is_saddled" = { status = "partial", owner = "entities", gaps = "saddling sets the SADDLED flag through the interact row, untested; saddled mobs cannot be ridden; camel cannot spawn yet" }
-"minecraft:camel/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:camel/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the camel cannot spawn yet" }
 "minecraft:camel/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet" }
 "minecraft:camel/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:camel/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
@@ -2279,7 +2279,7 @@
 "minecraft:camel/spawn_rules" = { status = "partial", gaps = "camel cannot spawn yet, so drawn entries spawn nothing; the native spawn check of camel's class is not modelled; no weather, so adjust_for_weather has no effect" }
 "minecraft:camel/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet" }
 "minecraft:camel/variable_max_auto_step" = { status = "partial", owner = "entities", gaps = "implemented (base_value as the step height, replayed on the enderman); controlled_value and jump_prevented_value have no effect (no riding, nothing prevents jumping); camel cannot spawn yet" }
-"minecraft:camel_husk" = { status = "missing", gaps = "not spawnable: needs addrider, behavior.player_ride_tamed, behavior.random_look_around_and_sit, dash_action, equippable, healable (+4 more)" }
+"minecraft:camel_husk" = { status = "missing", gaps = "not spawnable: needs addrider, behavior.player_ride_tamed, behavior.random_look_around_and_sit, dash_action, equippable (+4 more)" }
 "minecraft:camel_husk/addrider" = { status = "partial", owner = "entities", gaps = "accepted without behaviour on the spiders: riding is not implemented, but camel_husk cannot spawn yet" }
 "minecraft:camel_husk/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
 "minecraft:camel_husk/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel_husk cannot spawn yet" }
@@ -2300,7 +2300,7 @@
 "minecraft:camel_husk/environment_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel_husk cannot spawn yet" }
 "minecraft:camel_husk/equippable" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:camel_husk/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel_husk cannot spawn yet" }
-"minecraft:camel_husk/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:camel_husk/healable" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the camel_husk cannot spawn yet" }
 "minecraft:camel_husk/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel_husk cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:camel_husk/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel_husk cannot spawn yet" }
 "minecraft:camel_husk/input_ground_controlled" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
@@ -2308,7 +2308,7 @@
 "minecraft:camel_husk/inventory" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:camel_husk/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel_husk cannot spawn yet" }
 "minecraft:camel_husk/is_saddled" = { status = "partial", owner = "entities", gaps = "saddling sets the SADDLED flag through the interact row, untested; saddled mobs cannot be ridden; camel_husk cannot spawn yet" }
-"minecraft:camel_husk/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:camel_husk/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the camel_husk cannot spawn yet" }
 "minecraft:camel_husk/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel_husk cannot spawn yet" }
 "minecraft:camel_husk/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:camel_husk/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
@@ -2324,68 +2324,68 @@
 "minecraft:camel_husk/spawn_rules" = { status = "partial", gaps = "camel_husk cannot spawn yet, so drawn entries spawn nothing; the native spawn check of camel_husk's class is not modelled; no weather, so adjust_for_weather has no effect" }
 "minecraft:camel_husk/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel_husk cannot spawn yet" }
 "minecraft:camel_husk/variable_max_auto_step" = { status = "partial", owner = "entities", gaps = "implemented (base_value as the step height, replayed on the enderman); controlled_value and jump_prevented_value have no effect (no riding, nothing prevents jumping); camel husk cannot spawn yet" }
-"minecraft:cat" = { status = "missing", gaps = "not spawnable: needs attack_damage, behavior.avoid_mob_type, behavior.drop_item_for, behavior.follow_owner, behavior.leap_at_target, behavior.move_towards_dwelling_restriction (+11 more)" }
-"minecraft:cat/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/attack_damage" = { status = "missing", gaps = "component behaviour not implemented" }
+"minecraft:cat" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons", "crates/unastar/src/entity/mob/tests/cats.rs::cod_tames_and_heals_a_cat", "crates/unastar/src/entity/mob/tests/cats.rs::wild_cats_and_ocelots_run_from_players", "crates/unastar/src/entity/mob/tests/cats.rs::sitting_cats_breed"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/cat.bin", notes = "Only the AddActor is compared with BDS: no capture has a tamed cat. Sub-row gaps: no villages (cats spawn from eggs and commands only), no sleeping with the owner and no morning gifts, no sitting on chests, beds and furnaces, leads and riding are not implemented, no phantoms to scare, no drowning." }
+"minecraft:cat/ageable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::kittens_grow_up"] }
+"minecraft:cat/ambient_sound_interval" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::ambient_sounds_follow_their_conditions"] }
+"minecraft:cat/attack_damage" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cats_and_ocelots_stalk_and_kill_their_prey"] }
 "minecraft:cat/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
-"minecraft:cat/behavior.avoid_mob_type" = { status = "partial", owner = "entities", gaps = "implemented (replayed against BDS on the skeleton); cat cannot spawn yet, and goal-level distances, sounds, remove_target, on_escape_event, probability_per_strength and check_if_outnumbered are rejected" }
-"minecraft:cat/behavior.breed" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/behavior.drop_item_for" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:cat/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/behavior.follow_owner" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:cat/behavior.leap_at_target" = { status = "partial", owner = "entities", gaps = "implemented on the spider (the melee goal keeps a chasing spider from leaping), but cat cannot spawn yet" }
-"minecraft:cat/behavior.look_at_player" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
+"minecraft:cat/behavior.avoid_mob_type" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::wild_cats_and_ocelots_run_from_players"] }
+"minecraft:cat/behavior.breed" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::sitting_cats_breed"] }
+"minecraft:cat/behavior.drop_item_for" = { status = "missing", gaps = "accepted without behaviour: a cat never sleeps with its owner, so it brings no morning gift" }
+"minecraft:cat/behavior.float" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_float_up_in_water"] }
+"minecraft:cat/behavior.follow_owner" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_sitting_pet_stays_and_a_standing_one_walks_to_its_owner"], provisional = ["a pet 12 or more blocks away teleports instead of walking", "10 random places per try, one block up or down, on x and z within stop_distance + 1 blocks", "the path to the owner is searched every 11 ticks", "a dead or spectating owner is not followed"] }
+"minecraft:cat/behavior.leap_at_target" = { status = "partial", owner = "entities", gaps = "the leap itself is replayed against BDS on the spider and runs on the cat, but no test looks at a cat leaping; the per-tick roll and the distance bounds are provisional" }
+"minecraft:cat/behavior.look_at_player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_turn_their_heads_toward_a_nearby_player"] }
 "minecraft:cat/behavior.mount_pathing" = { status = "missing", gaps = "only runs while ridden; riding is not implemented" }
-"minecraft:cat/behavior.move_towards_dwelling_restriction" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
-"minecraft:cat/behavior.nearest_attackable_target" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/behavior.ocelot_sit_on_block" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:cat/behavior.ocelotattack" = { status = "missing", gaps = "not implemented: needs area and special attacks" }
-"minecraft:cat/behavior.panic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet", notes = "Unconfirmed natively: the default damage_sources list is the 18-cause legacy list (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:cat/behavior.pet_sleep_with_owner" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:cat/behavior.random_stroll" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/behavior.stay_while_sitting" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:cat/behavior.teleport_to_owner" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:cat/behavior.tempt" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate; cat cannot spawn yet" }
-"minecraft:cat/breedable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding; cat cannot spawn yet" }
-"minecraft:cat/collision_box" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/color" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/conditional_bandwidth_optimization" = { status = "missing", gaps = "the send cadence a mob gets from these values (crates/unastar/src/entity/mob/components/bandwidth.rs) is not checked for this actor; it is replayed against BDS only for cows and snowballs" }
-"minecraft:cat/damage_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet", notes = "Unconfirmed natively: deals_damage defaults to yes (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:cat/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/dweller" = { status = "missing", gaps = "not implemented: needs villages and raids" }
-"minecraft:cat/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:cat/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:cat/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/is_dyeable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:cat/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
+"minecraft:cat/behavior.move_towards_dwelling_restriction" = { status = "missing", gaps = "accepted without behaviour: villages are not implemented" }
+"minecraft:cat/behavior.nearest_attackable_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cats_and_ocelots_stalk_and_kill_their_prey"], notes = "A chicken in the rabbit family stands in for the rabbit, which cannot spawn yet." }
+"minecraft:cat/behavior.ocelot_sit_on_block" = { status = "missing", gaps = "accepted without behaviour: a tamed cat does not look for chests, beds and furnaces to sit on" }
+"minecraft:cat/behavior.ocelotattack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cats_and_ocelots_stalk_and_kill_their_prey", "crates/unastar/src/entity/mob/tests/cats.rs::an_ocelot_creeps_up_and_sprints_the_last_blocks"], provisional = ["a target is hit while its position is within the mob's width times reach_multiplier", "the path to the prey is searched every 11 ticks"] }
+"minecraft:cat/behavior.panic" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::a_hurt_cat_or_ocelot_runs"] }
+"minecraft:cat/behavior.pet_sleep_with_owner" = { status = "missing", gaps = "accepted without behaviour: a cat does not lie down on its sleeping owner's bed" }
+"minecraft:cat/behavior.random_stroll" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_stroll_within_their_range_around_obstacles"] }
+"minecraft:cat/behavior.stay_while_sitting" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_sitting_pet_stays_and_a_standing_one_walks_to_its_owner"] }
+"minecraft:cat/behavior.teleport_to_owner" = { status = "partial", owner = "entities", gaps = "runs on the cat and is tested on the wolf; no test has a panicking cat 12 blocks from its owner" }
+"minecraft:cat/behavior.tempt" = { status = "partial", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::fish_tempts_wild_cats_and_ocelots"], gaps = "the cat comes for cod and salmon; its tempt_sound and sound_interval are ignored" }
+"minecraft:cat/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate" }
+"minecraft:cat/breedable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::sitting_cats_breed"], provisional = ["sitting cats breed only where they sit, once their boxes are within 0.4 blocks"] }
+"minecraft:cat/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding" }
+"minecraft:cat/collision_box" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons"] }
+"minecraft:cat/color" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cod_tames_and_heals_a_cat"] }
+"minecraft:cat/conditional_bandwidth_optimization" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::far_viewers_get_each_actors_moves_at_its_own_cadence"] }
+"minecraft:cat/damage_sensor" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cats_and_ocelots_take_no_fall_damage"] }
+"minecraft:cat/despawn" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_despawn_far_from_players_and_stay_near_them"] }
+"minecraft:cat/dweller" = { status = "missing", gaps = "accepted without behaviour: villages are not implemented" }
+"minecraft:cat/experience_reward" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_drop_their_loot_and_experience_when_killed_by_a_player"] }
+"minecraft:cat/healable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cod_tames_and_heals_a_cat"] }
+"minecraft:cat/health" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons", "crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_die_of_exactly_their_authored_health", "crates/unastar/src/entity/mob/tests/cats.rs::cod_tames_and_heals_a_cat"] }
+"minecraft:cat/hurt_on_condition" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_kept_in_lava_die_of_it"] }
+"minecraft:cat/is_baby" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::kittens_grow_up", "crates/unastar/src/entity/mob/tests/cats.rs::sitting_cats_breed"] }
+"minecraft:cat/is_dyeable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cod_tames_and_heals_a_cat"], provisional = ["any player may dye the collar, not only the owner"] }
+"minecraft:cat/is_hidden_when_invisible" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/cat.bin" }
+"minecraft:cat/is_tamed" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cod_tames_and_heals_a_cat"] }
+"minecraft:cat/jump.static" = { status = "partial", owner = "entities", gaps = "jumping is implemented and tested on other mobs; no test makes a cat jump" }
 "minecraft:cat/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:cat/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
-"minecraft:cat/loot" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/movement" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/movement.basic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected; cat cannot spawn yet" }
-"minecraft:cat/navigation.walk" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/offspring" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/on_wake_with_owner" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:cat/physics" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); cat cannot spawn yet" }
-"minecraft:cat/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
+"minecraft:cat/loot" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_drop_their_loot_and_experience_when_killed_by_a_player"] }
+"minecraft:cat/movement" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolves_and_cats_stroll_at_their_authored_speed"] }
+"minecraft:cat/movement.basic" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_stroll_within_their_range_around_obstacles"] }
+"minecraft:cat/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected" }
+"minecraft:cat/navigation.walk" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_stroll_within_their_range_around_obstacles"] }
+"minecraft:cat/offspring" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::sitting_cats_breed"], provisional = ["a baby gets the variant of a random parent"] }
+"minecraft:cat/on_wake_with_owner" = { status = "missing", gaps = "accepted without behaviour: a cat never sleeps with its owner" }
+"minecraft:cat/physics" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_fall_and_stay_on_the_ground"] }
+"minecraft:cat/pushable_by_block" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::a_piston_pushes_every_pushable_mob_ahead_of_its_head"] }
+"minecraft:cat/pushable_by_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::overlapping_mobs_push_each_other_apart"] }
 "minecraft:cat/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
-"minecraft:cat/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/sittable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:cat/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
+"minecraft:cat/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::kittens_grow_up"] }
+"minecraft:cat/sittable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cod_tames_and_heals_a_cat", "crates/unastar/src/entity/mob/tests/pets.rs::a_sitting_pet_stays_and_a_standing_one_walks_to_its_owner"], provisional = ["a hurt pet stands up"] }
+"minecraft:cat/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_have_a_baby_from_their_own_spawn_egg"] }
 "minecraft:cat/spawn_rules" = { status = "missing", gaps = "the rule has no natural conditions: cat spawns only from structures or villages, which do not spawn mobs yet" }
-"minecraft:cat/tameable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:cat/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/uses_legacy_friction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
-"minecraft:cat/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cat cannot spawn yet" }
+"minecraft:cat/tameable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cod_tames_and_heals_a_cat"], provisional = ["a tamed mob sits down at once"] }
+"minecraft:cat/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::actors_belong_to_their_authored_families"] }
+"minecraft:cat/uses_legacy_friction" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/cat.bin" }
+"minecraft:cat/variant" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons", "crates/unastar/src/entity/mob/tests/cats.rs::sitting_cats_breed"] }
 "minecraft:chicken" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/chicken.rs::spawned_adult_chicken_add_actor_matches_native_summon", "crates/unastar/tests/mob_e2e.rs::chicken_summon_flap_egg_and_kill_over_loopback"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/chicken.bin", notes = "Sub-row gaps: leads, riding and vibrations (accepted without behaviour), no drowning. Built-in constants (entity/mob/constants.rs) were confirmed on the 26.30 game build, not yet re-checked on 1.26.51 (see docs/research/mob-runtime-constants.md)." }
 "minecraft:chicken/ageable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/interaction.rs::calf_grows_up_after_its_duration_and_wheat_speeds_it"] }
 "minecraft:chicken/ambient_sound_interval" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/chicken.rs::spawned_adult_chicken_add_actor_matches_native_summon"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/chicken.bin" }
@@ -2561,7 +2561,7 @@
 "minecraft:dolphin/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but dolphin cannot spawn yet" }
 "minecraft:dolphin/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:dolphin/uses_legacy_friction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but dolphin cannot spawn yet" }
-"minecraft:donkey" = { status = "missing", gaps = "not spawnable: needs behavior.player_ride_tamed, behavior.run_around_like_crazy, buoyant, can_power_jump, equippable, healable (+6 more)" }
+"minecraft:donkey" = { status = "missing", gaps = "not spawnable: needs behavior.player_ride_tamed, behavior.run_around_like_crazy, buoyant, can_power_jump, equippable (+6 more)" }
 "minecraft:donkey/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but donkey cannot spawn yet" }
 "minecraft:donkey/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but donkey cannot spawn yet" }
 "minecraft:donkey/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
@@ -2585,7 +2585,7 @@
 "minecraft:donkey/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but donkey cannot spawn yet" }
 "minecraft:donkey/equippable" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:donkey/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but donkey cannot spawn yet" }
-"minecraft:donkey/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:donkey/healable" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the donkey cannot spawn yet" }
 "minecraft:donkey/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but donkey cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:donkey/horse.jump_strength" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:donkey/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but donkey cannot spawn yet" }
@@ -2596,7 +2596,7 @@
 "minecraft:donkey/is_chested" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:donkey/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but donkey cannot spawn yet" }
 "minecraft:donkey/is_saddled" = { status = "partial", owner = "entities", gaps = "saddling sets the SADDLED flag through the interact row, untested; saddled mobs cannot be ridden; donkey cannot spawn yet" }
-"minecraft:donkey/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:donkey/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the donkey cannot spawn yet" }
 "minecraft:donkey/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but donkey cannot spawn yet" }
 "minecraft:donkey/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:donkey/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
@@ -2805,7 +2805,7 @@
 "minecraft:happy_ghast/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/is_collidable" = { status = "missing", gaps = "not implemented: needs persistence and misc actor state" }
 "minecraft:happy_ghast/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
-"minecraft:happy_ghast/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:happy_ghast/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/knockback_resistance" = { status = "partial", owner = "entities", gaps = "implemented from the definition: pushes and lifts scale by 1 - resistance, and a resistance of 1 stops the knockback; happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
@@ -2879,7 +2879,7 @@
 "minecraft:hoglin/timer" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but hoglin cannot spawn yet" }
 "minecraft:hoglin/transformation" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: a transformation that keeps the level or drops the inventory is not measured, so it never runs" }
 "minecraft:hoglin/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but hoglin cannot spawn yet" }
-"minecraft:horse" = { status = "missing", gaps = "not spawnable: needs behavior.player_ride_tamed, behavior.run_around_like_crazy, buoyant, can_power_jump, equippable, healable (+5 more)" }
+"minecraft:horse" = { status = "missing", gaps = "not spawnable: needs behavior.player_ride_tamed, behavior.run_around_like_crazy, buoyant, can_power_jump, equippable (+5 more)" }
 "minecraft:horse/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
 "minecraft:horse/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
 "minecraft:horse/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
@@ -2903,7 +2903,7 @@
 "minecraft:horse/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
 "minecraft:horse/equippable" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:horse/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
-"minecraft:horse/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:horse/healable" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the horse cannot spawn yet" }
 "minecraft:horse/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:horse/horse.jump_strength" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:horse/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
@@ -2913,7 +2913,7 @@
 "minecraft:horse/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
 "minecraft:horse/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
 "minecraft:horse/is_saddled" = { status = "partial", owner = "entities", gaps = "saddling sets the SADDLED flag through the interact row, untested; saddled mobs cannot be ridden; horse cannot spawn yet" }
-"minecraft:horse/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:horse/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the horse cannot spawn yet" }
 "minecraft:horse/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
 "minecraft:horse/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:horse/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
@@ -2934,7 +2934,7 @@
 "minecraft:horse/tamemount" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:horse/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
 "minecraft:horse/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
-"minecraft:llama" = { status = "missing", gaps = "not spawnable: needs behavior.follow_caravan, behavior.ranged_attack, behavior.run_around_like_crazy, equippable, follow_range, healable (+6 more)" }
+"minecraft:llama" = { status = "missing", gaps = "not spawnable: needs behavior.follow_caravan, behavior.ranged_attack, behavior.run_around_like_crazy, equippable, follow_range (+6 more)" }
 "minecraft:llama/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but llama cannot spawn yet" }
 "minecraft:llama/angry" = { status = "partial", owner = "entities", gaps = "implemented and tested on the zombie pigman (spreading, calm, sounds on the zoglin, filters, broadcast targets, spreading on hits and while dying), but llama cannot spawn yet" }
 "minecraft:llama/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
@@ -2961,7 +2961,7 @@
 "minecraft:llama/equippable" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:llama/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but llama cannot spawn yet" }
 "minecraft:llama/follow_range" = { status = "partial", owner = "entities", gaps = "implemented (the target keep distance) and tested on the zombie pigman, but llama cannot spawn yet" }
-"minecraft:llama/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:llama/healable" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the llama cannot spawn yet" }
 "minecraft:llama/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but llama cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:llama/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but llama cannot spawn yet" }
 "minecraft:llama/interact" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but llama cannot spawn yet" }
@@ -2969,7 +2969,7 @@
 "minecraft:llama/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but llama cannot spawn yet" }
 "minecraft:llama/is_chested" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:llama/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but llama cannot spawn yet" }
-"minecraft:llama/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:llama/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the llama cannot spawn yet" }
 "minecraft:llama/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but llama cannot spawn yet" }
 "minecraft:llama/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:llama/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
@@ -3039,7 +3039,7 @@
 "minecraft:mooshroom/transformation" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/interaction/bds_mooshroom.rs::mooshroom_interactions_match_bds", "crates/unastar/src/entity/mob/components/transformation.rs::a_transformation_with_a_target_delay_sound_and_kept_equipment_runs"], evidence = "crates/unastar/src/entity/mob/interaction/testdata/bds-1.26.51-mooshroom.json", notes = "A sheared mooshroom becomes a cow at its feet and facing on the next mob tick, spawned with minecraft:entity_transformed" }
 "minecraft:mooshroom/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/definition/families.rs::group_replacement_and_removal_do_not_union_or_restore_memberships", "crates/unastar/src/entity/mob/tests/zombie.rs::zombie_targets_a_survival_player_and_hits_on_the_native_cooldown"] }
 "minecraft:mooshroom/variant" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/passive.rs::spawned_adult_mooshroom_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/interaction/bds_mooshroom.rs::mooshroom_interactions_match_bds"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/mooshroom.bin" }
-"minecraft:mule" = { status = "missing", gaps = "not spawnable: needs behavior.player_ride_tamed, behavior.run_around_like_crazy, buoyant, can_power_jump, equippable, healable (+6 more)" }
+"minecraft:mule" = { status = "missing", gaps = "not spawnable: needs behavior.player_ride_tamed, behavior.run_around_like_crazy, buoyant, can_power_jump, equippable (+6 more)" }
 "minecraft:mule/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but mule cannot spawn yet" }
 "minecraft:mule/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but mule cannot spawn yet" }
 "minecraft:mule/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
@@ -3061,7 +3061,7 @@
 "minecraft:mule/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but mule cannot spawn yet" }
 "minecraft:mule/equippable" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:mule/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but mule cannot spawn yet" }
-"minecraft:mule/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:mule/healable" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the mule cannot spawn yet" }
 "minecraft:mule/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but mule cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:mule/horse.jump_strength" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:mule/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but mule cannot spawn yet" }
@@ -3072,7 +3072,7 @@
 "minecraft:mule/is_chested" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:mule/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but mule cannot spawn yet" }
 "minecraft:mule/is_saddled" = { status = "partial", owner = "entities", gaps = "saddling sets the SADDLED flag through the interact row, untested; saddled mobs cannot be ridden; mule cannot spawn yet" }
-"minecraft:mule/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:mule/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the mule cannot spawn yet" }
 "minecraft:mule/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but mule cannot spawn yet" }
 "minecraft:mule/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:mule/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
@@ -3090,58 +3090,58 @@
 "minecraft:mule/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but mule cannot spawn yet" }
 "minecraft:mule/tamemount" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:mule/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but mule cannot spawn yet" }
-"minecraft:ocelot" = { status = "missing", gaps = "not spawnable: needs attack_damage, behavior.avoid_mob_type, behavior.follow_owner, behavior.leap_at_target, behavior.ocelot_sit_on_block, behavior.ocelotattack (+5 more)" }
-"minecraft:ocelot/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/attack_damage" = { status = "missing", gaps = "component behaviour not implemented" }
+"minecraft:ocelot" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons", "crates/unastar/src/entity/mob/tests/cats.rs::an_ocelot_that_trusts_belongs_to_nobody", "crates/unastar/src/entity/mob/tests/cats.rs::cats_and_ocelots_stalk_and_kill_their_prey", "crates/unastar/src/entity/mob/tests/cats.rs::some_ocelots_arrive_with_two_kittens"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/ocelot.bin", notes = "Only the AddActor is compared with BDS. Sub-row gaps: leads and riding are not implemented, no baby turtle to hunt, no drowning." }
+"minecraft:ocelot/ageable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::kittens_grow_up"] }
+"minecraft:ocelot/attack_damage" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cats_and_ocelots_stalk_and_kill_their_prey"] }
 "minecraft:ocelot/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
-"minecraft:ocelot/behavior.avoid_mob_type" = { status = "partial", owner = "entities", gaps = "implemented (replayed against BDS on the skeleton); ocelot cannot spawn yet, and goal-level distances, sounds, remove_target, on_escape_event, probability_per_strength and check_if_outnumbered are rejected" }
-"minecraft:ocelot/behavior.breed" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/behavior.follow_owner" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:ocelot/behavior.leap_at_target" = { status = "partial", owner = "entities", gaps = "implemented on the spider (the melee goal keeps a chasing spider from leaping), but ocelot cannot spawn yet" }
-"minecraft:ocelot/behavior.look_at_player" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
+"minecraft:ocelot/behavior.avoid_mob_type" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::wild_cats_and_ocelots_run_from_players"] }
+"minecraft:ocelot/behavior.breed" = { status = "partial", owner = "entities", gaps = "runs on the ocelot and is tested on the wolf and the cat; no test has two ocelots mate" }
+"minecraft:ocelot/behavior.float" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_float_up_in_water"] }
+"minecraft:ocelot/behavior.follow_owner" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf and the cat, but no vanilla event adds the ocelot group that has it, so no ocelot ever does" }
+"minecraft:ocelot/behavior.leap_at_target" = { status = "partial", owner = "entities", gaps = "the leap itself is replayed against BDS on the spider and runs on the ocelot, but no test looks at a ocelot leaping; the per-tick roll and the distance bounds are provisional; the ocelot's target_dist is read without effect" }
+"minecraft:ocelot/behavior.look_at_player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_turn_their_heads_toward_a_nearby_player"] }
 "minecraft:ocelot/behavior.mount_pathing" = { status = "missing", gaps = "only runs while ridden; riding is not implemented" }
-"minecraft:ocelot/behavior.nearest_attackable_target" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/behavior.ocelot_sit_on_block" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:ocelot/behavior.ocelotattack" = { status = "missing", gaps = "not implemented: needs area and special attacks" }
-"minecraft:ocelot/behavior.panic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet", notes = "Unconfirmed natively: the default damage_sources list is the 18-cause legacy list (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:ocelot/behavior.random_stroll" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/behavior.stay_while_sitting" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:ocelot/behavior.teleport_to_owner" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:ocelot/behavior.tempt" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate; ocelot cannot spawn yet" }
-"minecraft:ocelot/breedable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding; ocelot cannot spawn yet" }
-"minecraft:ocelot/collision_box" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/conditional_bandwidth_optimization" = { status = "missing", gaps = "the send cadence a mob gets from these values (crates/unastar/src/entity/mob/components/bandwidth.rs) is not checked for this actor; it is replayed against BDS only for cows and snowballs" }
-"minecraft:ocelot/damage_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet", notes = "Unconfirmed natively: deals_damage defaults to yes (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:ocelot/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:ocelot/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:ocelot/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
+"minecraft:ocelot/behavior.nearest_attackable_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cats_and_ocelots_stalk_and_kill_their_prey"] }
+"minecraft:ocelot/behavior.ocelot_sit_on_block" = { status = "missing", gaps = "accepted without behaviour; no vanilla event adds the ocelot group that has it either" }
+"minecraft:ocelot/behavior.ocelotattack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cats_and_ocelots_stalk_and_kill_their_prey", "crates/unastar/src/entity/mob/tests/cats.rs::an_ocelot_creeps_up_and_sprints_the_last_blocks"], provisional = ["a target is hit while its position is within the mob's width times reach_multiplier", "the path to the prey is searched every 11 ticks"] }
+"minecraft:ocelot/behavior.panic" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::a_hurt_cat_or_ocelot_runs"] }
+"minecraft:ocelot/behavior.random_stroll" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_stroll_within_their_range_around_obstacles"] }
+"minecraft:ocelot/behavior.stay_while_sitting" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf and the cat, but no vanilla event adds the ocelot group that has it, so no ocelot ever does" }
+"minecraft:ocelot/behavior.teleport_to_owner" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf and the cat, but no vanilla event adds the ocelot group that has it, so no ocelot ever does" }
+"minecraft:ocelot/behavior.tempt" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::fish_tempts_wild_cats_and_ocelots"] }
+"minecraft:ocelot/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate" }
+"minecraft:ocelot/breedable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::an_ocelot_that_trusts_belongs_to_nobody"] }
+"minecraft:ocelot/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding" }
+"minecraft:ocelot/collision_box" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons"] }
+"minecraft:ocelot/conditional_bandwidth_optimization" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::far_viewers_get_each_actors_moves_at_its_own_cadence"] }
+"minecraft:ocelot/damage_sensor" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::cats_and_ocelots_take_no_fall_damage"] }
+"minecraft:ocelot/despawn" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_despawn_far_from_players_and_stay_near_them"] }
+"minecraft:ocelot/experience_reward" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_drop_their_loot_and_experience_when_killed_by_a_player"] }
+"minecraft:ocelot/health" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons", "crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_die_of_exactly_their_authored_health"] }
+"minecraft:ocelot/hurt_on_condition" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_kept_in_lava_die_of_it"] }
+"minecraft:ocelot/is_baby" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::babies_are_flagged_half_scale_and_small"] }
+"minecraft:ocelot/is_hidden_when_invisible" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/ocelot.bin" }
+"minecraft:ocelot/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf and the cat, but no vanilla event adds the ocelot group that has it, so no ocelot ever does" }
+"minecraft:ocelot/jump.static" = { status = "partial", owner = "entities", gaps = "jumping is implemented and tested on other mobs; no test makes a ocelot jump" }
 "minecraft:ocelot/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:ocelot/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
-"minecraft:ocelot/loot" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/movement" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/movement.basic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected; ocelot cannot spawn yet" }
-"minecraft:ocelot/navigation.walk" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/offspring" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/physics" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); ocelot cannot spawn yet" }
-"minecraft:ocelot/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
+"minecraft:ocelot/loot" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_drop_their_loot_and_experience_when_killed_by_a_player"] }
+"minecraft:ocelot/movement" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_stroll_within_their_range_around_obstacles"], notes = "The authored speed itself is compared on the wolf and the cat." }
+"minecraft:ocelot/movement.basic" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_stroll_within_their_range_around_obstacles"] }
+"minecraft:ocelot/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected" }
+"minecraft:ocelot/navigation.walk" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_stroll_within_their_range_around_obstacles"] }
+"minecraft:ocelot/offspring" = { status = "partial", owner = "entities", gaps = "tested on the wolf and the cat; no test has two ocelots mate" }
+"minecraft:ocelot/physics" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_fall_and_stay_on_the_ground"] }
+"minecraft:ocelot/pushable_by_block" = { status = "partial", owner = "entities", gaps = "the piston push is tested on the cat, whose box is smaller, not on the ocelot" }
+"minecraft:ocelot/pushable_by_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::overlapping_mobs_push_each_other_apart"] }
 "minecraft:ocelot/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
-"minecraft:ocelot/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/sittable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:ocelot/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/spawn_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/spawn_rules" = { status = "partial", gaps = "ocelot cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
-"minecraft:ocelot/trusting" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:ocelot/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
+"minecraft:ocelot/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::babies_are_flagged_half_scale_and_small"] }
+"minecraft:ocelot/sittable" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf and the cat, but no vanilla event adds the ocelot group that has it, so no ocelot ever does" }
+"minecraft:ocelot/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_have_a_baby_from_their_own_spawn_egg"] }
+"minecraft:ocelot/spawn_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::some_ocelots_arrive_with_two_kittens"] }
+"minecraft:ocelot/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::forests_get_wolves_and_jungles_ocelots"], notes = "adjust_for_weather is not applied." }
+"minecraft:ocelot/trusting" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/cats.rs::an_ocelot_that_trusts_belongs_to_nobody"] }
+"minecraft:ocelot/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::actors_belong_to_their_authored_families"] }
 "minecraft:panda" = { status = "missing", gaps = "not spawnable: needs behavior.avoid_mob_type, behavior.lay_down, behavior.random_sitting, behavior.roll, behavior.scared, behavior.snacking (+6 more)" }
 "minecraft:panda/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet" }
 "minecraft:panda/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet" }
@@ -3200,17 +3200,17 @@
 "minecraft:panda/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet" }
 "minecraft:panda/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet" }
 "minecraft:panda/water_movement" = { status = "partial", owner = "entities", gaps = "implemented (the horizontal drag in water) and replayed on the polar bear, but panda cannot spawn yet" }
-"minecraft:parrot" = { status = "missing", gaps = "not spawnable: needs behavior.follow_mob, behavior.follow_owner, behavior.random_fly, behavior.stay_while_sitting, behavior.teleport_to_owner, can_fly (+7 more)" }
+"minecraft:parrot" = { status = "missing", gaps = "not spawnable: needs behavior.follow_mob, behavior.random_fly, can_fly (+7 more)" }
 "minecraft:parrot/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
 "minecraft:parrot/behavior.find_mount" = { status = "missing", gaps = "riding is not implemented; baby zombie jockeys never mount" }
 "minecraft:parrot/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
 "minecraft:parrot/behavior.follow_mob" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
-"minecraft:parrot/behavior.follow_owner" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:parrot/behavior.follow_owner" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the parrot cannot spawn yet" }
 "minecraft:parrot/behavior.look_at_player" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
 "minecraft:parrot/behavior.panic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet", notes = "Unconfirmed natively: the default damage_sources list is the 18-cause legacy list (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:parrot/behavior.random_fly" = { status = "missing", gaps = "not implemented: needs flying and hovering" }
-"minecraft:parrot/behavior.stay_while_sitting" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:parrot/behavior.teleport_to_owner" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:parrot/behavior.stay_while_sitting" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the parrot cannot spawn yet" }
+"minecraft:parrot/behavior.teleport_to_owner" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the parrot cannot spawn yet" }
 "minecraft:parrot/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate; parrot cannot spawn yet" }
 "minecraft:parrot/can_fly" = { status = "partial", owner = "entities", gaps = "the CANFLY flag is replicated (verified on the bat); the parrot cannot spawn yet" }
 "minecraft:parrot/collision_box" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
@@ -3220,11 +3220,11 @@
 "minecraft:parrot/entity_sensor" = { status = "missing", gaps = "component behaviour not implemented" }
 "minecraft:parrot/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
 "minecraft:parrot/game_event_movement_tracking" = { status = "missing", gaps = "game events and vibrations are not implemented; no movement vibrations are emitted" }
-"minecraft:parrot/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:parrot/healable" = { status = "missing", gaps = "not implemented: items with effects (the cookie's fatal poison) are rejected" }
 "minecraft:parrot/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:parrot/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
 "minecraft:parrot/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
-"minecraft:parrot/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:parrot/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the parrot cannot spawn yet" }
 "minecraft:parrot/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
 "minecraft:parrot/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:parrot/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
@@ -3236,9 +3236,9 @@
 "minecraft:parrot/physics" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
 "minecraft:parrot/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); parrot cannot spawn yet" }
 "minecraft:parrot/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
-"minecraft:parrot/sittable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:parrot/sittable" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the parrot cannot spawn yet" }
 "minecraft:parrot/spawn_rules" = { status = "partial", gaps = "parrot cannot spawn yet, so drawn entries spawn nothing; the native spawn check of parrot's class is not modelled; no weather, so adjust_for_weather has no effect" }
-"minecraft:parrot/tameable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:parrot/tameable" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the parrot cannot spawn yet" }
 "minecraft:parrot/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
 "minecraft:parrot/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
 "minecraft:pig" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/passive.rs::spawned_adult_pig_add_actor_matches_native_summon"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/pig.bin", notes = "Sub-row gaps: riding (saddled pigs cannot be ridden), lightning conversion, leads, no drowning. Built-in constants (entity/mob/constants.rs) were confirmed on the 26.30 game build, not yet re-checked on 1.26.51 (see docs/research/mob-runtime-constants.md)." }
@@ -3423,7 +3423,7 @@
 "minecraft:sheep/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/interaction.rs::cow_spawn_egg_on_a_cow_spawns_a_calf"] }
 "minecraft:sheep/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::grass_plains_spawn_animal_herds_in_daylight", "crates/unastar/src/entity/spawning/tests.rs::animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes", "crates/unastar/src/entity/spawning/tests.rs::the_animal_cap_stops_spawning", "crates/unastar/src/entity/spawning/tests.rs::world_generation_places_herds_in_fresh_animal_chunks", "crates/unastar/tests/mob_e2e.rs::natural_spawning_populates_new_chunks_over_loopback"], notes = "There is no weather, so adjust_for_weather has no effect (entity backlog 4-5)." }
 "minecraft:sheep/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/definition/families.rs::group_replacement_and_removal_do_not_union_or_restore_memberships", "crates/unastar/src/entity/mob/tests/zombie.rs::zombie_targets_a_survival_player_and_hits_on_the_native_cooldown"] }
-"minecraft:skeleton_horse" = { status = "missing", gaps = "not spawnable: needs behavior.player_ride_tamed, behavior.skeleton_horse_trap, can_power_jump, horse.jump_strength, input_ground_controlled, is_tamed (+1 more)" }
+"minecraft:skeleton_horse" = { status = "missing", gaps = "not spawnable: needs behavior.player_ride_tamed, behavior.skeleton_horse_trap, can_power_jump, horse.jump_strength, input_ground_controlled (+1 more)" }
 "minecraft:skeleton_horse/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but skeleton_horse cannot spawn yet" }
 "minecraft:skeleton_horse/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
 "minecraft:skeleton_horse/behavior.follow_parent" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but skeleton_horse cannot spawn yet" }
@@ -3446,7 +3446,7 @@
 "minecraft:skeleton_horse/input_ground_controlled" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:skeleton_horse/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but skeleton_horse cannot spawn yet" }
 "minecraft:skeleton_horse/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but skeleton_horse cannot spawn yet" }
-"minecraft:skeleton_horse/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:skeleton_horse/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the skeleton_horse cannot spawn yet" }
 "minecraft:skeleton_horse/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but skeleton_horse cannot spawn yet" }
 "minecraft:skeleton_horse/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:skeleton_horse/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
@@ -3464,7 +3464,7 @@
 "minecraft:skeleton_horse/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but skeleton_horse cannot spawn yet" }
 "minecraft:skeleton_horse/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but skeleton_horse cannot spawn yet" }
 "minecraft:skeleton_horse/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
-"minecraft:sniffer" = { status = "missing", gaps = "not spawnable: needs behavior.random_search_and_dig, behavior.timer_flag_1, behavior.timer_flag_2, behavior.timer_flag_3, follow_range, healable (+2 more)" }
+"minecraft:sniffer" = { status = "missing", gaps = "not spawnable: needs behavior.random_search_and_dig, behavior.timer_flag_1, behavior.timer_flag_2, behavior.timer_flag_3, follow_range (+2 more)" }
 "minecraft:sniffer/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
 "minecraft:sniffer/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
 "minecraft:sniffer/behavior.breed" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
@@ -3485,7 +3485,7 @@
 "minecraft:sniffer/conditional_bandwidth_optimization" = { status = "missing", gaps = "the send cadence a mob gets from these values (crates/unastar/src/entity/mob/components/bandwidth.rs) is not checked for this actor; it is replayed against BDS only for cows and snowballs" }
 "minecraft:sniffer/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
 "minecraft:sniffer/follow_range" = { status = "partial", owner = "entities", gaps = "implemented (the target keep distance) and tested on the zombie pigman, but sniffer cannot spawn yet" }
-"minecraft:sniffer/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:sniffer/healable" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the sniffer cannot spawn yet" }
 "minecraft:sniffer/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:sniffer/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
 "minecraft:sniffer/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
@@ -3645,7 +3645,7 @@
 "minecraft:sulfur_cube/uses_uniform_air_drag" = { status = "partial", owner = "entities", gaps = "the flag is replicated; no test, and no spawnable actor uses it; sulfur_cube cannot spawn yet" }
 "minecraft:sulfur_cube/variable_max_auto_step" = { status = "partial", owner = "entities", gaps = "implemented (base_value as the step height, replayed on the enderman); controlled_value and jump_prevented_value have no effect (no riding, nothing prevents jumping); sulfur cube cannot spawn yet" }
 "minecraft:sulfur_cube/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sulfur_cube cannot spawn yet" }
-"minecraft:trader_llama" = { status = "missing", gaps = "not spawnable: needs behavior.follow_caravan, behavior.ranged_attack, behavior.run_around_like_crazy, equippable, follow_range, healable (+8 more)" }
+"minecraft:trader_llama" = { status = "missing", gaps = "not spawnable: needs behavior.follow_caravan, behavior.ranged_attack, behavior.run_around_like_crazy, equippable, follow_range (+8 more)" }
 "minecraft:trader_llama/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but trader_llama cannot spawn yet" }
 "minecraft:trader_llama/angry" = { status = "partial", owner = "entities", gaps = "implemented and tested on the zombie pigman (spreading, calm, sounds on the zoglin, filters, broadcast targets, spreading on hits and while dying), but trader_llama cannot spawn yet" }
 "minecraft:trader_llama/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
@@ -3673,7 +3673,7 @@
 "minecraft:trader_llama/equippable" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:trader_llama/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but trader_llama cannot spawn yet" }
 "minecraft:trader_llama/follow_range" = { status = "partial", owner = "entities", gaps = "implemented (the target keep distance) and tested on the zombie pigman, but trader_llama cannot spawn yet" }
-"minecraft:trader_llama/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:trader_llama/healable" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the trader_llama cannot spawn yet" }
 "minecraft:trader_llama/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but trader_llama cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:trader_llama/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but trader_llama cannot spawn yet" }
 "minecraft:trader_llama/interact" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but trader_llama cannot spawn yet" }
@@ -3681,7 +3681,7 @@
 "minecraft:trader_llama/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but trader_llama cannot spawn yet" }
 "minecraft:trader_llama/is_chested" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:trader_llama/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but trader_llama cannot spawn yet" }
-"minecraft:trader_llama/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:trader_llama/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the trader_llama cannot spawn yet" }
 "minecraft:trader_llama/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but trader_llama cannot spawn yet" }
 "minecraft:trader_llama/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:trader_llama/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
@@ -3750,68 +3750,68 @@
 "minecraft:turtle/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but turtle cannot spawn yet" }
 "minecraft:turtle/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:turtle/water_movement" = { status = "partial", owner = "entities", gaps = "implemented (the horizontal drag in water) and replayed on the polar bear, but turtle cannot spawn yet" }
-"minecraft:wolf" = { status = "missing", gaps = "not spawnable: needs behavior.avoid_mob_type, behavior.beg, behavior.follow_owner, behavior.leap_at_target, behavior.owner_hurt_by_target, behavior.owner_hurt_target (+6 more)" }
-"minecraft:wolf/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/angry" = { status = "partial", owner = "entities", gaps = "implemented and tested on the zombie pigman (spreading, calm, sounds on the zoglin, filters, broadcast targets, spreading on hits and while dying), but wolf cannot spawn yet" }
-"minecraft:wolf/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
+"minecraft:wolf" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons", "crates/unastar/src/entity/mob/tests/pets.rs::bones_tame_a_wolf", "crates/unastar/src/entity/mob/tests/pets.rs::a_hurt_wolf_turns_its_pack_on_the_attacker", "crates/unastar/src/entity/mob/tests/pets.rs::a_pup_has_its_parents_owner_coat_and_mixed_collar", "crates/unastar/src/entity/mob/tests/pets.rs::a_saved_pet_keeps_its_owner_collar_and_pose"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/wolf.bin", notes = "Only the AddActor is compared with BDS: no capture has a tamed or fighting wolf, and what ours does there is listed as provisional in the sub-rows. Sub-row gaps: wolf armour, leads and riding are not implemented, no llama to avoid, no drowning; the shaking after a swim and the class's angry, whining and panting sounds are not implemented." }
+"minecraft:wolf/ageable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::meat_makes_a_pup_grow_up_sooner"] }
+"minecraft:wolf/ambient_sound_interval" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::ambient_sounds_follow_their_conditions"] }
+"minecraft:wolf/angry" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_hurt_wolf_turns_its_pack_on_the_attacker"] }
+"minecraft:wolf/attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::bones_tame_a_wolf", "crates/unastar/src/entity/mob/tests/pets.rs::a_wolf_avenges_its_owner", "crates/unastar/src/entity/mob/tests/pets.rs::a_wild_wolf_hunts_sheep_and_not_cows"] }
 "minecraft:wolf/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
-"minecraft:wolf/behavior.avoid_mob_type" = { status = "partial", owner = "entities", gaps = "implemented (replayed against BDS on the skeleton); wolf cannot spawn yet, and goal-level distances, sounds, remove_target, on_escape_event, probability_per_strength and check_if_outnumbered are rejected" }
-"minecraft:wolf/behavior.beg" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:wolf/behavior.breed" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/behavior.follow_owner" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:wolf/behavior.hurt_by_target" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/behavior.leap_at_target" = { status = "partial", owner = "entities", gaps = "implemented on the spider (the melee goal keeps a chasing spider from leaping), but wolf cannot spawn yet" }
-"minecraft:wolf/behavior.look_at_player" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/behavior.melee_box_attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
+"minecraft:wolf/behavior.avoid_mob_type" = { status = "partial", owner = "entities", gaps = "compiled, but no llama can spawn yet, so there is nothing to avoid; probability_per_strength is read without effect" }
+"minecraft:wolf/behavior.beg" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_wolf_begs_for_food"], provisional = ["look_time is read as ticks (the pack writes 20 to 40; the published schema says seconds, with a default of 2 to 4)"] }
+"minecraft:wolf/behavior.breed" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_pup_has_its_parents_owner_coat_and_mixed_collar"] }
+"minecraft:wolf/behavior.float" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_float_up_in_water"] }
+"minecraft:wolf/behavior.follow_owner" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_sitting_pet_stays_and_a_standing_one_walks_to_its_owner", "crates/unastar/src/entity/mob/tests/pets.rs::a_far_wolf_teleports_onto_safe_ground_beside_its_owner", "crates/unastar/src/entity/mob/tests/pets.rs::a_wolf_does_not_teleport_without_a_safe_place"], provisional = ["a pet 12 or more blocks away teleports instead of walking", "10 random places per try, one block up or down, on x and z within stop_distance + 1 blocks", "the path to the owner is searched every 11 ticks", "a dead or spectating owner is not followed"] }
+"minecraft:wolf/behavior.hurt_by_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::hurt_mobs_turn_on_the_cow_that_hurt_them", "crates/unastar/src/entity/mob/tests/pets.rs::a_pet_spares_its_owner_and_the_owners_pets"], provisional = ["a pet never fights its owner or its owner's other pets"] }
+"minecraft:wolf/behavior.leap_at_target" = { status = "partial", owner = "entities", gaps = "the leap itself is replayed against BDS on the spider and runs on the wolf, but no test looks at a wolf leaping; the per-tick roll and the distance bounds are provisional" }
+"minecraft:wolf/behavior.look_at_player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_turn_their_heads_toward_a_nearby_player"] }
+"minecraft:wolf/behavior.melee_box_attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_wild_wolf_hunts_sheep_and_not_cows", "crates/unastar/src/entity/mob/tests/pets.rs::a_wolf_avenges_its_owner"] }
 "minecraft:wolf/behavior.mount_pathing" = { status = "missing", gaps = "only runs while ridden; riding is not implemented" }
-"minecraft:wolf/behavior.nearest_attackable_target" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/behavior.owner_hurt_by_target" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:wolf/behavior.owner_hurt_target" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:wolf/behavior.panic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet", notes = "Unconfirmed natively: the default damage_sources list is the 18-cause legacy list (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:wolf/behavior.random_stroll" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/behavior.stay_while_sitting" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:wolf/behavior.teleport_to_owner" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:wolf/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate; wolf cannot spawn yet" }
-"minecraft:wolf/breedable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding; wolf cannot spawn yet" }
-"minecraft:wolf/collision_box" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/color" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/conditional_bandwidth_optimization" = { status = "missing", gaps = "the send cadence a mob gets from these values (crates/unastar/src/entity/mob/components/bandwidth.rs) is not checked for this actor; it is replayed against BDS only for cows and snowballs" }
-"minecraft:wolf/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/environment_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:wolf/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:wolf/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/interact" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/is_dyeable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:wolf/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
+"minecraft:wolf/behavior.nearest_attackable_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_wild_wolf_hunts_sheep_and_not_cows"], notes = "Tested on a sheep; skeletons, rabbits, foxes and baby turtles go through the same authored filters." }
+"minecraft:wolf/behavior.owner_hurt_by_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_wolf_avenges_its_owner"], provisional = ["a pet joins a fight within 60 ticks of the hit, once per hit", "creepers and ghasts are left alone", "players are left alone while the pvp game rule is off"] }
+"minecraft:wolf/behavior.owner_hurt_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_wolf_attacks_what_its_owner_hits"], provisional = ["a pet joins a fight within 60 ticks of the hit, once per hit", "creepers and ghasts are left alone", "players are left alone while the pvp game rule is off"] }
+"minecraft:wolf/behavior.panic" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_burning_wolf_panics"] }
+"minecraft:wolf/behavior.random_stroll" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_stroll_within_their_range_around_obstacles"] }
+"minecraft:wolf/behavior.stay_while_sitting" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_sitting_pet_stays_and_a_standing_one_walks_to_its_owner"] }
+"minecraft:wolf/behavior.teleport_to_owner" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_fighting_wolf_teleports_to_a_far_owner"], provisional = ["10 random places per try, one block up or down, on x and z within stop_distance + 1 blocks"] }
+"minecraft:wolf/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate" }
+"minecraft:wolf/breedable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::food_heals_a_hurt_wolf_and_then_makes_it_breed", "crates/unastar/src/entity/mob/tests/pets.rs::a_pup_has_its_parents_owner_coat_and_mixed_collar"] }
+"minecraft:wolf/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding" }
+"minecraft:wolf/collision_box" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons"] }
+"minecraft:wolf/color" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::bones_tame_a_wolf", "crates/unastar/src/entity/mob/tests/pets.rs::a_saved_pet_keeps_its_owner_collar_and_pose"] }
+"minecraft:wolf/conditional_bandwidth_optimization" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::far_viewers_get_each_actors_moves_at_its_own_cadence"] }
+"minecraft:wolf/despawn" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_despawn_far_from_players_and_stay_near_them"] }
+"minecraft:wolf/environment_sensor" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::bones_tame_a_wolf"] }
+"minecraft:wolf/experience_reward" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_drop_their_loot_and_experience_when_killed_by_a_player"] }
+"minecraft:wolf/healable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::food_heals_a_hurt_wolf_and_then_makes_it_breed"], provisional = ["clownfish means tropical_fish (the other legacy names are measured)", "a hurt pet is healed before the same food ages or breeds it"] }
+"minecraft:wolf/health" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons", "crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_die_of_exactly_their_authored_health", "crates/unastar/src/entity/mob/tests/pets.rs::bones_tame_a_wolf"] }
+"minecraft:wolf/hurt_on_condition" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_kept_in_lava_die_of_it"] }
+"minecraft:wolf/interact" = { status = "partial", owner = "entities", gaps = "the rows that put on, take off and repair wolf armour are left out: no mob has a body armour slot, and how much damage the armour takes for the wolf is not measured" }
+"minecraft:wolf/is_baby" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::babies_are_flagged_half_scale_and_small"] }
+"minecraft:wolf/is_dyeable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_pup_has_its_parents_owner_coat_and_mixed_collar", "crates/unastar/src/entity/mob/tests/pets.rs::a_saved_pet_keeps_its_owner_collar_and_pose"], provisional = ["any player may dye the collar, not only the owner"] }
+"minecraft:wolf/is_hidden_when_invisible" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/wolf.bin" }
+"minecraft:wolf/is_tamed" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::bones_tame_a_wolf"] }
+"minecraft:wolf/jump.static" = { status = "partial", owner = "entities", gaps = "jumping is implemented and tested on other mobs; no test makes a wolf jump" }
 "minecraft:wolf/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:wolf/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
-"minecraft:wolf/loot" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/movement" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/movement.basic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected; wolf cannot spawn yet" }
-"minecraft:wolf/navigation.walk" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/offspring" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/on_target_acquired" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/physics" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); wolf cannot spawn yet" }
-"minecraft:wolf/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
+"minecraft:wolf/loot" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_drop_their_loot_and_experience_when_killed_by_a_player"] }
+"minecraft:wolf/movement" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolves_and_cats_stroll_at_their_authored_speed"] }
+"minecraft:wolf/movement.basic" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_stroll_within_their_range_around_obstacles"] }
+"minecraft:wolf/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected" }
+"minecraft:wolf/navigation.walk" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_stroll_within_their_range_around_obstacles"] }
+"minecraft:wolf/offspring" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_pup_has_its_parents_owner_coat_and_mixed_collar"], provisional = ["a baby gets the variant of a random parent", "a baby's colour is the dye its parents' two dyes craft into, else a random parent's"] }
+"minecraft:wolf/on_target_acquired" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::a_hurt_wolf_turns_its_pack_on_the_attacker"] }
+"minecraft:wolf/physics" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_fall_and_stay_on_the_ground"] }
+"minecraft:wolf/pushable_by_block" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::a_piston_pushes_every_pushable_mob_ahead_of_its_head"] }
+"minecraft:wolf/pushable_by_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::overlapping_mobs_push_each_other_apart"] }
 "minecraft:wolf/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
-"minecraft:wolf/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/sittable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:wolf/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/spawn_rules" = { status = "partial", gaps = "wolf cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
-"minecraft:wolf/tameable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:wolf/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/uses_legacy_friction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
+"minecraft:wolf/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::babies_are_flagged_half_scale_and_small"] }
+"minecraft:wolf/sittable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::only_the_owner_makes_a_wolf_sit_and_stand", "crates/unastar/src/entity/mob/tests/pets.rs::a_hurt_pet_stands_up"], provisional = ["a hurt pet stands up"] }
+"minecraft:wolf/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::mobs_have_a_baby_from_their_own_spawn_egg"] }
+"minecraft:wolf/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::forests_get_wolves_and_jungles_ocelots"], notes = "The woods wolf of the forest is spawned; the other eight rules use the same conditions. adjust_for_weather is not applied." }
+"minecraft:wolf/tameable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::bones_tame_a_wolf", "crates/unastar/src/entity/mob/tests/pets.rs::a_far_dead_or_unidentified_player_cannot_tame_or_command"], provisional = ["a tamed mob sits down at once"] }
+"minecraft:wolf/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::actors_belong_to_their_authored_families"] }
+"minecraft:wolf/uses_legacy_friction" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::wolf_cat_and_ocelot_add_actors_match_the_native_summons"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/wolf.bin" }
+"minecraft:wolf/variant" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/pets.rs::the_biome_picks_a_wolfs_coat"] }
 "minecraft:zombie_horse" = { status = "missing", gaps = "not spawnable: needs addrider, behavior.player_ride_tamed, behavior.run_around_like_crazy, buoyant, can_power_jump, equippable (+6 more)" }
 "minecraft:zombie_horse/addrider" = { status = "partial", owner = "entities", gaps = "accepted without behaviour on the spiders: riding is not implemented, but zombie_horse cannot spawn yet" }
 "minecraft:zombie_horse/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_horse cannot spawn yet" }
@@ -3835,7 +3835,7 @@
 "minecraft:zombie_horse/environment_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_horse cannot spawn yet" }
 "minecraft:zombie_horse/equippable" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:zombie_horse/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_horse cannot spawn yet" }
-"minecraft:zombie_horse/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:zombie_horse/healable" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the zombie_horse cannot spawn yet" }
 "minecraft:zombie_horse/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_horse cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:zombie_horse/horse.jump_strength" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:zombie_horse/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_horse cannot spawn yet" }
@@ -3845,7 +3845,7 @@
 "minecraft:zombie_horse/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_horse cannot spawn yet" }
 "minecraft:zombie_horse/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_horse cannot spawn yet" }
 "minecraft:zombie_horse/is_saddled" = { status = "partial", owner = "entities", gaps = "saddling sets the SADDLED flag through the interact row, untested; saddled mobs cannot be ridden; zombie_horse cannot spawn yet" }
-"minecraft:zombie_horse/is_tamed" = { status = "missing", gaps = "not implemented: needs taming and owners" }
+"minecraft:zombie_horse/is_tamed" = { status = "partial", owner = "entities", gaps = "implemented and tested on the wolf, but the zombie_horse cannot spawn yet" }
 "minecraft:zombie_horse/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_horse cannot spawn yet" }
 "minecraft:zombie_horse/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
 "minecraft:zombie_horse/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
