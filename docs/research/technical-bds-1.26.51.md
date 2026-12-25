@@ -776,3 +776,25 @@ Ours (#211): the same rules, but the first step waits 60 to 120 ticks, and the r
 - A red mushroom pops off in the first two (14 and 13) and stands from 12 on.
 
 Ours (#211) spreads it alike.
+
+## The order of one client's packets
+
+Asked for batch 8 (decision 0045, `openspec/changes/ordered-packet-apply`). Three scripted players in one process (`order_probe`) decide the order and the batches of what they send within one tick; `tools/bds-sweep/pvp_race.py`, cases `switch-hit`,
+`switch-other`, `silent` and `step`; read with `packet_order_table.py`. **One session so far, 4 or 5 trials a variant, each variant with one outcome only.**
+
+**One queue a player: a switch of the hotbar slot (`MobEquipment`), an attack and what else the player does wait for its next `PlayerAuthInput` and then happen in the order they were sent, before that input.** On lines of their own or in one batch,
+whatever stands between them, it is the same.
+
+| Sent in one tick (slot 0 empty, slot 1 a diamond sword, 0 selected) | What comes of it |
+|---|---|
+| attack naming slot 0, switch | a hit of 1; viewers are told the hit, then the sword |
+| switch, attack naming slot 1 | viewers are told the sword, then a hit of 8 |
+| switch, attack naming slot 0; or attack naming slot 1, switch | **no hit** |
+| switch, attack naming slot 1, switch back | sword, a hit of 8, empty hand |
+| any of these, and no input for 5 ticks | the same, all of it with the next input |
+| a switch alone, and no input for 5 ticks | **viewers are told of it with the next input** |
+| the right slot with another slot's item, or the other way round | no hit |
+
+- So an attack must name the slot **and** the item the player holds when its turn comes. The input may stand anywhere between them: only the order of the switch and the attack counts. A cow is the same as a player.
+- **Attacks without inputs** [`silent`]: 6 attacks 10, 11 or 20 ticks apart, 12 attacks 5 apart, 60 attacks in 60 ticks and 40 attacks 11 apart, then one input: all come at once, each makes its sound, and **exactly one hits**. Chat in between changes nothing.
+- **The hurt time counts from the tick in which an attack is carried out, not from the one in which it arrived**: two attacks that arrive 9 ticks apart and are carried out 14 apart both hit; arriving 12 apart and carried out 6 apart, only the first does.

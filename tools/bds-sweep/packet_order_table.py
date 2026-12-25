@@ -1,10 +1,11 @@
 """What came of each packet order: the trials of an `order_probe` capture of `pvp_race_scripts.py`, by variant.
 
-    python tools/bds-sweep/packet_order_table.py EVENTS [EVENTS ...] [--case NAME] [--raw]
+    python tools/bds-sweep/packet_order_table.py EVENTS [EVENTS ...] [--case NAME] [--raw | --short]
 
 One line a variant with every outcome and how often it came, over all captures. An outcome is what the server sent from the race tick on until 19 ticks
 later, in its order, without the ticks: `C` is the bystander's view (hits, health, motion, sounds, blocks, things that appear, what A holds), `A` what
-only the attacker was told (its slots, answers to its requests, corrections). `--raw` keeps the ticks and the bursts. Trials in which BDS stalled for
+only the attacker was told (its slots, answers to its requests, corrections). `--raw` keeps the ticks and the bursts, `--short` only
+hits, health, what is held, thrown, placed, broken and dropped, and answers. Trials in which BDS stalled for
 more than 150 ms are left out.
 """
 
@@ -53,8 +54,6 @@ class Reader:
         if name == 'AddActor':
             kind = re.search(r'actor_type: \w*\(?"minecraft:(\w+)"', debug)
             self.names[int(re.search(r'target_runtime_id: ActorRuntimeId \{ actor_runtime_id: (\d+)', debug)[1])] = kind[1] if kind else 'actor'
-            if kind:
-                self.last_health.pop(kind[1], None)
             return (who, f'{kind[1]} appears') if who == 'C' and kind and kind[1] != 'cow' else None
         if name == 'AddItemActor':
             return (who, f'drops {item(debug)}') if who == 'C' else None
@@ -65,7 +64,7 @@ class Reader:
                 return who, f'{whom} {event[1].lower()}'
             if name == 'UpdateAttributes' and 'minecraft:health"' in debug:
                 value, most = (float(v) for v in re.search(r'current_value: ([-\d.e]+), default_min_value: [-\d.e]+, default_max_value: ([-\d.e]+), default_value: [-\d.e]+, name: "minecraft:health"', debug).groups())
-                before, self.last_health[whom] = self.last_health.get(whom, most), value
+                before, self.last_health[target[1]] = self.last_health.get(target[1], most), value
                 return (who, f'{whom} loses {round(before - value, 2):g}') if before > value else None
             if name == 'SetActorMotion':
                 x, y, z = (round(float(v), 2) for v in VEC.search(debug).groups())
@@ -138,18 +137,24 @@ def trials(path: Path):
             current['events'].append((record['tick'] - current['tick'], burst, *told))
 
 
+# What `--short` leaves out: it follows from the rest, or comes with every transaction.
+ASIDE = re.compile(r'whole inventory|sound |moves |xp_orb|corrected|told |slot ')
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('events', type=Path, nargs='+')
     parser.add_argument('--case')
     parser.add_argument('--raw', action='store_true')
+    parser.add_argument('--short', action='store_true')
     args = parser.parse_args()
     table: dict[tuple[str, str], collections.Counter] = collections.defaultdict(collections.Counter)
     for path in args.events:
         for trial in list(trials(path)):
             if args.case and trial['case'] != args.case:
                 continue
-            words = [f'+{tick}/{burst} {who}: {what}' if args.raw else f'{who}: {what}' for tick, burst, who, what in trial['events']]
+            words = [f'+{tick}/{burst} {who}: {what}' if args.raw else f'{who}: {what}' for tick, burst, who, what in trial['events']
+                     if not (args.short and ASIDE.search(what))]
             table[trial['case'], trial['variant']]['STALLED' if trial['stalled'] else ' | '.join(words) or 'nothing'] += 1
     for (case, variant), outcomes in table.items():
         print(f'{case} {variant}')
