@@ -1,6 +1,7 @@
 """What BDS does with an input that has a number in it that is none, field by field (for #313).
 
-    python tools/bds-sweep/odd_numbers.py OUT_DIR [--commit]
+    python tools/bds-sweep/odd_numbers.py OUT_DIR
+    python tools/bds-sweep/odd_numbers.py --commit OUT_DIR OUT_DIR
 
 `order_probe` sends ten such inputs in a row, standing and walking, after ten good ones and before ten more. A variant that ends the connection is noted and the
 rest go on in a new session. Per variant: whether the player stayed connected, how far BDS's own copy of it went during the ten good inputs, the ten odd ones and the
@@ -80,9 +81,17 @@ def read(events: Path) -> dict[str, dict]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('out', type=Path)
-    parser.add_argument('--commit', action='store_true')
+    parser.add_argument('out', type=Path, nargs='?')
+    parser.add_argument('--commit', type=Path, nargs=2)
     args = parser.parse_args()
+    if args.commit:
+        import backlog_tables
+        one, two = (json.loads((folder / 'odd-numbers.json').read_text(encoding='utf-8')) for folder in args.commit)
+        text = '{\n' + ',\n'.join(f' {json.dumps(name)}: {json.dumps([one[name], two[name]])}' for name in one) + '\n}\n'
+        backlog_tables.commit('technical_odd_numbers', 'technical/odd_numbers.json', text, len(one), args.commit,
+                              'ten inputs in a row with one field that is no number, after ten good ones and before ten more, by a player that stands or walks to +x: whether it stayed connected, how often BDS corrected it, '
+                              'and how far its own copy went in the ten good, the ten odd and the ten good ones after (read a step early or late now and then), one entry a session')
+        return
     left, table = list(variants()), {}
     for session in range(12):
         if not left:
@@ -104,11 +113,6 @@ def main() -> None:
     text = '{\n' + ',\n'.join(f' {json.dumps(name)}: {json.dumps(row)}' for name, row in table.items()) + '\n}\n'
     (args.out / 'odd-numbers.json').write_text(text, encoding='utf-8', newline='\n')
     print(text)
-    if args.commit:
-        import backlog_tables
-        backlog_tables.commit('technical_odd_numbers', 'technical/odd_numbers.json', text, len(table), [args.out],
-                              'ten inputs in a row with one field that is no number, after ten good ones and before ten more, by a player that stands or walks to +x: whether it stayed connected, how often BDS corrected it, '
-                              'and how far its own copy went in the ten good, the ten odd and the ten good ones after')
 
 
 if __name__ == '__main__':

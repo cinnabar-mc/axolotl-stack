@@ -8861,6 +8861,29 @@
     }
    ]
   },
+  "technical_odd_numbers": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/odd_numbers.json",
+     "rows": 42,
+     "sha256": "e720c80e9da2aa691ce9099b3c654051fb2fb50cfa617621e52efba97658bc4f"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at b0d83e2d7b26240748ac0ffe93b051d2c793837f",
+   "method": "ten inputs in a row with one field that is no number, after ten good ones and before ten more, by a player that stands or walks to +x: whether it stayed connected, how often BDS corrected it, and how far its own copy went in the ten good, the ten odd and the ten good ones after (read a step early or late now and then), one entry a session",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "odd1",
+     "items": 42
+    },
+    {
+     "dir": "odd2",
+     "items": 42
+    }
+   ]
+  },
   "technical_order_commands_few": {
    "bds_version": "1.26.51",
    "files": [

@@ -349,6 +349,14 @@ Played by this rule outside BDS every scenario of both sessions comes out within
 
 A player that walks up to where a stone or a door has just come is stopped by it as by any other. One a door shuts in walks out through it either way.
 
+## Inputs with a number that is none
+
+Measured on 2026-12-25 for #313: `tools/bds-sweep/odd_numbers.py`, ten such inputs in a row by a player that stands or walks, two sessions, `technical/odd_numbers.json`.
+
+**A NaN or an infinite number in any of these fields has BDS drop the whole input**: pitch, yaw, head yaw, position x and y, `pos_delta` y, `move_vector` y, and **also `interact_rotation`, `analog_move_vector`, `raw_move_vector` and `camera_orientation`**. Its copy of the
+player stands still for as many inputs, is not corrected for it, and goes on with the next good input at nearly full speed (2.06 in ten against 2.16). Nobody is disconnected. **The one exception is `vehicle_rotation` of a player that does not ride**: that input counts as any
+other. Whether BDS drops it for somebody who rides was not asked.
+
 ## Not measured
 
 - Riptide, dolphins, and standing on boats and shulkers.
