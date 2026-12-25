@@ -4,7 +4,7 @@
 const P = 'BDSSweep';
 export const options = { players: [P], stand: [[8.5, -60, 8.5, 0, 0]], settle: 40, first: [8, 8] };
 export const scenarios = {};
-const LENGTH = 50;
+const LENGTH = 90;
 const NUGGETS = 1346;
 const PLANKS = 715;
 const TRIALS = {
@@ -29,8 +29,16 @@ const TRIALS = {
   'swap, hotbar': ['request swap hotbar:0 hotbar:5 ;'],
   'planks, one request, table': [`request take 1 combined:1 grid:32 ; craft ${PLANKS} 1 ; consume 1 grid:32@self ; take 4 created:50@self combined:5 ;`, undefined, 'table'],
   'planks, two packets, table': ['request take 1 hotbar:1 grid:32 ;', `request craft ${PLANKS} 1 ; consume 1 grid:32 ; take 4 created:50@self hotbar:5 ;`, 'table'],
+  'swap, nothing in the first': ['request swap combined:5 combined:0 ;'],
+  'swap, two stacks': ['request swap combined:0 combined:1 ;'],
+  // What is left behind, asked for afterwards: `{tick: order}`.
+  'the rest of a craft, asked for next': ['request take 2 combined:0 grid:28 ;', 'request craft 1346 2 ; consume 2 grid:28 ; take 9 created:50@self combined:5 ;', undefined, { 32: 'request take 9 created:50 combined:6 ;' }],
+  'left in the grid, the screen closed and opened': ['request take 2 combined:0 grid:28 ;', undefined, undefined, { 48: 'open-inventory', 56: 'resync', 64: 'request take 2 grid:28 combined:6 ;', 76: 'close-inventory' }],
+  'left on the cursor, the screen closed and opened': ['request take 2 combined:0 cursor:0 ;', undefined, undefined, { 48: 'open-inventory', 56: 'resync', 64: 'request place 2 cursor:0 combined:6 ;', 76: 'close-inventory' }],
+  'left in a table, the screen closed, the inventory opened': ['request take 2 combined:0 grid:32 ;', undefined, 'table', { 48: 'open-inventory', 56: 'resync', 64: 'request take 2 grid:32 combined:6 ;', 76: 'close-inventory' }],
+  'left in a table, the screen closed and opened': ['request take 2 combined:0 grid:32 ;', undefined, 'table', { 48: `use-on 8 -60 10 1`, 56: 'resync', 64: 'request take 2 grid:32 combined:6 ;', 76: 'close-inventory' }],
 };
-Object.entries(TRIALS).forEach(([name, [first, second, table]], i) => {
+Object.entries(TRIALS).forEach(([name, [first, second, table, later = {}]], i) => {
   scenarios[name] = {
     origin: [8, -60, 8],
     shift: i * LENGTH,
@@ -51,9 +59,12 @@ Object.entries(TRIALS).forEach(([name, [first, second, table]], i) => {
       20: (c) => c.order(P, first),
       26: (c) => second && c.order(P, second),
       36: (c) => c.order(P, 'close-inventory'),
+      ...Object.fromEntries(Object.entries(later).map(([tick, text]) => [tick, (c) => c.order(P, text)])),
     },
     each(c, t) {
-      if (t >= 14) c.change('carried', c.carried(P));
+      if (t < 14) return;
+      c.change('carried', c.carried(P));
+      c.change('on the cursor', c.player(P).getComponent('minecraft:cursor_inventory')?.item?.typeId ?? 'nothing');
       if (t === LENGTH - 3) c.note('on the ground', c.dimension.getEntities({ type: 'minecraft:item' }).map((e) => c.stackOf(e)));
       if (t === LENGTH - 3) c.dimension.getEntities({ type: 'minecraft:item' }).forEach((e) => e.remove());
     },

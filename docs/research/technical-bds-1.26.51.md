@@ -526,6 +526,16 @@ kills every wave 200 ticks after it came; no zombie or golem near]
 
 Ours (#204) waits 600 ticks before the first wave instead of 300, shows the end for 200 instead of 600, and has nobody ring the bell.
 
+### A bell without a raid
+
+[`raid_bell`: the same village; the player rings the bell, once in peace and once with a pillager that cannot move 24 blocks away; two sessions]
+
+- Rung by a player it sends **every villager home**, also from 32 blocks away, at a run: within 20 ticks the first time, after 60 to 80 the second, in
+  both sessions. Each stays at its bed for about 600 ticks from its arrival and then goes on with its day.
+- **The pillager alone changes nothing**: no villager hides in the 400 ticks it stood there before the bell rang, and nobody rings it.
+
+Ours: villagers do not hide, whoever rings (known gap, `mob/components/mod.rs`).
+
 ## Beacons, conduits, frost and light from the side (for #211)
 
 ### Beacons

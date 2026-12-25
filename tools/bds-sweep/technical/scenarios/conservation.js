@@ -119,7 +119,8 @@ const request = (c, name, text) => {
     } else if (how === 'swap') {
       const [a, b] = [sheet.find(rest[0], 1), sheet.find(rest[1], 0)];
       if (!a || !b) return false;
-      out.push(`swap ${a.text} ${b.text}`);
+      // BDS swaps two stacks only (scenarios/crafts.js): into an empty slot a client takes the whole stack.
+      out.push(b.slot.n || !a.slot.n ? `swap ${a.text} ${b.text}` : `take ${a.slot.n} ${a.text} ${b.text}`);
       [a.slot.item, a.slot.n, b.slot.item, b.slot.n] = [b.slot.item, b.slot.n, a.slot.item, a.slot.n];
       a.slot.changed = b.slot.changed = true;
     } else if (how === 'drop' || how === 'consume') {
