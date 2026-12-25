@@ -1170,6 +1170,59 @@ fn a_spawn_gives_no_speed_and_no_ground() {
     }
 }
 
+/// [`FLOOR`], whose blocks are not there before `loaded` says so.
+struct Late {
+    loaded: std::cell::Cell<bool>,
+}
+
+impl Terrain for Late {
+    fn collisions(&self, area: &Aabb, out: &mut Vec<Aabb>) {
+        if self.loaded.get() {
+            FLOOR.collisions(area, out);
+        }
+    }
+    fn loaded(&self, _: &Aabb) -> bool {
+        self.loaded.get()
+    }
+    fn block(&self, pos: [i32; 3]) -> Block {
+        if self.loaded.get() {
+            FLOOR.block(pos)
+        } else {
+            Block::AIR
+        }
+    }
+}
+
+/// A client whose first input comes before the blocks of a spawn point in the floor
+/// is taken on top of it by the next one, and does not sink into it.
+#[test]
+fn a_spawn_waits_for_its_blocks() {
+    let (spawn, top) = ([0.5, -0.62, 0.5], [0.5, 0.0, 0.5]);
+    let terrain = Late {
+        loaded: false.into(),
+    };
+    let mut motion = Motion::spawned(spawn);
+    let stands = Input {
+        feet: top,
+        flags: Flags {
+            vertical_collision: true,
+            ..Flags::default()
+        },
+        ..Input::default()
+    };
+    for _ in 0..3 {
+        motion.input(&stands, &terrain, &Situation::default());
+        assert_eq!(motion.body.feet, spawn, "nothing to stand on yet");
+    }
+    terrain.loaded.set(true);
+    let outcome = motion.input(&stands, &terrain, &Situation::default());
+    assert_eq!(outcome.judgement, Judgement::Trusted(Trust::Spawn));
+    for _ in 0..5 {
+        let outcome = motion.input(&stands, &terrain, &Situation::default());
+        assert_eq!((outcome.feet, outcome.correction), (top, None));
+    }
+}
+
 /// A place behind a wall is not taken under any trust, however near and free it
 /// is: the way there is what counts.
 #[test]
