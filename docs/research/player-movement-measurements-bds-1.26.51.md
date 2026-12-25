@@ -202,7 +202,8 @@ ours does (`pitch_*_swim`).
 ## Gear and Weaving
 
 Measured on 2026-12-25 for [the note of the movement lane](movement-gear-and-weaving-rules.md): `tools/movement-diff/corpus-gear.json`, traces
-`crates/bds-sweep/testdata/bds-1.26.51-movement-gear.json` (one session; the second is still to come). The number at the end of a scenario's name is the level, 0 plays the same without. All steps below are blocks an input;
+`crates/bds-sweep/testdata/bds-1.26.51-movement-gear.json` and a second session in `…-gear-checks.json`: 239 of the 241 scenarios are the same bit for bit, the two walks through
+powder snow freeze by the server's clock and slow down an input earlier or later. The number at the end of a scenario's name is the level, 0 plays the same without. All steps below are blocks an input;
 an acceleration is the first step from rest, which holds the input's 0.98.
 
 ### Depth Strider (`ds_*`)
