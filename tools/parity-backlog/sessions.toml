@@ -11,16 +11,16 @@
 
 [[session]]
 id = "ours"
-title = "Limits and storage rules of ours, for a decision and not for BDS"
+title = "Limits and storage rules of ours that still stand in provisional: settle.py moves them to limits"
 ask = [
   "decision (0089|0112)", "KiB", "MiB", "^systems:world\\.persistence", "limits? of ours", "bounds of ours", "safety (limit|cap)",
   "relay(ed)? (actions|budget|packets)", "not heard", "64 KB of user data", "swing whose source", "list over 64 emotes",
   "emote without a UUID", "at most 16384", "at most 256 blocks of it", "saved every \\d+ ticks",
-  "one change every 10 seconds", "photo name over 256", "kept and listed but loads nothing", "level above the highest vanilla",
+  "one change every 10 seconds",
   "64 nuisances", "8 crystals go off", "64 actors change", "128 requests", "1024 search nodes", "1,024 to all",
   "random number above 2\\^30", "less than 30 seconds", "names? of up to 256", "labels of up to 256", "a name has at most 256",
   "0\\.05 blocks of slack", "is corrected when", "is corrected$", "predicting client gets", "does not load in 400",
-  "longer than 400 ticks", "a dimension the server does not run", "looks around every 4 ticks", "switches count against",
+  "longer than 400 ticks", "a dimension the server does not run", "switches count against",
   "stop at depth 64",
 ]
 
@@ -41,7 +41,7 @@ ask = [
 
 [[session]]
 id = "ungiven"
-title = "Items no command of BDS gives (backlog.py finds them): no player holds one"
+title = "Items BDS gives nobody, in rows that do not say so yet: settle.py adds no_recording"
 
 [[session]]
 id = "java"

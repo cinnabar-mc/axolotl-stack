@@ -12,6 +12,7 @@ use anyhow::Context as _;
 use serde::Deserialize;
 
 use crate::catalog::{DomainRows, Row};
+use crate::recording::NoRecording;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -65,14 +66,32 @@ pub struct Entry {
     #[serde(default)]
     pub gaps: String,
     /// Values or rules of ours that stand in for a vanilla one nobody has
-    /// measured yet, one per item. A `verified` row has none.
+    /// measured yet, one per item. A `verified` row has none. A limit of our
+    /// own server is no such value: it goes in `limits`.
     #[serde(default)]
     pub provisional: Vec<String>,
     #[serde(default)]
     pub notes: String,
+    /// Limits and storage rules of our own server, one per item: nothing to
+    /// ask BDS about.
+    #[serde(default)]
+    pub limits: Vec<String>,
+    /// Why no recording of BDS has to stand behind a `done` row.
+    #[serde(default)]
+    pub no_recording: Option<NoRecording>,
 }
 
 impl Entry {
+    /// Checked against BDS: `verified`, or `done` with an accepted reason why
+    /// no recording is needed and no vanilla value left to measure.
+    pub fn is_checked(&self) -> bool {
+        self.status == Status::Verified || self.needs_no_recording()
+    }
+
+    pub fn needs_no_recording(&self) -> bool {
+        self.status == Status::Done && self.no_recording.is_some() && self.provisional.is_empty()
+    }
+
     pub fn missing() -> Self {
         Entry {
             status: Status::Missing,
@@ -82,6 +101,8 @@ impl Entry {
             gaps: String::new(),
             provisional: Vec::new(),
             notes: String::new(),
+            limits: Vec::new(),
+            no_recording: None,
         }
     }
 }
@@ -160,6 +181,12 @@ fn render_line(row: &Row, entry: &Entry) -> String {
     if !entry.notes.is_empty() {
         fields.push(format!("notes = {}", quote(&entry.notes)));
     }
+    if !entry.limits.is_empty() {
+        fields.push(format!("limits = {}", quote_list(&entry.limits)));
+    }
+    if let Some(reason) = entry.no_recording {
+        fields.push(format!("no_recording = {}", quote(reason.as_str())));
+    }
     let mut line = format!("{} = {{ {} }}", quote(&row.id), fields.join(", "));
     if let Some(label) = &row.label {
         let _ = write!(line, "  # {label}");
@@ -222,6 +249,8 @@ mod tests {
                 owner: "blocks".to_owned(),
                 tests: vec!["crates/a/tests/doors.rs::opens".to_owned()],
                 evidence: "none".to_owned(),
+                limits: vec!["at most 64 a tick".to_owned()],
+                no_recording: Some(NoRecording::PackData),
                 ..Entry::missing()
             },
         );
@@ -248,7 +277,7 @@ mod tests {
             "",
             "# doors (2)",
             r#""minecraft:oak_door" = { status = "missing" }"#,
-            r#""minecraft:oak_door/redstone" = { status = "done", owner = "blocks", tests = ["crates/a/tests/doors.rs::opens"], evidence = "none" }"#,
+            r#""minecraft:oak_door/redstone" = { status = "done", owner = "blocks", tests = ["crates/a/tests/doors.rs::opens"], evidence = "none", limits = ["at most 64 a tick"], no_recording = "pack_data" }"#,
             "",
             "# liquids (1)",
             r#""minecraft:water" = { status = "partial", gaps = 'no "flow" yet', provisional = ["the 4-block search radius is ours"], notes = "see docs" }  # still and flowing"#,
@@ -266,6 +295,45 @@ mod tests {
         assert_eq!(load(&file).unwrap(), entries());
         assert!(load(&dir.join("absent.toml")).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_reason_outside_the_four_is_rejected() {
+        let row = |reason: &str| {
+            parse(&format!(
+                "a = {{ status = \"done\", no_recording = \"{reason}\" }}"
+            ))
+        };
+        for reason in ["ungiven", "pack_data", "java_edition", "our_limit"] {
+            let read = row(reason).unwrap()["a"].no_recording.unwrap();
+            assert_eq!(read.as_str(), reason);
+        }
+        assert!(row("too hard to measure").is_err());
+    }
+
+    #[test]
+    fn done_is_checked_only_with_a_reason_and_no_open_value() {
+        let done = Entry {
+            status: Status::Done,
+            ..Entry::missing()
+        };
+        assert!(!done.is_checked());
+        let shown = Entry {
+            no_recording: Some(NoRecording::Ungiven),
+            limits: vec!["at most 64 a tick".to_owned()],
+            ..done
+        };
+        assert!(shown.is_checked());
+        let open = Entry {
+            provisional: vec!["the radius".to_owned()],
+            ..shown
+        };
+        assert!(!open.is_checked());
+        let verified = Entry {
+            status: Status::Verified,
+            ..Entry::missing()
+        };
+        assert!(verified.is_checked() && !verified.needs_no_recording());
     }
 
     #[test]

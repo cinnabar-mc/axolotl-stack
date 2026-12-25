@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use crate::catalog::{DomainRows, Headline, Row};
 use crate::claims::{self, Claim};
-use crate::status::{Status, StatusFile};
+use crate::status::{Entry, Status, StatusFile};
 
 /// Ids listed per gap line before the rest are summarised as "and N more";
 /// the status file has them all.
@@ -22,11 +22,14 @@ const FREE_FAMILIES_UP_TO: usize = 8;
 #[derive(Default, Clone, Copy)]
 struct Counts {
     by_status: [usize; 5],
+    /// `done` rows shown to need no recording of BDS.
+    no_recording: usize,
 }
 
 impl Counts {
-    fn add(&mut self, status: Status) {
-        self.by_status[status as usize] += 1;
+    fn add(&mut self, entry: &Entry) {
+        self.by_status[entry.status as usize] += 1;
+        self.no_recording += usize::from(entry.needs_no_recording());
     }
     fn get(&self, status: Status) -> usize {
         self.by_status[status as usize]
@@ -37,30 +40,36 @@ impl Counts {
     fn complete(&self) -> usize {
         self.get(Status::Done) + self.get(Status::Verified)
     }
-    /// Done + verified over rows that apply.
-    fn percent(&self) -> String {
+    fn checked(&self) -> usize {
+        self.get(Status::Verified) + self.no_recording
+    }
+    /// `part` over rows that apply.
+    fn percent(&self, part: usize) -> String {
         let applicable = self.total() - self.get(Status::NotApplicable);
         if applicable == 0 {
             return "n/a".to_owned();
         }
-        format!("{:.1}%", self.complete() as f64 * 100.0 / applicable as f64)
+        format!("{:.1}%", part as f64 * 100.0 / applicable as f64)
     }
     fn cells(&self) -> String {
         format!(
-            "{} | {} | {} | {} | {} | {} | {}",
+            "{} | {} | {} | {} | {} | {} | {} | {} | {}",
             self.total(),
             self.get(Status::Missing),
             self.get(Status::Partial),
             self.get(Status::Done),
             self.get(Status::Verified),
             self.get(Status::NotApplicable),
-            self.percent()
+            self.percent(self.complete()),
+            self.checked(),
+            self.percent(self.checked())
         )
     }
 }
 
-const COUNT_HEADER: &str = "Rows | Missing | Partial | Done | Verified | N/A | Done+verified";
-const COUNT_RULE: &str = "---:|---:|---:|---:|---:|---:|---:";
+const COUNT_HEADER: &str =
+    "Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked %";
+const COUNT_RULE: &str = "---:|---:|---:|---:|---:|---:|---:|---:|---:";
 
 pub fn render(domains: &[(DomainRows, StatusFile)], claims: &[Claim]) -> String {
     let mut out = String::new();
@@ -71,7 +80,11 @@ pub fn render(domains: &[(DomainRows, StatusFile)], claims: &[Claim]) -> String 
          (protocol 2193); Java world-generation rows target Java Edition 1.21.11. Row meanings, \
          the status schema and the update rule are in [README.md](README.md).\n\n\
          *Done+verified* is (done + verified) / (rows - N/A). `verified` means a test compares \
-         against committed native evidence; `done` means a test exists.\n\n\
+         against committed native evidence; `done` means a test exists, not that anybody compared \
+         it with BDS.\n\n\
+         *Checked* counts the finished rows: `verified`, or `done` with an accepted `no_recording` \
+         reason and no `provisional` value. Parity is finished when it is 100%. Java rows are \
+         checked against Java Edition.\n\n\
          Looking for something to work on? See [Where to help](#where-to-help).\n\n",
     );
 
@@ -150,7 +163,7 @@ fn render_where_to_help(out: &mut String, domains: &[(DomainRows, StatusFile)], 
                         claimed_open[claim] += 1;
                     }
                 }
-                None if open => free.entry(&row.family).or_default().add(status),
+                None if open => free.entry(&row.family).or_default().add(&entries[&row.id]),
                 None => {}
             }
         }
@@ -322,28 +335,44 @@ fn render_domain(out: &mut String, rows: &DomainRows, entries: &StatusFile) {
     if !any {
         out.push_str("None.\n\n");
     }
-    render_provisional(out, rows, entries);
+    // Every row counts here, sub-rows included.
+    render_items(
+        out,
+        rows,
+        "provisional values",
+        "Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and \
+         clears the way to `verified`.",
+        |row| &entries[&row.id].provisional,
+    );
+    render_items(
+        out,
+        rows,
+        "limits of ours",
+        "Limits and storage rules of our own server, on purpose. BDS is not asked about them, \
+         and they keep no row from `verified`.",
+        |row| &entries[&row.id].limits,
+    );
 }
 
-/// Values of ours that stand in for unmeasured vanilla ones: what to measure
-/// next. Every row counts, sub-rows included; a domain with none says nothing.
-fn render_provisional(out: &mut String, rows: &DomainRows, entries: &StatusFile) {
+/// One section listing each text of a list field once, with the rows that have
+/// it; nothing when no row has any.
+fn render_items<'a>(
+    out: &mut String,
+    rows: &'a DomainRows,
+    title: &str,
+    meaning: &str,
+    items: impl Fn(&Row) -> &'a [String],
+) {
     let mut values: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
     for row in &rows.rows {
-        for item in &entries[&row.id].provisional {
+        for item in items(row) {
             values.entry(item).or_default().push(row);
         }
     }
     if values.is_empty() {
         return;
     }
-    let _ = writeln!(
-        out,
-        "### {} provisional values\n\n\
-         Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and \
-         clears the way to `verified`.\n",
-        rows.domain.title()
-    );
+    let _ = writeln!(out, "### {} {title}\n\n{meaning}\n", rows.domain.title());
     for (value, rows) in values {
         let _ = writeln!(out, "- {value}: {}", id_list(&rows, LIST_IDS_UP_TO));
     }
@@ -370,10 +399,7 @@ fn render_facets(out: &mut String, rows: &DomainRows, entries: &StatusFile) {
     let mut facets: BTreeMap<&str, Counts> = BTreeMap::new();
     for row in &rows.rows {
         if let Some(facet) = row.facet() {
-            facets
-                .entry(facet)
-                .or_default()
-                .add(entries[&row.id].status);
+            facets.entry(facet).or_default().add(&entries[&row.id]);
         }
     }
     let mut ranked: Vec<(&str, Counts)> = facets.into_iter().collect();
@@ -398,7 +424,7 @@ fn render_facets(out: &mut String, rows: &DomainRows, entries: &StatusFile) {
 fn counts<'a>(rows: impl Iterator<Item = &'a Row>, entries: &StatusFile) -> Counts {
     let mut counts = Counts::default();
     for row in rows {
-        counts.add(entries[&row.id].status);
+        counts.add(&entries[&row.id]);
     }
     counts
 }
@@ -420,7 +446,7 @@ fn anchor(title: &str) -> String {
 mod tests {
     use super::*;
     use crate::catalog::Domain;
-    use crate::status::Entry;
+    use crate::recording::NoRecording;
 
     fn entry(status: Status) -> Entry {
         Entry {
@@ -508,6 +534,37 @@ mod tests {
     }
 
     #[test]
+    fn checked_counts_verified_rows_and_those_that_need_no_recording() {
+        let (rows, mut entries) = domain(
+            Domain::Commands,
+            vec![
+                (Row::new("say", "any"), Status::Verified),
+                (Row::new("tell", "any"), Status::Done),
+                (Row::new("give", "any"), Status::Done),
+                (Row::new("list", "any"), Status::Done),
+                (Row::new("wsserver", "any"), Status::NotApplicable),
+            ],
+        );
+        for id in ["tell", "give"] {
+            entries.get_mut(id).unwrap().no_recording = Some(NoRecording::OurLimit);
+        }
+        entries.get_mut("give").unwrap().provisional = vec!["a radius".to_owned()];
+        entries.get_mut("list").unwrap().limits = vec!["at most 64".to_owned()];
+        let text = render(&[(rows, entries)], &[]);
+        assert!(
+            text.contains(
+                "| [Commands](#commands) | 5 | 0 | 0 | 3 | 1 | 1 | 100.0% | 2 | 50.0% |\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("### Commands limits of ours\n\n")
+                && text.contains("\n- at most 64: `list`\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn item_registration_rows_are_labelled_and_behaviour_sub_rows_are_the_headline() {
         let apple = Row::new("minecraft:apple", "food");
         let stick = Row::new("minecraft:stick", "materials_misc");
@@ -524,13 +581,13 @@ mod tests {
         assert_eq!(
             summary,
             "| [Items](#items): behaviour sub-rows (food, durability, placement, ...) \
-             | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% |\n\
+             | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |\n\
              | Items: registered (exists in the registry, no behaviour) \
-             | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% |"
+             | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |"
         );
         // The family table counts the behaviour sub-row, not the registered items.
         assert!(
-            text.contains("| food | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% |\n"),
+            text.contains("| food | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |\n"),
             "{text}"
         );
         assert!(!text.contains("| materials_misc |"), "{text}");

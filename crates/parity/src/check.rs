@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::catalog::DomainRows;
+use crate::recording;
 use crate::status::{Entry, Status, StatusFile};
 
 /// Problems found in one domain's status file against its generated rows.
@@ -13,6 +14,7 @@ pub fn validate(
     rows: &DomainRows,
     entries: &StatusFile,
     files: &mut TestFiles,
+    ungiven: &mut recording::Ungiven,
 ) -> Vec<String> {
     let domain = rows.domain;
     let mut problems = Vec::new();
@@ -34,6 +36,7 @@ pub fn validate(
             problems.push(format!("{domain}: `{id}`: {problem}"));
         }
     }
+    problems.extend(recording::validate(root, rows, entries, files, ungiven));
     problems
 }
 
@@ -112,17 +115,36 @@ pub(crate) fn validate_entry(root: &Path, entry: &Entry, files: &mut TestFiles) 
             entry.status.as_str()
         ));
     }
-    if entry.provisional.iter().any(|item| item.trim().is_empty()) {
-        problems.push("`provisional` has a blank item".to_owned());
+    if !entry.limits.is_empty() && matches!(entry.status, Status::Missing | Status::NotApplicable) {
+        problems.push(format!(
+            "`{}` cannot have `limits`: there is no behaviour of ours to limit",
+            entry.status.as_str()
+        ));
     }
-    let provisional = entry.provisional.iter().map(|item| ("provisional", item));
+    for (field, items) in [
+        ("provisional", &entry.provisional),
+        ("limits", &entry.limits),
+    ] {
+        if items.iter().any(|item| item.trim().is_empty()) {
+            problems.push(format!("`{field}` has a blank item"));
+        }
+    }
+    for item in &entry.limits {
+        if entry.provisional.contains(item) {
+            problems.push(format!(
+                "`{item}` is in both `provisional` and `limits`; it is one or the other"
+            ));
+        }
+    }
+    let lists = (entry.provisional.iter().map(|item| ("provisional", item)))
+        .chain(entry.limits.iter().map(|item| ("limits", item)));
     for (field, text) in [
         ("gaps", &entry.gaps),
         ("notes", &entry.notes),
         ("evidence", &entry.evidence),
     ]
     .into_iter()
-    .chain(provisional)
+    .chain(lists)
     {
         if let Some(pattern) = forbidden_provenance(text) {
             problems.push(format!(
@@ -235,7 +257,7 @@ impl TestFiles {
     /// Whether git tracks `path` (relative to `root`); `git ls-files` runs once.
     /// If it cannot run, the first call returns the problem and later calls
     /// `Err(None)`, so the failure is reported once per run.
-    fn is_tracked(&mut self, root: &Path, path: &str) -> Result<bool, Option<String>> {
+    pub(crate) fn is_tracked(&mut self, root: &Path, path: &str) -> Result<bool, Option<String>> {
         match self.tracked.get_or_insert_with(|| Tracked::list(root)) {
             Ok(tracked) => Ok(tracked.contains(path)),
             Err(problem) if !self.untracked_reported => {
@@ -249,15 +271,8 @@ impl TestFiles {
     /// `path` must be a file in the repository; `path::name` must also define
     /// a `#[test]` function `name` in it.
     pub(crate) fn resolve(&mut self, root: &Path, reference: &str) -> Result<(), String> {
-        let (file, function) = match reference.split_once("::") {
-            Some((file, rest)) => (file, Some(rest.rsplit("::").next().unwrap_or(rest))),
-            None => (reference, None),
-        };
-        let content = self
-            .contents
-            .entry(file.to_owned())
-            .or_insert_with(|| std::fs::read_to_string(root.join(file)).ok());
-        let Some(content) = content else {
+        let (file, function) = split_reference(reference);
+        let Some(content) = self.content(root, file) else {
             return Err(format!("test file `{file}` does not exist"));
         };
         if let Some(function) = function
@@ -269,6 +284,42 @@ impl TestFiles {
         }
         Ok(())
     }
+
+    fn content(&mut self, root: &Path, file: &str) -> Option<&str> {
+        self.contents
+            .entry(file.to_owned())
+            .or_insert_with(|| std::fs::read_to_string(root.join(file)).ok())
+            .as_deref()
+    }
+
+    /// Whether the doc comment of the test `reference` names `facet` in its
+    /// `recording::PACK_MARK` line.
+    pub(crate) fn compares_with_pack(&mut self, root: &Path, reference: &str, facet: &str) -> bool {
+        let (file, Some(function)) = split_reference(reference) else {
+            return false;
+        };
+        self.content(root, file)
+            .and_then(|content| before_test_fn(content, function))
+            .is_some_and(|before| {
+                // The comments and attributes of an item have no blank line between them.
+                before
+                    .lines()
+                    .rev()
+                    .take_while(|line| !line.trim().is_empty())
+                    .filter_map(|line| line.trim().strip_prefix("///"))
+                    .filter_map(|line| line.trim().strip_prefix(recording::PACK_MARK))
+                    .flat_map(|facets| facets.trim().trim_end_matches('.').split(','))
+                    .any(|named| named.trim() == facet)
+            })
+    }
+}
+
+/// `path::module::name` as its path and `name`.
+fn split_reference(reference: &str) -> (&str, Option<&str>) {
+    match reference.split_once("::") {
+        Some((file, rest)) => (file, Some(rest.rsplit("::").next().unwrap_or(rest))),
+        None => (reference, None),
+    }
 }
 
 /// Whether `content` defines `fn name` as a test: the `fn` item starts its
@@ -276,14 +327,20 @@ impl TestFiles {
 /// not count, and the attributes directly above it include `#[test]` or an
 /// async runtime's test attribute (`#[tokio::test]`, `#[tokio::test(...)]`).
 fn defines_fn(content: &str, name: &str) -> bool {
+    before_test_fn(content, name).is_some()
+}
+
+/// What stands before the test `name` in `content`; see [`defines_fn`].
+fn before_test_fn<'a>(content: &'a str, name: &str) -> Option<&'a str> {
     let mut offset = 0;
-    content.split_inclusive('\n').any(|line| {
-        let start = offset;
+    content.split_inclusive('\n').find_map(|line| {
+        let before = &content[..offset];
         offset += line.len();
-        declares_fn(line.trim_start(), name)
-            && attributes_above(&content[..start])
+        let is_test = declares_fn(line.trim_start(), name)
+            && attributes_above(before)
                 .iter()
-                .any(|attribute| is_test_attribute(attribute))
+                .any(|attribute| is_test_attribute(attribute));
+        is_test.then_some(before)
     })
 }
 
@@ -464,6 +521,40 @@ mod tests {
             problems(Status::Done, "from FUN_1"),
             ["`provisional` contains `fun_`; describe behaviour, not engine internals"]
         );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn limits_fit_every_row_with_behaviour_and_are_no_provisional_values() {
+        let root = scratch("limits");
+        write(&root, "tests/a.rs", TESTS);
+        let limits_problems = |status: Status, provisional: &str, limit: &str| {
+            let entry = Entry {
+                gaps: "one".to_owned(),
+                notes: "why".to_owned(),
+                provisional: vec![provisional.to_owned()],
+                limits: vec![limit.to_owned()],
+                ..entry(status)
+            };
+            let mut problems = validate_entry(&root, &entry, &mut TestFiles::default());
+            problems.retain(|problem| problem.contains("`limits`"));
+            problems
+        };
+        let ours = "at most 64 a tick";
+        for status in [Status::Partial, Status::Done, Status::Verified] {
+            assert_eq!(limits_problems(status, "a radius", ours), [""; 0]);
+        }
+        for status in [Status::Missing, Status::NotApplicable] {
+            assert_eq!(limits_problems(status, "a radius", ours).len(), 1);
+        }
+        for (limit, problem) in [
+            (ours, "is in both `provisional` and `limits`"),
+            (" ", "`limits` has a blank item"),
+            ("from FUN_1", "`limits` contains `fun_`"),
+        ] {
+            let found = limits_problems(Status::Done, ours, limit);
+            assert!(found.len() == 1 && found[0].contains(problem), "{found:?}");
+        }
         let _ = std::fs::remove_dir_all(root);
     }
 

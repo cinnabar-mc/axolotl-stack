@@ -11,8 +11,8 @@ of the rows it changed since it left HEAD's history, the texts it dropped go, th
 the further status counts.
 
 It reads `docs/parity/*.toml` and `sessions.toml` beside this file, which gives every open text and
-every `done` row without a recording to one session. Nothing is written. The questions themselves are
-in docs/research/verification-backlog.md.
+every `done` row without a recording to one session. Nothing is written (`settle.py` beside it writes).
+The questions themselves are in docs/research/verification-backlog.md.
 """
 
 from __future__ import annotations
@@ -32,8 +32,9 @@ DOMAINS = ('entities', 'blocks', 'items', 'commands', 'protocol', 'worldgen', 's
 RANK = {'not_applicable': 0, 'missing': 1, 'partial': 2, 'done': 3, 'verified': 4}
 # Not questions to BDS: ours on purpose, answered already, compared with Java Edition instead, items BDS gives nobody.
 CLASSES = ('ours', 'answered', 'java', 'ungiven')
-ITEM_BLOCKS = 'crates/unastar-data/data/measured/item_blocks.json'
-COLUMNS = ('verified', 'done, recording named', 'done, own tests', 'done, provisional', 'partial', 'missing')
+MEASURED = 'crates/unastar-data/data/measured'
+CREATIVE = 'crates/unastar-data/output/creative.kdl'
+COLUMNS = ('verified', 'done, no recording needed', 'done, recording named', 'done, own tests', 'done, provisional', 'partial', 'missing')
 # A `# family (rows)` comment heads the rows of each family in a status file.
 FAMILY = re.compile(r'^# (\S.*) \(\d+\)$')
 ROW = re.compile(r'^(?:"([^"]+)"|([\w.-]+)) = \{')
@@ -117,6 +118,8 @@ def column(entry: dict) -> str | None:
         return status
     if entry.get('provisional'):
         return 'done, provisional'
+    if entry.get('no_recording'):
+        return 'done, no recording needed'
     return 'done, recording named' if recorded(entry) else 'done, own tests'
 
 
@@ -142,13 +145,23 @@ class Sessions:
 
 
 def ungiven() -> set[str]:
-    """The items `/give` of BDS does not know, from its measured table."""
-    return set(json.loads((ROOT / ITEM_BLOCKS).read_text(encoding='utf-8'))['not_given'])
+    """The items BDS gives nobody: refused by its commands, not in the creative inventory, dropped by
+    no block, picked from no actor. `parity check` proves it again, with the recipes too."""
+    def read(path: Path) -> dict:
+        return json.loads(path.read_text(encoding='utf-8'))
+    found = {'minecraft:written_book'}  # made by signing
+    found |= set(re.findall(r'minecraft:[\w.]+', (ROOT / CREATIVE).read_text(encoding='utf-8')))
+    found |= {actor['item'] for actor in read(ROOT / MEASURED / 'actor_pick_items.json')['actors'].values()}
+    for table in (ROOT / MEASURED / 'block_drops').glob('*.json'):
+        for case in read(table)['cases']:
+            for outcome in case['observed'] or ():
+                found |= {stack.split('@')[0] for stack in outcome.split(';')}
+    return set(read(ROOT / MEASURED / 'item_blocks.json')['not_given']) - found
 
 
 def assign(rows: dict[str, dict], sessions: Sessions) -> dict[str, list[tuple[str | None, str | None]]]:
     """Per row what is open: (session, provisional text), or (session, None) for a `done` row that
-    neither names a recording nor has a provisional value."""
+    neither names a recording, nor shows that it needs none, nor has a provisional value."""
     open_rows, unknown = {}, ungiven()
     for row, entry in rows.items():
         if texts := entry.get('provisional'):
@@ -256,15 +269,20 @@ def print_session(rows: dict[str, dict], sessions: Sessions, name: str) -> None:
 def print_finish(rows: dict[str, dict], sessions: Sessions) -> None:
     places = Counter(filter(None, map(column, rows.values())))
     open_rows = assign(rows, sessions)
-    limits = {row for row, questions in open_rows.items() if {session for session, _ in questions} == {'ours'}}
+    java = sum(1 for questions in open_rows.values() if questions[0] == ('java', None))
+    unsettled = sum(1 for questions in open_rows.values() for session, _ in questions if session in ('ours', 'ungiven'))
+    checked = places['verified'] + places['done, no recording needed']
     texts = {(session, text) for questions in open_rows.values() for session, text in questions if text}
     table(['Number', 'Now', 'Finished'], [
         ['rows that apply', sum(places.values()), 'all of them'],
+        ['**checked**: the next two lines', checked, 'all of them'],
         ['verified', places['verified'], 'all but the next line'],
+        ['done, shown to need no recording', places['done, no recording needed'], 'the rest'],
         ['done, recording named but not verified', places['done, recording named'], 0],
-        ['done, only our own tests', places['done, own tests'], '0, or shown to need no recording'],
+        ['done, only our own tests', places['done, own tests'], 0],
+        ['of them the Java generator, without frames of Java Edition', java, 0],
         ['done or partial with provisional values', sum(1 for entry in rows.values() if entry.get('provisional')), 0],
-        ['of them only limits of ours', len(limits), '0, once limits have a field of their own'],
+        ['limits of ours and ungiven items `settle.py` has still to mark', unsettled, 0],
         ['partial', places['partial'], 0],
         ['missing', places['missing'], 0],
         ['provisional texts for BDS', sum(1 for session, _ in texts if session not in CLASSES), 0],
