@@ -271,6 +271,48 @@ pub(crate) fn install(world: &mut World) {
     world.add_observer(chunk_unloaded);
 }
 
+/// Turns new terrain waits for its neighbours at most (ours: a ticking area can end
+/// beside chunks nobody loads).
+const MOST_TURNS: u32 = 200;
+
+/// New chunks with something to do that have not begun: the turns they had meanwhile.
+/// BDS 1.26.51 begins in the tick the last of the eight neighbours comes in, or up to 5
+/// later (`liquids_settling.json`); so water does not stop at an edge that is not there
+/// yet.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct NewTerrain(HashMap<Column, u32>);
+
+/// The chunk at `chunk` was just made, and not read from storage. `waits`: whether the
+/// generator left it something to do.
+pub(crate) fn made(world: &mut World, chunk: Column, waits: bool) {
+    if waits {
+        world
+            .get_resource_or_init::<NewTerrain>()
+            .0
+            .insert(chunk, 0);
+    }
+}
+
+/// Whether what waits in `chunk`, which has its turn, may end.
+fn has_begun(world: &mut World, chunk: Column) -> bool {
+    let waiting = world.get_resource::<NewTerrain>();
+    if waiting.is_none_or(|new| !new.0.contains_key(&chunk)) {
+        return true;
+    }
+    let (x, z) = chunk;
+    let complete = world.get_resource::<ChunkManager>().is_none_or(|chunks| {
+        (x - 1..=x + 1).all(|x| (z - 1..=z + 1).all(|z| chunks.contains_coords(x, z)))
+    });
+    let new = &mut world.resource_mut::<NewTerrain>().0;
+    let turns = new.get(&chunk).copied().unwrap_or(0);
+    if complete || turns >= MOST_TURNS {
+        new.remove(&chunk);
+        return true;
+    }
+    new.insert(chunk, turns + 1);
+    false
+}
+
 /// Observer: what waits in a chunk that is back counts as loaded again.
 fn chunk_loaded(
     added: On<Add, ChunkData>,
@@ -306,11 +348,15 @@ fn chunk_unloaded(
     scheduled: Option<ResMut<scheduled::ScheduledBlocks>>,
     liquids: Option<ResMut<liquids::Liquids>>,
     fires: Option<ResMut<fire::FireTicks>>,
+    new: Option<ResMut<NewTerrain>>,
 ) {
     let Ok(chunk) = chunks.get(removed.entity) else {
         return;
     };
     let at = (chunk.inner.x, chunk.inner.z);
+    if let Some(mut new) = new.filter(|new| !new.0.is_empty()) {
+        new.0.remove(&at);
+    }
     if let Some(mut gravity) = gravity {
         gravity.unloaded(at);
     }
@@ -369,6 +415,9 @@ fn end_waits(world: &mut World, chunk: Column) {
         let Some(&(_, kind)) = firsts.first() else {
             return;
         };
+        if !has_begun(world, chunk) {
+            return;
+        }
         let until = firsts.get(1).map_or(NEVER, |(due, _)| *due);
         KINDS[kind].1(world, chunk, now, until);
     }

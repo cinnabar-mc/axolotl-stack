@@ -854,7 +854,11 @@ fn spring<W: BlockWorld>(
             open += 1;
         }
     }
-    (rock == 3 && open == 1 && ctx.set(pos, fluid)).then_some(pos)
+    if rock != 3 || open != 1 || !ctx.set(pos, fluid) {
+        return None;
+    }
+    ctx.world.start_liquid(pos);
+    Some(pos)
 }
 
 // ---------------------------------------------------------------------------

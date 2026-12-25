@@ -5,7 +5,8 @@
 //! sand or magma; water put in over soul sand stays water (BDS 1.26.51,
 //! `docs/research/dimensions-bds-1.26.51.md`, Q7b, `bubbles`). It reaches up as
 //! far as there is still water, and turns back into water above whatever
-//! interrupts it. That it forms at once, and not some ticks later, is ours.
+//! interrupts it. That it forms at once, and not some ticks later, is ours. In new terrain
+//! it is not there at first and goes up a block a tick (`liquids_settling.json`).
 
 use bevy_ecs::prelude::World;
 use glam::IVec3;
@@ -31,29 +32,28 @@ fn column(blocks: &impl BlockSource, state: u32) -> Option<Down> {
     }
 }
 
+/// The bubble column that the block at `pos` makes of still water above it.
+fn bubbling(world: &World, pos: IVec3) -> Option<u32> {
+    let down = column(world, world.block_at(pos)?)?;
+    let entry = world.registry().get(BlockId::BUBBLE_COLUMN.0)?;
+    let value = StateValue::Byte(u8::from(down));
+    entry.with_state_value(entry.default_state_id, "drag_down", value)
+}
+
+fn is_still_water(world: &World, pos: IVec3) -> bool {
+    world
+        .block_at(pos)
+        .and_then(|state| world.registry().liquid_state(state))
+        .is_some_and(|liquid| liquid.kind == LiquidKind::Water && liquid.depth == 0)
+}
+
 /// The block at `pos` changed: the water and bubbles above it follow.
 pub(crate) fn changed(world: &mut World, pos: IVec3) {
-    let wanted = world.block_at(pos).and_then(|below| column(&*world, below));
-    let becomes = match wanted {
-        None => Some(*WATER),
-        Some(down) => world
-            .registry()
-            .get(BlockId::BUBBLE_COLUMN.0)
-            .and_then(|entry| {
-                let value = StateValue::Byte(u8::from(down));
-                entry.with_state_value(entry.default_state_id, "drag_down", value)
-            }),
-    };
-    let Some(becomes) = becomes else {
-        return;
-    };
+    let becomes = bubbling(world, pos).unwrap_or(*WATER);
     // The world has an upper end, so this has one too.
     let mut at = pos + IVec3::Y;
     while let Some(state) = world.block_at(at) {
-        let still_water = world
-            .registry()
-            .liquid_state(state)
-            .is_some_and(|liquid| liquid.kind == LiquidKind::Water && liquid.depth == 0);
+        let still_water = is_still_water(world, at);
         let bubbles = world.registry().is(state, BlockId::BUBBLE_COLUMN);
         if state == becomes || !(still_water || bubbles) {
             break;
@@ -63,15 +63,21 @@ pub(crate) fn changed(world: &mut World, pos: IVec3) {
     }
 }
 
-/// The tick due at `pos`, of a world BDS saved before the bubbles rose: soul sand and
-/// magma wait for it there, and so does each cell of the column. Whether it is one.
+/// The tick due at `pos`, of new terrain or of a world BDS saved before the bubbles rose:
+/// the column over soul sand and magma goes a block higher each tick
+/// (`liquids_settling.json`), and each cell of it waits for that. Whether it is one.
 pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry) -> bool {
     let is_one = matches!(
         entry.block_id(),
         BlockId::SOUL_SAND | BlockId::MAGMA | BlockId::BUBBLE_COLUMN
     );
-    if is_one {
-        changed(world, pos);
+    let above = pos + IVec3::Y;
+    if is_one
+        && let Some(becomes) = bubbling(world, pos)
+        && is_still_water(world, above)
+    {
+        write_block(world, above, becomes, false);
+        super::scheduled::schedule(world, above, 1);
     }
     is_one
 }
@@ -146,6 +152,31 @@ mod tests {
             steps.push(seen(&mut h));
         }
         assert_eq!(steps, ["^^^^^.", "vvvvv.", "~~~~~.", "^^^^^.", "^^.~~."]);
+    }
+
+    /// Water that the generator left over magma: the column goes up a block a tick, from
+    /// the first tick on.
+    #[test]
+    fn a_column_of_new_terrain_rises_a_block_a_tick() {
+        let mut h = pool();
+        let magma = crate::world::chunk::blocks::get_block_id("minecraft:magma");
+        let world = h.world();
+        let chunk = crate::server::game::block_actors::chunk_entity(world, FLOOR).unwrap();
+        let mut data = world
+            .get_mut::<crate::world::ecs::ChunkData>(chunk)
+            .unwrap();
+        let (x, y, z) = crate::world::ecs::world_to_local_coords(FLOOR.x, FLOOR.y, FLOOR.z);
+        data.inner.set_block(x, y, z, magma);
+        crate::server::game::scheduled::schedule(world, FLOOR, 1);
+        let mut steps = vec![seen(&mut h)];
+        for _ in 0..6 {
+            h.tick();
+            steps.push(seen(&mut h));
+        }
+        let rising = [
+            "~~~~~.", "v~~~~.", "vv~~~.", "vvv~~.", "vvvv~.", "vvvvv.", "vvvvv.",
+        ];
+        assert_eq!(steps, rising);
     }
 
     /// Water poured in over soul sand makes no column.

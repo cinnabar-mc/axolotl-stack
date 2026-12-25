@@ -336,6 +336,7 @@ fn spawn_column(
         return;
     }
     let inhabitants = column.chunk.take_inhabitants();
+    let running = !stored && !column.chunk.pending_ticks().is_empty();
     let position = ChunkPosition::new(pos.0, pos.1);
     let (mut components, actors) = chunk_entity_components(position, column, stored);
     components.6 = ChunkNetCache::new(encoded);
@@ -348,6 +349,11 @@ fn spawn_column(
         spawned.insert(MovingIn(inhabitants));
     }
     let entity = spawned.id();
+    if running {
+        commands.queue(move |world: &mut World| {
+            crate::server::game::chunk_work::made(world, pos, true);
+        });
+    }
     manager.insert(position, entity);
 }
 

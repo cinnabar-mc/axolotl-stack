@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | living | surroundings | meeting | mobs | pushed | handled | swimmers | natural | growth | bone-meal | poplars | borders
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | living | surroundings | meeting | mobs | pushed | handled | swimmers | natural | growth | bone-meal | poplars | borders | settling
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -1044,5 +1044,40 @@ def borders() -> None:
     print(entries, 'rows,', len(text) // 1024, 'KB')
 
 
+def settling() -> None:
+    """What the liquids of new terrain do in the first 200 ticks of each chunk."""
+    sources = runs('settling')
+    worlds = [{what: value for case in json.loads(path.read_text(encoding='utf-8')).values() for _, what, value in case['rows'] if isinstance(value, dict)} for path in sources]
+    first, second = worlds
+    chunks, quiet, stay = [], [], []
+    for name in first.keys() & second.keys():
+        place, chunk = name.split(' | ')
+        x, z = map(int, chunk.split())
+        pair = (first[name], second[name])
+        stay += [at for at in pair[0]['stay'] if at in pair[1]['stay']]
+        if not pair[0]['changes'] and not pair[1]['changes']:
+            quiet.append([x, z])
+            continue
+        # A cell is told by what it was at first and what it is in the end; the ticks are the first world's, from the chunk's first change.
+        ends = [{}, {}]
+        for end, world in zip(ends, pair):
+            for tick, at, before, after in world['changes']:
+                was = end.get(at)
+                end[at] = [was[0] if was else tick - world['changes'][0][0], was[1] if was else before, after]
+        same = [[*map(int, at.split()), *row] for at, row in ends[0].items() if at in ends[1] and ends[1][at][1:] == row[1:]]
+        around = [world.get(f'{place} | {x + a} {z + b}') for world in worlds for a in (-1, 0, 1) for b in (-1, 0, 1)]
+        waited = [world[name]['changes'][0][0] + world[name]['since'] - max(world[f'{place} | {x + a} {z + b}']['since'] for a in (-1, 0, 1) for b in (-1, 0, 1))
+                  for world in worlds] if all(around) and all(world['changes'] for world in pair) else None
+        chunks.append({'chunk': [x, z], 'starts': waited, 'cells': sorted(same, key=lambda row: row[3]), 'other': [len(end) - len(same) for end in ends]})
+    chunks.sort(key=lambda one: one['chunk'])
+    text = ('{\n "chunks": [\n' + ',\n'.join(f'  {json.dumps(one, separators=(",", ":"))}' for one in chunks) + '\n ],\n'
+            f' "quiet": {json.dumps(sorted(quiet), separators=(",", ":"))},\n "open": {json.dumps(sorted(stay))}\n}}\n')
+    commit('liquids_settling', 'liquids_settling.json', text, len(chunks), sources,
+           'seed 12345, eight places nobody has seen, heights -60 to 50, each chunk for 200 ticks from the first it is there. `chunks`: those that changed; `starts`: ticks from the last neighbour '
+           'to the first change in either world, where all eight were watched; `cells`: [x, y, z, tick from the first change, before, after] (name and liquid_depth, - for anything else) '
+           'where both worlds agree, `other` how many more changed in each. `quiet`: chunks where nothing did. `open`: sources with air beside or under them that stayed')
+    print(len(chunks), 'chunks,', len(quiet), 'quiet,', sum(len(one['cells']) for one in chunks), 'cells,', sum(sum(one['other']) for one in chunks), 'others,', len(text) // 1024, 'KB')
+
+
 if __name__ == '__main__':
-    {'borders': borders, 'growth': growth, 'bone-meal': bone_meal, 'poplars': poplars, 'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural}[sys.argv[1]]()
+    {'settling': settling, 'borders': borders, 'growth': growth, 'bone-meal': bone_meal, 'poplars': poplars, 'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural}[sys.argv[1]]()

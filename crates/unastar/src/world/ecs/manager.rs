@@ -501,6 +501,8 @@ impl ChunkManagerWorldExt for bevy_ecs::world::World {
             .expect("ChunkManager must exist")
             .load_or_generate_chunk(x, z)?;
         let inhabitants = column.chunk.take_inhabitants();
+        let running = !was_loaded && !column.chunk.pending_ticks().is_empty();
+        crate::server::game::chunk_work::made(self, (x, z), running);
         let pos = ChunkPosition::new(x, z);
         let (components, actors) = chunk_entity_components(pos, column, was_loaded);
         let mut spawned = self.spawn(components);

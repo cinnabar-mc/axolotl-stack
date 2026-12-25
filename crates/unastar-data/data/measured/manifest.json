@@ -7462,6 +7462,29 @@
     }
    ]
   },
+  "liquids_settling": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "liquids_settling.json",
+     "rows": 18,
+     "sha256": "7ac98a3b5b2da87aafe2bf18af57918bd5922fb1afa4cbc42bcae023dd6f1be2"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 17bb6f2654916633d4cf0d6af726aad0ac655d67",
+   "method": "seed 12345, eight places nobody has seen, heights -60 to 50, each chunk for 200 ticks from the first it is there. `chunks`: those that changed; `starts`: ticks from the last neighbour to the first change in either world, where all eight were watched; `cells`: [x, y, z, tick from the first change, before, after] (name and liquid_depth, - for anything else) where both worlds agree, `other` how many more changed in each. `quiet`: chunks where nothing did. `open`: sources with air beside or under them that stayed",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "settling-20261225T185455Z",
+     "items": 18
+    },
+    {
+     "dir": "settling-20261225T190445Z",
+     "items": 18
+    }
+   ]
+  },
   "mining_ticks": {
    "bds_version": "1.26.51",
    "files": [

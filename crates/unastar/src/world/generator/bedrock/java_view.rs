@@ -254,7 +254,9 @@ impl<W: BlockWorld> FeatureWorld for JavaView<'_, W> {
         (self.biome_of)(self.world.biome(to_bedrock(pos)), pos.x, pos.z)
     }
 
-    fn schedule_tick(&mut self, _pos: JavaPos) {}
+    fn schedule_tick(&mut self, pos: JavaPos) {
+        self.world.start_liquid(to_bedrock(pos));
+    }
 
     fn region_random(&mut self) -> &mut RegionRandom {
         &mut self.random

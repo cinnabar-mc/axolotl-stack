@@ -107,6 +107,8 @@ pub trait BlockWorld {
     fn set_layers(&mut self, pos: BlockPos, primary: u32, secondary: Option<u32>) -> bool;
     /// Retain a generated actor at its absolute position; reject unwritable positions.
     fn set_block_entity(&mut self, entity: crate::world::block_entity::BlockEntity) -> bool;
+    /// The liquid just set at `pos` is to run once the chunk is there.
+    fn start_liquid(&mut self, _pos: BlockPos) {}
     /// Numeric Bedrock biome id at `pos`.
     fn biome(&self, pos: BlockPos) -> u16;
     /// `query.heightmap`: y of the first block above the highest non-air block,

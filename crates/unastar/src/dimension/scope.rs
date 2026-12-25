@@ -200,6 +200,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "Loaded",
     "LostFrames",
     "Moves",
+    "NewTerrain",
     "PastedActors",
     "Plates",
     "PowerBlocks",

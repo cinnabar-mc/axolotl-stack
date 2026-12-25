@@ -126,6 +126,10 @@ impl<R: WorldGenRegion> BlockWorld for RegionWorld<'_, R> {
         true
     }
 
+    fn start_liquid(&mut self, p: BlockPos) {
+        self.region.start_liquid(p.x, p.y, p.z);
+    }
+
     fn set_layers(&mut self, p: BlockPos, primary: u32, secondary: Option<u32>) -> bool {
         let Some(col) = self.column(p.x, p.z) else {
             return false;
@@ -241,6 +245,12 @@ impl<W: BlockWorld> BlockWorld for OwnChunk<'_, W> {
         }
         self.around.insert(p, id);
         true
+    }
+
+    fn start_liquid(&mut self, p: BlockPos) {
+        if self.owns(p.x, p.z) {
+            self.world.start_liquid(p);
+        }
     }
 
     fn set_layers(&mut self, p: BlockPos, primary: u32, secondary: Option<u32>) -> bool {

@@ -317,3 +317,29 @@ fn of_two_waits_that_end_in_one_tick_the_older_comes_first_as_on_bds() {
     }
     assert_eq!(played, 4 * (10 + 9));
 }
+
+/// New terrain begins once its eight neighbours are there, or after a while without; a
+/// chunk with nothing to do, or one from storage, is not asked.
+#[test]
+fn new_terrain_waits_for_its_neighbours() {
+    use crate::world::ecs::ChunkPosition;
+    let mut world = World::new();
+    world.insert_resource(ChunkManager::new(
+        crate::world::WorldConfig::void_spawn_platform(1),
+    ));
+    super::made(&mut world, (0, 0), false);
+    assert!(super::has_begun(&mut world, (0, 0)));
+    for chunk in [(0, 0), (9, 9)] {
+        super::made(&mut world, chunk, true);
+        assert!(!super::has_begun(&mut world, chunk));
+    }
+    for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+        assert!(!super::has_begun(&mut world, (0, 0)), "before {x}, {z}");
+        let chunk = world.spawn_empty().id();
+        let mut chunks = world.resource_mut::<ChunkManager>();
+        chunks.insert(ChunkPosition::new(x, z), chunk);
+    }
+    assert!(super::has_begun(&mut world, (0, 0)));
+    let turns = (0..1_000).take_while(|_| !super::has_begun(&mut world, (9, 9)));
+    assert_eq!(turns.count() as u32, super::MOST_TURNS - 1);
+}

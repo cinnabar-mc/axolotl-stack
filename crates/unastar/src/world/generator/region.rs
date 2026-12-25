@@ -102,6 +102,8 @@ pub trait WorldGenRegion {
     ) -> bool;
     /// Retain an actor at an absolute position; reject positions outside the region/height.
     fn set_block_entity(&mut self, entity: BlockEntity) -> bool;
+    /// The liquid at an absolute position is to run ([`Chunk::start_liquid`]).
+    fn start_liquid(&mut self, _x: i32, _y: i32, _z: i32) {}
     /// First y above the highest block counted by `kind` in the column (`min_y` if none).
     fn heightmap(&self, kind: HeightmapKind, x: i32, z: i32) -> i32;
     /// Generator-native biome at an absolute quart position (y clamped to the world).
@@ -160,6 +162,8 @@ pub struct DecorationWrites {
     entities: [Vec<EntityWrite>; 9],
     /// Who comes with the structures of the origin.
     inhabitants: Vec<Inhabitant>,
+    /// Liquids that are to run ([`Chunk::start_liquid`]).
+    started: [Vec<glam::IVec3>; 9],
     state_space: BlockStateSpace,
 }
 
@@ -219,6 +223,9 @@ impl DecorationWrites {
             chunk.add_inhabitants(&self.inhabitants);
         }
         let slot = slot_of(dx, dz);
+        for &pos in &self.started[slot] {
+            chunk.start_liquid(pos);
+        }
         let blocks = &self.per_slot[slot];
         let mut applied = 0;
         for write in &self.entities[slot] {
@@ -254,6 +261,7 @@ impl DecorationWrites {
         self.per_slot.iter().map(Vec::len).sum::<usize>()
             + self.entities.iter().map(Vec::len).sum::<usize>()
             + self.inhabitants.len()
+            + self.started.iter().map(Vec::len).sum::<usize>()
     }
 
     /// Whether nothing was written.
@@ -768,6 +776,17 @@ impl WorldGenRegion for DecorationRegion<'_> {
 
     fn set_block_entity(&mut self, entity: BlockEntity) -> bool {
         self.insert_block_entity(entity, false)
+    }
+
+    fn start_liquid(&mut self, x: i32, y: i32, z: i32) {
+        let Some((slot, ..)) = self.locate(x, z) else {
+            return;
+        };
+        let pos = glam::IVec3::new(x, y, z);
+        match &mut self.protos {
+            RegionProtos::Shared(_) => self.writes.started[slot].push(pos),
+            RegionProtos::Mutable(protos) => protos[slot].0.chunk.start_liquid(pos),
+        }
     }
 
     fn heightmap(&self, kind: HeightmapKind, x: i32, z: i32) -> i32 {

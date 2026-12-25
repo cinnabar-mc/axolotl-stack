@@ -254,6 +254,7 @@ impl ChunkPipeline {
     pub fn generate(&self, pos: ChunkPos) -> std::io::Result<Chunk> {
         let mut chunk = self.generate_native(pos);
         chunk.convert_to_bedrock()?;
+        crate::world::chunk::settling::settle(&mut chunk);
         chunk.set_known_structures(self.generator.structures_in(pos).into());
         Ok(chunk)
     }

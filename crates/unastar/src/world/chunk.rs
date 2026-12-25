@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 
 pub mod pending_ticks;
 mod persistent;
+pub(crate) mod settling;
 
 use self::pending_ticks::PendingTicks;
 use crate::registry::BlockRegistry;
@@ -496,6 +497,9 @@ pub struct Chunk {
     /// Who the generator made with its structures, until they are in the world
     /// (`world::inhabitants`). Never saved.
     inhabitants: Vec<Inhabitant>,
+    /// Liquids the generator put there to run ([`Self::start_liquid`]), until the chunk
+    /// is made ([`settling::settle`]).
+    started: Vec<glam::IVec3>,
     /// What its blocks wait for, on the way from storage or to it
     /// (`server::game::waits`); a chunk of the world keeps none here.
     pending: PendingTicks,
@@ -743,6 +747,7 @@ impl Chunk {
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
+            started: Vec::new(),
             pending: PendingTicks::default(),
         }
     }
@@ -817,6 +822,7 @@ impl Chunk {
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
+            started: Vec::new(),
             pending: PendingTicks::default(),
         }
     }
@@ -824,6 +830,11 @@ impl Chunk {
     /// These came with a structure in this chunk.
     pub fn add_inhabitants(&mut self, inhabitants: &[Inhabitant]) {
         self.inhabitants.extend_from_slice(inhabitants);
+    }
+
+    /// The generator put a liquid at `pos` that is to run, as a spring.
+    pub(crate) fn start_liquid(&mut self, pos: glam::IVec3) {
+        self.started.push(pos);
     }
 
     /// Who came with its structures; nobody the next time.

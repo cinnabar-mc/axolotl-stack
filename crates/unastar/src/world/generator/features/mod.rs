@@ -260,7 +260,9 @@ impl<S: NativeStructureSource> FeatureWorld for RegionWorld<'_, '_, S> {
             self.quart_biome(qx, qy, qz)
         })
     }
-    fn schedule_tick(&mut self, _pos: BlockPos) {}
+    fn schedule_tick(&mut self, pos: BlockPos) {
+        self.region.start_liquid(pos.x, pos.y, pos.z);
+    }
     fn region_random(&mut self) -> &mut RegionRandom {
         &mut self.region_random
     }

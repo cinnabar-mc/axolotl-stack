@@ -11,6 +11,7 @@
 //! `liquids_chunks` compares how often a crossing lands early.
 
 mod powder;
+mod settling;
 
 use std::collections::{HashMap, HashSet};
 
