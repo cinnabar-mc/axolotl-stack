@@ -37,6 +37,11 @@ fn night(biome: &'static str, ground: &'static str) -> Place {
 
 /// A server at `place` whose rules can only spawn `mob`.
 fn alone(mob: &str, place: Place, seed: u64) -> TestServer {
+    alone_with(Addons::default(), mob, place, seed)
+}
+
+/// [`alone`] on a server with packs.
+fn alone_with(addons: Addons, mob: &str, place: Place, seed: u64) -> TestServer {
     let terrain = Terrain {
         ground: BlockRegistry::vanilla()
             .default_state_id_by_name(place.ground)
@@ -47,7 +52,8 @@ fn alone(mob: &str, place: Place, seed: u64) -> TestServer {
         // player, and not in the outermost chunks.
         ..Terrain::plains(3)
     };
-    let (mut server, rx) = monster_server_seeded(&terrain, place.time, place.difficulty, seed);
+    let (mut server, rx) =
+        monster_server_with(addons, &terrain, place.time, place.difficulty, seed);
     let mut rules = server.ecs.world_mut().resource_mut::<NaturalSpawnRules>();
     let own: Vec<usize> = (0..rules.entries.len())
         .filter(|&index| &*rules.entries[index].identifier == mob)
@@ -416,4 +422,63 @@ fn most_strays_stay_strays_and_some_turn_into_skeletons() {
     }
     assert!(strays >= 20 && skeletons >= 2, "{strays} and {skeletons}");
     assert!(skeletons < strays, "{skeletons} of {strays} turned");
+}
+
+/// An entity of a pack spawns by the rule of the pack, as its vanilla class does or,
+/// without one, wherever the rule lets it, and counts toward the cap the rule names.
+#[test]
+fn entities_of_packs_spawn_by_their_rules() {
+    use crate::entity::spawning::rules::{Category, SpawnEntry};
+    use crate::registry::addons::tests::{like, pack};
+    use serde_json::json;
+    let rule = |identifier: &str| {
+        json!({"format_version": "1.8.0", "minecraft:spawn_rules": {
+            "description": {"identifier": identifier, "population_control": "animal"},
+            "conditions": [{
+                "minecraft:spawns_on_surface": {},
+                "minecraft:spawns_on_block_filter": GRASS,
+                "minecraft:brightness_filter": {"min": 7, "max": 15,
+                    "adjust_for_weather": false},
+                "minecraft:weight": {"default": 10},
+                "minecraft:herd": {"min_size": 2, "max_size": 3},
+                "minecraft:biome_filter": {"test": "has_biome_tag", "operator": "==",
+                    "value": "animal"}}]}})
+    };
+    let mut blob = like("minecraft:cow", "ours:blob");
+    let description = &mut blob["minecraft:entity"]["description"];
+    description
+        .as_object_mut()
+        .unwrap()
+        .remove("runtime_identifier");
+    let addons = || {
+        let documents = [
+            ("entities/cow.json", like("minecraft:cow", "ours:cow")),
+            ("entities/blob.json", blob.clone()),
+            ("spawn_rules/cow.json", rule("ours:cow")),
+            ("spawn_rules/blob.json", rule("ours:blob")),
+            ("spawn_rules/nobody.json", rule("ours:nobody")),
+        ];
+        Addons::read(vec![pack("p", &documents)])
+    };
+    let day = Place {
+        time: NOON,
+        ..night(PLAINS, GRASS)
+    };
+    for mob in ["ours:cow", "ours:blob"] {
+        let mut server = alone_with(addons(), mob, day, 5);
+        let rules = server.0.ecs.world().resource::<NaturalSpawnRules>();
+        assert_eq!(rules.category(mob), Some(Category::Animal));
+        assert_eq!(rules.category("ours:nobody"), None);
+        let nobody = |entry: &&SpawnEntry| &*entry.identifier == "ours:nobody";
+        assert!(rules.entries.iter().find(nobody).unwrap().blocked.is_some());
+        let found = herds(&mut server, 2000, 2);
+        assert!(!found.is_empty(), "{mob}");
+        for herd in &found {
+            assert!((1..=3).contains(&herd.members.len()), "{mob}");
+            assert!(herd.members.iter().all(|(name, _)| name == mob), "{mob}");
+            assert!(herd.surface && on_the_ground(herd), "{mob}");
+        }
+        let dark = alone_with(addons(), mob, night(PLAINS, GRASS), 5);
+        assert!(herds(&mut { dark }, 150, 1).is_empty(), "{mob} at night");
+    }
 }

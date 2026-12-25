@@ -80,12 +80,21 @@ impl CommandRegistry {
         VANILLA.clone()
     }
 
-    /// [`Self::vanilla`] with the items, entities and blocks of packs as arguments.
-    pub fn with_names(items: &[String], entities: &[String], blocks: &[String]) -> Self {
-        if items.is_empty() && entities.is_empty() && blocks.is_empty() {
+    /// [`Self::vanilla`] with the items, entities, blocks and cameras of packs as
+    /// arguments.
+    pub fn with_names(
+        items: &[String],
+        entities: &[String],
+        blocks: &[String],
+        cameras: &[String],
+    ) -> Self {
+        if [items, entities, blocks, cameras]
+            .iter()
+            .all(|names| names.is_empty())
+        {
             return Self::vanilla();
         }
-        Self::over(CommandSchema::with_names(items, entities, blocks))
+        Self::over(CommandSchema::with_names(items, entities, blocks, cameras))
     }
 
     fn over(schema: CommandSchema) -> Self {

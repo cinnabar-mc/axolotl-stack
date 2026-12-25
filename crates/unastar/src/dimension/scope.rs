@@ -54,6 +54,7 @@ use crate::entity::mob::persistence::loose::projectile as saved_flight;
 use crate::entity::mob::{ai, persistence};
 use crate::entity::player_life::{authority, respawn, rules as player_rules, sleep};
 use crate::entity::spawning;
+use crate::registry::cameras;
 use crate::registry::entity as actors;
 use crate::registry::tables;
 use crate::server::autosave;
@@ -76,6 +77,7 @@ server_wide! {
     scenes::DialogueScenes,
     books::BookItems,
     commands::CommandRegistry,
+    cameras::Cameras,
     exec::FunctionRegistry,
     game::ActorPickItems,
     game::StationRules,

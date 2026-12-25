@@ -392,16 +392,18 @@ impl GameServer {
             McpePacketData::ScriptMessagePacket(pk) => {
                 super::shown::script_said(world, entity, &pk);
             }
+            McpePacketData::ClientCameraAimAssistPacket(pk) => {
+                crate::command::exec::camera_reported(world, entity, &pk);
+            }
             // Nothing here depends on them, and none may change anything: they
             // ask for commands to be switched on, a second login on this
-            // connection, pack settings or aim assist
+            // connection or pack settings
             // (docs/research/unsent-packets-bds-1.26.51.md).
             McpePacketData::SimpleEventPacket(_)
             | McpePacketData::SubClientLoginPacket(_)
             | McpePacketData::AutomationClientConnectPacket(_)
             | McpePacketData::ServerSettingsRequestPacket(_)
             | McpePacketData::StructureTemplateDataResponsePacket(_)
-            | McpePacketData::ClientCameraAimAssistPacket(_)
             | McpePacketData::ClientMovementPredictionSyncPacket(_)
             | McpePacketData::UpdateClientOptionsPacket(_)
             | McpePacketData::ServerboundPackSettingChangePacket(_) => {}

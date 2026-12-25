@@ -32,7 +32,6 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use rand::Rng;
-use unastar_data::actor_identifiers::ActorType;
 
 use super::SurfaceMob;
 use super::position::{
@@ -114,10 +113,7 @@ impl Tick {
         let mut mobs = world.query::<&MobKind>();
         let spawnable = mobs
             .iter(world)
-            .filter(|kind| {
-                ActorType::from_name(&kind.0.identifier)
-                    .is_some_and(|a| rules.category(a).is_some())
-            })
+            .filter(|kind| rules.category(&kind.0.identifier).is_some())
             .count();
         let now = world.resource::<TickCounter>().current;
         Self {
@@ -136,7 +132,7 @@ impl Tick {
 #[derive(Default)]
 struct Census {
     base: [[i32; 7]; 2],
-    types: [HashMap<ActorType, i32>; 2],
+    types: [HashMap<Arc<str>, i32>; 2],
 }
 
 /// System: the natural spawn cycle (see the module docs).
@@ -406,9 +402,9 @@ pub(super) fn spawn_herd(
     let surface = usize::from(conditions.surface);
     let limit = entry.density[usize::from(!conditions.surface)];
     if limit >= 0 {
-        let current = entry
-            .actor
-            .and_then(|actor| census.types[surface].get(&actor).copied())
+        let current = census.types[surface]
+            .get(&entry.identifier)
+            .copied()
             .unwrap_or(0);
         if limit <= current + count {
             count = limit - current;
@@ -563,14 +559,12 @@ fn census(world: &mut World, rules: &NaturalSpawnRules, (cx, cz): (i32, i32)) ->
         {
             continue;
         }
-        let Some(actor) = ActorType::from_name(&kind.0.identifier) else {
-            continue;
-        };
+        let actor = &kind.0.identifier;
         let pool = usize::from(surface);
         if let Some(category) = rules.category(actor) {
             census.base[pool][category.index()] += 1;
         }
-        *census.types[pool].entry(actor).or_default() += 1;
+        *census.types[pool].entry(Arc::clone(actor)).or_default() += 1;
     }
     census
 }
@@ -595,7 +589,7 @@ fn spawn_one(
     else {
         return;
     };
-    let (actor, class, immune_to_wither) = (*actor, *class, *immune_to_wither);
+    let (class, immune_to_wither) = (*class, *immune_to_wither);
     let feet = position.floor().as_ivec3();
     // Where a swamp has it, it needs no slime chunk.
     let class = if class == SpawnClass::Slime
@@ -613,13 +607,13 @@ fn spawn_one(
         return;
     }
     let reference = ActorReference {
-        identifier: actor.name().into(),
+        identifier: Arc::clone(actor),
         event: event.clone(),
     };
     let mob = match spawn_mob_as(world, &reference, position, 0.0, SpawnCause::Spawned) {
         Ok(mob) => mob,
         Err(error) => {
-            tracing::warn!(actor = actor.name(), %error, "natural spawn failed");
+            tracing::warn!(%actor, %error, "natural spawn failed");
             return;
         }
     };
@@ -637,7 +631,7 @@ fn spawn_one(
     if let Some(category) = rules.category(actor) {
         census.base[pool][category.index()] += 1;
     }
-    *census.types[pool].entry(actor).or_default() += 1;
+    *census.types[pool].entry(Arc::clone(actor)).or_default() += 1;
     spawned.push(mob);
 }
 

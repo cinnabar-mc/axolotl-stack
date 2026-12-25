@@ -108,7 +108,10 @@ pub use flight::tick_projectiles;
 pub(crate) use flight::{segment_entry, set_invisible as set_actor_invisible};
 #[cfg(test)]
 pub(crate) use hit::spawn_count;
-pub use launch::{LaunchError, LaunchSpec, apply_throws, heading, launch, launch_with, thrown_by};
+pub use launch::{
+    LaunchError, LaunchSpec, apply_throws, heading, launch, launch_with, thrown_by,
+    thrown_by_pack_item,
+};
 pub(crate) use launch::{derive_projectile, gaussian, launch_dispensed, view_direction};
 pub use pickup::pick_up_stuck_projectiles;
 
@@ -208,6 +211,10 @@ pub struct ProjectileItem(pub crate::item::ItemStack);
 /// The data value of the potion a thrown potion carries.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProjectilePotion(pub i16);
+
+/// The most blocks per tick a definition may throw its projectile, and the most an
+/// item may multiply that by: a flight looks at every block on its way.
+pub const MAX_POWER: f64 = 100.0;
 
 /// Players that used a throwable item this tick (queued by the inventory
 /// system, thrown by [`apply_throws`]).

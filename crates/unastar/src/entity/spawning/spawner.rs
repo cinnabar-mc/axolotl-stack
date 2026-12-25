@@ -261,7 +261,7 @@ pub(crate) fn bring_one(
 ) -> Option<Entity> {
     let monster = world
         .get_resource::<NaturalSpawnRules>()
-        .and_then(|rules| rules.category(actor))
+        .and_then(|rules| rules.category(actor.name()))
         .is_none_or(|category| category == Category::Monster);
     if monster && world.get_resource::<Difficulty>() == Some(&Difficulty::Peaceful) {
         return None;
@@ -300,8 +300,8 @@ pub(crate) fn hold(world: &mut World, pos: IVec3, mob: &str) -> bool {
 /// came or enough are around.
 fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> bool {
     let target = SpawnTarget::resolve(cage.actor.name(), world.resource::<MobRegistry>());
+    let actor = cage.actor;
     let SpawnTarget::Mob {
-        actor,
         class,
         immune_to_wither,
         ..
@@ -310,7 +310,9 @@ fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> 
         return true;
     };
     let rules = world.resource::<NaturalSpawnRules>();
-    let monster = rules.category(actor).is_none_or(|c| c == Category::Monster);
+    let monster = rules
+        .category(actor.name())
+        .is_none_or(|c| c == Category::Monster);
     if monster && *world.resource::<Difficulty>() == Difficulty::Peaceful {
         return true;
     }

@@ -52,10 +52,12 @@ hold. Of two packs with a document of one name the upper one's counts, and repla
 |---|---|
 | `loot_tables`, `recipes` | replace vanilla ones, add new ones |
 | `trading` | replace and add economy trade tables |
-| `spawn_rules` | replace those of vanilla entities |
+| `spawn_rules` | replace those of vanilla entities, add those of new ones |
 | `entities` | replace vanilla entities, and the player in part; add entities, with a vanilla class as `runtime_identifier` or without one |
 | `items` | replace vanilla items that have a document in the vanilla pack; add items of `format_version` 1.16.100 or later |
 | `blocks` | add blocks with states, permutations and the `placement_direction` and `placement_position` traits, each with its item |
+| `cameras/presets`, `aim_assist/categories`, `aim_assist/presets` | replace and add |
+| `cameras/splines` or `camera/splines` | add camera paths for `/camera <players> play_spline <name>` |
 | `functions`, `dialogue` | of every pack in the world's own folder, listed or not |
 
 New items and entities work in `/give` and `/summon`, by their full names. A document that cannot be used is named in
@@ -64,7 +66,7 @@ the log with its path and left out; a vanilla entity whose replacement is broken
 New items, blocks and the spawn eggs of new entities with `is_spawnable` stand in the creative menu.
 
 Blocks of packs need `block_network_ids = "hashed"`, the default. The log names the components of a block that have no
-effect here, such as `replaceable`, `support`, `instrument_sound` and `redstone_conductivity`. A piston does what
+effect here, such as `support`, `instrument_sound` and `connection_rule`. A piston does what
 `minecraft:movable` says, and pushes a block without it. Names and texts of states have at most 200 bytes. All packs together can have 43,000 block states, one block 4,096.
 
 An entity without a `runtime_identifier` is what its components say. With one it also behaves as that vanilla entity
@@ -78,10 +80,36 @@ properties stay vanilla, and the log names those the pack changed. Clients show 
 seconds, and a player who leaves keeps at most as much. That includes `health`, `movement` and
 `collision_box`.
 
-Not supported yet: spawn rules of new entities, camera presets and splines. Scripts are not planned: see [plugins](plugins.md).
+Scripts are not planned: see [plugins](plugins.md).
+
 The log says which components of a new item clients are not told about, and which they are told of but the server
-does nothing with: `block_placer`, `camera`, `max_damage`, `piercing_weapon`, `projectile` and `throwable`. An item with
-`minecraft:damage` hits that much harder than a bare hand.
+does nothing with: `camera`, `piercing_weapon`, and `projectile` without `throwable`. An item with `minecraft:damage`
+hits that much harder than a bare hand. One with `block_placer` places that block, on the blocks `use_on` names (by
+name only). One with `throwable` and `projectile` throws that entity at once, however long it says it is drawn. A
+projectile flies at most 100 blocks per tick, and `launch_power_scale` is at most 100.
+
+New entities spawn by their `spawn_rules`. With a vanilla class they also need what that class needs in code, such as
+light and grass for a `minecraft:cow`. The log names a condition that can never spawn anything.
+
+A camera preset takes what it does not say from its `inherit_from`. One with `aim_assist` switches that on while the
+client uses it. `/aimassist set` works for players whose client reported a camera that allows it. A spline plays on
+`minecraft:free` and cameras that inherit from it. No published document shows a whole spline, so this is our reading:
+
+```json
+{
+  "format_version": "1.26.0",
+  "minecraft:camera_spline": {
+    "identifier": "ours:path",
+    "total_time": 3,
+    "spline_type": "catmullrom",
+    "control_points": [[0, 70, 0], [5, 71, 0], [9, 70, 4]],
+    "progress_key_frames": [{ "progress": 0, "time": 0 }, { "progress": 1, "time": 3, "easing": "in_out_sine" }],
+    "rotation_key_frames": [{ "rotation": [0, 90, 0], "time": 0 }]
+  }
+}
+```
+
+There can be 256 presets and 256 splines, with 1,024 points and key frames each.
 
 Numbers in loot and trade tables must lie between -1,000,000 and 1,000,000.
 
