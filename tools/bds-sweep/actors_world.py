@@ -50,6 +50,7 @@ ZOO: dict[str, tuple] = {
     'Boat': ('boat', '', [], []),
     'Crystal': ('ender_crystal', '', [], []),
 }
+NAMELESS = ('chest_minecart', 'hopper_minecart', 'boat', 'ender_crystal')
 # Filled once the player's chest is on.
 CHESTED = {'Grey': 'diamond 3', 'Dolly': 'apple 9'}
 NOISE = re.compile(r'(Pos|Motion|Rotation|FallDistance|BodyRot|OnGround|Air|internalComponents|Attributes|definitions|TimeStamp|UniqueID|boundX|boundY|boundZ|LastDimensionId)\b')
@@ -78,7 +79,8 @@ def fill(server: shared.Ours | shared.Theirs, y: int, which: int) -> None:
         name = f'{name}{which}'
         # Not every kind has an event to name; `/summon KIND NAME PLACE` needs none.
         say(f'summon {kind} {x + 1} {y} {z + 1} 0 0 {event} {name}' if event else f'summon {kind} {name} {x + 1} {y} {z + 1}')
-        here = f'@e[name={name}]'
+        # On BDS a cart, a boat and a crystal take no name.
+        here = f'@e[type={kind},x={x + 1},y={y},z={z + 1},r=2,c=1]' if kind in NAMELESS else f'@e[name={name}]'
         # Over the wall, right above it.
         say(f'tp {PLAYER} {x + 1} {y + 3} {z - 0.5:.1f}')
         time.sleep(0.6)
@@ -101,7 +103,8 @@ def fill(server: shared.Ours | shared.Theirs, y: int, which: int) -> None:
     # What has no name: a pig in the boat, a frame and a painting, a dropped stack, a stack with a name's worth of data, an orb, an arrow.
     n = len(ZOO)
     x, z = 4 * n + 2, SETS[which]
-    say(f'ride @e[name=Porky{which}] start_riding @e[name=Boat{which}]')
+    boat = list(ZOO).index('Boat')
+    say(f'ride @e[name=Porky{which}] start_riding @e[type=boat,x={4 * boat + 1},y={y},z={z + 1},r=3,c=1]')
     say(f'fill {x} {y} {z + 3} {x + 6} {y + 3} {z + 3} stone', f'tp {PLAYER} {x + 3} {y} {z + 1} 0 0')
     time.sleep(0.6)
     for item, at in (('frame', x + 1), ('glow_frame', x + 2), ('painting', x + 4)):
@@ -152,7 +155,7 @@ def make(which: str, folder: Path, exe: Path | None) -> None:
 
 def ask(server: shared.Ours | shared.Theirs) -> dict[str, bool]:
     found = {}
-    for one in [*(f'{name}{which}' for which in SETS for name in ZOO), 'item', 'xp_orb', 'arrow', 'painting']:
+    for one in [*(f'{name}{which}' for which in SETS for name, (kind, *_) in ZOO.items() if kind not in NAMELESS), *NAMELESS, 'item', 'xp_orb', 'arrow', 'painting']:
         server.drain()
         server.say(f'testfor @e[{"name" if one[0].isupper() else "type"}={one}]')
         line = server.wait_for(r'(?i)found|no targets', 5) or ''
@@ -219,7 +222,8 @@ def records(world: Path) -> dict[str, dict[str, str]]:
         if key.startswith(b'actorprefix') and key[11:] in listed:
             tag = le_nbt.read(value)[1]
             record = le_nbt.plain(tag)
-            add(record.get('CustomName') or f'{record["identifier"][10:]} of set {1 if record["Pos"][2] < 8 else 2}', tag)
+            kind = record['identifier'][10:]
+            add(f'{kind} of set {1 if record["Pos"][2] < 8 else 2}' if kind in NAMELESS or not record.get('CustomName') else record['CustomName'], tag)
         elif len(key) == 9 and key[8] == 49:
             at = 0
             while at < len(value):

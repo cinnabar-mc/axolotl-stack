@@ -81,3 +81,31 @@ wrote it. Fixture: `technical/village_takeover.json`; made by `tools/bds-sweep/v
   say that the 5 is still to be given.
 - `BDTime` and `GDTime` are moved on by BDS, 12,000 and 120,000 ticks from the look at which they were past. Ours writes them once, so in an older world of ours both are long past: every bad and good standing loses 1 at BDS's first look, no more than that.
 - The ids, of villages and actors, may be ours. The keys the actors are stored under are another matter, above.
+
+## Which actors come back whole in the other server
+
+A menagerie, everything in it twice, with 130 actors made and killed in between, so that on BDS the second set's ids lie past the 127th; made by our server (batch 7) and by BDS 1.26.51, then opened by the other one for 20 seconds and by ours as a control. `tools/bds-sweep/actors_world.py`. In the control everything came back but
+an experience orb and an arrow, whose time was up, and what is said of effects below. BDS had no complaint about anything of ours.
+
+| What | Ours opened by BDS | BDS's opened by ours |
+|---|---|---|
+| anything whose id is past the 127th of its session | | **not in the game**: 16 of 16 named mobs of the second set, all 16 of the first set are (the key's bytes, above) |
+| tamed wolf and cat: collar, sitting | whole | whole |
+| their owner | **lost**: ours writes `OwnerNew` -1 and keeps the owner in `OwnerUUID`, which BDS drops. BDS writes the player's unique id into `OwnerNew` | kept |
+| horse, donkey, llama: tame, saddle, armour, carpet, chest and what is in it, health and speed | whole | whole |
+| pig with a saddle, calf and its age, cow tied to a fence, the knot, allay with a diamond, fox with an emerald, axolotl's colour | whole | whole |
+| sheep's colour | whole | whole |
+| a shorn sheep | (none was shorn by then) | `Sheared` 1 is not read or written; BDS keeps it there, not in the groups alone |
+| slime | a medium one (`Variant` 2) **becomes small**: BDS goes by `Size` (byte), which ours does not write | whole for a small one, but ours drops `Size` |
+| zombie: name, helmet, sword, health, tag | whole | whole |
+| its Speed effect | not in our record | **lost**: ours neither reads nor writes `ActiveEffects` of a mob, so our own restart loses it too |
+| a mob's `CustomNameVisible` | 0 | BDS has 1 in every mob `/summon` named; ours makes it 0 |
+| armor stand with armour, sword, pose | whole | whole |
+| chest and hopper minecart with items | whole | empty ones came back; filled ones are to come |
+| pig in a boat | still in it. Ours writes `LinkID`, BDS `linkID` | to come |
+| copper golem | its time to the next stage is lost (`TimerRemaining`, `TimerSpan` are names of ours) | whole but for that time |
+| end crystal, arrow, dropped stack | whole | whole |
+| item frame and glow item frame with an item | whole | whole |
+| painting | whole | **falls off the wall and lies there as an item** unless it looks south: ours reads `Dir` first (`mob/persistence/load.rs`), which BDS always writes as 0; the direction is in `Direction` |
+
+Seen on the way: `/summon KIND NAME PLACE` gives a minecart, a boat and an end crystal no name on BDS; ours names them.
