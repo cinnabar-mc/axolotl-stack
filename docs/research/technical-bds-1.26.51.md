@@ -453,6 +453,38 @@ the same, minecarts, pigs and armor stands stand where they were asked to.
 
 `/kill` leaves the item of every minecart (chest minecarts too) and nothing of a boat or an armor stand.
 
+## Raids, ravagers and bells (for #204 and #214)
+
+### The ravager's blow, a shield, the stun and the roar
+
+[`ravager`: a scripted player it comes for, with and without a shield held up, and a ravager stunned among other mobs; all a second client is sent]
+
+| Tick | A blow |
+|---|---|
+| 0 | the swing begins: actor flag 85 for 15 ticks, sound `attack.strong` a tick later |
+| 6 | it lands: actor event `StartAttacking`, sound `attack`; 12 damage and an ordinary push (0.4 along, 0.4 up) |
+| 31 | the next swing |
+
+**A shield that is up** takes the whole blow:
+
+- the player loses nothing and is **pushed 1.2 along and 0.4 up** (three times an ordinary push along, no more up); it shows flags 74 and 75 for
+  that tick, `item.shield.block` sounds, and the shield wears by **13**, the damage and one;
+- 32 of 69 blocked blows **stunned** the ravager (the definition gives both answers the same weight); then the push is **0.6** along, not 1.2;
+- stunned (flag 83) it stands for **42 ticks**, then roars; after a block that does not stun it swings again after 31.
+
+**The roar** (flag 84, sound `roar`) lasts **20 ticks**; about ten ticks in, `LevelEvent` 2022 plays 1.1 over its feet and everyone in reach is hit at once:
+6 damage and a push of 1.2 away from it and 0.4 up, the same at every distance.
+
+- **Reach**: whose box touches its own box grown by 4 blocks on every side, up too. Cows 4.5 and 5 away on one axis are hit, 5.5 not; at (5, 5) yes, 7.07 away;
+  at (5.5, 5.5) not; 6 above it yes.
+- Illagers are pushed and not hurt; cows, villagers, zombies and players both; an armor stand breaks.
+- A raised shield takes it like a blow: no damage, 7 wear, and the whole push of 1.2.
+- `mobGriefing false` changes nothing about it.
+
+11 to 30 ticks later the ravager has a target again.
+
+With the back turned the shield does nothing: 12 damage, the ordinary push of 0.4, no wear.
+
 ## Beacons, conduits, frost and light from the side (for #211)
 
 ### Beacons
