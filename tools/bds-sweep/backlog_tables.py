@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | surroundings | mobs | pushed | handled
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -227,6 +227,96 @@ def living() -> None:
            'every mob alone in a pen for 1,200 ticks, once a run: the horizontal step most ticks on the level have, the longest, walks of more than five '
            'ticks and their length, ticks in which it moved, and ticks in which only its head did')
     print(len(table), 'mobs')
+
+
+def swum(rows: list) -> dict | str:
+    """What a minute in the pool says of a swimmer: how fast, how much, how deep, how steep, and where it leaves the water."""
+    paths: dict[str, dict] = {}
+    targets = []
+    for tick, what, value in rows:
+        if what == 'target':
+            targets.append(value)
+        elif what.startswith('at '):
+            paths.setdefault(what[3:], {})[tick] = value
+    if not paths or any('gone' in path.values() for path in paths.values()):
+        return 'gone'
+    # Those of a group are seen every fourth tick.
+    apart = 4 if len(paths) > 1 else 1
+    ticks = range(min(min(path) for path in paths.values()), max(max(path) for path in paths.values()) + 1, apart)
+    steps, heights, pitches, near = [], [], [], []
+    for path in paths.values():
+        place, whole = None, []
+        for tick in ticks:
+            now = path.get(tick, place)
+            if place is not None:
+                steps.append(sum((a - b) ** 2 for a, b in zip(now[:3], place[:3])) ** 0.5 / apart)
+            place = now
+            whole.append(now)
+            heights.append(now[1])
+            pitches.append(now[3])
+        path['whole'] = whole
+    if len(paths) > 1:
+        whole = [path['whole'] for path in paths.values()]
+        for at in zip(*whole):
+            near += [min(sum((a - b) ** 2 for a, b in zip(one[:3], other[:3])) ** 0.5 for other in at if other is not one) for one in at]
+    share = lambda values, part: round(sorted(values)[int(part * (len(values) - 1))], 3)  # noqa: E731
+    moving = [step for step in steps if step > 0.004]
+    return {
+        'step': [share(moving, part) for part in (0.5, 0.95, 1)] if moving else [0, 0, 0],
+        'moving': round(len(moving) / len(steps), 2),
+        'height': [share(heights, part) for part in (0, 0.05, 0.5, 0.95, 1)],
+        'pitch': [min(pitches), max(pitches)],
+        **({'to the nearest': share(near, 0.5)} if near else {}),
+        **({'targets': sorted(set(targets) - {'none'})} if targets else {}),
+    }
+
+
+def swimmers() -> None:
+    """M7: every water mob alone, ten of a kind, and one beside a player."""
+    sources = runs('pool') + runs('pool_player')
+    table: dict[str, list] = {}
+    for path in sources:
+        for kind, case in json.loads(path.read_text(encoding='utf-8')).items():
+            table.setdefault(kind, []).append(swum(case['rows']))
+    text = '{\n' + lines('mobs', table) + '\n}\n'
+    commit('mob_swims', 'mobs/swims.json', text, len(table), sources,
+           'every water mob in a pool of 16 x 16, 8 deep, with a shore to the south; once a run for 1,200 ticks, 500 beside a player: '
+           'step in blocks a tick (middle, 95th of 100, longest) of the ticks it moved, the share of ticks it did, its height over the floor (least, 5th, middle, 95th, most; the water ends at 8), '
+           'its pitch, for ten of a kind how far the nearest other is, and what it went for')
+    print(len(table), 'scenes')
+
+
+def natural() -> None:
+    """M5: what BDS spawned by itself around a still player: how much, how near, in which groups."""
+    labels = ['grass_block_midnight', 'grass_block_noon', 'sand_midnight', 'mycelium_midnight', 'stone_midnight', 'roof', 'kept']
+    sources, table = [], {}
+    for label in labels:
+        path, = runs(f'spawning_{label}', 1)
+        sources.append(path)
+        (_, case), = json.loads(path.read_text(encoding='utf-8')).items()
+        kinds: dict[str, list] = {}
+        counts = []
+        for tick, what, value in case['rows']:
+            if what == 'there are':
+                counts.append([tick, value])
+            else:
+                kinds.setdefault(what, []).append((tick, *value))
+        entry = {}
+        for kind, all_of in sorted(kinds.items()):
+            away = [round(((x - 0.5) ** 2 + (y - 1) ** 2 + (z - 0.5) ** 2) ** 0.5, 1) for _, _, x, y, z, *_ in all_of]
+            ticks = [one[0] for one in all_of]
+            entry[kind] = {
+                'spawned': len(all_of), 'groups': sorted((ticks.count(tick) for tick in set(ticks)), reverse=True),
+                'away': [min(away), max(away)], 'on': sorted({one[5] for one in all_of}),
+                **({'babies': babies} if (babies := sum('baby' in one for one in all_of)) else {}),
+            }
+        table[label] = {'mobs': entry, **({'there are': counts} if counts else {})}
+    text = '{\n' + lines('platforms', table) + '\n}\n'
+    commit('mob_spawning', 'mobs/spawning.json', text, len(table), sources,
+           'a still creative player in the middle of a platform of 113 x 113 blocks, 15 over the glass that covers the flat world, 6,000 ticks each: every mob that came by itself, how many in one tick, '
+           'how far from the player and on which block; taken away at once, but for `kept`, which counts them every 200 ticks')
+    for label, entry in table.items():
+        print(label, {kind: one['spawned'] for kind, one in entry['mobs'].items()})
 
 
 def met(path: list, told: list) -> dict:
@@ -499,4 +589,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural}[sys.argv[1]]()

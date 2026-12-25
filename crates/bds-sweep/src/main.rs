@@ -2726,9 +2726,10 @@ impl Player {
                     }
                 }
                 None => {
+                    let pitch = self.controls.pitch;
                     self.controls = Controls {
                         yaw: self.controls.yaw,
-                        pitch: self.controls.pitch,
+                        pitch: if pitch.is_finite() { pitch } else { 0.0 },
                         ..Default::default()
                     };
                     self.offset = [0.0; 3];
@@ -2737,7 +2738,14 @@ impl Player {
         }
         self.follow_late_teleport();
         let walk = self.walk_input();
-        let controls = self.tick_controls();
+        let mut controls = self.tick_controls();
+        // Only the input's own rotation carries a pitch that is no number:
+        // the client's copy would lose its place to it.
+        let sent_pitch = controls.pitch;
+        if !sent_pitch.is_finite() {
+            controls.pitch = 0.0;
+        }
+        let controls = controls;
         let previous = std::mem::replace(&mut self.previous_controls, controls);
         let flags = script.as_ref().and_then(|tick| tick.flags);
         let key_derived = flags.is_some_and(FlagSource::from_keys);
@@ -2826,7 +2834,7 @@ impl Player {
             }
         });
         let rotation = Vec2 {
-            x: controls.pitch,
+            x: sent_pitch,
             y: controls.yaw,
         };
         // The keys as pressed: BDS applies the sneak's 0.3 itself (a vector

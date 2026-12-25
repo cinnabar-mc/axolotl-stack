@@ -8,8 +8,8 @@
 //!   collision boxes and liquid (a state that differs only in what does not
 //!   move a player, such as a plant's age, is counted but passes); so do the
 //!   effects BDS reports
-//!   (`MobEffect`), the chest slot (an elytra or nothing) and the start
-//!   teleport's position and rotation (`MovePlayer`).
+//!   (`MobEffect`), what the player wears on chest, legs and feet, and the
+//!   start teleport's position and rotation (`MovePlayer`).
 //! - **Inputs**: every `PlayerAuthInput` the subject sent for a scenario
 //!   input carries the corpus input: the move vector, the rotation and the
 //!   held keys, one input per tick.
@@ -19,17 +19,17 @@
 //! flag derivations can be compared.
 
 use crate::capture::{Direction, Record};
-use crate::scenario::{AREA_MAX, AREA_MIN, BlockState, Corpus, Scenario, ScenarioRun};
+use crate::scenario::{AREA_MAX, AREA_MIN, BlockState, Corpus, GearSlot, Scenario, ScenarioRun};
 use crate::world::World;
 use anyhow::{Context, Result};
+use jolyne::valentine::types::CerealizerNetworkItemStackDescriptorSerializedData as WireItem;
 use jolyne::valentine::types::EnumsPlayerAuthInputPacketPayloadInputData as Flag;
 use jolyne::valentine::{EnumsMobEffectPacketPayloadEvent, McpePacketData, PlayerAuthInputPacket};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The armour container, and its chest slot.
+/// The armour container.
 const ARMOUR_CONTAINER: u32 = 120;
-const CHEST_SLOT: usize = 1;
 /// Differences listed per check before the rest are only counted.
 const SHOWN: usize = 12;
 
@@ -83,7 +83,9 @@ struct Seen {
     world: World,
     /// Effect id to amplifier.
     effects: BTreeMap<i32, i32>,
-    chest: Option<bool>,
+    /// What each armour slot holds: the item and its user data; `None` for
+    /// nothing.
+    armour: BTreeMap<usize, Option<(String, Vec<u8>)>>,
     /// The last teleport of the subject: position, pitch, yaw.
     teleport: Option<([f32; 3], f32, f32)>,
     /// The input tick the last teleport was stamped with.
@@ -146,13 +148,14 @@ impl Seen {
             McpePacketData::InventoryContentPacket(packet)
                 if packet.container_id == ARMOUR_CONTAINER =>
             {
-                self.chest = packet.slots.get(CHEST_SLOT).map(|item| item.id != 0);
+                for (slot, item) in packet.slots.iter().enumerate() {
+                    self.armour.insert(slot, worn(item));
+                }
             }
             McpePacketData::InventorySlotPacket(packet)
-                if u32::from(packet.container_id) == ARMOUR_CONTAINER
-                    && packet.slot as usize == CHEST_SLOT =>
+                if u32::from(packet.container_id) == ARMOUR_CONTAINER =>
             {
-                self.chest = Some(packet.item.id != 0);
+                self.armour.insert(packet.slot as usize, worn(&packet.item));
             }
             _ => {}
         }
@@ -233,11 +236,23 @@ impl Seen {
                 self.effects
             ));
         }
-        if self.chest != Some(scenario.start.elytra) {
-            out.push(format!(
-                "chest slot occupied {:?}, the corpus gives an elytra: {}",
-                self.chest, scenario.start.elytra
-            ));
+        for slot in GearSlot::ALL {
+            let has = self.armour.get(&slot.index());
+            let gear = scenario.start.gear.iter().find(|gear| gear.slot == slot);
+            let same = match (gear, has) {
+                (Some(gear), Some(Some((item, data)))) => *item == gear.item && gear.is_in(data),
+                (None, Some(Some((item, _)))) => {
+                    scenario.start.elytra && slot == GearSlot::Chest && item == "elytra"
+                }
+                (None, Some(None)) => !(scenario.start.elytra && slot == GearSlot::Chest),
+                _ => false,
+            };
+            if !same {
+                out.push(format!(
+                    "{slot:?} holds {has:?}, the corpus gives {gear:?}, an elytra: {}",
+                    scenario.start.elytra
+                ));
+            }
         }
         let [x, y, z] = scenario.start.feet;
         let position = [x, y + crate::physics::NETWORK_OFFSET, z];
@@ -253,6 +268,17 @@ impl Seen {
         }
         Ok(out)
     }
+}
+
+/// An item in an armour slot: its name without `minecraft:` and its user data.
+fn worn(item: &WireItem) -> Option<(String, Vec<u8>)> {
+    let id = i32::from(item.id);
+    (id != 0).then(|| {
+        let name = unastar_data::items::by_network_id(id)
+            .map_or_else(|| id.to_string(), |data| data.identifier.to_string());
+        let name = name.strip_prefix("minecraft:").unwrap_or(&name).to_owned();
+        (name, item.user_data_buffer.to_vec())
+    })
 }
 
 /// Whether two states of one block are the same to a moving player: the

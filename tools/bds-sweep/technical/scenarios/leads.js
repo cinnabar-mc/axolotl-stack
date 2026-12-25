@@ -68,7 +68,7 @@ const watch = (name) => (c, player, say) => {
   for (const [mob, one] of c.mobs) {
     say(`${mob} is held by`, held(one));
     if (!one.isValid || !name.includes('holder') || !name.includes('away')) continue;
-    say(mob, [one.location.x - c.origin.x, one.location.y - c.origin.y, one.location.z - c.origin.z].map(round));
+    say(mob, [...[one.location.x - c.origin.x, one.location.y - c.origin.y, one.location.z - c.origin.z].map(round), Math.round(one.getRotation().y)]);
     const { x, y, z } = one.getVelocity();
     say(`${mob} speed`, [x, y, z].map(round));
   }
