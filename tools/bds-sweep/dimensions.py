@@ -900,6 +900,128 @@ def stasis(args: argparse.Namespace) -> None:
         print('e-restarted        pearl after', where(s, PEARL), 'thrower', where(s, f'@a[name={PLAYER}]'), flush=True)
 
 
+def pearl(args: argparse.Namespace) -> None:
+    """Ender pearls that land while their thrower is elsewhere (Q7b). Thrown
+    straight up from the superflat, a pearl flies for about 120 ticks: time to move the
+    thrower before it lands where it was thrown."""
+    out = args.out
+    with Session('pearl', out, snapshot=True, difficulty='peaceful') as s:
+        s.cmd(*QUIET, 'gamerule falldamage true', 'gamerule doimmediaterespawn true', 'gamerule naturalregeneration false')
+        s.load('nether', 0, 0)
+        s.cmd('execute in nether run fill -8 70 -8 8 100 8 air', 'execute in nether run fill -8 69 -8 8 69 8 stone')
+        s.join(OBSERVER)
+        s.cmd(f'gamemode creative {OBSERVER}', f'tp {OBSERVER} 4.5 -60 4.5')
+        s.join(PLAYER)
+        for name in (OBSERVER, PLAYER):
+            s.order(name, 'subchunks 0 0 0 0 1')
+        # Can bubbles move a pearl at all? One at rest, one thrown down 40 blocks.
+        s.cmd('fill 20 -61 20 24 -19 24 glass', 'fill 21 -61 21 23 -61 23 soul_sand', 'fill 21 -60 21 23 -21 23 water',
+              'fill 21 -20 21 23 -19 23 air')
+        time.sleep(2)
+        s.cmd('testforblock 22 -40 22 bubble_column')
+        s.mark('bubbles-rest')
+        s.cmd('summon ender_pearl 22.5 -45 22.5')
+        for _ in range(6):
+            print('at rest in the bubbles', where(s, PEARL), flush=True)
+            time.sleep(0.4)
+        s.cmd(f'kill {PEARL}')
+        s.mark('bubbles-deep')
+        up(s, 'overworld 24.5 -18 22.5', '90 80')
+        for _ in range(4):
+            print('thrown into the bubbles', where(s, PEARL), flush=True)
+            time.sleep(0.4)
+        time.sleep(1.5)
+
+        def case(label: str, *then: str, dimension: str = 'overworld', wait: float = 8.5, before: float = 0.0) -> None:
+            spot = '8.5 -60 8.5' if dimension == 'overworld' else '4.5 70 4.5'
+            s.cmd(f'effect {PLAYER} instant_health 1 10')
+            s.mark(label)
+            up(s, f'{dimension} {spot}', '0 -90')
+            time.sleep(before)
+            s.cmd(*then)
+            time.sleep(1)
+            flying = where(s, PEARL)
+            time.sleep(wait - 1 - before)
+            print(f'{label:20} in flight {flying} later {where(s, PEARL)} thrower {where(s, f"@a[name={PLAYER}]")}', flush=True)
+            s.mark(f'{label}-end')
+            s.cmd(f'kill {PEARL}', f'gamemode survival {PLAYER}')
+            time.sleep(0.5)
+
+        me = f'execute as {PLAYER} in'
+        case('still')
+        case('20-away', f'tp {PLAYER} 28.5 -60 8.5')
+        case('300-away', f'tp {PLAYER} 308.5 -60 8.5')
+        case('creative', f'gamemode creative {PLAYER}', f'tp {PLAYER} 28.5 -60 8.5')
+        case('spectator', f'gamemode spectator {PLAYER}', f'tp {PLAYER} 28.5 -60 8.5')
+        s.cmd(f'spawnpoint {PLAYER} 28 -60 8')
+        case('died-respawned', f'kill {PLAYER}')
+        s.cmd('gamerule doimmediaterespawn false')
+        case('to-nether', f'{me} nether run tp @s 0.5 70 0.5')
+        case('from-nether', f'{me} overworld run tp @s 28.5 -60 8.5', dimension='nether')
+        case('there-and-back', f'{me} nether run tp @s 0.5 70 0.5', f'{me} overworld run tp @s 28.5 -60 8.5')
+        case('there-2s-back', f'{me} nether run tp @s 0.5 70 0.5', 'say wait', before=0.0, wait=2)
+        up(s, 'overworld 8.5 -60 8.5', '0 -90')
+        s.mark('back-in-flight')
+        s.cmd(f'{me} nether run tp @s 0.5 70 0.5')
+        time.sleep(2.5)
+        s.cmd(f'{me} overworld run tp @s 28.5 -60 8.5')
+        time.sleep(6)
+        print('there, 2 s, and back', where(s, PEARL), 'thrower', where(s, f'@a[name={PLAYER}]'), flush=True)
+        # The chunk unloads with the pearl in the air: nobody within 400 blocks.
+        s.mark('unload')
+        up(s, 'overworld 8.5 -60 8.5', '0 -90')
+        s.cmd(f'tp {PLAYER} 700.5 -60 8.5', f'tp {OBSERVER} 720.5 -60 8.5')
+        time.sleep(25)
+        print('unloaded', where(s, PEARL), flush=True)
+        s.cmd(f'tp {OBSERVER} 4.5 -60 4.5')
+        for _ in range(3):
+            time.sleep(3)
+            print('observer back', where(s, PEARL), 'thrower', where(s, f'@a[name={PLAYER}]'), flush=True)
+        # Offline when it lands: thrown from the top of the world.
+        s.mark('quit')
+        s.cmd('fill 7 300 7 9 300 9 glass')
+        s.cmd(f'tp {PLAYER} 8.5 301 8.5')
+        time.sleep(3)
+        s.cmd('fill 7 300 7 9 300 9 glass')
+        up(s, 'overworld 8.5 301 8.5', '180 -80')
+        s.step(['quit', PLAYER])
+        shutil.move(s.out / PLAYER, s.out / f'{PLAYER}-1')
+        print('offline', where(s, PEARL), flush=True)
+        time.sleep(8)
+        print('offline, landed', where(s, PEARL), flush=True)
+        s.join(PLAYER)
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        time.sleep(2)
+        print('joined again', where(s, f'@a[name={PLAYER}]'), flush=True)
+        # In the air when the server stops: what is saved.
+        s.mark('stop')
+        up(s, 'overworld 8.5 -60 8.5', '0 -90')
+        print('at the stop', where(s, PEARL), flush=True)
+        out = s.out
+    with Session('pearl-restarted', world_from=out / 'world', difficulty='peaceful') as s:
+        s.join(OBSERVER)
+        s.order(OBSERVER, 'subchunks 0 0 0 0 1')
+        time.sleep(1)
+        print('restarted', where(s, PEARL), flush=True)
+        time.sleep(8)
+        print('restarted, later', where(s, PEARL), flush=True)
+
+
+def up(s: Session, spot: str, look: str) -> None:
+    """The player throws a pearl from a spot, looking so."""
+    dimension, place_ = spot.split(None, 1)
+    s.cmd(f'gamemode survival {PLAYER}', f'execute as {PLAYER} in {dimension} run tp @s {place_} {look}')
+    time.sleep(1.5)
+    s.cmd(f'clear {PLAYER}', f'give {PLAYER} ender_pearl 16')
+    time.sleep(0.5)
+    s.order(PLAYER, 'subchunks 0 0 0 0 1')
+    s.order(PLAYER, 'select 0')
+    s.order(PLAYER, f'look {look}')
+    time.sleep(0.25)
+    s.order(PLAYER, 'use')
+    time.sleep(0.3)
+
+
 def pillars(args: argparse.Namespace) -> None:
     """The obsidian pillars of the End island for other seeds, saved."""
     for seed in args.seeds.split(','):
@@ -972,7 +1094,7 @@ def main() -> int:
     for name, run in {'travel': travel, 'answers': answers, 'terrain': terrain, 'frames': frames,
                       'travellers': travellers, 'pillars': pillars,
                       'links': links, 'builds': builds, 'places': places,
-                      'waits': waits, 'stasis': stasis}.items():
+                      'waits': waits, 'stasis': stasis, 'pearl': pearl}.items():
         command = commands.add_parser(name, help=run.__doc__)
         command.add_argument('--out', type=Path)
         if run is builds:

@@ -5,6 +5,58 @@ name the runs below. Everything is black-box: console answers, what clients were
 saved, read from copies with `tools/bds-sweep/saved_world.py`. Raw runs stay on the lane machine. Q1, Q2, ... are
 the questions of [bds-questions.md](../../openspec/changes/dimensions/bds-questions.md).
 
+## Q1: the exchange of a dimension change (`travel`)
+
+`/execute in ... run tp` from the console with the setup of Q1, twice around (Overworld, Nether, End, Overworld), alike
+each time. The client answered at once and, in this run, without `ServerboundLoadingScreen`. Fixture (three clients, first
+round): `crates/unastar/src/dimension/travel/testdata/bds-travel.jsonl`, cut by `tools/bds-sweep/dimension_fixture.py`.
+
+What the travelling player gets, in this order:
+
+| Tick | Packet | Content |
+|---|---|---|
+| T | `RemoveActor` | one for each actor it saw |
+| T | `ChangeDimension` | the new dimension; the target's **feet** (0.5, 100, 0.5); `respawn` false; loading screen id 1, 2, 3 ... |
+| T | `LevelEventGeneric` 9801 | the sleeping event, with `overworldPlayerCount` as it is now (to everybody on the server) |
+| T | `Text` | the command's `commands.tp.successVictim` |
+| | *client* | `PlayerAction` `ChangeDimensionAck` |
+| T+1 | `NetworkChunkPublisherUpdate` | still the **old** block position; radius 96 (6 chunks) |
+| T+1 | `AddPlayer` ... | the actors at the target |
+| T+1 | `PlayerAction` `ChangeDimensionAck` | from the server, face 0 |
+| T+2 | `NetworkChunkPublisherUpdate` | the new position |
+| T+2 on | `LevelChunk` | 6 a tick, nearest first; 153 chunks in 1.3 s |
+| T+2 | `LocatorBar` | |
+
+- When old and new position share their x and z (0.5, 0.5 here), the first six chunks come with the first
+  publisher update, before `AddPlayer`.
+- **Nothing is sent again**: no attributes, effects, abilities, inventory, own actor data, game rules, spawn position,
+  time, rain or `PlayStatus`, although the player had a helmet, Speed II, 13 health and a spawn point and it rained. No
+  `MovePlayer` follows a `/tp` either.
+- The runtime and the unique id of the player stay the same.
+- The loading screen ids are one counter for the whole server: the onlooker's own trip before took 0.
+- **Who watched at the start** gets `RemoveActor`, `PlayerLocation` (hidden) and `LocatorBar` in tick T+1.
+- **Who waits at the target** gets `AddPlayer` (feet position, velocity 0), `MobArmorEquipment`, `MobEquipment` and
+  `LocatorBar` in T+1, and `MovePlayer` from T+2 on.
+- Through a **portal** the same packets come, with a telemetry packet first, and the position of `ChangeDimension` is
+  not the final one: the centre of the chosen portal's nearest cell, or the ideal point at eye height when a portal has
+  to be built (Q5). The chunks around it are loaded first; then a `MovePlayer` with mode `Respawn` gives the
+  real place and look, directly before the server's `ChangeDimensionAck`.
+
+## Q2: chunks of the other dimensions
+
+From the same captures (sub-chunk request mode, `subchunks_count` 0):
+
+| | Overworld | Nether | End |
+|---|---|---|---|
+| biome sections in `LevelChunk` | 24 | 8 | 16 |
+| `client_request_sub_chunk_limit` counts from | y -64 | y 0 | y 0 |
+| a column with blocks up to the top | | 8 | 16 (a block at y 255) |
+| an empty column | | | 0 |
+| a floor at y 99 | | | 7 |
+
+The payload is those biome sections and one byte 0. A section like the one below it is the single byte `ff` when it holds one
+biome; Nether sections with several biomes are sent in full, all eight.
+
 ## Q5: Nether portal frames (`frames`)
 
 One frame per case on the superflat, lit by `/setblock ... fire` unless it says otherwise, and read from
@@ -98,3 +150,10 @@ Counted in client inputs from the `MovePlayer` that puts the player into the por
   after the usual wait in survival. There is no longer cooldown (out for 100 and 300 ticks: the same).
 - A player that disconnects in the portal goes on waiting there: BDS keeps it for about 10 s, it travels in that time and
   joins again in the Nether.
+
+## Q10: a death in the Nether (part)
+
+Seen in `travel`: a player with a spawn point in the Overworld suffocates in the Nether. `DeathInfo`; `Respawn` (searching,
+the place of death); the client's `Respawn` (ready) and `PlayerAction` `Respawn`; then `ChangeDimension` with `respawn`
+**false**, **no** loading screen id and the spawn block's corner (10, -60, 10) as its position; one tick later `Respawn`
+(searching, that corner) and `Respawn` (ready, (10.5, -58.38, 10.5)) together; `SetHealth` 20 a tick after those. Two runs.
