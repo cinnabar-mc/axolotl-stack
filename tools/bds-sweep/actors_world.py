@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
@@ -222,7 +223,8 @@ def count(folder: Path, worlds: list[str]) -> None:
 
 
 # What is written into `OwnerNew` first; the others keep theirs. A pet sits down or stands up at its owner's empty hand, and at nobody else's.
-OWNERS = {'Rex1': -4_294_000_000, 'Tom1': 123_456_789_012, 'Tom2': -1}
+# `SWAP=1`: another pet keeps the right owner.
+OWNERS = {'Rex1': -1, 'Rex2': 123_456_789_012, 'Tom2': -4_294_000_000} if os.environ.get('SWAP') else {'Rex1': -4_294_000_000, 'Tom1': 123_456_789_012, 'Tom2': -1}
 
 
 def owners(folder: Path, world: str) -> None:
