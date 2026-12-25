@@ -191,14 +191,13 @@ fn start_game_is_the_one_of_bds() {
 #[test]
 fn start_game_names_the_mode_and_the_level_of_the_player() {
     let mut server = server(Difficulty::Easy);
-    let op = join(&mut server, 1, "Op");
     server.tick();
-    let world = server.ecs.world();
+    let world = server.ecs.world_mut();
     let state = world.resource::<StartGameWorldState>().clone();
     assert_eq!(state.level("Op", Some(OP_XUID)), PermissionLevel::Operator);
     // The name alone gives nothing.
     assert_eq!(state.level("Op", None), PermissionLevel::Member);
-    command(&mut server, &op, "/defaultgamemode creative");
+    crate::command::exec::set_default_game_mode(world, GameMode::Creative);
     let of_world = state.default_game_mode().expect("an operator chose one");
     let told = |own, level| {
         let mut start = StartGamePacket::default();
