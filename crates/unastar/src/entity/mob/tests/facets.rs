@@ -337,6 +337,11 @@ impl Arena {
     /// The player, two blocks west of `mob`, punches it with less health left
     /// than a punch deals through any armour.
     pub(super) fn kill_by_player(&mut self, mob: Entity) {
+        assert!(self.last_blow_by_player(mob), "it dies");
+    }
+
+    /// The blow of [`Self::kill_by_player`]; whether it killed.
+    pub(super) fn last_blow_by_player(&mut self, mob: Entity) -> bool {
         let player = self.player;
         let world = self.world();
         world.get_mut::<Health>(mob).unwrap().current = 0.1;
@@ -344,7 +349,7 @@ impl Arena {
         world.get_mut::<Position>(player).unwrap().0 =
             feet + DVec3::new(-2.0, crate::entity::PLAYER_EYE_HEIGHT, 0.0);
         combat::player_attack(world, player, mob, &Default::default());
-        assert!(world.get::<Dead>(mob).is_some());
+        world.get_entity(mob).is_err() || world.get::<Dead>(mob).is_some()
     }
 }
 

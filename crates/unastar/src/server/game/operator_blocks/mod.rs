@@ -139,8 +139,9 @@ pub(super) fn tell_refused(world: &World, player: Entity, state: u32) {
     }
 }
 
-/// Whether `player` may break the block at `pos`, by the same rule: BDS was not
-/// asked for allow, deny and border blocks.
+/// Whether `player` may break the block at `pos`, by the same rule: no
+/// survival player of BDS 1.26.51 breaks one (`block_breaks.json`). An operator in
+/// creative mode was not tried there.
 pub(super) fn may_break(world: &World, player: Entity, pos: IVec3) -> bool {
     let block = super::blocks::block_at(world, pos.into()).and_then(|state| {
         world
