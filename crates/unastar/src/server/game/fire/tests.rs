@@ -256,11 +256,11 @@ fn rain_puts_fire_out_but_not_on_netherrack_or_under_a_roof() {
             put(world, roofed + IVec3::new(x, 6, z), "glass");
         }
     }
+    set_weather(world, Weather::lasting(WeatherState::Rain, 100_000));
+    world.resource_mut::<TickCounter>().current += 100;
     for pos in [wet, roofed, forever] {
         put(world, pos, "fire");
     }
-    set_weather(world, Weather::lasting(WeatherState::Rain, 100_000));
-    world.resource_mut::<TickCounter>().current += 100;
     // A dry fire on stone lasts four ageing steps, 120 ticks at the least;
     // rain takes a fifth of the fires and more at every tick of theirs.
     let rows: Vec<IVec3> = (0..64)
