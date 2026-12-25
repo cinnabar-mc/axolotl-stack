@@ -252,6 +252,20 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
         return Some(false);
     }
     let id = entry.string_id.as_str();
+    // A repeater waits a step longer, the longest the shortest again; a
+    // comparator changes between comparing and subtracting (the comparator's is
+    // the public reference).
+    if let Some(StateValue::Int(delay)) = entry.state_value(state, "repeater_delay") {
+        let next =
+            entry.with_state_value(state, "repeater_delay", StateValue::Int((delay + 1) % 4))?;
+        super::blocks::set_block(world, pos, next, false);
+        return Some(false);
+    }
+    if let Some(StateValue::Byte(bit)) = entry.state_value(state, "output_subtract_bit") {
+        let next = with_byte(&entry, state, "output_subtract_bit", bit == 0);
+        super::blocks::set_block(world, pos, next, false);
+        return Some(false);
+    }
     if entry.state_value(state, "door_hinge_bit").is_some() {
         if is_iron(&entry) {
             return None;
@@ -378,7 +392,11 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
         // 1.26.51 `flint_and_steel_on_candle_cake`,
         // `data/measured/candles/candles_lit.json`); on a plain cake they
         // are not measured.
-        if entry.block_id() != BlockId::CAKE && held.as_deref().is_some_and(is_fire_starter) {
+        let fire_aspect = super::item_use::held(world, player)
+            .is_some_and(|(_, stack)| super::item_use::on_block::has_fire_aspect(&stack));
+        if entry.block_id() != BlockId::CAKE
+            && (fire_aspect || held.as_deref().is_some_and(is_fire_starter))
+        {
             return None;
         }
         if can_eat_cake(world, player) {

@@ -181,7 +181,10 @@ impl EffectType {
     pub const FATAL_POISON: Self = Self(25);
     pub const CONDUIT_POWER: Self = Self(26);
     pub const SLOW_FALLING: Self = Self(27);
+    pub const WIND_CHARGED: Self = Self(32);
     pub const WEAVING: Self = Self(33);
+    pub const OOZING: Self = Self(34);
+    pub const INFESTED: Self = Self(35);
 
     /// This effect's row of [`EFFECTS`]; `None` for an id BDS does not have.
     pub fn info(self) -> Option<&'static EffectInfo> {

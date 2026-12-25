@@ -552,6 +552,12 @@ impl Pistons {
             .collect()
     }
 
+    /// Forget what is not where it `stays`; the actors of a move tell the rest.
+    pub(crate) fn forget(&mut self, stays: impl Fn(&IVec3) -> bool) {
+        self.arms.retain(|pos, _| stays(pos));
+        self.moving.retain(|pos, _| stays(pos));
+    }
+
     /// Forget a piston that is no longer there.
     pub(crate) fn removed(&mut self, pos: IVec3) {
         self.arms.remove(&pos);

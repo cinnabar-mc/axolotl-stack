@@ -6,8 +6,8 @@
 //! **A click on a bed** (either half, any held item, [`used`]) runs these
 //! checks in order; each refusal is a grey `tile.bed.*` message to the
 //! clicking player ([`bed_message`]):
-//! 1. the bed is taken (its head's `occupied_bit`): `occupied`. A villager in
-//!    it gets up instead (`mob::village::bed`). A bed marked
+//! 1. a player lies in the bed: `occupied`. A villager in it gets up instead
+//!    (`mob::village::bed`; provisional). A bed marked (its head's `occupied_bit`)
 //!    so with nobody in it (its sleeper was lost with a server that did not
 //!    shut down) is freed by the click and answers like any other; what BDS
 //!    says to such a bed is not measured;
@@ -412,6 +412,9 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
         explode(world, bed, pos);
         return Some(false);
     }
+    if crate::entity::mob::village::bed::wake_who_lies(world, bed.head) {
+        bed = bed_at(world, bed_block, pos)?;
+    }
     if bed.occupied {
         let mut sleepers = world.query::<&Sleeping>();
         if sleepers
@@ -628,15 +631,14 @@ fn bed_with_head(world: &World, head: IVec3) -> Option<Bed> {
     bed_at(world, bed_block(world)?, head).filter(|bed| bed.head == head)
 }
 
-/// A mob lies down in the bed with its head at `head`, which is taken from now
-/// on. Returns the yaw along the bed towards its head; `None` when there is no
-/// bed or a player sleeps in it.
-pub(crate) fn take_bed(world: &mut World, head: IVec3) -> Option<f32> {
+/// The yaw along the bed with its head at `head` towards its head, for a mob that
+/// lies down in it; `None` when there is no bed or a player sleeps in it. The
+/// bed is not marked as taken: BDS 1.26.51's never was under a villager.
+pub(crate) fn free_bed(world: &mut World, head: IVec3) -> Option<f32> {
     let bed = bed_with_head(world, head)?;
     if player_sleeps_at(world, head) {
         return None;
     }
-    set_occupied(world, head, bed.head_state, true);
     Some(match bed.direction {
         Horizontal::South => 0.0,
         Horizontal::West => 90.0,
@@ -645,19 +647,22 @@ pub(crate) fn take_bed(world: &mut World, head: IVec3) -> Option<f32> {
     })
 }
 
-/// The mob in the bed with its head at `head` got up.
-pub(crate) fn free_bed(world: &mut World, head: IVec3) {
-    if let Some(bed) = bed_with_head(world, head)
-        && !player_sleeps_at(world, head)
-    {
-        set_occupied(world, head, bed.head_state, false);
-    }
+/// Whether the bed with its head at `head` is there. One in a chunk that is not
+/// loaded counts as there.
+pub(crate) fn bed_stands(world: &World, head: IVec3) -> bool {
+    world.block_at(head).is_none() || bed_with_head(world, head).is_some()
 }
 
-/// Whether the bed with its head at `head` is there and taken. One in a chunk
-/// that is not loaded counts as both.
-pub(crate) fn bed_is_taken(world: &World, head: IVec3) -> bool {
-    world.block_at(head).is_none() || bed_with_head(world, head).is_some_and(|bed| bed.occupied)
+/// The foot of the bed with its head at `head`.
+pub(crate) fn bed_foot(world: &World, head: IVec3) -> Option<IVec3> {
+    bed_with_head(world, head).map(Bed::foot)
+}
+
+/// The block beside the bed with its head at `head` that who lay in it stands up
+/// at, as a player does.
+pub(crate) fn beside_bed(world: &World, head: IVec3) -> Option<IVec3> {
+    let bed = bed_with_head(world, head)?;
+    Some(stand_up(world, head, bed.direction, head.as_dvec3()))
 }
 
 /// The spots a sleeper may stand up at, in the order they are tried, as
@@ -775,6 +780,9 @@ pub fn wake(world: &mut World, player: Entity, cause: WakeCause) {
     }
     if let Some(bed) = bed {
         set_occupied(world, bed.head, bed.head_state, false);
+    }
+    if matches!(cause, WakeCause::Woken | WakeCause::Morning) {
+        crate::entity::mob::ai::pet_night::owner_woke(world, player);
     }
 }
 

@@ -13,8 +13,9 @@
 //!   direction from the look and their half from the click on any face;
 //!   `minecraft:cardinal_direction` blocks face the player, except doors (a
 //!   quarter turn clockwise from the look), anvils (counter-clockwise) and
-//!   campfires and straw beds (the look); pistons and observers face the look
-//!   in 3D, dispensers, droppers and barrels the player; hoppers point into
+//!   campfires and straw beds (the look); pistons and observers store the look,
+//!   dispensers, droppers and barrels the way to the player, up or down only
+//!   close above or below the player ([`vertical_facing`]); hoppers point into
 //!   the block they were placed against (down from a top or bottom face);
 //!   buttons, lightning rods, frames, ladders, amethyst buds and levers take
 //!   the clicked face (a lever on a floor or ceiling lies along the look); an
@@ -45,7 +46,7 @@ use crate::entity::components::{DroppedItem, PhysicsBody, Player, Position};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
-use crate::registry::block::{BlockEntry, StateValue};
+use crate::registry::block::{BlockEntry, LiquidKind, LiquidState, StateValue};
 use crate::registry::collision::{Aabb, block_collision_boxes};
 use crate::server::game::block_update::support::{Face, face_covered};
 use crate::server::game::block_update::{plants, scaffold, spikes};
@@ -175,6 +176,7 @@ pub struct PlacementInput {
     pub pitch: f32,
     /// The placer's eye position.
     pub eye: DVec3,
+    pub sneaking: bool,
 }
 
 /// Where and what to place.
@@ -234,21 +236,6 @@ pub fn sign_block<'a>(registry: &'a BlockRegistry, item: &str) -> Option<&'a Blo
         _ => format!("{wood}_"),
     };
     registry.get_by_name(&format!("minecraft:{prefix}standing_sign"))
-}
-
-/// The sign item that places a standing sign, the inverse of [`sign_block`]:
-/// `standing_sign` -> `oak_sign`, `darkoak_standing_sign` -> `dark_oak_sign`.
-/// `None` for any other block.
-pub fn standing_sign_item(block: &str) -> Option<String> {
-    let prefix = block
-        .strip_prefix("minecraft:")?
-        .strip_suffix("standing_sign")?;
-    let wood = match prefix {
-        "" => "oak",
-        "darkoak_" => "dark_oak",
-        _ => prefix.strip_suffix('_')?,
-    };
-    Some(format!("minecraft:{wood}_sign"))
 }
 
 /// The block an item places when no block shares its name (measured on BDS
@@ -319,6 +306,7 @@ pub fn places_as(held: &BlockEntry, placed: &BlockEntry) -> bool {
             .strip_suffix("standing_sign")
             .is_some_and(|prefix| placed.strip_suffix("wall_sign") == Some(prefix))
         || (held == "minecraft:standing_banner" && placed == "minecraft:wall_banner")
+        || (held == "minecraft:bamboo_sapling" && placed == "minecraft:bamboo")
         || (held.ends_with("_coral_fan")
             && [placed.to_owned(), alive(placed).unwrap_or_default()]
                 .iter()
@@ -386,9 +374,12 @@ pub fn is_replaceable(entry: &BlockEntry, state: u32) -> bool {
 pub fn builds_over(held: &BlockEntry, entry: &BlockEntry, state: u32) -> bool {
     match entry.block_id() {
         BlockId::HANGING_ROOTS | BlockId::STRUCTURE_VOID => false,
-        BlockId::LEAF_LITTER | BlockId::RESIN_CLUMP | BlockId::SCULK_VEIN => {
-            held.string_id != entry.string_id
-        }
+        BlockId::BUBBLE_COLUMN => true,
+        BlockId::LEAF_LITTER
+        | BlockId::RESIN_CLUMP
+        | BlockId::SCULK_VEIN
+        | BlockId::GLOW_LICHEN
+        | BlockId::VINE => held.string_id != entry.string_id,
         _ => is_replaceable(entry, state),
     }
 }
@@ -399,15 +390,30 @@ fn set(entry: &BlockEntry, state: u32, property: &str, value: StateValue) -> u32
         .unwrap_or(state)
 }
 
-/// Direction the player looks in 3D as a `facing_direction` ordinal.
-fn look_facing(yaw: f32, pitch: f32) -> i32 {
-    if pitch > 45.0 {
-        0
-    } else if pitch < -45.0 {
-        1
+/// Which way a piston, dispenser, dropper, barrel or observer placed at
+/// `position` turns up or down (`true` is up), `None` when the yaw decides. The
+/// pitch never counts (BDS 1.26.51: `measured/block_clicks.json`, and
+/// `docs/research/differences-found.md` for the near ones): it lies flat only
+/// when its middle is less than 2 blocks from the player along x and along z,
+/// down when it is above the eyes and up when its bottom is more than 2 below
+/// them.
+fn vertical_facing(position: IVec3, eye: DVec3) -> Option<bool> {
+    let bottom = position.as_dvec3();
+    let near = |at: f64, eye: f64| (at + 0.5 - eye).abs() < 2.0;
+    if !near(bottom.x, eye.x) || !near(bottom.z, eye.z) {
+        None
+    } else if bottom.y > eye.y {
+        Some(false)
+    } else if eye.y - bottom.y > 2.0 {
+        Some(true)
     } else {
-        Horizontal::from_yaw(yaw).facing()
+        None
     }
+}
+
+/// [`vertical_facing`] as a `facing_direction`, `level` when the yaw decides.
+fn block_facing(position: IVec3, eye: DVec3, level: Horizontal) -> i32 {
+    vertical_facing(position, eye).map_or_else(|| level.facing(), i32::from)
 }
 
 fn opposite_facing(facing: i32) -> i32 {
@@ -468,10 +474,19 @@ fn placed_state(
     registry: &BlockRegistry,
     block: &BlockEntry,
     input: &PlacementInput,
+    position: IVec3,
 ) -> Option<u32> {
     let mut state = unclicked_state(registry, block);
     let looking = Horizontal::from_yaw(input.yaw);
-    if block.state_value(state, "pillar_axis").is_some() {
+    // Plain quartz and purpur have an axis no click turns (BDS 1.26.51).
+    let turns = !matches!(
+        block.block_id(),
+        BlockId::QUARTZ_BLOCK
+            | BlockId::CHISELED_QUARTZ_BLOCK
+            | BlockId::SMOOTH_QUARTZ
+            | BlockId::PURPUR_BLOCK
+    );
+    if turns && block.state_value(state, "pillar_axis").is_some() {
         let axis = match input.face {
             0 | 1 => "y",
             2 | 3 => "z",
@@ -751,10 +766,11 @@ fn placed_state(
         state = set(block, state, "direction", StateValue::Int(toward.legacy()));
     }
     if block.block_id() == BlockId::OBSERVER {
-        let facing = match look_facing(input.yaw, input.pitch) {
-            0 => "down",
-            1 => "up",
-            _ => looking.cardinal(),
+        // Unlike a piston it looks at the player who stands above or below it.
+        let facing = match vertical_facing(position, input.eye) {
+            Some(false) => "up",
+            Some(true) => "down",
+            None => looking.cardinal(),
         };
         state = set(
             block,
@@ -853,20 +869,21 @@ fn placed_state(
             };
             state = set(block, state, "direction", StateValue::Int(side.legacy()));
         }
-        // Measured: a piston's `facing_direction` is the look direction.
+        // Measured: a piston beside the player stores the look direction.
         "minecraft:piston" | "minecraft:sticky_piston" => {
-            let facing = look_facing(input.yaw, input.pitch);
+            let facing = block_facing(position, input.eye, looking);
             state = set(block, state, "facing_direction", StateValue::Int(facing));
         }
         // Command blocks turn like dispensers (Java's rule; no click of one is
-        // captured).
+        // captured). A jigsaw does beside the player; near ones are not measured.
         "minecraft:dispenser"
         | "minecraft:dropper"
         | "minecraft:barrel"
+        | "minecraft:jigsaw"
         | "minecraft:command_block"
         | "minecraft:repeating_command_block"
         | "minecraft:chain_command_block" => {
-            let facing = opposite_facing(look_facing(input.yaw, input.pitch));
+            let facing = block_facing(position, input.eye, looking.opposite());
             state = set(block, state, "facing_direction", StateValue::Int(facing));
         }
         // A hopper points into the block it was placed against; placed on a
@@ -979,12 +996,7 @@ fn placeable_here(
             .map_or("", |entry| entry.string_id.as_str())
     };
     match held.string_id.as_str() {
-        "minecraft:kelp" | "minecraft:seagrass" => {
-            is_water(registry, target, target_state)
-                && (plants::full_face(blocks, position, Face::Down)
-                    || held.block_id() == BlockId::KELP
-                        && name_at(position - IVec3::Y) == "minecraft:kelp")
-        }
+        "minecraft:kelp" | "minecraft:seagrass" => is_water(registry, target, target_state),
         // On clay or moss, and in water on any dirt (public reference: BDS is
         // only seen refusing it a flower pot).
         "minecraft:small_dripleaf_block" => {
@@ -992,19 +1004,37 @@ fn placeable_here(
                 .block_at(position - IVec3::Y)
                 .and_then(|id| registry.get_by_runtime_id(id));
             soil.is_some_and(|soil| {
-                matches!(
-                    soil.block_id(),
-                    BlockId::CLAY | BlockId::MOSS_BLOCK | BlockId::PALE_MOSS_BLOCK
-                ) || soil.has_tag("dirt") && is_water(registry, target, target_state)
+                matches!(soil.block_id(), BlockId::CLAY | BlockId::MOSS_BLOCK)
+                    || soil.has_tag("dirt") && is_water(registry, target, target_state)
             })
         }
         "minecraft:pitcher_crop" => name_at(position - IVec3::Y) == "minecraft:farmland",
         "minecraft:cocoa" => matches!(
             name_at(input.clicked),
-            "minecraft:jungle_log" | "minecraft:jungle_wood"
+            "minecraft:jungle_log"
+                | "minecraft:jungle_wood"
+                | "minecraft:stripped_jungle_log"
+                | "minecraft:stripped_jungle_wood"
         ),
+        // Both would stay on pale moss.
+        "minecraft:big_dripleaf" | "minecraft:sweet_berry_bush" => {
+            name_at(position - IVec3::Y) != "minecraft:pale_moss_block"
+        }
         _ => true,
     }
+}
+
+/// Whether a click puts `held` into the water `liquid` (BDS 1.26.51,
+/// `measured/block_surroundings.json`).
+fn goes_into_water(held: &BlockEntry, liquid: Option<LiquidState>) -> bool {
+    use unastar_data::liquids::{Holds, Reaction, blocks};
+    let id = held.string_id.as_str();
+    let washed = blocks().get(id).is_some_and(|facts| {
+        facts.holds == Holds::No && matches!(facts.water, Reaction::Breaks(_))
+    });
+    let source = liquid.is_some_and(|liquid| liquid.depth == 0);
+    let wants_source = held.block_id() == BlockId::SEA_PICKLE || id.ends_with("_coral");
+    !washed && !id.ends_with("candle") && (source || !wants_source)
 }
 
 fn is_water(registry: &BlockRegistry, entry: &BlockEntry, _state: u32) -> bool {
@@ -1132,6 +1162,20 @@ fn stack(
         return Some(grown.and_then(|state| one(target, state)));
     }
     let grown = grown(held, clicked, clicked_state, None)?;
+    // One more layer goes on top of a full stack of them.
+    if grown.is_none() && held.block_id() == BlockId::SNOW_LAYER {
+        return None;
+    }
+    // A sneaking player adds no egg and no petals, though layers, candles, leaf
+    // litter and pickles grow all the same (BDS 1.26.51).
+    if input.sneaking
+        && matches!(
+            held.block_id(),
+            BlockId::TURTLE_EGG | BlockId::PINK_PETALS | BlockId::WILDFLOWERS
+        )
+    {
+        return Some(None);
+    }
     Some(grown.and_then(|state| one(input.clicked, state)))
 }
 
@@ -1182,6 +1226,12 @@ pub fn resolve_placement(
         } else {
             (position, target_state, target)
         };
+    // Candles and banners do not go where a snow layer lies (BDS 1.26.51).
+    if target.block_id() == BlockId::SNOW_LAYER
+        && (held.string_id.ends_with("candle") || held.block_id() == BlockId::STANDING_BANNER)
+    {
+        return None;
+    }
     // A candle clicked onto a candle of another colour is refused.
     if held.string_id.ends_with("candle") && clicked.string_id.ends_with("candle") {
         return None;
@@ -1198,8 +1248,41 @@ pub fn resolve_placement(
     } else {
         (position, target_state, target)
     };
+    // What water washes away does not go into it, nor does a candle; pickles and
+    // coral want a source.
+    if registry
+        .liquid_state(target_state)
+        .is_some_and(|liquid| liquid.kind == LiquidKind::Water)
+        && !goes_into_water(held, registry.liquid_state(target_state))
+    {
+        return None;
+    }
     if !placeable_here(blocks, held, position, target, target_state, input) {
         return None;
+    }
+    // Bamboo clicked onto the top of bamboo is its next stem, not a shoot.
+    let stem = (held.block_id() == BlockId::BAMBOO_SAPLING
+        && input.face == 1
+        && clicked.block_id() == BlockId::BAMBOO)
+        .then(|| registry.get(BlockId::BAMBOO.0))
+        .flatten();
+    if let Some(stem) = stem {
+        let state = set(
+            stem,
+            stem.default_state_id,
+            "bamboo_leaf_size",
+            StateValue::Str("small_leaves"),
+        );
+        return builds_over(held, target, target_state).then_some(Placement {
+            position,
+            state: set(
+                stem,
+                state,
+                "bamboo_stalk_thickness",
+                StateValue::Str("thin"),
+            ),
+            upper: None,
+        });
     }
     // A sign, banner or coral fan clicked onto a side face goes up as its
     // wall variant.
@@ -1212,15 +1295,28 @@ pub fn resolve_placement(
         Some(dead) if !is_water(registry, target, target_state) => dead,
         _ => held,
     };
-    let mut state = placed_state(registry, held, input)?;
+    let mut state = placed_state(registry, held, input, position)?;
     // Spikes, scaffolding and moss carpets take their state from the blocks
     // around them, and a dripleaf on another faces the way that one does.
     match held.block_id() {
         BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE => {
-            state = spikes::placed(blocks, position, held, state, input.face == 0)?;
+            state = spikes::placed(
+                blocks,
+                position,
+                held,
+                state,
+                input.face == 0,
+                !input.sneaking,
+            )?;
         }
-        BlockId::SCAFFOLDING => state = scaffold::placed(blocks, position, held, state)?,
-        _ if input.face == 0 && held.state_value(state, "torch_facing_direction").is_some() => {
+        BlockId::SCAFFOLDING => state = scaffold::set(blocks, position, held, state),
+        // One that the clicked face does not hold looks for another hold.
+        _ if held.state_value(state, "torch_facing_direction").is_some()
+            && (input.face == 0
+                || !crate::server::game::block_update::support::can_place(
+                    blocks, position, held, state,
+                )) =>
+        {
             state = torch_beside(blocks, position, held, state)?;
         }
         BlockId::PALE_MOSS_CARPET => state = plants::shaped(blocks, position, held, state),
@@ -1234,6 +1330,23 @@ pub fn resolve_placement(
             }
         }
         _ => {}
+    }
+    // A rod against the end of another that points at it turns round.
+    if held.block_id() == BlockId::END_ROD
+        && clicked.block_id() == BlockId::END_ROD
+        && let Some(StateValue::Int(facing)) = held.state_value(state, "facing_direction")
+        && clicked.state_value(clicked_state, "facing_direction") == Some(StateValue::Int(facing))
+    {
+        let turned = StateValue::Int(opposite_facing(facing));
+        state = set(held, state, "facing_direction", turned);
+    }
+    // A campfire set into a water source is out.
+    if held.string_id.ends_with("campfire")
+        && registry
+            .liquid_state(target_state)
+            .is_some_and(|liquid| liquid.kind == LiquidKind::Water && liquid.depth == 0)
+    {
+        state = set(held, state, "extinguished", StateValue::Byte(1));
     }
     // A sea pickle out of water is placed dead.
     if held.block_id() == BlockId::SEA_PICKLE && !is_water(registry, target, target_state) {
@@ -1256,7 +1369,7 @@ pub fn resolve_placement(
     // sign, `facing_direction` left at 0 (BDS 1.26.51).
     if held.string_id.ends_with("_hanging_sign")
         && input.face == 0
-        && !face_covered(clicked_state, Face::Down, [0.0, 1.0, 0.0, 1.0])
+        && (input.sneaking || !face_covered(clicked_state, Face::Down, [0.0, 1.0, 0.0, 1.0]))
     {
         state = set(held, state, "attached_bit", StateValue::Byte(1));
         state = set(held, state, "facing_direction", StateValue::Int(0));
@@ -1287,7 +1400,9 @@ pub fn resolve_placement(
     }
 
     // BDS refuses a block that could not stay where it would go.
-    if !crate::server::game::block_update::support::can_place(blocks, position, held, state) {
+    let attach = attach_face(input.face)?;
+    if !crate::server::game::block_update::support::may_click(blocks, position, held, state, attach)
+    {
         return None;
     }
     // A tripwire is placed linked to the tripwire beside it (the place sound
@@ -1494,6 +1609,7 @@ mod tests {
             yaw,
             pitch: 0.0,
             eye: DVec3::new(0.5, 66.0, -2.0),
+            sneaking: false,
         }
     }
 
@@ -1507,6 +1623,47 @@ mod tests {
         BlockRegistry::vanilla()
             .get_by_runtime_id(placement.state)?
             .state_value(placement.state, property)
+    }
+
+    /// Close above or below the player pistons and the like turn up or down,
+    /// whatever the pitch; two blocks away along x or z they do not.
+    #[test]
+    fn only_near_blocks_above_or_below_turn_up_or_down() {
+        let facing = |name: &str, eye: DVec3, pitch: f32| {
+            let click = PlacementInput {
+                pitch,
+                eye,
+                ..input(1, 1.0, 0.0)
+            };
+            let placed = resolve_placement(&world(), entry(name), &click).unwrap();
+            // The block goes to y 65, its middle at x and z 0.5.
+            assert_eq!(placed.position, IVec3::new(0, 65, 0));
+            value(&placed, "facing_direction")
+                .or_else(|| value(&placed, "minecraft:facing_direction"))
+                .unwrap()
+        };
+        let eyes = [
+            (DVec3::new(0.5, 67.1, -1.4), [1, 1], "down"),
+            (DVec3::new(2.4, 64.9, 0.5), [0, 0], "up"),
+            (DVec3::new(0.5, 67.0, 0.5), [3, 2], "south"),
+            (DVec3::new(0.5, 65.0, 0.5), [3, 2], "south"),
+            (DVec3::new(0.5, 70.0, -1.5), [3, 2], "south"),
+            (DVec3::new(2.5, 60.0, 0.5), [3, 2], "south"),
+        ];
+        for (eye, [piston, dispenser], observer) in eyes {
+            for pitch in [-85.0, 0.0, 85.0] {
+                for (name, want) in [
+                    ("minecraft:piston", StateValue::Int(piston)),
+                    ("minecraft:sticky_piston", StateValue::Int(piston)),
+                    ("minecraft:dispenser", StateValue::Int(dispenser)),
+                    ("minecraft:dropper", StateValue::Int(dispenser)),
+                    ("minecraft:barrel", StateValue::Int(dispenser)),
+                    ("minecraft:observer", StateValue::Str(observer)),
+                ] {
+                    assert_eq!(facing(name, eye, pitch), want, "{name} from {eye}");
+                }
+            }
+        }
     }
 
     /// The blocks whose first state is not the one BDS describes their stack

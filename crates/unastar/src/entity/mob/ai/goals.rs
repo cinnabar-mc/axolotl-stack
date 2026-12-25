@@ -25,6 +25,7 @@ use crate::entity::mob::components::copper_golem::{
 use crate::entity::mob::components::raider::CelebrateGoal;
 use crate::entity::mob::components::soar::FloatTemptGoal;
 use crate::entity::mob::components::village_life::DefendVillageGoal;
+use crate::entity::mob::components::village_walks::PreferredPath;
 use crate::entity::mob::components::{
     AdmireItemGoal, AquaticChargeGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal,
     BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal,
@@ -208,10 +209,21 @@ pub enum Goal {
     OfferFlower,
     SitOnBlock,
     UseKineticWeapon,
+    /// The walks of a village (`super::village_walks`).
+    ExploreOutskirts,
+    InspectBookshelf,
+    MoveIndoors,
+    MoveOutdoors,
+    MoveThroughVillage,
+    StrollTowardsVillage,
+    Play,
+    /// A cat and its owner's night (`super::pet_night`).
+    SleepWithOwner,
+    DropItemFor,
 }
 
 impl Goal {
-    const ALL: [Goal; 145] = [
+    const ALL: [Goal; 154] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -357,6 +369,15 @@ impl Goal {
         Goal::OfferFlower,
         Goal::SitOnBlock,
         Goal::UseKineticWeapon,
+        Goal::ExploreOutskirts,
+        Goal::InspectBookshelf,
+        Goal::MoveIndoors,
+        Goal::MoveOutdoors,
+        Goal::MoveThroughVillage,
+        Goal::StrollTowardsVillage,
+        Goal::Play,
+        Goal::SleepWithOwner,
+        Goal::DropItemFor,
     ];
 
     /// Its number is its place in [`Goal::ALL`] (checked below).
@@ -507,7 +528,16 @@ impl Goal {
             | Goal::MoveToLiquid
             | Goal::LookAroundAndSit
             | Goal::FollowCaravan
-            | Goal::SitOnBlock => GoalControls::NONE,
+            | Goal::SitOnBlock
+            | Goal::ExploreOutskirts
+            | Goal::InspectBookshelf
+            | Goal::MoveIndoors
+            | Goal::MoveOutdoors
+            | Goal::MoveThroughVillage
+            | Goal::StrollTowardsVillage
+            | Goal::Play
+            | Goal::SleepWithOwner
+            | Goal::DropItemFor => GoalControls::NONE,
         }
     }
 }
@@ -997,6 +1027,8 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
     super::liquid::goal_specs(entity, out);
     super::sit::goal_specs(entity, out);
     super::block_seat::goal_specs(entity, out);
+    super::village_walks::goal_specs(entity, out);
+    super::pet_night::goal_specs(entity, out);
     super::caravan::goal_specs(entity, out);
 }
 
@@ -1134,6 +1166,10 @@ pub struct Effects {
     pub transport: Vec<super::transport::TransportWork>,
     /// Whom the mob holds a flower out to changes.
     pub offers: Option<Option<Entity>>,
+    /// The sleeping owner the pet lies by changes.
+    pub lies_by: Option<Option<Entity>>,
+    /// Whom the mob drops its present for.
+    pub gift: Option<Entity>,
 }
 
 impl Effects {
@@ -1248,6 +1284,8 @@ pub struct GoalStates {
     pub(super) warden: super::warden::WardenState,
     pub(super) follow: super::follow_mob::FollowState,
     pub(super) block_seat: super::block_seat::BlockSeatState,
+    pub(super) walks: super::village_walks::VillageWalks,
+    pub(super) pet_night: super::pet_night::PetNight,
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
     pub(super) beam: super::guardian::BeamState,
@@ -1359,6 +1397,7 @@ impl<'a> GoalContext<'a> {
             self.table,
             self.physics,
             self.policy,
+            self.config::<PreferredPath>(),
             self.body.liquid == Some(LiquidKind::Water),
             start,
             goal,
@@ -1942,6 +1981,15 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToLiquid => self.go_to_liquid_can_start(),
             Goal::LookAroundAndSit => self.sit_can_start(),
             Goal::SitOnBlock => self.seat_can_start(),
+            goal @ (Goal::ExploreOutskirts
+            | Goal::InspectBookshelf
+            | Goal::MoveIndoors
+            | Goal::MoveOutdoors
+            | Goal::MoveThroughVillage
+            | Goal::StrollTowardsVillage
+            | Goal::Play) => self.walk_can_start(goal),
+            Goal::SleepWithOwner => self.bed_can_start(),
+            Goal::DropItemFor => self.gift_can_start(),
             Goal::FollowCaravan => self.caravan_can_start(),
             Goal::TransportItems => self.transport_can_start(),
             Goal::TakeFlower => self.take_flower_can_start(),
@@ -2075,6 +2123,15 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToLiquid => self.go_to_liquid_can_continue(),
             Goal::LookAroundAndSit => self.sit_can_continue(),
             Goal::SitOnBlock => self.seat_can_continue(),
+            goal @ (Goal::ExploreOutskirts
+            | Goal::InspectBookshelf
+            | Goal::MoveIndoors
+            | Goal::MoveOutdoors
+            | Goal::MoveThroughVillage
+            | Goal::StrollTowardsVillage
+            | Goal::Play) => self.walk_can_continue(goal),
+            Goal::SleepWithOwner => self.bed_can_continue(),
+            Goal::DropItemFor => self.gift_can_continue(),
             Goal::FollowCaravan => self.caravan_can_continue(),
             Goal::Tempt => {
                 let Some(goal) = self.tempt_goal() else {
@@ -2346,6 +2403,15 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToLiquid => self.go_to_liquid_start(),
             Goal::LookAroundAndSit => self.sit_start(),
             Goal::SitOnBlock => self.seat_start(),
+            goal @ (Goal::ExploreOutskirts
+            | Goal::InspectBookshelf
+            | Goal::MoveIndoors
+            | Goal::MoveOutdoors
+            | Goal::MoveThroughVillage
+            | Goal::StrollTowardsVillage
+            | Goal::Play) => self.walk_start(goal),
+            Goal::SleepWithOwner => self.bed_start(),
+            Goal::DropItemFor => self.gift_start(),
             Goal::FollowCaravan => self.caravan_start(),
             Goal::TransportItems => self.transport_start(),
             Goal::TakeFlower => self.take_flower_start(),
@@ -2513,6 +2579,15 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToLiquid => self.go_to_liquid_stop(),
             Goal::LookAroundAndSit => self.sit_stop(),
             Goal::SitOnBlock => self.seat_stop(),
+            goal @ (Goal::ExploreOutskirts
+            | Goal::InspectBookshelf
+            | Goal::MoveIndoors
+            | Goal::MoveOutdoors
+            | Goal::MoveThroughVillage
+            | Goal::StrollTowardsVillage
+            | Goal::Play) => self.walk_stop(goal),
+            Goal::SleepWithOwner => self.bed_stop(),
+            Goal::DropItemFor => self.gift_stop(),
             Goal::FollowCaravan => self.caravan_stop(),
         }
     }
@@ -2564,6 +2639,15 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::RiseToLiquidLevel => self.rise_tick(),
             Goal::LookAroundAndSit => self.sit_tick(),
             Goal::SitOnBlock => self.seat_tick(),
+            goal @ (Goal::ExploreOutskirts
+            | Goal::InspectBookshelf
+            | Goal::MoveIndoors
+            | Goal::MoveOutdoors
+            | Goal::MoveThroughVillage
+            | Goal::StrollTowardsVillage
+            | Goal::Play) => self.walk_tick(goal),
+            Goal::SleepWithOwner => self.bed_tick(),
+            Goal::DropItemFor => self.gift_tick(),
             Goal::FollowCaravan => self.caravan_tick(),
             Goal::RaidGarden => self.raid_tick(),
             Goal::RamAttack => self.ram_tick(),

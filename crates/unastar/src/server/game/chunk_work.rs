@@ -305,9 +305,9 @@ fn ticking_chunks(world: &World) -> Vec<Column> {
     chunks
         .iter()
         .filter(|(_, chunk)| {
-            world
-                .get::<ChunkStateFlags>(*chunk)
-                .is_none_or(ChunkStateFlags::is_ticking)
+            let flags = world.get::<ChunkStateFlags>(*chunk);
+            world.get::<ChunkData>(*chunk).is_some()
+                && flags.is_none_or(ChunkStateFlags::is_ticking)
         })
         .map(|(at, _)| at)
         .collect()

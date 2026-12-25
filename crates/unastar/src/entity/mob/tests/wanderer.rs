@@ -17,10 +17,11 @@ use super::rabbit::field;
 use super::raiders::{GROUND, held, hit, still, target, tough_player, without};
 use super::villager::{fire, villager};
 use crate::command::exec::MobEvents;
+use crate::ecs::TickCounter;
 use crate::entity::components::{EffectType, Effects, GameMode, Position};
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::hurt_mob;
-use crate::entity::mob::components::{RandomStrollGoal, RangedAttackGoal};
+use crate::entity::mob::components::{RandomStrollGoal, RangedAttackGoal, Timer};
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::leash::{Leashed, held_by, release};
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
@@ -386,4 +387,33 @@ fn a_trader_visits_unless_it_is_turned_off() {
         }
         assert_eq!(traders(&mut a).len(), usize::from(comes));
     }
+}
+
+/// `timer` with its `random_time_choices`: a trader stays for 40 or 60 minutes and
+/// then leaves, once no player is near.
+#[test]
+fn a_trader_leaves_after_two_or_three_days() {
+    let mut a = plain(9, GameMode::Creative, DAY);
+    a.move_player(FAR);
+    let mut spans = std::collections::BTreeSet::new();
+    let mut last = None;
+    for _ in 0..40 {
+        if let Some(trader) = last {
+            a.world().despawn(trader);
+        }
+        let trader = a.adult(TRADER, GROUND);
+        spans.insert(a.world().get::<Timer>(trader).unwrap().span_ticks);
+        last = Some(trader);
+    }
+    assert_eq!(spans.into_iter().collect::<Vec<_>>(), [48_000, 72_000]);
+    let trader = last.unwrap();
+    without::<RandomStrollGoal>(&mut a, trader);
+    a.ticks(20);
+    assert!(exists(&mut a, trader), "its time is not over");
+    let now = a.world().resource::<TickCounter>().current;
+    a.world().get_mut::<Timer>(trader).unwrap().deadline = now + 5;
+    a.ticks(3);
+    assert!(exists(&mut a, trader), "nor yet");
+    a.ticks(8);
+    assert!(!exists(&mut a, trader), "it left");
 }

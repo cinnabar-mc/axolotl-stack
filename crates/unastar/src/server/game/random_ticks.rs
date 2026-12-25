@@ -714,11 +714,21 @@ impl Default for TreesLeft {
     }
 }
 
+/// The `randomTickSpeed` rule, which also sets the pace of fire ([`super::fire`]).
+pub(super) fn tick_speed(world: &bevy_ecs::prelude::World) -> u32 {
+    use unastar_data::game_rules::GameRuleValue;
+    world
+        .get_resource::<crate::world::rules::GameRules>()
+        .and_then(|rules| rules.value("randomtickspeed"))
+        .map_or(1, |(_, value)| match value {
+            GameRuleValue::Int(speed) => speed.max(0) as u32,
+            _ => 1,
+        })
+}
+
 /// Begin the random ticks of a game tick: the speed they come at, `None` when there
 /// are none.
 pub(super) fn begin(world: &mut bevy_ecs::prelude::World) -> Option<u32> {
-    use unastar_data::game_rules::GameRuleValue;
-
     let registry = world.get_resource::<super::types::BlockRegistryResource>()?;
     if rules(&registry.0).is_none() {
         // Fail fast once: the rules only know the vanilla registry.
@@ -728,13 +738,7 @@ pub(super) fn begin(world: &mut bevy_ecs::prelude::World) -> Option<u32> {
         });
         return None;
     }
-    let speed = world
-        .get_resource::<crate::world::rules::GameRules>()
-        .and_then(|rules| rules.value("randomtickspeed"))
-        .map_or(1, |(_, value)| match value {
-            GameRuleValue::Int(speed) => speed.max(0) as u32,
-            _ => 1,
-        });
+    let speed = tick_speed(world);
     world.init_resource::<RandomTickRandom>();
     world.insert_resource(TreesLeft::default());
     (speed > 0).then_some(speed)

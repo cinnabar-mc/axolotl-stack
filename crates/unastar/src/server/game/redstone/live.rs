@@ -1,6 +1,8 @@
 //! The circuit in the live world: block writes note outside changes, and an
 //! exclusive system steps the circuit once per game tick.
 
+use std::collections::HashSet;
+
 use bevy_ecs::prelude::*;
 use glam::{IVec3, Vec3};
 use zuri_nbt::tag;
@@ -9,7 +11,7 @@ use super::kinds::{Kind, Table};
 use super::pistons::Unfinished;
 use super::plates::{Plates, Presser};
 use super::power::{self, View};
-use super::{Circuit, Redstone, tripwire};
+use super::{Circuit, PowerSource, Redstone, tripwire};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
@@ -88,6 +90,18 @@ pub(crate) fn strength_at(world: &World, pos: IVec3) -> u8 {
     power::settled(&view, pos)
 }
 
+impl PowerSource for World {
+    fn sensor_power(&self, pos: IVec3) -> u8 {
+        crate::server::game::sculk::power(self, pos)
+    }
+}
+
+impl PowerSource for Live<'_> {
+    fn sensor_power(&self, pos: IVec3) -> u8 {
+        self.0.sensor_power(pos)
+    }
+}
+
 impl Circuit for Live<'_> {
     fn write(&mut self, pos: IVec3, state: u32) {
         crate::server::game::blocks::write_circuit_block(self.0, pos, state);
@@ -104,10 +118,6 @@ impl Circuit for Live<'_> {
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
             .or_else(|| crate::server::game::sculk::comparator_signal(self.0, pos))
-    }
-
-    fn sensor_power(&self, pos: IVec3) -> u8 {
-        crate::server::game::sculk::power(self.0, pos)
     }
 
     fn head(&mut self, pos: IVec3, powered: bool) {
@@ -232,12 +242,28 @@ struct UnfinishedMoves {
     parts: Vec<IVec3>,
     /// What their circuits waited for.
     waiting: Vec<Waiting>,
+    /// A chunk loaded, be there a circuit in it or a chest that one next door reads.
+    loaded: bool,
+    /// Chunks that were unloaded.
+    gone: HashSet<(i32, i32)>,
 }
 
 /// Finish the piston moves of saved chunks when they load.
 pub(crate) fn install(world: &mut World) {
     world.init_resource::<UnfinishedMoves>();
     world.add_observer(find_unfinished);
+    world.add_observer(note_unloaded);
+}
+
+/// Observer: a chunk that unloads takes its part of the circuits along.
+fn note_unloaded(
+    removed: On<Remove, ChunkData>,
+    chunks: Query<&ChunkData>,
+    mut moves: ResMut<UnfinishedMoves>,
+) {
+    if let Ok(chunk) = chunks.get(removed.entity) {
+        moves.gone.insert((chunk.inner.x, chunk.inner.z));
+    }
 }
 
 /// What of the circuits is saved with their chunks (`crate::server::game::waits`).
@@ -250,7 +276,12 @@ pub(crate) fn left(world: &World) -> Vec<Waiting> {
 /// Give the next step what was saved of the circuits in a chunk that loaded.
 pub(crate) fn resume(world: &mut World, waiting: &[Waiting]) {
     if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>() {
-        let ours = |wait: Wait| matches!(wait, Wait::PulseOn | Wait::PulseOff | Wait::Output);
+        let ours = |wait: Wait| {
+            matches!(
+                wait,
+                Wait::PulseOn | Wait::PulseOff | Wait::Output | Wait::Power
+            )
+        };
         moves
             .waiting
             .extend(waiting.iter().filter(|(_, wait, _)| ours(*wait)));
@@ -269,6 +300,7 @@ fn find_unfinished(
     let (Ok(chunk), Some(blocks)) = (chunks.get(added.entity), blocks) else {
         return;
     };
+    moves.loaded = true;
     for actor in chunk.inner.block_entities() {
         let pos = IVec3::from_array(actor.position());
         if let Some(Ok(actor)) = actor.bedrock_compound() {
@@ -324,6 +356,18 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
         world.resource_mut::<Redstone>().outside_change(pos, old);
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
         deferred.changes.push((pos, old));
+    }
+}
+
+/// A player placed `state` at `pos`: a door set beside power stays shut until the
+/// power comes anew (BDS 1.26.51, `measured/block_surroundings.json`).
+pub(crate) fn door_placed(world: &mut World, pos: IVec3, state: u32) {
+    let is_door = world
+        .registry()
+        .get_by_runtime_id(state)
+        .is_some_and(|entry| entry.state_value(state, "door_hinge_bit").is_some());
+    if is_door && let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
+        redstone.powered.insert(pos, true);
     }
 }
 
@@ -387,14 +431,21 @@ pub(crate) fn begin(world: &mut World) {
         return;
     }
     if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>()
-        && !(moves.moves.is_empty() && moves.parts.is_empty() && moves.waiting.is_empty())
+        && (moves.loaded || !moves.gone.is_empty())
     {
         let UnfinishedMoves {
             moves,
-            parts,
+            mut parts,
             waiting,
+            loaded: _,
+            gone,
         } = std::mem::take(&mut *moves);
         world.resource_scope(|world, mut redstone: Mut<Redstone>| {
+            if !gone.is_empty() {
+                redstone.forget(&gone);
+            }
+            let news = waiting.iter().filter(|(_, wait, _)| *wait == Wait::Power);
+            parts.extend(news.map(|(pos, ..)| *pos));
             redstone.finish_moves(moves);
             redstone.resume(&*world, &waiting);
             redstone.go_on(&mut Live(world), parts);

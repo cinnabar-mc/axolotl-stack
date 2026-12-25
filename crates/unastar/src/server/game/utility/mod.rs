@@ -24,6 +24,7 @@
 //! tick at most, within what a chunk may send ([`show_changes`]).
 
 mod banner;
+pub(crate) mod bed;
 mod beehive;
 mod bell;
 mod bookshelf;
@@ -59,6 +60,7 @@ use crate::world::chunk::Chunk;
 use crate::world::ecs::{BlockChanged, ChunkData, world_to_chunk_coords, world_to_local_coords};
 
 pub(crate) use banner::dress as dress_banner;
+pub(crate) use bed::dress as dress_bed;
 pub(crate) use bell::ring_powered as ring_powered_bell;
 pub(crate) use brushable::{brush, is_suspicious};
 pub(crate) use cauldron::is_mixed as is_mixed_cauldron;
@@ -341,9 +343,10 @@ impl Broken {
 /// here, so a jukebox and a flower pot give back what they hold too.
 pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
     super::jukebox::before_break(world, pos);
-    if let Some(statue) = super::golem_statue::item(world, pos) {
+    let own = super::golem_statue::item(world, pos).or_else(|| bed::item(world, pos));
+    if own.is_some() {
         return Broken {
-            own: Some(statue),
+            own,
             ..Broken::default()
         };
     }
@@ -700,16 +703,6 @@ pub(crate) fn begin_tick(world: &mut World) {
 /// System (exclusive), after the chunks did their work: viewers see what changed.
 pub(crate) fn end_tick(world: &mut World) {
     show_changes(world);
-}
-
-/// A tick of these blocks alone.
-#[cfg(test)]
-pub(crate) fn tick(world: &mut World) {
-    begin_tick(world);
-    for pos in campfire::cooking_by_chunk(world).into_values().flatten() {
-        campfire::cook(world, pos);
-    }
-    end_tick(world);
 }
 
 fn at(world: &World, pos: IVec3) -> Option<(BlockEntry, u32)> {

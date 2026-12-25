@@ -1224,7 +1224,7 @@ impl Chunk {
     /// Layout, as found in BDS-generated worlds (see `decode_biomes` in
     /// `examples/bds_worldgen_reference.rs`):
     /// - 256 i16 LE heights indexed `x + z * 16`, each the first air Y above the
-    ///   column relative to [`MIN_Y`];
+    ///   column relative to the bottom of `range`;
     /// - one biome storage per sub-chunk from the bottom: header `(bits << 1) | 1`
     ///   (BDS sets the low bit), the packed u32 LE index words, the palette length
     ///   as i32 LE and the palette as i32 LE biome ids. A single-value storage
@@ -1236,17 +1236,22 @@ impl Chunk {
     /// `0xFF` only above its last stored section, and a value with `0xFF` below
     /// a stored section stops BDS while it loads the chunk (measured: see
     /// `docs/solutions/storage/`).
-    pub fn encode_biomes_disk(&self) -> Vec<u8> {
+    ///
+    /// `range` is the height of the dimension the chunk is of, in whole sections:
+    /// BDS stores as many as it has (24, 8 in the Nether, 16 in the End).
+    pub fn encode_biomes_disk_of(&self, range: &Range<i32>) -> Vec<u8> {
         self.assert_bedrock();
-        let mut out = Vec::with_capacity(DATA3D_HEIGHTMAP_LEN + SUBCHUNK_COUNT as usize * 5);
+        let biomes = &self.biomes[Self::sections_of(range)];
+        let mut out = Vec::with_capacity(DATA3D_HEIGHTMAP_LEN + biomes.len() * 5);
         for height in self.height_map.data {
-            out.extend_from_slice(&(height - MIN_Y as i16).to_le_bytes());
+            let height = i32::from(height).clamp(range.start, range.end) - range.start;
+            out.extend_from_slice(&(height as i16).to_le_bytes());
         }
-        let last_stored = (1..self.biomes.len())
+        let last_stored = (1..biomes.len())
             .rev()
-            .find(|&index| self.biomes[index] != self.biomes[index - 1])
+            .find(|&index| biomes[index] != biomes[index - 1])
             .unwrap_or(0);
-        for (index, section) in self.biomes.iter().enumerate() {
+        for (index, section) in biomes.iter().enumerate() {
             if index > last_stored {
                 out.push(DATA3D_COPY_PREVIOUS);
             } else {
@@ -1256,12 +1261,55 @@ impl Chunk {
         out
     }
 
+    /// [`Self::encode_biomes_disk_of`] a chunk with the Overworld's height.
+    pub fn encode_biomes_disk(&self) -> Vec<u8> {
+        self.encode_biomes_disk_of(&Self::STORAGE)
+    }
+
+    /// The physical sections of a dimension's height.
+    fn sections_of(range: &Range<i32>) -> Range<usize> {
+        Self::assert_bounds(range);
+        ((range.start - MIN_Y) / 16) as usize..((range.end - MIN_Y) / 16) as usize
+    }
+
+    /// [`Self::decode_biomes_disk`] of a dimension of the height `range`, whose
+    /// first section is at its bottom; it repeats below that, where nothing is.
+    ///
+    /// This server used to store the 24 sections from y -64 up in every dimension:
+    /// a value with more than the dimension has is one of those.
+    pub fn decode_biomes_disk_of(&mut self, data: &[u8], range: &Range<i32>) -> Result<(), String> {
+        let own = Self::sections_of(range);
+        let mut stored = Self::decode_biome_sections(data)?;
+        if stored.len() <= own.len() {
+            let bottom = stored[0].clone();
+            stored.splice(0..0, std::iter::repeat_n(bottom, own.start));
+        }
+        self.take_biomes(stored);
+        Ok(())
+    }
+
     /// Replace this chunk's biomes with a Data3D value from [`Self::encode_biomes_disk`]
     /// or BDS. The height map is skipped (heights come from the blocks); when fewer
     /// than [`SUBCHUNK_COUNT`] sections are present the last one repeats upward.
     /// On error the chunk's biomes are unchanged.
     pub fn decode_biomes_disk(&mut self, data: &[u8]) -> Result<(), String> {
-        self.revision.touch();
+        let stored = Self::decode_biome_sections(data)?;
+        self.take_biomes(stored);
+        Ok(())
+    }
+
+    /// Takes `sections`, at least one, from the bottom up; the last repeats.
+    fn take_biomes(&mut self, mut sections: Vec<PalettedStorage>) {
+        if let Some(last) = sections.last().cloned() {
+            sections.resize(SUBCHUNK_COUNT as usize, last);
+            self.revision.touch();
+            self.biomes = sections;
+        }
+    }
+
+    /// The biome sections a Data3D value stores: one at least, and at most
+    /// [`SUBCHUNK_COUNT`].
+    fn decode_biome_sections(data: &[u8]) -> Result<Vec<PalettedStorage>, String> {
         let mut rest = data.get(DATA3D_HEIGHTMAP_LEN..).ok_or_else(|| {
             format!(
                 "Data3D value is {} bytes, shorter than its {DATA3D_HEIGHTMAP_LEN}-byte height map",
@@ -1290,13 +1338,10 @@ impl Chunk {
             };
             sections.push(section);
         }
-        let last = sections
-            .last()
-            .cloned()
-            .ok_or("Data3D value has no biome sections")?;
-        sections.resize(SUBCHUNK_COUNT as usize, last);
-        self.biomes = sections;
-        Ok(())
+        if sections.is_empty() {
+            return Err("Data3D value has no biome sections".into());
+        }
+        Ok(sections)
     }
 
     /// Replace this chunk's biomes with exactly the layout of [`Self::encode_biomes`]:
@@ -1467,6 +1512,13 @@ impl Chunk {
                 .palette
                 .iter()
                 .any(|&state| wanted(state))
+    }
+
+    /// Change the list of block actors as a whole. `change` keeps one a position, and
+    /// each inside the chunk.
+    pub(crate) fn change_block_entities(&mut self, change: impl FnOnce(&mut Vec<BlockEntity>)) {
+        self.revision.touch();
+        change(&mut self.block_entities);
     }
 
     /// Call `each` with every block of the first layer whose state is `wanted`, at its
@@ -3044,6 +3096,44 @@ mod tests {
             for z in 0..16 {
                 for y in MIN_Y as i16..MIN_Y as i16 + SUBCHUNK_COUNT as i16 * 16 {
                     assert_eq!(loaded.biome_at(x, y, z), chunk.biome_at(x, y, z));
+                }
+            }
+        }
+    }
+
+    /// BDS stores 8 sections of a Nether column and 16 of one in the End, from the
+    /// dimension's bottom, and its heights from there
+    /// (`docs/solutions/storage/data3d-copy-markers-below-a-stored-section-stop-bds.md`). The 24 sections
+    /// this server used to store there still load.
+    #[test]
+    fn data3d_has_the_sections_and_heights_of_its_dimension() {
+        for (range, sections) in [(0..128, 8), (0..256, 16), (Chunk::STORAGE, 24)] {
+            let mut quarts = QuartBiomes::filled(1);
+            // Another biome from y 64 to 79.
+            for (qx, qz) in (0..4).flat_map(|x| (0..4).map(move |z| (x, z))) {
+                for qy in 32..36 {
+                    quarts.set(qx, qy, qz, 2);
+                }
+            }
+            let mut chunk = Chunk::new(0, 0);
+            chunk.set_block_bounds(range.clone());
+            chunk.set_biomes_from_quarts(&quarts, u32::from);
+            chunk.set_block(3, 75, 5, *blocks::STONE);
+            let data = chunk.encode_biomes_disk_of(&range);
+            assert_eq!(data3d_headers(&data).len(), sections, "{range:?}");
+            let height = |x: usize, z: usize| {
+                let at = 2 * (x + z * 16);
+                i32::from(i16::from_le_bytes([data[at], data[at + 1]]))
+            };
+            assert_eq!(height(3, 5), 76 - range.start);
+            assert_eq!(height(0, 0), 0, "nothing stands there");
+
+            for stored in [data, chunk.encode_biomes_disk()] {
+                let mut loaded = Chunk::new(0, 0);
+                loaded.decode_biomes_disk_of(&stored, &range).unwrap();
+                for y in [0, 63, 64, 79, 80, 127] {
+                    let expected = if (64..80).contains(&y) { 2 } else { 1 };
+                    assert_eq!(loaded.biome_at(8, y, 8), Some(expected), "{range:?} {y}");
                 }
             }
         }

@@ -114,6 +114,7 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     crate::entity::mob::mounts::storage::drop_chest(world, mob);
     crate::entity::mob::gear::body::drop_on_death(world, mob);
     crate::entity::mob::life::celebrate::hunted(world, mob);
+    crate::entity::effects::parting::died(world, mob);
 }
 
 /// Whether dying mobs drop loot, equipment and experience: the `doMobLoot`

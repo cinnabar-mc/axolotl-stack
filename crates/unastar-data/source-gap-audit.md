@@ -5,8 +5,7 @@
 Protocolgen's pinned native BDS 1.26.51 measurements own block palette order,
 physical properties, tags, item IDs/stack limits, and biome IDs/definitions.
 Vanilla behavior packs supply exposed gameplay components absent from native
-measurements. Packet registries/captures own packet-only metadata. PMMP currently
-supplies creative inventory only; Prismarine remains a cross-check, not gameplay truth.
+measurements. Packet registries/captures own packet-only metadata, the creative inventory among it. Prismarine remains a cross-check, not gameplay truth.
 Every consumed native file and packet registry projection is hashed separately in
 `output/manifest.kdl`. See [README.md](README.md) for pins and generation commands.
 
@@ -19,7 +18,7 @@ Every consumed native file and packet registry projection is hashed separately i
 | Block identity | Canonical ordinal and namespaced identifier | Removed unsourced legacy numeric IDs and translated names; registry ID is first canonical state ordinal |
 | Items | 2,076 native IDs, stack limits, properties and tags | Native dump lacks packet component/version metadata; use separately hashed protocolgen registry NBT, checking IDs against native table |
 | Biomes | 89 native IDs and full native definitions | Behavior-pack components/tags retain separate attribution; native-only biomes have no fabricated gameplay components |
-| Creative inventory | PMMP groups, ordering, damage and block-state variants | Older community capture, not native 1.26.51 coverage; keep explicit provenance |
+| Creative inventory | The whole `CreativeContent` packet of BDS 1.26.51: groups, icons, order, data values, blocks and user data | None; a test compares our packet with the capture byte for byte |
 | Entities | Vanilla behavior-pack components plus local overrides | Native actor internals not imported |
 | Actor identifier / biome packets | Validated BDS-capture ingestion lane available | Real capture artifacts are optional and must never be replaced by synthetic fixtures |
 | Recipes / loot | Not normalized | Source recipes/loot from packs and packet formats from verified traces |
@@ -49,5 +48,4 @@ Synthetic fixtures test ingestion, never become runtime facts.
 - Protocolgen: `../valentine_gen/protocolgen/data/README.md`, `data/NOTICE.md`,
   `data/source/lock.json`, and `docs/outputs.md`.
 - Native upstream: <https://github.com/didntpot/bedrock-data>
-- PMMP provenance: <https://github.com/pmmp/BedrockData>
 - Biome components: <https://bedrock.dev/docs/1.21.0.0/1.21.90.25/Biomes>

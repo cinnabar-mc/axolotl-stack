@@ -48,7 +48,13 @@ work = 5
 ask = ["^items:.*bundle/bundle \\|", "ContainerRegistryCleanupPacket"]
 
 [[session]]
-id = "B8"
+id = "B13"
+title = "Vaults"
+work = 1
+ask = ["^blocks:minecraft:vault \\|"]
+
+[[session]]
+id = "B12"
 title = "Shelves"
 work = 2
 ask = ["^blocks:.*_shelf \\|"]
@@ -103,7 +109,8 @@ gaps = ["only clicks on stone are captured", "which way a click turns it", "plac
 id = "B3"
 title = "Break every block"
 work = 1
-ask = ["drop sweep", "only a pickaxe breaks it into bricks", "the other half goes with a broken one", "gives a pickaxe experience"]
+ask = [
+  "^blocks:minecraft:(pumpkin|large_fern) \\|","drop sweep", "only a pickaxe breaks it into bricks", "the other half goes with a broken one", "gives a pickaxe experience"]
 recheck = ["^blocks:", "^items:.*/(durability|cooldown)$"]
 
 [[session]]

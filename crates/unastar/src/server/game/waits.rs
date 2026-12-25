@@ -3,14 +3,15 @@
 //! (`technical/restart.json`: coral dies 44 ticks after it was set, however many of
 //! them passed before the stop), and so do we.
 //!
-//! The copy of a chunk that is written gets one record for each block that waits, as
-//! a block actor with the id [`ID`]; a chunk that loads gives them up before anyone
+//! The copy of a chunk that is written gets one record for each block that waits,
+//! under the key [`ID`] of the block's actor, or of an actor with that id if the block
+//! has none; a chunk that loads gives them up before anyone
 //! reads or sends its actors ([`take_up`]). The queues stay the only truth while the
 //! server runs. BDS knows no actor of that id: in a world given back to it such a
 //! block waits for a change beside it.
 //!
-//! A block that has an actor of its own gets no record. Dispensers, droppers and
-//! crafters say in theirs that they are to fire (`containers::dispenser`).
+//! Dispensers, droppers and crafters say in their own actor that they are to fire
+//! (`containers::dispenser`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -43,25 +44,28 @@ pub(crate) enum Wait {
     /// The look for a block to fall on.
     Fall,
     Fire,
+    /// No wait: the power a door, a bell or TNT last acted on, where it has another by
+    /// now. Its state does not show that it has yet to act.
+    Power,
     /// No wait: the strength a comparator gives, which its state does not show.
     Output,
 }
 
-const KEYS: [(Wait, &str); 7] = [
+const KEYS: [(Wait, &str); 8] = [
     (Wait::Look, "look"),
     (Wait::PulseOn, "pulse_on"),
     (Wait::PulseOff, "pulse_off"),
     (Wait::Liquid, "liquid"),
     (Wait::Fall, "fall"),
     (Wait::Fire, "fire"),
+    (Wait::Power, "power"),
     (Wait::Output, "output"),
 ];
 
 /// Where something waits, for what, and how many ticks more.
 pub(crate) type Waiting = (IVec3, Wait, u64);
 
-/// What waits in the chunks `of`, by chunk.
-pub(crate) fn left(world: &World, of: &HashSet<(i32, i32)>) -> HashMap<(i32, i32), Vec<Waiting>> {
+fn all(world: &World) -> Vec<Waiting> {
     let mut all: Vec<Waiting> = Vec::new();
     all.extend(redstone::left(world));
     let queues = [
@@ -73,8 +77,13 @@ pub(crate) fn left(world: &World, of: &HashSet<(i32, i32)>) -> HashMap<(i32, i32
     for (wait, left) in queues {
         all.extend(left.into_iter().map(|(pos, ticks)| (pos, wait, ticks)));
     }
+    all
+}
+
+/// What waits in the chunks `of`, by chunk.
+pub(crate) fn left(world: &World, of: &HashSet<(i32, i32)>) -> HashMap<(i32, i32), Vec<Waiting>> {
     let mut out: HashMap<(i32, i32), Vec<Waiting>> = HashMap::new();
-    for waiting in all {
+    for waiting in all(world) {
         let chunk = world_to_chunk_coords(waiting.0.x, waiting.0.z);
         if of.contains(&chunk) {
             out.entry(chunk).or_default().push(waiting);
@@ -83,56 +92,112 @@ pub(crate) fn left(world: &World, of: &HashSet<(i32, i32)>) -> HashMap<(i32, i32
     out
 }
 
-/// Put `waiting` into the copy of a chunk that is about to be written.
+/// The loaded chunks where something waits.
+pub(crate) fn chunks(world: &World) -> HashSet<(i32, i32)> {
+    all(world)
+        .into_iter()
+        .map(|(pos, ..)| world_to_chunk_coords(pos.x, pos.z))
+        .collect()
+}
+
+/// Storage has records of waits for the chunk. They get old, so it is to be written
+/// again when the server stops or the chunk unloads, waits or not. In between nothing
+/// is written for their sake: a kill loses what waited, but no pass of the autosave
+/// has to write a chunk because a clock ticks in it.
+#[derive(Component)]
+pub(crate) struct StoredWaits;
+
+/// Put `waiting` into the copy of a chunk that is about to be written: into the actor
+/// of the block, or into one that is nothing but the record.
 pub(crate) fn store(chunk: &mut Chunk, waiting: Vec<Waiting>) {
-    let mut taken: HashSet<IVec3> = chunk
-        .block_entities()
-        .iter()
-        .map(|actor| IVec3::from_array(actor.position()))
-        .collect();
-    let mut records: HashMap<IVec3, tag::Compound> = HashMap::new();
+    let mut records: HashMap<IVec3, HashMap<String, NBTTag>> = HashMap::new();
     for (pos, wait, ticks) in waiting {
-        if taken.contains(&pos) || records.len() >= MAX_RECORDS && !records.contains_key(&pos) {
+        if records.len() >= MAX_RECORDS && !records.contains_key(&pos) {
             continue;
         }
         let (_, key) = KEYS[wait as usize];
         let ticks = i32::try_from(ticks).unwrap_or(i32::MAX);
-        let record = records
-            .entry(pos)
-            .or_insert_with(|| tag::Compound(header(ID, pos)));
+        let record = records.entry(pos).or_default();
         // The sooner of two looks.
-        let sooner = match record.0.get(key) {
+        let sooner = match record.get(key) {
             Some(NBTTag::Int(before)) => before.0.min(ticks),
             _ => ticks,
         };
-        record.0.insert(key.into(), int(sooner));
+        record.insert(key.into(), int(sooner));
     }
-    for (pos, record) in records {
-        match BlockEntity::from_bedrock_compound(record) {
-            Ok(record) if taken.insert(pos) => {
-                chunk.set_block_entity(record);
+    let encode = |pos: IVec3, actor: tag::Compound| {
+        BlockEntity::from_bedrock_compound(actor)
+            .inspect_err(|error| tracing::warn!(?pos, %error, "a wait failed to encode"))
+            .ok()
+    };
+    chunk.change_block_entities(|actors| {
+        for actor in actors.iter_mut() {
+            let pos = IVec3::from_array(actor.position());
+            if let Some(record) = records.remove(&pos)
+                && let Some(Ok(mut whole)) = actor.bedrock_compound()
+            {
+                whole
+                    .0
+                    .insert(ID.into(), NBTTag::Compound(tag::Compound(record)));
+                if let Some(whole) = encode(pos, whole) {
+                    *actor = whole;
+                }
             }
-            Ok(_) => {}
-            Err(error) => tracing::warn!(?pos, %error, "a wait failed to encode"),
         }
-    }
+        actors.extend(records.into_iter().filter_map(|(pos, record)| {
+            let mut alone = header(ID, pos);
+            alone.insert(ID.into(), NBTTag::Compound(tag::Compound(record)));
+            encode(pos, tag::Compound(alone))
+        }));
+    });
 }
 
-/// The waits in a block actor, if it is a record of ours.
-fn read(actor: &BlockEntity) -> Option<Vec<Waiting>> {
-    let record = actor.bedrock_compound()?.ok()?;
-    if !matches!(record.0.get("id"), Some(NBTTag::String(id)) if id.0 == ID) {
-        return None;
+/// Take the records out of a chunk that loaded, in one pass over its actors. Of more
+/// than [`MAX_RECORDS`], which no server of ours writes, the rest is dropped. Whether
+/// there was any.
+fn take_out(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> bool {
+    let mut found = 0;
+    if !chunk.block_entities().iter().any(has_record) {
+        return false;
     }
-    let pos = IVec3::from_array(actor.position());
-    let waits = KEYS
-        .iter()
-        .filter_map(|&(wait, key)| match record.0.get(key)? {
-            // Nothing here waits longer than a day.
-            NBTTag::Int(ticks) => Some((pos, wait, ticks.0.clamp(0, 24_000) as u64)),
-            _ => None,
+    chunk.change_block_entities(|actors| {
+        actors.retain_mut(|actor| {
+            let Some(Ok(mut whole)) = actor.bedrock_compound() else {
+                return true;
+            };
+            let alone = matches!(whole.0.get("id"), Some(NBTTag::String(id)) if id.0 == ID);
+            let record = whole.0.remove(ID);
+            if record.is_none() && !alone {
+                return true;
+            }
+            found += 1;
+            if let Some(NBTTag::Compound(record)) = record
+                && found <= MAX_RECORDS
+            {
+                let pos = IVec3::from_array(actor.position());
+                waiting.extend(KEYS.iter().filter_map(|&(wait, key)| {
+                    match record.0.get(key)? {
+                        // Nothing here waits longer than a day.
+                        NBTTag::Int(ticks) => Some((pos, wait, ticks.0.clamp(0, 24_000) as u64)),
+                        _ => None,
+                    }
+                }));
+            }
+            if !alone && let Ok(whole) = BlockEntity::from_bedrock_compound(whole) {
+                *actor = whole;
+            }
+            !alone
         });
-    Some(waits.collect())
+    });
+    true
+}
+
+/// Whether the bytes of `actor` name our record: few do, and the others need no
+/// decoding.
+fn has_record(actor: &BlockEntity) -> bool {
+    actor
+        .bedrock_bytes()
+        .is_some_and(|nbt| nbt.windows(ID.len()).any(|bytes| bytes == ID.as_bytes()))
 }
 
 /// Observer: the records of a chunk that loaded go back into the queues. A block
@@ -146,16 +211,10 @@ pub(crate) fn take_up(
     let (Ok(mut chunk), Some(blocks)) = (chunks.get_mut(added.entity), blocks) else {
         return;
     };
-    let records: Vec<Vec<Waiting>> = chunk
-        .inner
-        .block_entities()
-        .iter()
-        .filter_map(read)
-        .collect();
-    for (pos, ..) in records.iter().filter_map(|record| record.first()) {
-        chunk.inner.remove_block_entity(pos.x, pos.y, pos.z);
+    let mut waiting = Vec::new();
+    if take_out(&mut chunk.inner, &mut waiting) {
+        commands.entity(added.entity).insert(StoredWaits);
     }
-    let waiting: Vec<Waiting> = records.into_iter().flatten().collect();
     let mut anew = Vec::new();
     let wait = |state: u32| wait_of(blocks.0.get_by_runtime_id(state)?, state);
     chunk.inner.for_each_block(
