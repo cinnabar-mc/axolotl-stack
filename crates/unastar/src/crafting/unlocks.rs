@@ -451,8 +451,7 @@ pub fn unlock_in_water(
 }
 
 /// Adds the index and the system, once the recipes and items are resources.
-pub fn register(ecs: &mut UnastarEcs) {
-    let world = ecs.world_mut();
+pub fn install(world: &mut World) {
     let unlocks = RecipeUnlocks::new(
         &world.resource::<CraftingCatalogResource>().0,
         &world.resource::<ItemRegistryResource>().0,
@@ -461,6 +460,10 @@ pub fn register(ecs: &mut UnastarEcs) {
     .expect("vanilla unlock conditions compile");
     world.insert_resource(unlocks);
     world.init_resource::<UnlockWork>();
+}
+
+/// Adds what unlocks recipes to a dimension's schedule.
+pub fn register(ecs: &mut UnastarEcs) {
     // BDS lists new recipes after the tick's actor data.
     ecs.schedule_mut().add_systems(
         (unlock_recipes, unlock_in_water)

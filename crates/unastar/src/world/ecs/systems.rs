@@ -185,7 +185,12 @@ pub fn send_chunk_publisher_updates(
             &ChunkLoader,
             &mut LastPublisherState,
         ),
-        With<Player>,
+        // One that has just changed dimension is sent its old view once more
+        // instead (`dimension::travel::exchange`).
+        (
+            With<Player>,
+            Without<crate::dimension::travel::exchange::Landing>,
+        ),
     >,
 ) {
     for (player_entity, position, session, loader, mut publisher_state) in players.iter_mut() {
@@ -583,15 +588,15 @@ pub fn stream_chunks(
             .iter()
             .flat_map(|(_, _, loader, ..)| loader.queue().iter().copied().chain(loader.prefetch()))
             .collect();
-        loads.forget_unwanted(|pos| wanted.contains(&pos) || manager.area_chunks().contains(&pos));
+        loads.forget_unwanted(|pos| wanted.contains(&pos) || manager.keeps(pos));
     }
 }
 
-/// The chunks of the ticking areas that are not in memory, as far as the
-/// `budget` the players left goes.
+/// The chunks of the ticking areas and of the pearls that are not in memory, as
+/// far as the `budget` the players left goes.
 fn area_wish(manager: &ChunkManager, loads: &ColumnLoads, budget: &LoadBudget) -> Wish {
     let mut wish = Wish::default();
-    for &pos in manager.area_chunks() {
+    for &pos in manager.area_chunks().iter().chain(manager.pearl_chunks()) {
         if wish.is_full(budget) {
             break;
         }
@@ -807,7 +812,7 @@ pub fn schedule_chunk_unloads(
     >,
 ) {
     for (entity, pos, viewers) in chunks.iter() {
-        if viewers.is_empty() && !manager.area_chunks().contains(&pos.as_tuple()) {
+        if viewers.is_empty() && !manager.keeps(pos.as_tuple()) {
             commands
                 .entity(entity)
                 .insert(ChunkPendingUnload::new(config.unload_grace_ticks));
@@ -828,7 +833,7 @@ pub fn cancel_chunk_unloads(
     chunks: Query<(Entity, &ChunkPosition, &ChunkViewers), With<ChunkPendingUnload>>,
 ) {
     for (entity, pos, viewers) in chunks.iter() {
-        if !viewers.is_empty() || manager.area_chunks().contains(&pos.as_tuple()) {
+        if !viewers.is_empty() || manager.keeps(pos.as_tuple()) {
             commands.entity(entity).remove::<ChunkPendingUnload>();
 
             trace!(
@@ -878,7 +883,8 @@ impl HeldChunkReport {
 /// those behind in a minute.
 #[derive(Resource, Debug, Default)]
 pub struct UnloadWritesPaused {
-    /// Expired chunks kept in memory by the pause as of the last tick.
+    /// Expired chunks kept in memory by the pause as of the last tick, over
+    /// all dimensions.
     pub waiting: usize,
 }
 
@@ -936,7 +942,10 @@ pub fn process_chunk_unloads(world: &mut World) {
         let before = expired.len();
         expired.retain(|chunk| !unsaved.contains(chunk));
         let waiting = before - expired.len();
-        world.insert_resource(UnloadWritesPaused { waiting });
+        // The home ticks first; the other dimensions add theirs.
+        let counts_first = crate::dimension::is_home(world);
+        let mut pause = world.resource_mut::<UnloadWritesPaused>();
+        pause.waiting = waiting + if counts_first { 0 } else { pause.waiting };
     } else if !expired.is_empty() {
         let waiting = crate::server::autosave::wait_for_pass(world, &expired);
         expired.retain(|chunk| !waiting.contains(chunk));
@@ -1248,6 +1257,7 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
         (
             // NOTE: initialize_chunk_loaders removed - components now in PlayerBundle
             update_ticking_areas,
+            crate::entity::projectile::pearl::keep_chunks,
             update_chunk_loaders,
             send_chunk_publisher_updates, // the view precedes every chunk below
             flush_pending_viewers,

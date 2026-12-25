@@ -22,6 +22,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use crate::server::game::block_update::support::{Face, holds};
 use crate::server::game::blocks::set_block;
+use crate::server::game::liquids::evaporate::melted_ice;
 use crate::world::ecs::{ChunkPosition, ChunkStateFlags};
 use crate::world::light::block_light;
 
@@ -48,8 +49,12 @@ const CAULDRON_LIQUID: &str = "cauldron_liquid";
 
 const SIDES: [IVec3; 4] = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
 
-/// System (exclusive: edits chunks): the weather's work on the ground.
+/// System (exclusive: edits chunks): the weather's work on the ground, none
+/// where there is no sky.
 pub fn tick_ground(world: &mut World) {
+    if !crate::dimension::rules(world).sky {
+        return;
+    }
     crate::world::ecs::by_itself(world, weather_the_ground);
 }
 
@@ -193,7 +198,8 @@ fn fill_cauldron(world: &mut World, pos: IVec3, falling: Precipitation, rng: &mu
     }
 }
 
-/// A random tick on ice or a snow layer: block light melts it, ice to water.
+/// A random tick on ice or a snow layer: block light melts it, ice to water
+/// where water lasts.
 pub(crate) fn melt(world: &mut World, pos: IVec3, state: u32) {
     let light = block_light(world, pos);
     match world.registry().block_id(state) {
@@ -203,7 +209,8 @@ pub(crate) fn melt(world: &mut World, pos: IVec3, state: u32) {
         Some(BlockId::ICE)
             if light > MELT_LIGHT - unastar_data::light::of(state).dampening.min(MELT_LIGHT) =>
         {
-            set_block(world, pos, BlockId::WATER.0, false);
+            let left = melted_ice(world);
+            set_block(world, pos, left.0, false);
         }
         _ => {}
     }

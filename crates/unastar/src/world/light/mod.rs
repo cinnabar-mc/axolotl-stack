@@ -91,8 +91,11 @@ pub fn block_light(world: &World, pos: IVec3) -> u8 {
 }
 
 /// Sky light at `pos` in the open day, from above and from the side: 0 below the
-/// world and in chunks that are not loaded.
+/// world, in chunks that are not loaded and in a dimension without a sky.
 pub fn sky_light(world: &World, pos: IVec3) -> u8 {
+    if !crate::dimension::rules(world).sky {
+        return 0;
+    }
     let light = world.resource::<WorldLight>();
     light.sky.lock().level(world, pos)
 }

@@ -626,7 +626,8 @@ fn generate(reference: &Capture) -> Result<Capture, String> {
                 for qx in 0..4 {
                     let id = if let Some(proto) = &owned {
                         let source_y =
-                            (reference.min_y - unastar::world::chunk::MIN_Y) as usize / 4 + qy;
+                            (reference.min_y - unastar::world::Chunk::STORAGE.start) as usize / 4
+                                + qy;
                         proto.biomes.get(qx, source_y, qz)
                     } else {
                         u16::try_from(

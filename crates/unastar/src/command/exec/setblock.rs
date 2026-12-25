@@ -12,9 +12,11 @@
 
 use crate::command::parser::StateLiteral;
 use crate::command::prelude::*;
+use crate::dimension::build_range;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::blocks::{block_at, destroy_block, set_block_by_command};
+use crate::server::game::liquids::evaporate::ice_broke;
 use crate::server::game::placement::unclicked_state;
 use crate::world::chunk::blocks::AIR;
 
@@ -62,7 +64,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SetBlockArgs) -> CommandResult {
     // Measured: a position below the world answers `noChange` ([INFERENCE]
     // above it too); where nothing is loaded (`/execute in nether`) it is
     // out of the world.
-    if !in_height(pos.y) {
+    if !in_height(ctx.world, pos.y) {
         return failure!("commands.setblock.noChange");
     }
     let Some(old) = ctx.block_at(pos) else {
@@ -78,6 +80,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SetBlockArgs) -> CommandResult {
     }
     if block_at(ctx.world, (pos.x, pos.y, pos.z)) != Some(block) {
         set_block_by_command(ctx.world, pos, block);
+    }
+    if mode == SetBlockMode::Destroy && block == *AIR {
+        ice_broke(ctx.world, pos, old);
     }
     success!("commands.setblock.success")
 }
@@ -205,19 +210,16 @@ impl BlockSpec {
 }
 
 /// Whether `y` is inside the world height.
-pub(super) fn in_height(y: i32) -> bool {
-    let bottom = crate::world::chunk::MIN_Y;
-    let top = bottom + i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16;
-    (bottom..top).contains(&y)
+pub(super) fn in_height(world: &World, y: i32) -> bool {
+    build_range(world).contains(&y)
 }
 
 /// Whether every block of the box `min..=max` is inside the world height and
 /// in a loaded chunk.
 pub(crate) fn box_loaded(world: &World, min: IVec3, max: IVec3) -> bool {
     use crate::world::ecs::{ChunkManager, world_to_chunk_coords};
-    let bottom = crate::world::chunk::MIN_Y;
-    let top = bottom + i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16;
-    if min.y < bottom || max.y >= top {
+    let height = build_range(world);
+    if min.y < height.start || max.y >= height.end {
         return false;
     }
     let Some(chunks) = world.get_resource::<ChunkManager>() else {

@@ -8,6 +8,8 @@ use glam::DVec3;
 use zuri_nbt::err::{NBTError, ReadError};
 use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
 
+use crate::dimension::Dimension;
+use crate::dimension::portal::passers::{self, CameThrough};
 use crate::entity::components::{Health, OnGround, Projectile, Rotation, Tags, Velocity};
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue, PropertyError};
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
@@ -22,8 +24,9 @@ use crate::server::game::unpack_carried;
 use super::loose::kept::Ages;
 use super::save::{KeptTags, current_tick};
 use super::{
-    ActorIds, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
-    MobUniqueId, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
+    ActorIds, DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
+    MobUniqueId, PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
+    TRANSFORMATION,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -242,13 +245,31 @@ pub enum RestoreError {
     /// A mob with this unique ID is already in the world.
     #[error("actor {0} is already loaded")]
     AlreadyLoaded(i64),
+    /// The record is of an actor that went to another dimension.
+    #[error("actor {0} is in another dimension")]
+    Elsewhere(i64),
     /// The record is malformed or names an actor this server does not run.
     #[error(transparent)]
     Decode(#[from] ActorDecodeError),
 }
 
-/// Restore one mob from Bedrock actor NBT.
+/// Restore one mob from Bedrock actor NBT, whatever dimension it was in.
 pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError> {
+    restore_in(world, nbt, None)
+}
+
+/// [`restore_mob`] for a record a chunk of the current dimension lists: one of
+/// an actor that lives in another dimension since is refused.
+pub(super) fn restore_stored(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError> {
+    let here = Dimension::of(world);
+    restore_in(world, nbt, Some(here))
+}
+
+fn restore_in(
+    world: &mut World,
+    nbt: &[u8],
+    only: Option<Dimension>,
+) -> Result<Entity, RestoreError> {
     let mut input = nbt;
     let root = NBTTag::read(&mut input, LittleEndian).map_err(ActorDecodeError::from)?;
     if !input.is_empty() {
@@ -260,6 +281,11 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
     let fields = Fields(&root.0);
     let identifier = fields.string("identifier")?;
     let unique_id = fields.long("UniqueID")?;
+    if let (Some(here), Some(there)) = (only, fields.int(DIMENSION)?)
+        && here.wire() != there
+    {
+        return Err(RestoreError::Elsewhere(unique_id));
+    }
     world.init_resource::<ActorIds>();
     if world.resource::<ActorIds>().live.contains(&unique_id) {
         return Err(RestoreError::AlreadyLoaded(unique_id));
@@ -312,9 +338,10 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
                 .entity_mut(mob)
                 .remove::<super::Restoring>()
                 .insert(MobUniqueId(unique_id));
-            if world.get::<crate::entity::vehicle::Vehicle>(mob).is_some() {
+            if keeps_tags(world, mob) {
                 let mut kept = KeptTags::of(&root.0);
-                if let Some((table, seed)) = kept.loot()
+                if world.get::<crate::entity::vehicle::Vehicle>(mob).is_some()
+                    && let Some((table, seed)) = kept.loot()
                     && unpack_carried(world, mob, &table, seed)
                 {
                     kept.forget_loot();
@@ -332,6 +359,17 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
             Err(error.into())
         }
     }
+}
+
+/// Whether the record of `mob` keeps what this server does not know: a boat's or
+/// minecart's, an end crystal's and a shulker's. The first says what BDS runs and
+/// this server does not; no BDS record of the others was seen, so what theirs say
+/// beside [`super`]'s tags is not known.
+fn keeps_tags(world: &World, mob: Entity) -> bool {
+    let mob = world.entity(mob);
+    mob.contains::<crate::entity::vehicle::Vehicle>()
+        || mob.contains::<crate::entity::end_crystal::EndCrystal>()
+        || mob.contains::<crate::entity::mob::life::shulker::Shell>()
 }
 
 /// Re-apply the saved composition and runtime state to a freshly spawned mob.
@@ -607,11 +645,18 @@ fn restore_state(
     crate::entity::mob::trade::record::restore(world, mob, fields.0)?;
     crate::entity::mob::village::record::restore(world, mob, fields.0)?;
     crate::entity::mob::life::shore_records::restore(world, mob, fields.0)?;
+    crate::entity::mob::life::shulker::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
     // A projectile's owner is who threw it.
     let projectile = world.get::<Projectile>(mob).is_some();
     if !projectile {
         crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
+    }
+    if let Some(ticks) = fields.int(PORTAL_COOLDOWN)?.filter(|ticks| *ticks > 0) {
+        world.entity_mut(mob).insert(CameThrough {
+            cooldown: ticks.unsigned_abs().min(passers::COOLDOWN),
+            inside: true,
+        });
     }
     if let Some(home) = fields.floats::<3>(crate::entity::mob::life::home::HOME)? {
         crate::entity::mob::life::home::restore(world, mob, home);
@@ -620,6 +665,7 @@ fn restore_state(
     crate::entity::mob::mounts::stats::restore(world, mob, fields.0);
     crate::entity::mob::mounts::temper::restore(world, mob, fields.0);
     crate::entity::mob::npc::restore(world, mob, fields.0)?;
+    crate::entity::dragon::record::restore(world, mob, fields.0)?;
     derive_entity(world, mob);
     if projectile {
         super::loose::projectile::restore(world, mob, fields)?;

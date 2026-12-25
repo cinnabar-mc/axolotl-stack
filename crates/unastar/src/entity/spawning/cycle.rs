@@ -53,14 +53,16 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::collision::Aabb;
 use crate::server::game::types::BlockRegistryResource;
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
+use crate::world::Chunk;
 use crate::world::ecs::systems::{world_to_chunk_coords, world_to_local_coords};
 use crate::world::ecs::{ChunkData, ChunkLoadConfig, ChunkManager, ChunkStateFlags};
 use crate::world::light::{brightness, brightness_with_darken};
 use crate::world::rules::{Difficulty, GameRules};
 
-/// One above the highest block (the spawn column search starts here).
-const MAX_Y: i32 = MIN_Y + SUBCHUNK_COUNT as i32 * 16;
+const MIN_Y: i32 = Chunk::STORAGE.start;
+/// One above the highest block of any dimension (the spawn column search
+/// starts here: a lower one's is air down to its own top).
+const MAX_Y: i32 = Chunk::STORAGE.end;
 
 /// The situation a spawn cluster is checked against.
 #[derive(Debug, Clone, Copy)]

@@ -75,15 +75,14 @@ pub struct CameraState {
     pub control_scheme: bool,
 }
 
-fn state(world: &World, player: Entity) -> CameraState {
-    world
-        .get::<CameraState>(player)
-        .copied()
-        .unwrap_or_default()
+fn state(ctx: &CommandContext<'_>, player: ActorRef) -> CameraState {
+    ctx.get::<CameraState>(player).copied().unwrap_or_default()
 }
 
-fn set_state(world: &mut World, player: Entity, state: CameraState) {
-    world.entity_mut(player).insert(state);
+fn set_state(ctx: &mut CommandContext<'_>, player: ActorRef, state: CameraState) {
+    ctx.at(player, |world, player| {
+        world.entity_mut(player).insert(state);
+    });
 }
 
 /// `/camera`: its 41 overloads share parameter names, so it reads them by
@@ -123,7 +122,7 @@ pub fn run_camera(ctx: &mut CommandContext<'_>, args: &Args) -> CommandResult {
         let entity: Target = args.get("entity").expect("entity is required");
         let entity = ctx.entity(Some(&entity))?;
         instruction.attach_to_entity = Some(CameraInstructionOptionsAttachToEntityInstruction {
-            entity_actor_id: unique_id(ctx.world, entity),
+            entity_actor_id: unique_id(ctx, entity),
         });
     } else if args.has("detach_from_entity") {
         instruction.detach_from_entity = Some(true);
@@ -140,7 +139,7 @@ pub fn run_camera(ctx: &mut CommandContext<'_>, args: &Args) -> CommandResult {
         });
         instruction.target = Some(CameraInstructionOptionsTargetInstruction {
             target_center_offset: offset,
-            target_actor_id: unique_id(ctx.world, entity),
+            target_actor_id: unique_id(ctx, entity),
         });
     } else if args.has("play_spline") {
         require_free_camera(ctx, &players)?;
@@ -157,7 +156,7 @@ pub fn run_camera(ctx: &mut CommandContext<'_>, args: &Args) -> CommandResult {
         return failure!("commands.camera.invalid");
     }
     for &player in &players {
-        let mut camera = state(ctx.world, player);
+        let mut camera = state(ctx, player);
         ctx.send(
             player,
             CameraInstructionPacket {
@@ -175,7 +174,7 @@ pub fn run_camera(ctx: &mut CommandContext<'_>, args: &Args) -> CommandResult {
                 );
             }
         }
-        set_state(ctx.world, player, camera);
+        set_state(ctx, player, camera);
     }
     Ok(CommandOutput::success(
         "commands.camera.success",
@@ -183,10 +182,13 @@ pub fn run_camera(ctx: &mut CommandContext<'_>, args: &Args) -> CommandResult {
     ))
 }
 
-fn require_free_camera(ctx: &CommandContext<'_>, players: &[Entity]) -> Result<(), CommandOutput> {
+fn require_free_camera(
+    ctx: &CommandContext<'_>,
+    players: &[ActorRef],
+) -> Result<(), CommandOutput> {
     if players
         .iter()
-        .all(|&player| state(ctx.world, player).preset == Some(FREE))
+        .all(|&player| state(ctx, player).preset == Some(FREE))
     {
         Ok(())
     } else {
@@ -221,7 +223,7 @@ fn set_instruction(
     let facing = if let Some(target) = args.get::<Target>("lookAtEntity") {
         let entity = ctx.entity(Some(&target))?;
         let feet = ctx.feet(entity).unwrap_or_default();
-        Some(feet + DVec3::Y * collision_height(ctx.world, entity) / 2.0)
+        Some(feet + DVec3::Y * collision_height(ctx, entity) / 2.0)
     } else {
         args.get::<CommandPosition>("lookAtPosition")
             .map(|position| ctx.position(Some(position)))
@@ -312,14 +314,13 @@ fn vec3(v: DVec3) -> Vec3 {
 }
 
 /// Height of an entity's collision box (players 1.8).
-fn collision_height(world: &World, entity: Entity) -> f64 {
+fn collision_height(ctx: &CommandContext<'_>, entity: ActorRef) -> f64 {
     use jolyne::valentine::actor_data_i_ds as ids;
     use jolyne::valentine::types::DataItemEntryPayload;
-    if world.get::<Player>(entity).is_some() {
+    if ctx.get::<Player>(entity).is_some() {
         return 1.8;
     }
-    world
-        .get::<crate::entity::definition::metadata::EntityMetadata>(entity)
+    ctx.get::<crate::entity::definition::metadata::EntityMetadata>(entity)
         .and_then(|metadata| match metadata.get(ids::RESERVED_054)? {
             DataItemEntryPayload::DataItemFloatPayload(height) => Some(f64::from(height.value)),
             _ => None,
@@ -327,8 +328,8 @@ fn collision_height(world: &World, entity: Entity) -> f64 {
         .unwrap_or_default()
 }
 
-fn unique_id(world: &World, entity: Entity) -> i64 {
-    super::visuals::runtime_id(world, entity).unwrap_or(-1)
+fn unique_id(ctx: &CommandContext<'_>, entity: ActorRef) -> i64 {
+    super::visuals::runtime_id(ctx.world, entity).unwrap_or(-1)
 }
 
 fn scheme_packet(scheme: EnumsControlSchemeScheme) -> ClientboundControlSchemeSetPacket {
@@ -367,7 +368,7 @@ pub fn run_controlscheme(ctx: &mut CommandContext<'_>, args: ControlSchemeArgs) 
         Some(_) => matches!(camera.preset, Some(FREE | FIXED_BOOM | FOLLOW_ORBIT)),
         None => camera.control_scheme,
     };
-    if !players.iter().all(|&p| allowed(state(ctx.world, p))) {
+    if !players.iter().all(|&p| allowed(state(ctx, p))) {
         return failure!("commands.controlscheme.failed", ctx.names(&players));
     }
     let wire = match scheme {
@@ -381,9 +382,9 @@ pub fn run_controlscheme(ctx: &mut CommandContext<'_>, args: ControlSchemeArgs) 
     };
     for &player in &players {
         ctx.send(player, scheme_packet(wire));
-        let mut camera = state(ctx.world, player);
+        let mut camera = state(ctx, player);
         camera.control_scheme = true;
-        set_state(ctx.world, player, camera);
+        set_state(ctx, player, camera);
     }
     success!("commands.controlscheme.success", ctx.names(&players))
 }

@@ -14,8 +14,8 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`],
-//! [`enderman_places`]), the wither and the breeze ([`bosses`]), the creaking
-//! and its heart ([`creaking`]), the golems ([`golems`]), the blaze, the
+//! [`enderman_places`]), the wither and the breeze ([`bosses`]), the ender
+//! dragon ([`dragon`]), the creaking and its heart ([`creaking`]), the golems ([`golems`]), the blaze, the
 //! ghast and their fireballs
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
@@ -26,7 +26,8 @@
 //! ([`pets`]), the cat and the ocelot ([`cats`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
-//! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
+//! the evoker with its fangs ([`evoker`]), the shulker and its bullet
+//! ([`shulkers`]), end crystals ([`crystals`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), the bee and the phantom
 //! ([`flyers`]), the allay ([`allay`]), the sculk blocks ([`sculk`]), the
 //! warden ([`warden`]), the dolphin, axolotl, turtle and frog ([`shore`]) with
@@ -54,7 +55,9 @@ mod chicken;
 mod copper_golem;
 mod creaking;
 mod creeper;
+mod crystals;
 mod doors;
+mod dragon;
 mod drowned;
 mod eggs;
 mod enderman;
@@ -97,6 +100,7 @@ mod sensors;
 mod shooters;
 mod shore;
 mod shore_facets;
+mod shulkers;
 mod sight;
 mod silverfish;
 mod slime;

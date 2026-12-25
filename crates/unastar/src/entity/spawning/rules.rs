@@ -168,7 +168,7 @@ pub enum SpawnTarget {
 }
 
 impl SpawnTarget {
-    fn resolve(name: &str, mobs: &MobRegistry) -> Self {
+    pub(super) fn resolve(name: &str, mobs: &MobRegistry) -> Self {
         let reference = name.parse::<ActorReference>().ok();
         let actor = reference
             .as_ref()

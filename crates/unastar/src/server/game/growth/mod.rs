@@ -29,7 +29,6 @@ use crate::entity::EntityRandom;
 use crate::entity::mob::constants::LEVEL_EVENT_PARTICLES_CROP_GROWTH;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 
 mod columns;
 mod crops;
@@ -250,8 +249,8 @@ fn feed<T: LitTarget>(
 
 /// Whether `pos` is between the bottom and the top of the world. Blocks
 /// outside read as air ([`BlockSource::block_at`]), but nothing grows there.
-fn in_world(pos: IVec3) -> bool {
-    (MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16).contains(&pos.y)
+fn in_world(world: &impl BlockSource, pos: IVec3) -> bool {
+    world.build_range().contains(&pos.y)
 }
 
 fn is(world: &impl BlockSource, pos: IVec3, block: BlockId) -> bool {
@@ -260,7 +259,7 @@ fn is(world: &impl BlockSource, pos: IVec3, block: BlockId) -> bool {
 
 /// Whether something can grow into `pos`: air in a loaded chunk.
 fn empty(world: &impl BlockSource, pos: IVec3) -> bool {
-    in_world(pos) && is(world, pos, BlockId::AIR)
+    in_world(world, pos) && is(world, pos, BlockId::AIR)
 }
 
 /// How many blocks of `block` follow `pos` in direction `step`, up to `most`.

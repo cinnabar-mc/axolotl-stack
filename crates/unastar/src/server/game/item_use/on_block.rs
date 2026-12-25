@@ -36,6 +36,7 @@ use crate::server::game::blocks::{block_at, set_block, write_block};
 use crate::server::game::copper::{self, Scrape};
 use crate::server::game::durability::wear_held_predicted;
 use crate::server::game::growth;
+use crate::server::game::liquids::{Poured, evaporate, place_source};
 use crate::server::game::lodestone;
 use crate::server::game::placement::is_replaceable;
 use crate::server::game::types::BlockRegistryResource;
@@ -107,6 +108,7 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
         }
         crate::entity::mob::armor_stand::place::ITEM => stand_up(world, &ctx),
         id if crate::entity::vehicle::place::places(world, id) => set_down(world, &ctx, id),
+        "minecraft:end_crystal" => place_crystal(world, &ctx),
         _ => false,
     }
 }
@@ -227,6 +229,18 @@ fn launch_rocket(world: &mut World, ctx: &Use) -> bool {
     }
     use_one(world, ctx);
     answer(world, ctx);
+    true
+}
+
+/// End crystal: one stands on the clicked block, whichever side was clicked
+/// (`entity::end_crystal`).
+fn place_crystal(world: &mut World, ctx: &Use) -> bool {
+    if !crate::entity::end_crystal::place_on(world, ctx.clicked) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    crate::entity::dragon::fight::crystal_placed(world);
     true
 }
 
@@ -809,17 +823,22 @@ fn empty_bucket(world: &mut World, ctx: &Use) -> bool {
         let Some(empty) = crate::server::game::world_stack(world, "minecraft:bucket", 1) else {
             return false;
         };
-        let place = crate::server::game::liquids::place_source;
         // The clicked block takes the liquid (waterlogging) before the face.
-        let filled = if place(world, ctx.clicked, kind) {
-            ctx.clicked
-        } else if place(world, ctx.target(), kind) {
-            ctx.target()
-        } else {
+        let cells = [ctx.clicked, ctx.target()];
+        let Some((cell, poured)) = cells
+            .into_iter()
+            .find_map(|cell| Some((cell, place_source(world, cell, kind)?)))
+        else {
             return false;
         };
-        sound(world, ctx.player, feet(world, ctx.player), sound_name, -1);
-        at_block(world, filled, GameEvent::FluidPlace, Some(ctx.player));
+        match poured {
+            Poured::Placed => {
+                sound(world, ctx.player, feet(world, ctx.player), sound_name, -1);
+                at_block(world, cell, GameEvent::FluidPlace, Some(ctx.player));
+            }
+            // Nothing but the fizz (BDS 1.26.51, `evaporate`).
+            Poured::Evaporated => evaporate::fizz(world, cell),
+        }
         if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
             set_slot(world, ctx.player, ctx.slot, empty);
         }

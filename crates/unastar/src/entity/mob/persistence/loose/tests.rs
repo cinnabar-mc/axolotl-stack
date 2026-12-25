@@ -15,6 +15,7 @@ use super::super::{
 };
 use super::kept::{Ages, KeptRecord};
 use super::*;
+use crate::dimension::{ActorRef, OnlinePlayers};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{MainInventory, PlayerSession};
 use crate::entity::definition::flags::ActorFlags;
@@ -458,7 +459,12 @@ fn a_pearl_finds_a_thrower_who_joined_again() {
         })
         .unwrap();
     let player = the_only::<PlayerSession>(h.world());
-    h.world().entity_mut(player).insert(thrower);
+    let world = h.world();
+    world.entity_mut(player).insert(thrower);
+    let actor = ActorRef::of(world, player);
+    world
+        .resource_mut::<OnlinePlayers>()
+        .insert(SESSION, thrower, actor);
     assert!(pulled(&mut h, player) > 3.0);
 }
 

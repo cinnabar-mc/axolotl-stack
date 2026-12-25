@@ -6,9 +6,10 @@
 //! `commands.mobevent.eventSetToTrue|eventSetToFalse` (`…ButEventsDisabled`
 //! when events are off), always as a success.
 //!
-//! The wandering trader's visits (`entity::spawning::wanderer`) and the
-//! pillager patrols (`entity::spawning::delayed`) ask their switches. unastar
-//! has no dragon fight yet: that switch is kept and saved but changes nothing.
+//! The switches are saved with the world. The wandering trader's visits
+//! (`entity::spawning::wanderer`) and the pillager patrols
+//! (`entity::spawning::delayed`) ask theirs. The ender dragon's, and the one for
+//! all, keep the first dragon of the End away (`entity::dragon::fight`).
 
 use crate::command::prelude::*;
 use bevy_ecs::prelude::Resource;

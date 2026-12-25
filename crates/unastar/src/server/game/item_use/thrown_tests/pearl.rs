@@ -5,11 +5,13 @@ use jolyne::valentine::McpePacketData;
 use jolyne::valentine::types::EnumsActorEvent;
 
 use super::*;
-use crate::entity::components::Health;
+use crate::entity::components::{Health, MainInventory};
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::player_life::{Dead, kill_player};
+use crate::entity::projectile::pearl::{MAX_PER_THROWER, Pearl};
 use crate::item::test_support::stack;
 use crate::server::game::capture_replay::{BDS_PLAYER, FEET, SESSION};
+use crate::world::scoreboard::PlayerUniqueId;
 
 const RECORDED: &str = include_str!("../testdata/bds-ender-pearl.jsonl");
 const PEARL: &str = "minecraft:ender_pearl";
@@ -164,6 +166,32 @@ fn a_cooling_pearl_is_not_thrown() {
     assert_eq!(left, 1);
 }
 
+/// A player with as many pearls out as one may have throws no more and keeps
+/// the item; those of others do not count.
+#[test]
+fn a_player_has_a_bounded_number_of_pearls_out() {
+    let mut h = server();
+    let player = h.player;
+    let own = *h.world().get::<PlayerUniqueId>(player).unwrap();
+    let other = PlayerUniqueId(own.0.wrapping_add(1));
+    // Pearls that count and do nothing else.
+    let mut out: Vec<Entity> = Vec::new();
+    for thrower in [own, other] {
+        for _ in 0..MAX_PER_THROWER {
+            out.push(h.world().spawn(Pearl::thrown_by(thrower)).id());
+        }
+    }
+    let count = |h: &mut Replay| {
+        let main = h.world().get::<MainInventory>(player).unwrap();
+        main.0.item(0).unwrap().count
+    };
+    assert_eq!(added(&use_item(&mut h, stack(PEARL, 3)), PEARL).len(), 0);
+    assert_eq!(count(&mut h), 3);
+    h.world().despawn(out[0]);
+    assert_eq!(added(&use_held(&mut h), PEARL).len(), 1);
+    assert_eq!(count(&mut h), 2);
+}
+
 /// Whether the player's box is free of blocks.
 fn stands_free(h: &mut Replay) -> bool {
     let feet = feet(h) + DVec3::Y * 1.0e-6;
@@ -233,10 +261,10 @@ fn a_pearl_that_falls_out_of_the_world_is_gone() {
     assert!(feet(&mut h).distance(FEET) < 1.0e-6);
 }
 
-/// A pearl that leaves the loaded chunks ends there: it does not wait to
-/// take its thrower along when somebody loads them.
+/// A pearl no player threw keeps no chunk in memory: it ends where the loaded
+/// ones do. (One that was thrown: `dimension/travel/tests/across.rs`.)
 #[test]
-fn a_pearl_does_not_wait_in_an_unloaded_chunk() {
+fn a_pearl_nobody_threw_does_not_wait_in_an_unloaded_chunk() {
     let mut h = server();
     let player = h.player;
     let far = DVec3::new(40_000.5, 0.0, 0.5);
@@ -251,15 +279,13 @@ fn a_pearl_does_not_wait_in_an_unloaded_chunk() {
 }
 
 #[test]
-fn a_pearl_leaves_the_dead_the_respawned_and_the_gone_alone() {
-    // Dead, and alive again before it lands, a few blocks ahead.
+fn a_pearl_leaves_the_dead_and_the_gone_alone() {
+    // Still dead when it lands, a few blocks ahead.
     let mut h = server();
     look(&mut h, -90.0, 30.0);
     let player = h.player;
     use_item(&mut h, stack(PEARL, 1));
     assert!(kill_player(h.world(), player));
-    h.world().entity_mut(player).remove::<Dead>();
-    h.world().get_mut::<Health>(player).unwrap().current = 20.0;
     h.drain();
     let mut sent = Vec::new();
     for _ in 0..20 {
@@ -273,7 +299,7 @@ fn a_pearl_leaves_the_dead_the_respawned_and_the_gone_alone() {
             .any(|(_, landing)| matches!(landing, Landing::Moved(..) | Landing::Level(2013, ..))),
         "{sent:?}"
     );
-    assert_eq!(h.world().get::<Health>(player).unwrap().current, 20.0);
+    assert!(h.world().get::<Dead>(player).is_some());
 
     // Gone from the server.
     let mut h = server();

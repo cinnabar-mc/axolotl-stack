@@ -10,7 +10,7 @@
 
 pub(crate) mod catalyst;
 mod sensor;
-mod shrieker;
+pub(crate) mod shrieker;
 mod spread;
 
 use std::collections::{BTreeMap, HashMap};

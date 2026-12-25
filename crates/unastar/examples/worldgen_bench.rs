@@ -14,7 +14,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use unastar::world::ChunkPos;
-use unastar::world::ecs::generation_worker::ChunkGenerationWorker;
+use unastar::world::ecs::generation_worker::{ChunkGenerationWorker, ColumnSource};
 use unastar::world::generator::{ChunkPipeline, FlatGenerator, Generator};
 use unastar_noise::profile::{self, Stage};
 
@@ -387,16 +387,17 @@ fn pool_run(
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        let pool = ChunkGenerationWorker::spawn(
-            pipeline.clone(),
-            unastar::world::WorldBounds::Infinite,
-            workers,
-        );
+        let pool = ChunkGenerationWorker::spawn(workers);
+        let source = ColumnSource {
+            dimension: 0,
+            pipeline: pipeline.clone(),
+            bounds: unastar::world::WorldBounds::Infinite,
+        };
         let generation_started = Instant::now();
         let receivers: Vec<_> = positions
             .iter()
             .map(|&(x, z)| {
-                pool.generate(x, z, None, 0)
+                pool.generate(x, z, None, source.clone())
                     .context("generation pool stopped")
             })
             .collect::<Result<_>>()?;

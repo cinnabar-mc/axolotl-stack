@@ -31,14 +31,14 @@ fn leave(live: &mut Live) {
 
 /// Selects `slot`, which its record shows, and leaves.
 async fn leave_with_slot(live: &mut Live, slot: u8) {
-    let sessions = live.world().resource::<SessionEntityMap>();
-    let player = sessions.get(SESSION).expect("it plays");
+    let online = live.world().resource::<OnlinePlayers>();
+    let player = online.get(SESSION).expect("it plays").entity();
     live.world().get_mut::<HeldSlot>(player).unwrap().0 = slot;
     leave(live);
     live.tick().await;
     assert!(
         live.world()
-            .resource::<SessionEntityMap>()
+            .resource::<OnlinePlayers>()
             .get(SESSION)
             .is_none()
     );

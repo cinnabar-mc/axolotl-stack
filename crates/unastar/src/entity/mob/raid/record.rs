@@ -1,5 +1,6 @@
-//! Raids in the world's level data: one record of ours, `unastar_raids`, which
-//! BDS does not know. It is written with the mobs of the same autosave pass, so a
+//! Raids in the world's level data: one record of ours for each dimension
+//! (`unastar_raids`, `unastar_raids_nether`, `unastar_raids_the_end`), which BDS
+//! does not know. It is written with the mobs of the same autosave pass, so a
 //! raid finds its raiders again by the unique ids they are saved under.
 //!
 //! `Raids` is a list of compounds: `Bounds` (the village's lowest and highest
@@ -21,9 +22,12 @@ use super::{
     FOUND_TICKS, MOST_ABSENT, MOST_HEROES, MOST_RAIDERS, MOST_RAIDS, Phase, Raid, RaidId, Raids,
     WAVES,
 };
+use crate::dimension::Dimension;
+use crate::ecs::resources::TickCounter;
 use crate::entity::mob::persistence::unique_id;
 use crate::entity::mob::village::settlement::Bounds;
 use crate::storage::level::nbt::{Compound, Tag, read_record, write_record};
+use crate::world::level_data::LevelStorage;
 
 fn encode(raid: &Raid, raiders: &[(i64, f32)], villagers: Vec<i64>) -> Option<Tag> {
     let (left, of) = match raid.phase {
@@ -186,6 +190,25 @@ pub fn save(world: &mut World) -> Option<Vec<u8>> {
         (!saved.is_empty())
             .then(|| write_record(&BTreeMap::from([("Raids".to_owned(), Tag::list(saved))])))
     })?
+}
+
+/// The raids saved with the current dimension go on in its world, unless it has
+/// taken them over before.
+pub fn adopt(world: &mut World) {
+    if world.contains_resource::<Raids>() {
+        return;
+    }
+    let dimension = Dimension::of(world);
+    let now = world
+        .get_resource::<TickCounter>()
+        .map_or(0, |ticks| ticks.current);
+    let raids = world
+        .get_resource_mut::<LevelStorage>()
+        .and_then(|mut storage| storage.take_raids(dimension))
+        .and_then(|record| load(&record, now));
+    if let Some(raids) = raids {
+        world.insert_resource(raids);
+    }
 }
 
 /// The raids of a [`save`]d record at the tick `now`; `None` when any of it is

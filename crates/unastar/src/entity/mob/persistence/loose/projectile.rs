@@ -27,7 +27,8 @@
 //!
 //! A pearl still takes its thrower along after both were away, but not after
 //! the server restarted: BDS 1.26.51 does the same, with the ids unchanged
-//! (docs/quirks/bds.md). `ThrownInRun` tells the two apart.
+//! (docs/quirks/bds.md). `ThrownInRun` tells the two apart: [`Pearl`] has the
+//! thrower's id and pulls only when it is this run's.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -48,6 +49,7 @@ use crate::entity::mob::net::sound::forget_synced_sounds;
 use crate::entity::projectile::cloud::mark_lingering;
 use crate::entity::projectile::enchanted::{ArrowEnchants, show_fire};
 use crate::entity::projectile::launch::set_potion;
+use crate::entity::projectile::pearl::Pearl;
 use crate::entity::projectile::{
     ArrowPotion, ProjectileConfig, ProjectileFlight, ProjectileItem, ProjectilePotion, Stuck, eye,
     firework, set_actor_invisible,
@@ -79,7 +81,7 @@ const RUN: &str = "ThrownInRun";
 
 /// Tells this run of the server from every other.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct ServerRun(i64);
+pub(crate) struct ServerRun(i64);
 
 impl Default for ServerRun {
     fn default() -> Self {
@@ -200,7 +202,9 @@ pub(in crate::entity::mob::persistence) fn save(
             }
         }
         ActorType::EnderPearl => {
-            let pulls = flight.owner.is_some() || owner.is_some_and(|owner| owner.awaited);
+            let pulls = world
+                .get::<Pearl>(projectile)
+                .is_some_and(|pearl| pearl.pulls);
             if pulls && let Some(run) = world.get_resource::<ServerRun>() {
                 out.push((RUN, long(run.0)));
             }
@@ -231,7 +235,7 @@ pub(in crate::entity::mob::persistence) fn restore(
     };
     let rules = world.get::<ProjectileConfig>(projectile);
     let sticks = rules.is_some_and(|rules| rules.0.stick_in_ground.is_some());
-    let pulls = rules.is_some_and(|rules| rules.0.teleport_owner);
+    let is_pearl = rules.is_some_and(|rules| rules.0.teleport_owner);
     let stuck = (sticks && fields.flag("OnGround")?).then_some(ticks(STUCK_TICKS)?);
     let flown = ticks(FLIGHT_TICKS)?.max(PROJECTILE_VISIBLE_TICK);
     let critical = fields.flag(CRITICAL)?;
@@ -246,8 +250,13 @@ pub(in crate::entity::mob::persistence) fn restore(
         flight.critical = critical;
     }
     if let Some(id) = owner {
-        let awaited = !pulls || run == Some(this_run);
-        entity.insert(SavedOwner { id, awaited });
+        entity.insert(SavedOwner {
+            id,
+            awaited: !is_pearl,
+        });
+        if is_pearl {
+            entity.insert(Pearl::restored(id, run == Some(this_run)));
+        }
     }
     // Players see every wind charge they throw as a critical shot.
     if critical || actor == ActorType::WindChargeProjectile {
