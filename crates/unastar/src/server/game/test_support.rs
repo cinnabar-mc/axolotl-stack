@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::prelude::World;
+use bevy_ecs::prelude::{Entity, World};
 use glam::IVec3;
 
 use super::GameServer;
@@ -10,6 +10,7 @@ use super::types::{BlockRegistryResource, ItemRegistryResource};
 use crate::entity::EntityRandom;
 use crate::entity::systems::BlockSource;
 use crate::registry::{BlockRegistry, ItemRegistry};
+use crate::world::ecs::{ChunkManager, ChunkViewers, world_to_chunk_coords};
 use crate::world::rules::WorldTime;
 
 /// A world with the vanilla registries, in which blocks can roll their drops
@@ -57,4 +58,34 @@ pub(crate) fn tick_until_loaded(
         std::thread::sleep(Duration::from_millis(2));
     }
     *server.ecs.world_mut().resource_mut::<WorldTime>() = time;
+}
+
+/// Runs `tick` until `player` was sent the columns of all `blocks`, so that it
+/// hears what happens in them: a player that joins hears nothing before.
+///
+/// # Panics
+/// When a column was not sent after 30 seconds.
+pub(crate) fn tick_until_viewed(
+    server: &mut GameServer,
+    player: Entity,
+    blocks: &[IVec3],
+    mut tick: impl FnMut(&mut GameServer),
+) {
+    let deadline = Instant::now() + LOAD_DEADLINE;
+    let views = |world: &World, pos: IVec3| {
+        let (x, z) = world_to_chunk_coords(pos.x, pos.z);
+        world
+            .resource::<ChunkManager>()
+            .get_by_coords(x, z)
+            .and_then(|chunk| world.get::<ChunkViewers>(chunk))
+            .is_some_and(|viewers| viewers.contains(player))
+    };
+    while !blocks.iter().all(|&pos| views(server.ecs.world(), pos)) {
+        assert!(
+            Instant::now() < deadline,
+            "the player was never sent the columns of {blocks:?}"
+        );
+        tick(server);
+        std::thread::sleep(Duration::from_millis(2));
+    }
 }
