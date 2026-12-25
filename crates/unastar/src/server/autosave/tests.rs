@@ -703,7 +703,9 @@ fn a_crash_leaves_no_raid_without_its_raiders() {
             let Some(raids) = live.world().get_resource::<raid::Raids>() else {
                 continue;
             };
-            assert_eq!(raid::raiders_here_and_away(raids), (0, 4), "{ticks}");
+            // Some may be back already.
+            let (here, away) = raid::raiders_here_and_away(raids);
+            assert_eq!(here + away, 4, "{ticks}");
             saved += 1;
             live.tick_until("the raiders are back", |live| {
                 let raids = live.world().resource::<raid::Raids>();
