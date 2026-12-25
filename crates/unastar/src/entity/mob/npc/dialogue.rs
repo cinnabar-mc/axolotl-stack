@@ -13,7 +13,9 @@
 //!   ([`OpenDialogue`], set by the server alone), and each part of it once: the
 //!   opening commands, one button, the closing commands. The commands are those
 //!   the server has; the packet only names a button.
-//! - What the player may do is asked again when the answer arrives.
+//! - What the player may do is asked again when the answer arrives, and how near
+//!   the NPC is: within reach if the player used it, in ticking range if a
+//!   command opened it. A player answers once of each kind in a tick.
 //! - The commands run as the NPC ([`source`]), at the level `/dialogue` itself
 //!   needs, never as the player and never as the console. `@initiator` is the
 //!   player.
@@ -24,6 +26,7 @@
 //! No recording of BDS has any of this. The packets' meaning is that of their
 //! public description, the limits are ours.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -44,6 +47,7 @@ use crate::command::{CommandSource, Operator};
 use crate::entity::components::{GameMode, Health, PlayerSession, Position, Rotation, RuntimeId};
 use crate::entity::mob::interaction::interact::within_reach;
 use crate::entity::mob::state::Persistent;
+use crate::entity::send_range::{chunk_of, in_range};
 use crate::server::game::client_packets::limits;
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::world::scoreboard::PlayerUniqueId;
@@ -63,6 +67,16 @@ enum NpcInput {
     Request(NpcRequestPacket),
 }
 
+/// How a dialogue came to a player's screen, and so how near the NPC has to
+/// be when the player answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenedBy {
+    /// The player used the NPC: within reach.
+    Use,
+    /// `/dialogue open`: in the player's ticking range.
+    Command,
+}
+
 /// The dialogue a player has on its screen, as far as the server knows, and
 /// which of its parts were answered.
 #[derive(Component, Debug, Clone)]
@@ -73,6 +87,7 @@ pub struct OpenDialogue {
     scene: Option<Arc<Scene>>,
     /// The server sent the screen.
     sent: bool,
+    opened_by: OpenedBy,
     opening_ran: bool,
     button_pressed: bool,
 }
@@ -106,6 +121,8 @@ fn queue(world: &mut World, player: Entity, input: NpcInput) {
 /// System (exclusive, `PacketApplySet`, before the players' commands).
 pub fn apply_npc_inputs(world: &mut World) {
     let inputs = std::mem::take(&mut world.get_resource_or_init::<NpcInputs>().0);
+    // Opening a dialogue anew does not let a player answer twice in a tick.
+    let mut answered = HashSet::new();
     for (player, input) in inputs {
         // Left, or kicked by an earlier input of this tick.
         if world.get_entity(player).is_err() || world.get::<Kicked>(player).is_some() {
@@ -117,7 +134,7 @@ pub fn apply_npc_inputs(world: &mut World) {
                     used(world, player, npc);
                 }
             }
-            NpcInput::Request(request) => requested(world, player, &request),
+            NpcInput::Request(request) => requested(world, player, &request, &mut answered),
         }
     }
 }
@@ -154,22 +171,23 @@ pub fn used(world: &mut World, player: Entity, target: Entity) -> bool {
         return true;
     }
     if own_scene.is_some() {
-        send(world, player, target, own_scene);
+        send(world, player, target, own_scene, OpenedBy::Use);
     } else {
         // The client draws it by itself.
         world
             .entity_mut(player)
-            .insert(OpenDialogue::new(target, None, false));
+            .insert(OpenDialogue::new(target, None, false, OpenedBy::Use));
     }
     true
 }
 
 impl OpenDialogue {
-    fn new(npc: Entity, scene: Option<Arc<Scene>>, sent: bool) -> Self {
+    fn new(npc: Entity, scene: Option<Arc<Scene>>, sent: bool, opened_by: OpenedBy) -> Self {
         Self {
             npc,
             scene,
             sent,
+            opened_by,
             opening_ran: false,
             button_pressed: false,
         }
@@ -178,7 +196,13 @@ impl OpenDialogue {
 
 /// Send `player` the dialogue of `npc`: `scene`, or what the NPC itself says.
 /// The one it had open is over.
-pub fn send(world: &mut World, player: Entity, npc: Entity, scene: Option<Arc<Scene>>) {
+pub fn send(
+    world: &mut World,
+    player: Entity,
+    npc: Entity,
+    scene: Option<Arc<Scene>>,
+    opened_by: OpenedBy,
+) {
     let (Some(state), Some(id)) = (world.get::<Npc>(npc), world.get::<RuntimeId>(npc)) else {
         return;
     };
@@ -208,7 +232,7 @@ pub fn send(world: &mut World, player: Entity, npc: Entity, scene: Option<Arc<Sc
     if session.send(McpePacket::from(packet)) {
         world
             .entity_mut(player)
-            .insert(OpenDialogue::new(npc, scene, true));
+            .insert(OpenDialogue::new(npc, scene, true, opened_by));
     }
 }
 
@@ -219,7 +243,7 @@ pub fn put_scene(world: &mut World, npc: Entity, scene: &Scene) {
             npc.name.clone_from(name);
         }
         npc.text.clone_from(&scene.text);
-        npc.actions = scene.actions.clone();
+        npc.set_actions(scene.actions.clone());
         npc.player_scenes.clear();
     });
 }
@@ -231,7 +255,12 @@ pub fn keep_scene(world: &mut World, npc: Entity, player: Entity, tag: &str) {
     }
 }
 
-fn requested(world: &mut World, player: Entity, request: &NpcRequestPacket) {
+fn requested(
+    world: &mut World,
+    player: Entity,
+    request: &NpcRequestPacket,
+    answers: &mut HashSet<(Entity, Request)>,
+) {
     let runtime_id = request.npc_runtime_id.actor_runtime_id;
     let Some(npc) = npc_by_runtime_id(world, runtime_id) else {
         // It is gone, and so is what it said.
@@ -241,7 +270,17 @@ fn requested(world: &mut World, player: Entity, request: &NpcRequestPacket) {
     match request.request_type {
         Request::Executeopeningcommands
         | Request::Executeaction
-        | Request::Executeclosingcommands => answered(world, player, npc, request),
+        | Request::Executeclosingcommands => {
+            if answered(
+                world,
+                player,
+                npc,
+                request,
+                answers.contains(&(player, request.request_type)),
+            ) {
+                answers.insert((player, request.request_type));
+            }
+        }
         Request::Setname | Request::Setskin | Request::Setinteracttext | Request::Setactions => {
             if may_edit(world, player, npc) {
                 change(world, npc, request);
@@ -277,7 +316,7 @@ fn change(world: &mut World, npc: Entity, request: &NpcRequestPacket) {
             }
         }
         Request::Setactions => match text.parse::<NpcActions>() {
-            Ok(actions) => edit(world, npc, |npc| npc.actions = actions),
+            Ok(actions) => edit(world, npc, |npc| npc.set_actions(actions)),
             Err(error) => {
                 tracing::debug!(%error, "Ignoring an NPC's actions");
                 return;
@@ -288,48 +327,76 @@ fn change(world: &mut World, npc: Entity, request: &NpcRequestPacket) {
     world.entity_mut(npc).insert(Persistent);
 }
 
-/// The player opened, answered or closed a dialogue of `npc`.
-fn answered(world: &mut World, player: Entity, npc: Entity, request: &NpcRequestPacket) {
-    let allowed = may_talk(world, player);
+/// Whether `player` is sent the actors where `npc` is, the range `/dialogue`
+/// opens one in. Provisional: BDS speaks of the player's ticking range.
+pub fn in_ticking_range(world: &World, player: Entity, npc: Entity) -> bool {
+    let chunk = |actor| world.get::<Position>(actor).map(|at| chunk_of(at.0));
+    chunk(player)
+        .zip(chunk(npc))
+        .is_some_and(|(player, npc)| in_range(player, npc))
+}
+
+/// The player opened, answered or closed a dialogue of `npc`. Whether that
+/// counted as this tick's answer of its kind; with one `already`, it does not.
+fn answered(
+    world: &mut World,
+    player: Entity,
+    npc: Entity,
+    request: &NpcRequestPacket,
+    already: bool,
+) -> bool {
+    let near = match world.get::<OpenDialogue>(player).map(|open| open.opened_by) {
+        Some(OpenedBy::Use) => within_reach(world, player, npc),
+        Some(OpenedBy::Command) => in_ticking_range(world, player, npc),
+        None => false,
+    };
+    let allowed = near && !already && may_talk(world, player);
     let own_actions = world.get::<Npc>(npc).map(|npc| npc.actions.clone());
     let Some(mut open) = world.get_mut::<OpenDialogue>(player) else {
-        return;
+        return false;
     };
     let other_scene = open
         .scene
         .as_ref()
         .is_some_and(|scene| *scene.tag != *request.scene_name);
     if open.npc != npc || other_scene {
-        return;
+        return false;
+    }
+    if !allowed {
+        // Whatever it was, a closed screen is closed.
+        if request.request_type == Request::Executeclosingcommands {
+            world.entity_mut(player).remove::<OpenDialogue>();
+        }
+        return false;
     }
     let scene_actions = open.scene.as_ref().map(|scene| scene.actions.clone());
     let actions = scene_actions.or(own_actions).unwrap_or_default();
-    let mut commands: Vec<CommandLine> = Vec::new();
+    let commands: Vec<CommandLine>;
     let mut close = false;
     match request.request_type {
         Request::Executeopeningcommands if !open.opening_ran && !open.button_pressed => {
             open.opening_ran = true;
-            commands.extend(actions.on(Trigger::Opening).cloned());
+            commands = actions.on(Trigger::Opening).cloned().collect();
         }
         Request::Executeaction if !open.button_pressed => {
-            if let Some(button) = actions.button(request.action_index) {
-                open.button_pressed = true;
-                close = open.sent;
-                commands.extend_from_slice(button);
-            }
+            let Some(button) = actions.button(request.action_index) else {
+                return false;
+            };
+            open.button_pressed = true;
+            close = open.sent;
+            commands = button.to_vec();
         }
         Request::Executeclosingcommands => {
-            commands.extend(actions.on(Trigger::Closing).cloned());
+            commands = actions.on(Trigger::Closing).cloned().collect();
             world.entity_mut(player).remove::<OpenDialogue>();
         }
-        _ => {}
+        _ => return false,
     }
     if close {
         close_screen(world, player, npc);
     }
-    if allowed {
-        run(world, npc, player, &commands);
-    }
+    run(world, npc, player, &commands);
+    true
 }
 
 /// Take a screen the server sent away again, once a button was pressed.

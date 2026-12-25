@@ -22,13 +22,16 @@
 //! - A position is sent again once it lies more than [`RESEND_DEGREES`] beside
 //!   the last one sent, as the viewer sees it now. The two packets remember
 //!   what they sent separately.
-//! - Spectators and dead players stay on the bar, invisible.
+//! - Spectators and dead players stay on the bar, invisible. So do players that
+//!   sneak, are invisible or wear a mob head or a carved pumpkin: that they are
+//!   hidden is from Mojang's changelog of Bedrock 1.21.90.
 //!
 //! BDS places a player that never played before only once it has spawned; for
 //! about half a second its waypoint stands at y 32769.62 over the spawn point.
 //! Here a player has its place when it joins, so its waypoint starts there.
 //!
-//! Provisional, because no recording settles it: the exact thresholds between
+//! Provisional, because no recording settles it: that the players the changelog
+//! names are hidden with the same packets as spectators, the exact thresholds between
 //! the dots (recorded on either side: 118.9 and 129.8 blocks, 228.7 and 231.3,
 //! 304 and 361), that a player in sight but 128 blocks above or
 //! below is moved by the server (recorded: 361 blocks above), and that
@@ -51,7 +54,8 @@ use uuid::Uuid;
 
 use super::roster::{PLAYER_COLOURS, RosterEntry};
 use crate::entity::components::{
-    GameMode, Health, Player, PlayerSession, Position, RuntimeEntityId,
+    ArmourInventory, EffectType, Effects, GameMode, Health, Player, PlayerSession, PlayerState,
+    Position, RuntimeEntityId,
 };
 use crate::entity::send_range::{chunk_of, in_range};
 use crate::world::ecs::ChunkManager;
@@ -133,7 +137,7 @@ enum Coordinates {
 }
 
 /// What a client was last told about one other player.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 struct Waypoint {
     handle: Uuid,
     coordinates: Coordinates,
@@ -296,60 +300,120 @@ impl Waypoint {
     }
 }
 
+/// What a bar becomes once its packets are out: by player, the new waypoint or
+/// `None` for one taken off.
+type Changes = Vec<(Entity, Option<Waypoint>)>;
+
 impl LocatorBar {
-    /// Bring the bar of the player at `eyes` up to date with everyone else:
-    /// the packets to send, in BDS's order.
+    /// What brings the bar of the player at `eyes` up to date with everyone
+    /// else: the packets to send, in BDS's order, and what the client then
+    /// knows. The bar itself stays as it is until [`Self::told`].
     fn follow(
-        &mut self,
+        &self,
         viewer: Entity,
         eyes: DVec3,
         players: &[Located],
         cosine: f64,
-    ) -> Vec<McpePacket> {
+    ) -> (Vec<McpePacket>, Changes) {
         let mut packets = Vec::new();
         let mut waypoints = Vec::new();
+        let mut changes = Changes::new();
         // The viewer has no waypoint of its own: with as many waypoints as
         // players, somebody left.
         if self.0.len() >= players.len() {
-            self.0.retain(|&target, waypoint| {
-                let stays = players.iter().any(|located| located.player == target);
-                if !stays {
+            for (&target, waypoint) in &self.0 {
+                if !players.iter().any(|located| located.player == target) {
                     waypoints.push(waypoint.payload(Action::Remove, 0));
+                    changes.push((target, None));
                 }
-                stays
-            });
+            }
         }
         for target in players.iter().filter(|target| target.player != viewer) {
             let dot = Dot::at(eyes.distance(target.eyes));
             let client_moves_it =
                 dot == Dot::Near && in_range(chunk_of(eyes), chunk_of(target.eyes));
-            let Some(waypoint) = self.0.get_mut(&target.player) else {
-                let mut waypoint = Waypoint::new(target, dot, client_moves_it);
-                packets.extend(waypoint.locate(eyes, target, cosine));
-                waypoints.push(waypoint.added(target));
-                self.0.insert(target.player, waypoint);
-                continue;
-            };
+            let known = self.0.get(&target.player);
+            let mut waypoint = known
+                .copied()
+                .unwrap_or_else(|| Waypoint::new(target, dot, client_moves_it));
             let handed_over = waypoint.client_moves_it != client_moves_it;
             waypoint.client_moves_it = client_moves_it;
-            packets.extend(waypoint.locate(eyes, target, cosine));
-            waypoints.extend(waypoint.update(eyes, target, (dot, handed_over), cosine));
+            let location = waypoint.locate(eyes, target, cosine);
+            let update = match known {
+                Some(_) => waypoint.update(eyes, target, (dot, handed_over), cosine),
+                None => Some(waypoint.added(target)),
+            };
+            if location.is_some() || update.is_some() {
+                changes.push((target.player, Some(waypoint)));
+            }
+            packets.extend(location);
+            waypoints.extend(update);
         }
         if !waypoints.is_empty() {
             packets.push(LocatorBarPacket { waypoints }.into());
         }
-        packets
+        (packets, changes)
+    }
+
+    /// The client was sent the packets that make `changes`.
+    fn told(&mut self, changes: Changes) {
+        for (target, waypoint) in changes {
+            match waypoint {
+                Some(waypoint) => self.0.insert(target, waypoint),
+                None => self.0.remove(&target),
+            };
+        }
     }
 }
+
+/// The headgear besides mob heads that hides its wearer.
+const CARVED_PUMPKIN: &str = "minecraft:carved_pumpkin";
+
+/// Whether wearing `item` on the head keeps a player off the bars: a mob head
+/// (an item whose block has a skull type) or a carved pumpkin.
+fn hides_wearer(item: &str) -> bool {
+    const SKULL_TYPE: &[u8] = b"SkullType";
+    item == CARVED_PUMPKIN
+        || unastar_data::block_updates::block_actor_default(item).is_some_and(|actor| {
+            actor
+                .windows(SKULL_TYPE.len())
+                .any(|bytes| bytes == SKULL_TYPE)
+        })
+}
+
+/// What decides whether others can locate a player.
+type Hiding = (
+    &'static GameMode,
+    Option<&'static Health>,
+    Option<&'static PlayerState>,
+    Option<&'static Effects>,
+    Option<&'static ArmourInventory>,
+);
 
 type PlayerView = (
     Entity,
     &'static RuntimeEntityId,
     &'static Position,
-    &'static GameMode,
-    Option<&'static Health>,
+    Hiding,
     Option<&'static RosterEntry>,
 );
+
+/// Spectators, the dead, and whoever sneaks, is invisible or wears a head.
+fn hidden(
+    (mode, health, state, effects, armour): (
+        &GameMode,
+        Option<&Health>,
+        Option<&PlayerState>,
+        Option<&Effects>,
+        Option<&ArmourInventory>,
+    ),
+) -> bool {
+    *mode == GameMode::Spectator
+        || health.is_some_and(Health::is_dead)
+        || state.is_some_and(|state| state.sneaking)
+        || effects.is_some_and(|effects| effects.has(EffectType::INVISIBILITY))
+        || armour.is_some_and(|armour| hides_wearer(armour.helmet().item_id()))
+}
 
 /// System (`NetworkSendSet`, after the players' viewers): keep everybody's
 /// locator bar up to date.
@@ -362,13 +426,13 @@ pub fn sync_locator_bars(
 ) {
     let located: Vec<Located> = players
         .iter()
-        .map(|(player, id, position, mode, health, entry)| Located {
+        .map(|(player, id, position, hiding, entry)| Located {
             player,
             unique_id: id.0,
             colour: entry.map_or(PLAYER_COLOURS[0], RosterEntry::colour),
             eyes: position.0,
             dimension: chunks.dimension(),
-            visible: *mode != GameMode::Spectator && !health.is_some_and(Health::is_dead),
+            visible: !hidden(hiding),
         })
         .collect();
     let off = rules
@@ -389,8 +453,10 @@ pub fn sync_locator_bars(
         else {
             continue;
         };
-        for packet in bar.follow(viewer, eyes, shown, cosine) {
-            let _ = session.send(packet);
+        let (packets, changes) = bar.follow(viewer, eyes, shown, cosine);
+        // What a full queue drops is worked out again next tick.
+        if packets.into_iter().all(|packet| session.send(packet)) {
+            bar.told(changes);
         }
     }
 }

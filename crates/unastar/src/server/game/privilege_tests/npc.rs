@@ -200,6 +200,56 @@ fn who_may_answer_is_asked_when_the_answer_arrives() {
     assert_eq!(press(&mut server), 0, "kicked by now");
 }
 
+/// The NPC has to be near when the answer comes: within reach if the player
+/// used it, in ticking range if a command opened it. Then it still counts.
+#[test]
+fn an_answer_from_far_away_does_not_count() {
+    let (mut server, _owner, mallory) = server();
+    let (npc, id) = npc(&mut server);
+    write(&mut server, npc, &actions());
+    let press_at = |server: &mut GameServer, x: f64| {
+        let mut player = server.ecs.world_mut().entity_mut(mallory.entity);
+        player.insert(Position(DVec3::new(x, 17.62, 0.5)));
+        mallory.send(server, ask(id, Ask::Executeaction, "", 0));
+        server.tick();
+        levels(server, &mallory)
+    };
+    mallory.send(&mut server, open(id));
+    server.tick();
+    assert_eq!(press_at(&mut server, -14.5), 0, "out of reach");
+    assert_eq!(press_at(&mut server, 0.5), 10);
+
+    let line = "dialogue open @e[type=npc] Mallory";
+    assert!(console(&mut server, line).is_success());
+    assert_eq!(press_at(&mut server, 200.5), 0, "out of ticking range");
+    assert_eq!(press_at(&mut server, -14.5), 10, "beyond reach, by command");
+
+    assert!(console(&mut server, line).is_success());
+    server.ecs.world_mut().despawn(npc);
+    assert_eq!(press_at(&mut server, 0.5), 0, "it is gone");
+}
+
+/// Opening the dialogue again and again does not let a client press more than
+/// one button in a tick.
+#[test]
+fn a_player_presses_one_button_a_tick() {
+    let (mut server, _owner, mallory) = server();
+    let (npc, id) = npc(&mut server);
+    write(&mut server, npc, &actions());
+    for _ in 0..5 {
+        mallory.send(&mut server, open(id));
+        for part in [
+            Ask::Executeopeningcommands,
+            Ask::Executeaction,
+            Ask::Executeclosingcommands,
+        ] {
+            mallory.send(&mut server, ask(id, part, "", 0));
+        }
+    }
+    server.tick();
+    assert_eq!(levels(&mut server, &mallory), 111);
+}
+
 #[test]
 fn only_an_operator_in_creative_beside_it_edits_an_npc() {
     let (mut server, owner, mallory) = server();
@@ -312,7 +362,8 @@ fn dialogue_scenes_are_shown_and_answered() {
     let mut scenes = DialogueScenes::default();
     scenes
         .add(
-            r#"{"format_version": "1.17", "minecraft:npc_dialogue": {"scenes": [
+            "shop.json",
+            br#"{"format_version": "1.17", "minecraft:npc_dialogue": {"scenes": [
                 {"scene_tag": "shop", "npc_name": "Trader", "text": "Buy?",
                  "on_open_commands": ["/xp 1L @initiator"],
                  "on_close_commands": ["/xp 100L @initiator"],

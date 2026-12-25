@@ -18,7 +18,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 61 | 183 | 1139 | 789 | 175 | 88.8% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 0 | 36 | 8 | 37 | 1 | 55.6% |
-| [Protocol](#protocol) | 231 | 71 | 40 | 57 | 41 | 22 | 46.9% |
+| [Protocol](#protocol) | 231 | 76 | 40 | 57 | 41 | 17 | 45.8% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% |
 | [Gameplay systems](#gameplay-systems) | 72 | 11 | 50 | 10 | 1 | 0 | 15.3% |
 
@@ -77,11 +77,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 36 |
 
-**Protocol**: 111 open rows free, 0 claimed.
+**Protocol**: 116 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 67 | 42 | 25 |
+| clientbound | 72 | 47 | 25 |
 | bidirectional | 44 | 29 | 15 |
 
 Nothing in this domain is claimed.
@@ -229,7 +229,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a bite shows the block's destroy particles: `minecraft:rabbit/behavior.raid_garden`
 - a block that stops rain (native blocksPrecipitation) over a mob keeps it off: `minecraft:enderman/hurt_on_condition`
 - a bolt leaves after 10 ticks and hits everything once, when it strikes: `minecraft:lightning_bolt`
-- a boss without a name shows its translation key, %entity.wither.name: `minecraft:wither/boss`
 - a bounced projectile stays its shooter's, so an ender pearl still takes its thrower to where it lands and a kill is the shooter's; from then on it can hit its shooter, and not the breeze again: `minecraft:breeze/reflect_projectiles`
 - a captain wears its banner on the chest: the slot its drop chance of 1 names: `minecraft:pillager/equipment`, `minecraft:vindicator/equipment`
 - a charge grows 1 a tick while the target is seen in range and falls 1 otherwise, is shown (CHARGED) from charge_shoot_trigger and fires at charge_shoot_trigger + charge_charged_trigger, 60 ticks: `minecraft:ghast/behavior.ranged_attack`
@@ -270,12 +269,11 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a pet's kill does not count as a player's for the drop chance of worn equipment: `minecraft:wolf/is_tamed`
 - a pet's kill gives its victim's experience: its hit counts like its owner's, for 100 ticks: `minecraft:wolf/is_tamed`
 - a piglin hurt while it admires keeps the item and trades nothing: `minecraft:piglin/admire_item`
-- a player in range whose client has the boss is sent Add, one out of range or without it Remove, and UpdatePercent or UpdateName as either changes: `minecraft:wither/boss`
+- a player that is not sent the boss as an actor gets no bar: `minecraft:wither/boss`
 - a player ties the mobs it leads to this one by sneaking and using it, as in Java Edition 1.21: `minecraft:zoglin/leashable_to`, `minecraft:armadillo/leashable_to`, `minecraft:cat/leashable_to`, `minecraft:chicken/leashable_to`, `minecraft:cow/leashable_to`, `minecraft:goat/leashable_to`, `minecraft:mooshroom/leashable_to`, `minecraft:ocelot/leashable_to`, `minecraft:pig/leashable_to`, `minecraft:polar_bear/leashable_to`, `minecraft:rabbit/leashable_to`, `minecraft:sheep/leashable_to` and 3 more
 - a player uses an item on the mob from 6 blocks, the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `minecraft:bogged/interact`, `minecraft:drowned/spawn_egg_interaction`, `minecraft:husk/spawn_egg_interaction`, `minecraft:zoglin/spawn_egg_interaction`, `minecraft:zombie/spawn_egg_interaction`, `minecraft:zombie_pigman/spawn_egg_interaction`, `minecraft:zombie_villager_v2/spawn_egg_interaction`, `minecraft:chicken/ageable`, `minecraft:chicken/breedable`, `minecraft:chicken/spawn_egg_interaction`, `minecraft:cow/ageable`, `minecraft:cow/breedable` and 16 more
 - a player's hit within reach sends it along the player's look at its own speed (Java Edition) and makes it the player's: `minecraft:fireball/projectile`, `minecraft:small_fireball/projectile`
 - a potion without effects leaves its cloud's radius alone: `minecraft:area_effect_cloud`
-- a purple bar without notches: `minecraft:wither/boss`
 - a rocket lives 10 x (flight + 1) ticks plus two draws up to 5 and 6 (the three recorded ones, 31, 23 and 25 ticks at flight 1, are inside): `minecraft:fireworks_rocket`
 - a rocket with stars goes off when a block stops it, one without stays under it: `minecraft:fireworks_rocket`
 - a search every 200 to 400 ticks, the first within 200: `minecraft:rabbit/behavior.raid_garden`
@@ -312,6 +310,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - damage_modifier is added before damage_multiplier applies: half of what is left after one point: `minecraft:armadillo/damage_sensor`
 - each actor served takes radius_on_use, also several in one look: `minecraft:area_effect_cloud`
 - each side head looks every 10 to 19 ticks for a target of its own within 20 blocks across and 8 up or down, and shoots at it every 40 to 59 ticks: `minecraft:wither/behavior.wither_random_attack_pos_goal`
+- every 20 ticks; BDS waits a second of real time, 20 or 21 ticks: `minecraft:wither/boss`
 - every look starts the cooldown, also one that fires nothing: `minecraft:armadillo/entity_sensor`
 - fangs rise on the highest ground from one block above the higher to one below the lower of evoker and target: `minecraft:evocation_illager/behavior.summon_entity`
 - fireballs start at the middle of the blaze plus their offset, one block ahead; spread as measured for arrows: `minecraft:blaze/shooter`
@@ -416,7 +415,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the cow a sheared mooshroom turns into does not keep its name: `minecraft:mooshroom/nameable`
 - the crumbling particle goes out as LevelEvent 2009 with the number the public protocol documentation gives it: `minecraft:creaking`
 - the definition names entities/piglin.json, which the vanilla pack does not ship; we drop nothing for it, and what BDS drops was not checked: `minecraft:piglin/loot`, `minecraft:piglin_brute/loot`
-- the distance runs from the boss's feet to the player's eyes: `minecraft:wither/boss`
 - the drowned a zombie turns into does not keep its name: `minecraft:zombie/nameable`
 - the effect is renewed once it has lost 20 ticks: `minecraft:pufferfish/mob_effect`
 - the fall it spares: down to the height the player was thrown from, until it stands again or a glide, flight, water, lava, levitation or something climbable carries it: `minecraft:wind_charge_projectile/explode`
@@ -463,6 +461,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the vertical push scales with the forward push (measured on the tadpole only): `minecraft:cod`, `minecraft:cod/movement.sway`, `minecraft:pufferfish`, `minecraft:pufferfish/movement.sway`, `minecraft:salmon`, `minecraft:salmon/movement.sway`, `minecraft:tropicalfish`, `minecraft:tropicalfish/movement.sway`
 - the water a block keeps (kelp, seagrass, a waterlogged block) counts as water for its breath and its motion: `minecraft:cod/breathable`, `minecraft:glow_squid/breathable`, `minecraft:nautilus/breathable`, `minecraft:pufferfish/breathable`, `minecraft:salmon/breathable`, `minecraft:squid/breathable`, `minecraft:tadpole/breathable`, `minecraft:tropicalfish/breathable`, `minecraft:bogged/breathable`, `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:drowned/breathable` and 25 more
 - the weighted pulls are added as unit vectors: `minecraft:cod/flocking`, `minecraft:pufferfish/flocking`, `minecraft:salmon/flocking`, `minecraft:tropicalfish/flocking`
+- the wither's bar is the ender dragon's recorded one but for the name, entity.wither.name, and its hud_range: `minecraft:wither/boss`
 - the zombie a husk turns into does not keep its name: `minecraft:husk/nameable`
 - throws by its preset alone, 0.43 up from the ground; whether BDS adds more is not measured: `minecraft:iron_golem/apply_knockback_rules`
 - turns to its target while it shoots, else to its motion: `minecraft:ghast`
@@ -1005,7 +1004,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | bidirectional | 80 | 29 | 15 | 25 | 4 | 7 | 39.7% |
-| clientbound | 146 | 42 | 25 | 32 | 32 | 15 | 48.9% |
+| clientbound | 146 | 47 | 25 | 32 | 32 | 10 | 47.1% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% |
 
 ### Protocol gaps
@@ -1028,7 +1027,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `CameraAimAssistPacket`: only /aimassist clear sends it: /aimassist set always answers unsupportedCameraType, because unastar does not learn the camera a client uses, so no aim assist is ever set
 - `CameraInstructionPacket`: no spline is ever played: unastar loads no camera splines from packs, so /camera play_spline always fails (as on BDS without any)
 - 19 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `AddBehaviorTreePacket`, `AddPaintingPacket`, `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket`, `ClientboundAttributeLayerSyncPacket`, `ClientboundCloseFormPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket` and 30 more
+- missing: `AddBehaviorTreePacket`, `AddPaintingPacket`, `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket`, `ClientboundAttributeLayerSyncPacket`, `ClientboundCloseFormPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket` and 35 more
 
 ### Protocol provisional values
 
@@ -1044,6 +1043,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a list over 64 emotes is dropped: `EmoteListPacket`
 - a login batch over 3.5 MiB, an auth JSON over 64 KiB, a skin geometry over 512 KiB or nested over 64 levels, and any other text field over 64 KiB refuse the login: `LoginPacket`
 - a name has at most 256 characters, a text 4096, the actions 32 KiB, 6 buttons, one opening and one closing entry: `NpcRequestPacket`
+- a player answers once of each kind in a tick: `NpcRequestPacket`
 - a player gets at most 16384 answers a tick to copies and to sub-chunks outside its view or the world; the rest is dropped, and of each further request that tick only the first 1024 entries are read: `SubChunkRequestPacket`
 - a player has 40 relayed actions at once and 2 more a tick, one more for every 512 bytes; a faster client is not heard: `ActorEventPacket`, `AnimatePacket`, `EmoteListPacket`, `EmotePacket`, `TextPacket`
 - a player in send range but 128 blocks above or below is moved by the server (recorded: 361 blocks above): `LocatorBarPacket`
@@ -1057,6 +1057,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a swing whose source is over 64 bytes is ignored: `AnimatePacket`
 - an NPC's commands run at the level gamedirectors, as the NPC: `NpcRequestPacket`
 - an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`
+- an answer needs the NPC within reach if the player used it, in the player's send range if a command opened it: `NpcRequestPacket`
 - an answer over 64 KiB (about 1,400 pack names) ends the join: `ResourcePackClientResponsePacket`
 - an emote without a UUID, longer than 5 minutes or with more than 256 bytes of texts is dropped, and an XUID in it is the sender's: `EmotePacket`
 - an item that is not a block item (doors, hoppers, cakes, ...) is named by its native name key; measured for the flower pot, the oak sign, five minecarts and the end crystal only: `GuiDataPickItemPacket`
@@ -1074,6 +1075,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - sent again past 4 degrees as the viewer sees it (recorded between 3.945 and 4.118): `PlayerLocationPacket`
 - sent for /dialogue open, and when a player with a scene of its own uses the NPC; an NPC without one is drawn by the client from the actor data: `NpcDialoguePacket`
 - standing signs of every wood give their sign item, as the oak one does: `GuiDataPickItemPacket`
+- that sneaking, invisible and head- or pumpkin-wearing players are hidden is from Mojang's changelog of Bedrock 1.21.90; that they are hidden with the same packets as spectators is assumed: `LocatorBarPacket`, `PlayerLocationPacket`
 - the bar goes out every 20 ticks; BDS waits a second of real time, 20 or 21 ticks: `BossEventPacket`
 - the custom abilities are the low eight bits in the order of UpdateAbilities: `RequestPermissionsPacket`
 - the icon changes at 128, 230 and 332 blocks (recorded either side: 118.9 and 129.8, 228.7 and 231.3, 304 and 361): `LocatorBarPacket`

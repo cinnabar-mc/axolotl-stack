@@ -34,6 +34,8 @@ pub struct DialogueScenes(BTreeMap<String, Arc<Scene>>);
 pub enum SceneError {
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Pack(#[from] unastar_packs::Error),
     #[error("scene {tag:?}: {error}")]
     Actions { tag: String, error: ActionsError },
 }
@@ -149,8 +151,10 @@ impl DialogueScenes {
                 .extension()
                 .is_some_and(|extension| extension == "json")
             {
-                let read = std::fs::read_to_string(&path).map_err(|error| error.to_string());
-                let added = read.and_then(|json| scenes.add(&json).map_err(|e| e.to_string()));
+                let origin = path.display().to_string();
+                let read = std::fs::read(&path).map_err(|error| error.to_string());
+                let added =
+                    read.and_then(|json| scenes.add(&origin, &json).map_err(|e| e.to_string()));
                 if let Err(error) = added {
                     warn!(path = %path.display(), %error, "Dialogue file left out");
                 }
@@ -159,9 +163,10 @@ impl DialogueScenes {
         scenes
     }
 
-    /// Add the scenes of one file, all or none.
-    pub fn add(&mut self, json: &str) -> Result<(), SceneError> {
-        let file: File = serde_json::from_str(json)?;
+    /// Add the scenes of one file (JSON as packs have it, with comments), all
+    /// or none. `origin` names it in errors.
+    pub fn add(&mut self, origin: &str, json: &[u8]) -> Result<(), SceneError> {
+        let file: File = serde_json::from_value(unastar_packs::json::parse(origin, json)?)?;
         let scenes = file
             .dialogue
             .scenes

@@ -68,6 +68,10 @@ pub struct Npc {
     pub name: String,
     pub text: String,
     pub actions: NpcActions,
+    /// The saved text of the actions, while it says more than `actions` does
+    /// (it is over our limits, or not ours to read). It is saved again as it
+    /// was until somebody gives the NPC other actions.
+    saved_actions: Option<String>,
     skin: i32,
     /// The scene a player sees instead, by the player's saved unique id.
     player_scenes: BTreeMap<i64, String>,
@@ -79,6 +83,7 @@ impl Default for Npc {
             name: DEFAULT_NAME.to_owned(),
             text: String::new(),
             actions: NpcActions::default(),
+            saved_actions: None,
             skin: 0,
             player_scenes: BTreeMap::new(),
         }
@@ -93,6 +98,12 @@ impl Npc {
         metadata.set_string(ids::INTERACT_TEXT, self.text.clone());
         metadata.set_string(ids::ACTIONS, self.actions.to_string());
         metadata.set_int(ids::VARIANT, self.skin);
+    }
+
+    /// Give the NPC other actions, in place of those it was saved with too.
+    pub fn set_actions(&mut self, actions: NpcActions) {
+        self.actions = actions;
+        self.saved_actions = None;
     }
 
     /// Show `player` the scene `tag` from now on.
@@ -188,7 +199,13 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     let mut tags = vec![
         (NAME, string(&npc.name)),
         (TEXT, string(&npc.text)),
-        (ACTIONS, string(&npc.actions.to_string())),
+        (
+            ACTIONS,
+            match &npc.saved_actions {
+                Some(saved) => string(saved),
+                None => string(&npc.actions.to_string()),
+            },
+        ),
         (VARIANT, NBTTag::Int(npc.skin.into())),
     ];
     if !npc.player_scenes.is_empty() {
@@ -197,8 +214,9 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     tags
 }
 
-/// Give a restored NPC what its record has. Actions nobody can read are left
-/// out with a warning; the NPC stays.
+/// Give a restored NPC what its record has; what clients may send does not
+/// limit it. An NPC whose actions cannot be read runs none and keeps them for
+/// its next save.
 pub fn restore(
     world: &mut World,
     mob: Entity,
@@ -207,46 +225,49 @@ pub fn restore(
     if world.get::<Npc>(mob).is_none() {
         return Ok(());
     }
+    let wrong = |name, kind| ActorDecodeError::WrongType { name, kind };
     let string = |name: &'static str| match fields.get(name) {
         None => Ok(None),
         Some(NBTTag::String(text)) => Ok(Some(text.0.clone())),
-        Some(_) => Err(ActorDecodeError::WrongType {
-            name,
-            kind: "a String",
-        }),
+        Some(_) => Err(wrong(name, "a String")),
     };
     let (name, text, actions) = (string(NAME)?, string(TEXT)?, string(ACTIONS)?);
     let skin = match fields.get(VARIANT) {
+        None => 0,
         Some(NBTTag::Int(skin)) => skin.0,
-        _ => 0,
+        Some(_) => return Err(wrong(VARIANT, "an Int")),
     };
     let scenes = match fields.get(PLAYER_SCENES) {
         Some(NBTTag::List(list)) => list
             .0
             .iter()
-            .filter_map(|entry| match entry {
-                NBTTag::Compound(entry) => match (entry.0.get(PLAYER), entry.0.get(SCENE)) {
+            .map(|entry| {
+                let NBTTag::Compound(entry) = entry else {
+                    return Err(wrong(PLAYER_SCENES, "a list of Compounds"));
+                };
+                match (entry.0.get(PLAYER), entry.0.get(SCENE)) {
                     (Some(NBTTag::Long(player)), Some(NBTTag::String(scene))) => {
-                        Some((player.0, scene.0.clone()))
+                        Ok((player.0, scene.0.clone()))
                     }
-                    _ => None,
-                },
-                _ => None,
+                    _ => Err(wrong(PLAYER_SCENES, "a list of players and scenes")),
+                }
             })
-            .take(MAX_PLAYER_SCENES)
-            .collect(),
-        _ => BTreeMap::new(),
+            .collect::<Result<_, _>>()?,
+        None => BTreeMap::new(),
+        Some(_) => return Err(wrong(PLAYER_SCENES, "a list")),
     };
-    let actions = actions.unwrap_or_default();
-    let actions = actions.parse::<NpcActions>().unwrap_or_else(|error| {
-        tracing::warn!(%error, "A saved NPC's actions are left out");
+    let saved = actions.unwrap_or_default();
+    let actions = saved.parse::<NpcActions>().unwrap_or_else(|error| {
+        tracing::warn!(%error, "A saved NPC's actions do not run");
         NpcActions::default()
     });
+    let saved_actions = (actions.to_string() != saved).then_some(saved);
     edit(world, mob, |npc| {
         *npc = Npc {
             name: name.unwrap_or_else(|| DEFAULT_NAME.to_owned()),
             text: text.unwrap_or_default(),
             actions,
+            saved_actions,
             skin,
             player_scenes: scenes,
         };

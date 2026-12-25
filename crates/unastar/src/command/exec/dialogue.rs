@@ -11,11 +11,9 @@
 use std::sync::Arc;
 
 use crate::command::prelude::*;
-use crate::entity::components::Position;
 use crate::entity::mob::npc::Npc;
-use crate::entity::mob::npc::dialogue::{keep_scene, put_scene, send};
+use crate::entity::mob::npc::dialogue::{OpenedBy, in_ticking_range, keep_scene, put_scene, send};
 use crate::entity::mob::npc::scenes::{DialogueScenes, Scene};
-use crate::entity::send_range::{chunk_of, in_range};
 
 overloads! {
     pub enum DialogueArgs for "dialogue" {
@@ -39,7 +37,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: DialogueArgs) -> CommandResult {
                 .into_iter()
                 .partition(|&player| in_ticking_range(ctx.world, player, npc));
             for &player in &near {
-                send(ctx.world, player, npc, scene.clone());
+                send(ctx.world, player, npc, scene.clone(), OpenedBy::Command);
             }
             if far.is_empty() {
                 return success!("commands.dialogue.success", ctx.names(&near));
@@ -98,13 +96,6 @@ fn find_scene(world: &World, tag: &str) -> Result<Arc<Scene>, CommandOutput> {
         Some(scene) => Ok(Arc::clone(scene)),
         None => failure!("commands.dialogue.invalidScene"),
     }
-}
-
-fn in_ticking_range(world: &World, player: Entity, npc: Entity) -> bool {
-    let chunk = |actor| world.get::<Position>(actor).map(|at| chunk_of(at.0));
-    chunk(player)
-        .zip(chunk(npc))
-        .is_some_and(|(player, npc)| in_range(player, npc))
 }
 
 /// Replay of the committed BDS 1.26.51 command capture

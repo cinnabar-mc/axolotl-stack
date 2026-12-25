@@ -10,6 +10,8 @@ use tokio::sync::mpsc;
 use valentine::bedrock::codec::BedrockCodec;
 
 use super::*;
+use crate::server::game::test_support::drops_world;
+use crate::server::game::world_stack;
 use crate::world::WorldConfig;
 
 #[derive(Deserialize)]
@@ -318,5 +320,84 @@ fn a_bar_has_everybody_but_its_player() {
         .collect();
     ids.sort_unstable();
     assert_eq!(ids, (10..30).collect::<Vec<_>>());
+    assert!(stage.tick().is_empty());
+}
+
+/// The bar shows a player beside the viewer as visible or not.
+fn visible(stage: &mut Stage) -> Vec<bool> {
+    stage
+        .tick()
+        .into_iter()
+        .flat_map(|told| match told {
+            Told::Bar(packet) => packet.waypoints,
+            Told::Location(_) => Vec::new(),
+        })
+        .filter_map(|waypoint| waypoint.server_waypoint_payload.is_visible)
+        .collect()
+}
+
+/// Mojang's changelog of Bedrock 1.21.90: crouching, invisible and head- or
+/// pumpkin-wearing players are hidden. An ordinary helmet hides nobody.
+#[test]
+fn sneaking_invisible_and_masked_players_are_hidden() {
+    let mut stage = Stage::new();
+    stage.place([0.0, 65.0, 0.0], Some([40.0, 65.0, 0.0]), State::Alive);
+    assert_eq!(visible(&mut stage), [true]);
+    let target = stage.target.unwrap();
+
+    let sneaking = |sneaking| PlayerState {
+        sneaking,
+        ..PlayerState::default()
+    };
+    stage.world.entity_mut(target).insert(sneaking(true));
+    assert_eq!(visible(&mut stage), [false], "sneaking");
+    stage.world.entity_mut(target).insert(sneaking(false));
+    assert_eq!(visible(&mut stage), [true]);
+
+    let mut effects = Effects::default();
+    effects.add(EffectType::INVISIBILITY, 0, 100);
+    stage.world.entity_mut(target).insert(effects);
+    assert_eq!(visible(&mut stage), [false], "invisible");
+    stage.world.entity_mut(target).insert(Effects::default());
+    assert_eq!(visible(&mut stage), [true]);
+
+    let items = drops_world(1);
+    for (item, hides) in [
+        ("minecraft:carved_pumpkin", true),
+        ("minecraft:creeper_head", true),
+        ("minecraft:dragon_head", true),
+        ("minecraft:piglin_head", true),
+        ("minecraft:player_head", true),
+        ("minecraft:skeleton_skull", true),
+        ("minecraft:wither_skeleton_skull", true),
+        ("minecraft:zombie_head", true),
+        ("minecraft:iron_helmet", false),
+        ("minecraft:pumpkin", false),
+    ] {
+        let mut armour = ArmourInventory::default();
+        armour
+            .set_helmet(world_stack(&items, item, 1).unwrap())
+            .unwrap();
+        stage.world.entity_mut(target).insert(armour);
+        let expected: &[bool] = if hides { &[false] } else { &[] };
+        assert_eq!(visible(&mut stage), expected, "{item} put on");
+        stage
+            .world
+            .entity_mut(target)
+            .insert(ArmourInventory::default());
+        let expected: &[bool] = if hides { &[true] } else { &[] };
+        assert_eq!(visible(&mut stage), expected, "{item} taken off");
+    }
+}
+
+/// A waypoint a full queue dropped is added once there is room.
+#[test]
+fn a_dropped_waypoint_is_sent_again() {
+    let mut stage = Stage::new();
+    let session = stage.world.get::<PlayerSession>(stage.viewer).unwrap();
+    while session.send(location_packet(9, None)) {}
+    stage.place([0.0, 65.0, 0.0], Some([40.0, 65.0, 0.0]), State::Alive);
+    assert!(visible(&mut stage).is_empty(), "no room");
+    assert_eq!(visible(&mut stage), [true]);
     assert!(stage.tick().is_empty());
 }
