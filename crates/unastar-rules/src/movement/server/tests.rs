@@ -399,31 +399,21 @@ fn a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity() {
 /// A place for each trust, what brings it about, and the farthest an honest
 /// client there gets in one input.
 fn trusts() -> Vec<(&'static str, Trust, Field, Situation, Controls, f32)> {
-    vec![
-        (
-            "powder snow",
-            Trust::Block,
-            Field(|[_, y, _]| match y {
-                ..=-3 => STONE,
-                -2..=-1 => solid(BlockKind::PowderSnow, 0.6),
-                _ => Block::AIR,
-            }),
-            wearing(MovementGear {
-                leather_boots: true,
-                ..GEAR
-            }),
-            walk(),
-            0.3,
-        ),
-        (
-            "crawling",
-            Trust::Crawl,
-            Field(|[_, y, _]| if y == 0 { Block::AIR } else { STONE }),
-            Situation::default(),
-            walk(),
-            0.3,
-        ),
-    ]
+    vec![(
+        "powder snow",
+        Trust::Block,
+        Field(|[_, y, _]| match y {
+            ..=-3 => STONE,
+            -2..=-1 => solid(BlockKind::PowderSnow, 0.6),
+            _ => Block::AIR,
+        }),
+        wearing(MovementGear {
+            leather_boots: true,
+            ..GEAR
+        }),
+        walk(),
+        0.3,
+    )]
 }
 
 /// A lie in each trust: at most 20 inputs that say 4 blocks a tick and are as

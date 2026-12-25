@@ -76,8 +76,6 @@ pub enum Trust {
     Flight,
     /// A block the simulation does not reproduce is near.
     Block,
-    /// The copy is in a space only a crawling player fits.
-    Crawl,
     /// Where a part of its keys' push takes it, which the copy does not know of (an item
     /// in use): a player may always press a stick less far, so never an advantage.
     Slowed,
@@ -517,23 +515,6 @@ struct Allowance {
     treads_snow: bool,
 }
 
-/// The higher of what there is.
-fn higher(a: Option<f32>, b: Option<f32>) -> Option<f32> {
-    a.zip(b).map(|(a, b)| a.max(b)).or(a).or(b)
-}
-
-impl Allowance {
-    /// Both at once.
-    fn and(self, other: Self) -> Self {
-        Self {
-            climb: higher(self.climb, other.climb),
-            lift: higher(self.lift, other.lift),
-            spare: self.spare.max(other.spare),
-            treads_snow: self.treads_snow || other.treads_snow,
-        }
-    }
-}
-
 impl Motion {
     /// A player that joined at `feet`, at rest.
     pub fn spawned(feet: [f32; 3]) -> Self {
@@ -782,8 +763,10 @@ impl Motion {
         self.push.is_some() || self.pushed == PUSH_SETTLE || !self.moves.is_empty()
     }
 
-    /// What `input` is trusted for besides flight and what that allows: the
-    /// blocks around the copy or a crawl space. Both at once add up.
+    /// What `input` is trusted for besides flight and what that allows: powder snow
+    /// around the copy ([`Block::confirmed`]).
+    ///
+    /// [`Block::confirmed`]: super::Block::confirmed
     fn allowance(
         &self,
         input: &Input,
@@ -791,21 +774,8 @@ impl Motion {
         gear: &MovementGear,
     ) -> Option<(Trust, Allowance)> {
         let body = &self.body;
-        let search = body.reach();
-        let mut found: Option<(Trust, Allowance)> = None;
-        let mut add = |trust, allowance: Allowance| {
-            found = Some(match found {
-                Some((first, before)) => (first, before.and(allowance)),
-                None => (trust, allowance),
-            });
-        };
-        if !every_block(&search, 1, |pos| terrain.confirmed(pos)) {
-            add(Trust::Block, powder_snow(body, input, terrain, gear));
-        }
-        if room_at(terrain, body.feet).is_some_and(|pose| pose != Pose::Standing) {
-            add(Trust::Crawl, Allowance::default());
-        }
-        found
+        let judged = every_block(&body.reach(), 1, |pos| terrain.confirmed(pos));
+        (!judged).then(|| (Trust::Block, powder_snow(body, input, terrain, gear)))
     }
 
     /// Carry the player's movement effects and `gear` on the copy, and remember the

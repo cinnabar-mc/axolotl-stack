@@ -117,36 +117,21 @@ fn unastar_moves_like_bds_in_every_scenario() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The measured scenarios (`corpus-measure.json`) unastar does not move like
-/// BDS in yet, by the rule it is missing: a scenario's name, or with a `_` at
-/// the end what several names begin with.
-const MEASURED_GAPS: &[(&str, &[&str])] = &[(
-    "a crawling player moves 0.0648 a tick and stands up by a rule of its own",
-    &[
-        "crawl_exit_",
-        "crawl_jump",
-        "crawl_sprint_",
-        "crawl_under_",
-        "crawl_walk_out",
-        "tunnel_",
-    ],
-)];
-
-/// Every measured scenario moves as on BDS, bit for bit, and a player moving
-/// so is not corrected, but for those in [`MEASURED_GAPS`], which must still
-/// differ.
+/// Every measured scenario (`corpus-measure.json`) moves as on BDS, bit for bit, and a
+/// player moving so is not corrected.
 #[test]
 fn unastar_moves_like_bds_in_the_measured_scenarios() {
     assert_moves_like_bds(
         include_str!("../../../tools/movement-diff/corpus-measure.json"),
         include_str!("../testdata/bds-1.26.51-movement-measure.json"),
-        MEASURED_GAPS,
+        &[],
         &[],
     );
 }
 
 /// The gear scenarios (`corpus-gear.json`) unastar does not move like BDS in
-/// yet, as [`MEASURED_GAPS`].
+/// yet, by the rule it is missing: a scenario's name, or with a `_` at the end what
+/// several names begin with.
 const GEAR_GAPS: &[(&str, &[&str])] = &[(
     "the cold of powder snow grows by the server's clock (as in `powder_snow_walk_into`)",
     &["wv_powder_snow_1"],
@@ -165,7 +150,7 @@ fn unastar_moves_like_bds_in_enchanted_gear() {
 }
 
 /// The glides and falls (`corpus-glide.json`) unastar does not move like BDS in,
-/// as [`MEASURED_GAPS`].
+/// as [`GEAR_GAPS`].
 const GLIDE_GAPS: &[(&str, &[&str])] = &[(
     "the fall kills the player, and BDS has it respawn",
     &["stop_0_55", "stop_0_6", "stop_0_7"],
@@ -195,7 +180,7 @@ fn unastar_glides_like_bds() {
 }
 
 /// The scenarios of `corpus-elytra.json` that do not move as on BDS bit for bit, as
-/// [`MEASURED_GAPS`]. Their glides open and close with the same inputs
+/// [`GEAR_GAPS`]. Their glides open and close with the same inputs
 /// ([`an_elytra_opens_and_closes_like_bds`]).
 const ELYTRA_GAPS: &[(&str, &[&str])] = &[
     ("a creative flight is the client's", &["fly_"]),
@@ -784,49 +769,6 @@ fn assert_moves_like_bds(corpus: &str, traces: &str, gaps: &[(&str, &[&str])], c
                     }
                 }
             }
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-/// The measured scenarios whose player, moving as BDS moved it, the server
-/// still corrects, by the rule that is missing.
-const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[(
-    "a crawling player moves 0.0648 a tick and stands up by a rule of its own (the server follows it in a crawl space, not out of one)",
-    &["crawl_jump", "tunnel_swim_keys_let_go"],
-)];
-
-/// No player who moves as BDS moved it is corrected in the measured scenarios
-/// either, those in [`MEASURED_GAPS`] included, but for the ones listed.
-#[test]
-fn a_player_moving_as_bds_measured_is_corrected_only_where_listed() {
-    let corpus = Corpus::parse(include_str!(
-        "../../../tools/movement-diff/corpus-measure.json"
-    ))
-    .unwrap();
-    let bds: Traces = serde_json::from_str(include_str!(
-        "../testdata/bds-1.26.51-movement-measure.json"
-    ))
-    .unwrap();
-    let listed: Vec<&str> = MEASURED_CORRECTIONS
-        .iter()
-        .flat_map(|(_, names)| *names)
-        .copied()
-        .collect();
-    let mut failures = Vec::new();
-    for scenario in &corpus.scenarios {
-        let name = scenario.name.as_str();
-        let corrected = [false, true]
-            .iter()
-            .find_map(|teleported| first_correction(scenario, &bds.scenarios[name], *teleported));
-        match (corrected, listed.contains(&name)) {
-            (Some((tick, apart)), false) => {
-                failures.push(format!(
-                    "{name}: corrected at tick {tick}, {apart} blocks apart"
-                ));
-            }
-            (None, true) => failures.push(format!("{name}: not corrected now; remove it")),
-            _ => {}
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

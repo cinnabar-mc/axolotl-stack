@@ -1308,7 +1308,9 @@ pub fn update_state(
 ) {
     let crouched =
         !controls.sneak && (body.sneaking || body.crouched) && !surroundings.room_to_stand;
-    body.sneak_slowed = body.sneaking || controls.sneak || body.crouched;
+    // One that crawls is slowed as a sneak is, also by the input that stands it up
+    // (`crawl_*`).
+    body.sneak_slowed = body.sneaking || controls.sneak || body.crouched || surroundings.crawled;
     body.crouched = crouched;
     count_sneak(body, body.sneak_slowed);
     if controls.sneak && !body.sneaking {
@@ -1334,7 +1336,11 @@ pub fn update_state(
     // `ds_shallow_jump_*`).
     let wades = surroundings.afloat && !surroundings.submerged && !body.swimming;
     let hops = wades && body.jump_held && controls.jump;
-    let can_sprint = ready && !body.sprint_blocked && !hops;
+    // A swimmer in a gap too low to stand in keeps its swim and its sprint without a key
+    // (`tunnel_swim_*`). A wall ends no swimmer's sprint (`tunnel_swim_sprint_let_go`).
+    let held = body.swimming && surroundings.deep && !surroundings.room_to_stand;
+    let blocked = body.sprint_blocked && !body.swimming;
+    let can_sprint = ready && !blocked && !hops;
     // Double tap: the move vector becoming ready to sprint on the ground
     // opens a window of SPRINT_TAP inputs; becoming ready again on the
     // ground inside it sprints (BDS 1.26.51, `sr_toggle`: sneaking on and
@@ -1350,7 +1356,8 @@ pub fn update_state(
         }
     }
     body.sprint_ready = ready;
-    let want_sprint = can_sprint && (body.sprinting || controls.sprint || tapped);
+    let want_sprint =
+        (can_sprint && (body.sprinting || controls.sprint || tapped)) || (held && body.sprinting);
     if want_sprint && !body.sprinting {
         body.sprinting = true;
         body.movement_speed = body.sprint_speed();
@@ -1401,6 +1408,8 @@ pub struct Surroundings {
     /// How far a body standing up is pushed out of the blocks its standing
     /// box overlaps by less than [`STAND_PUSH`] (zero for none).
     pub stand_push: [f32; 3],
+    /// It crawled up to this input.
+    pub crawled: bool,
 }
 
 impl Default for Surroundings {
@@ -1413,15 +1422,17 @@ impl Default for Surroundings {
             afloat: false,
             room_to_stand: true,
             stand_push: [0.0; 3],
+            crawled: false,
         }
     }
 }
 
 impl Surroundings {
-    /// Around `body`: the room to stand is looked at only for a body that
-    /// sneaks or is held crouching and lets go of the key.
+    /// Around `body`: the room to stand is looked at only for one that swims, crawls,
+    /// or sneaks or is held crouching and lets go of the key.
     pub fn of(body: &Body, controls: &Controls, terrain: &impl Terrain) -> Self {
-        let standing_up = !controls.sneak && (body.sneaking || body.crouched);
+        let standing_up =
+            body.swimming || (!controls.sneak && (body.sneaking || body.crouched || body.crawling));
         let (room_to_stand, stand_push) = if standing_up {
             room_to_stand(body, terrain)
         } else {
@@ -1434,6 +1445,7 @@ impl Surroundings {
             afloat: water(terrain, &body.water_box()),
             room_to_stand,
             stand_push,
+            crawled: body.crawling,
         }
     }
 }
@@ -1517,6 +1529,7 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
     if controls.jump && !body.jump_held {
         toggle_glide(body, terrain, &mut changes);
     }
+    let crawled = body.crawling;
     body.fit(terrain, [0.0; 3]);
     if !body.squeezed && body.pushed_out(terrain).is_some() {
         // A block that came since the last input: the body is set beside one it is only
@@ -1531,7 +1544,10 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
         }
         body.push_out(terrain);
     }
-    let surroundings = Surroundings::of(body, controls, terrain);
+    let surroundings = Surroundings {
+        crawled,
+        ..Surroundings::of(body, controls, terrain)
+    };
     update_state(body, controls, surroundings, &mut changes);
     if changes.stopped_swimming {
         // The swim's end rebuilds the box from the feet before the move,
@@ -1540,12 +1556,20 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
         // is an ULP off on x and z); [`finish`] makes it a standing one.
         body.rebuild_box(terrain, [0.0; 3]);
     }
-    let push = surroundings.stand_push;
+    let push = if body.swimming && !changes.stopped_swimming {
+        [0.0; 3]
+    } else {
+        surroundings.stand_push
+    };
     // Standing up out of a block moves the standing box (rebuilt at the feet)
     // out to its face, and stops the body on that axis after this move
     // (`ceil_push_*`: the move is the push and the sneak's, and the next input
     // walks from rest).
     body.fit(terrain, push);
+    if crawled && !body.crawling {
+        // The jump key held while it stands up waits as after a jump (`crawl_jump`).
+        body.jump_delay = JUMP_DELAY;
+    }
     if !terrain.loaded(&body.aabb().inflate([1.0, 1.0, 1.0])) {
         body.velocity = [0.0; 3];
         changes.frozen = true;
@@ -2138,7 +2162,9 @@ fn land_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, chang
     // The jump comes before the input's acceleration: a sprint jump's push
     // is added to the velocity first (a sprint jump on ice matches BDS only
     // this way).
-    if controls.jump && !climbing && !scaffolding && body.on_ground && body.jump_delay == 0 {
+    // In a crawl the first jump comes an input after the key (`crawl_jump`).
+    let jumps = controls.jump && (body.jump_held || !body.crawling);
+    if jumps && !climbing && !scaffolding && body.on_ground && body.jump_delay == 0 {
         let mut jump = JUMP_VELOCITY + JUMP_BOOST_STEP * f32::from(body.jump_boost);
         if on_honey(body, terrain) {
             jump *= HONEY_JUMP;

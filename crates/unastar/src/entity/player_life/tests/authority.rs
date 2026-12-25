@@ -1284,12 +1284,12 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
             None,
         ),
         (
-            "a block at eye height",
+            "a block at eye height (judged: it crawls)",
             |h| {
                 h.set_block(HOME.floor().as_ivec3() + IVec3::Y, *blocks::STONE);
                 Vec::new()
             },
-            Some(Trust::Crawl),
+            None,
         ),
         (
             "scaffolding beside (judged)",
