@@ -69,7 +69,7 @@ for what, block in (('head', None), ('stone', 'stone'), ('slime', 'slime')):
     cell = 2 if block is None else 3
     add(f'walk_side_{what}', f'The player walks against the piston or its {what} when that is pushed at it.',
         # (`/tp` takes a whole number for the middle of the block.)
-        [*([HARD] if block == 'slime' else []), one((0, 100, 1), 'sticky_piston', facing_direction=PUSHES['south']), *([one((0, 100, 2), block)] if block else [])], [0.5, 100, cell + 3.2], WAYS, power((0, 100, 0), 24, 60), yaw=180)
+        [*([HARD] if block == 'slime' else []), one((0, 100, 1), 'sticky_piston', facing_direction=PUSHES['south']), *([one((0, 100, 2), block)] if block else [])], [0.5, 100, cell + 3.2], WAYS, power((0, 100, 0), 24, 60), yaw=-180)
 add('walk_up_slime', 'The player walks over a slime block as a piston pushes it up.', [one((0, 98, 3), 'sticky_piston', facing_direction=PUSHES['up']), one((0, 99, 3), 'slime')],
     [0.5, 100, 1.2], WAYS, power((0, 97, 3), 13, 50))
 
@@ -92,7 +92,7 @@ def box(on, face, beside, opened=30, closed=60) -> list:
 
 add('shulker_box_up', 'A shulker box opens upwards under the player and closes again.', [], [0.5, 102.4, 3.5], STILL, box((0, 99, 3), 1, (3.5, 100, 3.5)))
 add('shulker_box_side', 'A shulker box opens sideways into a standing player and closes again.', [one((0, 100, 1), 'stone')], [0.5, 100, 3.4], STILL, box((0, 100, 1), 3, (3.5, 100, 2.5)))
-add('shulker_box_side_walk', 'The same while the player walks against the box.', [one((0, 100, 1), 'stone')], [0.5, 100, 6.2], WAYS, box((0, 100, 1), 3, (3.5, 100, 2.5), 24, 60), yaw=180)
+add('shulker_box_side_walk', 'The same while the player walks against the box.', [one((0, 100, 1), 'stone')], [0.5, 100, 6.2], WAYS, box((0, 100, 1), 3, (3.5, 100, 2.5), 24, 60), yaw=-180)
 
 # C and D: what else a player can stand on or run into. Each is summoned after the first input and gone before the next scenario.
 GONE = '/kill @e[type=!player]'
