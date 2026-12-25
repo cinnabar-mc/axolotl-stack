@@ -6,6 +6,8 @@
 //! The player stands at the replay's spot, so a table's positions are
 //! shifted by where its player stood.
 
+mod creeper;
+
 use bevy_ecs::prelude::*;
 use glam::{DVec2, DVec3, IVec3};
 use jolyne::valentine::McpePacketData;

@@ -124,6 +124,10 @@ pub const WING_FLAP_VERTICAL_DRAG: f64 = 0.4;
 /// native adult chicken summon carries 0 where the cow's carries 1, so a
 /// chicken's fall damage is always 0 before its damage sensor is consulted.
 pub const CHICKEN_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
+/// Ticks of a mob's life between two looks for the name of its ambient sound,
+/// the first one this long after it spawned. Measured on BDS 1.26.51 for the
+/// drowned under water; that it is a period, and that babies wait too, is ours.
+pub const AMBIENT_NAME_TICKS: u64 = 80;
 /// `AMBIENT_SOUND_INTERVAL` actor data (seconds) of a mob without
 /// `minecraft:ambient_sound_interval`: the native animal classes start at
 /// 6, every other class at 8 (measured from the retained 1.26.51 summons).
@@ -183,8 +187,14 @@ pub const HURT_BY_TARGET_MEMORY_TICKS: u64 = 60;
 /// probability (confirmed).
 pub const MELEE_REPATH_CHANCE: f32 = 0.05;
 /// A mob's eye sits at this fraction of its box height, for line-of-sight
-/// checks; provisional: Java Edition default eye height.
+/// checks; provisional: Java Edition default eye height. It explains every
+/// hit BDS 1.26.51's zombie, wither skeleton and spider landed or not past
+/// blocks (`bds-1.26.51-melee-sight.json`: 1.44 or more, 1.43 or more, 0.26
+/// to 1.31 blocks up) …
 pub const MOB_EYE_HEIGHT_RATIO: f64 = 0.85;
+/// … but not the silverfish's, whose eye sat 0.09 to 0.23 up its 0.3 blocks.
+/// Provisional: Java Edition's 0.13, for the endermite too.
+pub const CRAWLER_EYE_HEIGHT_RATIO: f64 = 0.13 / 0.3;
 /// `must_reach` re-checks reachability every `BASE + random(0..SPREAD)`
 /// ticks (confirmed) …
 pub const TARGET_REACH_CHECK_BASE: i32 = 10;
@@ -1053,10 +1063,10 @@ pub const SILVERFISH_WAKE_RANGE_XZ: i32 = 10;
 /// How far the wake-up scan reaches along y (BDS 1.26.51: 5 above broke, 6
 /// above never did).
 pub const SILVERFISH_WAKE_RANGE_Y: i32 = 5;
-/// A silverfish let out of an infested block stands at the block's corner
-/// moved this far along x (BDS 1.26.51: every released silverfish's
-/// `AddActor`).
-pub const SILVERFISH_RELEASE_OFFSET_X: f64 = -0.2;
+/// Half a silverfish's width: how far it is pushed out of the infested block
+/// that lets it out (BDS 1.26.51: every released silverfish's `AddActor`;
+/// `mob::life::infested::released_at`).
+pub const SILVERFISH_RELEASE_PUSH: f32 = 0.2;
 
 // --- Wall climbing (`minecraft:navigation.climb`, `systems::physics`) ---------------
 
@@ -1203,11 +1213,11 @@ pub const TELEPORT_TRAIL_EVENT: i32 = 2023;
 pub const TELEPORT_TRAIL_COUNT: i32 = 128;
 /// The trail's `DirScale` (BDS 1.26.51).
 pub const TELEPORT_TRAIL_SCALE: f32 = 0.2;
-/// The light teleport chance applies at a feet sky brightness of at least
-/// this, the dark chance below it; provisional, unmeasured threshold: the
-/// daylight-burning brightness (above 0.5 on the ramp). BDS 1.26.51's rates
-/// on the platform at noon (light) and under a roof or at midnight (dark)
-/// fit either side of it.
+/// A spot is bright for a teleporting mob from this light at its feet on, and
+/// dark below it; provisional, unmeasured threshold: the daylight-burning
+/// brightness (above 0.5 on the ramp). BDS 1.26.51's rates at light 12 to 15
+/// (light blocks three over the feet, the sky at noon) and at 0 to 4 (a roof,
+/// midnight) fit either side of it.
 pub const TELEPORT_LIGHT_BRIGHTNESS: u8 = 12;
 
 // --- Looked at (`minecraft:looked_at`, `mob::life::looked_at`) ----------------------
@@ -1226,10 +1236,10 @@ pub const LOOKED_AT_POINT_RATIO: f64 = 2.55 / 2.9;
 pub const HURT_TELEPORT_ATTEMPTS: u32 = 2;
 
 /// A projectile about to hit a mob with `teleports_on_projectile_hit` makes
-/// it try this many teleports; provisional: Java Edition's count. BDS
-/// 1.26.51 dodged 13 of 13 dispensed arrows on the superflat, where one
-/// attempt in two fails (so at least about 5), and none in the sealed room
-/// of `sweep.py enderman --items dodgesealed`.
+/// it try this many teleports. BDS 1.26.51's enderman dodged 166 of 300 and
+/// 171 of 179 arrows where one attempt landed 1.3 and 4.8 % of the time, which
+/// 63 attempts (50 to 77) explain (`bds-1.26.51-enderman-more.json`), and none
+/// in the sealed room of `sweep.py enderman --items dodgesealed`.
 pub const PROJECTILE_DODGE_ATTEMPTS: u32 = 64;
 
 /// A teleport toward a far target lands up to this far off its aim on each

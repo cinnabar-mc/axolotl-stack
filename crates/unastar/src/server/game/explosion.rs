@@ -327,6 +327,11 @@ pub(crate) fn damage_centre(feet: DVec3, height: f64) -> DVec3 {
     feet + DVec3::Y * (height / 2.0)
 }
 
+/// How far above its feet a creeper's distances are measured from, not from
+/// its middle, 0.9 up (BDS 1.26.51 `creeper_hits.json`, `creeper_player.json`:
+/// 88 damages of normal and charged creepers on pigs and the player).
+pub(crate) const CREEPER_DAMAGE_HEIGHT: f64 = 1.62;
+
 /// A mob's distance for its impact: from `centre` to its feet, less half
 /// its width. A player's is the plain distance to its feet
 /// ([`Target::distance`]; BDS 1.26.51 `tnt_player.json`).
@@ -343,7 +348,7 @@ pub(crate) fn push(centre: DVec3, eyes: DVec3, impact: f64, resistance: f32) -> 
     (eyes - centre).normalize_or_zero() * impact * share
 }
 
-/// The actor an explosion comes from (already removed when it explodes).
+/// The actor an explosion comes from (removed once it exploded).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct BlastSource {
     pub entity: Entity,
@@ -368,7 +373,8 @@ pub(crate) struct Blast {
     /// here ([`blast_centre`] of an exploding actor).
     pub centre: DVec3,
     /// Where the distances to its targets are measured from
-    /// ([`damage_centre`] of an exploding actor, else the centre).
+    /// ([`damage_centre`] of an exploding actor, [`CREEPER_DAMAGE_HEIGHT`] up a
+    /// creeper, else the centre).
     pub damage_centre: DVec3,
     pub power: f32,
     /// The actor that exploded: its explosion is an entity explosion;
@@ -475,7 +481,8 @@ impl Target {
     }
 }
 
-/// Players that take damage and living mobs in reach of `blast`.
+/// Players that take damage and living mobs in reach of `blast`, but for the
+/// actor that explodes.
 fn targets(world: &mut World, blast: &Blast) -> Vec<Target> {
     let mut out = Vec::new();
     let mut players = world
@@ -495,15 +502,20 @@ fn targets(world: &mut World, blast: &Blast) -> Vec<Target> {
     for (entity, position, body) in mobs.iter(world) {
         out.push(Target::mob(entity, position.0, body));
     }
+    let source = blast.source.map(|source| source.entity);
     out.retain(|target| {
-        target.feet.is_finite() && target.distance(blast.damage_centre) <= blast.reach()
+        source != Some(target.entity)
+            && target.feet.is_finite()
+            && target.distance(blast.damage_centre) <= blast.reach()
     });
     out
 }
 
 /// Run `blast`: hurt and push the actors around it, tell the viewers, then
 /// break the blocks its rays reach (each drops what it drops by hand,
-/// without the correct tool; TNT among them is primed) and set its fire.
+/// without the correct tool, and ore its experience; an infested block lets
+/// its silverfish out, whatever the explosion's drops decay to; TNT among them
+/// is primed) and set its fire.
 pub(crate) fn explode(world: &mut World, blast: &Blast) {
     if blast.power <= 0.0 {
         return;
@@ -577,12 +589,24 @@ fn hit_for(world: &World, blast: &Blast, distance: f64, seen: f64) -> (Hit, f64)
         } else {
             ActorDamageCause::BlockExplosion
         },
-        attacker: igniter,
+        attacker: igniter.or_else(|| own_attacker(world, blast)),
         by_player: igniter.is_some(),
         knockback_from,
         knockback_power: KnockbackPower::DEFAULT,
     };
     (hit, impact * f64::from(blast.knockback_scaling))
+}
+
+/// The exploding actor as the attacker of an explosion no player answers for:
+/// a creeper, whose damage to players then goes by the difficulty as any mob's
+/// does (BDS 1.26.51 `creeper_player.json`). BDS names a TNT too, but does not
+/// scale its damage (`tnt_player.json`); here it stays unnamed.
+fn own_attacker(world: &World, blast: &Blast) -> Option<Entity> {
+    let source = blast.source?.entity;
+    world
+        .get::<MobKind>(source)
+        .is_some_and(|kind| kind.0.native.explodes_at_feet)
+        .then_some(source)
 }
 
 /// Damage and push every actor within reach. How much of each the blast
@@ -719,6 +743,7 @@ fn break_blocks(
                 }
             }
             crate::server::game::blocks::break_other_half(world, pos, state);
+            crate::server::game::blocks::destroyed(world, pos, state);
         }
         held.push((pos, broken));
         changed.push(pos);

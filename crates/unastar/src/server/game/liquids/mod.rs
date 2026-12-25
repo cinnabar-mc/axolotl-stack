@@ -21,10 +21,12 @@
 //! - Lava touching water (above or beside) turns to obsidian (a source) or
 //!   cobblestone; lava flowing down into water turns the water into stone;
 //!   lava over soul soil beside blue ice turns to basalt.
-//! - Concrete powder touching water (above or beside) turns to concrete:
-//!   when the water arrives or ticks, when the powder is set or lands there,
-//!   and when a block beside it changes. BDS was measured with a woken source
-//!   beside each powder (`liquids/blocks.json`); the rest is ours.
+//! - Concrete powder with water above or beside it turns to concrete: at once
+//!   where it is set or lands, [`POWDER_DELAY`] tick after the water arrived or
+//!   another block beside it changed, and in mid-fall in the first water it
+//!   crosses that has water above or beside it
+//!   (`liquids/liquids_powder_*.json`). The water inside a waterlogged block
+//!   does nothing to it; what flows out of the block does.
 //! - Blocks in the way: per block the liquid breaks it, fills its liquid
 //!   layer (water) or stays out (`unastar_data::liquids`). A block that
 //!   holds water keeps the water it is set into in its liquid layer, and that
@@ -55,7 +57,10 @@ pub(crate) mod live;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use live::{note_change, place_source, send_layer, take_source, tick_liquids};
+pub(crate) use live::{
+    note_change, place_source, send_layer, soak_powder, soaked_state, stops_falling, take_source,
+    tick_liquids,
+};
 
 /// Game ticks from a water wake to its tick.
 pub(crate) const WATER_DELAY: u64 = 5;
@@ -63,6 +68,9 @@ pub(crate) const WATER_DELAY: u64 = 5;
 pub(crate) const LAVA_DELAY: u64 = 30;
 /// Game ticks from a lava wake to its tick in the nether.
 pub(crate) const NETHER_LAVA_DELAY: u64 = 10;
+/// Game ticks from the change beside concrete powder that brought it water to
+/// its hardening.
+pub(crate) const POWDER_DELAY: u64 = 1;
 /// How far past the first block water looks for a drop (it turns toward a
 /// drop up to 5 blocks away).
 pub(crate) const WATER_SLOPE: i32 = 4;
@@ -73,6 +81,8 @@ pub(crate) const LAVA_SLOPE: i32 = 2;
 /// The four horizontal directions in the order a liquid spreads: -x, +x,
 /// -z, +z.
 const SIDES: [IVec3; 4] = [IVec3::NEG_X, IVec3::X, IVec3::NEG_Z, IVec3::Z];
+/// Where water hardens lava and concrete powder from.
+const ABOVE_AND_BESIDE: [IVec3; 5] = [IVec3::Y, IVec3::NEG_X, IVec3::X, IVec3::NEG_Z, IVec3::Z];
 
 /// Which storage of a block holds a liquid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -454,24 +464,25 @@ impl Liquids {
         }
     }
 
-    /// Wake what is at `pos`: lava or concrete powder that touches water
-    /// hardens at once, any other liquid ticks after its delay. Whether it
-    /// hardened (its [`Work::rewrote`] is the caller's to do).
+    /// Wake what is at `pos`: lava that touches water hardens at once, any
+    /// other liquid ticks after its delay, and so does concrete powder with
+    /// water beside it. Whether it hardened (its [`Work::rewrote`] is the
+    /// caller's to do).
     fn wake<T: LiquidTarget>(&mut self, target: &mut T, pos: IVec3) -> bool {
-        let fluid = Self::fluid(target, pos);
-        let hardened = match fluid {
-            None => self.soaked(target, pos),
-            Some(fluid) if fluid.kind == LiquidKind::Lava => self.hardened(target, pos, fluid),
-            Some(_) => None,
+        let Some(fluid) = Self::fluid(target, pos) else {
+            if self.soaked(target, pos).is_some() {
+                self.schedule(pos, POWDER_DELAY);
+            }
+            return false;
         };
-        if let Some(next) = hardened {
+        if fluid.kind == LiquidKind::Lava
+            && let Some(next) = self.hardened(target, pos, fluid)
+        {
             target.write(pos, next);
             return true;
         }
-        if let Some(fluid) = fluid {
-            let delay = self.delay(fluid.kind);
-            self.schedule(pos, delay);
-        }
+        let delay = self.delay(fluid.kind);
+        self.schedule(pos, delay);
         false
     }
 
@@ -523,11 +534,40 @@ impl Liquids {
 
     /// Whether water is above or beside `pos`.
     fn touches_water<T: LiquidTarget + ?Sized>(target: &T, pos: IVec3) -> bool {
-        [IVec3::Y, IVec3::NEG_X, IVec3::X, IVec3::NEG_Z, IVec3::Z]
+        ABOVE_AND_BESIDE.iter().any(|offset| {
+            Self::fluid(target, pos + *offset).is_some_and(|f| f.kind == LiquidKind::Water)
+        })
+    }
+
+    /// Whether the block at `pos` is water itself, not a block that holds it.
+    fn open_water<T: LiquidTarget + ?Sized>(target: &T, pos: IVec3) -> bool {
+        target
+            .block_at(pos)
+            .and_then(|state| target.registry().liquid_state(state))
+            .is_some_and(|liquid| liquid.kind == LiquidKind::Water)
+    }
+
+    /// What `state` becomes at `pos` when it is concrete powder with water
+    /// above or beside it.
+    fn soaks<T: LiquidTarget + ?Sized>(&self, target: &T, pos: IVec3, state: u32) -> Option<u32> {
+        let next = self.states.hardened(state)?;
+        ABOVE_AND_BESIDE
             .iter()
-            .any(|offset| {
-                Self::fluid(target, pos + *offset).is_some_and(|f| f.kind == LiquidKind::Water)
-            })
+            .any(|offset| Self::open_water(target, pos + *offset))
+            .then_some(next)
+    }
+
+    /// What the falling block `state` becomes in the water at `pos` when it is
+    /// concrete powder that stops there: the water has more above or beside it
+    /// (BDS 1.26.51 `liquids_powder_sink.json`).
+    pub(crate) fn stops_in<T: LiquidTarget + ?Sized>(
+        &self,
+        target: &T,
+        pos: IVec3,
+        state: u32,
+    ) -> Option<u32> {
+        let next = self.soaks(target, pos, state)?;
+        Self::open_water(target, pos).then_some(next)
     }
 
     /// Concrete powder at `pos` touching water becomes concrete. Whether it
@@ -544,8 +584,7 @@ impl Liquids {
     /// What the block at `pos` becomes when it is concrete powder touching
     /// water.
     fn soaked<T: LiquidTarget + ?Sized>(&self, target: &T, pos: IVec3) -> Option<u32> {
-        let next = self.states.hardened(target.block_at(pos)?)?;
-        Self::touches_water(target, pos).then_some(next)
+        self.soaks(target, pos, target.block_at(pos)?)
     }
 
     /// What the lava `fluid` at `pos` becomes: touching water above or
@@ -653,9 +692,10 @@ impl Liquids {
         self.rewrote(target, pos);
     }
 
-    /// One liquid tick at `pos`.
+    /// One tick of the liquid, or of the concrete powder, at `pos`.
     fn tick<T: LiquidTarget>(&mut self, target: &mut T, pos: IVec3) {
         let Some(fluid) = Self::fluid(target, pos) else {
+            self.soak(target, pos);
             return;
         };
         let kind = fluid.kind;
