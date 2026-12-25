@@ -23,7 +23,7 @@ At startup the server SHALL open exactly one world provider chosen by `world.sto
 Evidence: crates/unastar/src/server/runtime.rs (`UnastarServer::new`, `open_world_provider`, tests `a_locked_world_leveldb_fails_to_open`, `an_unopenable_world_blazedb_fails_to_open`), crates/unastar/src/world/mod.rs (`StorageProvider`, `WorldConfig`), crates/unastar/src/config/tests.rs (`storage_settings_reach_runtime_configuration`), crates/unastar/tests/startup_storage.rs (`startup_fails_when_the_world_database_cannot_be_opened`), crates/unastar/tests/startup_player_storage.rs (`startup_fails_when_the_player_database_cannot_be_opened`)
 
 ### Requirement: Chunks load from storage before they are generated
-Every path that creates a chunk entity (background streaming loads in `ColumnLoads`, and the synchronous `ChunkManager::load_or_generate_chunk` behind `World::get_or_create_chunk`) SHALL ask the provider first and MUST generate terrain only when the provider answers `Ok(None)`. The generation pool MUST be given only storage misses. A column loaded from storage MUST NOT be replaced by generated terrain. A generated column MUST get what the provider has of the chunk without its ground (`load_groundless`): the actors it lists, in place of new animals, and the block entities whose block was generated too. If these cannot be read, the load MUST fail.
+Every path that creates a chunk entity (background streaming loads in `ColumnLoads`, and the synchronous `ChunkManager::load_or_generate_chunk` behind `World::get_or_create_chunk`) SHALL ask the provider first and MUST generate terrain only when the provider answers `Ok(None)`. The generation pool MUST be given only storage misses. A column loaded from storage MUST NOT be replaced by generated terrain.
 
 #### Scenario: Stored column survives the asynchronous path
 - **WHEN** a column with a diamond ore block is saved, then loaded in the background (`ColumnLoads`) with a Java generator and its generation pool configured
@@ -34,6 +34,17 @@ Every path that creates a chunk entity (background streaming loads in `ColumnLoa
 - **THEN** the entity holds the stored blocks
 
 Evidence: crates/unastar/src/world/ecs/streaming.rs (`ColumnLoads::start_read`, `ColumnLoads::start_generation`), crates/unastar/src/world/ecs/manager.rs (`load_or_generate_chunk`, `get_or_create_chunk`), crates/unastar/src/world/ecs/generation_worker.rs (`run_worker`), crates/unastar/tests/persistence.rs (`async_stored_chunks_survive_save_cycle_for_both_providers`, `synchronous_world_extension_does_not_replace_stored_column`)
+
+### Requirement: A chunk stored without its ground keeps the rest
+A generated column MUST get what the provider has of the chunk without its ground (`load_groundless`): the actors it lists, in place of new animals, and the block entities whose block was generated too. If these cannot be read, the load MUST fail.
+
+#### Scenario: Animals BDS listed for a chunk it did not save
+- **WHEN** a chunk has a list of actors and no ground, and is asked for
+- **THEN** its ground is generated, the listed actors are in it, it gets no other animals, and its next save lists the same actors
+
+#### Scenario: A chest of a structure in such a chunk
+- **WHEN** the generated ground has the same chest where one is stored
+- **THEN** the stored one counts, with its loot table and seed; without that chest it is left out
 
 ### Requirement: Storage read errors never become generated terrain
 A provider read error SHALL stop that chunk from being created; it MUST NOT be treated as a miss and MUST NOT panic. On the streaming path and the synchronous path the server MUST log one error naming the column's coordinates and dimension and saying the stored column is kept on disk untouched, then drop the request without spawning a chunk.
