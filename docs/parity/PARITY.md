@@ -20,7 +20,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 3 | 40 | 38 | 1 | 96.3% | 38 | 46.9% |
-| [Protocol](#protocol) | 231 | 4 | 5 | 138 | 45 | 39 | 95.3% | 45 | 23.4% |
+| [Protocol](#protocol) | 231 | 4 | 4 | 140 | 45 | 38 | 95.9% | 45 | 23.3% |
 | [World generation](#world-generation) | 1275 | 0 | 31 | 1051 | 84 | 109 | 97.3% | 84 | 7.2% |
 | [Gameplay systems](#gameplay-systems) | 72 | 0 | 16 | 54 | 1 | 1 | 77.5% | 1 | 1.4% |
 
@@ -69,11 +69,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 3 |
 
-**Protocol**: 9 open rows free, 0 claimed.
+**Protocol**: 8 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 7 | 3 | 4 |
+| clientbound | 6 | 3 | 3 |
 | bidirectional | 2 | 1 | 1 |
 
 Nothing in this domain is claimed.
@@ -1856,7 +1856,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | bidirectional | 80 | 1 | 1 | 59 | 4 | 15 | 96.9% | 4 | 6.2% |
-| clientbound | 146 | 3 | 4 | 79 | 36 | 24 | 94.3% | 36 | 29.5% |
+| clientbound | 146 | 3 | 3 | 81 | 36 | 23 | 95.1% | 36 | 29.3% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% | 5 | 100.0% |
 
 ### Protocol gaps
@@ -1870,7 +1870,6 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 - `LegacyTelemetryEventPacket`: no achievement is told: BDS sent 580 for four of the 82 the protocol names, and what earns the others is not recorded; nor is the use of a cauldron (303 events whose content is not understood: contents -8192; session N2)
 - `MovementEffectPacket`: sent for the push a firework rocket gives a glide (its lifetime and the player's input tick, as BDS 1.26.51 sends it); the dolphin and geyser boosts are not: neither is in 1,622 recordings (session N2), and the server's own simulation would have to know them (systems:player.movement)
-- `TransferPacket`: sent for /transfer only; vanilla also uses it to make players leave a world and rejoin (Mojang's protocol docs): whether /reload all does is not recorded (session N2), and here that does not reload the world
 - `UpdateAttributesPacket`: BDS lists the movement once for every time the sprint's modifier goes on or off within an input: once when the client asks for the sprint or its end, twice when the server ends or renews it (a sneak begins or ends, a hop takes the player into or out of the water), three times for every input in which a sprint held in shallow water starts and is ended at once (crates/bds-sweep/testdata/bds-1.26.51-movement-sprint-attributes.json); unastar lists it once, but after a swim, for effects and for the cold. It is built after ordered packets (#307), which moves where the keys of an input are read
 - missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `SetScoreboardIdentityPacket`
 

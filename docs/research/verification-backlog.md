@@ -736,11 +736,11 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 
 None of 1,622 recordings has a `Transfer` but `/transfer`'s, or a `MovementEffect` but a firework's.
 
-- **Play it** (four minutes, one slot): `python tools/bds-sweep/protocol_probe.py rows-3 OUT`. The console says `reload` and `reload all` with two players on; then a player
-  with a score in the sidebar leaves and comes back twice as the same account. Good output: `OUT/reload` and `OUT/score/{host,guest,guest-2,guest-3}`, each with
-  `packets.jsonl`; `reload` may end with 1, as BDS may send its players away. Commit with `commit_protocol_fixtures.py --no-client-data --answers rows-3=OUT/reload
-  rows-3-score=OUT/score`.
-- **Reads:** a `Transfer` with `reload_world` or none, and what follows it (`TransferPacket`); a `SetScoreboardIdentity`, when and with which ids (`SetScoreboardIdentityPacket`).
+- **Answered** (`protocol/rows-3`, `rows-3-score`): `reload` and `reload all` make nobody join again; a player who comes back as the same account under the same name gets no
+  `SetScoreboardIdentity`.
+- **Play it** (two minutes, one slot): `python tools/bds-sweep/protocol_probe.py rows-3 OUT renamed`. Mojang's docs have the packet for a player with a score who "has logged in with a
+  different display name", so the account comes back as `BDSRenamed`, then under its old name. Good output: `OUT/score/{host,guest,renamed,guest-2}`. Read in all four:
+  `SetScoreboardIdentity`, `SetScore`, and what `/scoreboard players list` calls it. Commit with `commit_protocol_fixtures.py --no-client-data --answers rows-3-renamed=OUT/score`.
 - **Dolphins** (`MovementEffectPacket`, needs `tools/movement-diff`, as a player that stands is not pushed): a pool 8 deep and 40 long, a player that sprint-swims straight on for
   200 inputs, once alone, once with a dolphin summoned 2 blocks beside it, once 9 and once 12 blocks away, once with depth strider III; then one that only walks through the water
   beside it. Read: the packet with its duration and tick, the speed each input, how long it goes on after the dolphin is gone.
@@ -748,7 +748,7 @@ None of 1,622 recordings has a `Transfer` but `/transfer`'s, or a `MovementEffec
   packet, its duration, the height each input. Beside the cow, the item and the boat of B5a.
 - **Cauldrons** (`LegacyTelemetryEventPacket`): one use at a time with a second between: water in and out by bucket and by bottle, lava, powder snow, each of three dyes, a leather
   piece dyed and washed, a banner washed, a potion in and out, an arrow tipped. Read: the event of each, whose numbers are not understood.
-- **Settles:** the four rows named, but for the achievements (P1).
+- **Settles:** the rows named, but for the achievements (P1).
 - **Client:** can do the first; the pool and the geyser through the movement tool.
 
 ## Sessions that settle contraptions and glitches
