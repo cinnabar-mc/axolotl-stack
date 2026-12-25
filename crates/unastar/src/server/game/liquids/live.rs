@@ -527,14 +527,19 @@ fn flush(world: &mut World) {
     else {
         return;
     };
-    if batch.is_empty() {
+    send_batch(world, &batch);
+}
+
+/// Send `changes`, batched per subchunk, to the chunks' viewers.
+pub(crate) fn send_batch(world: &World, changes: &[Change]) {
+    if changes.is_empty() {
         return;
     }
     let network = crate::server::game::types::block_network_ids(world);
     let Some(chunks) = world.get_resource::<ChunkManager>() else {
         return;
     };
-    for ((cx, cz), packet) in batch_packets(&batch, |state| network.to_wire(state)) {
+    for ((cx, cz), packet) in batch_packets(changes, |state| network.to_wire(state)) {
         let Some(chunk) = chunks.get_by_coords(cx, cz) else {
             continue;
         };

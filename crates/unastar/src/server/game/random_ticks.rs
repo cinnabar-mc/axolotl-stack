@@ -663,7 +663,9 @@ impl Default for TreesLeft {
 /// Give every non-empty sub-chunk of every ticking chunk its random ticks
 /// (exclusive: edits chunks). Runs once per game tick.
 pub(crate) fn tick_random_blocks(world: &mut bevy_ecs::prelude::World) {
-    crate::world::ecs::by_itself(world, give_random_ticks);
+    crate::world::ecs::by_itself(world, |world| {
+        super::blocks::together::together(world, give_random_ticks);
+    });
 }
 
 fn give_random_ticks(world: &mut bevy_ecs::prelude::World) {

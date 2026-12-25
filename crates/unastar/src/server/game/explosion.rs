@@ -568,7 +568,9 @@ pub(crate) fn explode(world: &mut World, blast: &Blast) {
     take_paintings_down(world, blast);
     viewers::explosion(world, blast, &blocks);
     if let Some(ids) = ids {
-        break_blocks(world, &ids, blast, &blocks, &reached);
+        together(world, |world| {
+            break_blocks(world, &ids, blast, &blocks, &reached);
+        });
     }
 }
 

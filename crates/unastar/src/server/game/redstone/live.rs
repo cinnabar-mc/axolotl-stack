@@ -101,11 +101,15 @@ impl Circuit for Live<'_> {
     }
 
     fn operator_block(&mut self, pos: IVec3, powered: bool) {
-        crate::server::game::operator_blocks::powered(self.0, pos, powered);
+        apart(self.0, |world| {
+            crate::server::game::operator_blocks::powered(world, pos, powered);
+        });
     }
 
     fn triggered(&mut self, pos: IVec3) {
-        crate::server::game::containers::triggered(self.0, pos);
+        apart(self.0, |world| {
+            crate::server::game::containers::triggered(world, pos);
+        });
     }
 
     fn break_block(&mut self, pos: IVec3) {
@@ -130,6 +134,8 @@ impl Circuit for Live<'_> {
         let Some(stored) = block_actors::write(self.0, pos, actor) else {
             return;
         };
+        // The client needs the block before what it holds.
+        tell(self.0);
         if !containers::announce(self.0, pos) {
             block_actors::broadcast(self.0, pos, &block_actors::data_packet(pos, &stored), None);
         }
@@ -212,6 +218,10 @@ pub(crate) fn signal_into(world: &mut World, pos: IVec3, from: Face) -> u8 {
 
 /// Step the circuit one game tick (exclusive: edits chunks).
 pub(crate) fn tick_redstone(world: &mut World) {
+    together(world, step_circuit);
+}
+
+fn step_circuit(world: &mut World) {
     let Some(registry) = world
         .get_resource::<BlockRegistryResource>()
         .map(|registry| registry.0.clone())

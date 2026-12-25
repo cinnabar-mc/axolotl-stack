@@ -1099,12 +1099,8 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
         new_block: left,
     });
 
-    world.write_message(BlockBroadcastEvent {
-        chunk_entity,
-        block_pos: IVec3::new(x, y, z),
-        layer: 0,
-        flags: BlockBroadcastEvent::FLAGS,
-    });
+    let pos = IVec3::new(x, y, z);
+    together::note(world, chunk_entity, pos, 0, BlockBroadcastEvent::FLAGS);
     // The water is the block now: without this viewers keep it in the liquid
     // layer too, and see it there once the block's water is gone.
     if layer != *blocks::AIR {
@@ -1678,7 +1674,7 @@ pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_
         layer: stored.layer.filter(|_| was_dry),
         ..stored
     };
-    send_block(world, &block_layer, pos, false);
+    show(world, &block_layer, pos, false);
     super::block_update::world_changed(world, pos, true);
 }
 
@@ -1723,12 +1719,7 @@ pub(crate) fn queue_update(world: &mut World, pos: IVec3, layer: u8, flags: u32)
     else {
         return;
     };
-    world.write_message(BlockBroadcastEvent {
-        chunk_entity,
-        block_pos: pos,
-        layer,
-        flags,
-    });
+    together::note(world, chunk_entity, pos, layer, flags);
 }
 
 /// [`set_block`] without block updates: store the block, broadcast it and
@@ -1737,7 +1728,17 @@ pub(crate) fn write_block(world: &mut World, pos: IVec3, block_runtime_id: u32, 
     let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
         return;
     };
-    send_block(world, &stored, pos, place_sound);
+    show(world, &stored, pos, place_sound);
+}
+
+/// [`send_block`], or a note of the change while many are told together
+/// ([`together`]).
+fn show(world: &mut World, stored: &Stored, pos: IVec3, place_sound: bool) {
+    if !together::holds_back(world) || place_sound {
+        send_block(world, stored, pos, place_sound);
+    } else if stored.layer.is_some() {
+        together::note(world, stored.chunk, pos, 1, BlockBroadcastEvent::FLAGS);
+    }
 }
 
 /// [`write_block`] for the redstone circuit's own changes: not noted as an
@@ -1747,7 +1748,7 @@ pub(crate) fn write_circuit_block(world: &mut World, pos: IVec3, block_runtime_i
     let Some(stored) = store_block(world, pos, block_runtime_id, false) else {
         return;
     };
-    send_block(world, &stored, pos, false);
+    show(world, &stored, pos, false);
 }
 
 /// Put out a fire or soul fire block at `pos` (it becomes air).
@@ -1880,12 +1881,7 @@ fn store_block_flagged(
         super::redstone::note_change(world, pos, old_block_id, block);
     }
 
-    world.write_message(BlockBroadcastEvent {
-        chunk_entity,
-        block_pos: IVec3::new(x, y, z),
-        layer: 0,
-        flags,
-    });
+    together::note(world, chunk_entity, pos, 0, flags);
 
     super::falling::schedule_gravity_checks(world, pos);
     Some(Stored {
@@ -2126,6 +2122,7 @@ pub(crate) fn destroy_block_with(
 }
 
 mod adventure;
+pub(crate) mod together;
 
 #[cfg(test)]
 mod breaking_tests;

@@ -315,7 +315,7 @@ pub(crate) fn punch(world: &mut World, pos: IVec3, face: i32) {
 
 /// System (exclusive: edits chunks): run the fires whose tick has come.
 pub(crate) fn tick_fires(world: &mut World) {
-    by_itself(world, run_due_fires);
+    by_itself(world, |world| together(world, run_due_fires));
 }
 
 fn run_due_fires(world: &mut World) {
