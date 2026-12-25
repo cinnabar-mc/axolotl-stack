@@ -15,6 +15,7 @@ use crate::server::game::random_ticks::{CROP_MIN_LIGHT, LitTarget, random_tick, 
 
 mod eggs;
 mod live;
+mod measured;
 mod shade;
 
 /// Where the plant under test stands, on the field's grass.
