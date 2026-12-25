@@ -333,23 +333,6 @@ impl JavaGenerator {
         biome_source::overworld_target_native(&self.bedrock_source(), x >> 2, y >> 2, z >> 2)
     }
 
-    /// The Nether's noise-stage blocks (netherrack, lava sea, air) as Java
-    /// states, without Java's structures, surfaces and carvers. The generator
-    /// must have been built for [`JavaDimension::Nether`].
-    #[cfg(feature = "bedrock-worldgen")]
-    pub(crate) fn nether_noise_blocks(&self, pos: ChunkPos) -> DenseBlocks {
-        debug_assert_eq!(self.options.dimension, JavaDimension::Nether);
-        let _noise = profile::scope(Stage::Noise);
-        self.nether_native_cells(pos, &self.native_noises().java_source())
-    }
-
-    /// Climate target of a Nether quart column, for a foreign biome table.
-    #[cfg(feature = "bedrock-worldgen")]
-    pub(crate) fn nether_climate(&self, quart_x: i32, quart_z: i32) -> [i64; 7] {
-        debug_assert_eq!(self.options.dimension, JavaDimension::Nether);
-        biome_source::nether_target_native(&self.native_noises().java_source(), quart_x, quart_z)
-    }
-
     /// Shared Bedrock-backend motion-blocking heights, cached by the Bedrock
     /// owner. Native structure queries use the dedicated column-mode sampler.
     #[cfg(feature = "bedrock-worldgen")]

@@ -15,10 +15,12 @@ use unastar_noise::features::kinds::nether::column_can_place_at;
 use unastar_noise::features::{BlockPos as JavaPos, FeatureRandom, FeatureWorld, JavaBlock};
 use unastar_noise::nether_settings::SEA_LEVEL;
 
+use super::super::JavaDimension;
 use super::super::generated::{NETHER_FOSSILS, STRUCTURE_TEMPLATES, bb, props};
-use super::super::java_view::{JavaView, to_bedrock, to_java};
+use super::super::java_view::{JavaView, nether_biome_of, to_bedrock, to_java};
 use super::super::structures::{place_state, world_pos};
 use super::super::world::{BlockPos, BlockWorld, Ctx};
+use crate::world::ChunkPos;
 
 /// BDS has one column feature where Java places small columns 4 times and
 /// large ones twice.
@@ -34,7 +36,13 @@ fn java_side<'c, W: BlockWorld>(
 ) -> (JavaView<'c, W>, FeatureRandom, JavaPos) {
     let rng = FeatureRandom::new(i64::from(ctx.rng.next_u32()));
     let from = pos.y.min(ctx.world.max_y() - 1);
-    let world = JavaView::new(&mut *ctx.world, ctx.seed, pos.x >> 4, pos.z >> 4);
+    let world = JavaView::new(
+        &mut *ctx.world,
+        JavaDimension::Nether,
+        ctx.seed,
+        ChunkPos::new(pos.x >> 4, pos.z >> 4),
+        &nether_biome_of,
+    );
     (world, rng, to_java(BlockPos { y: from, ..pos }))
 }
 

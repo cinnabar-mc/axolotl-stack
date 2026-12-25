@@ -1,5 +1,5 @@
-//! Runs every feature and every overworld feature rule BDS ships, by
-//! identifier, on authored terrain with fixed seeds.
+//! Runs every feature and every feature rule BDS ships, by identifier, on
+//! authored terrain with fixed seeds.
 //!
 //! The terrain offers what the definitions ask for (soil, sand, snow, water,
 //! caves, trunks, ores' host rock), so a feature that never places anything
@@ -25,7 +25,7 @@ use unastar::world::generator::bedrock::rng::BedrockRandom;
 use unastar::world::generator::bedrock::world::{BlockPos, BlockWorld, Ctx, NoiseSource};
 use unastar::world::generator::proto::DenseBlocks;
 use unastar::world::generator::region::SLOT_OFFSETS;
-use unastar::world::generator::{DecorationRegion, ProtoChunk, QuartBiomes};
+use unastar::world::generator::{DecorationRegion, JavaDimension, ProtoChunk, QuartBiomes};
 use unastar_packs::nbt;
 use unastar_packs::packs::{Family, PackStack};
 
@@ -295,6 +295,12 @@ fn forest(name: &'static str, log: &str, leaves: &str) -> Terrain {
 
 fn terrains() -> Vec<Terrain> {
     let netherrack = block("minecraft:netherrack");
+    let ground = [
+        block("minecraft:basalt"),
+        bb::CRIMSON_NYLIUM,
+        bb::WARPED_NYLIUM,
+        block("minecraft:soul_sand"),
+    ];
     vec![
         meadow(),
         Terrain::new("desert", "minecraft:desert", |_, y, _| match y {
@@ -340,6 +346,17 @@ fn terrains() -> Vec<Terrain> {
             MIN_Y => bb::BEDROCK,
             ..64 => netherrack,
             _ => bb::AIR,
+        }),
+        // A cavern of the Nether: a floor with steps in strips of basalt, both
+        // kinds of nylium and soul sand, under a ceiling.
+        Terrain::new("cavern", "minecraft:soulsand_valley", move |x, y, z| {
+            let floor = 40 + ((x >> 2) & 1);
+            match y {
+                MIN_Y => bb::BEDROCK,
+                _ if y == floor => ground[((z >> 2) & 3) as usize],
+                ..80 if y < floor || y >= 70 => netherrack,
+                _ => bb::AIR,
+            }
         }),
         forest("oak forest", "minecraft:oak_log", "minecraft:oak_leaves"),
         forest("jungle", "minecraft:jungle_log", "minecraft:jungle_leaves"),
@@ -547,7 +564,15 @@ const JUNGLE: &str = "select_jungle_tree_feature";
 /// The features BDS ships no definition for: what ours write, and the shipped
 /// features they place.
 #[rustfmt::skip]
-const BUILT_INS: [(&str, &[&str], &[&str]); 76] = [
+const BUILT_INS: [(&str, &[&str], &[&str]); 84] = [
+    ("_basalt_pillar_feature", &["basalt"], &[]),
+    ("_huge_crimson_fungus_feature", &["crimson_stem", "nether_wart_block", "shroomlight", "weeping_vines"], &[]),
+    ("_huge_warped_fungus_feature", &["warped_stem", "warped_wart_block", "shroomlight"], &[]),
+    ("_twisting_vines_cluster_feature", &["twisting_vines"], &[]),
+    ("_weeping_vines_cluster_feature", &["weeping_vines", "nether_wart_block"], &[]),
+    ("basalt_columns_feature", &["basalt"], &[]),
+    ("delta_feature", &["lava", "magma"], &[]),
+    ("nether_fossil_feature", &["bone_block", "dried_ghast"], &[]),
     ("azalea_root_system_feature", &["dirt_with_roots", "hanging_roots"], &["azalea_tree_feature"]),
     ("bamboo_feature", &["bamboo"], &[]),
     ("brown_mushroom_feature", &["brown_mushroom"], &[]),
@@ -769,11 +794,20 @@ fn every_shipped_feature_places_blocks() {
 
 #[test]
 fn every_overworld_rule_places_its_feature_in_its_biomes() {
-    on_a_big_stack(|| {
+    every_rule_places_its_feature_in_its_biomes(JavaDimension::Overworld);
+}
+
+#[test]
+fn every_nether_rule_places_its_feature_in_its_biomes() {
+    every_rule_places_its_feature_in_its_biomes(JavaDimension::Nether);
+}
+
+fn every_rule_places_its_feature_in_its_biomes(dimension: JavaDimension) {
+    on_a_big_stack(move || {
         let terrains = terrains();
         let definitions = Definitions::load();
         let mut wrong = Vec::new();
-        for rule in &generated::RULES {
+        for rule in generated::RULES.iter().filter(|r| r.dimension == dimension) {
             let biomes: Vec<u16> = (0..256u16)
                 .filter(|&id| rule.biomes[usize::from(id) / 64] >> (id % 64) & 1 == 1)
                 .collect();

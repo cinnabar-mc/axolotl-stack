@@ -525,6 +525,32 @@ mod tests {
         s.def().name
     }
 
+    /// Without bastions the rolls that chose one stay empty: fortresses do not
+    /// become more common than the two in five they are in vanilla.
+    #[test]
+    fn a_structure_left_out_gives_its_rolls_to_nobody() {
+        use crate::features::generated::NETHER_BIOMES;
+        let ctx = Plains {
+            seed: 12345,
+            biome: biome_index("minecraft:nether_wastes").unwrap(),
+        };
+        let fortresses =
+            StructureManager::new(NETHER_BIOMES).excluding(|name| name != "minecraft:fortress");
+        let nothing = StructureManager::new(NETHER_BIOMES).excluding(|_| true);
+        let mut starts = 0;
+        // Ten by ten regions of 27 chunks, one roll each.
+        for cx in 0..270 {
+            for cz in 0..270 {
+                for start in fortresses.starts_in_chunk(&ctx, cx, cz).iter() {
+                    assert_eq!(name(start), "minecraft:fortress");
+                    starts += 1;
+                }
+                assert!(nothing.starts_in_chunk(&ctx, cx, cz).is_empty());
+            }
+        }
+        assert!((25..=55).contains(&starts), "{starts} of 100 rolls");
+    }
+
     /// Over a 12x12 region grid of chunks, plains villages appear about once per
     /// 34-chunk village region and every start's chunk is its set's placement chunk.
     #[test]

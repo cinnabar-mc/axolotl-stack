@@ -1843,7 +1843,8 @@ pub const BUILTIN_BLOCKS: &[(&str, Spec)] = &[
             "minecraft:black_terracotta",
         ]),
     ),
-    // The Nether (`builtin/nether.rs`)
+    // The Nether (`nether_noise.rs`, `builtin/nether.rs`)
+    ("NETHERRACK", State("minecraft:netherrack", &[])),
     ("CRIMSON_NYLIUM", State("minecraft:crimson_nylium", &[])),
     ("WARPED_NYLIUM", State("minecraft:warped_nylium", &[])),
     (

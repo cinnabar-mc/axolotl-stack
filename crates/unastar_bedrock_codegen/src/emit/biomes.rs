@@ -141,8 +141,7 @@ fn adjustment(em: &mut Emitter<'_>, biome: &Biome, a: &MaterialAdjustment) -> Re
     }))
 }
 
-/// The Nether's biomes at their places in the climate noises, in the shared
-/// noise core's units: ten-thousandths, truncated.
+/// Where the packs put the Nether's biomes in its climate noises.
 fn nether_climate(em: &Emitter<'_>) -> Result<TokenStream> {
     let mut points = Vec::new();
     for biome in em.model.biomes_in(Dimension::Nether) {
@@ -159,19 +158,20 @@ fn nether_climate(em: &Emitter<'_>) -> Result<TokenStream> {
             weirdness,
             weight,
         } = point;
-        // The noise core has continents, erosion and depth in place of it.
-        if altitude != 0.0 {
+        // With every biome at 0 these two noises never decide, so nobody could
+        // measure them.
+        if altitude != 0.0 || weirdness != 0.0 {
             return Err(Error::data(
                 &biome.source,
-                format!("target_altitude {altitude} has no noise"),
+                "target_altitude and target_weirdness are only known to be 0",
             ));
         }
-        let [temperature, humidity, weirdness, weight] =
-            [temperature, humidity, weirdness, weight].map(|v| (v * 10_000.0) as i64);
         let id = biome.id;
         points.push(quote!(ClimatePoint {
             biome: #id,
-            parameters: [#temperature, #humidity, 0i64, 0i64, 0i64, #weirdness, #weight],
+            temperature: #temperature,
+            humidity: #humidity,
+            weight: #weight,
         }));
     }
     let count = points.len();

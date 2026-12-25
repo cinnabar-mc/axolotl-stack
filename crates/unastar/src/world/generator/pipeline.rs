@@ -71,6 +71,13 @@ pub trait Generator: Send + Sync + 'static {
     /// Bedrock biome id for a generator-native biome.
     fn bedrock_biome(&self, biome: NativeBiome) -> u32;
 
+    /// Bedrock biome ids of a chunk by block column (`z * 16 + x`), from a
+    /// generator whose biomes are finer than the quarts of its protos and the
+    /// same at every height.
+    fn column_biomes(&self, _pos: ChunkPos) -> Option<[u32; 256]> {
+        None
+    }
+
     /// World spawn inside `bounds`. `chunk_at` returns finished chunks (decorated, with
     /// biomes, all air outside `bounds`) for generators that search the generated
     /// terrain; a search centres itself inside `bounds`.
@@ -287,6 +294,9 @@ impl ChunkPipeline {
                 generator.bedrock_biome(biome)
             }
         });
+        if let Some(biomes) = generator.column_biomes(pos) {
+            chunk.set_column_biomes(&biomes);
+        }
         chunk.x = pos.x;
         chunk.z = pos.z;
         chunk

@@ -39,7 +39,7 @@ impl Decorator {
 
     /// The decorator that runs the feature rules of `dimension`.
     pub fn for_dimension(seed: i64, dimension: JavaDimension) -> Self {
-        let level_seed = seed as u32 ^ (seed >> 32) as u32;
+        let level_seed = super::level_seed(seed);
         let mut population = BedrockRandom::new(level_seed);
         let population_x = population.next_non_negative_int() as u32 | 1;
         let population_z = population.next_non_negative_int() as u32 | 1;

@@ -64,8 +64,9 @@ impl NativeBiomes {
 }
 
 macro_rules! secondary_stage {
-    ($method:ident, $cells:ident, $router:ident, $settings:ident) => {
+    ($method:ident, $router:ident, $settings:ident) => {
         pub(super) fn $method(&self, pos: ChunkPos, stage: JavaTerrainStage) -> ProtoChunk {
+            use noise::$router as router;
             use noise::$settings as settings;
             let _noise = profile::scope(Stage::Noise);
             let source = self.terrain_source(pos);
@@ -76,24 +77,10 @@ macro_rules! secondary_stage {
             if stage == JavaTerrainStage::Biomes {
                 return self.biomes_stage(pos, biomes);
             }
-            let dense = self.$cells(pos, &source);
-            self.finish_native_stage(pos, stage, dense, biomes, &source, |_, y, _| {
-                Some(disabled_aquifer(
-                    y,
-                    settings::SEA_LEVEL,
-                    settings::DEFAULT_FLUID,
-                ))
-            })
-        }
-
-        /// Noise-stage blocks: interpolated density cells and the dimension's
-        /// sea, before surfaces and carvers.
-        pub(super) fn $cells<N: NoiseSource>(&self, pos: ChunkPos, source: &N) -> DenseBlocks {
-            use noise::$router as router;
-            use noise::$settings as settings;
-            let flat = router::FlatCacheGrid::new_native(pos.x, pos.z, source);
-            let columns = router::ColumnContextGrid::new_native(pos.x, pos.z, source, &flat);
-            let mut sampler = router::NativeCellSampler::new(pos.x, pos.z, &flat, &columns, source);
+            let flat = router::FlatCacheGrid::new_native(pos.x, pos.z, &source);
+            let columns = router::ColumnContextGrid::new_native(pos.x, pos.z, &source, &flat);
+            let mut sampler =
+                router::NativeCellSampler::new(pos.x, pos.z, &flat, &columns, &source);
             let mut dense = DenseBlocks::filled_with_bounds(
                 u32::from(states::AIR.0),
                 BlockStateSpace::Java,
@@ -136,7 +123,13 @@ macro_rules! secondary_stage {
                     }
                 }
             }
-            dense
+            self.finish_native_stage(pos, stage, dense, biomes, &source, |_, y, _| {
+                Some(disabled_aquifer(
+                    y,
+                    settings::SEA_LEVEL,
+                    settings::DEFAULT_FLUID,
+                ))
+            })
         }
     };
 }
@@ -272,18 +265,8 @@ impl JavaGenerator {
         dense
     }
 
-    secondary_stage!(
-        generate_nether_native,
-        nether_native_cells,
-        nether_compiled,
-        nether_settings
-    );
-    secondary_stage!(
-        generate_end_native,
-        end_native_cells,
-        end_compiled,
-        end_settings
-    );
+    secondary_stage!(generate_nether_native, nether_compiled, nether_settings);
+    secondary_stage!(generate_end_native, end_compiled, end_settings);
 
     pub(super) fn biomes_stage(&self, pos: ChunkPos, mut biomes: QuartBiomes) -> ProtoChunk {
         biomes.set_block_bounds(self.options.dimension.block_bounds());

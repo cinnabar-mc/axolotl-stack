@@ -17,6 +17,9 @@ pub struct RegionWorld<'a, R: WorldGenRegion> {
     min_z: i32,
     heightmap: Box<[i16; SPAN * SPAN]>,
     top_solid: Box<[i16; SPAN * SPAN]>,
+    /// The origin chunk's biomes by block column, where they are known finer
+    /// than the region's quarts.
+    column_biomes: Option<[u16; 256]>,
 }
 
 impl<'a, R: WorldGenRegion> RegionWorld<'a, R> {
@@ -28,7 +31,14 @@ impl<'a, R: WorldGenRegion> RegionWorld<'a, R> {
             min_z: (origin.z - 1) * 16,
             heightmap: Box::new([UNKNOWN; SPAN * SPAN]),
             top_solid: Box::new([UNKNOWN; SPAN * SPAN]),
+            column_biomes: None,
         }
+    }
+
+    /// With the origin chunk's biomes per block column (`z * 16 + x`).
+    pub(super) fn with_column_biomes(mut self, biomes: [u16; 256]) -> Self {
+        self.column_biomes = Some(biomes);
+        self
     }
 
     /// Below-top writes cannot change a known height. A new occupied top is
@@ -144,6 +154,13 @@ impl<R: WorldGenRegion> BlockWorld for RegionWorld<'_, R> {
     fn biome(&self, p: BlockPos) -> u16 {
         if self.column(p.x, p.z).is_none() {
             return u16::MAX;
+        }
+        let (x, z) = (p.x - self.min_x - 16, p.z - self.min_z - 16);
+        if let Some(biomes) = &self.column_biomes
+            && (0..16).contains(&x)
+            && (0..16).contains(&z)
+        {
+            return biomes[(z * 16 + x) as usize];
         }
         self.region.biome_at(p.x >> 2, p.y >> 2, p.z >> 2)
     }

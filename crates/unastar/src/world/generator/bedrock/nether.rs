@@ -1,51 +1,49 @@
 //! The Bedrock-style Nether.
 //!
-//! Terrain is the shared Java-exact noise, as in the Overworld (decision
-//! 0053). From there on BDS's packs decide: the biomes by their
-//! `minecraft:multinoise_generation_rules`, the surfaces, the carver and the
-//! feature rules. What generates in a vanilla Nether but is not in the packs
-//! (ores, glowstone, springs, fire, fortresses, ...) follows Java, through
-//! [`JavaView`].
+//! Terrain and biomes are BDS's own, block for block ([`NetherNoise`]). From
+//! there on BDS's packs decide: the surfaces, the carver and the feature rules.
+//! What generates in a vanilla Nether but is not in the packs (ores, glowstone,
+//! springs, fire, fortresses, ...) follows Java, through [`JavaView`].
 //!
 //! Everything here is a pure function of the seed and the position: chunks
 //! generate in any order.
 //!
-//! **unmeasured: to confirm by BDS fixture**: that the noise is the same, the
-//! lookup of the nearest biome, the bedrock layers, and how much of what the
-//! packs leave out BDS places, and when.
+//! **unmeasured: to confirm by BDS fixture**: the random behind the caves, the
+//! surface noises and the bedrock columns, and in which order BDS places what
+//! the packs leave out.
 
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use unastar_noise::features::decorate::{
-    BiomeSet as JavaBiomeSet, NoStructures, StepHook, decorate_chunk,
-};
-use unastar_noise::features::generated::{DimensionFeatures, NETHER_FEATURES, PLACED_NAMES};
-use unastar_noise::features::{FeatureRandom, FeatureWorld, JavaState};
+use unastar_noise::features::JavaState;
+use unastar_noise::features::decorate::BiomeSet as JavaBiomeSet;
+use unastar_noise::features::generated::{DimensionFeatures, NETHER_FEATURES};
+use unastar_noise::java_blocks::BEDROCK_STATE_CLASSES;
 use unastar_noise::nether_settings::{HEIGHT, MIN_Y, SEA_LEVEL};
 use unastar_noise::profile::{self, Stage};
 use unastar_noise::structures::template_data::TEMPLATES_EMBEDDED;
 
 use super::adapter::RegionWorld;
 use super::decorate::Decorator;
-use super::generated::{self, NETHER_CLIMATE, props};
+use super::generated::{self, props};
 use super::generator::Column;
-use super::java_view::{JavaView, java_nether_biome};
+use super::java_view::{self, JavaView, java_nether_biome, nether_biome_of};
+use super::nether_noise::NetherNoise;
 use super::rng::BedrockRandom;
 use super::surface::{self, ColumnInput, SurfaceNoises};
-use super::world::BlockWorld;
 use super::{BiomeSet, geology};
 use crate::world::chunk::Chunk;
 use crate::world::generator::proto::{DenseBlocks, QUARTS_Y};
+use crate::world::generator::spawn::java_spawn;
 use crate::world::generator::structures::{JavaStructures, NativeStructureSource};
 use crate::world::generator::{
-    DecorationRegion, Generator, JavaDimension, JavaGenerationOptions, JavaGenerator, NativeBiome,
-    ProtoChunk, QuartBiomes, SpawnPoint, WorldGenRegion,
+    DecorationRegion, Generator, JavaDimension, NativeBiome, ProtoChunk, QuartBiomes, SpawnPoint,
+    WorldGenRegion,
 };
 use crate::world::{ChunkPos, WorldBounds};
 
 /// Blocks of the Nether. Bedrock's ends at the roof; Java's is as high again.
-const BOUNDS: Range<i32> = MIN_Y..MIN_Y + HEIGHT;
+pub(super) const BOUNDS: Range<i32> = MIN_Y..MIN_Y + HEIGHT;
 
 /// Java's placed features that the packs have a rule for. The others in
 /// Java's Nether biomes are placed as in Java.
@@ -65,24 +63,9 @@ const IN_THE_PACKS: [&str; 13] = [
     "minecraft:weeping_vines",
 ];
 
-/// Java's Nether features without those of [`IN_THE_PACKS`]. The others keep
-/// their indices, and with them Java's random streams.
-static UNLISTED_FEATURES: LazyLock<DimensionFeatures> = LazyLock::new(|| {
-    let listed = |step: usize, index: u16| {
-        let id = NETHER_FEATURES.steps[step][usize::from(index)];
-        IN_THE_PACKS.contains(&PLACED_NAMES[usize::from(id)])
-    };
-    DimensionFeatures {
-        steps: NETHER_FEATURES.steps,
-        biome_steps: std::array::from_fn(|biome| {
-            std::array::from_fn(|step| {
-                let features = NETHER_FEATURES.biome_steps[biome][step].iter().copied();
-                let unlisted: Vec<u16> = features.filter(|&index| !listed(step, index)).collect();
-                &*unlisted.leak()
-            })
-        }),
-    }
-});
+/// Java's Nether features without those of [`IN_THE_PACKS`].
+static UNLISTED_FEATURES: LazyLock<DimensionFeatures> =
+    LazyLock::new(|| java_view::without(&NETHER_FEATURES, &IN_THE_PACKS));
 
 /// Java's structures that do not generate here. The packs place the fossils.
 /// Bastions and ruined portals are built from Java's templates, which only
@@ -94,22 +77,10 @@ fn excluded_structure(name: &str) -> bool {
     name == "minecraft:nether_fossil" || (from_templates && !TEMPLATES_EMBEDDED)
 }
 
-/// The biome nearest to a climate; of equally near ones the first by name.
-fn nearest_biome(climate: &[i64; 7]) -> u16 {
-    NETHER_CLIMATE
-        .iter()
-        .min_by_key(|point| {
-            let axes = point.parameters.iter().zip(climate);
-            axes.map(|(at, wanted)| (at - wanted).pow(2)).sum::<i64>()
-        })
-        .expect("the packs have Nether biomes")
-        .biome
-}
-
-/// BDS-data-driven biomes, surfaces, carver and features over the shared
-/// Nether noise.
+/// BDS's Nether noise under the packs' surfaces, carver and features.
 pub struct BedrockNether {
-    core: JavaGenerator,
+    seed: i64,
+    noise: NetherNoise,
     structures: JavaStructures,
     surface_noises: SurfaceNoises,
     decorator: Decorator,
@@ -117,33 +88,23 @@ pub struct BedrockNether {
 
 impl BedrockNether {
     pub fn new(seed: i64) -> Self {
+        let decorator = Decorator::for_dimension(seed, JavaDimension::Nether);
         Self {
-            core: JavaGenerator::with_options(
-                seed,
-                JavaGenerationOptions {
-                    dimension: JavaDimension::Nether,
-                    generate_structures: false,
-                    biome_features: false,
-                },
-            ),
+            seed,
+            noise: NetherNoise::new(seed),
             structures: JavaStructures::new(JavaDimension::Nether).excluding(excluded_structure),
             surface_noises: SurfaceNoises::new(seed),
-            decorator: Decorator::for_dimension(seed, JavaDimension::Nether),
+            decorator,
         }
     }
 
-    /// Bedrock id of the biome of a quart column: the Nether's biomes are the
-    /// same at every height.
-    fn biome(&self, quart_x: i32, quart_z: i32) -> u16 {
-        nearest_biome(&self.core.nether_climate(quart_x, quart_z))
-    }
-
-    fn biomes(&self, pos: ChunkPos) -> QuartBiomes {
-        let _biomes = profile::scope(Stage::Biomes);
+    /// The biomes of a chunk's quarts, for what does not look closer.
+    fn quart_biomes(&self, pos: ChunkPos) -> QuartBiomes {
         let mut biomes = QuartBiomes::filled(0);
         for qz in 0..4 {
             for qx in 0..4 {
-                let id = self.biome(pos.x * 4 + qx as i32, pos.z * 4 + qz as i32);
+                let (x, z) = (pos.x * 4 + qx as i32, pos.z * 4 + qz as i32);
+                let id = self.noise.quart_biome(x, z);
                 for qy in 0..QUARTS_Y {
                     biomes.set(qx, qy, qz, id);
                 }
@@ -152,21 +113,23 @@ impl BedrockNether {
         biomes
     }
 
-    /// Noise blocks under their biomes' surfaces, between two layers of
-    /// bedrock.
-    fn surface_blocks(&self, pos: ChunkPos, biomes: &QuartBiomes) -> DenseBlocks {
-        let mut blocks = self.core.nether_noise_blocks(pos);
-        blocks.convert_to_bedrock();
+    /// Noise blocks under the surfaces of `biomes` (by `z * 16 + x`), between
+    /// two layers of bedrock.
+    fn surface_blocks(&self, pos: ChunkPos, biomes: &[u16; 256]) -> DenseBlocks {
+        let mut blocks = {
+            let _noise = profile::scope(Stage::Noise);
+            self.noise.blocks(pos)
+        };
         let _surface = profile::scope(Stage::Surface);
         let population_seed = self.decorator.chunk_seed(pos.x, pos.z);
         let mut rng = BedrockRandom::new(population_seed);
         for z in 0..16u8 {
             for x in 0..16u8 {
+                let biome = biomes[usize::from(z) * 16 + usize::from(x)];
                 let input = ColumnInput {
                     x: pos.x * 16 + i32::from(x),
                     z: pos.z * 16 + i32::from(z),
-                    biome: generated::biome(biomes.at_block(x, MIN_Y, z))
-                        .expect("the climate table names shipped biomes"),
+                    biome: generated::biome(biome).expect("the climate table names shipped biomes"),
                     sea_level: SEA_LEVEL,
                     // Only mountains look at their neighbours.
                     neighbour_heights: [0; 4],
@@ -182,54 +145,22 @@ impl BedrockNether {
         );
         blocks
     }
-
-    /// Structures and features of the chunk `origin` that the packs do not
-    /// list. Java goes step by step, structures first; in the Nether every
-    /// structure belongs to a step no later than the first of these features.
-    fn decorate_unlisted<W: BlockWorld>(
-        &self,
-        world: &mut W,
-        origin: ChunkPos,
-        biomes: JavaBiomeSet,
-    ) {
-        let seed = self.core.seed;
-        let mut world = JavaView::new(world, seed, origin.x, origin.z);
-        let context = self.structures.context(seed, self);
-        let mut structures = self
-            .structures
-            .manager
-            .decoration_hook(&context, origin.x, origin.z);
-        let mut rng = FeatureRandom::new(0);
-        let decoration_seed = rng.set_decoration_seed(seed, origin.x * 16, origin.z * 16);
-        for step in 0..UNLISTED_FEATURES.steps.len() {
-            structures.place_structures(&mut world, &mut rng, decoration_seed, step);
-        }
-        // As an object, so that Java's features are not compiled once more.
-        let world: &mut dyn FeatureWorld = &mut world;
-        decorate_chunk(
-            world,
-            &UNLISTED_FEATURES,
-            origin.x,
-            origin.z,
-            biomes,
-            &mut NoStructures,
-        );
-    }
 }
 
 impl NativeStructureSource for BedrockNether {
     fn noise_biome(&self, quart_x: i32, _quart_y: i32, quart_z: i32) -> u8 {
-        java_nether_biome(self.biome(quart_x, quart_z)).expect("Java has the Nether's biomes")
+        java_nether_biome(self.noise.quart_biome(quart_x, quart_z))
+            .expect("Java has the Nether's biomes")
     }
 
     fn base_column(&self, x: i32, z: i32, out: &mut [JavaState]) {
-        self.core.base_column(x, z, out);
+        self.noise.java_column(x, z, out);
     }
 }
 
 impl Generator for BedrockNether {
     fn seed(&self) -> i64 {
-        self.core.seed
+        self.seed
     }
 
     fn world_bounds(&self) -> Range<i32> {
@@ -237,14 +168,21 @@ impl Generator for BedrockNether {
     }
 
     fn generate_proto(&self, pos: ChunkPos) -> ProtoChunk {
-        let biomes = self.biomes(pos);
-        let mut chunk = self.surface_blocks(pos, &biomes).to_chunk(pos);
+        let columns = {
+            let _biomes = profile::scope(Stage::Biomes);
+            self.noise.biomes(pos)
+        };
+        let mut chunk = self.surface_blocks(pos, &columns).to_chunk(pos);
         chunk.set_block_bounds(BOUNDS);
         let mut present = BiomeSet::default();
-        for &id in biomes.as_slice() {
+        for id in columns {
             present.insert(id);
         }
-        let mut proto = ProtoChunk { pos, chunk, biomes };
+        let mut proto = ProtoChunk {
+            pos,
+            chunk,
+            biomes: self.quart_biomes(pos),
+        };
         self.decorator.carve(&mut proto, pos.x, pos.z, &present);
         proto
     }
@@ -255,21 +193,34 @@ impl Generator for BedrockNether {
 
     fn decorate(&self, region: &mut DecorationRegion<'_>) {
         let origin = region.origin();
-        // The packs' rules ask for the chunk's biomes, Java's features also
-        // for those of the eight chunks around it.
+        let columns = self.noise.biomes(origin);
         let mut own = BiomeSet::default();
+        for id in columns {
+            own.insert(id);
+        }
+        // Java's features also ask for the biomes of the eight chunks around.
         let mut around = JavaBiomeSet::default();
         for qz in -4..8 {
             for qx in -4..8 {
                 let id = region.biome_at(origin.x * 4 + qx, MIN_Y >> 2, origin.z * 4 + qz);
                 around.insert(java_nether_biome(id).expect("Java has the Nether's biomes"));
-                if (0..4).contains(&qx) && (0..4).contains(&qz) {
-                    own.insert(id);
-                }
             }
         }
-        let mut world = RegionWorld::new(region);
-        self.decorate_unlisted(&mut world, origin, around);
+        let mut world = RegionWorld::new(region).with_column_biomes(columns);
+        java_view::decorate(
+            &mut JavaView::new(
+                &mut world,
+                JavaDimension::Nether,
+                self.seed,
+                origin,
+                &nether_biome_of,
+            ),
+            &self.structures,
+            self,
+            &UNLISTED_FEATURES,
+            origin,
+            around,
+        );
         self.decorator
             .decorate(&mut world, origin.x, origin.z, &own);
     }
@@ -282,37 +233,20 @@ impl Generator for BedrockNether {
         u32::from(biome)
     }
 
+    fn column_biomes(&self, pos: ChunkPos) -> Option<[u32; 256]> {
+        Some(self.noise.biomes(pos).map(u32::from))
+    }
+
+    /// Nobody spawns in the Nether first; the search is only bounded.
     fn find_spawn(&self, chunk_at: &dyn Fn(ChunkPos) -> Chunk, bounds: WorldBounds) -> SpawnPoint {
-        self.core.find_spawn(chunk_at, bounds)
+        java_spawn((0, 0), bounds, chunk_at, &BEDROCK_STATE_CLASSES)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The packs' climate points are Java's, so the two lookups agree except
-    /// where two biomes are equally near.
-    #[test]
-    fn biomes_are_where_java_has_them() {
-        let nether = BedrockNether::new(12345);
-        let mut seen = BiomeSet::default();
-        let mut ties = 0;
-        for i in 0..4_096 {
-            let (qx, qz) = ((i % 64) * 23 - 700, (i / 64) * 29 - 900);
-            let climate = nether.core.nether_climate(qx, qz);
-            let ours = nearest_biome(&climate);
-            seen.insert(ours);
-            let java = unastar_noise::nether_biome_source::Search::new().find(&climate);
-            if u32::from(ours) != java.data().bedrock_id {
-                ties += 1;
-            }
-        }
-        assert!(ties <= 4, "{ties} of 4096 biomes differ from Java's");
-        for point in &NETHER_CLIMATE {
-            assert!(seen.contains(point.biome), "no biome {}", point.biome);
-        }
-    }
+    use unastar_noise::features::generated::PLACED_NAMES;
 
     /// Every feature we take over from the packs exists in Java's Nether, and
     /// leaving them out leaves the others in.
