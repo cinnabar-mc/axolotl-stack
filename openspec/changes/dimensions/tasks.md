@@ -161,10 +161,10 @@ Files: `entity/dragon/` (new), `entity/end_crystal.rs` (new), `server/game/boss_
 5 for the exit portal and gateways; the actors can start now. Needs: Q21.
 
 - [ ] 10.1 Claims for the lane's rows
-- [ ] 10.2 End crystals: placing, exploding, beams; the pillars' crystals from the generator
-- [ ] 10.3 The dragon: parts, phases, flight, breath and fireball, damage by part, healing; compared with Q21's timeline
-- [ ] 10.4 `DragonFight` (server-wide, holds `ActorRef`): first arrival, boss bar for players in range, death, experience, egg, exit portal, gateways, respawn by four crystals; survives a restart in any phase
-- [ ] 10.5 The egg teleports; the bed kills; a player that disconnects or dies in the fight gets the bar back
+- [ ] 10.2 End crystals: placing, exploding, beams (`feat/end-in-play`); healing (done, `entity/dragon/crystals.rs`); the pillars' crystals with 10.4
+- [ ] 10.3 The dragon: parts, phases, flight, breath and fireball, damage by part, healing (done, `entity/dragon/`); compared with Q21's timeline (open)
+- [ ] 10.4 As [dragon-fight.md](dragon-fight.md) says: `DragonFight` (server-wide, holds `ActorRef`): first arrival, boss bar for players in range, death, experience, egg, exit portal, gateways, respawn by four crystals; survives a restart in any phase
+- [ ] 10.5 The egg teleports (done, `server/game/dragon_egg.rs`); the bed kills (explosions hurt it by part; beds with 11); a player that disconnects or dies in the fight gets the bar back (done, `entity/mob/boss/bar.rs`)
 
 ## 11. Rules of the dimensions
 

@@ -232,13 +232,16 @@ fn players_in_range_see_the_boss_bar() {
     let wither = a.adult(WITHER, GROUND);
     a.ticks(1);
     let shown = bars(&mut a);
-    let name = "%entity.wither.name".to_owned();
+    let name = "entity.wither.name".to_owned();
     assert_eq!(shown, [(BarEvent::Add, name, 1.0 / 300.0)]);
     grow_up(&mut a, wither);
     a.ticks(1);
     let shown = bars(&mut a);
-    assert!(shown.iter().all(|bar| bar.0 == BarEvent::UpdatePercent));
-    assert!(shown.is_sorted_by(|a, b| a.2 < b.2), "{shown:?}");
+    // Its health as it grows, and all of it again every 21 ticks.
+    let (whole, health): (Vec<_>, Vec<_>) = shown.iter().partition(|bar| bar.0 == BarEvent::Add);
+    assert!((8..=10).contains(&whole.len()), "{shown:?}");
+    assert!(health.len() >= 18 && health.iter().all(|bar| bar.0 == BarEvent::UpdatePercent));
+    assert!(shown.is_sorted_by(|a, b| a.2 <= b.2), "{shown:?}");
     assert_eq!(shown.last().unwrap().2, 1.0);
 
     a.world().entity_mut(wither).remove::<MobBrain>();

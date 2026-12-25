@@ -3,13 +3,16 @@
 //!
 //! A player in range whose client was sent the boss gets `BossEvent` `Add`, and
 //! `Remove` once they leave, their client loses the boss or it is gone; between
-//! them a change of the health or the name is sent once a tick at most. No capture shows a boss bar. Provisional:
-//! the distance runs from the boss's feet to the player's eyes, the bar is
-//! purple without notches, and a boss without a name shows its translation
-//! key, as death messages name it. `should_darken_sky` is not sent: the
-//! packet has no field for it.
+//! them a change of the health or the name is sent once a tick at most.
+//!
+//! BDS 1.26.51 sends the ender dragon's bar purple, as
+//! `entity.ender_dragon.name`, and `Add` again about every 21 ticks (Q21 in
+//! `docs/research/dimensions-bds-1.26.51.md`), so all three hold for every boss
+//! here. Provisional: the distance runs from the boss's feet to the player's
+//! eyes, the bar has no notches, and changes between two `Add` are sent at once.
+//! `should_darken_sky` is not sent: the packet has no field for it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::{
@@ -18,6 +21,7 @@ use jolyne::valentine::types::{
 use jolyne::valentine::{BossEventPacket, McpePacket};
 use unastar_data::actor_components::body;
 
+use crate::ecs::TickCounter;
 use crate::entity::components::{ActorViewers, Health, Player, PlayerSession, Position, RuntimeId};
 use crate::entity::definition::{ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::MobKind;
@@ -37,13 +41,17 @@ pub struct BossConfig {
 #[derive(Resource, Debug, Default)]
 pub struct BossBars(HashMap<Entity, Bar>);
 
+/// Ticks until a player who sees a bar is sent `Add` for it again.
+const REPEAT_TICKS: u64 = 21;
+
 #[derive(Debug, Clone, PartialEq)]
 struct Bar {
     actor: i64,
     name: String,
     /// The share of its health the boss has left.
     health: f32,
-    viewers: HashSet<Entity>,
+    /// Who sees it, and the tick they are sent `Add` again.
+    viewers: HashMap<Entity, u64>,
 }
 
 impl Bar {
@@ -65,12 +73,15 @@ impl Bar {
     }
 
     /// Bring everyone who saw `before` or sees this bar up to date.
-    fn show(&self, world: &World, before: Option<&Bar>) {
-        for &viewer in &self.viewers {
-            let Some(before) = before.filter(|bar| bar.viewers.contains(&viewer)) else {
+    fn show(&mut self, world: &World, before: Option<&Bar>, now: u64) {
+        let mut viewers = std::mem::take(&mut self.viewers);
+        for (&viewer, again) in &mut viewers {
+            let seen = before.and_then(|bar| Some((bar, *bar.viewers.get(&viewer)?)));
+            let Some((before, due)) = seen.filter(|(_, due)| now < *due) else {
                 self.send(world, viewer, EnumsBossEventUpdateType::Add);
                 continue;
             };
+            *again = due;
             if before.health.to_bits() != self.health.to_bits() {
                 self.send(world, viewer, EnumsBossEventUpdateType::UpdatePercent);
             }
@@ -78,11 +89,22 @@ impl Bar {
                 self.send(world, viewer, EnumsBossEventUpdateType::UpdateName);
             }
         }
-        for viewer in before.into_iter().flat_map(|bar| &bar.viewers) {
-            if !self.viewers.contains(viewer) {
+        for viewer in before.into_iter().flat_map(|bar| bar.viewers.keys()) {
+            if !viewers.contains_key(viewer) {
                 self.send(world, *viewer, EnumsBossEventUpdateType::Remove);
             }
         }
+        self.viewers = viewers;
+    }
+}
+
+/// The name of a boss without one of its own: its translation key, which death
+/// messages have after a `%`, or its name tag.
+fn name(world: &World, boss: Entity) -> String {
+    let name = actor_name(world, boss);
+    match name.strip_prefix('%') {
+        Some(key) if key.starts_with("entity.") => key.to_owned(),
+        _ => name,
     }
 }
 
@@ -103,14 +125,15 @@ pub fn sync_boss_bars(
     players: &mut QueryState<(Entity, &Position), (With<Player>, With<PlayerSession>)>,
 ) {
     let mut shown = std::mem::take(&mut world.resource_mut::<BossBars>().0);
+    let now = world.resource::<TickCounter>().current;
     let view: &World = world;
-    let bars: HashMap<Entity, Bar> = bosses
+    let mut bars: HashMap<Entity, Bar> = bosses
         .iter(view)
         .map(|(boss, config, id, feet, health, seen_by)| {
             let bar = Bar {
                 actor: id.0,
                 name: if config.name.is_empty() {
-                    actor_name(view, boss)
+                    name(view, boss)
                 } else {
                     config.name.clone()
                 },
@@ -121,18 +144,18 @@ pub fn sync_boss_bars(
                         eyes.0.distance(feet.0) <= config.hud_range
                             && seen_by.viewers.contains(player)
                     })
-                    .map(|(player, _)| player)
+                    .map(|(player, _)| (player, now + REPEAT_TICKS))
                     .collect(),
             };
             (boss, bar)
         })
         .collect();
-    for (boss, bar) in &bars {
-        bar.show(world, shown.remove(boss).as_ref());
+    for (boss, bar) in &mut bars {
+        bar.show(world, shown.remove(boss).as_ref(), now);
     }
     // The bosses that died away, were unloaded or are bosses no more.
     for bar in shown.into_values() {
-        for viewer in &bar.viewers {
+        for viewer in bar.viewers.keys() {
             bar.send(world, *viewer, EnumsBossEventUpdateType::Remove);
         }
     }
