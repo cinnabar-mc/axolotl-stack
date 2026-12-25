@@ -18,7 +18,7 @@ use jolyne::valentine::{
     ItemStackRequestPacketDataRequestDataActionsItem as Action,
     TypedServerNetIdstructRecipeNetIdTag,
 };
-use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, tag};
+use zuri_nbt::{NBTTag, tag};
 
 use super::{CONTAINERS, MAIN, Room, Slot, slot, take};
 use crate::item::ItemStack;
@@ -330,7 +330,9 @@ pub(super) struct Offer {
 
 /// The offers in the NBT of a trade screen; none a client could not read.
 pub(super) fn offers(nbt: &[u8]) -> Vec<Offer> {
-    let Ok(NBTTag::Compound(root)) = NBTTag::read(&mut &nbt[..], NetworkLittleEndian) else {
+    let Ok(NBTTag::Compound(root)) =
+        NBTTag::read(&mut &nbt[..], crate::world::block_entity::NetworkReader)
+    else {
         return Vec::new();
     };
     let Some(NBTTag::List(recipes)) = root.0.get("Recipes") else {
