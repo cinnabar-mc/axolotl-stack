@@ -1,7 +1,7 @@
-"""The `order_commands` group (X1): impulse and chain command blocks in the order of a tick. `PART=power | eight | border`.
+"""The `order_commands` group (X1): impulse and chain command blocks in the order of a tick. `PART=power | eight | few | border`.
 
 `power`: in the place of the `order` group, impulse blocks that get their power tick after tick, each noting what it can see; `eight`: eight repeating
-blocks, eight with a delay and eight impulse blocks that are due in one tick, over a restart; `border`: chains that lead into the next chunk."""
+blocks, eight with a delay and eight impulse blocks that are due in one tick, over a restart; `few`: 2 to 9 repeating blocks alone in a chunk; `border`: chains that lead into the next chunk."""
 
 import importlib.util
 import os
@@ -60,6 +60,12 @@ def extras() -> dict:
                 more['functions'][f'{kind}{n}'] = log(f'{kind}{n}')
                 more['blocks'][f'{kind}{n}'] = [(block, f'function tech/{kind}{n}', *how)]
         more['restart'] = True
+        return more
+    if part == 'few':
+        for count in range(2, 10):
+            for n in range(count):
+                more['functions'][f'few{count}-{n}'] = log(f'few{count}-{n}')
+                more['blocks'][f'few{count}-{n}'] = [('repeating_command_block', f'function tech/few{count}-{n}')]
         return more
     # West to east and back: the head in one chunk, two chain blocks behind it, the second or both in the next one.
     for name, facing in (('east', 5), ('west', 4)):

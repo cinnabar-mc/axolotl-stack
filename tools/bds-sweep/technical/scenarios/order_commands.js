@@ -149,6 +149,24 @@ if (part === 'eight') {
     },
   };
 }
+if (part === 'few') {
+  // A chunk each, the blocks set in the order of their numbers.
+  Object.assign(options, { areas: [[16, 16, 159, 47]] });
+  for (let count = 2; count < 10; count++) {
+    const names = Array.from({ length: count }, (_, n) => `few${count}-${n}`);
+    scenarios[`${count} blocks`] = {
+      origin: [16 * count, -60, 32],
+      ticks: 100,
+      build: (c) => (board(), zero(c, ['seq', 'now']), names.forEach((name, n) => load(c, name, [1 + 4 * (n % 4), 0, 1 + 4 * Math.floor(n / 4)]))),
+      each(c, t) {
+        const ran = names.filter((name) => read(`${name}.now`) === t - 1);
+        if (ran.length) c.note('order', ran.sort((a, b) => read(`${a}.seq`) - read(`${b}.seq`)).map((name) => +name.split('-')[1]).join(' '));
+        // One counter for all chunks.
+        if (count === 9) next(c, t);
+      },
+    };
+  }
+}
 if (part === 'border') {
   // The border lies between x 47 and 48: 15 and 16 of a cell at 32.
   scenarios.border = {
