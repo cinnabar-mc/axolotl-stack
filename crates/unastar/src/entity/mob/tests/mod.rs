@@ -40,7 +40,7 @@
 //! the census of BDS ([`measured_census`]), what pushes it ([`measured_pushes`]) and where it
 //! breathes ([`measured_breath`]), climbs ([`measured_climbs`]) and is hurt
 //! ([`measured_surroundings`]), how it strolls ([`measured_strolls`]) and looks
-//! ([`measured_looks`]), and
+//! ([`measured_looks`]), what it does to a player ([`measured_meetings`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
 //! [`pack_facets`], [`mob_facets`], [`shared_facets`], [`row_facets`]), and cushions
@@ -88,6 +88,7 @@ mod measured_breath;
 mod measured_census;
 mod measured_climbs;
 mod measured_looks;
+mod measured_meetings;
 mod measured_pushes;
 mod measured_strolls;
 mod measured_surroundings;

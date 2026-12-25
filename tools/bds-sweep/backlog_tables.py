@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | living | strolls | looks | surroundings | mobs | pushed | breath | climbs | handled | meeting | swimmers | natural | structures | village-records | village-children
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | living | strolls | looks | pairs | surroundings | mobs | pushed | breath | climbs | handled | meeting | swimmers | natural | structures | village-records | village-children
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -661,6 +661,34 @@ def looks() -> None:
     print(len(table), 'mobs of', sum(map(len, told['seen'].values())), 'pens')
 
 
+def pairs() -> None:
+    """M6: which mob hits which, and who keeps away from whom."""
+    sources = runs('pairs')
+    first, second = (json.loads(path.read_text(encoding='utf-8')) for path in sources)
+    table: dict[str, dict] = {}
+    for name in first:
+        kind, other = name.split(' and ')
+        if any(run[name].get('errors') for run in (first, second)):
+            raise SystemExit(f'{name}: {first[name].get("errors") or second[name].get("errors")}')
+        told = [{what: value for _, what, value in run[name]['rows']} for run in (first, second)]
+        said: dict[str, object] = {}
+        for what in ('hits', 'hits back'):
+            if all(what in one for one in told):
+                a, b = (one[what] for one in told)
+                said[what] = {'first': [a[0], b[0]], 'times': [a[1], b[1]], 'damage': sorted({*a[2], *b[2]}), 'cause': a[3]}
+            elif any(what in one for one in told):
+                said[what] = 'in one run'
+        for what in ('near', 'far'):
+            said[what] = [one.get(what) for one in told]
+        table.setdefault(kind, {})[other] = said
+    text = '{\n' + ',\n'.join(lines(kind, others) for kind, others in table.items()) + '\n}\n'
+    commit('mob_pairs', 'mobs/pairs.json', text, sum(map(len, table.values())), sources,
+           'two mobs six blocks apart in a pen of nine by nine at night for 300 ticks, one of every kind with one of each of 20: `hits` by the first on the second and `hits back`, with the first tick, how many and the damage in each run; '
+           '`near` the least distance and `far` the mean one of ticks 100 to 300, a run each')
+    fights = {kind: [other for other, said in others.items() if isinstance(said.get('hits'), dict)] for kind, others in table.items()}
+    print(sum(map(len, fights.values())), 'pairs fight;', {kind: others for kind, others in fights.items() if others})
+
+
 def swum(rows: list) -> dict | str:
     """What a minute in the pool says of a swimmer: how fast, how much, how deep, how steep, and where it leaves the water."""
     paths: dict[str, dict] = {}
@@ -1290,4 +1318,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'strolls': strolls, 'looks': looks, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'breath': breath, 'climbs': climbs, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'strolls': strolls, 'looks': looks, 'pairs': pairs, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'breath': breath, 'climbs': climbs, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()

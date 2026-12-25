@@ -7582,6 +7582,29 @@
     }
    ]
   },
+  "mob_meetings": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/meetings.json",
+     "rows": 203,
+     "sha256": "49c186b7ec42ecce33cfdf362259e8a29baf72efed87e4979fb6ab6a2c4c0efa"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 71521499afbfe6304d1a87c94c135b2bf7ee7e6b",
+   "method": "every mob six blocks in front of a survival player at night, for 300 to 400 ticks: one that stands there, one that hit it once, one that holds the first item of its tempt goal; how far off it was after 60, 120 and 240 ticks, the nearest it came, the step most ticks have, and what hurt the player, when first, how often and how much; two runs, one entry where they agree",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "meeting-20261225T182237Z",
+     "items": 203
+    },
+    {
+     "dir": "meeting-20261225T183040Z",
+     "items": 203
+    }
+   ]
+  },
   "mob_pushes": {
    "bds_version": "1.26.51",
    "files": [

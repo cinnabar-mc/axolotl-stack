@@ -235,6 +235,10 @@ fn every_mob_strolls_as_often_and_far_as_on_bds() {
     assert_open(found);
 }
 
+/// A jump under way: the height before it, its first two rises, its top and
+/// its ticks.
+type Jump = (f64, f64, f64, f64, u32);
+
 /// `jump.static`: the jump a mob makes onto a stone is the same each time: how
 /// high in its first tick, in its second, and in all.
 #[test]
@@ -251,8 +255,7 @@ fn every_mob_jumps_as_high_as_on_bds() {
         let (mut a, mobs) = pens(&kind, 6, true);
         a.ticks(20);
         let mut jumps: BTreeMap<(i64, i64, i64), u32> = BTreeMap::new();
-        // Its height before the jump, the first two rises, the top and the ticks.
-        let mut under_way: Vec<Option<(f64, f64, f64, f64, u32)>> = vec![None; mobs.len()];
+        let mut under_way: Vec<Option<Jump>> = vec![None; mobs.len()];
         let mut was: Vec<Option<(f64, bool)>> = vec![None; mobs.len()];
         for _ in 0..TICKS {
             a.ticks(1);
