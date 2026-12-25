@@ -708,7 +708,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   the start of an item use; a sound, a bite, hearts and a death of the client's own; `MapCreateLockedCopy` of a map nobody has; a pack's setting;
   inventory tabs of 2 and of 99; another player made an operator; survival picks of a cow 2 to 16 blocks away; an NPC looked at and opened; `/ride`
   in each mode; `/replaceitem` on a horse, a donkey and a llama; a player with a score that leaves and comes back (`SetScoreboardIdentity`); 60
-  swings and 60 lines in a second; the name of the structure beside and in the pieces of an outpost and of trial chambers; `/wsserver` from the console
+  swings and 60 lines in a second; a disc that a hopper puts into a jukebox beside a player (`RecordStarted`); the name of the structure beside and in the pieces of an outpost and of trial chambers; `/wsserver` from the console
   against a listener of ours; a loading screen nobody asked for.
 - **Settles:** the `provisional` texts of 14 rows of `protocol` and of `ride`, `replaceitem` and `wsserver`, and three open rows (`BookEdit`,
   `SetScoreboardIdentity`, `LegacyTelemetryEvent` in part).
