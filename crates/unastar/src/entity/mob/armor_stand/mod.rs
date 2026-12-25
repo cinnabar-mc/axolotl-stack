@@ -21,7 +21,6 @@ pub mod place;
 use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
-use glam::IVec3;
 use jolyne::valentine::actor_data_i_ds as ids;
 use zuri_nbt::{NBTTag, tag};
 
