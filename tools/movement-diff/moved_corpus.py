@@ -15,6 +15,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SCENARIOS: list[dict] = []
 FLOOR = {'from': [-8, 99, -8], 'to': [8, 99, 40], 'block': {'name': 'minecraft:stone'}}
+# Slime and honey pull along what they touch: a floor no piston moves.
+HARD = {'from': [-2, 98, -2], 'to': [2, 99, 8], 'block': {'name': 'minecraft:obsidian'}}
 # Which `facing_direction` pushes which way: BDS turns the level ones round.
 PUSHES = {'up': 1, 'south': 2, 'north': 3, 'east': 4}
 
@@ -48,7 +50,7 @@ for piston in ('piston', 'sticky_piston'):
     # A1 and A4: from the side. The head or the block ends up in the player's cell; from a second place it only just reaches it.
     for what, block in (('head', None), ('stone', 'stone'), ('slime', 'slime'), ('honey', 'honey_block')):
         cell = 2 if block is None else 3
-        world = [side, *([one((0, 100, 2), block)] if block else [])]
+        world = [*([HARD] if block in ('slime', 'honey_block') else []), side, *([one((0, 100, 2), block)] if block else [])]
         for place, z in (('in', cell + 0.5), ('edge', cell + 1.2)):
             add(f'side_{what}_{tag}_{place}', f'A {piston} pushes {"its head" if block is None else block} at a standing player, {"into its cell" if place == "in" else "its box only just in the way"}; later it goes back.',
                 world, [0.5, 100, z], STILL, power((0, 100, 0)))
@@ -60,12 +62,14 @@ for piston in ('piston', 'sticky_piston'):
     # A3: the block it stands on goes sideways.
     for block in ('stone', 'honey_block', 'slime'):
         add(f'carry_{block.split("_")[0]}_{tag}', f'A {piston} pushes the {block} the player stands on sideways; later it goes back.',
-            [one((0, 99, 2), piston, facing_direction=PUSHES['south']), one((0, 99, 3), block), one((0, 99, 4), 'air'), one((0, 98, 4), 'stone')], [0.5, 100, 3.5], STILL, power((0, 99, 1)))
+            [*([] if block == 'stone' else [HARD]), one((0, 99, 2), piston, facing_direction=PUSHES['south']), one((0, 99, 3), block), one((0, 99, 4), 'air'), one((0, 98, 4), 'obsidian')],
+            [0.5, 100, 3.5], STILL, power((0, 99, 1)))
 # A5: walking towards it, already against it when it moves.
 for what, block in (('head', None), ('stone', 'stone'), ('slime', 'slime')):
     cell = 2 if block is None else 3
     add(f'walk_side_{what}', f'The player walks against the piston or its {what} when that is pushed at it.',
-        [one((0, 100, 1), 'sticky_piston', facing_direction=PUSHES['south']), *([one((0, 100, 2), block)] if block else [])], [0.5, 100, cell + 3.0], WAYS, power((0, 100, 0), 24, 60), yaw=180)
+        # (`/tp` takes a whole number for the middle of the block.)
+        [*([HARD] if block == 'slime' else []), one((0, 100, 1), 'sticky_piston', facing_direction=PUSHES['south']), *([one((0, 100, 2), block)] if block else [])], [0.5, 100, cell + 3.2], WAYS, power((0, 100, 0), 24, 60), yaw=180)
 add('walk_up_slime', 'The player walks over a slime block as a piston pushes it up.', [one((0, 98, 3), 'sticky_piston', facing_direction=PUSHES['up']), one((0, 99, 3), 'slime')],
     [0.5, 100, 1.2], WAYS, power((0, 97, 3), 13, 50))
 
@@ -88,7 +92,7 @@ def box(on, face, beside, opened=30, closed=60) -> list:
 
 add('shulker_box_up', 'A shulker box opens upwards under the player and closes again.', [], [0.5, 102.4, 3.5], STILL, box((0, 99, 3), 1, (3.5, 100, 3.5)))
 add('shulker_box_side', 'A shulker box opens sideways into a standing player and closes again.', [one((0, 100, 1), 'stone')], [0.5, 100, 3.4], STILL, box((0, 100, 1), 3, (3.5, 100, 2.5)))
-add('shulker_box_side_walk', 'The same while the player walks against the box.', [one((0, 100, 1), 'stone')], [0.5, 100, 6.0], WAYS, box((0, 100, 1), 3, (3.5, 100, 2.5), 24, 60), yaw=180)
+add('shulker_box_side_walk', 'The same while the player walks against the box.', [one((0, 100, 1), 'stone')], [0.5, 100, 6.2], WAYS, box((0, 100, 1), 3, (3.5, 100, 2.5), 24, 60), yaw=180)
 
 # C and D: what else a player can stand on or run into. Each is summoned after the first input and gone before the next scenario.
 GONE = '/kill @e[type=!player]'
