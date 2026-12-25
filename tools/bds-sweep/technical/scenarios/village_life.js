@@ -1,7 +1,7 @@
 // Villages as BDS keeps them, read out of the saved world at the end (`village_life.py`), and what they bring forth. MODE
 // bounds: a village of two beds (or one), and one more bed so many blocks from the first with a villager of its own: two such pairs a session;
 // players: one village, eight players that each do one thing to a villager, child or golem of their own (PART 0: 1 to 20 blows; 1: kills and children; 2: the
-// blows of part 0 and a wait of four minutes); children: two villagers with bread and 2, 3, 4 beds, and without bread;
+// blows of part 0 and a wait of four minutes; 4: of 13,000 ticks, and 6: of 1,400 with 12,500 added to the clock, past the 12,000 of a village's `BDTime`); children: two villagers with bread and 2, 3, 4 beds, and without bread;
 // golems: 20 beds and 10 villagers of whom 10, 8 and 7 have work, and 10 with one far from every bed; cats: 3, 4, 8 and 20 villagers with a bed each.
 // What golems and cats come is noted, and taken away at once with TAKE=1.
 import { world } from '@minecraft/server';
@@ -17,7 +17,7 @@ const ACTS = [
 const WHO = mode === 'players' ? ACTS.map(([name]) => name) : ['BDSSweep'];
 export const options = {
   players: WHO, stand: WHO.map((_, i) => [6.5 + (i % 4), -60, 6.5 + Math.floor(i / 4)]), settle: 5, time: '2000', areas: [],
-  rules: ['dodaylightcycle false', 'dotiledrops false', `domobspawning ${mode === 'golems' || mode === 'cats'}`],
+  rules: [`dodaylightcycle ${mode === 'players' && part > 2}`, 'dotiledrops false', `domobspawning ${mode === 'golems' || mode === 'cats'}`],
 };
 export const scenarios = {};
 const JOBS = ['fletching_table', 'cartography_table', 'smithing_table', 'stonecutter_block', 'composter', 'barrel', 'smoker', 'blast_furnace', 'loom', 'brewing_stand'];
@@ -58,9 +58,9 @@ if (mode === 'bounds') {
   });
 }
 if (mode === 'players') {
-  scenarios[part === 2 ? 'players, four minutes later' : `players ${part}`] = {
+  scenarios[{ 2: 'players, four minutes later', 4: 'players, 13000 ticks later', 6: 'players, 12500 added to the clock' }[part] ?? `players ${part}`] = {
     origin: [8, -60, 28],
-    ticks: part === 2 ? 6200 : 1400,
+    ticks: { 2: 6200, 4: 14000, 6: 2800 }[part] ?? 1400,
     build(c) {
       // A cell of barriers for each victim, a bed in it for the grown ones.
       ACTS.forEach(([name, whom], n) => {
@@ -80,7 +80,7 @@ if (mode === 'players') {
       villager(c, [24, 0, 2]);
       c.summon('iron_golem', [0, 0, 12]);
     },
-    at: { 5: (c) => c.note('who is who', Object.fromEntries(WHO.map((name) => [name, c.player(name).id]))) },
+    at: { 5: (c) => c.note('who is who', Object.fromEntries(WHO.map((name) => [name, c.player(name).id]))), ...(part === 6 ? { 1400: (c) => c.run('time add 12500') } : {}) },
     each(c, t) {
       ACTS.forEach(([name, whom, blows, last], n) => {
         const nth = (t - 600) / 15;

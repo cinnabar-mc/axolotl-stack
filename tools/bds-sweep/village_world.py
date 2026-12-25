@@ -29,13 +29,15 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import le_nbt  # noqa: E402
 import leveldb_read  # noqa: E402
+import technical_wire  # noqa: E402
 
 REPO = HERE.parents[1]
 CLIENT = Path(os.environ.get('BDS_SWEEP_BIN', REPO / 'target' / 'release')).resolve() / 'bds-sweep-client.exe'
 PLAYER = 'BDSSweep'
 PORT = 19260
 LEVEL = 'village-world'
-Y = -60
+# The first free block over the ground of our `super_flat` (a flat world of BDS is free from -60 on).
+Y = 4
 JOBS = ['fletching_table', 'cartography_table', 'smithing_table', 'stonecutter_block', 'composter', 'barrel', 'smoker', 'blast_furnace', 'loom', 'brewing_stand']
 # The second village, and where the player stands: within 128 blocks of both.
 FAR, BETWEEN = 200, 100
@@ -109,8 +111,11 @@ class Ours:
 
 
 def client(address: str, log: Path) -> subprocess.Popen:
+    """The player; its packets go into the folder named like its log."""
     out = log.open('w', encoding='utf-8')
-    return subprocess.Popen([str(CLIENT), '--addr', address, '--name', PLAYER], stdout=out, stderr=subprocess.STDOUT)
+    capture = log.with_suffix('') / PLAYER
+    shutil.rmtree(capture, ignore_errors=True)
+    return subprocess.Popen([str(CLIENT), '--addr', address, '--name', PLAYER, '--capture-dir', str(capture)], stdout=out, stderr=subprocess.STDOUT)
 
 
 def bed(x: int, z: int) -> list[str]:
@@ -122,6 +127,17 @@ def order(text: str) -> str:
     return f'tellraw {PLAYER} ' + json.dumps({'rawtext': [{'text': f'bds-sweep:{text} ;'}]})
 
 
+def present(server: Ours, *names: str) -> None:
+    """Every villager of these names is there; `make` takes half an hour and is of no use without one."""
+    time.sleep(2)
+    for name in names:
+        while not server.lines.empty():
+            server.lines.get()
+        server.say(f'testfor @e[name={name}]')
+        if not server.wait_for(rf'(?i)found.*\b{name}\b', 5):
+            raise RuntimeError(f'no villager {name}')
+
+
 def make(exe: Path, folder: Path, minutes: float) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     with Ours(exe, folder, LEVEL) as server:
@@ -130,26 +146,35 @@ def make(exe: Path, folder: Path, minutes: float) -> None:
         try:
             time.sleep(12)
             villager = lambda name, x, z: f'summon villager {x} {Y} {z} 0 0 minecraft:spawn_from_village {name}'  # noqa: E731
-            server.say(f'op {PLAYER}', 'gamerule domobspawning false', 'gamerule doweathercycle false', 'time set 0', f'gamemode survival {PLAYER}', f'tp {PLAYER} -8.5 {Y} -2.5')
+            # `domobspawning` stays on: without it no golem and no cat comes, on BDS as on ours. Peaceful keeps the monsters away.
+            server.say(f'op {PLAYER}', 'gamerule doweathercycle false', 'time set 0', f'gamemode survival {PLAYER}', f'tp {PLAYER} -8.5 {Y} -2.5')
             time.sleep(8)
             # The fletcher alone first, so that it takes this table.
             server.say(*bed(-14, -9), f'setblock 4 {Y} -8 {JOBS[0]}', villager('v0', -12, -6))
-            time.sleep(40)
+            present(server, 'v0')
+            time.sleep(38)
             server.say(*[f'replaceitem entity {PLAYER} slot.inventory {n} stick 64' for n in range(4)], order('select 4'), f'tp {PLAYER} @e[name=v0]')
             time.sleep(2)
-            for trade in range(4):
+            # Eight trades, one a click: BDS refuses two at once, and so does ours. A trade is worth 2 and the second tier begins at 10.
+            for screen in range(4):
                 server.say(f'tp {PLAYER} @e[name=v0]', order('interact-named v0'))
                 time.sleep(1.5)
-                server.say(order(f'request auto offer:0 2 ; consume 64 inventory:{9 + trade} ; take 2 created:50@self hotbar:8'))
-                time.sleep(1.5)
+                for _ in range(2):
+                    server.say(order(f'request auto offer:0 1 ; consume 32 inventory:{9 + screen} ; take 1 created:50@self hotbar:8 ;'))
+                    time.sleep(1)
                 server.say(order('close-inventory'))
                 time.sleep(3)
+            answers = [re.search(r'result: (\w+)', line)[1] for line in technical_wire.dump(folder / 'client', 'ItemStackResponse', PLAYER) if 'result: ' in line]
+            print('the trades were answered', answers, flush=True)
+            if answers.count('Success') < 6:
+                raise RuntimeError('too few trades for the second tier')
             for n in range(1, 20):
                 server.say(*bed(-14 + 3 * (n % 5), -9 + 2 * (n // 5)))
             for n in range(1, 10):
                 server.say(f'setblock {4 + 2 * (n % 5)} {Y} {-8 + 6 * (n // 5)} {JOBS[n]}', villager(f'v{n}', -13 + 3 * (n % 5), 1 + 2 * (n // 5)))
             server.say(f'setblock 0 {Y} 6 bell')
-            time.sleep(5)
+            time.sleep(3)
+            present(server, *[f'v{n}' for n in range(10)])
             for _ in range(3):
                 server.say(f'tp {PLAYER} @e[name=v5]', order('attack-named v5'))
                 time.sleep(2)
@@ -157,7 +182,8 @@ def make(exe: Path, folder: Path, minutes: float) -> None:
             server.say(f'tp {PLAYER} {FAR}.5 {Y} 6.5')
             time.sleep(8)
             server.say(*bed(FAR, 0), villager('alone', FAR, 3))
-            time.sleep(10)
+            time.sleep(8)
+            present(server, 'alone')
             server.say(f'tp {PLAYER} {BETWEEN}.5 {Y} 0.5')
             until = time.monotonic() + 60 * minutes
             while time.monotonic() < until:

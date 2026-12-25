@@ -13,7 +13,8 @@ const people = (c, box = [[1, 0, -3], [9, 3, 3]]) => c.entities(box).filter((e) 
 const sticks = (c) => {
   for (let i = 9; i < 17; i++) c.run(`replaceitem entity ${P} slot.inventory ${i - 9} stick 64`, false);
 };
-const sell = (c, n) => c.order(P, `request auto offer:0 2 ; consume 64 inventory:${9 + n} ; take 2 created:50@self hotbar:8 ;`);
+// One trade a click: BDS refuses two (`Consumedtoomuchfromslot`).
+const sell = (c, n) => c.order(P, `request auto offer:0 1 ; consume 32 inventory:${9 + (n >> 1)} ; take 1 created:50@self hotbar:8 ;`);
 const look = (c, at, label) => {
   if (at === 0) c.mark(label);
   if (at === 4) c.order(P, 'interact-named f1');
@@ -39,8 +40,8 @@ const day = {
     const at = (t - 900) % 300;
     if (t < 900) return;
     look(c, at, `look ${Math.floor((t - 900) / 300)}`);
-    // Eight times two trades: what is sold out is refused, and nothing changes.
-    if (at >= 24 && at < 24 + 8 * 12 && (at - 24) % 12 === 0) sell(c, (at - 24) / 12);
+    // Sixteen trades: what is sold out is refused, and nothing changes.
+    if (at >= 24 && at < 24 + 16 * 6 && (at - 24) % 6 === 0) sell(c, (at - 24) / 6);
     if (at === 140) c.order(P, 'close-inventory');
     if (at === 160) (sticks(c), c.run(`replaceitem entity ${P} slot.hotbar 8 air`, false));
   },
