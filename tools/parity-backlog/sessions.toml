@@ -11,18 +11,7 @@
 
 [[session]]
 id = "ours"
-title = "Limits and storage rules of ours, for a decision and not for BDS"
-ask = [
-  "decision (0089|0112)", "KiB", "MiB", "^systems:world\\.persistence", "limits? of ours", "bounds of ours", "safety (limit|cap)",
-  "relay(ed)? (actions|budget|packets)", "not heard", "64 KB of user data", "swing whose source", "list over 64 emotes",
-  "emote without a UUID", "at most 16384", "at most 256 blocks of it", "saved every \\d+ ticks",
-  "one change every 10 seconds", "photo name over 256", "kept and listed but loads nothing", "level above the highest vanilla",
-  "64 nuisances", "8 crystals go off", "64 actors change", "128 requests", "1024 search nodes", "1,024 to all",
-  "random number above 2\\^30", "less than 30 seconds", "names? of up to 256", "labels of up to 256", "a name has at most 256",
-  "0\\.05 blocks of slack", "is corrected when", "is corrected$", "predicting client gets", "does not load in 400",
-  "longer than 400 ticks", "a dimension the server does not run", "looks around every 4 ticks", "switches count against",
-  "stop at depth 64",
-]
+title = "Limits of ours that still stand in provisional: a text that is word for word in some row's limits; settle.py moves them"
 
 [[session]]
 id = "answered"
@@ -38,10 +27,6 @@ ask = [
   "ender_dragon(/boss|/behavior\\.dragonflaming)? \\| .*(yaw|bar |cloud is an area|`flap` and `mad`)",
   "BossEventPacket \\| .*(every 20 ticks|notches)", "dragon_egg \\|", "breath is ActorEvent Puke",
 ]
-
-[[session]]
-id = "ungiven"
-title = "Items no command of BDS gives (backlog.py finds them): no player holds one"
 
 [[session]]
 id = "java"
@@ -94,6 +79,11 @@ title = "Pistons against a mob or an item with a block behind it"
 work = 1
 ask = ["^systems:world\\.pistons"]
 gaps = ["^systems:world\\.pistons"]
+
+[[session]]
+id = "B11"
+title = "Pick every block whose item BDS refuses to give (backlog.py finds the rows)"
+work = 2
 
 [[session]]
 id = "B2"
@@ -195,7 +185,7 @@ gaps = ["send cadence a mob gets", "omitted health\\.max", "no capture shows it"
 id = "M3"
 title = "Pushing: pistons, crowds, carts"
 work = 1
-ask = ["/(pushable_by_entity|pushable_by_block|is_stackable|is_collidable) \\|", "finds what it pushes"]
+ask = ["/(pushable_by_entity|pushable_by_block|is_stackable|is_collidable) \\|", "finds what it pushes", "piston pushes an actor"]
 recheck = ["/(pushable_by_block|pushable_by_entity|pushable|is_stackable|is_collidable)$"]
 gaps = ["other non-mob actors are not measured", "what BDS does with (a projectile|one) is not measured"]
 
@@ -288,7 +278,7 @@ id = "M15"
 title = "Withers, wardens, sculk, shulkers and the dragon's fight"
 work = 3
 ask = ["^entities:minecraft:(wither|warden|shulker|shulker_bullet|ender_crystal|ender_dragon|dragon_fireball|wither_skull\\w*)(/| \\|)",
-  "^systems:mobs\\.game_events", "dragon"]
+  "^systems:mobs\\.(game_events|end_fight) \\|", "dragon"]
 
 [[session]]
 id = "I1"
@@ -350,3 +340,35 @@ work = 2
 ask = ["^worldgen:"]
 recheck = ["^worldgen:bedrock/"]
 gaps = ["absent from the BDS", "unmeasured against BDS"]
+
+# These stand last: they take what the sessions above leave of a block.
+[[session]]
+id = "B5a"
+title = "Blocks that act on their own"
+work = 2
+ask = [
+  "^blocks:minecraft:(target|daylight_detector|daylight_detector_inverted|trip_wire|tripwire_hook|tnt) \\|",
+  "^blocks:minecraft:(potent_sulfur|sponge|wet_sponge|sea_pickle|shelf_mushroom|pale_moss_carpet|pitcher_crop|reeds|cake) \\|",
+  "^blocks:minecraft:(small_dripleaf_block|open_eyeblossom|closed_eyeblossom|mangrove_propagule|grass_block|grass_path) \\|",
+  "^blocks:minecraft:(allow|deny|border_block|slime|honey_block|web|powder_snow|torch|soul_torch|copper_torch) \\|",
+  "^blocks:minecraft:(mob_spawner|bubble_column|structure_void|stonecutter) \\|", "^blocks:minecraft:\\w*copper_door \\|",
+  "^blocks:minecraft:(oak|birch|cherry)_sapling \\| .*bee nest",
+]
+
+[[session]]
+id = "X2"
+title = "Portals"
+work = 2
+ask = ["^blocks:minecraft:(portal|respawn_anchor) \\|"]
+
+[[session]]
+id = "X7"
+title = "The End's doors"
+work = 2
+ask = ["^blocks:minecraft:(end_portal|end_portal_frame|end_gateway) \\|"]
+
+[[session]]
+id = "X5"
+title = "Stops and kills"
+work = 3
+ask = ["^systems:world\\.persistence \\| how often BDS saves"]

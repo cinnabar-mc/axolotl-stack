@@ -7,8 +7,10 @@
 //!   `FREEZING_EFFECT_STRENGTH` (BDS 1.26.51, `powder_snow_10` in
 //!   `testdata/bds-1.26.51-movement.json`). Frozen through, it is hurt every
 //!   [`FREEZE_DAMAGE_INTERVAL`] ticks. It thaws outside, and any leather armour
-//!   keeps it warm. BDS also slows it; that is not done here, since the
-//!   movement simulation does not know it yet.
+//!   keeps it warm. The colder it is the slower it walks: its movement attribute
+//!   carries the `Freeze effect` modifier a mob's does
+//!   (`server::game::attributes`), and the movement simulation the same speed
+//!   (provisional: no BDS recording has a player walk while it is frozen).
 //! - **A sweet berry bush** with thorns pricks a player that moves in it.
 //! - **A cactus** hurts whoever reaches into its block, from above too: its box
 //!   is smaller than the block.
@@ -213,9 +215,9 @@ fn touched(world: &World, player: Entity, body: Aabb, feet: DVec3) -> Touched {
         && !world
             .get::<PlayerState>(player)
             .is_some_and(|state| state.sneaking)
-        && !world
+        && world
             .get::<ArmourInventory>(player)
-            .is_some_and(|armour| armour.boots().enchantment_level(Enchantment::FrostWalker) > 0);
+            .is_none_or(|armour| armour.boots().enchantment_level(Enchantment::FrostWalker) == 0);
     touched
 }
 

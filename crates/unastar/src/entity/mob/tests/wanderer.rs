@@ -5,6 +5,8 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use glam::DVec3;
+use jolyne::valentine::types::EnumsActorEvent;
+use jolyne::valentine::{McpePacketData, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::drowned::summon;
@@ -20,7 +22,7 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::{RandomStrollGoal, RangedAttackGoal};
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
-use crate::entity::mob::leash::{held_by, release};
+use crate::entity::mob::leash::{Leashed, held_by, release};
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::trade::Trades;
 use crate::entity::mob::*;
@@ -113,6 +115,22 @@ fn a_trader_leaves_with_the_llamas_it_leads() {
     }
 }
 
+/// A llama somebody tamed does not vanish with the trader that leads it: it is let go.
+#[test]
+fn a_tamed_llama_stays_when_its_trader_leaves() {
+    let mut a = plain(4, GameMode::Creative, DAY);
+    let (trader, llamas) = caravan(&mut a);
+    let mut tamed = a.world().entity_mut(llamas[0]);
+    crate::entity::mob::ai::set_flag(&mut tamed, actor_flags::TAMED, true);
+    fire(&mut a, trader, LEAVES);
+    a.move_player(FAR);
+    a.ticks(5);
+    assert!(!exists(&mut a, trader));
+    assert!(!exists(&mut a, llamas[1]), "nobody's llama goes too");
+    assert!(exists(&mut a, llamas[0]));
+    assert!(a.world().get::<Leashed>(llamas[0]).is_none());
+}
+
 /// `behavior.avoid_mob_type`, `behavior.drink_potion`, `behavior.drink_milk`: a
 /// raider within 6 blocks makes a trader run and drink a potion of
 /// invisibility, the long one in the first half of the night. By day, when
@@ -155,6 +173,22 @@ fn a_trader_hides_from_raiders_and_drinks_milk_by_day() {
         }
         assert_eq!(milk, time == DAY, "milk at {time}");
         assert_eq!(hidden(&mut a, trader), time != DAY, "at {time}");
+        let seen: Vec<EnumsActorEvent> = a
+            .packets()
+            .into_iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::ActorEventPacket(event) => Some(event.event_id),
+                _ => None,
+            })
+            .filter(|event| {
+                matches!(
+                    event,
+                    EnumsActorEvent::DrinkPotion | EnumsActorEvent::DrinkMilk
+                )
+            })
+            .collect();
+        let drinks = [EnumsActorEvent::DrinkPotion, EnumsActorEvent::DrinkMilk];
+        assert_eq!(seen, drinks[..if milk { 2 } else { 1 }], "at {time}");
         assert_eq!(held(&mut a, trader), None, "its hand is empty");
     }
 }

@@ -206,7 +206,7 @@ impl PointsOfInterest {
             let job = JOB_SITES
                 .iter()
                 .find(|(block, _)| *block == name)
-                .map(|(_, profession)| Poi::Job(*profession));
+                .map(|(_, profession)| Poi::Job(profession));
             let kind = match name {
                 BED => Some(Poi::Bed),
                 BELL => Some(Poi::Bell),

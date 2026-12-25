@@ -9,8 +9,9 @@
 //!
 //! Provisional, after public descriptions of both editions: an actor is in
 //! every block its box reaches into, one of several is the first; the
-//! hopper minecart works as often as a hopper block, looks a block and a
-//! half above its feet, and reaches [`ITEM_REACH`] around its box.
+//! hopper minecart looks a block and a half above its feet, and reaches
+//! [`ITEM_REACH`] around its box. How often it works is measured
+//! ([`COOLDOWN`]).
 //!
 //! Which actors and items are in which block is worked out at most once a
 //! tick ([`Nearby`]), and only when a hopper asks.
@@ -18,7 +19,7 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
-use super::{BlockContainers, HOPPER_COOLDOWN, insert_one, pull_from_container, pull_items};
+use super::{BlockContainers, insert_one, pull_from_container, pull_items};
 use crate::entity::components::{DroppedItem, Inventory, ItemEntityStack, PhysicsBody, Position};
 use crate::entity::mob::components::{InventoryConfig, ItemHopper};
 use crate::entity::mob::mounts::screen::{container_slots, store};
@@ -26,6 +27,10 @@ use crate::entity::mob::state::Dead;
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
 
+/// Ticks between two items an item hopper takes: four times as many as a
+/// hopper block (BDS 1.26.51,
+/// `unastar-data/data/measured/technical/hoppers.json`).
+const COOLDOWN: u8 = 2;
 /// How far beside its box an item hopper takes items.
 const ITEM_REACH: f64 = 0.25;
 /// How far above its feet an item hopper looks for a container.
@@ -201,7 +206,7 @@ pub(super) fn tick_item_hoppers(world: &mut World) {
         }
         store(world, hopper, None, &slots);
         if let Some(mut state) = world.get_mut::<ItemHopper>(hopper) {
-            state.cooldown = HOPPER_COOLDOWN as u8;
+            state.cooldown = COOLDOWN;
         }
     }
 }

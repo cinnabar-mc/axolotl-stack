@@ -176,6 +176,7 @@ pub fn send_spawn_status(
 /// System: Send `NetworkChunkPublisherUpdate` when a player's chunk or radius
 /// changes, including the first tick after join. Runs before every system
 /// that sends chunks, so the view always precedes its terrain.
+#[allow(clippy::type_complexity)]
 pub fn send_chunk_publisher_updates(
     mut players: Query<
         (
@@ -1058,9 +1059,12 @@ pub fn restore_loaded_chunk_actors(world: &mut World) {
 
 /// System: Flush pending viewers from ChunkManager to ECS components.
 /// Ensures that even if a chunk was just spawned, its viewers are eventually synchronized.
+/// That is a tick after the chunk was sent: who left, or flew past it, meanwhile is no
+/// viewer, and nothing would ever take it off the chunk, which stayed loaded for good.
 pub fn flush_pending_viewers(
     mut chunk_manager: ResMut<ChunkManager>,
     mut chunks: Query<&mut ChunkViewers>,
+    loaders: Query<&ChunkLoader>,
 ) {
     if chunk_manager.is_empty() {
         return;
@@ -1076,7 +1080,10 @@ pub fn flush_pending_viewers(
         if let Some(chunk_entity) = chunk_manager.get_by_coords(pos.0, pos.1) {
             if let Ok(mut viewers_comp) = chunks.get_mut(chunk_entity) {
                 for viewer in viewers {
-                    viewers_comp.insert(viewer);
+                    let views = loaders.get(viewer);
+                    if views.is_ok_and(|loader| loader.is_loaded(pos.0, pos.1)) {
+                        viewers_comp.insert(viewer);
+                    }
                 }
             } else {
                 // Entity exists in manager but component not ready yet (likely spawned this tick)
@@ -1088,8 +1095,15 @@ pub fn flush_pending_viewers(
     chunk_manager.pending_viewers = still_pending;
 }
 
-/// System: Update ChunkStateFlags::TICKING: chunks within the simulation
-/// distance of a player and chunks of ticking areas tick.
+/// Whether a chunk `x` and `z` chunks from a player's ticks at a simulation
+/// distance: a diamond with cut tips, on BDS 1.26.51
+/// (`unastar-data/data/measured/technical/shape.json`).
+fn ticks_beside(x: i32, z: i32, distance: i32) -> bool {
+    x.abs().max(z.abs()) <= distance && x.abs() + z.abs() <= distance + 1
+}
+
+/// System: Update ChunkStateFlags::TICKING: the chunks around a player
+/// ([`ticks_beside`]) and those of ticking areas tick.
 ///
 /// OPTIMIZED (Phase 2): Uses bitflags mutation instead of component insert/remove,
 /// avoiding all archetype thrashing. Reuses a persistent HashSet via ChunkTickingState
@@ -1123,7 +1137,9 @@ pub fn update_chunk_ticking(
 
         for x in (cx - sim_dist)..=(cx + sim_dist) {
             for z in (cz - sim_dist)..=(cz + sim_dist) {
-                ticking_state.should_tick.insert((x, z));
+                if ticks_beside(x - cx, z - cz, sim_dist) {
+                    ticking_state.should_tick.insert((x, z));
+                }
             }
         }
     }
@@ -1285,7 +1301,57 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
 
 #[cfg(test)]
 mod tests {
+    /// The chunks that tick around a player at each distance BDS was asked
+    /// for (`measured/technical/shape.json`).
+    #[test]
+    fn a_player_ticks_the_chunks_it_ticks_on_bds() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../unastar-data/data/measured/technical/shape.json"
+        ))
+        .unwrap();
+        let cases = fixture["cases"].as_object().unwrap();
+        for (name, case) in cases {
+            let distance: i32 = name.trim_start_matches("distance ").parse().unwrap();
+            // The player stands in chunk 0, 0 at first.
+            let bds = case["rows"][0][2].as_object().unwrap();
+            for x in -distance - 2..=distance + 2 {
+                let span = bds.get(&x.to_string()).map(|span| {
+                    let (low, high) = span.as_str().unwrap().split_once("..").unwrap();
+                    low.parse::<i32>().unwrap()..=high.parse().unwrap()
+                });
+                for z in -distance - 2..=distance + 2 {
+                    let ticks = span.as_ref().is_some_and(|span| span.contains(&z));
+                    let ours = super::ticks_beside(x, z, distance);
+                    assert_eq!(ours, ticks, "{name}: {x}, {z}");
+                }
+            }
+        }
+        assert_eq!(cases.len(), 6);
+    }
+
     use super::*;
+
+    #[test]
+    fn who_left_before_the_flush_views_nothing() {
+        use bevy_ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let chunk = world.spawn(ChunkViewers::default()).id();
+        let mut loader = ChunkLoader::new(2);
+        loader.mark_loaded(0, 0);
+        let stays = world.spawn(loader).id();
+        let flew_past = world.spawn(ChunkLoader::new(2)).id();
+        let left = world.spawn_empty().id();
+        world.despawn(left);
+        let config = crate::world::WorldConfig::void_spawn_platform(1);
+        let mut manager = ChunkManager::new(config);
+        manager.insert(ChunkPosition::new(0, 0), chunk);
+        let sent = vec![left, flew_past, stays];
+        manager.pending_viewers.insert((0, 0), sent);
+        world.insert_resource(manager);
+        world.run_system_once(flush_pending_viewers).unwrap();
+        let viewers = world.get::<ChunkViewers>(chunk).unwrap();
+        assert!(viewers.iter().eq([stays]));
+    }
 
     #[test]
     fn a_wish_reads_new_columns_and_generates_misses_within_the_budget() {

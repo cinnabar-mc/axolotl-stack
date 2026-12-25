@@ -36,6 +36,7 @@ use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::{SelfEvent, SpawnEntityConfig, SpawnEntityTimers};
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::interaction::actions::MobActionQueue;
+use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::trade::{Customer, LEVEL_UP_TICKS, Trades, stock};
 use crate::entity::mob::village::love::Willing;
@@ -43,6 +44,7 @@ use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::xp_orb::XpOrb;
 use crate::item::ItemStack;
 use crate::server::game::capture_replay::{FEET, Replay, SESSION};
+use crate::server::game::maps::{Maps, items::shown};
 use crate::server::game::packet_queues::{InventoryAction, InventoryPacketQueue};
 use crate::server::game::{PlayerSpawnData, world_stack};
 
@@ -792,4 +794,47 @@ fn serves_its_customer(shop: &mut Shop) {
     let head = shop.h.world().get::<Rotation>(trader).unwrap().head_yaw;
     let off = (head - asked + 540.0).rem_euclid(360.0) - 180.0;
     assert!(off.abs() < 10.0, "it looks at {head}, not at {asked}");
+}
+
+/// A cartographer sells explorer maps where the generator makes what they lead
+/// to: each offer has a map of its own that stays the same over a reload. In a
+/// world without structures it has other trades instead, and no map.
+#[test]
+fn a_cartographer_sells_maps_to_what_the_world_has() {
+    const CARTOGRAPHER: &str = "minecraft:become_cartographer";
+    let maps_of = |h: &mut Replay, mob: Entity| -> Vec<i64> {
+        let offers = &h.world().get::<Trades>(mob).unwrap().offers;
+        let maps = offers
+            .iter()
+            .filter(|offer| offer.gives.item_id() == "minecraft:filled_map");
+        maps.map(|offer| shown(&offer.gives).expect("a map with an id").id)
+            .collect()
+    };
+    let mut h = Replay::new();
+    for _ in 0..10 {
+        let mob = villager(&mut h, CARTOGRAPHER);
+        assert!(stock(h.world(), mob));
+        assert!(maps_of(&mut h, mob).is_empty(), "nowhere to lead to");
+        let offers = &h.world().get::<Trades>(mob).unwrap().offers;
+        assert!((0..5).all(|tier| offers.iter().any(|offer| offer.tier == tier)));
+        h.world().despawn(mob);
+    }
+    crate::world::search::tests::with_java_chunks(move |chunks| {
+        let mut h = Replay::new();
+        h.world().insert_resource(chunks);
+        let mob = villager(&mut h, CARTOGRAPHER);
+        assert!(stock(h.world(), mob));
+        let sold = maps_of(&mut h, mob);
+        assert!(!sold.is_empty(), "the fifth tier has the mansion's");
+        // The maps are there from the next tick on, and blank until seen.
+        h.world().resource_mut::<Maps>().arrive(1);
+        for id in &sold {
+            let map = h.world().resource::<Maps>().get(*id).expect("a map");
+            assert!(map.leads_to.is_some());
+        }
+        let record = encode_for_tests(h.world(), mob);
+        h.world().despawn(mob);
+        let back = restore_mob(h.world(), &record).unwrap();
+        assert_eq!(maps_of(&mut h, back), sold, "the same maps");
+    });
 }

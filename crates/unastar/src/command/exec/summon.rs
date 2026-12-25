@@ -9,6 +9,7 @@ use crate::entity::geometry::yaw_towards;
 use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::leash::knot;
 use crate::entity::mob::{MobRegistry, MobSpawnError, SpawnCause, spawn_mob};
+use crate::entity::vehicle;
 use crate::world::weather::lightning;
 
 overloads! {
@@ -142,6 +143,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
     {
         return failure!("commands.summon.failed");
     }
+    let position = vehicle::place::summoned_at(ctx.world, &identifier, position);
     let entity = spawn_mob(ctx.world, &identifier, position, yaw, cause).map_err(refused)?;
     if let Some(event) = event {
         crate::entity::mob::events::fire_event(ctx.world, entity, &event, None)

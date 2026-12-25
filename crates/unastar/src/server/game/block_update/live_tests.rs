@@ -391,6 +391,8 @@ fn a_hanging_column_falls_and_breaks() {
     let mut h = server();
     clear(&mut h, CELL);
     let root = hang_spikes(&mut h, CELL);
+    // What built it is told by the end of the tick.
+    ticks(&mut h, 1);
     h.drain();
     set_block(h.world(), root, *AIR, false);
     let world = h.world();

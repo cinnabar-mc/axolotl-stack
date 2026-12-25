@@ -83,7 +83,7 @@ pub mod hit;
 pub(crate) mod homing;
 mod incendiary;
 pub mod launch;
-mod neighbours;
+pub(crate) mod neighbours;
 pub mod pearl;
 pub mod pickup;
 pub mod potion;

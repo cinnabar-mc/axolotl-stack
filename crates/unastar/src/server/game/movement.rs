@@ -36,6 +36,7 @@ use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
     ArmourInventory, Effects, GameMode, PlayerInput, PlayerSession, PlayerState,
 };
+use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::player_life::authority::{
     LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion, Situation, WorldTerrain,
     movement_effects_of, movement_gear_of,
@@ -44,7 +45,7 @@ use crate::entity::player_life::environment::PlayerFall;
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles, has_elytra};
 use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::Riding;
-use crate::entity::vehicle::steer::{SteerReport, SteerReports};
+use crate::entity::vehicle::steer::{RiderPaces, SteerReport, SteerReports, in_time};
 use crate::protection::settling::{Moment, Nearby};
 use crate::protection::{Exploit, Guard};
 use crate::server::game::types::BlockRegistryResource;
@@ -58,6 +59,8 @@ use jolyne::valentine::{CorrectPlayerMovePredictionPacket, McpePacket};
 pub(crate) struct Condition {
     mode: &'static GameMode,
     effects: Option<&'static Effects>,
+    /// The cold of powder snow slows it.
+    freezing: Option<&'static Freezing>,
     /// An elytra, movement enchantments.
     armour: Option<&'static ArmourInventory>,
 }
@@ -111,6 +114,7 @@ pub struct RidingInputs<'w, 's> {
     riders: Query<'w, 's, (), With<Riding>>,
     steering: Option<ResMut<'w, SteerReports>>,
     drivers: Option<ResMut<'w, crate::entity::mob::mounts::steer::DriverInputs>>,
+    paces: Local<'s, RiderPaces>,
 }
 
 /// ECS system: drain movement packet queue and apply state changes.
@@ -239,7 +243,7 @@ pub fn apply_movement(
                 }
                 // What it says of the vehicle or mount it rides, to be judged
                 // there.
-                if riding.riders.contains(entity) {
+                if riding.riders.contains(entity) && in_time(&mut riding.paces, entity, now) {
                     if let Some(steering) = riding.steering.as_mut() {
                         steering.push(entity, SteerReport::of(&pk));
                     }
@@ -483,7 +487,8 @@ fn moment_of(
             motion.push.is_some() || motion.just_pushed() || motion.authority.resting()
         }),
         riding: world.riders.contains(entity),
-        effects: movement_effects_of(condition.and_then(|condition| condition.effects)),
+        // Not the cold, which changes with every tick and only a little.
+        effects: movement_effects_of(condition.and_then(|condition| condition.effects), None),
         blocks: world
             .terrain_parts()
             .map_or_else(Nearby::none, |(blocks, _)| {
@@ -538,7 +543,7 @@ fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
     Situation {
         flight: flying || *condition.mode == GameMode::Spectator,
         glide: condition.armour.is_some_and(has_elytra),
-        effects: movement_effects_of(condition.effects),
+        effects: movement_effects_of(condition.effects, condition.freezing),
         gear: movement_gear_of(condition.armour),
     }
 }

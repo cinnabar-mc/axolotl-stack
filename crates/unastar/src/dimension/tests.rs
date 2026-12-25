@@ -316,7 +316,11 @@ fn what_everyone_hears_reaches_the_other_dimensions_once() {
         matches!(packet, McpePacketData::SetDifficultyPacket(_))
     });
 
-    succeed(&mut server, Overworld, "say hello");
+    // It answers nothing, as on BDS.
+    assert_eq!(
+        command(&mut server, Overworld, "say hello").messages.len(),
+        0
+    );
     hear("/say", text);
 
     server.in_dimension(Nether, |server| {

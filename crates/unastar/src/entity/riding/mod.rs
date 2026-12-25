@@ -157,6 +157,17 @@ pub fn mount_of(world: &World, actor: Entity) -> Option<Entity> {
     world.get::<Riding>(actor).map(|riding| riding.0)
 }
 
+/// `feet` of `rider`, but not lower than those of what it rides. The seat of a
+/// boat or minecart has its rider's feet inside the floor: what falls from there,
+/// a body or an item, falls out of the world.
+pub fn above_floor(world: &World, rider: Entity, mut feet: DVec3) -> DVec3 {
+    let mount = mount_of(world, rider).and_then(|mount| world.get::<Position>(mount));
+    if let Some(mount) = mount {
+        feet.y = feet.y.max(mount.0.y);
+    }
+    feet
+}
+
 /// The riders of `actor`, in the order of their seats.
 pub fn riders_of(world: &World, actor: Entity) -> &[Entity] {
     world.get::<Riders>(actor).map_or(&[], Riders::as_slice)
@@ -340,6 +351,11 @@ pub fn dismount(world: &mut World, rider: Entity, leave: Leave) -> bool {
     }
     if leave != Leave::Died {
         falls::go_on(world, rider, seated.falling);
+    } else if world.get::<Player>(rider).is_none()
+        && let Some(mut position) = world.get_mut::<Position>(rider)
+    {
+        // As `above_floor`: its body lies there, and its experience comes last.
+        position.0.y = position.0.y.max(place.feet.y);
     }
     if let Some(mount) = mount {
         seats::seat_riders_of(world, mount);

@@ -268,8 +268,9 @@ fn a_chunk_that_changed_by_itself_does_not_wait() {
             .set_ticking(true);
         // The liquids start with the first tick; water set before it stands still.
         crate::server::game::chunk_work::tick_chunks(live.world());
-        // On the floor, so that it flows.
+        // Water a command sets stays until something beside it changes.
         live.run("setblock 8 16 8 water");
+        live.run("setblock 8 17 8 stone");
         let is_exchanged = |live: &mut Live| {
             let flags = live.world().get::<ChunkStateFlags>(chunk).unwrap();
             flags.is_exchanged()

@@ -183,9 +183,9 @@ pub fn register_component_kinds(
     insert_infallible(builder, |b: body::BehaviorFloat| FloatGoal {
         priority: b.priority,
         chance_per_tick: b.chance_per_tick_to_float,
-        dismount_ticks: (b.time_under_water_to_dismount_passengers > 0.0).then(|| {
-            (b.time_under_water_to_dismount_passengers * constants::TICKS_PER_SECOND) as u32
-        }),
+        dismount_ticks: (b.time_under_water_to_dismount_passengers > 0.0).then_some(
+            (b.time_under_water_to_dismount_passengers * constants::TICKS_PER_SECOND) as u32,
+        ),
     })?;
     insert_infallible(builder, |b: body::BehaviorPanic| PanicGoal {
         base: GoalBase {

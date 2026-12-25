@@ -1,7 +1,9 @@
 //! Raids in the world's level data: one record of ours for each dimension
 //! (`unastar_raids`, `unastar_raids_nether`, `unastar_raids_the_end`), which BDS
-//! does not know. It is written with the mobs of the same autosave pass, so a
-//! raid finds its raiders again by the unique ids they are saved under.
+//! does not know. It is copied in the tick in which an autosave pass copies the
+//! last chunks (`world::level_data::copy_closing`), and who a raid names and was
+//! never saved is marked to be in one of those. So a raid finds its raiders again
+//! by the unique ids they are saved under.
 //!
 //! `Raids` is a list of compounds: `Bounds` (the village's lowest and highest
 //! corner), `Waves`, `Wave`, `Left` and `Of` (the ticks to the next wave; `Of` 0
@@ -151,6 +153,8 @@ fn decode(fields: &Compound, now: u64) -> Option<(Raid, Vec<(i64, f32)>)> {
                 .map(|pair| Uuid::from_u64_pair(pair[0] as u64, pair[1] as u64))
                 .collect(),
             beat: 0,
+            toll: 0,
+            quiet: 0,
         };
         (raid, raiders)
     })
@@ -257,6 +261,8 @@ mod tests {
             strength: 24.0,
             heroes: vec![Uuid::from_u128(7)],
             beat: 0,
+            toll: 0,
+            quiet: 0,
         };
         let Some(Tag::Compound(fields)) = encode(&raid, &[(9, 24.0)], vec![5]) else {
             panic!("a raid is a compound");

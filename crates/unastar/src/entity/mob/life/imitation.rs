@@ -41,11 +41,13 @@ fn imitated(actor: ActorType) -> Option<&'static str> {
     LevelSoundEvent::known_name(&format!("imitate.{name}"))
 }
 
+type LivingParrots = QueryState<(Entity, &'static Position), (With<Imitates>, Without<Dead>)>;
+
 /// System (exclusive, `EntityLogicSet`): the parrots that listen this tick
 /// imitate what they hear. Looks at the other mobs only for those.
 pub fn imitate(
     world: &mut World,
-    parrots: &mut QueryState<(Entity, &Position), (With<Imitates>, Without<Dead>)>,
+    parrots: &mut LivingParrots,
     mobs: &mut QueryState<(&MobKind, &Position), Without<Dead>>,
     mut listening: Local<Vec<(Entity, Position)>>,
 ) {

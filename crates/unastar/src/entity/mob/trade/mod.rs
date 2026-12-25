@@ -6,6 +6,11 @@
 //! ([`unastar_rules::trade`]) when someone first opens its screen, and kept
 //! with it. Those above its tier are shown and refused.
 //!
+//! A cartographer's explorer map is made with its offer and saved in it: every
+//! buyer gets a copy of the same map, which is to lead to the place nearest to
+//! who sees it first. Provisional, no trade of BDS is captured. A map to a
+//! structure the world's generator does not make is not offered.
+//!
 //! # Prices
 //!
 //! Only the first item wanted changes its price (none of this is captured
@@ -51,6 +56,7 @@ use crate::entity::components::{ActiveEffect, EffectType, Effects};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
+use crate::server::game::maps::leads_somewhere;
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{LootContext, loot_stacks};
 
@@ -246,7 +252,8 @@ pub fn stock(world: &mut World, mob: Entity) -> bool {
         entity: mob,
         other: None,
     };
-    let drawn = match unastar_rules::trade::draw(config.table, &facts, &context, &mut rng) {
+    let maps = |to: &str| leads_somewhere(world, to);
+    let drawn = match unastar_rules::trade::draw(config.table, &facts, &context, &maps, &mut rng) {
         Ok(drawn) => drawn,
         Err(error) => {
             warn!(table = %config.path, %error, "trade table cannot be drawn from");
@@ -371,12 +378,11 @@ pub fn served(world: &mut World, mob: Entity) {
     }
 }
 
+/// The living traders nobody trades with, that wait for their next tier.
+type IdleTraders = QueryState<(Entity, &'static LevelUpAt), (Without<Customer>, Without<Dead>)>;
+
 /// System (exclusive, `EntityLogicSet`): traders reach their next tier.
-pub fn tick_level_ups(
-    world: &mut World,
-    traders: &mut QueryState<(Entity, &LevelUpAt), (Without<Customer>, Without<Dead>)>,
-    mut due: Local<Vec<Entity>>,
-) {
+pub fn tick_level_ups(world: &mut World, traders: &mut IdleTraders, mut due: Local<Vec<Entity>>) {
     let now = world.resource::<TickCounter>().current;
     due.extend(
         traders

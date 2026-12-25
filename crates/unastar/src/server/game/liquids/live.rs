@@ -644,13 +644,20 @@ fn flush(world: &mut World) {
 
 /// Send `changes`, batched per subchunk, to the chunks' viewers.
 pub(crate) fn send_batch(world: &World, changes: &[Change], repeats: Repeats) {
-    if changes.is_empty() {
-        return;
-    }
-    let network = crate::server::game::types::block_network_ids(world);
     let Some(chunks) = world.get_resource::<ChunkManager>() else {
         return;
     };
+    // Nothing is packed for chunks nobody sees.
+    let seen = |pos: IVec3| {
+        chunks
+            .get_by_coords(pos.x >> 4, pos.z >> 4)
+            .and_then(|chunk| world.get::<ChunkViewers>(chunk))
+            .is_some_and(|viewers| !viewers.is_empty())
+    };
+    if !changes.iter().any(|change| seen(change.pos)) {
+        return;
+    }
+    let network = crate::server::game::types::block_network_ids(world);
     for ((cx, cz), packet) in batch_packets(changes, repeats, |state| network.to_wire(state)) {
         let Some(chunk) = chunks.get_by_coords(cx, cz) else {
             continue;

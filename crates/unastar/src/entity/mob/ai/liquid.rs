@@ -142,7 +142,7 @@ impl GoalContext<'_> {
             .is_some_and(|liquid| wanted.is_none_or(|wanted| liquid.kind == wanted))
     }
 
-    pub(super) fn to_liquid_can_start(&mut self) -> bool {
+    pub(super) fn go_to_liquid_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<MoveToLiquidGoal>() else {
             return false;
         };
@@ -175,24 +175,24 @@ impl GoalContext<'_> {
         false
     }
 
-    pub(super) fn to_liquid_start(&mut self) {
+    pub(super) fn go_to_liquid_start(&mut self) {
         let speed = self
             .config::<MoveToLiquidGoal>()
             .map_or(1.0, |goal| goal.base.speed_multiplier);
         self.follow_staged(speed);
     }
 
-    pub(super) fn to_liquid_can_continue(&self) -> bool {
+    pub(super) fn go_to_liquid_can_continue(&self) -> bool {
         let (Some(goal), Some(target)) =
             (self.config::<MoveToLiquidGoal>(), self.states.liquid.target)
         else {
             return false;
         };
         let across = (target - self.body.feet).with_y(0.0).length();
-        !self.nav.is_done() && !(self.feet_in(goal.liquid) && across <= goal.goal_radius)
+        !(self.nav.is_done() || self.feet_in(goal.liquid) && across <= goal.goal_radius)
     }
 
-    pub(super) fn to_liquid_stop(&mut self) {
+    pub(super) fn go_to_liquid_stop(&mut self) {
         self.states.liquid.target = None;
         self.nav.stop(self.movement);
     }

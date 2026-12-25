@@ -45,7 +45,7 @@ use jolyne::valentine::MapInfoRequestPacket;
 use unastar_data::structure_names;
 
 pub use data::{Maps, UnsavedMaps, Wanted};
-pub(crate) use explorer::explorer_map;
+pub(crate) use explorer::{explorer_map, leads_somewhere};
 pub(crate) use views::{MapViews, NewMaps};
 
 use super::inventory::stations::StationRules;

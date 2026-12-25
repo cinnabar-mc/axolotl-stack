@@ -79,11 +79,11 @@ pub enum MeleeReach {
     /// `behavior.delayed_attack`, the ravager's: the reach of a stomp, but the
     /// hit lands `hit_ticks` after the swing began, if the target is still in
     /// reach. The goal's cooldown is the length of the swing. Provisional: the
-    /// published text gives the reach only as a multiple of the mob's size.
+    /// reach; the published text gives it only as a multiple of the mob's size.
     Delayed {
         reach_multiplier: f64,
         hit_ticks: i32,
-        /// Played where the hit lands.
+        /// Played as the swing begins.
         sound: Option<&'static str>,
     },
     /// `behavior.melee_attack` with `reach_multiplier` 0, the creeper's
@@ -420,7 +420,9 @@ fn compile_delayed_attack(b: body::BehaviorDelayedAttack) -> Result<MeleeAttackG
         controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
         reach: MeleeReach::Delayed {
             reach_multiplier: f64::from(b.reach_multiplier),
-            hit_ticks: ((swing as f32 * b.hit_delay_pct) as i32).clamp(1, swing),
+            // BDS 1.26.51 lands the hit of half of 15 ticks in the 6th
+            // (`docs/research/differences-found.md`).
+            hit_ticks: ((swing as f32 * b.hit_delay_pct) as i32 - 1).clamp(1, swing),
             sound: b.sound_event.sound_name(),
         },
         attack_once: b.attack_once,

@@ -8,19 +8,23 @@
 //!   water or rain gets conduit power for 13 seconds every other second, which
 //!   the breath and the mining rules read.
 //! - With all 42 it hurts one monster in water or rain within
-//!   [`ATTACK_REACH`] blocks by [`ATTACK_DAMAGE`] at each look.
+//!   [`ATTACK_REACH`] blocks by [`ATTACK_DAMAGE`] at each look, the same until
+//!   that is dead or gone. A look without one draws the next by chance and
+//!   leaves it alone until the look after.
 //! - Viewers get the block actor when it starts or stops (`Active`).
 //!
-//! None of it is measured on BDS: the numbers are public reference (Minecraft
-//! Wiki "Conduit"). That it takes the nearest monster is ours; Java Edition
-//! draws one and keeps it.
+//! Measured on BDS 1.26.51 (`unastar-data/data/measured/technical/conduits.json`).
+//! From public reference (Minecraft Wiki "Conduit"): how far it attacks and that
+//! rain is enough for a monster.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use rand::seq::SliceRandom;
 use unastar_data::actor_components::body::ActorDamageCause;
 use zuri_nbt::{NBTTag, tag};
 
 use super::{Sounds, centre, players, sound_at};
+use crate::entity::EntityRandom;
 use crate::entity::components::{ActiveEffect, EffectType, Position};
 use crate::entity::effects;
 use crate::entity::mob::MobKind;
@@ -93,18 +97,18 @@ pub(super) fn frame(world: &World, pos: IVec3) -> Option<usize> {
     (frame >= LEAST_FRAME).then_some(frame)
 }
 
-/// The conduit at `pos` looks around, gives its power and hurts a monster;
+/// The conduit at `pos` looks around, gives its power and hurts its `prey`;
 /// whether it works.
-pub(super) fn look(world: &mut World, pos: IVec3) -> bool {
+pub(super) fn look(world: &mut World, pos: IVec3, prey: &mut Option<Entity>) -> bool {
     let frame = frame(world, pos);
     show(world, pos, frame.is_some());
     let Some(frame) = frame else {
+        *prey = None;
         return false;
     };
-    let reach = (frame / REACH.0 * REACH.1) as f64;
     let middle = centre(pos);
     for (player, feet) in players(world) {
-        if feet.distance_squared(middle) > reach * reach || !wet(world, player) {
+        if !reaches(frame, middle, feet) || !wet(world, player) {
             continue;
         }
         let power = ActiveEffect {
@@ -113,14 +117,27 @@ pub(super) fn look(world: &mut World, pos: IVec3) -> bool {
         };
         effects::give(world, player, EffectType::CONDUIT_POWER, power);
     }
-    if frame == WHOLE_FRAME
-        && let Some(monster) = nearest_monster(world, middle)
-    {
+    if frame < WHOLE_FRAME {
+        *prey = None;
+        return true;
+    }
+    let near = monsters(world, middle);
+    if let Some(monster) = prey.filter(|monster| near.contains(monster)) {
         sound_at(world, pos, ATTACK_SOUND);
         let hit = environment_hit(ATTACK_DAMAGE, ActorDamageCause::Magic);
         hurt_mob(world, monster, hit);
+    } else {
+        let random = &mut world.get_resource_or_init::<EntityRandom>().0;
+        *prey = near.choose(random).copied();
     }
     true
+}
+
+/// Whether a conduit with `frame` ring blocks and its middle at `middle`
+/// reaches a player with its feet at `feet`.
+fn reaches(frame: usize, middle: DVec3, feet: DVec3) -> bool {
+    let reach = (frame / REACH.0 * REACH.1) as f64;
+    feet.distance_squared(middle) <= reach * reach
 }
 
 /// Whether `actor` is in water or rain.
@@ -133,17 +150,17 @@ fn wet(world: &World, actor: Entity) -> bool {
     facts.wet(actor).unwrap_or(false)
 }
 
-fn nearest_monster(world: &mut World, middle: DVec3) -> Option<Entity> {
+/// The living monsters in water or rain within reach of `middle`.
+fn monsters(world: &mut World, middle: DVec3) -> Vec<Entity> {
     let mut mobs = world.query_filtered::<(Entity, &Position), (With<MobKind>, Without<Dead>)>();
-    let mut near: Vec<(f64, Entity)> = mobs
+    let near: Vec<Entity> = mobs
         .iter(world)
-        .map(|(mob, position)| (position.0.distance_squared(middle), mob))
-        .filter(|(distance, _)| *distance <= ATTACK_REACH * ATTACK_REACH)
+        .filter(|(_, at)| at.0.distance_squared(middle) <= ATTACK_REACH * ATTACK_REACH)
+        .map(|(mob, _)| mob)
         .collect();
-    near.sort_by(|a, b| a.0.total_cmp(&b.0));
     near.into_iter()
-        .map(|(_, mob)| mob)
-        .find(|&mob| is_family(world, mob, "monster") && wet(world, mob))
+        .filter(|&mob| is_family(world, mob, "monster") && wet(world, mob))
+        .collect()
 }
 
 /// Keep in the block actor whether the conduit works, and show a change to who
@@ -168,4 +185,44 @@ pub(crate) fn actor(pos: IVec3) -> tag::Compound {
     fields.insert(ACTIVE_KEY.into(), block_actors::byte(0));
     fields.insert("Target".into(), block_actors::long(-1));
     tag::Compound(fields)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How far the four frames reach: a wet player at each distance from the
+    /// conduit's corner, along x.
+    #[test]
+    fn a_conduit_reaches_as_far_as_on_bds() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../unastar-data/data/measured/technical/conduits.json"
+        ))
+        .unwrap();
+        for frame in [16, 21, 28, 42] {
+            let case = &fixture["cases"][&format!("{frame}, how far")];
+            let mut rows: Vec<_> = case["rows"].as_array().unwrap().iter().collect();
+            rows.extend(case["only"][0].as_array().into_iter().flatten());
+            rows.sort_by_key(|row| row[0].as_u64());
+            let mut has = false;
+            let mut compared = 0;
+            for row in rows {
+                match row[1].as_str().unwrap() {
+                    "event" => has = false,
+                    "BDSWatch has" => has = row[2] != "none",
+                    // Noted once it stood there for some looks, in water. The
+                    // conduit is five blocks up in its scene.
+                    "stands" => {
+                        let at = |axis: usize| row[2][axis].as_f64().unwrap();
+                        let feet = DVec3::new(at(1), at(2) - 5.0, 0.5);
+                        let ours = reaches(frame, DVec3::splat(0.5), feet);
+                        assert_eq!(ours, has, "{frame} blocks: {feet}");
+                        compared += 1;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(compared, 5, "{frame}");
+        }
+    }
 }

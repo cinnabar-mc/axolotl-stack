@@ -1,5 +1,5 @@
-//! The mobs a projectile may meet, by chunk: they are gathered once a tick, so
-//! that a projectile does not look at every mob of the world.
+//! The actors a projectile or a mob that hurts by touch may meet, by chunk: they are
+//! gathered once a tick, so that nobody looks at every actor of the world.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -12,9 +12,9 @@ const REACH: f64 = 2.5;
 
 type ChunkOf = (i32, i32);
 
-/// Where the living mobs were at the start of this tick's flights.
+/// Where the actors were when they were gathered.
 #[derive(Default)]
-pub(super) struct Neighbours {
+pub(crate) struct Neighbours {
     /// Sorted by chunk.
     by_chunk: Vec<(ChunkOf, Entity)>,
     /// Those that reach farther than [`REACH`] (the ender dragon), met anywhere.
@@ -28,7 +28,7 @@ fn chunk_of(x: f64, z: f64) -> ChunkOf {
 
 impl Neighbours {
     /// Take the `mobs` with their feet and box widths.
-    pub(super) fn gather(&mut self, mobs: impl Iterator<Item = (Entity, DVec3, f64)>) {
+    pub(crate) fn gather(&mut self, mobs: impl Iterator<Item = (Entity, DVec3, f64)>) {
         self.by_chunk.clear();
         self.wide.clear();
         for (mob, feet, width) in mobs {
@@ -42,7 +42,7 @@ impl Neighbours {
     }
 
     /// Put into `near` every mob whose box may meet `area`.
-    pub(super) fn around(&self, area: &Aabb, near: &mut Vec<Entity>) {
+    pub(crate) fn around(&self, area: &Aabb, near: &mut Vec<Entity>) {
         near.clear();
         near.extend_from_slice(&self.wide);
         let (west, north) = chunk_of(area.min.x - REACH, area.min.z - REACH);

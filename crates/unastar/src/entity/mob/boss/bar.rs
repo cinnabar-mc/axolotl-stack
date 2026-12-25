@@ -286,9 +286,13 @@ mod tests {
         assert!(fixture.gaps_ms.iter().all(|gap| (990..=1070).contains(gap)));
         let mut stage = Stage::new();
         let alive = as_ours(native(&fixture.packets.alive));
-        assert_eq!(stage.ticks(1), [alive.clone()], "at once");
+        assert_eq!(stage.ticks(1), std::slice::from_ref(&alive), "at once");
         assert!(stage.ticks(BEAT_TICKS - 1).is_empty());
-        assert_eq!(stage.ticks(1), [alive.clone()], "again, unchanged");
+        assert_eq!(
+            stage.ticks(1),
+            std::slice::from_ref(&alive),
+            "again, unchanged"
+        );
         // The boss dies: the next bar is empty, and nothing takes it away.
         let boss = stage.boss;
         stage.world.get_mut::<Health>(boss).unwrap().current = 0.0;

@@ -361,6 +361,8 @@ fn a_wet_sponge_dries_in_the_nether() {
         arena.player.drain();
         arena.set(CELL, "wet_sponge");
         assert_eq!(arena.name(CELL), left, "{dimension}");
+        // Changes go out with the tick.
+        arena.tick();
         let dried = |packet: &McpePacketData| is_event(packet, 3501);
         let packets = arena.player.drain();
         let events = packets.iter().filter(|packet| dried(packet)).count();
