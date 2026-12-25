@@ -369,6 +369,12 @@ ask = [
 ]
 
 [[session]]
+id = "X1"
+title = "Redstone, and the order of a tick"
+work = 2
+ask = ["^systems:world\\.chunk_ticking \\| with players and ticking areas at once"]
+
+[[session]]
 id = "X2"
 title = "Portals"
 work = 2
