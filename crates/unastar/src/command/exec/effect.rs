@@ -170,11 +170,11 @@ fn in_range(value: i32, max: i32) -> Result<(), CommandOutput> {
 }
 
 /// Entities that can have effects: players and mobs.
-fn targets(ctx: &mut CommandContext<'_>, player: &Target) -> Result<Vec<Entity>, CommandOutput> {
+fn targets(ctx: &mut CommandContext<'_>, player: &Target) -> Result<Vec<ActorRef>, CommandOutput> {
     let targets = ctx.entities(Some(player))?;
     if let Some(&other) = targets
         .iter()
-        .find(|&&e| ctx.world.get::<Player>(e).is_none() && ctx.world.get::<Living>(e).is_none())
+        .find(|&&e| ctx.get::<Player>(e).is_none() && ctx.get::<Living>(e).is_none())
     {
         return failure!("commands.effect.failure.notAMob", ctx.name(other));
     }
@@ -216,7 +216,9 @@ fn give(
         } else {
             active.clone()
         };
-        crate::entity::effects::give(ctx.world, target, effect_type, given);
+        ctx.at(target, |world, target| {
+            crate::entity::effects::give(world, target, effect_type, given);
+        });
         let shown_seconds = |seconds: i32| {
             if effect.is_instant() {
                 seconds / 20
@@ -250,7 +252,9 @@ fn remove(ctx: &mut CommandContext<'_>, player: &Target, effect: EffectType) -> 
     let effect_type = effect;
     let mut output = CommandOutput::default();
     for target in targets {
-        crate::entity::effects::take(ctx.world, target, effect_type);
+        ctx.at(target, |world, target| {
+            crate::entity::effects::take(world, target, effect_type);
+        });
         let name = ctx.name(target);
         output.add_success("commands.effect.success.removed", vec![param(effect), name]);
     }
@@ -267,16 +271,15 @@ fn clear(
     let mut output = CommandOutput::default();
     for target in targets {
         let name = ctx.name(target);
-        let removed: Vec<(EffectType, ActiveEffect)> = match effect {
-            Some(effect) => {
-                let effect_type = effect;
-                crate::entity::effects::take(ctx.world, target, effect_type)
-                    .map(|active| (effect_type, active))
+        let removed: Option<Vec<(EffectType, ActiveEffect)>> =
+            ctx.at(target, |world, target| match effect {
+                Some(effect) => crate::entity::effects::take(world, target, effect)
+                    .map(|active| (effect, active))
                     .into_iter()
-                    .collect()
-            }
-            None => crate::entity::effects::clear(ctx.world, target),
-        };
+                    .collect(),
+                None => crate::entity::effects::clear(world, target),
+            });
+        let removed = removed.unwrap_or_default();
         match (effect, removed.is_empty()) {
             (Some(effect), true) => output.add_failure(
                 "commands.effect.failure.notActive",
@@ -604,7 +607,7 @@ mod tests {
             crate::command::context::candidates(h.world())
                 .into_iter()
                 .find(|c| c.type_id == kind)
-                .map(|c| c.entity)
+                .map(|c| c.actor.entity())
                 .unwrap()
         };
         let zombie = mob(&mut h, "minecraft:zombie");

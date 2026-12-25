@@ -71,7 +71,7 @@ const DARK_RENEWED: u32 = 200;
 
 /// How close a player is to meeting the warden. Not saved.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct WardenWarning {
+pub(crate) struct WardenWarning {
     level: u8,
     /// The tick of the last one.
     at: u64,

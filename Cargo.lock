@@ -5340,6 +5340,7 @@ dependencies = [
  "base64 0.22.1",
  "bevy_ecs",
  "bevy_tasks",
+ "bevy_utils",
  "bitflags 2.10.0",
  "bleveldb",
  "bytes",

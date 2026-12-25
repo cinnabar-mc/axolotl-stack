@@ -21,7 +21,8 @@
 //! ([`crate::world::search`]) and answers when it is done, one search per
 //! player. It names the nearest start of a structure and the first place with
 //! the biome in rings of 32 blocks; what BDS does past its first candidate, and
-//! which corner of a structure it names, is not measured.
+//! which corner of a structure it names, is not measured. Both look in the
+//! dimension the command runs in.
 //!
 //! `place feature` puts the features the Java-style generator has too into the
 //! world ([`crate::server::game::growth::place_feature`]), at once and only
@@ -31,7 +32,7 @@
 
 use super::setblock::in_height;
 use crate::command::prelude::*;
-use crate::command::{Asker, Dimension, answer_late};
+use crate::command::{Asker, answer_late};
 use crate::server::game::growth::{NotBuilt, place_feature};
 use crate::world::ecs::ChunkManager;
 use crate::world::search::{self, Reach, Survey};
@@ -90,7 +91,7 @@ pub fn run_place(ctx: &mut CommandContext<'_>, args: PlaceArgs) -> CommandResult
             feature, position, ..
         } => {
             let at = ctx.block_position(position);
-            if !in_height(at.y) {
+            if !in_height(ctx.world, at.y) {
                 return failure!("commands.place.invalidposition.error");
             }
             if ctx.block_at(at).is_none() {
@@ -126,8 +127,6 @@ const BUSY: &str = "Wait for the last search to end";
 pub fn run_locate(ctx: &mut CommandContext<'_>, args: LocateArgs) -> CommandResult {
     let source = ctx.source.position.floor().as_ivec3();
     let from = (source.x, source.z);
-    // Only the dimension the world runs has anything in it.
-    let nothing = ctx.source.dimension != Dimension::Overworld;
     match args {
         LocateArgs::Structure {
             structure,
@@ -135,7 +134,7 @@ pub fn run_locate(ctx: &mut CommandContext<'_>, args: LocateArgs) -> CommandResu
             ..
         } => {
             let name = with_namespace(&structure);
-            if nothing || !search::makes(ctx.world, &name) {
+            if !search::makes(ctx.world, &name) {
                 return Err(structure_answer(&name, from, None));
             }
             let reach = match use_new_chunks_only {
@@ -148,8 +147,7 @@ pub fn run_locate(ctx: &mut CommandContext<'_>, args: LocateArgs) -> CommandResu
         }
         LocateArgs::Biome { biome, .. } => {
             let name = with_namespace(&biome);
-            let wanted = unastar_data::biomes::get(&name).filter(|_| !nothing);
-            let Some(id) = wanted.map(|biome| biome.id) else {
+            let Some(id) = unastar_data::biomes::get(&name).map(|biome| biome.id) else {
                 return Err(biome_answer(&name, from, None));
             };
             answer_after(ctx, Reach::Everywhere, move |survey| {

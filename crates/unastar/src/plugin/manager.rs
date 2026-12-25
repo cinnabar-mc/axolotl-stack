@@ -308,11 +308,14 @@ impl wit_bindings::unastar::plugin::host::Host for HostContext {
     }
 
     fn get_player_count(&mut self) -> wasmtime::Result<u32> {
-        let world = self.world_mut();
-        Ok(world
-            .query_filtered::<(), bevy_ecs::prelude::With<crate::entity::components::Player>>()
-            .iter(world)
-            .count() as u32)
+        let mut count = 0;
+        crate::dimension::each_world(self.world_mut(), |world| {
+            count += world
+                .query_filtered::<(), bevy_ecs::prelude::With<crate::entity::components::Player>>()
+                .iter(world)
+                .count() as u32;
+        });
+        Ok(count)
     }
 
     fn get_spawn(&mut self) -> wasmtime::Result<wit_types::Vec3> {
@@ -369,14 +372,13 @@ impl wit_bindings::unastar::plugin::host::Host for HostContext {
     }
 
     fn list_players(&mut self) -> wasmtime::Result<Vec<String>> {
-        let world = self.world_mut();
+        use crate::entity::components::{Player, PlayerName};
         let mut names = Vec::new();
-        for name in world
-            .query_filtered::<&crate::entity::components::PlayerName, bevy_ecs::prelude::With<crate::entity::components::Player>>()
-            .iter(world)
-        {
-            names.push(name.0.clone());
-        }
+        crate::dimension::each_world(self.world_mut(), |world| {
+            let mut players =
+                world.query_filtered::<&PlayerName, bevy_ecs::prelude::With<Player>>();
+            names.extend(players.iter(world).map(|name| name.0.clone()));
+        });
         Ok(names)
     }
 }
@@ -728,7 +730,40 @@ impl PluginManager {
             .unwrap()
             .current;
         events.push(ServerEvent::Tick { tick_id });
+        self.refuel();
         self.dispatch_events(events, ecs_world);
+        self.dispatch_elsewhere(ecs_world);
+    }
+
+    /// Gives every plugin its instructions for this tick, for the events of
+    /// all dimensions together.
+    fn refuel(&mut self) {
+        for plugin in self.plugins.values_mut().filter(|plugin| !plugin.disabled) {
+            if let Err(error) = begin_fuel_budget(&mut plugin.store, &plugin.manifest.limits) {
+                error!(plugin = %plugin.manifest.id, %error, "Failed to set tick fuel budget");
+            }
+        }
+    }
+
+    /// Dispatches the events of the other dimensions, each with its world.
+    fn dispatch_elsewhere(&mut self, ecs_world: &mut bevy_ecs::world::World) {
+        use crate::dimension::{Dimension, within, worlds};
+        use crate::ecs::events::EventBuffer;
+        let noisy: Vec<Dimension> = worlds(ecs_world)
+            .skip(1)
+            .filter(|world| {
+                world
+                    .get_resource::<EventBuffer>()
+                    .is_some_and(|events| !events.is_empty())
+            })
+            .map(Dimension::of)
+            .collect();
+        for dimension in noisy {
+            within(ecs_world, dimension, |world| {
+                let events = world.resource_mut::<EventBuffer>().drain();
+                self.dispatch_events(events, world);
+            });
+        }
     }
 
     /// Plugin side of server shutdown: dispatch the events still buffered
@@ -739,7 +774,9 @@ impl PluginManager {
             .get_resource_mut::<crate::ecs::events::EventBuffer>()
             .map(|mut buffer| buffer.drain())
             .unwrap_or_default();
+        self.refuel();
         self.dispatch_events(events, ecs_world);
+        self.dispatch_elsewhere(ecs_world);
         self.unload_all(ecs_world);
     }
 
@@ -762,10 +799,6 @@ impl PluginManager {
                 continue;
             }
             plugin.store.data_mut().pending_actions.clear();
-            if let Err(error) = begin_fuel_budget(&mut plugin.store, &plugin.manifest.limits) {
-                error!(plugin = %plugin.manifest.id, %error, "Failed to set tick fuel budget");
-                continue;
-            }
 
             for (index, event) in all_events.iter().enumerate() {
                 if index > 0
@@ -1095,7 +1128,7 @@ impl PluginManager {
             message,
         } = event
         {
-            use crate::entity::components::{PlayerName, PlayerSession};
+            use crate::entity::components::PlayerName;
             use jolyne::valentine::{
                 McpePacket, TextPacket, TextPacketBody, TextPacketPayloadAuthorAndMessage,
                 TextPacketPayloadAuthorAndMessageMessageType,
@@ -1118,18 +1151,7 @@ impl PluginManager {
                 filtered_message: None,
             };
 
-            let Some(session_map) = world.get_resource::<crate::server::game::SessionEntityMap>()
-            else {
-                return;
-            };
-
-            let entities: Vec<Entity> = session_map.iter().map(|(_, e)| e).collect();
-
-            for other_entity in entities {
-                if let Some(other_session) = world.get::<PlayerSession>(other_entity) {
-                    let _ = other_session.send(McpePacket::from(packet.clone()));
-                }
-            }
+            crate::dimension::broadcast(world, &McpePacket::from(packet));
         }
     }
 }
@@ -1431,9 +1453,6 @@ mod tests {
                     ),
                 ))
                 .id();
-            let mut sessions = crate::server::game::SessionEntityMap::default();
-            sessions.insert(1, entity);
-            world.insert_resource(sessions);
             let mut events = crate::ecs::events::EventBuffer::default();
             events.push(ServerEvent::PlayerChat {
                 entity,
@@ -1609,9 +1628,6 @@ mod tests {
                 crate::entity::components::PlayerSession::new(1, "Alice".into(), None, None, tx),
             ))
             .id();
-        let mut sessions = crate::server::game::SessionEntityMap::default();
-        sessions.insert(1, entity);
-        world.insert_resource(sessions);
         (world, rx, entity)
     }
 
@@ -1902,9 +1918,6 @@ mod tests {
                 crate::entity::components::PlayerSession::new(1, "Alice".into(), None, None, tx),
             ))
             .id();
-        let mut sessions = crate::server::game::SessionEntityMap::default();
-        sessions.insert(1, entity);
-        world.insert_resource(sessions);
         let mut events = crate::ecs::events::EventBuffer::default();
         events.push(ServerEvent::PlayerChat {
             entity,

@@ -19,6 +19,7 @@ pub mod axolotl;
 pub mod ball;
 pub mod bandwidth;
 pub mod block_filter;
+pub mod block_seat;
 pub mod block_trigger;
 pub mod blocks;
 pub mod body;
@@ -38,6 +39,7 @@ pub mod despawn;
 pub mod dig;
 pub mod dolphin;
 pub mod doors;
+pub mod dragon;
 pub mod effect_aura;
 pub mod entity_sensor;
 pub mod equipment;
@@ -72,6 +74,7 @@ pub mod nautilus;
 pub mod ocelot;
 pub mod panda;
 pub mod patrol;
+pub mod peek;
 pub mod piglin;
 pub mod potion;
 pub mod prioritized;
@@ -112,6 +115,7 @@ pub mod wither;
 
 use std::sync::Arc;
 
+use bevy_ecs::prelude::Component;
 use unastar_data::actor_components::{ActorComponent, body as bodies};
 
 pub use ambient::AmbientSoundConfig;
@@ -179,6 +183,7 @@ pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
 pub use nautilus::{AquaticChargeGoal, UnderwaterMountBreathing};
 pub use ocelot::{Gait, OcelotAttackGoal};
+pub use peek::PeekConfig;
 pub use piglin::{
     AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
     CelebrateHuntConfig,
@@ -212,7 +217,8 @@ pub use tame::{
     SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,
 };
 pub use target_triggers::{
-    OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnTargetAcquired, OnTargetEscape, TargetTrigger,
+    OnDeath, OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnStartLanding, OnStartTakeoff,
+    OnTargetAcquired, OnTargetEscape, TargetTrigger,
 };
 pub use teleport::TeleportConfig;
 pub use timer_flags::{TimerFlagConfig, TimerFlagGoal};
@@ -249,14 +255,9 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          still attacks with behavior.melee_box_attack",
     ),
     (
-        ActorComponent::DimensionBound,
-        "keeps an arrow or trident out of portals, and changing dimension \
-         is not implemented",
-    ),
-    (
         ActorComponent::Transient,
         "keeps the actor out of saved worlds, and projectiles, the only \
-         actors with it that spawn, are never saved",
+         actors with it that spawn, are never saved (a pearl is, and has none)",
     ),
     (
         ActorComponent::BehaviorMoveThroughVillage,
@@ -280,10 +281,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         ActorComponent::BehaviorDropItemFor,
         "the cat's morning gift: only a cat that slept with its owner gets \
          the group (on_wake_with_owner)",
-    ),
-    (
-        ActorComponent::BehaviorOcelotSitOnBlock,
-        "a tamed cat does not look for chests, beds and furnaces to sit on",
     ),
     (
         ActorComponent::BehaviorStrollTowardsVillage,
@@ -322,6 +319,10 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     ),
 ];
 
+/// `minecraft:dimension_bound`: portals do not take the actor.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StaysInDimension;
+
 /// Register every mob component kind (besides the core kinds of
 /// `entity::definition`: its literal components, flags and families, and
 /// the projectile kind of `entity::projectile`).
@@ -352,7 +353,15 @@ pub fn register_component_kinds(
     transformation::register_component_kinds(builder)?;
     inert::<bodies::BehaviorFindUnderwaterTreasure>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
-    inert::<bodies::DimensionBound>(builder)?;
+    builder.register(
+        |_: bodies::DimensionBound| Ok(()),
+        |_, entity| {
+            entity.insert(StaysInDimension);
+        },
+        |entity| {
+            entity.remove::<StaysInDimension>();
+        },
+    )?;
     inert::<bodies::Transient>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
     inert::<bodies::PreferredPath>(builder)?;
@@ -360,7 +369,7 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorPetSleepWithOwner>(builder)?;
     inert::<bodies::OnWakeWithOwner>(builder)?;
     inert::<bodies::BehaviorDropItemFor>(builder)?;
-    inert::<bodies::BehaviorOcelotSitOnBlock>(builder)?;
+    block_seat::register_component_kinds(builder)?;
     inert::<bodies::Hide>(builder)?;
     inert::<bodies::BehaviorMoveOutdoors>(builder)?;
     inert::<bodies::BehaviorMoveIndoors>(builder)?;
@@ -412,6 +421,7 @@ pub fn register_component_kinds(
     breeze::register_component_kinds(builder)?;
     super::boss::bar::register_component_kinds(builder)?;
     super::npc::register_component_kinds(builder)?;
+    dragon::register_component_kinds(builder)?;
     raid_garden::register_component_kinds(builder)?;
     ram::register_component_kinds(builder)?;
     jump_to_block::register_component_kinds(builder)?;
@@ -422,6 +432,7 @@ pub fn register_component_kinds(
     swim::register_component_kinds(builder)?;
     tame::register_component_kinds(builder)?;
     ocelot::register_component_kinds(builder)?;
+    peek::register_component_kinds(builder)?;
     potion::register_component_kinds(builder)?;
     crossbow::register_component_kinds(builder)?;
     spell::register_component_kinds(builder)?;

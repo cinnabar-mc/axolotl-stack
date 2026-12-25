@@ -2518,6 +2518,15 @@ pub struct WatchedBlockStates {
 #[serde(deny_unknown_fields)]
 pub struct IsCollidable {}
 
+/// `minecraft:peek`: events as the actor's shell opens and closes.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Peek {
+    pub on_close: Option<ActorDefinitionTrigger>,
+    pub on_open: Option<ActorDefinitionTrigger>,
+    pub on_target_open: Option<ActorDefinitionTrigger>,
+}
+
 /// `minecraft:rail_movement`: the actor runs on rails.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2775,6 +2784,7 @@ dynamic_bodies!(
     NavigationWalk,
     Npc,
     Offspring,
+    Peek,
     PushableByBlock,
     RailMovement,
     RailSensor,

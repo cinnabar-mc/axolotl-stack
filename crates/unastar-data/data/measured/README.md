@@ -14,7 +14,7 @@ the measurement method. The capture-derived tables (`recipe_legacy_identities.js
 `pack_stack.json`, `actor_pick_items.json`) are not
 sweep artefacts and record their source capture's SHA-256 inside the file
 instead.
-`enchantments.json`, `enchantable_items.json`, `fireworks.json`, `stations.json` and `utility_blocks.json` are not
+`dimensions.json`, `enchantments.json`, `enchantable_items.json`, `fireworks.json`, `stations.json` and `utility_blocks.json` are not
 sweep artefacts either; they record their provenance in their `source` objects.
 `tests/measured_manifest.rs` checks every listed hash and that no other file is
 missing from the manifest. Regenerate a family with `sweep.py` (exclusive BDS
@@ -51,6 +51,7 @@ $py = 'C:/Users/jvigu/orca/bds-runtime/venv/Scripts/python.exe'
 | `armor_causes.json` | `{method, row, rows: [[cause, {set: dealt}]]}`: what a hit of 40 of each `/damage` cause deals a player in nothing, diamond, and diamond with each protection enchantment at IV (null: refused) | `sweep.py armor-causes` (`tools/bds-sweep/armor.py`); `gameplay_tables.py causes`; docs/research/gameplay-values-bds-1.26.51.md |
 | `block_actor_defaults.json` | `{method, actors: {block: hex}}`: the block actor (network NBT) BDS announces right after a player places each block, signs left out | derived from the placement captures (`crates/unastar/src/server/game/testdata/bds-placements*.json`) by the ignored test `write_block_actor_defaults`; `block_actor_defaults_match_the_placement_captures` checks it is current, so it is not in the manifest |
 | `armor_slots.json` | `{item: {head, chest, legs, feet, offhand}}`, true when the slot holds the item after the command | `/replaceitem entity <player> slot.armor.<slot>\|slot.weapon.offhand 0 <item>` |
+| `dimensions.json` | What the Overworld, the Nether and the End do differently: heights, sky, light, water, lava, fire, beds and anchors. `source` names the measurement behind each field, `unmeasured` the values that stand in for one | `tools/bds-sweep/dimensions.py`; docs/research/dimensions-bds-1.26.51.md |
 | `item_blocks.json` | `{items: {item: {block, states} or null}, not_given: [...]}`: the block state BDS describes a stack of each item with (`null`: the item is no block item, e.g. doors, beds, signs, hoppers); `not_given` lists the items `/replaceitem` refuses (internal block items such as double slabs and wall signs) | `sweep.py item-blocks`: `/replaceitem entity <player> slot.hotbar 0 <item> 1` for every registry item, slot 0 of the next main-inventory `InventoryContent` the scripted client received |
 | `fuel_burn_ticks.json` | `{item: ticks}` for every item that lights a furnace | furnace with one cobblestone input and the item as fuel; server ticks from lit to unlit (±1) |
 | `armor_values.json` | `{item: {slot, defense, toughness_range, per_hit}}`: health lost per hit for each damage amount; `defense` exact (from a 1000-point hit); `toughness_range` = interval per damage amount where the 1/hits read-out resolves it, else null (formula in `summarize.py`) | wearing only that (unbreakable) item, `/damage <player> D entity_attack` repeated past the hurt cooldown, max health 2000, natural regeneration off |

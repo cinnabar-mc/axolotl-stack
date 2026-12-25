@@ -6,11 +6,14 @@ use super::GameServer;
 use super::client_packets::permissions::{Access, access_of};
 use super::client_packets::screens::ScreenOptions;
 use super::roster;
+use crate::dimension::ActorRef;
+use crate::dimension::Dimension;
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, Health, HeldSlot, Hunger, MainInventory, OffhandSlot,
     PlayerSession, PlayerUi, RuntimeEntityId,
 };
 use crate::entity::player_life::actor_data::{PlayerActorData, join_actor_data};
+use crate::entity::player_life::anchor_spawn::AnchorSpawn;
 use crate::entity::player_life::attributes::player_attributes;
 use crate::entity::player_life::respawn::{PlayerSpawnPoint, feet_block, spawn_position_packet};
 use crate::world::clock;
@@ -135,8 +138,16 @@ impl GameServer {
             world
                 .get::<PlayerSpawnPoint>(entity)
                 .map_or_else(join_spawn_position, |point| {
+                    let kind = EnumsSpawnPositionType::Playerrespawn;
                     let block = feet_block(point.position);
-                    spawn_position_packet(EnumsSpawnPositionType::Playerrespawn, block, point.bed)
+                    let anchor = AnchorSpawn::of(world, entity);
+                    let dimension = anchor.map_or(Dimension::Overworld, |spawn| spawn.dimension);
+                    SetSpawnPositionPacket {
+                        dimensiontype: DimensionType {
+                            value: dimension.wire(),
+                        },
+                        ..spawn_position_packet(kind, block, point.bed)
+                    }
                 });
         let _ = session.send(McpePacket::from(spawn_point));
         // The world clock registry, then the difficulty (BDS join order).
@@ -168,11 +179,11 @@ impl GameServer {
         // abilities in the same order.
         let own = world.get::<roster::RosterEntry>(entity);
         let _ = session.send(McpePacket::from(roster::join_list(
-            online.iter().map(|(_, entry)| *entry),
+            online.iter().map(|other| other.entry),
             own.map(roster::RosterEntry::uuid),
         )));
-        for (player, _) in &online {
-            if let Some(abilities) = player_abilities(world, *player) {
+        for other in &online {
+            if let Some(abilities) = player_abilities(other.world, other.player) {
                 let _ = session.send(McpePacket::from(abilities));
             }
         }
@@ -261,11 +272,9 @@ impl GameServer {
         let online = roster::online(world);
         let count = crate::entity::player_life::sleep::sleeping_players_event(world, None);
         let abilities = player_abilities(world, entity);
-        for (other, _) in &online {
-            if *other == entity {
-                continue;
-            }
-            if let Some(session) = world.get::<PlayerSession>(*other) {
+        let joined = ActorRef::of(world, entity);
+        for other in online.iter().filter(|other| other.actor() != joined) {
+            if let Some(session) = other.world.get::<PlayerSession>(other.player) {
                 let _ = session.send(McpePacket::from(count.clone()));
                 let _ = session.send(McpePacket::from(roster::join_list([entry], None)));
                 let _ = session.send(McpePacket::from(roster::adventure_settings()));
@@ -287,11 +296,9 @@ impl GameServer {
         let online = roster::online(world);
         let count = crate::entity::player_life::sleep::sleeping_players_event(world, Some(entity));
         let remove = roster::remove_packet(entry.uuid());
-        for (other, _) in &online {
-            if *other == entity {
-                continue;
-            }
-            if let Some(session) = world.get::<PlayerSession>(*other) {
+        let left = ActorRef::of(world, entity);
+        for other in online.iter().filter(|other| other.actor() != left) {
+            if let Some(session) = other.world.get::<PlayerSession>(other.player) {
                 let _ = session.send(McpePacket::from(count.clone()));
                 let _ = session.send(McpePacket::from(remove.clone()));
             }

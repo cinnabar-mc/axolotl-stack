@@ -107,10 +107,7 @@ pub fn default_game_type_requested(
         },
     });
     if changed.is_some() {
-        let mut sessions = world.query::<&PlayerSession>();
-        for session in sessions.iter(world) {
-            let _ = session.send(packet.clone());
-        }
+        crate::dimension::broadcast(world, &packet);
     } else if let Some(session) = world.get::<PlayerSession>(player) {
         let _ = session.send(packet);
     }

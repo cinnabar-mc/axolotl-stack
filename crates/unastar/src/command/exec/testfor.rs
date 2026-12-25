@@ -54,7 +54,7 @@ pub fn run_testforblock(ctx: &mut CommandContext<'_>, args: TestForBlockArgs) ->
     let pos = ctx.block_position(Some(position));
     // Measured: below the world is air (`8 -100 8` is not out of the world);
     // where nothing is loaded (`/execute in nether`) it is out of the world.
-    let found = if in_height(pos.y) {
+    let found = if in_height(ctx.world, pos.y) {
         let Some(found) = ctx.block_at(pos) else {
             return failure!("commands.testforblock.outOfWorld");
         };

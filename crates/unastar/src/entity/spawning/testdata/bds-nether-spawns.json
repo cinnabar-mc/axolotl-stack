@@ -1,0 +1,9 @@
+{
+"source": "BDS 1.26.51, tools/bds-sweep/dimensions.py spawning: normal difficulty, a creative player in a glass cell in each biome",
+"players": {"Crimson": [-112, 88, -104], "Wastes": [12, 63, -60], "SoulSand": [-72, 46, 40], "Basalt": [62, 95, 42], "Warped": [662, 48, 702]},
+"seconds": {"left_alone": 240, "removed": 307},
+"left_alone": {"basalt_deltas": {"magma_cube": 41, "strider": 13}, "crimson_forest": {"piglin": 10, "hoglin": 5, "zombie_pigman": 2, "strider": 1}, "hell": {"zombie_pigman": 34, "strider": 3, "piglin": 3, "enderman": 1, "ghast": 1}, "soulsand_valley": {"skeleton": 73, "strider": 6, "ghast": 5, "enderman": 1}, "warped_forest": {"enderman": 57, "strider": 4}},
+"removed": {"basalt_deltas": {"strider": 58, "ghast": 1}, "crimson_forest": {"strider": 54, "hoglin": 51, "piglin": 30, "zombie_pigman": 4}, "hell": {"zombie_pigman": 120, "piglin": 98, "strider": 7, "enderman": 4, "ghast": 3}, "soulsand_valley": {"skeleton": 183, "strider": 83, "ghast": 14, "enderman": 11}, "warped_forest": {"enderman": 120, "strider": 75}},
+"groups": {"enderman": {"1": 167, "2": 12, "3": 1}, "ghast": {"1": 24}, "hoglin": {"1": 6, "2": 1, "4": 12}, "magma_cube": {"1": 7, "2": 5, "3": 3, "4": 1, "5": 1, "6": 1}, "piglin": {"1": 7, "2": 13, "3": 4, "4": 24}, "skeleton": {"1": 138, "2": 56, "3": 2}, "strider": {"1": 35, "2": 67, "3": 26, "4": 13, "5": 1}, "zombie_pigman": {"1": 122, "2": 16, "3": 2}},
+"distance": {"enderman": [2.1, 43.2], "ghast": [23.4, 40.9], "hoglin": [27.6, 41.4], "magma_cube": [24.4, 39.4], "piglin": [17.0, 43.7], "skeleton": [11.1, 43.2], "strider": [2.1, 43.9], "zombie_pigman": [12.7, 43.6]}
+}

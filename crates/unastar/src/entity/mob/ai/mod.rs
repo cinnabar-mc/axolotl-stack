@@ -16,6 +16,7 @@ mod avoid_block;
 pub(crate) mod ball;
 pub(crate) mod barter;
 mod beg;
+mod block_seat;
 mod break_door;
 mod breeze;
 pub(crate) mod caravan;
@@ -184,6 +185,12 @@ impl MobBrain {
     /// `is_avoiding_mobs` filter). Not known while the mob itself thinks.
     pub fn is_avoiding(&self) -> bool {
         self.selector.is_running(Goal::AvoidMobType.id())
+    }
+
+    /// Whether the mob goes to a block to sit on, or sits on it (tests).
+    #[cfg(test)]
+    pub fn seeks_a_seat(&self) -> bool {
+        self.selector.is_running(Goal::SitOnBlock.id())
     }
 
     /// The path searches its goals have made (tests).

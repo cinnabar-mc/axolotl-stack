@@ -140,6 +140,18 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
     }
 }
 
+/// The kind of baby the spawn egg used on `parent` makes: what the parent's
+/// definition pairs it with its own kind for (a frog's baby is a tadpole),
+/// else its own kind. Provisional: no capture uses the egg of a mob whose
+/// baby is of another kind.
+pub(crate) fn egg_baby(world: &World, parent: Entity) -> Option<Arc<str>> {
+    let own = &world.get::<MobKind>(parent)?.0.identifier;
+    let paired = world
+        .get::<OffspringConfig>(parent)
+        .and_then(|config| config.pairs.iter().find(|(mate, _)| mate == own));
+    Some(Arc::clone(paired.map_or(own, |(_, baby)| baby)))
+}
+
 /// The coat of a baby from the spawn egg used on `parent`, when the parent's
 /// definition says how often a coat mutates: without one an axolotl's baby
 /// would be the rare blue. Provisional: Java Edition breeds the mob with

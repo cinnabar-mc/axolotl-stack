@@ -36,6 +36,7 @@
 //! [`GRASS_SPREAD_MIN_LIGHT`]), by the light of the hour: not under the night
 //! sky alone.
 
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use glam::IVec3;
@@ -119,8 +120,8 @@ enum Rule {
     },
     /// Oxidised copper: counts as age 3 for its neighbours.
     Oxidised,
-    /// Ice, frosted ice, snow layers, fire, lava, eggs and the dried ghast
-    /// ([`LitTarget::world_tick`]).
+    /// Ice, frosted ice, snow layers, fire, lava, eggs, the dried ghast and
+    /// portals ([`LitTarget::world_tick`]).
     World,
     /// Lit redstone ore and the dark ore it goes back to.
     LitOre {
@@ -165,6 +166,7 @@ impl Rules {
                         | "minecraft:lava"
                         | "minecraft:flowing_lava"
                         | "minecraft:dried_ghast"
+                        | "minecraft:portal"
                         | "minecraft:turtle_egg"
                         | "minecraft:frog_spawn" => Rule::World,
                         "minecraft:lit_redstone_ore" | "minecraft:lit_deepslate_redstone_ore" => {
@@ -592,6 +594,10 @@ impl BlockSource for Live<'_> {
     fn brightness_at(&self, pos: IVec3) -> Option<u8> {
         self.0.brightness_at(pos)
     }
+
+    fn build_range(&self) -> Range<i32> {
+        self.0.build_range()
+    }
 }
 
 impl UpdateTarget for Live<'_> {
@@ -645,6 +651,7 @@ impl LitTarget for Live<'_> {
             Some(BlockId::FROSTED_ICE) => {
                 super::block_update::frosted_ice::random_tick(self.0, pos)
             }
+            Some(BlockId::PORTAL) => crate::dimension::portal::random_tick(self.0, pos),
             _ => crate::world::weather::ground::melt(self.0, pos, state),
         }
     }
@@ -702,7 +709,7 @@ fn give_random_ticks(world: &mut bevy_ecs::prelude::World) {
         // `highest_subchunk` counts sub-chunks from the bottom of the world.
         let count = i32::from(data.inner.highest_subchunk());
         for index in 0..count {
-            let bottom = crate::world::chunk::MIN_Y + index * 16;
+            let bottom = crate::world::Chunk::STORAGE.start + index * 16;
             if data.inner.is_subchunk_empty(bottom >> 4) {
                 continue;
             }

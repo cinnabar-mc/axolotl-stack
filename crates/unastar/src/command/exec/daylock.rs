@@ -44,7 +44,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: DayLockArgs) -> CommandResult {
     } else {
         "commands.always.day.unlocked"
     };
-    if let Some(source) = ctx.source.entity() {
+    if let Some(source) = ctx.source.actor() {
         ctx.notify(source, key, vec![]);
     }
     Ok(CommandOutput::default())

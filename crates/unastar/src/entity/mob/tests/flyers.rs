@@ -631,3 +631,24 @@ fn a_death_counts_as_rest() {
     a.ticks(1);
     assert_eq!(awake(&mut a), 0);
 }
+
+/// `behavior.panic` (`force`): a bee smoked out of its hive by fire darts about
+/// for as long as it has the goal; one without it stays where it is.
+#[test]
+fn a_bee_that_left_a_burning_hive_panics() {
+    for panics in [true, false] {
+        let (mut a, bee) = idle_bee(430, |_| None);
+        a.world()
+            .entity_mut(bee)
+            .remove::<(RandomHoverGoal, GoHomeGoal)>();
+        if panics {
+            fire(&mut a, bee, "minecraft:exited_hive_on_fire");
+            crate::entity::definition::apply_pending_definitions(a.world());
+        }
+        let start = a.feet(bee);
+        let fled = until(&mut a, 300, |a| {
+            (a.feet(bee) - start).with_y(0.0).length() > 3.0
+        });
+        assert_eq!(fled, panics);
+    }
+}

@@ -12,8 +12,8 @@
 //! ([`scheduler`]), the bee's pollination ([`grows_crop`]), where a mob
 //! belongs ([`home`]), mobs that go at once ([`instant_despawn`]), what mobs
 //! hear ([`hearing`]), whom a warden is angry at ([`suspicion`]), dancing to a
-//! jukebox ([`dancing`]), imitating other mobs ([`imitation`]) and what the
-//! allay class does by itself ([`allay`]).
+//! jukebox ([`dancing`]), imitating other mobs ([`imitation`]), what the allay
+//! class does by itself ([`allay`]) and the shulker's shell ([`shulker`]).
 
 pub mod ageing;
 pub mod allay;
@@ -40,6 +40,7 @@ pub mod pets;
 pub mod scheduler;
 pub mod sensors;
 pub mod shore_records;
+pub(crate) mod shulker;
 pub mod spawn_entity;
 pub mod split;
 pub mod suspicion;

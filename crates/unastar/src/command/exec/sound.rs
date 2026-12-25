@@ -61,6 +61,10 @@ pub fn run_playsound(ctx: &mut CommandContext<'_>, args: PlaySoundArgs) -> Comma
         let Some(ear) = ctx.eye(player) else {
             continue;
         };
+        // [INFERENCE] A place is one of the command's dimension.
+        if position.is_some() && player.dimension() != ctx.source.dimension {
+            continue;
+        }
         let at = position.unwrap_or(ear);
         let (at, volume) = if at.distance_squared(ear) > reach * reach {
             if minimum_volume <= 0.0 {

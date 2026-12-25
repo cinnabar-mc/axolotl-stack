@@ -288,8 +288,8 @@ impl MobFacts<'_> {
     fn underground(&self, entity: Entity) -> Option<bool> {
         let feet = self.feet(entity)?.floor().as_ivec3();
         let registry = self.world.registry();
-        let top = crate::world::chunk::MIN_Y + crate::world::chunk::SUBCHUNK_COUNT as i32 * 16;
-        Some((feet.y.max(crate::world::chunk::MIN_Y)..top).any(|y| {
+        let build = crate::dimension::build_range(self.world);
+        Some((feet.y.max(build.start)..build.end).any(|y| {
             self.world
                 .block_at(IVec3::new(feet.x, y, feet.z))
                 .and_then(|state| registry.get_by_runtime_id(state))
@@ -297,7 +297,7 @@ impl MobFacts<'_> {
         }))
     }
 
-    /// `is_brightness`: the overworld brightness ramp at the light of the
+    /// `is_brightness`: the dimension's brightness ramp at the light of the
     /// feet block, as the spider's day and night sensors read it. That lamps
     /// count is not measured: no capture has a light source.
     fn brightness(&self, entity: Entity) -> Option<f32> {
@@ -310,7 +310,7 @@ impl MobFacts<'_> {
         } else {
             crate::world::clock::sky_brightness(self.world, feet)
         };
-        Some(super::constants::OVERWORLD_BRIGHTNESS_RAMP[usize::from(light.min(15))])
+        Some(crate::dimension::rules(self.world).brightness_of(light))
     }
 
     /// `is_snow_covered`: snow falls on the biome at the feet (its temperature
@@ -630,7 +630,7 @@ impl FilterContext for MobFacts<'_> {
             }
             BuiltinTest::InBlock => Fact::Matches(self.in_block(entity, test.value.as_str()?)?),
             BuiltinTest::IsUnderground => Fact::Bool(self.underground(entity)?),
-            // A server runs one dimension, the configured one.
+            // The dimension this world is.
             BuiltinTest::InNether => Fact::Bool(
                 self.world
                     .get_resource::<crate::world::ecs::ChunkManager>()
