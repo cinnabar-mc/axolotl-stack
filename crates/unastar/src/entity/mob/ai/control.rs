@@ -235,11 +235,25 @@ impl MoveControl {
 pub struct LookControl {
     /// The point, and how fast the yaw and the pitch turn to it.
     target: Option<(DVec3, f32, f32)>,
+    /// The target is one it aims at ([`Self::aim_at`]).
+    aims: bool,
 }
 
 impl LookControl {
     pub fn look_at(&mut self, point: DVec3, yaw_speed: f32) {
         self.target = Some((point, yaw_speed, LOOK_PITCH_TURN));
+    }
+
+    /// [`look_at`](Self::look_at) of a goal that says how fast the pitch turns
+    /// (`x_max_rotation`). A swimmer, whose pitch is else the way it swims, nods to it too.
+    pub fn aim_at(&mut self, point: DVec3, yaw_speed: f32, pitch_speed: f32) {
+        self.target = Some((point, yaw_speed, pitch_speed));
+        self.aims = true;
+    }
+
+    /// Whether it aims at something this tick; asked once.
+    pub fn takes_aim(&mut self) -> bool {
+        std::mem::take(&mut self.aims)
     }
 
     /// [`look_at`](Self::look_at) as `behavior.look_at_entity` does, which nods
