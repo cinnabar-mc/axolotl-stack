@@ -213,18 +213,37 @@ pub fn empty(
     else {
         return false;
     };
-    let actor = bucket.actor.name();
-    if !can_use(world, player)
-        || world
-            .get_resource::<MobRegistry>()
-            .is_none_or(|mobs| mobs.get(actor).is_none())
-    {
-        return false;
-    }
     let Some(empty) = crate::server::game::world_stack(world, "minecraft:bucket", 1) else {
         return false;
     };
-    let Some(cell) = cells.into_iter().find(|&cell| {
+    if !can_use(world, player) || !pour(world, stack, &cells) {
+        return false;
+    }
+    play(world, player, "empty", bucket);
+    if world.get::<GameMode>(player) != Some(&GameMode::Creative) {
+        set_slot(world, player, slot, empty);
+    }
+    true
+}
+
+/// Empty the fish bucket `stack` into the first of `cells` that takes water,
+/// whoever holds it. Returns `false`, changing nothing, when none does or the
+/// mob cannot spawn.
+pub(crate) fn pour(world: &mut World, stack: &ItemStack, cells: &[IVec3]) -> bool {
+    let Some(bucket) = FISH_BUCKETS
+        .iter()
+        .find(|bucket| bucket.item == stack.item_id())
+    else {
+        return false;
+    };
+    let actor = bucket.actor.name();
+    if world
+        .get_resource::<MobRegistry>()
+        .is_none_or(|mobs| mobs.get(actor).is_none())
+    {
+        return false;
+    }
+    let Some(cell) = cells.iter().copied().find(|&cell| {
         if bucket.contents.is_none() {
             let block = Aabb::from_feet(cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), 0.9, 0.9);
             return !collides_with_blocks(&*world, block);
@@ -239,10 +258,6 @@ pub fn empty(
         if let Some(name) = custom_name(stack) {
             name_mob(world, mob, &name, None);
         }
-    }
-    play(world, player, "empty", bucket);
-    if world.get::<GameMode>(player) != Some(&GameMode::Creative) {
-        set_slot(world, player, slot, empty);
     }
     true
 }

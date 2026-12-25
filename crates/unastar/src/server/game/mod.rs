@@ -53,6 +53,7 @@ pub(crate) mod maps;
 pub(crate) mod mending;
 mod mining;
 mod movement;
+pub(crate) mod nature;
 pub(crate) mod operator_blocks;
 mod packet_domains;
 // The measured BDS packet order; the schedule does not use it until the

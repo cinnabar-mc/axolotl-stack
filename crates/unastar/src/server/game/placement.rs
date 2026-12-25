@@ -955,15 +955,24 @@ fn placeable_here(
         ),
         "minecraft:reeds" => {
             let below = position - IVec3::Y;
+            // Its ground is a public reference; the water is measured.
+            let ground = blocks
+                .block_at(below)
+                .and_then(|id| registry.get_by_runtime_id(id))
+                .is_some_and(|soil| {
+                    (soil.has_tag("dirt") || soil.has_tag("sand"))
+                        && soil.block_id() != BlockId::FARMLAND
+                });
             name_at(below) == "minecraft:reeds"
-                || [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z]
-                    .into_iter()
-                    .any(|side| {
-                        matches!(
-                            name_at(below + side),
-                            "minecraft:water" | "minecraft:flowing_water"
-                        )
-                    })
+                || ground
+                    && [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z]
+                        .into_iter()
+                        .any(|side| {
+                            matches!(
+                                name_at(below + side),
+                                "minecraft:water" | "minecraft:flowing_water"
+                            )
+                        })
         }
         _ => true,
     }
@@ -990,6 +999,7 @@ pub fn stacks(block: &BlockEntry) -> bool {
                 | "minecraft:pink_petals"
                 | "minecraft:wildflowers"
                 | "minecraft:leaf_litter"
+                | "minecraft:shelf_mushroom"
         )
 }
 
@@ -1033,6 +1043,9 @@ fn grown(
         "minecraft:pink_petals" | "minecraft:wildflowers" | "minecraft:leaf_litter" => {
             bump("growth", 3)
         }
+        // Two are all there is of it, and it drops two then
+        // (`block_updates/support.json`); the click is not measured.
+        "minecraft:shelf_mushroom" => bump("growth", 1),
         "minecraft:turtle_egg" => {
             let next = match current.state_value(state, "turtle_egg_count") {
                 Some(StateValue::Str("one_egg")) => "two_egg",
@@ -1132,6 +1145,14 @@ pub fn resolve_placement(
     if let Some(stacked) = stack(blocks, held, input, position) {
         return stacked;
     }
+    let (position, target_state, target) =
+        if held.block_id() == BlockId::SCAFFOLDING && clicked.block_id() == BlockId::SCAFFOLDING {
+            let end = scaffold::extended(blocks, input.clicked, input.face, input.yaw)?;
+            let state = blocks.block_at(end)?;
+            (end, state, registry.get_by_runtime_id(state)?)
+        } else {
+            (position, target_state, target)
+        };
     // A candle clicked onto a candle of another colour is refused.
     if held.string_id.ends_with("candle") && clicked.string_id.ends_with("candle") {
         return None;

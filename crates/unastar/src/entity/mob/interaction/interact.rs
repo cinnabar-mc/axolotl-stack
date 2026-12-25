@@ -228,16 +228,7 @@ pub fn use_spawn_egg_on_block(world: &mut World, player: Entity, adjacent: IVec3
     );
     // BDS 1.26.51 (capture of tools/bds-sweep/scripts/buckets-eggs.txt): on a
     // peaceful world a monster's egg is used up and nothing spawns.
-    let monster = world
-        .get_resource::<crate::entity::mob::MobRegistry>()
-        .and_then(|registry| registry.get(&actor))
-        .is_some_and(|archetype| {
-            archetype.source.description.spawn_category.as_deref() == Some("monster")
-        });
-    if monster
-        && world.get_resource::<crate::world::rules::Difficulty>()
-            == Some(&crate::world::rules::Difficulty::Peaceful)
-    {
+    if spares_peaceful(world, &actor) {
         use_held_item(world, player, None);
         return true;
     }
@@ -257,6 +248,45 @@ pub fn use_spawn_egg_on_block(world: &mut World, player: Entity, adjacent: IVec3
         }
     }
     true
+}
+
+/// The spawn egg `item` fired by a dispenser into the block at `pos`; whether it
+/// is used up, as a player's is on a peaceful world too.
+pub(crate) fn hatch_dispensed(world: &mut World, item: &str, pos: IVec3) -> bool {
+    let Some(actor) = spawn_egg_actor(item) else {
+        return false;
+    };
+    if spares_peaceful(world, actor) {
+        return true;
+    }
+    let yaw = world
+        .get_resource_or_init::<EntityRandom>()
+        .0
+        .gen_range(0.0f32..360.0);
+    let feet = pos.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+    match spawn_mob(world, actor, feet, yaw, SpawnCause::Spawned) {
+        Ok(mob) => {
+            mark_exchanged(world, mob);
+            true
+        }
+        Err(error) => {
+            warn!(%actor, %error, "a dispensed spawn egg could not spawn its actor");
+            false
+        }
+    }
+}
+
+/// Whether `actor` is a monster in a peaceful world, whose egg spawns nothing.
+fn spares_peaceful(world: &World, actor: &str) -> bool {
+    let monster = world
+        .get_resource::<crate::entity::mob::MobRegistry>()
+        .and_then(|registry| registry.get(actor))
+        .is_some_and(|archetype| {
+            archetype.source.description.spawn_category.as_deref() == Some("monster")
+        });
+    monster
+        && world.get_resource::<crate::world::rules::Difficulty>()
+            == Some(&crate::world::rules::Difficulty::Peaceful)
 }
 
 /// `ActorEvent` PlayerSpawnedMob to the player who spawned a mob from an

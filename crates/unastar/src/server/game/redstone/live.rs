@@ -8,9 +8,10 @@ use zuri_nbt::tag;
 use super::kinds::{Kind, Table};
 use super::plates::{Plates, Presser};
 use super::power::{self, View};
-use super::{Circuit, Redstone};
+use super::{Circuit, Redstone, tripwire};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
+use crate::registry::block::{BlockEntry, BlockId};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ecs::ChunkData;
 
@@ -54,6 +55,10 @@ impl View for Settled<'_> {
 
     fn observer(&self, pos: IVec3) -> bool {
         self.redstone.observers.get(&pos).copied().unwrap_or(false)
+    }
+
+    fn told(&self, pos: IVec3) -> u8 {
+        self.redstone.told.get(&pos).copied().unwrap_or(0)
     }
 }
 
@@ -160,7 +165,11 @@ impl Circuit for Live<'_> {
 /// Outside changes made while the circuit steps (block updates its own
 /// changes caused), handed to it when the step ends.
 #[derive(Resource, Default)]
-struct Deferred(Vec<(IVec3, u32)>);
+struct Deferred {
+    changes: Vec<(IVec3, u32)>,
+    /// What [`give_out`] was told meanwhile.
+    told: Vec<(IVec3, u8)>,
+}
 
 /// A block at `pos` changed from `old` outside the circuit (no-op in a world
 /// without one). The circuit's own writes are not noted
@@ -174,7 +183,7 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
     if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
         redstone.outside_change(pos, old);
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
-        deferred.0.push((pos, old));
+        deferred.changes.push((pos, old));
     }
 }
 
@@ -183,6 +192,15 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
 pub(crate) fn look_again(world: &mut World, pos: IVec3) {
     if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
         redstone.look_again(pos);
+    }
+}
+
+/// The target or trapped chest at `pos` gives `power` from now on.
+pub(crate) fn give_out(world: &mut World, pos: IVec3, power: u8) {
+    if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
+        redstone.give_out(pos, power);
+    } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
+        deferred.told.push((pos, power));
     }
 }
 
@@ -214,8 +232,11 @@ pub(crate) fn tick_redstone(world: &mut World) {
         // Anything else written during the step is an outside change of
         // this tick.
         if let Some(deferred) = world.remove_resource::<Deferred>() {
-            for (pos, old) in deferred.0 {
+            for (pos, old) in deferred.changes {
                 redstone.outside_change(pos, old);
+            }
+            for (pos, power) in deferred.told {
+                redstone.give_out(pos, power);
             }
         }
     });
@@ -239,10 +260,13 @@ pub(crate) fn signal_at(world: &World, pos: IVec3) -> Option<u8> {
     Some(power::power(&view, &dust, pos))
 }
 
-/// The actors that can press plates: mobs (dying ones too), items and
-/// players that are not spectating.
+/// The actors that can press plates: every one with a body (dying mobs too),
+/// and players that are not spectating.
 fn pressers(world: &mut World) -> Vec<Presser> {
-    use crate::entity::components::{DroppedItem, GameMode, PhysicsBody, Player, Position};
+    use crate::entity::components::{
+        DroppedItem, GameMode, PhysicsBody, Player, Position, Projectile,
+    };
+    use crate::entity::mob::MobKind;
     use crate::entity::vehicle::{Vehicle, VehicleClass};
     use crate::registry::collision::Aabb;
     let mut out = Vec::new();
@@ -250,12 +274,14 @@ fn pressers(world: &mut World) -> Vec<Presser> {
         &Position,
         &PhysicsBody,
         Has<DroppedItem>,
+        Has<Projectile>,
+        Has<MobKind>,
         Option<&Vehicle>,
     ), Without<Player>>();
-    for (position, body, item, vehicle) in actors.iter(world) {
+    for (position, body, item, projectile, mob, vehicle) in actors.iter(world) {
         out.push(Presser {
             aabb: Aabb::from_feet(position.0, body.width, body.height),
-            item,
+            lifeless: item || projectile || !mob || vehicle.is_some(),
             cart: vehicle.is_some_and(|vehicle| vehicle.class == VehicleClass::Minecart),
         });
     }
@@ -271,7 +297,7 @@ fn pressers(world: &mut World) -> Vec<Presser> {
                 crate::entity::mob::constants::PLAYER_BOX_WIDTH,
                 crate::entity::mob::constants::PLAYER_BOX_HEIGHT,
             ),
-            item: false,
+            lifeless: false,
             cart: false,
         });
     }
@@ -356,6 +382,50 @@ pub(crate) fn press_plates(world: &mut World) {
 fn changed_by_actors(world: &mut World, pos: IVec3, state: u32) {
     crate::server::game::blocks::write_block(world, pos, state, false);
     crate::server::game::block_update::world_changed(world, pos, false);
+}
+
+/// Ticks from a player cutting string to its hooks letting go of the line
+/// (Java Edition; not measured on BDS).
+const CUT_TICKS: u64 = 10;
+
+/// Bring the line of the hook at `pos` up to date: the tick due there. Whether
+/// `entry` is a hook.
+pub(super) fn hook_due(world: &mut World, pos: IVec3, entry: &BlockEntry) -> bool {
+    if entry.string_id != tripwire::HOOK {
+        return false;
+    }
+    for (at, next) in tripwire::update_lines(&*world, &[pos]) {
+        changed_by_actors(world, at, next);
+    }
+    true
+}
+
+/// A player broke the block `state` at `pos`, `sheared` with shears. String of a
+/// line that was whole gives a pulse as it goes, unless it is sheared, and the
+/// line comes apart a moment later.
+pub(crate) fn string_cut(world: &mut World, pos: IVec3, state: u32, sheared: bool) {
+    if !world.contains_resource::<BlockRegistryResource>() {
+        return;
+    }
+    if !world.registry().is(state, BlockId::TRIP_WIRE) {
+        return;
+    }
+    for (hook, next) in tripwire::pulled(&*world, pos) {
+        if !sheared {
+            changed_by_actors(world, hook, next);
+        }
+        crate::server::game::scheduled::schedule(world, hook, CUT_TICKS);
+    }
+}
+
+/// The block `state` at `pos` broke: what a hook held comes apart.
+pub(crate) fn hook_gone(world: &mut World, pos: IVec3, state: u32) {
+    if !world.registry().is(state, BlockId::TRIPWIRE_HOOK) {
+        return;
+    }
+    for (at, next) in tripwire::without_hook(&*world, pos, state) {
+        changed_by_actors(world, at, next);
+    }
 }
 
 #[cfg(test)]

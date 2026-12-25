@@ -624,6 +624,53 @@ fn fertilize(world: &mut World, ctx: &Use) -> bool {
 /// Bone meal on the block at `pos` with no player (a dispenser's); whether
 /// something grew.
 pub(crate) fn grow(world: &mut World, pos: IVec3) -> bool {
+    without_player(world, pos, grow_clicked)
+}
+
+/// Honeycomb on the block at `pos` with no player; whether it was waxed.
+pub(crate) fn wax_at(world: &mut World, pos: IVec3) -> bool {
+    without_player(world, pos, |world, ctx| {
+        copper::wax(ctx.block.id)
+            .is_some_and(|waxed| change_copper(world, ctx, waxed, LEVEL_EVENT_WAX_ON))
+    })
+}
+
+/// Light the campfire or candle at `pos` with no player; whether it is lit now
+/// and was not.
+pub(crate) fn light_at(world: &mut World, pos: IVec3) -> bool {
+    without_player(world, pos, |world, ctx| {
+        let name = ctx.block_name();
+        let campfire = name.ends_with("campfire");
+        let lit = if campfire {
+            ("extinguished", 0)
+        } else if name.ends_with("candle") || name.ends_with("candle_cake") {
+            ("lit", 1)
+        } else {
+            return false;
+        };
+        let wet = crate::server::game::blocks::layer_at(world, pos)
+            .is_some_and(|layer| ctx.registry.liquid_state(layer).is_some());
+        let next = ctx
+            .block
+            .with_state_value(ctx.state, lit.0, StateValue::Byte(lit.1))
+            .filter(|next| *next != ctx.state && !wet);
+        let Some(next) = next else {
+            return false;
+        };
+        set_block(world, pos, next, false);
+        if campfire {
+            announce_campfire(world, pos);
+        }
+        true
+    })
+}
+
+/// Use an item on the block at `pos` with nobody holding it.
+fn without_player(
+    world: &mut World,
+    pos: IVec3,
+    act: impl FnOnce(&mut World, &Use) -> bool,
+) -> bool {
     let Some(registry) = world
         .get_resource::<BlockRegistryResource>()
         .map(|r| r.0.clone())
@@ -646,7 +693,7 @@ pub(crate) fn grow(world: &mut World, pos: IVec3) -> bool {
         state,
         block,
     };
-    grow_clicked(world, &ctx)
+    act(world, &ctx)
 }
 
 /// What bone meal does to the clicked block; whether it is used up.

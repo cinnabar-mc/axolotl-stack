@@ -23,6 +23,8 @@ pub(crate) trait View {
     fn comparator(&self, pos: IVec3) -> u8;
     /// Whether the observer at `pos` powers the circuit.
     fn observer(&self, pos: IVec3) -> bool;
+    /// The power the target or trapped chest at `pos` gives.
+    fn told(&self, pos: IVec3) -> u8;
 
     fn facts(&self, pos: IVec3) -> Facts {
         self.state(pos).map_or_else(
@@ -54,6 +56,10 @@ pub(crate) fn emits(view: &impl View, pos: IVec3, toward: Face) -> (u8, bool) {
             (power, power > 0 && toward == Face::Down)
         }
         Kind::Daylight { signal } => (signal, false),
+        Kind::Told { chest } => {
+            let power = view.told(pos);
+            (power, chest && power > 0 && toward == Face::Down)
+        }
         Kind::Torch { attached, lit } => {
             if lit && toward != attached {
                 (15, toward == Face::Up)

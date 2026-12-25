@@ -97,6 +97,9 @@ pub(crate) trait LitTarget: UpdateTarget {
         false
     }
 
+    /// Put `bees` new bees into the nest just hung at `pos`.
+    fn house_bees(&mut self, _pos: IVec3, _bees: usize) {}
+
     /// The random tick of a [`Rule::World`] block: one that needs more of the
     /// world than its blocks and light.
     fn world_tick(&mut self, _pos: IVec3, _state: u32, _rng: &mut impl Rng) {}
@@ -118,7 +121,8 @@ enum Rule {
     },
     /// Oxidised copper: counts as age 3 for its neighbours.
     Oxidised,
-    /// Ice, frosted ice, snow layers, fire, lava and eggs ([`LitTarget::world_tick`]).
+    /// Ice, frosted ice, snow layers, fire, lava, eggs and the blocks of
+    /// [`super::nature`] ([`LitTarget::world_tick`]).
     World,
     /// Lit redstone ore and the dark ore it goes back to.
     LitOre {
@@ -163,6 +167,12 @@ impl Rules {
                         | "minecraft:lava"
                         | "minecraft:flowing_lava"
                         | "minecraft:turtle_egg"
+                        | "minecraft:daylight_detector"
+                        | "minecraft:daylight_detector_inverted"
+                        | "minecraft:potent_sulfur"
+                        | "minecraft:open_eyeblossom"
+                        | "minecraft:closed_eyeblossom"
+                        | "minecraft:pointed_dripstone"
                         | "minecraft:frog_spawn" => Rule::World,
                         "minecraft:lit_redstone_ore" | "minecraft:lit_deepslate_redstone_ore" => {
                             registry
@@ -629,7 +639,14 @@ impl LitTarget for Live<'_> {
         crate::world::weather::sky::rains_on(self.0, pos)
     }
 
+    fn house_bees(&mut self, pos: IVec3, bees: usize) {
+        super::utility::populate_nest(self.0, pos, bees);
+    }
+
     fn world_tick(&mut self, pos: IVec3, state: u32, rng: &mut impl Rng) {
+        if super::nature::random_tick(self.0, pos, state, rng) {
+            return;
+        }
         match self.0.registry().block_id(state) {
             Some(BlockId::FIRE) => super::fire::random_tick(self.0, pos),
             Some(BlockId::LAVA | BlockId::FLOWING_LAVA) => {

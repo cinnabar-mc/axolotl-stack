@@ -7,7 +7,9 @@
 //! (`redstone/redstone_dust_blocks.json`): the leaf moves on by its own ticks.
 //!
 //! - A leaf somebody stands on shakes, tilts halfway, then drops them (it has no
-//!   collision then) and comes back up. A leaf left tilted by a restart or an
+//!   collision then) and comes back up. A projectile tilts it all the way at
+//!   once. Power keeps a leaf up, and lifts a tilted one (BDS shows that much:
+//!   `redstone/redstone_dust_blocks.json`). A leaf left tilted by a restart or an
 //!   unloaded chunk, which drop the planned ticks, goes on when somebody touches
 //!   it, a flat one also at a change beside it.
 //! - Ore lights when a player hits or clicks it, or when a player who does not
@@ -33,6 +35,9 @@ const TILTS: [(&str, u64, &str); 3] = [
     ("partial_tilt", 10, "full_tilt"),
     ("full_tilt", 100, "none"),
 ];
+
+const TILT_DOWN: &str = "tilt_down.big_dripleaf";
+const TILT_UP: &str = "tilt_up.big_dripleaf";
 
 /// How far below the feet the block an actor stands on is looked for.
 const UNDERFOOT: f64 = 0.2;
@@ -139,9 +144,62 @@ pub(crate) fn step_on_blocks(world: &mut World) {
 /// A change at `pos`: a flat leaf there or beside it that waits for no tick
 /// comes back up.
 pub(crate) fn changed(world: &mut World, pos: IVec3) {
-    resume(world, pos, "full_tilt");
-    for offset in NEIGHBOURS {
-        resume(world, pos + offset, "full_tilt");
+    for at in std::iter::once(pos).chain(NEIGHBOURS.map(|offset| pos + offset)) {
+        if !lift_powered(world, at) {
+            resume(world, at, "full_tilt");
+        }
+    }
+}
+
+/// The leaf `state` of `entry` at `pos` goes to `tilt`, with its sound.
+fn move_leaf(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u32, tilt: &'static str) {
+    let Some(next) = entry
+        .with_state_value(state, TILT, StateValue::Str(tilt))
+        .filter(|next| *next != state)
+    else {
+        return;
+    };
+    write_block(world, pos, next, false);
+    let sound = match tilt {
+        "unstable" => return,
+        "none" => TILT_UP,
+        _ => TILT_DOWN,
+    };
+    let centre = pos.as_dvec3() + DVec3::splat(0.5);
+    crate::entity::mob::net::sound::play_level_sound(world, None, centre, sound, -1);
+}
+
+fn leaf_at(world: &World, pos: IVec3) -> Option<(BlockEntry, u32)> {
+    let state = world.block_at(pos)?;
+    let entry = world.registry().get_by_runtime_id(state)?;
+    (entry.block_id() == BlockId::BIG_DRIPLEAF).then(|| (entry.clone(), state))
+}
+
+fn is_powered(world: &World, pos: IVec3) -> bool {
+    crate::server::game::redstone::strength_at(world, pos) > 0
+}
+
+/// Power lifts the tilted leaf at `pos`, if there is one. Whether it did.
+fn lift_powered(world: &mut World, pos: IVec3) -> bool {
+    let Some((entry, state)) = leaf_at(world, pos) else {
+        return false;
+    };
+    let lifts = tilt_of(&entry, state) != Some("none") && is_powered(world, pos);
+    if lifts {
+        move_leaf(world, pos, &entry, state, "none");
+    }
+    lifts
+}
+
+/// A projectile hit the block at `pos`: a leaf there drops flat at once.
+pub(crate) fn shot(world: &mut World, pos: IVec3) {
+    let Some((entry, state)) = leaf_at(world, pos) else {
+        return;
+    };
+    let head = entry.state_value(state, "big_dripleaf_head") == Some(StateValue::Byte(1));
+    if head && !is_powered(world, pos) {
+        move_leaf(world, pos, &entry, state, "full_tilt");
+        resume(world, pos, "full_tilt");
     }
 }
 
@@ -184,7 +242,7 @@ fn tilt(world: &mut World, pos: IVec3, state: u32) {
             .then(|| leaf.with_state_value(state, TILT, StateValue::Str(first)))
             .flatten()
     });
-    if let Some(next) = next {
+    if let Some(next) = next.filter(|_| !is_powered(world, pos)) {
         write_block(world, pos, next, false);
         schedule(world, pos, TILTS[0].1);
     }
@@ -202,11 +260,12 @@ pub(crate) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
     let Some(stage) = stage else {
         return true;
     };
-    if let Some(next) = entry.with_state_value(state, TILT, StateValue::Str(TILTS[stage].2)) {
-        write_block(world, pos, next, false);
-        if let Some((_, ticks, _)) = TILTS.get(stage + 1) {
-            schedule(world, pos, *ticks);
-        }
+    if lift_powered(world, pos) {
+        return true;
+    }
+    move_leaf(world, pos, entry, state, TILTS[stage].2);
+    if let Some((_, ticks, _)) = TILTS.get(stage + 1) {
+        schedule(world, pos, *ticks);
     }
     true
 }

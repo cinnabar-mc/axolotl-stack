@@ -126,8 +126,10 @@ pub fn apply_fall_damage(
     let table = table.get_or_insert_with(|| LandingTable::new(world.registry()));
     for landing in due.drain(..) {
         let (mob, feet) = (landing.mob, landing.feet);
+        let fallen = landing.distance;
         land(world, table, landing);
         crate::server::game::eggs::land(world, mob, feet);
+        crate::server::game::nature::farmland::land(world, mob, feet, fallen);
     }
 }
 

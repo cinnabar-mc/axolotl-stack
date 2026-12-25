@@ -319,6 +319,12 @@ pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
     }
 }
 
+/// Put `count` new bees into the nest at `pos`, which hangs on a tree that just
+/// grew.
+pub(crate) fn populate_nest(world: &mut World, pos: IVec3, count: usize) {
+    beehive::populate(world, pos, count);
+}
+
 /// `bee` flew home to the hive at `pos`.
 pub(crate) fn bee_returned(world: &mut World, bee: Entity, pos: IVec3) {
     beehive::returned(world, bee, pos);
@@ -352,6 +358,12 @@ pub(crate) fn dispensed_at_hive(
         "minecraft:glass_bottle" => beehive::bottled_by_dispenser(world, pos),
         _ => None,
     }
+}
+
+/// Whether the cauldron at `pos` holds a potion or dyed water, which nothing is
+/// added to.
+pub(crate) fn holds_mixture(world: &World, pos: IVec3) -> bool {
+    block_actors::read(world, pos).is_some_and(|actor| cauldron::is_mixed(&actor))
 }
 
 /// What comparators read from block actors, kept until the block or its actor

@@ -68,7 +68,7 @@ static LIQUIDS: [Liquid; 3] = [
 ];
 
 /// Whether the actor says the cauldron holds a potion or dyed water.
-fn is_mixed(actor: &tag::Compound) -> bool {
+pub(super) fn is_mixed(actor: &tag::Compound) -> bool {
     matches!(actor.0.get("PotionId"), Some(NBTTag::Short(id)) if id.0 >= 0)
         || actor.0.contains_key("CustomColor")
 }

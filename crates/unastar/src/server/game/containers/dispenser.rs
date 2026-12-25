@@ -23,6 +23,8 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use rand::Rng;
 
+mod acts;
+
 use super::super::items::world_stack;
 use super::super::{durability, explosion, item_use, liquids};
 use super::{
@@ -327,6 +329,9 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
             return Fired::Popped;
         }
     }
+    if let Some(fired) = acts::act(world, shot, stack) {
+        return fired;
+    }
     match stack.item_id() {
         "minecraft:water_bucket" => empty_bucket(world, shot, Some(LiquidKind::Water)),
         "minecraft:lava_bucket" => empty_bucket(world, shot, Some(LiquidKind::Lava)),
@@ -470,7 +475,7 @@ fn fill_bucket(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     .into()
 }
 
-/// Flint and steel lights TNT in front or sets fire to the air there, and
+/// Flint and steel lights TNT, a campfire or a candle in front or sets fire to the air there, and
 /// wears.
 fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     let front = shot.front;
@@ -482,7 +487,7 @@ fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
         super::super::blocks::write_block(world, front, air, false);
         explosion::prime_tnt(world, front, None);
         super::super::block_update::world_changed(world, front, false);
-    } else {
+    } else if !item_use::on_block::light_at(world, front) {
         let registry = world.registry();
         let on_soul = world
             .block_at(front - IVec3::Y)
@@ -511,10 +516,15 @@ fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     Used::leaving(worn.unwrap_or_else(|| stack.clone())).into()
 }
 
-/// Shears and a glass bottle take the honey of a full hive in front; anywhere
-/// else they pop out.
+/// Shears and a glass bottle take the honey of a full hive in front, a bottle
+/// also the water of a source; anywhere else they pop out.
 fn harvest(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
-    let Some(honey) = super::super::utility::dispensed_at_hive(world, shot.front, stack) else {
+    let honey = super::super::utility::dispensed_at_hive(world, shot.front, stack).or_else(|| {
+        (stack.item_id() == "minecraft:glass_bottle")
+            .then(|| acts::bottle(world, shot))
+            .flatten()
+    });
+    let Some(honey) = honey else {
         return Fired::Popped;
     };
     if honey.is_empty() {

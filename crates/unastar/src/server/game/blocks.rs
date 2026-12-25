@@ -9,6 +9,7 @@ use glam::IVec3;
 use tracing::{debug, trace};
 
 use super::client_packets::permissions::{Ability, may};
+use super::nature::zones;
 use super::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{BreakingState, PlayerSession, PlayerUuid};
@@ -624,6 +625,7 @@ fn can_mine(world: &World, player: Entity, position: (i32, i32, i32)) -> bool {
         && may(world, player, Ability::Mine)
         && adventure::may_break(world, player, position)
         && super::operator_blocks::may_break(world, player, position.into())
+        && zones::may_change(world, player, position.into())
 }
 
 /// Ends the break a player is at, for it and everyone who sees the crack.
@@ -764,6 +766,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             let upper = if can_interact(world, *entity, *position)
                 && may(world, *entity, Ability::Build)
                 && adventure::may_use_item_on(world, *entity, *clicked)
+                && zones::may_change(world, *entity, (*position).into())
             {
                 placement_upper(world, *entity, *position, *block_id)
             } else {
@@ -831,6 +834,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
                 super::block_actors::placed(world, *entity, other);
             }
             super::golems::block_placed(world, pos);
+            super::growth::moss_placed(world, pos);
             super::wither::block_placed(world, pos);
             if world
                 .get::<crate::entity::components::GameMode>(*entity)
@@ -1137,6 +1141,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     // Survival breaks drop the block's items as real item entities and wear
     // the tool.
     let mut melts = false;
+    let mut primes = false;
     if original_block_id != *blocks::AIR
         && !world
             .get::<crate::entity::components::GameMode>(breaking_player)
@@ -1145,7 +1150,8 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
         let tool = held_item(world, breaking_player);
         melts = leaves_water(world, IVec3::new(x, y, z), original_block_id, tool.as_ref());
         held.broken_with(world, tool.as_ref());
-        if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
+        primes = super::explosion::goes_off_broken(world, original_block_id);
+        if !primes && !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
             super::block_drops::drop_block_items_as(
                 world,
                 IVec3::new(x, y, z),
@@ -1174,6 +1180,12 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     }
     held.spill(world, IVec3::new(x, y, z));
     break_other_half(world, IVec3::new(x, y, z), original_block_id);
+    let sheared = held_item(world, breaking_player)
+        .is_some_and(|stack| stack.item_id() == "minecraft:shears");
+    super::redstone::string_cut(world, IVec3::new(x, y, z), original_block_id, sheared);
+    if primes {
+        super::explosion::prime_broken(world, IVec3::new(x, y, z), breaking_player);
+    }
     // Neighbours react after the break itself (the other half of a door, a
     // torch that stood on the block).
     if melts {
@@ -1406,7 +1418,8 @@ fn handle_block_click(
         }
         return;
     }
-    if !may(world, entity, Ability::Build) {
+    let in_zone = |pos: (i32, i32, i32)| zones::may_change(world, entity, pos.into());
+    if !may(world, entity, Ability::Build) || !in_zone(clicked) || !in_zone(position) {
         return refuse(world);
     }
     if !adventure::may_use_item_on(world, entity, clicked) {
@@ -2027,6 +2040,7 @@ pub(crate) fn break_other_half(world: &mut World, pos: IVec3, state: u32) {
     if !world.contains_resource::<super::types::BlockRegistryResource>() {
         return;
     }
+    super::redstone::hook_gone(world, pos, state);
     if let Some((at, other)) = super::block_update::support::broken_with(world, pos, state) {
         pop_block(world, at, other);
         super::block_update::world_changed(world, at, false);

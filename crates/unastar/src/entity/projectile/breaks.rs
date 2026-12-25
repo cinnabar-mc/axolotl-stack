@@ -1,6 +1,7 @@
 //! Blocks a projectile breaks by hitting them: chorus flowers, which drop
 //! themselves, decorated pots, which fall apart into what a pickaxe makes of
-//! them, and pointed dripstone, by tridents only.
+//! them, and pointed dripstone, by tridents only; and those that only feel the
+//! hit ([`touch`]).
 //!
 //! `projectilesCanBreakBlocks` turns it off. A player's projectile breaks what
 //! the player may break, a mob's what `mobGriefing` allows, and nobody's (a
@@ -77,6 +78,23 @@ pub(super) fn strike(
         .flatten();
     destroy_block_by(world, cell, tool.as_ref());
     true
+}
+
+/// `projectile`, flying along `flight`, hit a block at `at` that it did not
+/// break: a target gives power and a big dripleaf tips over.
+pub(super) fn touch(world: &mut World, projectile: Entity, at: DVec3, flight: DVec3) {
+    let Some(kind) = world
+        .get::<MobKind>(projectile)
+        .map(|kind| kind.0.actor_type)
+    else {
+        return;
+    };
+    let cell = (at + flight.normalize_or_zero() * BEFORE_FACE)
+        .floor()
+        .as_ivec3();
+    let arrow = matches!(kind, ActorType::Arrow | ActorType::ThrownTrident);
+    crate::server::game::redstone::target::struck(world, cell, at, arrow);
+    crate::server::game::block_update::stepped::shot(world, cell);
 }
 
 fn allowed(world: &World, owner: Option<Entity>) -> bool {

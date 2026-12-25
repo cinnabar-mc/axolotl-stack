@@ -593,10 +593,9 @@ fn unmodelled_support(block: &str) -> Option<&'static str> {
     let name = block.strip_prefix("minecraft:").unwrap();
     Some(match name {
         "unlit_redstone_torch" | "lit_redstone_lamp" | "powered_repeater" => "redstone",
-        "farmland" | "grass_path" => "turns to dirt under a block",
         "brown_mushroom" | "red_mushroom" => "the light comes in as the shell opens",
         "cocoa" => "looked at only when its log's side changes (`plants::Rule::watches`)",
-        "cactus" | "reeds" | "frog_spawn" | "pitcher_crop" | "bed" | "straw_bed" | "grindstone"
+        "reeds" | "frog_spawn" | "pitcher_crop" | "bed" | "straw_bed" | "grindstone"
         | "wall_banner" | "chalkboard" => "not modelled",
         // `live_tests` replays the death of coral.
         _ if name.ends_with("_coral") => "goes or dies five ticks after a change",

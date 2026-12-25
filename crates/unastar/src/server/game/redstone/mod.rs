@@ -32,6 +32,7 @@
 //! - A comparator reads a container's contents an update later than other
 //!   changes.
 
+pub(crate) mod daylight;
 #[cfg(test)]
 mod fliers_tests;
 mod holds;
@@ -43,6 +44,7 @@ mod piston_packets;
 pub(crate) mod pistons;
 pub(crate) mod plates;
 pub(crate) mod power;
+pub(crate) mod target;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tripwire;
@@ -60,7 +62,8 @@ use crate::registry::block::StateValue;
 use crate::server::game::block_update::support::Face;
 use kinds::{Consumer, FACES, Kind, Table};
 pub(crate) use live::{
-    look_again, note_change, press_plates, push_actors, signal_at, strength_at, tick_redstone,
+    give_out, hook_gone, look_again, note_change, press_plates, push_actors, signal_at,
+    strength_at, string_cut, tick_redstone,
 };
 use power::View;
 
@@ -110,6 +113,19 @@ pub(crate) trait Circuit: BlockSource {
     fn prime_tnt(&mut self, _pos: IVec3) {}
 }
 
+/// The scheduled tick due at `pos`, where `state` of `entry` stands. Whether the
+/// block is a part that has some: a target, a daylight detector, a hook.
+pub(crate) fn check_due(
+    world: &mut bevy_ecs::prelude::World,
+    pos: IVec3,
+    entry: &crate::registry::block::BlockEntry,
+    state: u32,
+) -> bool {
+    target::check(world, pos, entry)
+        || daylight::check(world, pos, entry, state)
+        || live::hook_due(world, pos, entry)
+}
+
 /// The circuit table of the server's block registry, built when the server
 /// loads ([`Table::build`] fails there on a registry without a block the
 /// circuit writes).
@@ -139,6 +155,9 @@ pub(crate) struct Redstone {
     /// Observer outputs as the circuit sees them (taken from the observer's
     /// state with the other outputs of an update).
     observers: HashMap<IVec3, bool>,
+    /// What targets and trapped chests give ([`Self::give_out`]); none that
+    /// give nothing.
+    told: HashMap<IVec3, u8>,
     observer_busy: HashSet<IVec3>,
     observer_on: BTreeMap<u64, Vec<IVec3>>,
     observer_off: BTreeMap<u64, Vec<IVec3>>,
@@ -175,6 +194,7 @@ struct Seen<'a, W: Circuit + ?Sized> {
     table: &'a Table,
     comparators: &'a HashMap<IVec3, u8>,
     observers: &'a HashMap<IVec3, bool>,
+    told: &'a HashMap<IVec3, u8>,
 }
 
 impl<W: Circuit + ?Sized> View for Seen<'_, W> {
@@ -199,6 +219,10 @@ impl<W: Circuit + ?Sized> View for Seen<'_, W> {
 
     fn observer(&self, pos: IVec3) -> bool {
         self.observers.get(&pos).copied().unwrap_or(false)
+    }
+
+    fn told(&self, pos: IVec3) -> u8 {
+        self.told.get(&pos).copied().unwrap_or(0)
     }
 }
 
@@ -266,6 +290,17 @@ impl Redstone {
     pub(crate) fn outside_change(&mut self, pos: IVec3, old: u32) {
         self.pending.entry(pos).or_insert(old);
         self.changed.push((pos, self.now));
+    }
+
+    /// The target or trapped chest at `pos` gives `power` from the next update
+    /// on.
+    pub(crate) fn give_out(&mut self, pos: IVec3, power: u8) {
+        if power > 0 {
+            self.told.insert(pos, power);
+        } else {
+            self.told.remove(&pos);
+        }
+        self.frontier.push(pos);
     }
 
     /// Find the components connected to the frontier: every block within
@@ -342,6 +377,9 @@ impl Redstone {
         }
         if !matches!(kind, Kind::Observer { .. }) {
             self.observers.remove(&pos);
+        }
+        if !matches!(kind, Kind::Told { .. }) {
+            self.told.remove(&pos);
         }
         if !matches!(kind, Kind::Repeater { .. }) {
             self.repeaters.remove(&pos);
@@ -623,6 +661,7 @@ impl Redstone {
                 table,
                 comparators: &self.comparators,
                 observers: &self.observers,
+                told: &self.told,
             };
             let dust = self.dust(&view, &positions);
             let mut changes = Vec::new();
@@ -801,6 +840,7 @@ impl Redstone {
                 table,
                 comparators: &self.comparators,
                 observers: &self.observers,
+                told: &self.told,
             };
             let dust = self.dust(&view, &positions);
             let mut acts = Vec::new();

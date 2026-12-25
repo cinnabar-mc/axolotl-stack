@@ -302,7 +302,7 @@ pub(crate) fn tick_hearts(world: &mut World, creakings: &mut QueryState<Creaking
 }
 
 /// Whether it is the creaking's time of the day.
-fn is_night(world: &World) -> bool {
+pub(super) fn is_night(world: &World) -> bool {
     let hour = world.resource::<WorldTime>().time_of_day();
     hour > NIGHT.0 && hour <= NIGHT.1
 }

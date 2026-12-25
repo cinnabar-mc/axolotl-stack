@@ -38,7 +38,7 @@
 //! - Taking from a furnace's result slot pays `count x XP multiplier` plus the
 //!   stored XP, rounded up with probability equal to the fraction.
 //!
-//! Not modelled: chest obstruction, trapped-chest redstone, hopper
+//! Not modelled: chest obstruction, hopper
 //! redstone power other than an existing `toggle_bit`, and XP
 //! orbs (smelting XP goes straight to the taking player).
 
@@ -756,10 +756,29 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
         viewers.push(viewer);
         viewers.len() == 1 && !containers.lookers.contains_key(&lid)
     };
+    tell_circuit(world, lid);
     if first && kind.viewer_sounds().is_some() {
         set_lid(world, kind, lid, true);
     }
     true
+}
+
+/// Tell the circuit how many players look into the trapped chest whose lid is at
+/// `lid`: both halves of a double one give that much power, up to 15 (public
+/// reference; not measured on BDS).
+fn tell_circuit(world: &mut World, lid: IVec3) {
+    if kind_at(world, lid).map(|(kind, _)| kind) != Some(ContainerKind::TrappedChest) {
+        return;
+    }
+    let players = world
+        .resource::<BlockContainers>()
+        .viewers
+        .get(&lid)
+        .map_or(0, Vec::len);
+    let other = container(world, lid).and_then(pair_pos);
+    for half in [Some(lid), other].into_iter().flatten() {
+        super::redstone::give_out(world, half, players.min(15) as u8);
+    }
 }
 
 /// The player closed (or lost) a block window.
@@ -780,6 +799,7 @@ pub(super) fn stop_viewing(world: &mut World, player: Entity, screen: BlockScree
         }
         last && !containers.lookers.contains_key(&lid)
     };
+    tell_circuit(world, lid);
     if last && screen.kind.viewer_sounds().is_some() {
         set_lid(world, screen.kind, lid, false);
     }
@@ -911,6 +931,7 @@ fn close_viewers(world: &mut World, pos: IVec3, kind: ContainerKind) {
         .viewers
         .remove(&lid)
         .unwrap_or_default();
+    tell_circuit(world, lid);
     for viewer in viewers {
         let Some(mut windows) = world.get_mut::<ContainerWindows>(viewer.player) else {
             continue;
@@ -1408,7 +1429,8 @@ fn upkeep_viewers(world: &mut World, tick: u64) {
     for lid in lids {
         let viewers = world.resource::<BlockContainers>().viewers[&lid].clone();
         let kind = container(world, lid).map(|c| c.kind);
-        let mut kept = Vec::with_capacity(viewers.len());
+        let before = viewers.len();
+        let mut kept = Vec::with_capacity(before);
         for mut viewer in viewers {
             let open = world
                 .get::<ContainerWindows>(viewer.player)
@@ -1433,6 +1455,7 @@ fn upkeep_viewers(world: &mut World, tick: u64) {
             kept.push(viewer);
         }
         let closed = kept.is_empty();
+        let left = kept.len() < before;
         if closed {
             world.resource_mut::<BlockContainers>().viewers.remove(&lid);
         } else {
@@ -1440,6 +1463,9 @@ fn upkeep_viewers(world: &mut World, tick: u64) {
                 .resource_mut::<BlockContainers>()
                 .viewers
                 .insert(lid, kept);
+        }
+        if left {
+            tell_circuit(world, lid);
         }
         let looked_into = world
             .resource::<BlockContainers>()

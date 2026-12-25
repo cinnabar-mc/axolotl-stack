@@ -342,6 +342,7 @@ pub fn land_players(
             crate::entity::projectile::wind::fall_after_burst(world, player, feet, fallen);
         let outcome = resolve_landing(world, table, player, feet, distance);
         crate::server::game::eggs::land(world, player, feet);
+        crate::server::game::nature::farmland::land(world, player, feet, distance);
         let Some(outcome) = outcome else {
             continue;
         };
