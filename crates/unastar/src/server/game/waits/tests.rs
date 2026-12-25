@@ -9,13 +9,10 @@ fn chunk() -> Chunk {
     Chunk::new(1, -1)
 }
 
-fn stored(chunk: &Chunk) -> Vec<Waiting> {
-    let mut all: Vec<Waiting> = chunk
-        .block_entities()
-        .iter()
-        .filter_map(read)
-        .flatten()
-        .collect();
+/// What a chunk gives up when it loads.
+fn taken(chunk: &mut Chunk) -> Vec<Waiting> {
+    let mut all = Vec::new();
+    take_out(chunk, &mut all);
     all.sort_by_key(|(pos, wait, ticks)| (pos.to_array(), *wait, *ticks));
     all
 }
@@ -38,25 +35,54 @@ fn waits_come_back_as_they_were_stored() {
         (AT, Wait::PulseOff, 2),
         (lava, Wait::Liquid, 12),
     ];
-    assert_eq!(stored(&chunk), back);
+    assert_eq!(taken(&mut chunk), back);
+    assert!(chunk.block_entities().is_empty());
 }
 
-/// An actor of the world is never replaced, and a chunk takes only so many records.
+/// A block with an actor has the record in it, and its actor back as it was.
 #[test]
-fn records_leave_actors_alone_and_have_a_limit() {
+fn an_actor_carries_the_record_of_its_block() {
     let mut chunk = chunk();
     let sign = BlockEntity::from_bedrock_compound(tag::Compound(header("Sign", AT))).unwrap();
-    chunk.set_block_entity(sign.clone());
-    store(&mut chunk, vec![(AT, Wait::Look, 5)]);
-    assert_eq!(chunk.block_entities(), std::slice::from_ref(&sign));
-    let many = (0..MAX_RECORDS as i32 + 10).map(|i| {
-        let pos = IVec3::new(
-            16 + (i & 15),
-            Chunk::STORAGE.start + (i >> 8),
-            -16 + ((i >> 4) & 15),
-        );
-        (pos, Wait::Liquid, 5)
-    });
-    store(&mut chunk, many.collect());
-    assert_eq!(chunk.block_entities().len(), MAX_RECORDS + 1);
+    chunk.set_block_entity(sign);
+    let plain = |chunk: &Chunk| {
+        let actor = &chunk.block_entities()[0];
+        actor.bedrock_compound().unwrap().unwrap()
+    };
+    let before = plain(&chunk);
+    let waiting = vec![(AT, Wait::Liquid, 5)];
+    store(&mut chunk, waiting.clone());
+    assert_eq!(chunk.block_entities().len(), 1);
+    assert_ne!(plain(&chunk), before);
+    assert_eq!(taken(&mut chunk), waiting);
+    assert_eq!(plain(&chunk), before);
+}
+
+/// A chunk is written with so many records and gives up no more, with those that say
+/// nothing gone as well.
+#[test]
+fn records_have_a_limit() {
+    let many = |count: i32| {
+        (0..count).map(|i| {
+            let pos = IVec3::new(
+                16 + (i & 15),
+                Chunk::STORAGE.start + (i >> 8),
+                -16 + ((i >> 4) & 15),
+            );
+            (pos, Wait::Liquid, 5)
+        })
+    };
+    let most = MAX_RECORDS as i32;
+    let mut full = chunk();
+    store(&mut full, many(most + 10).collect());
+    assert_eq!(full.block_entities().len(), MAX_RECORDS);
+    // A chunk another server wrote.
+    for (pos, ..) in many(most + 10) {
+        let empty = BlockEntity::from_bedrock_compound(tag::Compound(header(ID, pos)));
+        full.set_block_entity(empty.unwrap());
+    }
+    assert!(taken(&mut full).is_empty());
+    assert!(full.block_entities().is_empty());
+    store(&mut full, many(most).collect());
+    assert_eq!(taken(&mut full).len(), MAX_RECORDS);
 }

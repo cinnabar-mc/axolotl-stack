@@ -492,7 +492,9 @@ impl Autosave {
                 Unsaved::Actors => with_actors.push(chunk),
                 // Exchanged ones have their turn right before the players
                 // (`close`), whichever they are by then.
-                Unsaved::Exchanged | Unsaved::Untouched => {}
+                // A backup goes on with what waited, too.
+                Unsaved::Waiting if self.state == SaveState::Saving => queue.push_back(chunk),
+                Unsaved::Exchanged | Unsaved::Waiting | Unsaved::Untouched => {}
             }
         }
         queue.extend(with_actors);

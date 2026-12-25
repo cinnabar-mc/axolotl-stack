@@ -1469,6 +1469,13 @@ impl Chunk {
                 .any(|&state| wanted(state))
     }
 
+    /// Change the list of block actors as a whole. `change` keeps one a position, and
+    /// each inside the chunk.
+    pub(crate) fn change_block_entities(&mut self, change: impl FnOnce(&mut Vec<BlockEntity>)) {
+        self.revision.touch();
+        change(&mut self.block_entities);
+    }
+
     /// Call `each` with every block of the first layer whose state is `wanted`, at its
     /// place in the world. Sections whose palette names none are skipped.
     pub(crate) fn for_each_block(

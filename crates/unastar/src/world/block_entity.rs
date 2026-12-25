@@ -49,6 +49,14 @@ impl BlockEntity {
         self.position
     }
 
+    /// The rooted network NBT, still encoded; `None` for a Java actor.
+    pub(crate) fn bedrock_bytes(&self) -> Option<&[u8]> {
+        match &self.data {
+            ActorData::Bedrock(nbt) => Some(&nbt.0),
+            ActorData::Java(_) | ActorData::JavaPending(_) => None,
+        }
+    }
+
     pub fn network_nbt(&self) -> &Nbt {
         match &self.data {
             ActorData::Bedrock(nbt) => nbt,

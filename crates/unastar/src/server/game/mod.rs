@@ -1667,6 +1667,7 @@ impl GameServer {
             Unsaved::Exchanged,
             Unsaved::Edited,
             Unsaved::Actors,
+            Unsaved::Waiting,
             Unsaved::Untouched,
         ] {
             self.save_chunks(&mut chunks, why).await;
@@ -1850,6 +1851,7 @@ impl GameServer {
         }
         self.save_chunks(&mut chunks, Unsaved::Edited).await;
         self.save_chunks(&mut chunks, Unsaved::Actors).await;
+        self.save_chunks(&mut chunks, Unsaved::Waiting).await;
         self.checkpoint_chunks().await;
         self.save_chunks(&mut chunks, Unsaved::Untouched).await;
         let mut closed = true;

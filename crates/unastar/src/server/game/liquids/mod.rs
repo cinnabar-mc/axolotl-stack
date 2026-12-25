@@ -306,10 +306,6 @@ impl Liquids {
         *self.ranks.entry(chunk).or_insert_with(|| rng.r#gen())
     }
 
-    /// Schedule a tick of the liquid at `pos` `delay` ticks from now (one
-    /// tick sooner when it lands in a chunk that ticks later in the running
-    /// game tick than the chunk scheduling it). A position with a pending
-    /// tick keeps it.
     /// Every position that waits and the ticks it still does.
     fn left(&self) -> Vec<(IVec3, u64)> {
         self.pending
@@ -318,6 +314,10 @@ impl Liquids {
             .collect()
     }
 
+    /// Schedule a tick of the liquid at `pos` `delay` ticks from now (one
+    /// tick sooner when it lands in a chunk that ticks later in the running
+    /// game tick than the chunk scheduling it). A position with a pending
+    /// tick keeps it.
     fn schedule(&mut self, pos: IVec3, delay: u64) {
         if self.pending.contains_key(&pos) {
             return;

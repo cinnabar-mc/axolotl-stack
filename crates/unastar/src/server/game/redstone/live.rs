@@ -1,6 +1,8 @@
 //! The circuit in the live world: block writes note outside changes, and an
 //! exclusive system steps the circuit once per game tick.
 
+use std::collections::HashSet;
+
 use bevy_ecs::prelude::*;
 use glam::{IVec3, Vec3};
 use zuri_nbt::tag;
@@ -230,12 +232,28 @@ struct UnfinishedMoves {
     parts: Vec<IVec3>,
     /// What their circuits waited for.
     waiting: Vec<Waiting>,
+    /// A chunk loaded, be there a circuit in it or a chest that one next door reads.
+    loaded: bool,
+    /// Chunks that were unloaded.
+    gone: HashSet<(i32, i32)>,
 }
 
 /// Finish the piston moves of saved chunks when they load.
 pub(crate) fn install(world: &mut World) {
     world.init_resource::<UnfinishedMoves>();
     world.add_observer(find_unfinished);
+    world.add_observer(note_unloaded);
+}
+
+/// Observer: a chunk that unloads takes its part of the circuits along.
+fn note_unloaded(
+    removed: On<Remove, ChunkData>,
+    chunks: Query<&ChunkData>,
+    mut moves: ResMut<UnfinishedMoves>,
+) {
+    if let Ok(chunk) = chunks.get(removed.entity) {
+        moves.gone.insert((chunk.inner.x, chunk.inner.z));
+    }
 }
 
 /// What of the circuits is saved with their chunks (`crate::server::game::waits`).
@@ -248,7 +266,12 @@ pub(crate) fn left(world: &World) -> Vec<Waiting> {
 /// Give the next step what was saved of the circuits in a chunk that loaded.
 pub(crate) fn resume(world: &mut World, waiting: &[Waiting]) {
     if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>() {
-        let ours = |wait: Wait| matches!(wait, Wait::PulseOn | Wait::PulseOff | Wait::Output);
+        let ours = |wait: Wait| {
+            matches!(
+                wait,
+                Wait::PulseOn | Wait::PulseOff | Wait::Output | Wait::Power
+            )
+        };
         moves
             .waiting
             .extend(waiting.iter().filter(|(_, wait, _)| ours(*wait)));
@@ -267,6 +290,7 @@ fn find_unfinished(
     let (Ok(chunk), Some(blocks)) = (chunks.get(added.entity), blocks) else {
         return;
     };
+    moves.loaded = true;
     for actor in chunk.inner.block_entities() {
         let pos = IVec3::from_array(actor.position());
         if let Some(Ok(actor)) = actor.bedrock_compound() {
@@ -368,14 +392,21 @@ fn step_circuit(world: &mut World) {
         return;
     }
     if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>()
-        && !(moves.moves.is_empty() && moves.parts.is_empty() && moves.waiting.is_empty())
+        && (moves.loaded || !moves.gone.is_empty())
     {
         let UnfinishedMoves {
             moves,
-            parts,
+            mut parts,
             waiting,
+            loaded: _,
+            gone,
         } = std::mem::take(&mut *moves);
         world.resource_scope(|world, mut redstone: Mut<Redstone>| {
+            if !gone.is_empty() {
+                redstone.forget(&gone);
+            }
+            let news = waiting.iter().filter(|(_, wait, _)| *wait == Wait::Power);
+            parts.extend(news.map(|(pos, ..)| *pos));
             redstone.finish_moves(moves);
             redstone.resume(&*world, &waiting);
             redstone.go_on(&mut Live(world), parts);
