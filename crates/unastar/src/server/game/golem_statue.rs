@@ -38,6 +38,9 @@ use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::{BlockChanged, ChunkData};
 
 const GOLEM: &str = "minecraft:copper_golem";
+/// The one statue BDS's block actor was recorded of
+/// (`block_actor_defaults.json`).
+const RECORDED: &str = "minecraft:copper_golem_statue";
 /// What the names of the eight statues end with.
 const STATUE: &str = "copper_golem_statue";
 const FACING: &str = "minecraft:cardinal_direction";
@@ -69,6 +72,17 @@ fn entry(state: u32) -> Option<&'static BlockEntry> {
     BlockRegistry::vanilla()
         .get_by_runtime_id(state)
         .filter(|entry| STATUES.contains(&entry.id))
+}
+
+/// The block whose recorded actor `block` gets when it is placed.
+/// [INFERENCE] The other seven statues get that of the clean one: it says
+/// nothing of the copper's age or wax.
+pub(super) fn recorded_as(block: &str) -> &str {
+    if block.ends_with(STATUE) {
+        RECORDED
+    } else {
+        block
+    }
 }
 
 /// The statue at `pos` and its state.
