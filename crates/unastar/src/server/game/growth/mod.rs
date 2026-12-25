@@ -33,6 +33,7 @@ use crate::registry::block::{BlockEntry, BlockId, StateValue};
 mod columns;
 mod crops;
 pub(crate) mod harvest;
+#[cfg(not(feature = "bedrock-worldgen"))]
 mod placed;
 mod poplar;
 pub(crate) mod shade;
@@ -43,7 +44,9 @@ mod tests;
 mod trees;
 
 pub(super) use crops::stem_after;
+#[cfg(not(feature = "bedrock-worldgen"))]
 pub(crate) use placed::place_feature;
+#[cfg(not(feature = "bedrock-worldgen"))]
 pub(crate) use trees::NotBuilt;
 
 /// What a block that grows by this module is.

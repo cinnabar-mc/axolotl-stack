@@ -83,6 +83,10 @@ research note. A scenario's `start.gear` lists what is worn, as `{"slot": "feet"
 takes them from there, and the setup check reads the enchantment back from the packets. Every slot is emptied first, and the player takes one step in
 the lobby in its new gear: BDS keeps an old Swift Sneak or Soul Speed otherwise.
 
+[`corpus-closing.json`](corpus-closing.json) (from the movement lane) sets every kind of block on, beside and around a standing or walking player;
+[`corpus-moved.json`](corpus-moved.json) ([`moved_corpus.py`](moved_corpus.py)) has pistons, shulker boxes, boats, carts and mobs move or carry one. What happens
+there comes by command, so an input more or less between two sessions is no difference.
+
 The measurement corpora use scenario fields the main corpus does not need, all optional:
 
 - `top`: the highest block of the area, up to 200 (120 without it); every setup of the run then

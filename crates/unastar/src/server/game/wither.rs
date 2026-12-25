@@ -5,11 +5,12 @@
 //! The T may stand, lie or hang in any direction, as a golem's body may
 //! ([`super::golems`]); the two cells beside its foot must be air. The blocks
 //! go without drops and the wither starts to grow ([`crate::entity::mob::boss`])
-//! at the T's foot.
+//! beside the T ([`place`]).
 //!
-//! No pack states the pattern and BDS was not asked: the shape, the empty
-//! cells, the place and that nothing is built on Peaceful or in the lowest two
-//! layers are Java Edition's.
+//! Measured on BDS 1.26.51 (`measured/mobs/hands.json`, `withers`): twelve ways
+//! round, every skull last, four blocks beside the foot, the lowest layers of
+//! the world. Nothing is built on Peaceful, nor by a skull of `/setblock`. A
+//! dispenser puts its skull on a standing T only.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -17,7 +18,6 @@ use glam::{DVec3, IVec3};
 use super::blocks::write_block;
 use super::golems::{DIRECTIONS, clear_away};
 use super::{block_actors, block_update};
-use crate::dimension::build_range;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
@@ -26,8 +26,6 @@ use crate::world::rules::Difficulty;
 
 const WITHER: &str = "minecraft:wither";
 const SKULL: &str = "minecraft:wither_skeleton_skull";
-/// How far above the bottom of the T's foot the wither stands.
-const LIFT: f64 = 0.55;
 
 /// The T with one of its skulls in `skull`: its cells, the foot last. With
 /// `whole` all three skulls must be there, else only the T.
@@ -64,10 +62,18 @@ fn built_at(blocks: &impl BlockSource, skull: IVec3, whole: bool) -> Option<[IVe
     None
 }
 
-/// Whether a wither may be built with a skull at `pos`.
-fn allowed(world: &World, pos: IVec3) -> bool {
-    pos.y >= build_range(world).start + 2
-        && world.get_resource::<Difficulty>() != Some(&Difficulty::Peaceful)
+/// Where the wither of the cells `built` stands. BDS 1.26.51 counts from the
+/// least corner of the three skulls, and otherwise for a T that stands than for
+/// every other, so it comes beside the T and, unless that stands, a block down.
+fn place(built: &[IVec3; 7]) -> DVec3 {
+    let corner = built[0].min(built[1]).min(built[2]);
+    let foot = built[built.len() - 1];
+    let offset = if foot.y < corner.y {
+        DVec3::new(1.5, -1.95, 1.5)
+    } else {
+        DVec3::new(3.5, -1.0, 1.5)
+    };
+    corner.as_dvec3() + offset
 }
 
 /// A block was placed at `pos`: when it is the skull that completes a wither,
@@ -76,14 +82,14 @@ pub(super) fn block_placed(world: &mut World, pos: IVec3) {
     let placed = world
         .block_at(pos)
         .and_then(|state| world.registry().block_id(state));
-    if placed != Some(BlockId::WITHER_SKELETON_SKULL) || !allowed(world, pos) {
+    let peaceful = world.get_resource::<Difficulty>() == Some(&Difficulty::Peaceful);
+    if placed != Some(BlockId::WITHER_SKELETON_SKULL) || peaceful {
         return;
     }
     let Some(built) = built_at(&*world, pos, true) else {
         return;
     };
-    let foot = built[built.len() - 1];
-    let feet = foot.as_dvec3() + DVec3::new(0.5, LIFT, 0.5);
+    let feet = place(&built);
     // The wither comes first: if it cannot, its blocks stay.
     if let Err(error) = spawn_mob(world, WITHER, feet, 0.0, SpawnCause::Spawned) {
         tracing::warn!(%error, "a built wither could not spawn");
@@ -92,13 +98,12 @@ pub(super) fn block_placed(world: &mut World, pos: IVec3) {
     clear_away(world, &built);
 }
 
-/// A dispenser puts a wither skeleton skull into the air at `pos`, on a T that
-/// waits for its skulls: whether it did. It builds the wither when it is the
+/// A dispenser puts a wither skeleton skull into the air at `pos`, on a standing T
+/// that waits for its skulls: whether it did. It builds the wither when it is the
 /// last one.
 pub(super) fn skull_dispensed(world: &mut World, pos: IVec3) -> bool {
     if world.block_at(pos) != Some(*AIR)
-        || !allowed(world, pos)
-        || built_at(&*world, pos, false).is_none()
+        || built_at(&*world, pos, false).is_none_or(|built| built[6].y != pos.y - 2)
     {
         return false;
     }
