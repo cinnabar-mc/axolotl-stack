@@ -93,7 +93,8 @@ pub fn tick_weather(world: &mut World) {
 /// captures ran with the rule off, where the weather goes on.
 pub fn night_passed(world: &mut World) {
     let weather = world.get_resource::<Weather>().copied().unwrap_or_default();
-    if !(weather.raining || weather.thundering) || !rule_on(world, "doWeatherCycle") {
+    let storm = weather.raining || weather.thundering;
+    if !storm || !rule_on(world, "doWeatherCycle") {
         return;
     }
     // A countdown of 1 ends in this tick's or the next tick's step.

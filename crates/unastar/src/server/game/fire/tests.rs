@@ -382,6 +382,19 @@ fn a_burning_forest_is_worked_off_over_several_ticks() {
     assert!(ticks.waiting.is_empty() && ticks.due.is_empty());
 }
 
+/// The space above the build limit reads as air, but nothing burns there.
+#[test]
+fn fire_does_not_leave_the_world() {
+    let mut h = field(12);
+    let world = h.world();
+    let top = IVec3::new(5, HEIGHTS.end - 1, 5);
+    put(world, top, "oak_planks");
+    light(world, top + IVec3::Y);
+    assert!(world.resource::<FireTicks>().waiting.is_empty());
+    light(world, top + IVec3::X);
+    assert!(is(world, top + IVec3::X, "fire"));
+}
+
 /// A fire that was in an unloaded chunk when its tick came, or was loaded
 /// from disk, burns on after a random tick.
 #[test]
