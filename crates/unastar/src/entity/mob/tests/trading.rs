@@ -560,7 +560,7 @@ fn an_offer_is_sold_as_often_as_it_has_uses() {
 #[test]
 fn a_trade_takes_the_price_its_screen_showed() {
     let mut shop = Shop::new(FLINT);
-    for (demand, cured, price) in [(16, [0, 0], 57), (0, [-25, -20], 26)] {
+    for (demand, cured, price) in [(16, [0, 0], 57_u8), (0, [-25, -20], 26)] {
         shop.trades_mut().offers[0].demand = demand;
         shop.trades_mut().cured = cured;
         let packet = shop.open();

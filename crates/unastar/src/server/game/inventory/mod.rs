@@ -699,8 +699,8 @@ fn empty_ui(ui: &mut Inventory, main: &mut Inventory, can_drop: bool) -> (bool, 
 }
 
 /// Close the window of a block (a container, crafting table or station) or a
-/// trader from
-/// the server side; what the player left in its slots goes back to it.
+/// trader from the server side; what the player left in its slots goes back to
+/// it.
 pub(crate) fn close_block_window(world: &mut World, player: Entity) {
     let Some(mut windows) = world.get_mut::<ContainerWindows>(player) else {
         return;

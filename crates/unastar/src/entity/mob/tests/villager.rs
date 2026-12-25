@@ -318,7 +318,7 @@ fn points_are_read_over_ticks_and_then_follow_the_blocks() {
 #[test]
 fn a_crowd_does_not_look_around_in_one_tick() {
     let mut a = village(6, WORK);
-    let crowd: Vec<Entity> = (0..30)
+    let crowd: Vec<Entity> = (0..30_i32)
         .map(|index| {
             let feet = DVec3::new(f64::from(index % 6) - 3.0, SURFACE, f64::from(index / 6));
             let mob = villager(&mut a, UNSKILLED, feet);
