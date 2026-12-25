@@ -1149,6 +1149,147 @@ fn health_boost_and_absorption_count_once_over_reloads() {
     assert_eq!((max(world, cow), absorption(world, cow)), (plain, 0.0));
 }
 
+/// A horse drew its health, and a load holds it within what it can draw: the boost is on
+/// top of that, however often it is loaded, and gone when it ends.
+#[test]
+fn a_horse_keeps_what_it_drew_under_a_health_boost() {
+    use crate::entity::components::{ActiveEffect, EffectType};
+    use crate::entity::effects::{give, take};
+    let mut server = void_server();
+    let world = server.ecs.world_mut();
+    for drawn in [15.0, 30.0] {
+        let cause = SpawnCause::Spawned;
+        let mut horse = spawn_mob(world, "minecraft:horse", COW_FEET, 0.0, cause).unwrap();
+        *world.get_mut::<Health>(horse).unwrap() = Health {
+            current: drawn,
+            max: drawn,
+        };
+        give(
+            world,
+            horse,
+            EffectType::HEALTH_BOOST,
+            ActiveEffect::new(2, 1000),
+        )
+        .unwrap();
+        for round in 0..3 {
+            let record = encode_for_tests(world, horse);
+            let (rows, _) = &attributes_of(&fields_of(&record))["minecraft:health"];
+            assert_eq!((rows[0], rows[3], rows[5]), (drawn, drawn + 12.0, drawn));
+            world.despawn(horse);
+            horse = restore_mob(world, &record).unwrap();
+            let health = world.get::<Health>(horse).unwrap();
+            assert_eq!(
+                (health.current, health.max),
+                (drawn, drawn + 12.0),
+                "{round}"
+            );
+        }
+        take(world, horse, EffectType::HEALTH_BOOST).unwrap();
+        assert_eq!(world.get::<Health>(horse).unwrap().max, drawn);
+        world.despawn(horse);
+    }
+}
+
+/// A health no mob can have is not taken from a record: it would stand in every one from
+/// then on.
+#[test]
+fn a_health_that_is_none_is_not_taken() {
+    let mut server = void_server();
+    let world = server.ecs.world_mut();
+    let cow = spawn_cow(world, false);
+    let plain = world.get::<Health>(cow).unwrap().max;
+    let record = fields_of(&encode_for_tests(world, cow));
+    world.despawn(cow);
+    let with = |current: f32, max: f32| {
+        let mut fields = record.clone();
+        let Some(NBTTag::List(rows)) = fields.get_mut("Attributes") else {
+            panic!("no attributes");
+        };
+        for row in &mut rows.0 {
+            let NBTTag::Compound(row) = row else {
+                panic!("no compound");
+            };
+            if row.0["Name"] == NBTTag::String("minecraft:health".into()) {
+                row.0
+                    .insert("Current".into(), NBTTag::Float(current.into()));
+                row.0.insert("Max".into(), NBTTag::Float(max.into()));
+            }
+        }
+        bytes_of(fields)
+    };
+    for (current, max, back) in [
+        (f32::NAN, f32::NAN, (plain, plain)),
+        (f32::INFINITY, f32::INFINITY, (plain, plain)),
+        (3.0, -5.0, (3.0, plain)),
+        (3.0, 0.0, (3.0, plain)),
+        (99.0, 12.0, (12.0, 12.0)),
+        (-7.0, 12.0, (0.0, 12.0)),
+    ] {
+        let cow = restore_mob(world, &with(current, max)).unwrap();
+        let health = world.get::<Health>(cow).unwrap();
+        assert_eq!((health.current, health.max), back, "{current} of {max}");
+        world.despawn(cow);
+    }
+}
+
+/// The cold that slows a mob is in its record as the modifier it is, so that the number
+/// it is slowed to does not stand there unexplained; and a mob read back is as fast as
+/// before.
+#[test]
+fn a_freezing_mob_is_saved_with_what_slows_it() {
+    use crate::entity::definition::components::MovementConfig;
+    use crate::entity::mob::environment::exposure::Freezing;
+    let mut server = void_server();
+    let world = server.ecs.world_mut();
+    let cow = spawn_cow(world, false);
+    let own = world.get::<MovementConfig>(cow).unwrap().value;
+    let cold = Freezing(0.5);
+    world.entity_mut(cow).insert(cold);
+    crate::entity::mob::derive_entity(world, cow);
+    let record = encode_for_tests(world, cow);
+    let (rows, given) = &attributes_of(&fields_of(&record))["minecraft:movement"];
+    let slowed = cold.slowdown().amount;
+    assert_eq!(given.as_deref(), Some(&[slowed][..]));
+    assert_eq!(rows[0], own);
+    assert!((rows[1] - (own + slowed)).abs() < 1e-6, "{rows:?}");
+    world.despawn(cow);
+    let cow = restore_mob(world, &record).unwrap();
+    assert_eq!(world.get::<MovementConfig>(cow).unwrap().value, own);
+}
+
+/// A bribed dolphin is still bribed, for as long as it was to be, and no longer than a
+/// bribe lasts.
+#[test]
+fn a_bribe_goes_on_after_a_reload() {
+    use crate::entity::mob::components::BribeableConfig;
+    let mut server = void_server();
+    let world = server.ecs.world_mut();
+    let cause = SpawnCause::Spawned;
+    let dolphin = spawn_mob(world, "minecraft:dolphin", COW_FEET, 0.0, cause).unwrap();
+    let whole = world
+        .get::<BribeableConfig>(dolphin)
+        .unwrap()
+        .cooldown_ticks as i32;
+    let record = fields_of(&encode_for_tests(world, dolphin));
+    assert_eq!(record["BribeTime"], NBTTag::Int(0.into()));
+    world.despawn(dolphin);
+    for (saved, back) in [
+        (0, 0),
+        (40.min(whole), 40.min(whole)),
+        (i32::MAX, whole),
+        (-1, 0),
+    ] {
+        let mut fields = record.clone();
+        fields.insert("BribeTime".into(), NBTTag::Int(saved.into()));
+        let dolphin = restore_mob(world, &bytes_of(fields)).unwrap();
+        let flags = world.get::<ActorFlags>(dolphin).unwrap();
+        assert_eq!(flags.get(actor_flags::BRIBED), Ok(back > 0), "{saved}");
+        let again = fields_of(&encode_for_tests(world, dolphin));
+        assert_eq!(again["BribeTime"], NBTTag::Int(back.into()), "{saved}");
+        world.despawn(dolphin);
+    }
+}
+
 /// A value of another type costs a mob that value. Its composition and its items it
 /// keeps, or it stays in storage as it is.
 #[test]
