@@ -9,6 +9,7 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
+use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, SURFACE, block, floor};
 use super::hostile::{assert_add_actor_matches, native};
@@ -26,8 +27,8 @@ use crate::entity::mob::combat::HurtTimer;
 use crate::entity::mob::combat::melee::melee_attack;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{
-    AttackCooldown, EnvironmentSensorConfig, GoHomeGoal, Home, RandomLookAroundGoal,
-    RandomStrollGoal,
+    AttackCooldown, EnvironmentSensorConfig, GoHomeGoal, Home, KnockbackPower,
+    RandomLookAroundGoal, RandomStrollGoal,
 };
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
@@ -401,7 +402,7 @@ fn piglins_refuse_trades_they_should_not_make() {
         let tick = a.world().resource::<TickCounter>().current;
         a.world().entity_mut(mob).insert(LastHurt {
             tick,
-            cause: unastar_data::actor_components::body::ActorDamageCause::EntityAttack,
+            cause: ActorDamageCause::EntityAttack,
             attacker: Some(player),
             by_player: true,
         });
@@ -422,6 +423,23 @@ fn piglins_refuse_trades_they_should_not_make() {
     a.interact(piglin);
     assert_eq!(held(&mut a, 0).count, 5, "dirt bought something");
     assert!(a.world().get::<Admiring>(piglin).is_none());
+}
+
+/// A piglin that lost its admiring state, as one saved and loaded with an
+/// ingot in its off hand has, trades for the ingot and takes the next one.
+#[test]
+fn a_reloaded_piglin_finishes_its_trade() {
+    let mut a = floor(220, Difficulty::Normal, GameMode::Survival);
+    a.move_player(at(28.5));
+    let piglin = settled(&mut a, PIGLIN, at(0.5));
+    a.hold(GOLD, 2);
+    a.interact(piglin);
+    a.ticks(5);
+    a.world().entity_mut(piglin).remove::<Admiring>();
+    a.ticks(5);
+    assert!(!a.take_drops().is_empty(), "nothing traded");
+    a.interact(piglin);
+    assert_eq!(held(&mut a, 0).count, 0, "it takes the next ingot");
 }
 
 /// Every entry of the vanilla barter table comes out as an item: the book
@@ -673,4 +691,83 @@ fn a_brute_goes_home_or_gives_up() {
         assert_eq!(home, !walled, "walled {walled}: {}", a.feet(brute));
         assert_eq!(a.world().get::<GoHomeGoal>(brute).is_none(), walled);
     }
+}
+
+/// `mob` takes one damage from `attacker`, without knockback.
+fn hurt_by(a: &mut Arena, mob: Entity, attacker: Entity) {
+    combat::hurt_mob(
+        a.world(),
+        mob,
+        combat::Hit {
+            damage: 1.0,
+            cause: ActorDamageCause::EntityAttack,
+            attacker: Some(attacker),
+            by_player: false,
+            knockback_from: None,
+            knockback_power: KnockbackPower::DEFAULT,
+        },
+    );
+}
+
+fn cow(a: &mut Arena, feet: DVec3) -> Entity {
+    let cow = a.adult("minecraft:cow", feet);
+    a.world().entity_mut(cow).remove::<ai::MobBrain>();
+    cow
+}
+
+/// `behavior.hurt_by_target`: each adult turns on the cow that hurt it, the
+/// piglin once it is rested.
+#[test]
+fn hurt_adults_turn_on_their_attacker() {
+    for identifier in [HOGLIN, PIGLIN, BRUTE] {
+        let mut a = floor(217, Difficulty::Normal, GameMode::Creative);
+        let mob = if identifier == PIGLIN {
+            rested_piglin(&mut a, 1, at(0.5))
+        } else {
+            settled(&mut a, identifier, at(0.5))
+        };
+        let cow = cow(&mut a, at(4.5));
+        a.ticks(5);
+        assert_eq!(target(&mut a, mob), None, "{identifier} unprovoked");
+        hurt_by(&mut a, mob, cow);
+        a.ticks(5);
+        assert_eq!(target(&mut a, mob), Some(cow), "{identifier}");
+    }
+}
+
+/// `behavior.panic`: a hurt baby of each kind runs.
+#[test]
+fn hurt_babies_panic() {
+    for identifier in [HOGLIN, PIGLIN] {
+        let mut a = floor(218, Difficulty::Normal, GameMode::Creative);
+        let baby = a.spawn(identifier, at(0.5), true);
+        settle(&mut a, baby);
+        let cow = cow(&mut a, at(3.5));
+        a.ticks(20);
+        assert!(a.feet(baby).distance(at(0.5)) < 0.5, "{identifier} left");
+        hurt_by(&mut a, baby, cow);
+        let ran = until(&mut a, 60, |a| a.feet(baby).distance(at(0.5)) > 1.5);
+        assert!(ran, "{identifier} at {}", a.feet(baby));
+    }
+}
+
+/// `behavior.follow_parent` and `ageable`: a baby hoglin walks to the adult
+/// near it, and ten crimson fungi make it an adult piglins hunt.
+#[test]
+fn a_baby_hoglin_follows_an_adult_and_grows_up_on_fungus() {
+    let mut a = floor(219, Difficulty::Normal, GameMode::Creative);
+    let adult = settled(&mut a, HOGLIN, at(0.5));
+    let baby = a.spawn(HOGLIN, at(7.5), true);
+    settle(&mut a, baby);
+    let follows = until(&mut a, 200, |a| a.feet(baby).distance(at(0.5)) < 4.0);
+    assert!(follows, "still at {}", a.feet(baby));
+    assert!(a.feet(adult).distance(at(0.5)) < 1.0);
+    a.hold("minecraft:crimson_fungus", 1);
+    for _ in 0..10 {
+        assert!(flag(&mut a, baby, actor_flags::BABY));
+        a.interact(baby);
+    }
+    a.ticks(3);
+    assert!(!flag(&mut a, baby, actor_flags::BABY));
+    assert!(events::is_family(a.world(), baby, "hoglin_huntable"));
 }

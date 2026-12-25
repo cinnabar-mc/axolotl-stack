@@ -10,7 +10,10 @@
 //! held when the mob wants it more than what it has there, else put in its
 //! inventory. An actor hurting the mob ends the admiring early: nothing is
 //! traded and the currency is kept. No item is admired within
-//! `cooldown_after_being_attacked` of such a hurt.
+//! `cooldown_after_being_attacked` of such a hurt. The time left is not
+//! saved: a mob loaded with an admirable item still in its off hand has
+//! looked at it long enough, or it would hold it, and refuse trades, for
+//! good.
 //!
 //! The durations, sounds, events and `ADMIRING` (the client's piglin plays
 //! its admiring animation on `query.is_admiring`) are the pack's. Not
@@ -146,14 +149,15 @@ fn fire(world: &mut World, mob: Entity, event: impl Fn(&AdmireItemGoal) -> Optio
 /// The mob stops admiring: after the full time (`finished`) currency is
 /// owed a trade, everything else is kept.
 pub(super) fn finish(world: &mut World, mob: Entity, finished: bool) {
-    if world.entity_mut(mob).take::<Admiring>().is_none() {
-        return;
-    }
+    world.entity_mut(mob).remove::<Admiring>();
     set_flag(&mut world.entity_mut(mob), actor_flags::ADMIRING, false);
     let item = world
         .get_mut::<MobEquipment>(mob)
         .map(|mut equipment| equipment.take(GearSlot::Offhand).stack)
         .unwrap_or_default();
+    if item.is_empty() {
+        return;
+    }
     let barter = world
         .get::<ShareablesConfig>(mob)
         .and_then(|shareables| shareables.entry(item.item_id(), item.damage))
@@ -188,8 +192,18 @@ impl GoalContext<'_> {
         self.config::<Admiring>().is_some()
     }
 
+    /// The mob's off hand holds an item it admires.
+    fn holds_admired(&self) -> bool {
+        self.config::<MobEquipment>()
+            .map(|equipment| equipment.get(GearSlot::Offhand))
+            .filter(|item| !item.is_empty())
+            .zip(self.config::<ShareablesConfig>())
+            .and_then(|(item, shareables)| shareables.entry(item.item_id(), item.damage))
+            .is_some_and(|entry| entry.admire)
+    }
+
     pub(super) fn admire_can_start(&self) -> bool {
-        self.config::<AdmireItemGoal>().is_some() && self.admiring()
+        self.config::<AdmireItemGoal>().is_some() && (self.admiring() || self.holds_admired())
     }
 
     pub(super) fn admire_start(&mut self) {
@@ -198,10 +212,11 @@ impl GoalContext<'_> {
     }
 
     pub(super) fn admire_tick(&mut self) {
-        let (Some(goal), Some(admiring)) = (
-            self.config::<AdmireItemGoal>(),
-            self.config::<Admiring>().copied(),
-        ) else {
+        let Some(goal) = self.config::<AdmireItemGoal>() else {
+            return;
+        };
+        let Some(admiring) = self.config::<Admiring>().copied() else {
+            self.effects.hand = Some(super::HandWork::StopAdmiring { finished: true });
             return;
         };
         let hurt = self
