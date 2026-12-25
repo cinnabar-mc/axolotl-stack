@@ -1816,33 +1816,11 @@ pub struct Scheduler {
     pub scheduled_events: Vec<ActorDefinitionTrigger>,
 }
 
-/// `minecraft:inventory`: the slots an actor carries items in. Fields and
-/// defaults: the published form `minecraft_inventory.form.json`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Inventory {
-    #[serde(default)]
-    pub additional_slots_per_strength: i32,
-    #[serde(default)]
-    pub can_be_siphoned_from: bool,
-    #[serde(default = "inventory_container_type")]
-    pub container_type: String,
-    #[serde(default = "inventory_size")]
-    pub inventory_size: i32,
-    /// The items do not drop when the actor dies.
-    #[serde(default)]
-    pub private: bool,
-    #[serde(default)]
-    pub restrict_to_owner: bool,
-}
-
 defaults! {
     economy_trade_hero_demand_discount -> i32 = p::ECONOMY_TRADE_HERO_DEMAND_DISCOUNT;
     economy_trade_max_nearby_cured_discount -> i32 = p::ECONOMY_TRADE_MAX_NEARBY_CURED_DISCOUNT;
     economy_trade_nearby_cured_discount -> i32 = p::ECONOMY_TRADE_NEARBY_CURED_DISCOUNT;
     economy_trade_show_trade_screen -> bool = p::ECONOMY_TRADE_SHOW_TRADE_SCREEN;
-    inventory_container_type -> String = p::INVENTORY_CONTAINER_TYPE.to_owned();
-    inventory_size -> i32 = p::INVENTORY_SIZE;
 }
 
 /// `minecraft:target_nearby_sensor`: events fired as the mob's target comes
@@ -2298,7 +2276,6 @@ dynamic_bodies!(
     Healable,
     Health,
     HurtOnCondition,
-    Inventory,
     IsDyeable,
     ItemControllable,
     KnockbackResistance,
