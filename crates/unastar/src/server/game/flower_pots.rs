@@ -16,6 +16,7 @@ use zuri_nbt::{NBTTag, tag};
 
 use super::block_actors;
 use super::types::BlockRegistryResource;
+use crate::item::ItemStack;
 use crate::registry::block::BlockId;
 use crate::registry::block::{BlockEntry, StateValue};
 
@@ -79,18 +80,7 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> O
         .as_deref()
         .filter(|item| PLANTS.contains(item))
         .and_then(|item| registry.get_by_name(item));
-    let potted = actor
-        .0
-        .get("PlantBlock")
-        .and_then(|plant| match plant {
-            NBTTag::Compound(plant) => plant.0.get("name"),
-            _ => None,
-        })
-        .and_then(|name| match name {
-            NBTTag::String(name) => Some(name.0.clone()),
-            _ => None,
-        });
-    match (potted, plant) {
+    match (potted(&actor), plant) {
         (None, Some(plant)) => {
             super::blocks::click_corrections(world, player, pos, face);
             block_actors::consume_held(world, player);
@@ -114,6 +104,32 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> O
         _ => {}
     }
     Some(false)
+}
+
+/// The identifier of the plant the pot's `actor` holds.
+fn potted(actor: &tag::Compound) -> Option<String> {
+    let Some(NBTTag::Compound(plant)) = actor.0.get("PlantBlock") else {
+        return None;
+    };
+    match plant.0.get("name") {
+        Some(NBTTag::String(name)) => Some(name.0.clone()),
+        _ => None,
+    }
+}
+
+/// The item of the plant in the flower pot at `pos`, which falls beside the pot
+/// when it breaks. BDS was not measured on it (Minecraft Wiki "Flower Pot").
+pub(super) fn plant(world: &World, pos: IVec3) -> Option<ItemStack> {
+    let state = super::blocks::block_at(world, (pos.x, pos.y, pos.z))?;
+    let block = world
+        .get_resource::<BlockRegistryResource>()?
+        .0
+        .get_by_runtime_id(state)?;
+    if block.block_id() != BlockId::FLOWER_POT {
+        return None;
+    }
+    let plant = potted(&block_actors::read(world, pos)?)?;
+    super::items::world_stack(world, &plant, 1)
 }
 
 /// The identifier of the stack in `player`'s selected hotbar slot.
