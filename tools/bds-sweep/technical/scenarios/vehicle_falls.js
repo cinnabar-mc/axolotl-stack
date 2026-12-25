@@ -11,6 +11,8 @@ const fall = (vehicle, rider, h, shift = 0) => {
       0(c) {
         const top = [0, h, 0];
         c.fill([-1, h - 1, -1], [1, h - 1, 1], 'stone');
+        // A minecart falls through a floor laid in its tick; a rail holds it.
+        if (vehicle === 'minecart') c.set(top, 'rail');
         if (vehicle) c.vehicle = c.dimension.spawnEntity(`minecraft:${vehicle}`, { x: c.at(top).x + 0.5, y: c.at(top).y, z: c.at(top).z + 0.5 });
         if (rider === 'player') {
           c.run(`gamemode survival ${P}`);
@@ -20,6 +22,8 @@ const fall = (vehicle, rider, h, shift = 0) => {
           // Reports far off are not taken: the boat falls as BDS lets it.
           c.order(P, 'ride server 3000 3000 3000');
         } else c.who = c.dimension.spawnEntity(`minecraft:${rider}`, { x: c.at(top).x + 0.5, y: c.at(top).y, z: c.at(top).z + 0.5 });
+        // Far from the player a monster would be gone at once.
+        if (rider !== 'player') c.who.nameTag = 'Rider';
       },
       15: (c) => vehicle && c.note('sits', c.vehicle.getComponent('minecraft:rideable').addRider(c.who)),
       30: (c) => c.fill([-1, h - 1, -1], [1, h - 1, 1], 'air'),
@@ -30,7 +34,7 @@ const fall = (vehicle, rider, h, shift = 0) => {
       },
     },
     each(c, t) {
-      if (t < 2) return;
+      if (t < 2 || (t > 99 && rider !== 'player')) return;
       c.change('health', c.who?.isValid ? c.who.getComponent('minecraft:health').currentValue : 'dead');
       c.change('vehicle', vehicle ? c.vehicle.isValid : null);
       if (c.who?.isValid && t < 98) c.change('height', Math.round((c.who.location.y - c.origin.y) * 1e3) / 1e3);

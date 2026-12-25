@@ -202,6 +202,7 @@ send the same text with `tellraw <player> {"rawtext":[{"text":"bds-sweep:..."}]}
 | `bds-sweep:attack-named NAME` | Attack the actor whose `AddActor` carried the name tag `NAME` (`/summon ... <nameTag>`); an actor's unique id (`Entity.id` in a script) or its type (`minecraft:boat`, the last one added) will do as well |
 | `bds-sweep:jab` / `jab-input` | Item use `UseAsAttack` with the held item, on its own or packed into the next `PlayerAuthInput` (`PerformItemInteraction`) |
 | `bds-sweep:swing` / `animate` / `missed-swing` | An arm swing that hits nothing: `Animate` plus the `MissedSwing` input flag, or one of the two |
+| `bds-sweep:pick X Y Z DATA` | `BlockPickRequest` for the block there, with its block actor's data when `DATA` is 1 |
 | `bds-sweep:use-on X Y Z FACE` | `use X Y Z FACE ...` clicking the face's centre, with the block's network id as the server last sent it; `use-at X Y Z FACE CX CY CZ` clicks that point of the block (thousandths) |
 | `bds-sweep:release-item` / `consume` | Item release `Release` / `Use` |
 | `bds-sweep:select SLOT` | `MobEquipment` selecting hotbar index 0..8 |

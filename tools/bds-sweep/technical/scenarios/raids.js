@@ -1,13 +1,13 @@
 // For the raid lane: a village of three beds, three villagers and a bell, and a player in it who gets Bad Omen: what of a
 // raid comes when, who rings the bell, where the villagers go. Every wave is killed 200 ticks after it came, half of it at
-// 160. MODE join: others are summoned during the first wave and left alive; away: the player is 600 blocks off for a minute
+// 160. `SPAWNING=off` turns doMobSpawning off. MODE join: others are summoned during the first wave and left alive; away: the player is 600 blocks off for a minute
 // during the second wave; restart: the server stops during the second wave; bell: no raid, only the bell and a pillager.
 import { bed, villager } from './village.js';
 import { shared } from './shared.js';
 
 const P = 'BDSSweep';
 const { mode } = shared;
-export const options = { players: [P], stand: [[12.5, -60, 8.5]], settle: 5, first: [8, 8], areas: [], stop: shared.stop, back: true, time: 'noon', rules: ['naturalregeneration false'] };
+export const options = { players: [P], stand: [[12.5, -60, 8.5]], settle: 5, first: [8, 8], areas: [], stop: shared.stop, back: true, time: 'noon', rules: ['naturalregeneration false', `domobspawning ${shared.spawning}`] };
 const RAIDERS = ['pillager', 'vindicator', 'evocation_illager', 'ravager', 'witch', 'vex'].map((name) => `minecraft:${name}`);
 const LENGTH = { bell: 3000, away: 6500, restart: 6500 }[mode] ?? 6500;
 const round = (n) => Math.round(n * 10) / 10;

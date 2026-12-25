@@ -103,6 +103,8 @@
 //!   with the block's network id as last sent by the server; `use-at X Y Z
 //!   FACE CX CY CZ` clicks that point of the block (thousandths);
 //! * `release-item` / `consume`: item release `Release` / `Use`;
+//! * `pick X Y Z DATA`: `BlockPickRequest` for the block there, with its
+//!   block actor's data when DATA is 1;
 //! * `select SLOT`: `MobEquipment` selecting hotbar index 0..8;
 //! * `flags A,B` / `held-flags A,B`: input flags by any name (`Jumpdown`,
 //!   `Startgliding`, ...) on the next input only (`press`), or on every
@@ -146,8 +148,8 @@ use jolyne::{
     BedrockStream, Client, ClientConfig, GameData, JolyneError, Play,
     stream::{Handshake, transport::Transport},
     valentine::{
-        ActorRuntimeId, ActorUniqueId, AnimatePacket, BlockActorDataPacket, BlockPos,
-        CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
+        ActorRuntimeId, ActorUniqueId, AnimatePacket, BlockActorDataPacket, BlockPickRequestPacket,
+        BlockPos, CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
         CommandRequestPacket, ContainerClosePacket, DataItemEntryPayload,
         EnumsAnimatePacketPayloadAction, EnumsClientPlayMode, EnumsContainerEnumName,
         EnumsHandSlot, EnumsInputMode, EnumsInteractPacketPayloadAction, EnumsInventorySourceType,
@@ -363,6 +365,8 @@ enum Order {
     Action(EnumsPlayerActionType, [i32; 3], i32),
     Drop(DropOrder),
     CloseInventory,
+    /// Pick the block there (with its block actor's data, or without).
+    Pick([i32; 3], bool),
     Walk(Walk),
     /// Input flags for the next `PlayerAuthInput` only.
     Press(Vec<EnumsPlayerAuthInputPacketPayloadInputData>),
@@ -892,6 +896,13 @@ fn parse_order(text: &str) -> Option<Order> {
         "open-inventory" => return Some(Order::OpenInventory),
         "ride" => return vehicle::RideOrder::parse(words).map(Order::Ride),
         "dismount" => return Some(Order::Dismount),
+        "pick" => {
+            let values = numbers(words, 4)?;
+            return Some(Order::Pick(
+                [values[0] as i32, values[1] as i32, values[2] as i32],
+                values[3] != 0,
+            ));
+        }
         "permissions" => {
             let values = numbers(words, 3)?;
             return Some(Order::Permissions {
@@ -1738,6 +1749,13 @@ impl Player {
             Order::Command(command) => return Ok(vec![command_request(&command)]),
             Order::OpenInventory => return Ok(vec![self.open_inventory()]),
             Order::Ride(order) => self.riding.order(order),
+            Order::Pick([x, y, z], with_data) => {
+                return Ok(vec![McpePacket::from(BlockPickRequestPacket {
+                    position: BlockPos { x, y, z },
+                    with_data,
+                    max_slots: 9,
+                })]);
+            }
             Order::Dismount => {
                 return Ok(vec![McpePacket::from(InteractPacket {
                     action: EnumsInteractPacketPayloadAction::Stopriding,
@@ -4691,6 +4709,10 @@ there"
             panic!("a click at a point");
         };
         assert_eq!((at.click, at.target), ([500, 250, 1000], None));
+        assert_eq!(
+            parse_order("bds-sweep:pick 1 -59 -3 1 ;"),
+            Some(Order::Pick([1, -59, -3], true))
+        );
     }
 
     #[test]

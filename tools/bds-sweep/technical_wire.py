@@ -1,10 +1,11 @@
 """What BDS sent a scripted client in a `technical.py` group, added to the run's scenarios as cases of its own.
 
-    python tools/bds-sweep/technical_wire.py riders|trading|night|boats RUN.json
+    python tools/bds-sweep/technical_wire.py riders|trading|night|boats|seen RUN.json
 
 `riders`: the seat a viewer is told of (actor data key 56) per mount and rider. `trading`: every trade screen
 (`UpdateTrade`) and every answer to a request, by the mark before it. `night`: the villager's actor data as it
-changed. `boats`: BDS's corrections of the steered boat. Needs `bds-sweep-dump` built
+changed. `boats`: BDS's corrections of the steered boat. `seen`: everything told of
+the actors, by the mark before it. Needs `bds-sweep-dump` built
 (`BDS_SWEEP_BIN`). Run it on both runs before `technical.py fixture`.
 """
 
@@ -173,6 +174,75 @@ def boats(run: Path) -> dict:
     return {f'corrections: {label}': rows for label, rows in corrections.items()}
 
 
+SHOWN = 'AddActor,AddPlayer,Text,SetActorData,ActorEvent,LevelSoundEvent,SetActorMotion,LevelEvent,BossEvent,MobEffect,Animate,HurtArmor,PlaySound,StopSound'
+
+
+def seen(run: Path) -> dict:
+    """By trial (the mark before it), all a client was told of the actors, `[input since the mark, what, value]`: actor flags
+    as they turn on (`+N`) and off (`-N`), other actor data by id, events, sounds, pushes, boss bars and effects."""
+    out: dict[str, list] = {}
+    names: dict[str, str] = {}
+    unique: dict[str, str] = {}
+    flags: dict[tuple, int] = {}
+    count: dict[str, int] = {}
+    label, start, last = None, 0, 0
+    number = lambda text: round(float(text), 5)  # noqa: E731
+    vector = lambda text: [number(n) for n in re.search(  # noqa: E731
+        r'Vec3 \{ x: ([-\d.e]+), y: ([-\d.e]+), z: ([-\d.e]+)', text).groups()]
+    who = lambda line: names.get(re.search(r'actor_runtime_id: (\d+)', line)[1], '?')  # noqa: E731
+    for line in dump(run, SHOWN):
+        # A few packets carry no input of the client: they go with the one before.
+        head = line.split(' ', 1)[0]
+        last = tick = int(head) if head.isdigit() else last
+        body = line.split('Packet(', 1)[1]
+        packet = re.search(r'(\w+)Packet\(', line)[1]
+        if packet in ('AddActor', 'AddPlayer'):
+            kind = re.search(r'actor_type: "minecraft:([^"]+)"', line)[1] if packet == 'AddActor' else 'other player'
+            count[kind] = count.get(kind, 0) + 1
+            name = kind if count[kind] == 1 else f'{kind} {count[kind]}'
+            names[re.search(r'actor_runtime_id: (\d+)', line)[1]] = name
+            if own := re.search(r'actor_unique_id: (-?\d+)', line):
+                unique[own[1]] = name
+        if packet == 'Text':
+            if mark := re.search(r'bds-sweep:mark ([^;"\\]*)', line):
+                label = mark[1].strip()
+                label = label[:len(label) // 2].strip()
+                start = tick
+                names.setdefault('1', 'player')
+                out[label] = []
+            continue
+        if packet == 'SetActorData' or packet == 'AddActor':
+            name, value = who(line), []
+            for key, kind, data in re.findall(r'DataItemEntry \{ id: (\d+), payload: \w+\((\w+) \{ type_: \w+, value: ((?:Vec3 \{[^}]*\}|[^}])*)\}', line):
+                if key in ('0', '92'):
+                    now, before = int(data), flags.get((name, key), 0)
+                    flags[name, key] = now
+                    base = 0 if key == '0' else 64
+                    if packet == 'SetActorData':
+                        value += [f'{"+" if now >> bit & 1 else "-"}{base + bit}' for bit in range(64) if (now ^ before) >> bit & 1]
+                elif packet == 'SetActorData':
+                    value.append(f'{key}: {data.strip()}')
+            if value:
+                value = [f'data of {name}', ' '.join(value)]
+            elif packet == 'AddActor':
+                value = ['comes', name]
+        elif packet == 'ActorEvent':
+            value = [f'event of {who(line)}', re.search(r'event_id: ([^,]+), data: (-?\d+)', body).group(1, 2)]
+        elif packet == 'LevelSoundEvent':
+            sound, data, kind = re.search(r'sound_event: "?([^",]+)"?.*?data: (-?\d+), actor_identifier: "([^"]*)"', body).groups()
+            value = ['sound', [sound, int(data), kind.removeprefix('minecraft:'), *vector(body)]]
+        elif packet == 'SetActorMotion':
+            value = [f'push of {who(line)}', vector(body)]
+        elif packet == 'LevelEvent':
+            value = ['level event', [re.search(r'event_id: (\w+)', body)[1], *vector(body), int(re.search(r'data: (-?\d+)', body)[1])]]
+        else:
+            # Whole, without the names of Rust types.
+            value = [packet, re.sub(r'\b[A-Z]\w+(?:\(| \{) ?', '', body)[:400]]
+        if label and value:
+            out[label].append([tick - start, *value])
+    return {f'seen: {name}': rows for name, rows in out.items()}
+
+
 def blob(line: str) -> bytes:
     """The bytes of a `Nbt(b"...")` in a decoded line."""
     text = re.search(r'data: Nbt\(b"((?:[^"\\]|\\.)*)"\)', line)[1]
@@ -194,7 +264,7 @@ def blob(line: str) -> bytes:
 def main() -> None:
     kind, run = sys.argv[1], Path(sys.argv[2])
     cases = json.loads(run.read_text(encoding='utf-8'))
-    for name, rows in {'riders': riders, 'trading': trading, 'night': night, 'boats': boats}[kind](run).items():
+    for name, rows in {'riders': riders, 'trading': trading, 'night': night, 'boats': boats, 'seen': seen}[kind](run).items():
         cases[name] = {'rows': rows}
         print(name, len(rows))
     run.write_text(json.dumps(cases, indent=1), encoding='utf-8')

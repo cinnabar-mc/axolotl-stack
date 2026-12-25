@@ -57,13 +57,13 @@ Which questions share a world and a run: [verification-backlog.md](verification-
 
 | # | Question | Used by | Status |
 |---|---|---|---|
-| R1 | Order in which pistons, observers and dust answer one change in one tick; what is random in it | flying machines, doors | open |
-| R2 | Pistons moving containers, slime and honey with 12 blocks, retracting sticky pistons with short pulses | flying machines | open |
+| R1 | Order in which pistons, observers and dust answer one change in one tick; what is random in it | flying machines, doors | measured: [R1](technical-bds-1.26.51.md#r1-two-pistons-one-gap), `technical/races.json`, `order_redstone.json` |
+| R2 | Pistons moving containers, slime and honey with 12 blocks, retracting sticky pistons with short pulses | flying machines | measured, by committed captures: `pistons/pistons_push.json` (0 to 14 blocks), `pistons_slime.json`, `pistons_blocks.json` (every block, containers too), `pistons_timing.json` (pulses of 1 to 6 ticks), `pistons_chains.json`; machines: `technical/flyers.json` |
 | R3 | Observers seeing portal, water, crop, cauldron and note block changes | detectors | open |
-| R4 | Quasi-powered positions: none, or which | piston circuits | open |
-| R5 | Hoppers: pull and push order, cooldown, two hoppers on one chest, locked by power, minecarts above | sorters | open |
-| R6 | Comparators on every container and block with a level, their delay and order | storage systems | open |
-| R7 | Water, lava, rails, torches and beds moved or broken by pistons | item elevators, harvesters | open |
+| R4 | Quasi-powered positions: none, or which | piston circuits | measured, by a committed capture: `pistons/pistons_power.json` (`qc`: above and two above, none works) |
+| R5 | Hoppers: pull and push order, cooldown, two hoppers on one chest, locked by power, minecarts above | sorters | measured: [R5](technical-bds-1.26.51.md#r5-hoppers), `technical/hoppers.json` |
+| R6 | Comparators on every container and block with a level, their delay and order | storage systems | measured, by a committed capture, for chests, barrels, furnaces, hoppers, dispensers, droppers and every block with a level: `redstone/redstone_comparators.json`; open: brewing stands, crafters, jukeboxes, lecterns, shulker boxes, minecarts on detector rails |
+| R7 | Water, lava, rails, torches and beds moved or broken by pistons | item elevators, harvesters | measured, by committed captures: `pistons/pistons_blocks.json` (each block pushed and pulled), `pistons_entities.json`, `pistons_riding.json` |
 | R8 | Dispenser and dropper order of slots, several fired in one tick | ammo machines | open |
 
 ## Mobs and items

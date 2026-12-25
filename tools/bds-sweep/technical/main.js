@@ -237,6 +237,8 @@ function* session() {
     if (waited > 400) throw new Error('the cells never loaded');
     yield;
   }
+  // The chunks around a player come one after the other: a cell's edges later than its middle.
+  if (players.length) for (let i = 0; i < 60; i++) yield;
   print({ loaded: system.currentTick });
   for (const cell of cells) {
     cell.t = 'build';

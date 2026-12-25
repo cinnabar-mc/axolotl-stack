@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -132,5 +132,42 @@ def clicks() -> None:
     print(f'{entries} entries, {len(classes)} classes of {len(of_item)} items, {len(text) // 1024} KB')
 
 
+def picks() -> None:
+    same, differ, sources = both('picks')
+    if differ:
+        raise SystemExit(f'the runs differ: {json.dumps(differ)[:2000]}')
+    # The answer to one pick: what lands in the first slot of an empty inventory. Anything else is worth stopping for.
+    def answer(block: str, found: list) -> dict | None:
+        if not found:
+            return None
+        if len(found) != 1 or found[0][0] != 0:
+            raise SystemExit(f'{block}: more than one stack, or not in the first slot: {found}')
+        _, item, amount, *text = found[0]
+        return {'item': f'minecraft:{item}', **({'amount': amount} if amount != 1 else {}), **({'text': text[0]} if text else {})}
+    blocks, no_item, not_placed = {}, [], {}
+    for block, found in sorted(same.items()):
+        name = f'minecraft:{block}'
+        if found['block'].split('[')[0] != block:
+            not_placed[name] = found['by'] if found['by'].startswith('refused') else f"becomes {found['block'].split('[')[0]}"
+            continue
+        plain, data = answer(block, found['plain']), answer(block, found['with data'])
+        if plain is None and data is None:
+            no_item.append(name)
+        else:
+            blocks[name] = {'placed': found['block'], **({'by': 'script'} if found['by'] == 'script' else {}), **(plain or {'item': None}), **({'with_data': data} if data != plain else {})}
+    nothing = ' "no_item": [\n  ' + ',\n  '.join(map(json.dumps, no_item)) + '\n ]'
+    text = '{\n' + ',\n'.join([lines('blocks', blocks), nothing, lines('not_placed', not_placed)]) + '\n}\n'
+    commit('block_picks', 'block_picks.json', text, len(same), sources,
+           'every block whose own name /give refuses (and a few it knows), set by /setblock (or by the script API where it does not know the name) with its default states two blocks from a creative '
+           'player with an empty inventory, and picked (BlockPickRequest) without and then with data: what is in the inventory four ticks later. '
+           'no_item: nothing came of either pick. not_placed: the name is refused, or the block is another one a tick later, so it could not be picked.')
+    refused = set(json.loads((summarize.MEASURED / 'item_blocks.json').read_text(encoding='utf-8'))['not_given'])
+    given = {entry.get('item') for entry in blocks.values()} | {(entry.get('with_data') or {}).get('item') for entry in blocks.values()}
+    print(f'{len(same)} blocks: {len(blocks)} give an item, {len(no_item)} nothing, {len(not_placed)} did not stand')
+    print({why: sum(1 for one in not_placed.values() if one == why) for why in set(not_placed.values())}, [name for name, why in not_placed.items() if not why.startswith('refused')])
+    print(f'refused items a pick gives after all: {sorted(refused & given)}')
+    print('data makes a difference for', [name for name, entry in blocks.items() if 'with_data' in entry][:40])
+
+
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks}[sys.argv[1]]()
