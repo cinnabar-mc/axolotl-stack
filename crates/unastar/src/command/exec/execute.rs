@@ -35,6 +35,7 @@ use crate::command::args::{Comparison, Overloads};
 use crate::command::context::{CommandSource, Dimension, SourceKind, entity_name};
 use crate::command::parser::parse_checked_overloads;
 use crate::command::prelude::*;
+use crate::dimension::ActorRef;
 use crate::entity::components::Player;
 use crate::server::game::blocks::block_at;
 use crate::world::scoreboard::{ScoreHolder, Scoreboard};
@@ -353,10 +354,11 @@ fn step(
         } => {
             let next = expand(ctx, &contexts, &origin, |world, context, entity| {
                 let mut context = context.clone();
+                let actor = ActorRef::of(world, entity);
                 context.kind = if world.get::<Player>(entity).is_some() {
-                    SourceKind::Player(entity)
+                    SourceKind::Player(actor)
                 } else {
-                    SourceKind::Actor(entity)
+                    SourceKind::Actor(actor)
                 };
                 context.name = entity_name(world, entity);
                 context
@@ -895,7 +897,7 @@ fn score(
             .and_then(|found| found.first().copied())
     });
     let (holder, name) = match (target, found) {
-        (_, Some(entity)) => (ScoreHolder::Entity(entity), ctx.name(entity)),
+        (_, Some(entity)) => (ScoreHolder::of(ctx.world, entity), ctx.name(entity)),
         (Target::Name(name), None) => (ScoreHolder::Fake(name.clone()), name.clone()),
         (Target::Selector(_), None) => return Err(Check::holds(false)),
     };

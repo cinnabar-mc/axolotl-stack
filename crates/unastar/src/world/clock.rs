@@ -36,8 +36,8 @@ use super::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use super::ecs::systems::{world_to_chunk_coords, world_to_local_coords};
 use super::ecs::{ChunkData, ChunkManager};
 use super::rules::{Difficulty, GameRules, StartGameWorldState, WorldTime};
+use crate::dimension::{self, Everyone};
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::PlayerSession;
 
 /// Ticks between two clock-state broadcasts (BDS syncs the clocks when
 /// more than 255 level ticks passed since the last sync; confirmed).
@@ -102,10 +102,7 @@ pub fn jump_to(world: &mut World, ticks: i64) {
     );
     world.resource_mut::<WorldTime>().ticks = ticks;
     let packet = McpePacket::from(clock_state_packet(*world.resource::<WorldTime>()));
-    let mut sessions = world.query::<&PlayerSession>();
-    for session in sessions.iter(world) {
-        let _ = session.send(packet.clone());
-    }
+    dimension::broadcast(world, &packet);
 }
 
 /// System: advance the clock, broadcast its state when it is due or was
@@ -117,17 +114,14 @@ pub fn tick_world_clock(
     difficulty: Res<Difficulty>,
     tick: Res<TickCounter>,
     start_game: Res<StartGameWorldState>,
-    sessions: Query<&PlayerSession>,
+    everyone: Everyone,
 ) {
     if rules.do_daylight_cycle {
         time.advance();
     }
     let due = tick.current >= sync.next_sync;
     if sync.changed || due {
-        let packet = McpePacket::from(clock_state_packet(*time));
-        for session in &sessions {
-            let _ = session.send(packet.clone());
-        }
+        everyone.send(&McpePacket::from(clock_state_packet(*time)));
         sync.changed = false;
     }
     if due {

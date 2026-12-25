@@ -622,6 +622,14 @@ pub struct PalettedStorage {
 }
 
 impl Chunk {
+    /// The heights a chunk has memory for, whatever its dimension. Which
+    /// heights blocks can be at is the dimension's to say
+    /// ([`DimensionRules::build`](crate::dimension::DimensionRules)).
+    pub const STORAGE: Range<i32> = MIN_Y..MIN_Y + SUBCHUNK_COUNT as i32 * 16;
+
+    /// The sections a chunk has memory for.
+    pub const SECTIONS: usize = SUBCHUNK_COUNT as usize;
+
     /// Create a new empty chunk at the given coordinates.
     pub fn new(x: i32, z: i32) -> Self {
         Self::new_in_space(x, z, BlockStateSpace::Bedrock)
@@ -786,6 +794,14 @@ impl Chunk {
                 && bounds.end % 16 == 0,
             "logical chunk bounds {bounds:?} exceed physical storage"
         );
+    }
+
+    /// Leaves only the heights `build` of the dimension the chunk is in, as
+    /// it is loaded or generated: blocks and block entities outside go.
+    pub fn confine(&mut self, build: &Range<i32>) {
+        if self.bounds != *build {
+            self.set_block_bounds(build.clone());
+        }
     }
 
     /// Adopt a generator's build bounds without reallocating or copying blocks.
@@ -1088,15 +1104,29 @@ impl Chunk {
         }
     }
 
+    /// The biomes of every section there is memory for, in the network
+    /// format of [`Self::encode_own_biomes`].
+    pub fn encode_biomes(&self) -> Vec<u8> {
+        self.encode_biome_sections(&self.biomes)
+    }
+
     /// Encode biome data only for protocol 2168 request-mode LevelChunk
     /// packets. The caller supplies the zero sub-chunk count and optional
     /// limit; this payload contains the biome sections and border count.
-    pub fn encode_biomes(&self) -> Vec<u8> {
+    /// The sections are those inside [`Self::block_bounds`], from the bottom.
+    pub fn encode_own_biomes(&self) -> Vec<u8> {
+        let section = |y: i32| ((y - MIN_Y) / 16) as usize;
+        self.encode_biome_sections(
+            &self.biomes[section(self.bounds.start)..section(self.bounds.end)],
+        )
+    }
+
+    fn encode_biome_sections(&self, sections: &[PalettedStorage]) -> Vec<u8> {
         self.assert_bedrock();
-        let mut buf = BytesMut::with_capacity(SUBCHUNK_COUNT as usize * 2 + 1);
+        let mut buf = BytesMut::with_capacity(sections.len() * 2 + 1);
 
         // One network-format paletted storage per section, like block storage.
-        for section in &self.biomes {
+        for section in sections {
             section.encode(&mut buf, |biome| biome);
         }
 

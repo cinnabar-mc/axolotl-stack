@@ -236,7 +236,7 @@ fn actor_name(world: &World, actor: Entity) -> String {
 }
 
 /// Send the death message to every player's chat.
-fn broadcast_death_message(world: &mut World, message: &DeathMessage) {
+fn broadcast_death_message(world: &World, message: &DeathMessage) {
     let packet = McpePacket::from(TextPacket {
         localize: true,
         body: TextPacketBody::MessageAndParams(TextPacketPayloadMessageAndParams {
@@ -252,10 +252,7 @@ fn broadcast_death_message(world: &mut World, message: &DeathMessage) {
         platform_id: "".into(),
         filtered_message: None,
     });
-    let mut sessions = world.query_filtered::<&PlayerSession, With<Player>>();
-    for session in sessions.iter(world) {
-        let _ = session.send(packet.clone());
-    }
+    crate::dimension::broadcast(world, &packet);
 }
 
 /// Scatter every item `player` carries at its feet, drop its experience and

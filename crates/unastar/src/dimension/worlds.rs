@@ -1,0 +1,210 @@
+//! The worlds of a server, and going from one to another.
+
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use jolyne::valentine::McpePacket;
+
+use super::{Dimension, scope};
+use crate::entity::components::{Player, PlayerSession};
+use crate::world::ecs::{ChunkManager, ColumnLoads};
+
+/// The world of the server that is the current one between ticks, and the
+/// only one that runs what happens once per server tick (the clock, the
+/// weather cycle, the console).
+#[derive(Resource, Debug)]
+pub struct Home;
+
+/// The worlds that are not the current one, kept in the current one.
+///
+/// They hold no server-wide state, so nothing but this module gets hold of
+/// one mutably: [`within`] makes it the current one first.
+#[derive(Resource)]
+pub struct ParkedWorlds {
+    /// The dimensions this server runs, the home first.
+    runs: Vec<Dimension>,
+    worlds: Vec<World>,
+    /// Builds a dimension's world, given the current one.
+    build: fn(&World, Dimension) -> World,
+}
+
+impl ParkedWorlds {
+    /// Nothing built yet, for a server that runs `runs`, the home first.
+    /// `build` makes the others when they are first entered.
+    pub fn new(runs: Vec<Dimension>, build: fn(&World, Dimension) -> World) -> Self {
+        Self {
+            runs,
+            worlds: Vec::new(),
+            build,
+        }
+    }
+}
+
+/// The connections of every player, in every dimension: [`broadcast`] for
+/// systems.
+#[derive(SystemParam)]
+pub struct Everyone<'w, 's> {
+    here: Query<'w, 's, &'static PlayerSession>,
+    parked: Option<Res<'w, ParkedWorlds>>,
+}
+
+impl Everyone<'_, '_> {
+    pub fn send(&self, packet: &McpePacket) {
+        for session in &self.here {
+            let _ = session.send(packet.clone());
+        }
+        for world in self.parked.iter().flat_map(|parked| &parked.worlds) {
+            send_all(world, packet);
+        }
+    }
+}
+
+/// System condition: the world is the server's home (see [`Home`]).
+pub fn at_home(home: Option<Res<Home>>) -> bool {
+    home.is_some()
+}
+
+/// Whether `world` is its server's home. A world of its own (a tool's or a
+/// unit test's) is.
+pub fn is_home(world: &World) -> bool {
+    world.contains_resource::<Home>() || !world.contains_resource::<ParkedWorlds>()
+}
+
+/// Every world there is: the current one, then the others.
+///
+/// For reading components. The others hold no server-wide resource.
+pub fn worlds(world: &World) -> impl Iterator<Item = &World> {
+    let parked = world.get_resource::<ParkedWorlds>();
+    std::iter::once(world).chain(parked.into_iter().flat_map(|parked| &parked.worlds))
+}
+
+/// Runs `f` on every world there is, the current one first, without making
+/// the others current: `f` finds no server-wide resource in them.
+pub fn each_world(world: &mut World, mut f: impl FnMut(&mut World)) {
+    f(world);
+    if let Some(mut parked) = world.get_resource_mut::<ParkedWorlds>() {
+        for world in &mut parked.worlds {
+            f(world);
+        }
+    }
+}
+
+/// Sends `packet` to every player of the server, in every dimension.
+pub fn broadcast(world: &World, packet: &McpePacket) {
+    for world in worlds(world) {
+        send_all(world, packet);
+    }
+}
+
+fn send_all(world: &World, packet: &McpePacket) {
+    // No player was ever in a world that does not know the component.
+    let Some(mut sessions) = world.try_query::<&PlayerSession>() else {
+        return;
+    };
+    for session in sessions.iter(world) {
+        let _ = session.send(packet.clone());
+    }
+}
+
+/// The dimensions that have something to simulate, in tick order: the home
+/// always and first, another one while it holds a player or a chunk, or loads
+/// or writes one.
+pub fn awake(world: &World) -> Vec<Dimension> {
+    let home = world
+        .get_resource::<ParkedWorlds>()
+        .and_then(|parked| parked.runs.first().copied())
+        .unwrap_or_else(|| Dimension::of(world));
+    let mut others: Vec<Dimension> = worlds(world)
+        .filter(|world| stirs(world))
+        .map(Dimension::of)
+        .filter(|&dimension| dimension != home)
+        .collect();
+    others.sort_unstable();
+    others.insert(0, home);
+    others
+}
+
+/// Whether anything in `world` changes by itself.
+fn stirs(world: &World) -> bool {
+    world
+        .get_resource::<ChunkManager>()
+        .is_some_and(|chunks| !chunks.is_empty())
+        || world
+            .get_resource::<ColumnLoads>()
+            .is_some_and(|loads| !loads.is_idle())
+        || world
+            .try_query_filtered::<(), With<Player>>()
+            .is_some_and(|mut players| players.iter(world).next().is_some())
+}
+
+/// Runs `f` in `dimension`'s world, with the server-wide state there;
+/// `None` when the server does not run that dimension. The dimension's world
+/// is built when it is entered for the first time.
+///
+/// It nests, and is no more than a call of `f` when the world is that
+/// dimension already.
+///
+/// # What to know when you call it
+///
+/// - It moves every server-wide resource there and back. Never call it per
+///   packet, actor or block: group them by dimension first.
+/// - `f` gets another world: an `Entity` or a `QueryState` from outside does
+///   not belong in it (bevy panics on the query). Hand it an
+///   [`ActorRef`](super::ActorRef).
+/// - Do not call it while a server-wide resource is taken out of its world
+///   (`World::resource_scope`): `f` would not find it.
+/// - **Change detection.** A resource that was moved looks added and changed
+///   to every reader afterwards, in both worlds. The ticks are not taken
+///   along, because they are counters of one world and say nothing in
+///   another. So a system may use `is_changed` of a server-wide resource to
+///   skip work it would do again with the same outcome, but never to learn
+///   that something happened. Components stay in their world and are not
+///   affected.
+/// - The panic of `f` leaves the worlds swapped. A server does not go on after
+///   a panic in its tick.
+pub fn within<R>(
+    world: &mut World,
+    dimension: Dimension,
+    f: impl FnOnce(&mut World) -> R,
+) -> Option<R> {
+    let back = enter(world, dimension)?;
+    let result = f(world);
+    let returned = enter(world, back);
+    debug_assert_eq!(returned, Some(dimension), "`f` left the dimension");
+    Some(result)
+}
+
+/// Makes `dimension` the current world, in place: `world` is that dimension
+/// afterwards. Returns the dimension it was, to go back to; `None`, and
+/// nothing happens, when the server does not run `dimension`.
+///
+/// For [`within`], and for code that cannot use a closure over the world.
+/// Whoever calls it goes back before it returns.
+pub(crate) fn enter(world: &mut World, dimension: Dimension) -> Option<Dimension> {
+    let left = Dimension::of(world);
+    if left == dimension {
+        return Some(left);
+    }
+    if !world
+        .get_resource::<ParkedWorlds>()?
+        .runs
+        .contains(&dimension)
+    {
+        return None;
+    }
+    // Commands that hooks and observers queued belong to the world they ran in.
+    world.flush();
+    let mut parked = world.remove_resource::<ParkedWorlds>()?;
+    let built = parked
+        .worlds
+        .iter()
+        .position(|world| Dimension::of(world) == dimension);
+    let mut other = match built {
+        Some(index) => parked.worlds.swap_remove(index),
+        None => (parked.build)(world, dimension),
+    };
+    scope::carry(world, &mut other);
+    std::mem::swap(world, &mut other);
+    parked.worlds.push(other);
+    world.insert_resource(parked);
+    Some(left)
+}

@@ -21,8 +21,8 @@
 //! drops earlier schedules of it); `on_area_loaded` queues it until every
 //! chunk of the area is loaded (`commands.schedule.functionQueued`).
 
+use crate::command::CommandSource;
 use crate::command::prelude::*;
-use crate::command::{CommandSource, SourceKind};
 use crate::ecs::resources::TickCounter;
 use bevy_ecs::prelude::Resource;
 use std::collections::BTreeMap;
@@ -207,7 +207,7 @@ const MAX_FUNCTION_DEPTH: u32 = 64;
 /// The running outermost `/function`: the `functionCommandLimit` budget its
 /// nested calls share, and how deep they are.
 #[derive(Resource)]
-struct RunningFunction {
+pub(crate) struct RunningFunction {
     budget: i64,
     depth: u32,
 }
@@ -545,12 +545,8 @@ pub fn run_due(world: &mut World) {
     world.insert_resource(schedule);
     for (function, source) in due {
         // A source whose entity is gone runs as the server.
-        let source = match source.kind {
-            SourceKind::Player(entity) | SourceKind::Actor(entity)
-                if world.get_entity(entity).is_err() =>
-            {
-                CommandSource::server()
-            }
+        let source = match source.kind.actor() {
+            Some(actor) if actor.get(world).is_none() => CommandSource::server(),
             _ => source,
         };
         let _ = crate::command::execute(world, source, &format!("function {function}"));

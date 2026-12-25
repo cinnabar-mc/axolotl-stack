@@ -207,14 +207,18 @@ fn select(ctx: &mut CommandContext<'_>, text: &str) -> Option<Vec<Entity>> {
 /// other text a player or fake player of that name.
 fn score(ctx: &mut CommandContext<'_>, viewer: Entity, name: &str, objective: &str) -> Option<i32> {
     let holder = if name == "*" {
-        ScoreHolder::Entity(viewer)
+        ScoreHolder::of(ctx.world, viewer)
     } else if name.starts_with('@') {
-        ScoreHolder::Entity(*select(ctx, name)?.first()?)
+        let found = *select(ctx, name)?.first()?;
+        ScoreHolder::of(ctx.world, found)
     } else {
         ctx.entities(Some(&Target::Name(name.to_owned())))
             .ok()
             .and_then(|found| found.first().copied())
-            .map_or_else(|| ScoreHolder::Fake(name.to_owned()), ScoreHolder::Entity)
+            .map_or_else(
+                || ScoreHolder::Fake(name.to_owned()),
+                |entity| ScoreHolder::of(ctx.world, entity),
+            )
     };
     ctx.world
         .get_resource::<Scoreboard>()?

@@ -163,6 +163,10 @@ impl EventBuffer {
         self.events.push(event);
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+
     pub fn drain(&mut self) -> Vec<ServerEvent> {
         std::mem::take(&mut self.events)
     }

@@ -29,8 +29,10 @@ use jolyne::valentine::{McpePacket, PlayerSkinPacket};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use valentine::bedrock::codec::BedrockSized;
 
+use crate::dimension::{ActorRef, OnlinePlayers};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::PlayerSession;
+use crate::network::SessionId;
 use crate::server::game::roster::{MAX_SKIN_BYTES, RosterEntry, SkinRefusal, checked, online};
 
 /// Ticks between two skin changes of a player (ten seconds), for every
@@ -66,13 +68,13 @@ pub struct NextSkinChange(u64);
 
 /// A skin to check for a player.
 pub struct SkinJob {
-    player: Entity,
+    player: SessionId,
     skin: Box<SerializedSkinRef>,
 }
 
 /// What a check found.
 pub struct CheckedSkin {
-    player: Entity,
+    player: SessionId,
     skin: Result<Box<SerializedSkinRef>, SkinRefusal>,
 }
 
@@ -149,19 +151,20 @@ impl SkinChecks {
 
 /// Who is still to be sent whose skin, in the order it became due. A pair is
 /// in it once: what is sent is the skin the player has by then, so a player
-/// that changes again while others wait costs them nothing more.
+/// that changes again while others wait costs them nothing more. Neither does
+/// a change of dimension: the sessions stay.
 #[derive(Resource, Default)]
 pub struct SkinDeliveries {
     /// `(receiver, player)`.
-    due: VecDeque<(Entity, Entity)>,
-    waiting: HashSet<(Entity, Entity)>,
+    due: VecDeque<(SessionId, SessionId)>,
+    waiting: HashSet<(SessionId, SessionId)>,
     /// Bytes sent over [`SKIN_BYTES_PER_TICK`] in the ticks before.
     over: u64,
 }
 
 impl SkinDeliveries {
     /// `receiver` is due `player`'s skin.
-    fn owe(&mut self, receiver: Entity, player: Entity) {
+    fn owe(&mut self, receiver: SessionId, player: SessionId) {
         if self.waiting.insert((receiver, player)) {
             self.due.push_back((receiver, player));
         }
@@ -170,6 +173,8 @@ impl SkinDeliveries {
     /// Sends what this tick has room for. A receiver whose connection is full
     /// keeps its place among the ones still waiting.
     fn deliver(&mut self, world: &World) {
+        let online = world.resource::<OnlinePlayers>();
+        let actor = |session| online.get(session)?.get(world);
         let mut sent = std::mem::take(&mut self.over);
         for _ in 0..self.due.len() {
             if sent >= SKIN_BYTES_PER_TICK {
@@ -179,9 +184,10 @@ impl SkinDeliveries {
                 break;
             };
             let (receiver, player) = pair;
+            let (receiver, player) = (actor(receiver), actor(player));
             let (Some(session), Some(entry)) = (
-                world.get::<PlayerSession>(receiver),
-                world.get::<RosterEntry>(player),
+                receiver.as_ref().and_then(EntityRef::get::<PlayerSession>),
+                player.as_ref().and_then(EntityRef::get::<RosterEntry>),
             ) else {
                 // One of them left.
                 self.waiting.remove(&pair);
@@ -211,8 +217,10 @@ fn skin_packet(entry: &RosterEntry) -> McpePacket {
 /// After `player` joined: it and the others are due the large skins their
 /// player lists left out ([`RosterEntry::has_large_skin`]).
 pub fn owe_large_skins(world: &mut World, player: Entity) {
-    let large = |(other, entry): (Entity, &RosterEntry)| (other, entry.has_large_skin());
-    let online: Vec<(Entity, bool)> = online(world).into_iter().map(large).collect();
+    let Some(player) = session_of(world, player) else {
+        return;
+    };
+    let online = online_sessions(world);
     let own = online.contains(&(player, true));
     let mut deliveries = world.get_resource_or_init::<SkinDeliveries>();
     for (other, large) in online {
@@ -226,6 +234,22 @@ pub fn owe_large_skins(world: &mut World, player: Entity) {
             deliveries.owe(other, player);
         }
     }
+}
+
+/// The session of a player of the current dimension.
+fn session_of(world: &World, player: Entity) -> Option<SessionId> {
+    Some(world.get::<PlayerSession>(player)?.session_id)
+}
+
+/// Everyone online, and whether its skin is a large one.
+fn online_sessions(world: &World) -> Vec<(SessionId, bool)> {
+    online(world)
+        .into_iter()
+        .filter_map(|other| {
+            let session = session_of(other.world, other.player)?;
+            Some((session, other.entry.has_large_skin()))
+        })
+        .collect()
 }
 
 /// A client asks for another skin. Only its size is looked at here.
@@ -247,22 +271,27 @@ pub fn change_requested(world: &mut World, player: Entity, packet: PlayerSkinPac
 type Waiting = (With<WaitingSkin>, Without<CheckingSkin>);
 
 /// System (exclusive, `NetworkSendSet`): keep the checked skins, send the ones
-/// that are due and hand over the waiting ones whose turn has come.
+/// that are due and hand over the waiting ones whose turn has come. Checks and
+/// deliveries are the server's: the home dimension does them for all, the
+/// waiting skins are those of the dimension's players.
 pub fn change_skins(
     world: &mut World,
     waiting: &mut QueryState<(Entity, Option<&NextSkinChange>), Waiting>,
 ) {
+    let home = crate::dimension::is_home(world);
     let mut checks = std::mem::take(&mut *world.get_resource_or_init::<SkinChecks>());
-    while let Some(CheckedSkin { player, skin }) = checks.next() {
+    while home && let Some(CheckedSkin { player, skin }) = checks.next() {
         // The player may have left meanwhile.
-        let Ok(mut entity) = world.get_entity_mut(player) else {
-            continue;
-        };
-        entity.remove::<CheckingSkin>();
-        match skin {
-            Ok(skin) => keep(world, player, *skin),
-            Err(refusal) => tracing::debug!(?player, %refusal, "Refused a PlayerSkin"),
-        }
+        let actor = world.resource::<OnlinePlayers>().get(player);
+        let _ = actor.and_then(|actor| {
+            actor.within(world, |world, entity| {
+                world.entity_mut(entity).remove::<CheckingSkin>();
+                match skin {
+                    Ok(skin) => keep(world, entity, *skin),
+                    Err(refusal) => tracing::debug!(player, %refusal, "Refused a PlayerSkin"),
+                }
+            })
+        });
     }
     let now = world.resource::<TickCounter>().current;
     let due: Vec<Entity> = waiting
@@ -271,17 +300,26 @@ pub fn change_skins(
         .map(|(player, _)| player)
         .collect();
     for player in due {
+        let Some(session) = session_of(world, player) else {
+            continue;
+        };
         let mut entity = world.entity_mut(player);
         let Some(WaitingSkin(skin)) = entity.take::<WaitingSkin>() else {
             continue;
         };
         let next = NextSkinChange(now + turn(skin.encoded_size() as u64));
-        if checks.submit(SkinJob { player, skin }) {
+        if checks.submit(SkinJob {
+            player: session,
+            skin,
+        }) {
             // A refused skin takes the turn too: checking it is the cost.
             entity.insert((CheckingSkin, next));
         }
     }
     world.insert_resource(checks);
+    if !home {
+        return;
+    }
     let mut deliveries = std::mem::take(&mut *world.get_resource_or_init::<SkinDeliveries>());
     deliveries.deliver(world);
     world.insert_resource(deliveries);
@@ -289,17 +327,18 @@ pub fn change_skins(
 
 /// Keeps `skin` for later joiners; everyone else online is due it.
 fn keep(world: &mut World, player: Entity, skin: SerializedSkinRef) {
+    let Some(session) = session_of(world, player) else {
+        return;
+    };
     let Some(mut entry) = world.get_mut::<RosterEntry>(player) else {
         return;
     };
     entry.0.serialized_skin = skin;
-    let others: Vec<Entity> = online(world)
-        .into_iter()
-        .map(|(other, _)| other)
-        .filter(|other| *other != player)
-        .collect();
+    let others = online_sessions(world);
     let mut deliveries = world.get_resource_or_init::<SkinDeliveries>();
-    for other in others {
-        deliveries.owe(other, player);
+    for (other, _) in others {
+        if other != session {
+            deliveries.owe(other, session);
+        }
     }
 }

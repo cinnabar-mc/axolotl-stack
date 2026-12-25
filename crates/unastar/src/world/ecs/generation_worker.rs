@@ -11,6 +11,9 @@
 //! Requests are served in queue order, except that a worker skips ahead (a bounded
 //! distance) past requests close to ones already in flight: neighbouring chunks share
 //! the source chunks they decorate, and workers on them mostly wait for each other.
+//!
+//! One pool serves every dimension of a server: a request brings its generator
+//! ([`ColumnSource`]), and chunks of different dimensions share nothing.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -39,17 +42,35 @@ const INDEPENDENT_DISTANCE: i32 = 5;
 /// request independent of those in flight.
 const LOOKAHEAD_PER_THREAD: usize = 4;
 
+/// Where a dimension's chunks come from when storage has none.
+#[derive(Clone)]
+pub struct ColumnSource {
+    pub dimension: i32,
+    pub pipeline: Arc<ChunkPipeline>,
+    /// Chunks outside are all air.
+    pub bounds: WorldBounds,
+}
+
+/// A chunk of a dimension.
+type Place = (i32, ChunkPos);
+
 /// Request to load or generate a chunk.
 struct ChunkGenRequest {
     pos: ChunkPos,
     provider: Option<Arc<dyn WorldProvider>>,
-    dimension: i32,
+    source: ColumnSource,
     response_tx: oneshot::Sender<ChunkLoadResult>,
+}
+
+impl ChunkGenRequest {
+    fn place(&self) -> Place {
+        (self.source.dimension, self.pos)
+    }
 }
 
 struct Queue {
     pending: VecDeque<ChunkGenRequest>,
-    in_flight: Vec<ChunkPos>,
+    in_flight: Vec<Place>,
     /// Every handle is gone: workers exit once `pending` drains.
     closed: bool,
     /// Workers still running; none left means requests can never complete.
@@ -91,17 +112,14 @@ impl Drop for WorkerExit<'_> {
 
 /// Index of the request to serve: the first of the next `lookahead` positions
 /// independent of every in-flight position, else the front.
-fn pick(
-    pending: impl IntoIterator<Item = ChunkPos>,
-    in_flight: &[ChunkPos],
-    lookahead: usize,
-) -> usize {
+fn pick(pending: impl IntoIterator<Item = Place>, in_flight: &[Place], lookahead: usize) -> usize {
     pending
         .into_iter()
         .take(lookahead)
-        .position(|pos| {
-            in_flight.iter().all(|busy| {
-                (busy.x - pos.x).abs().max((busy.z - pos.z).abs()) >= INDEPENDENT_DISTANCE
+        .position(|(dimension, pos)| {
+            in_flight.iter().all(|(other, busy)| {
+                *other != dimension
+                    || (busy.x - pos.x).abs().max((busy.z - pos.z).abs()) >= INDEPENDENT_DISTANCE
             })
         })
         .unwrap_or(0)
@@ -110,13 +128,17 @@ fn pick(
 /// Marks a position in flight until the worker is done with it (or unwinds).
 struct InFlight<'a> {
     shared: &'a Shared,
-    pos: ChunkPos,
+    place: Place,
 }
 
 impl Drop for InFlight<'_> {
     fn drop(&mut self) {
         let mut queue = self.shared.lock();
-        if let Some(index) = queue.in_flight.iter().position(|&pos| pos == self.pos) {
+        if let Some(index) = queue
+            .in_flight
+            .iter()
+            .position(|&place| place == self.place)
+        {
             queue.in_flight.swap_remove(index);
         }
     }
@@ -141,9 +163,9 @@ pub fn generation_threads(configured: usize) -> usize {
 }
 
 impl ChunkGenerationWorker {
-    /// Spawn `threads` workers driving `pipeline` within `bounds`. Storage reads run on
-    /// the current tokio runtime (this must be called inside one).
-    pub fn spawn(pipeline: Arc<ChunkPipeline>, bounds: WorldBounds, threads: usize) -> Self {
+    /// Spawn `threads` workers. Storage reads run on the current tokio runtime
+    /// (this must be called inside one).
+    pub fn spawn(threads: usize) -> Self {
         assert!(threads > 0, "generation pool needs at least one thread");
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue {
@@ -157,13 +179,12 @@ impl ChunkGenerationWorker {
         });
         let runtime = tokio::runtime::Handle::current();
         for index in 0..threads {
-            let pipeline = pipeline.clone();
             let shared = shared.clone();
             let runtime = runtime.clone();
             std::thread::Builder::new()
                 .name(format!("unastar-chunk-gen-{index}"))
                 .stack_size(CHUNK_GENERATION_STACK_SIZE)
-                .spawn(move || Self::run_worker(&pipeline, bounds, &shared, &runtime))
+                .spawn(move || Self::run_worker(&shared, &runtime))
                 .expect("spawn chunk generation worker");
         }
         Self {
@@ -178,14 +199,15 @@ impl ChunkGenerationWorker {
         self.threads
     }
 
-    /// Queue a chunk; the receiver yields the loaded or generated chunk.
+    /// Queue a chunk of `source`'s dimension; the receiver yields the loaded or
+    /// generated chunk.
     /// Returns `None` if the pool has shut down.
     pub fn generate(
         &self,
         x: i32,
         z: i32,
         provider: Option<Arc<dyn WorldProvider>>,
-        dimension: i32,
+        source: ColumnSource,
     ) -> Option<oneshot::Receiver<ChunkLoadResult>> {
         let (response_tx, response_rx) = oneshot::channel();
         {
@@ -196,7 +218,7 @@ impl ChunkGenerationWorker {
             queue.pending.push_back(ChunkGenRequest {
                 pos: ChunkPos::new(x, z),
                 provider,
-                dimension,
+                source,
                 response_tx,
             });
         }
@@ -210,7 +232,7 @@ impl ChunkGenerationWorker {
         loop {
             if !queue.pending.is_empty() {
                 let index = pick(
-                    queue.pending.iter().map(|request| request.pos),
+                    queue.pending.iter().map(ChunkGenRequest::place),
                     &queue.in_flight,
                     shared.lookahead,
                 );
@@ -218,9 +240,9 @@ impl ChunkGenerationWorker {
                     .pending
                     .remove(index)
                     .expect("picked a queued request");
-                queue.in_flight.push(request.pos);
-                let pos = request.pos;
-                return Some((request, InFlight { shared, pos }));
+                let place = request.place();
+                queue.in_flight.push(place);
+                return Some((request, InFlight { shared, place }));
             }
             if queue.closed {
                 return None;
@@ -232,25 +254,24 @@ impl ChunkGenerationWorker {
         }
     }
 
-    fn run_worker(
-        pipeline: &ChunkPipeline,
-        bounds: WorldBounds,
-        shared: &Shared,
-        runtime: &tokio::runtime::Handle,
-    ) {
+    fn run_worker(shared: &Shared, runtime: &tokio::runtime::Handle) {
         let _exit = WorkerExit(shared);
         while let Some((req, _in_flight)) = Self::next_request(shared) {
             let pos = req.pos;
+            let ColumnSource {
+                dimension,
+                pipeline,
+                bounds,
+            } = &req.source;
             let result = (|| {
                 if let Some(provider) = req.provider
-                    && let Some(column) =
-                        runtime.block_on(provider.load_column(pos, req.dimension))?
+                    && let Some(column) = runtime.block_on(provider.load_column(pos, *dimension))?
                 {
-                    tracing::debug!(chunk = ?(pos.x, pos.z), dimension = req.dimension, "Loaded chunk from storage");
+                    tracing::debug!(chunk = ?(pos.x, pos.z), dimension, "Loaded chunk from storage");
                     return Ok((column, true));
                 }
-                tracing::debug!(chunk = ?(pos.x, pos.z), dimension = req.dimension, "Generating missing chunk");
-                let chunk = pipeline.generate_within(bounds, pos).map_err(|error| {
+                tracing::debug!(chunk = ?(pos.x, pos.z), dimension, "Generating missing chunk");
+                let chunk = pipeline.generate_within(*bounds, pos).map_err(|error| {
                     crate::storage::StorageError::Serialization(format!(
                         "chunk {pos:?}: native Bedrock adaptation failed: {error}"
                     ))
@@ -268,14 +289,23 @@ mod tests {
     use super::*;
     use crate::world::generator::FlatGenerator;
 
+    /// Flat terrain within `bounds`, in the Overworld.
+    fn flat(bounds: WorldBounds) -> ColumnSource {
+        ColumnSource {
+            dimension: 0,
+            pipeline: Arc::new(ChunkPipeline::new(Arc::new(FlatGenerator))),
+            bounds,
+        }
+    }
+
     #[tokio::test]
     async fn pool_generates_requested_chunks() {
-        let pipeline = Arc::new(ChunkPipeline::new(Arc::new(FlatGenerator)));
-        let worker = ChunkGenerationWorker::spawn(pipeline, WorldBounds::Infinite, 2);
+        let source = flat(WorldBounds::Infinite);
+        let worker = ChunkGenerationWorker::spawn(2);
 
         let receivers: Vec<_> = [(0, 0), (1, 0), (0, 1), (-3, 7)]
             .into_iter()
-            .map(|(x, z)| (x, z, worker.generate(x, z, None, 0).unwrap()))
+            .map(|(x, z)| (x, z, worker.generate(x, z, None, source.clone()).unwrap()))
             .collect();
         for (x, z, receiver) in receivers {
             let (column, loaded) = receiver.await.unwrap().unwrap();
@@ -288,13 +318,12 @@ mod tests {
     /// chunks inside are generated terrain.
     #[tokio::test]
     async fn pool_generates_air_outside_world_bounds() {
-        let pipeline = Arc::new(ChunkPipeline::new(Arc::new(FlatGenerator)));
-        let bounds = WorldBounds::Radius { radius_chunks: 1 };
-        let worker = ChunkGenerationWorker::spawn(pipeline, bounds, 2);
+        let source = flat(WorldBounds::Radius { radius_chunks: 1 });
+        let worker = ChunkGenerationWorker::spawn(2);
 
         for (x, z, inside) in [(1, -1, true), (2, 0, false), (0, -5, false)] {
             let (column, loaded) = worker
-                .generate(x, z, None, 0)
+                .generate(x, z, None, source.clone())
                 .unwrap()
                 .await
                 .unwrap()
@@ -310,15 +339,18 @@ mod tests {
 
     #[test]
     fn pick_skips_requests_sharing_source_chunks_with_in_flight_work() {
-        let queue = [(1, 0), (4, 4), (5, 0), (0, 9)].map(|(x, z)| ChunkPos::new(x, z));
-        let busy = ChunkPos::new(0, 0);
+        let queue = [(1, 0), (4, 4), (5, 0), (0, 9)].map(|(x, z)| (0, ChunkPos::new(x, z)));
+        let busy = (0, ChunkPos::new(0, 0));
         // (1, 0) and (4, 4) overlap the 5x5 areas of `busy`; (5, 0) does not.
         assert_eq!(pick(queue, &[busy], 8), 2);
         // Nothing independent within the lookahead: serve the front.
         assert_eq!(pick(queue, &[busy], 2), 0);
-        assert_eq!(pick(queue, &[busy, ChunkPos::new(6, 0)], 8), 3);
+        assert_eq!(pick(queue, &[busy, (0, ChunkPos::new(6, 0))], 8), 3);
         // An idle pool keeps queue order.
         assert_eq!(pick(queue, &[], 8), 0);
+        // Work on the same chunk of another dimension holds nothing up.
+        assert_eq!(pick(queue, &[(1, ChunkPos::new(1, 0))], 8), 0);
+        assert_eq!(pick(queue, &[busy, (1, ChunkPos::new(5, 0))], 8), 2);
     }
 
     #[test]

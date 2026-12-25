@@ -439,12 +439,13 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         .cloned()
         .unwrap_or_default();
     let stored_board = board.map(|board| {
-        board.to_stored(|entity| {
-            if let Some(id) = world.get::<PlayerUniqueId>(entity) {
+        board.to_stored(|actor| {
+            let actor = actor.get(world)?;
+            if let Some(id) = actor.get::<PlayerUniqueId>() {
                 return Some(records::StoredIdentity::Player(id.0));
             }
-            world
-                .get::<crate::entity::mob::persistence::MobUniqueId>(entity)
+            actor
+                .get::<crate::entity::mob::persistence::MobUniqueId>()
                 .map(|id| records::StoredIdentity::Entity(id.0))
         })
     });

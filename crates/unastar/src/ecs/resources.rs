@@ -2,7 +2,8 @@
 
 use bevy_ecs::prelude::*;
 
-/// Current game tick counter.
+/// Current game tick counter. It counts server ticks, whatever dimensions ran
+/// in them: `GameServer::tick` advances it after the last one.
 #[derive(Resource, Default)]
 pub struct TickCounter {
     pub current: u64,

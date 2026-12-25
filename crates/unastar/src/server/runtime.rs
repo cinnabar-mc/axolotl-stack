@@ -16,7 +16,7 @@ use tracing::{error, info, trace, warn};
 
 use crate::config::{PlayerDataStore, UnastarConfig};
 use crate::network::inbound::session_inbound;
-use crate::network::{InboundPacket, InboundQueues, NetworkEvent, run_network_loop};
+use crate::network::{InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
 use crate::server::connect::{accept_join_sequence, spawn_to_dvec3};
 use crate::server::{GameServer, PlayerSpawnData};
@@ -358,7 +358,7 @@ impl UnastarServer {
                             .server
                             .ecs
                             .world()
-                            .get_resource::<crate::server::game::SessionEntityMap>()
+                            .get_resource::<crate::OnlinePlayers>()
                             .map(|m| m.len())
                             .unwrap_or(0);
                         info!(
@@ -569,10 +569,9 @@ async fn network_tick(
             NetworkEvent::Disconnected { session_id } => disconnected.push(session_id),
         }
     }
-    let mut route = |session_id, (packet_args, packet): InboundPacket| {
-        server.route_packet(session_id, packet_args, *packet);
-    };
-    events_processed += inbound.drain_tick(&mut route);
+    let mut packets = Vec::new();
+    events_processed += inbound.drain_tick(|session_id, packet| packets.push((session_id, packet)));
+    server.route_packets(packets);
     for &session_id in &disconnected {
         inbound.close(session_id);
     }
@@ -907,7 +906,7 @@ mod tests {
                     server
                         .ecs
                         .world()
-                        .resource::<crate::SessionEntityMap>()
+                        .resource::<crate::OnlinePlayers>()
                         .get(1)
                         .is_none()
                 );
@@ -939,6 +938,7 @@ mod tests {
 #[cfg(test)]
 mod network_tick_tests {
     use super::*;
+    use crate::network::InboundPacket;
     use crate::network::inbound::session_inbound;
     use crate::storage::{PlayerData, PlayerProvider, StorageResult};
     use bytes::BytesMut;
@@ -1086,7 +1086,7 @@ mod network_tick_tests {
             self.server
                 .ecs
                 .world()
-                .resource::<crate::SessionEntityMap>()
+                .resource::<crate::OnlinePlayers>()
                 .get(SESSION)
                 .is_some()
         }

@@ -8,8 +8,9 @@ use tracing::{debug, info, warn};
 
 use super::GameServer;
 use super::packet_queues::*;
-use super::types::SessionEntityMap;
-use crate::network::SessionId;
+use crate::dimension::{ActorRef, Dimension, OnlinePlayers, enter};
+use crate::network::{InboundPacket, SessionId};
+use bevy_ecs::prelude::Entity;
 use jolyne::valentine::{
     BorrowedMcpePacket, BorrowedMcpePacketData, McpePacket, McpePacketArgs, McpePacketData,
     McpePacketName,
@@ -17,29 +18,54 @@ use jolyne::valentine::{
 use valentine::bedrock::codec::BedrockSized;
 
 impl GameServer {
+    /// Routes what the sessions sent this tick, in the given order: the
+    /// packets of one dimension's players after the other's, so that each
+    /// dimension is entered once.
+    pub fn route_packets(&mut self, packets: Vec<(SessionId, InboundPacket)>) {
+        let home = Dimension::of(self.ecs.world());
+        let online = self.ecs.world().resource::<OnlinePlayers>();
+        let place = |session_id| online.get(session_id).map_or(home, ActorRef::dimension);
+        let mut by_dimension: Vec<(Dimension, (SessionId, InboundPacket))> = packets
+            .into_iter()
+            .map(|packet| (place(packet.0), packet))
+            .collect();
+        by_dimension.sort_by_key(|(dimension, _)| *dimension);
+        for (dimension, (session_id, (packet_args, packet))) in by_dimension {
+            enter(self.ecs.world_mut(), dimension);
+            self.route_packet(session_id, packet_args, *packet);
+        }
+        enter(self.ecs.world_mut(), home);
+    }
+
     /// Route an inbound packet into the appropriate domain queue.
     ///
     /// Called from the main tick loop before ECS tick runs. Pushes the
     /// packet data into a typed queue Resource so the domain system can
-    /// process it during `PacketApplySet`.
+    /// process it during `PacketApplySet`. The queues are those of the player's
+    /// dimension.
     pub fn route_packet(
         &mut self,
         session_id: SessionId,
         packet_args: McpePacketArgs,
         packet: BorrowedMcpePacket,
     ) {
-        // Resolve entity
-        let entity = {
-            let session_map = match self.ecs.world().get_resource::<SessionEntityMap>() {
-                Some(map) => map,
-                None => return,
-            };
-            match session_map.get(session_id) {
-                Some(e) => e,
-                None => return,
-            }
+        let online = self.ecs.world().resource::<OnlinePlayers>();
+        let Some(player) = online.get(session_id) else {
+            return;
         };
+        self.in_dimension(player.dimension(), |server| {
+            server.route_here(player.entity(), session_id, packet_args, packet);
+        });
+    }
 
+    /// [`Self::route_packet`] for a player of the current dimension.
+    fn route_here(
+        &mut self,
+        entity: Entity,
+        session_id: SessionId,
+        packet_args: McpePacketArgs,
+        packet: BorrowedMcpePacket,
+    ) {
         // A client `Disconnect` ends the session's network task. The tick loop's normal
         // leave path then saves and despawns the player, and `despawn_player` queues the
         // plugin `PlayerQuit`; despawning here would leave that save with no player.

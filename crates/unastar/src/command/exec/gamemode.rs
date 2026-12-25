@@ -9,7 +9,7 @@
 //! `UpdatePlayerGameType`.
 
 use crate::command::prelude::*;
-use crate::entity::components::{GameMode, Player, PlayerSession, RuntimeEntityId};
+use crate::entity::components::{GameMode, Player, RuntimeEntityId};
 use crate::entity::player_life::actor_data::{self, ExplicitGameMode};
 use crate::server::broadcast::add_player_game_type;
 use crate::server::game::ServerConfigResource;
@@ -138,10 +138,7 @@ fn change_game_mode(world: &mut World, player: Entity, mode: GameMode, explicit:
         },
         tick: crate::entity::components::input_tick_of(world, player),
     };
-    let mut sessions = world.query::<&PlayerSession>();
-    for session in sessions.iter(world) {
-        let _ = session.send(game_type.clone().into());
-    }
+    crate::dimension::broadcast(world, &game_type.into());
     actor_data::send_changes(world, player, actor_data::Keys::All);
 }
 

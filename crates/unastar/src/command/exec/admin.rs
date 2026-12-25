@@ -31,7 +31,7 @@
 use crate::command::prelude::*;
 use crate::entity::components::{Player, PlayerName, PlayerSession};
 use crate::server::game::ServerConfigResource;
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::{Resource, With};
 use jolyne::valentine::types::EnumsShowStoreOfferRedirectType;
 use jolyne::valentine::{ShowStoreOfferPacket, TransferPacket};
 use std::path::{Path, PathBuf};
@@ -303,12 +303,12 @@ overloads! {
 
 pub fn run_setmaxplayers(ctx: &mut CommandContext<'_>, args: SetMaxPlayersArgs) -> CommandResult {
     let SetMaxPlayersArgs::Set { max_players } = args;
-    let online = {
-        let mut players = ctx
-            .world
-            .query_filtered::<(), bevy_ecs::prelude::With<Player>>();
-        players.iter(ctx.world).count() as i32
-    };
+    let online: i32 = crate::dimension::worlds(ctx.world)
+        .filter_map(|world| {
+            let mut players = world.try_query_filtered::<(), With<Player>>()?;
+            Some(players.iter(world).count() as i32)
+        })
+        .sum();
     let (value, bound) = if max_players < online {
         (online, Some("commands.setmaxplayers.success.lowerbound"))
     } else if max_players > MAX_CONNECTIONS {
@@ -529,33 +529,30 @@ pub fn run_transfer(ctx: &mut CommandContext<'_>, args: TransferArgs) -> Command
         port,
     } = args;
     // Measured: the player is found by name; [INFERENCE] or by XUID.
-    let found = {
-        let mut players = ctx
-            .world
-            .query_filtered::<(Entity, &PlayerName, &PlayerSession), bevy_ecs::prelude::With<Player>>();
+    let found = crate::dimension::worlds(ctx.world).find_map(|world| {
+        let mut players =
+            world.try_query_filtered::<(&PlayerName, &PlayerSession), With<Player>>()?;
         players
-            .iter(ctx.world)
-            .find(|(_, name, session)| {
+            .iter(world)
+            .find(|(name, session)| {
                 name.0.eq_ignore_ascii_case(&player) || session.xuid.as_deref() == Some(&*player)
             })
-            .map(|(entity, ..)| entity)
-    };
-    let Some(target) = found else {
+            .map(|(_, session)| session)
+    });
+    let Some(session) = found else {
         return failure!("commands.generic.player.notFound");
     };
     let port = port.unwrap_or(DEFAULT_PORT);
     let Ok(port) = u16::try_from(port) else {
         return failure!("commands.transferserver.invalid.port");
     };
-    ctx.send(
-        target,
-        TransferPacket {
-            server_address: server.0.as_str().into(),
-            server_port: port,
-            reload_world: false,
-            gatherings_configuration: None,
-        },
-    );
+    let transfer = TransferPacket {
+        server_address: server.0.as_str().into(),
+        server_port: port,
+        reload_world: false,
+        gatherings_configuration: None,
+    };
+    let _ = session.send(transfer.into());
     success!("commands.transferserver.successful")
 }
 

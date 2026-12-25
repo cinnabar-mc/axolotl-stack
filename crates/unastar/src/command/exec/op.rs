@@ -15,11 +15,12 @@
 //! server stops (the [`OperatorList`] keeps it for rejoins).
 
 use crate::command::prelude::*;
+use crate::dimension::ActorRef;
 use crate::entity::components::{Player, PlayerSession};
 use crate::server::game::client_packets::permissions::{
     Ability, Access, access_of, announce_abilities, set_access,
 };
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::{Resource, With};
 use jolyne::valentine::types::EnumsPlayerPermissionLevel;
 
 /// One `permissions.json` entry, in BDS's field order. A level other than
@@ -345,24 +346,26 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
                 });
             // Every online player's level again: the file decides for the
             // players it lists, the others keep theirs.
-            let players: Vec<(Entity, Option<String>)> = {
-                let mut query = ctx
-                    .world
-                    .query_filtered::<(Entity, &PlayerSession), bevy_ecs::prelude::With<Player>>();
-                query
-                    .iter(ctx.world)
-                    .map(|(entity, session)| (entity, session.xuid.clone()))
-                    .collect()
-            };
+            let mut players: Vec<(ActorRef, Option<String>)> = Vec::new();
+            for world in crate::dimension::worlds(ctx.world) {
+                if let Some(mut query) =
+                    world.try_query_filtered::<(Entity, &PlayerSession), With<Player>>()
+                {
+                    players.extend(query.iter(world).map(|(player, session)| {
+                        (ActorRef::of(world, player), session.xuid.clone())
+                    }));
+                }
+            }
             for (player, xuid) in players {
-                let stored = ctx
-                    .world
-                    .resource::<OperatorList>()
-                    .stored(xuid.as_deref())
-                    .map(Access::from);
-                let access = stored.unwrap_or_else(|| access_of(ctx.world, player));
-                set_access(ctx.world, player, access);
-                announce_abilities(ctx.world, player);
+                player.within(ctx.world, |world, player| {
+                    let stored = world
+                        .resource::<OperatorList>()
+                        .stored(xuid.as_deref())
+                        .map(Access::from);
+                    let access = stored.unwrap_or_else(|| access_of(world, player));
+                    set_access(world, player, access);
+                    announce_abilities(world, player);
+                });
             }
             let mut output = CommandOutput::success("commands.ops.reloaded", vec![]);
             output.add_success("commands.permissions.reloaded", vec![]);
