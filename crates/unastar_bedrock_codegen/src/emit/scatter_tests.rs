@@ -46,6 +46,7 @@ fn execute(body: TokenStream, assertions: TokenStream) {
     let scatter = runtime.join("scatter.rs").to_string_lossy().into_owned();
     let source = quote! {
         #[path = #rng] mod rng;
+        use rng::BedrockRandom;
         #[path = #scatter] mod scatter;
         #[derive(Clone, Copy, Debug)]
         struct BlockPos { x: i32, y: i32, z: i32 }
@@ -63,12 +64,12 @@ fn execute(body: TokenStream, assertions: TokenStream) {
                 true
             }
         }
-        struct Ctx<'a> { rng: &'a mut rng::BedrockRandom, world: &'a mut World }
+        struct Ctx<'a> { rng: &'a mut BedrockRandom, world: &'a mut World, noise: (), seed: i64 }
         fn placement(ctx: &mut Ctx<'_>, origin: BlockPos) -> Option<BlockPos> { #body }
         fn main() {
-            let mut random = rng::BedrockRandom::new(12345);
+            let mut random = BedrockRandom::new(12345);
             let mut world = World::default();
-            let mut ctx = Ctx { rng: &mut random, world: &mut world };
+            let mut ctx = Ctx { rng: &mut random, world: &mut world, noise: (), seed: 0 };
             placement(&mut ctx, BlockPos::new(128, 0, 0));
             #assertions
         }
@@ -162,6 +163,33 @@ fn uniform_upper_extent_is_exclusive_in_emitted_placements() {
                 assert_eq!((y,z,block), (285,0,7));
             }
             assert_eq!(ctx.world.blocks.get(&(143,285,0)), Some(&7));
+        },
+    );
+}
+
+#[test]
+fn a_drawn_count_leaves_the_positions_at_the_streams_first_draws() {
+    // Natural BDS 1.26.51 chunks: basalt pillars and glow lichens, whose rules
+    // draw their count, lie on attempts counted from the stream's first draw.
+    let model = model();
+    let em = Emitter {
+        model: &model,
+        compiled: BTreeSet::new(),
+        blocks: BTreeMap::new(),
+        used_names: BTreeSet::new(),
+    };
+    let sides = json!({"distribution": "uniform", "extent": [0, 16]});
+    let scatter =
+        parse(&json!({"iterations": "math.random(3, 5)", "x": sides, "y": 285, "z": sides}));
+    let body = emit(&em, "drawn count", &scatter, quote!(), place).unwrap();
+    execute(
+        body,
+        quote! {
+            let mut rng = BedrockRandom::new(12345);
+            for _ in 0..3 {
+                let (x, z) = (128 + rng.next_int(16), rng.next_int(16));
+                assert_eq!(ctx.world.blocks.get(&(x, 285, z)), Some(&7), "({x}, {z})");
+            }
         },
     );
 }

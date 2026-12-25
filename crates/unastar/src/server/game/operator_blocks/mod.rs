@@ -334,9 +334,6 @@ pub(super) fn placed(world: &mut World, pos: IVec3) -> bool {
     let Some((block, state)) = at(world, pos) else {
         return false;
     };
-    if matches!(block, OperatorBlock::Structure) {
-        structure_block::placed(world, pos, state);
-    }
     if let Some(stored) = store(world, pos, block, state) {
         block_actors::broadcast(world, pos, &block_actors::data_packet(pos, &stored), None);
     }

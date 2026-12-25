@@ -37,7 +37,8 @@ static HAS_NATIVE_ACTOR: LazyLock<[bool; java_blocks::BLOCKS.len()]> = LazyLock:
     flags
 });
 
-fn has_native_actor(state: JavaState) -> bool {
+/// Whether Java's block of `state` has a block entity.
+pub(super) fn has_native_actor(state: JavaState) -> bool {
     HAS_NATIVE_ACTOR[usize::from(state.block().0)]
 }
 

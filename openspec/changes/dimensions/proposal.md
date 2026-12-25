@@ -65,5 +65,5 @@ already. Most rows sit in families other lanes claim, so each lane narrows those
 ## Out of scope
 
 - Custom dimensions from add-ons, ticking dimensions in parallel, maps, `/locate` in generated worlds.
-- Equality with BDS terrain chunk by chunk in the Bedrock-style Nether.
+- Caves, veins and plants of the Bedrock-style Nether at the very places BDS has them (its terrain and biomes are).
 - Mob spawner blocks, villages, raids, the wither.

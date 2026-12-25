@@ -1,6 +1,7 @@
-//! Feature rules: one function per active rule plus the per-pass dispatcher.
+//! Feature rules: one function per active rule plus the dispatcher by
+//! dimension and pass.
 //!
-//! A chunk runs, per placement pass, every rule whose biome filter matches
+//! A chunk runs, per placement pass, every rule of its dimension whose biome filter matches
 //! any biome present in the chunk, each once, in identifier order. Each
 //! distributed placement is then checked again against the biome at its own
 //! position: a rule for an underground biome (lush caves) must not decorate
@@ -19,6 +20,7 @@
 use super::{Emitter, sanitize, scatter};
 use crate::error::{Error, Result};
 use crate::ir::{FeatureRule, Pass};
+use crate::model::Dimension;
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
 
@@ -41,9 +43,10 @@ fn rule_hash(identifier: &str) -> u32 {
     }) as u32
 }
 
-fn mask(em: &Emitter<'_>, rule: &FeatureRule) -> Result<[u64; 4]> {
+/// Biomes of `dimension` that `rule` runs in.
+fn mask(em: &Emitter<'_>, dimension: Dimension, rule: &FeatureRule) -> Result<[u64; 4]> {
     let mut words = [0u64; 4];
-    for biome in em.model.overworld_biomes() {
+    for biome in em.model.biomes_in(dimension) {
         if rule
             .biome_filter
             .as_ref()
@@ -63,33 +66,55 @@ fn mask(em: &Emitter<'_>, rule: &FeatureRule) -> Result<[u64; 4]> {
 }
 
 pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
-    let active: Vec<FeatureRule> = em.model.active_rules().into_iter().cloned().collect();
+    let mut active: Vec<(Dimension, FeatureRule)> = Vec::new();
+    for dimension in Dimension::ALL {
+        for rule in em.model.active_rules_in(dimension) {
+            if let Some((other, _)) = active.iter().find(|(_, r)| r.identifier == rule.identifier) {
+                // One function per rule carries one biome mask.
+                return Err(Error::data(
+                    &rule.source,
+                    format!("the rule runs in {other:?} and in {dimension:?}"),
+                ));
+            }
+            active.push((dimension, rule.clone()));
+        }
+    }
     let mut fns = Vec::new();
     let mut arms = Vec::new();
-    for pass in Pass::ALL {
-        let mut calls = Vec::new();
-        for rule in active.iter().filter(|r| r.pass == pass) {
-            let name = rule_fn(rule);
-            let [a, b, c, d] = mask(em, rule)?;
-            calls.push(quote!(if biomes.intersects(&[#a, #b, #c, #d]) {
-                #name(world, noise, world_seed, origin, population_seed);
-            }));
-        }
-        if !calls.is_empty() {
-            let variant = format_ident!("{}", pass.variant());
-            arms.push(quote!(super::Pass::#variant => { #(#calls)* }));
+    for dimension in Dimension::ALL {
+        for pass in Pass::ALL {
+            let mut calls = Vec::new();
+            for (_, rule) in active
+                .iter()
+                .filter(|(d, r)| *d == dimension && r.pass == pass)
+            {
+                let name = rule_fn(rule);
+                let [a, b, c, d] = mask(em, dimension, rule)?;
+                calls.push(quote!(if biomes.intersects(&[#a, #b, #c, #d]) {
+                    #name(world, noise, world_seed, origin, population_seed);
+                }));
+            }
+            if !calls.is_empty() {
+                let dimension = format_ident!("{}", dimension.variant());
+                let pass = format_ident!("{}", pass.variant());
+                arms.push(quote!(
+                    (super::JavaDimension::#dimension, super::Pass::#pass) => { #(#calls)* }
+                ));
+            }
         }
     }
     let mut infos = Vec::new();
     let mut run_arms = Vec::new();
-    for rule in &active {
+    for (dimension, rule) in &active {
         let name = rule_fn(rule);
-        let [a, b, c, d] = mask(em, rule)?;
+        let [a, b, c, d] = mask(em, *dimension, rule)?;
         let (identifier, places) = (&rule.identifier, &rule.places_feature);
         let variant = format_ident!("{}", rule.pass.variant());
+        let dimension = format_ident!("{}", dimension.variant());
         infos.push(quote!(RuleInfo {
             identifier: #identifier,
             places: #places,
+            dimension: super::JavaDimension::#dimension,
             pass: super::Pass::#variant,
             biomes: [#a, #b, #c, #d],
         }));
@@ -138,7 +163,7 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
     }
     let count = infos.len();
     Ok(quote! {
-        /// Every active rule, by identifier.
+        /// Every active rule, by dimension and identifier.
         pub static RULES: [RuleInfo; #count] = [#(#infos),*];
         /// Run the one rule `identifier` for a chunk (see [`run_pass`]); the
         /// position of its last placement, if any.
@@ -155,11 +180,17 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
                 _ => return Err(UnknownIdentifier),
             })
         }
-        /// Run every rule of `pass` that applies to a biome in `biomes`, for the
-        /// chunk whose origin (minimum x/z corner, y = 0) is `origin` and whose
-        /// population seed is `population_seed`.
-        #[allow(unreachable_patterns, clippy::match_single_binding, unused_variables)]
+        /// Run every rule of `dimension` and `pass` that applies to a biome in
+        /// `biomes`, for the chunk whose origin (minimum x/z corner, y = 0) is
+        /// `origin` and whose population seed is `population_seed`.
+        #[allow(
+            unreachable_patterns,
+            clippy::match_single_binding,
+            clippy::too_many_arguments,
+            unused_variables
+        )]
         pub fn run_pass<W: BlockWorld>(
+            dimension: super::JavaDimension,
             pass: super::Pass,
             world: &mut W,
             noise: &dyn NoiseSource,
@@ -168,7 +199,7 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
             biomes: &super::BiomeSet,
             population_seed: u32,
         ) {
-            match pass {
+            match (dimension, pass) {
                 #(#arms)*
                 _ => {}
             }

@@ -1,0 +1,25 @@
+{
+"source": "BDS 1.26.51, tools/bds-sweep/dimensions.py pillars",
+"seed": 8589934597,
+"dimension": "the_end",
+"height": 256,
+"wide": false,
+"palette": ["minecraft:air|", "minecraft:end_stone|", "minecraft:glass|"],
+"chunks": [
+{"area":"island","x":3,"z":-1,"blocks":"eNrt2LENACEQA0FD/0WTkpIggYcO5rlD2k/2M85Onj8z/Pz8/Pz8/Pz8/PwtH4Cfn9/7x8/Pz8/Pz8/Pz8/Pz8+v/90/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/P/9Ff9w/Pz8/Pz8/Pz8/Pz8/P7/+5zf//Pz8/Pz8/Pz8/Pz8/GX9m3K/+efn5+fn5+fn5+fn5+fX//rf/PPz8/Pz8/Pz8/Pz8/Prf/1v/vn5+fn5+fn5+fn5+fn1P7//H/afn5+fn5+fn5+fn59f//Lrf/vPz8/Pz8/Pz8/Pz8+vf/n57T8/Pz8/Pz8/Pz8/P7/+4+e3//z8/Pz8/Pz8/Pz8+l//8ut/fu8/Pz8/Pz8/Pz8//z/+BSdPMN0="},
+{"area":"island","x":3,"z":0,"blocks":"eNrt2DESgCAAA8HI/x9NqyVQYZbOcsdxyJm8zrN6cvsZ38d2f/j5m/3h52/2h5+fn5+/gM/Pr//1P7/+5dd//Pz2Pz8/P7/+5df/Te+fX//y8+s/fn5+fn5+/a9/+fUfP//Pv39+/W//8fPz8/Pz81f1L7/+4+fXv/z8/n/Yf/z8/Pz8/Pz6X//x8+s/fv3Pz89v//Pz8/PrX379x8/Pr//59R8/Pz8/v/7l59f/+oefn1//8tu//Pz8/Pz8/PqfX//w8/Pz639++4+fn5+fn5+f3/7n5+fn59f/7n9+fn5+fn5+fvuXn5+fn1//u//5+fn5+fn5+e1ffn5+fn7+I7/9w8/Pz8/Pz2//8fPz8/Pz639+fvuXn5+fn9/+4+fn5+fn59e//Pz8/PqPn9/+4efn5+fn57f/+fn5+fn5+e0ffn5+fn5+fvuHn5+fn5+ff8M/Aem/MLM="},
+{"area":"island","x":3,"z":1,"blocks":"eNrt17ERgDAQA0E9/RftnCGBIbG17mATvy65vXnxsv27ws/Pz/+Bz89f7R/+6v+f/zx/2v1p96fdH/+f/uHnt//5+fUfP7/9x6//9b/+1//+P/1n//Pz2//8/Pz8+pdf/+t//a//7X9+fn77l5+fn59f//Lrf/2v//W//uHnt//4+fn5+fn1L7/+1//6X//rP377h5+fn5+fn59f/+t//a//9b/+df/4+fn5+fn5+fn1v/7X//pf/+t/94+fn5+fn5+fn1//63/9r//1v/+f/9k//Pz8/Pz87j+//tf/+l//63/3n5+f3/7j5+fn59e//Ppf/+t//a9/+Pn57V9+fn5+fv2rf/n1v/7X//qHn5/f/uXn5+fn1//6l1//63/9r3/4+fntX35+fn79y69/9S+//tf/+oefn9/+5+fn13/8+pdf/+pffv3/h3/0Hz+//uHn13/8/PqXX//rX379r//1Hz+//uPXP/z8+o9f//LrX/3Lv6F/AWPiLuQ="},
+{"area":"island","x":4,"z":-1,"blocks":"eNrt17ERACAIBMHX/os2NtTAGWHtYA2AS7Y3Tl7+fzP8/Pw3/AofwM/Pz8/Pz8/Pz9/Yr//4+fnNf35+fn5+fn5+fn79r3/4+fnNP/uPn5+fn5+fn59f//Dz8+tffn5+9w8/Pz8/Pz+//uHn59c//Pz8/PzuX35+fn5+/cPPz+/+5efn5+fn59c//Pz8+oefn9/9w8/Pz8/Pz8/Pz6//9Q8/P7/5z8/Pz8/Pz8/Pz8+vf/j5+c0/fn5+fn5+fn5+fn79w8/Pb/7x8/Pz8/Pz8/Pzt/BH//Dz8/Pbf/z8/Pz8/Pz8/Pq/+P3Pr//4+e0/fn5+fn5+fn5+/a9/+fn1L7/9x8/Pz8/Pz8/Pr3/4+fn5m/jtP35+fn5+fn5+fvc/Pz8/v/7nt//5+fn5+fn5+d3//Pz8/PqX3/7n5+fn5+fn53/tX6JvL9M="},
+{"area":"island","x":4,"z":0,"blocks":"eNrt17ERACEMAzDD/kOnTcsdDURsoIdP7KSfdXby/Nnh5+fn5+fnn/YB+Pn5+fn5+eUffn5+fn5+fn75j5+fn5+f3/7n5+fn5+fn55d/+fn5+fntP35+fn5+fn5+fn75n5+fn9/85+fn5+fn5+fn55f/+fn5+c1/fn5+fn5+fn5+fn79h5+f3/zj5+fn5+fn5+fn5+fX//j5L/jj/+fn5+fn5+fn5+fn5+fX//X/z98/v/nHz8/Pz8/Pz88v//Lz6//un5/f/ufn5+fn57f/+fn5+fn5+fn5+eV/fn5+84+fn5+fn5+fn5+fn59f/3X//Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8U/0FaRswvw=="},
+{"area":"island","x":4,"z":1,"blocks":"eNrt2LEBhDAMBMHl+y+alJQnght3MA4sret6jpunt59f/A8ugP9j/vi3/fFv++PnX/bHv+1v3R+//uXXv/z6l1//8vPrX35+/c/v/4Nf//LrX379y8+vf/n59S8/v/7n1//6l1//8vPrX35+/cvPr3/5+fU/v/7l13/8/PqPn59f//Lz619+fv2vf/n1Hz8/P7/+5efXv/z8+pefX//y2//5+fn5+fn1P7/+5efn1//61/7Dz8/Pz8/Pz6//+fUfPz+/+cfP7/+Ln5+fn9/849f//j/4+b3/I3x+fn5+fv7F/OHXv/z6l59f//Lbf/n5+fn5+fn57X/6j59f//J7/81/fn5+fn5+fv3Lr//4+fn1v/nPz8/Pz8/Pz8+v//UPPz8/v/nHz8/Pz8/Pz8+v/+3//Pz8/OYfPz8/Pz8/Pz8/v/2fn5+f3/vPz8/Pz8/Pz8/Pb//n5+fn/8d/AmsHL98="}
+],
+"biome_ids": [9],
+"biomes": [
+{"x":3,"z":-1,"ids":"eNpjYBjZAAABAAAB"},
+{"x":3,"z":0,"ids":"eNpjYBjZAAABAAAB"},
+{"x":3,"z":1,"ids":"eNpjYBjZAAABAAAB"},
+{"x":4,"z":-1,"ids":"eNpjYBjZAAABAAAB"},
+{"x":4,"z":0,"ids":"eNpjYBjZAAABAAAB"},
+{"x":4,"z":1,"ids":"eNpjYBjZAAABAAAB"}
+]
+}

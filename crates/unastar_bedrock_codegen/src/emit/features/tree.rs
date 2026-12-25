@@ -213,6 +213,15 @@ fn range_tokens(origin: &str, v: &Value) -> Result<TokenStream> {
     Ok(quote!(features::IntRange { min: #a, max: #b }))
 }
 
+/// `{"range_min", "range_max"}` with both ends in, as BDS reads it for a poplar's
+/// canopy height and the stubs under it.
+fn closed_range_tokens(origin: &str, v: &Value) -> Result<TokenStream> {
+    let o = Obj::new(origin, v)?;
+    let (a, b) = (o.i32("range_min")?, o.i32("range_max")?);
+    o.finish()?;
+    Ok(quote!(features::IntRange { min: #a, max: #b }))
+}
+
 /// An optional range; absent is `0`.
 fn range_or_zero(origin: &str, v: Option<&Value>) -> Result<TokenStream> {
     match v {
@@ -704,7 +713,8 @@ fn parse_trunk(
         "poplar_trunk" => {
             let h = plain_height(origin, o.req("trunk_height")?)?;
             let remaining = range_tokens(origin, o.req("remaining_trunk_height_above_branches")?)?;
-            let support = range_tokens(origin, o.req("amount_of_foliage_support_branches")?)?;
+            let support =
+                closed_range_tokens(origin, o.req("amount_of_foliage_support_branches")?)?;
             quote!(features::tree::Trunk::Poplar(features::tree::PoplarTrunk {
                 height: #h,
                 log: #log,
@@ -930,7 +940,7 @@ fn parse_canopy(
             if radius.is_empty() {
                 return Err(Error::data(origin, "poplar_canopy.radius is empty"));
             }
-            let height = range_tokens(origin, o.req("height")?)?;
+            let height = closed_range_tokens(origin, o.req("height")?)?;
             let side_hole = o.f32("side_hole_chance")?;
             let leaf = leaf_tokens(em, palette, origin, o.req("leaf_block")?)?;
             let branch = log_tokens(em, palette, origin, o.req("branch_block")?)?;
