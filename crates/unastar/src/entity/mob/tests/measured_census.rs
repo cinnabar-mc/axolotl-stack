@@ -31,33 +31,6 @@ use crate::world::rules::Difficulty;
 /// `docs/research/differences-found.md`.
 const OPEN: &[&str] = &[];
 
-/// The mobs that leave something else than on BDS once a player killed them, and
-/// why. They are left out of
-/// [`killed_mobs_leave_what_they_leave_on_bds`] until they are mended.
-const LEAVE_OTHERWISE: &[(&str, &[&str])] = &[
-    (
-        "ours pays experience for what they hold; BDS pays it for worn armour alone",
-        &[
-            "bogged",
-            "parched",
-            "piglin",
-            "vindicator",
-            "wither_skeleton",
-        ],
-    ),
-    ("ours pays 3, BDS 0 to 2", &["camel_husk"]),
-    ("ours drops the sword now and then, BDS never", &["vex"]),
-    ("ours leaves up to 5 sticks, BDS 2", &["witch"]),
-    (
-        "the test's: its trader comes without the two llamas whose leads fall",
-        &["wandering_trader"],
-    ),
-    (
-        "the test's: their spikes kill its player before the twentieth",
-        &["elder_guardian", "guardian"],
-    ),
-];
-
 #[derive(Deserialize)]
 struct Census {
     mobs: BTreeMap<String, BTreeMap<String, BTreeMap<String, Value>>>,
@@ -79,7 +52,7 @@ struct Spoils {
     kills: u32,
     /// What each kill paid, sorted.
     experience: Vec<u32>,
-    /// Item: in how many of the kills, the least and the most.
+    /// Item: how many stacks of it lay there, the least and the most in one.
     items: BTreeMap<String, (u32, u32, u32)>,
     /// What stood there afterwards, over all kills.
     #[serde(default)]
@@ -363,10 +336,7 @@ fn killed_mobs_leave_what_they_leave_on_bds() {
         let Some(bds) = ways.get("player") else {
             continue;
         };
-        let known = LEAVE_OTHERWISE
-            .iter()
-            .any(|(_, kinds)| kinds.contains(&kind.as_str()));
-        if known || bds.leaves.get(&kind) == Some(&bds.kills) {
+        if bds.leaves.get(&kind) == Some(&bds.kills) {
             continue;
         }
         let identifier = format!("minecraft:{kind}");
@@ -378,7 +348,16 @@ fn killed_mobs_leave_what_they_leave_on_bds() {
             let Some(mob) = summoned(&mut a, &identifier, DVec3::new(0.5, SURFACE, 0.5)) else {
                 break;
             };
+            if kind == "wandering_trader" {
+                // Its llamas come a tick after it.
+                a.ticks(3);
+            }
             a.world().entity_mut(mob).remove::<MobBrain>();
+            // The spikes of twenty guardians would kill it.
+            let player = a.player;
+            if let Some(mut health) = a.world().get_mut::<Health>(player) {
+                health.current = health.max;
+            }
             // An armor stand breaks at the second of two quick blows.
             if !a.last_blow_by_player(mob) && !a.last_blow_by_player(mob) {
                 found.push(format!("{kind}: killed, survives the last blow"));
@@ -388,13 +367,9 @@ fn killed_mobs_leave_what_they_leave_on_bds() {
             a.move_player(DVec3::new(-10.5, SURFACE, -10.5));
             a.ticks(25);
             killed += 1;
-            let mut counts: BTreeMap<String, u32> = BTreeMap::new();
+            // Stack by stack, as the table has them.
             for (item, count) in a.take_drops() {
-                *counts
-                    .entry(item.trim_start_matches("minecraft:").to_owned())
-                    .or_default() += count;
-            }
-            for (item, count) in counts {
+                let item = item.trim_start_matches("minecraft:").to_owned();
                 let seen = ours.entry(item).or_insert((0, count, count));
                 *seen = (seen.0 + 1, seen.1.min(count), seen.2.max(count));
             }
@@ -428,7 +403,9 @@ fn killed_mobs_leave_what_they_leave_on_bds() {
             }
         }
         let (least, most) = (bds.experience[0], bds.experience[bds.experience.len() - 1]);
-        paid.retain(|paid| !(least..=most).contains(paid));
+        // The player of BDS did not get every orb: two dozen camel husks never
+        // paid the 3 that others with their formula did.
+        paid.retain(|paid| !(least..=most + 1).contains(paid));
         if paid.len() * 3 > killed as usize {
             found.push(format!(
                 "{kind}: killed, pays {paid:?}, BDS {least} to {most}"
