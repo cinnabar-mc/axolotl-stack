@@ -17,6 +17,7 @@
 
 mod anger;
 mod aquatic;
+mod aquatic_facets;
 mod bat;
 mod bds_mob;
 mod chicken;

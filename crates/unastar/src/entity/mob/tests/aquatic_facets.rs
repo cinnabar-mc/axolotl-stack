@@ -1,0 +1,238 @@
+//! What the water mobs share with other mobs, checked on each of them: loot
+//! and experience, lava, despawning, fleeing, food and babies.
+
+use bevy_ecs::prelude::*;
+use glam::{DVec3, IVec3};
+use jolyne::valentine::actor_flags;
+
+use super::drowned::pool;
+use super::facets::{Arena, SURFACE, floor};
+use crate::ecs::TickCounter;
+use crate::entity::components::{GameMode, Health, PhysicsBody, Position};
+use crate::entity::definition::flags::ActorFlags;
+use crate::entity::mob::components::swim::{FlockingConfig, RandomSwimGoal, SwimWanderGoal};
+use crate::entity::mob::components::{AvoidMobTypeGoal, TemptGoal};
+use crate::entity::mob::life::ageing::BabyAge;
+use crate::entity::mob::state::Dead;
+use crate::entity::mob::*;
+use crate::entity::xp_orb::XpOrb;
+use crate::world::rules::Difficulty;
+
+const FISH: [&str; 4] = [
+    "minecraft:cod",
+    "minecraft:salmon",
+    "minecraft:tropicalfish",
+    "minecraft:pufferfish",
+];
+const TADPOLE: &str = "minecraft:tadpole";
+const SQUIDS: [&str; 2] = ["minecraft:squid", "minecraft:glow_squid"];
+
+fn water_mobs() -> impl Iterator<Item = &'static str> {
+    FISH.into_iter().chain(SQUIDS).chain([TADPOLE])
+}
+
+/// The player, two blocks west of `mob`, punches it.
+fn punch(a: &mut Arena, mob: Entity) {
+    let feet = a.feet(mob);
+    a.move_player(feet - DVec3::X * 2.0);
+    let player = a.player;
+    combat::player_attack(a.world(), player, mob, &Default::default());
+}
+
+/// Leave a swimmer only the goals a test is about.
+fn drift(a: &mut Arena, mob: Entity) {
+    a.world()
+        .entity_mut(mob)
+        .remove::<(RandomSwimGoal, SwimWanderGoal, FlockingConfig)>();
+}
+
+/// `loot`, `experience_reward`: over many kills by a player each mob drops
+/// its food or ink, a fish now and then a bone, and 1 to 3 experience.
+#[test]
+fn water_mobs_drop_their_loot_and_experience() {
+    for (identifier, item) in [
+        ("minecraft:cod", "minecraft:cod"),
+        ("minecraft:salmon", "minecraft:salmon"),
+        ("minecraft:tropicalfish", "minecraft:tropical_fish"),
+        ("minecraft:pufferfish", "minecraft:pufferfish"),
+        ("minecraft:squid", "minecraft:ink_sac"),
+        ("minecraft:glow_squid", "minecraft:glow_ink_sac"),
+    ] {
+        let mut a = floor(110, Difficulty::Normal, GameMode::Survival);
+        let mut dropped = false;
+        for _ in 0..15 {
+            let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
+            a.world().get_mut::<Health>(mob).unwrap().current = 1.0;
+            punch(&mut a, mob);
+            assert!(a.world().get::<Dead>(mob).is_some(), "{identifier}");
+            for (drop, _) in a.take_drops() {
+                let bone = FISH.contains(&identifier) && drop == "minecraft:bone";
+                assert!(drop == item || bone, "{identifier} dropped {drop}");
+                dropped |= drop == item;
+            }
+            a.ticks(u64::from(constants::DEATH_TICKS) + 1);
+            assert!(a.world().get_entity(mob).is_err(), "{identifier} stayed");
+            let world = a.world();
+            let orbs: Vec<(Entity, u32)> = world
+                .query::<(Entity, &XpOrb)>()
+                .iter(world)
+                .map(|(orb, xp)| (orb, xp.value))
+                .collect();
+            let experience: u32 = orbs.iter().map(|(_, value)| value).sum();
+            assert!((1..=3).contains(&experience), "{identifier}: {experience}");
+            for (orb, _) in orbs {
+                world.despawn(orb);
+            }
+        }
+        assert!(dropped, "{identifier} never dropped {item}");
+    }
+}
+
+/// `hurt_on_condition`: lava kills every water mob.
+#[test]
+fn lava_kills_water_mobs() {
+    for identifier in water_mobs() {
+        let mut a = floor(111, Difficulty::Easy, GameMode::Creative);
+        a.move_player(DVec3::new(-12.5, SURFACE, -12.5));
+        for x in 0..=2 {
+            for z in 0..=2 {
+                a.set_block(IVec3::new(x, 64, z), "minecraft:lava");
+            }
+        }
+        let mob = a.spawn(
+            identifier,
+            DVec3::new(1.5, SURFACE, 1.5),
+            identifier == TADPOLE,
+        );
+        let dead = (0..200).any(|_| {
+            a.ticks(1);
+            let world = a.world();
+            world.get_entity(mob).is_err() || world.get::<Dead>(mob).is_some()
+        });
+        assert!(dead, "{identifier} lived in lava");
+    }
+}
+
+/// `despawn`: far from every player they go, unless they are persistent.
+#[test]
+fn water_mobs_despawn_far_from_players() {
+    for identifier in water_mobs() {
+        let mut a = floor(112, Difficulty::Easy, GameMode::Creative);
+        let feet = DVec3::new(0.5, SURFACE, 0.5);
+        let mob = a.spawn(identifier, feet, identifier == TADPOLE);
+        let kept = a.spawn(identifier, feet, identifier == TADPOLE);
+        a.world().entity_mut(kept).insert(state::Persistent);
+        a.ticks(5);
+        assert!(a.world().get_entity(mob).is_ok(), "{identifier} near");
+        a.move_player(DVec3::new(300.5, SURFACE, 0.5));
+        a.ticks(5);
+        assert!(a.world().get_entity(mob).is_err(), "{identifier} far");
+        assert!(a.world().get_entity(kept).is_ok(), "{identifier} kept");
+    }
+}
+
+/// `avoid_mob_type`: a fish swims away from a player that comes close, a
+/// salmon only from within 3 blocks.
+#[test]
+fn fish_flee_from_a_player() {
+    for identifier in FISH {
+        let gap = if identifier == "minecraft:salmon" {
+            2.0
+        } else {
+            4.0
+        };
+        for flees in [true, false] {
+            let mut a = pool(113, GameMode::Creative, false);
+            let player = DVec3::new(4.5, 66.0, 0.5);
+            a.move_player(player);
+            let mob = a.adult(identifier, player + DVec3::X * gap);
+            drift(&mut a, mob);
+            a.world()
+                .entity_mut(mob)
+                .remove::<crate::entity::mob::components::Pushable>();
+            if !flees {
+                a.world().entity_mut(mob).remove::<AvoidMobTypeGoal>();
+            }
+            let fled = (0..600).any(|_| {
+                a.ticks(1);
+                a.feet(mob).distance(player) > gap + 3.0
+            });
+            assert_eq!(fled, flees, "{identifier}");
+        }
+    }
+}
+
+/// `tempt`: a tadpole swims to a player holding a slime ball, and only then.
+#[test]
+fn a_tadpole_follows_a_slime_ball() {
+    for tempted in [true, false] {
+        let mut a = pool(114, GameMode::Creative, false);
+        let player = DVec3::new(16.5, 66.0, 0.5);
+        a.move_player(player);
+        if tempted {
+            a.hold("minecraft:slime_ball", 1);
+        }
+        let mob = a.spawn(TADPOLE, DVec3::new(8.5, 66.0, 0.5), true);
+        drift(&mut a, mob);
+        assert!(a.world().get::<TemptGoal>(mob).is_some());
+        let came = (0..400).any(|_| {
+            a.ticks(1);
+            a.feet(mob).distance(player) < 3.5
+        });
+        assert_eq!(came, tempted);
+    }
+}
+
+/// `panic`: a hurt tadpole darts off.
+#[test]
+fn a_hurt_tadpole_swims_away() {
+    let mut a = pool(115, GameMode::Survival, false);
+    a.move_player(DVec3::new(-4.5, SURFACE, 12.5));
+    let mob = a.spawn(TADPOLE, DVec3::new(11.5, 66.0, 0.5), true);
+    drift(&mut a, mob);
+    a.ticks(40);
+    let before = a.feet(mob);
+    assert!(before.distance(DVec3::new(11.5, 66.0, 0.5)) < 0.1);
+    punch(&mut a, mob);
+    let fled = (0..100).any(|_| {
+        a.ticks(1);
+        a.feet(mob).distance(before) > 1.5
+    });
+    assert!(fled);
+}
+
+/// `spawn_egg_interaction`, `is_baby`, `scale` and `ageable`: a squid's egg
+/// used on a squid makes a baby half its box, which grows up.
+#[test]
+fn a_squid_egg_on_a_squid_makes_a_baby_that_grows_up() {
+    for identifier in SQUIDS {
+        let mut a = floor(116, Difficulty::Easy, GameMode::Creative);
+        a.move_player(DVec3::new(2.5, SURFACE, 0.5));
+        let parent = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
+        a.hold(&format!("{identifier}_spawn_egg"), 1);
+        a.interact(parent);
+        let world = a.world();
+        let young: Vec<Entity> = world
+            .query_filtered::<Entity, (With<MobKind>, With<Position>)>()
+            .iter(world)
+            .filter(|&mob| mob != parent)
+            .collect();
+        assert_eq!(young.len(), 1, "{identifier}");
+        let baby = young[0];
+        let is_baby = |a: &mut Arena| {
+            let flags = a.world().get::<ActorFlags>(baby).unwrap();
+            flags.get(actor_flags::BABY).unwrap()
+        };
+        assert!(is_baby(&mut a), "{identifier}");
+        assert_eq!(a.world().get::<PhysicsBody>(baby).unwrap().width, 0.5);
+        let world = a.world();
+        let now = world.resource::<TickCounter>().current;
+        world
+            .entity_mut(baby)
+            .insert(BabyAge::Growing { grow_tick: now });
+        a.ticks(3);
+        assert!(!is_baby(&mut a), "{identifier}");
+        let width = a.world().get::<PhysicsBody>(baby).unwrap().width;
+        assert!((width - 0.8).abs() < 1e-6, "{identifier}: {width}");
+    }
+}
