@@ -237,21 +237,6 @@ pub fn sign_block<'a>(registry: &'a BlockRegistry, item: &str) -> Option<&'a Blo
     registry.get_by_name(&format!("minecraft:{prefix}standing_sign"))
 }
 
-/// The sign item that places a standing sign, the inverse of [`sign_block`]:
-/// `standing_sign` -> `oak_sign`, `darkoak_standing_sign` -> `dark_oak_sign`.
-/// `None` for any other block.
-pub fn standing_sign_item(block: &str) -> Option<String> {
-    let prefix = block
-        .strip_prefix("minecraft:")?
-        .strip_suffix("standing_sign")?;
-    let wood = match prefix {
-        "" => "oak",
-        "darkoak_" => "dark_oak",
-        _ => prefix.strip_suffix('_')?,
-    };
-    Some(format!("minecraft:{wood}_sign"))
-}
-
 /// The block an item places when no block shares its name (measured on BDS
 /// 1.26.51, `testdata/bds-placements.json`): redstone dust the wire,
 /// repeaters and comparators their unpowered blocks, sign items their

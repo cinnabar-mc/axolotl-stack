@@ -94,7 +94,6 @@ const UNMEASURED: &[(&[&str], &[&str])] = &[
             "poplar_fence_gate",
             "spruce_fence_gate",
             "stonecutter_block",
-            "vault",
             "warped_fence_gate",
         ],
     ),
@@ -110,6 +109,8 @@ const UNMEASURED: &[(&[&str], &[&str])] = &[
         ],
     ),
     (&["facing_direction", "rotation"], &["jigsaw"]),
+    // It wakes for the player who placed it (`clicked`).
+    (&["minecraft:cardinal_direction", "vault_state"], &["vault"]),
     // The stack describes the upper half.
     (
         &["minecraft:cardinal_direction", "upper_block_bit"],
@@ -1027,6 +1028,10 @@ fn placed_blocks(item: &str, clicks: &[Click]) -> BTreeSet<&'static str> {
 /// other clicks, `known`, put down; not where one of those places it on stone
 /// (a door, swept a half at a time).
 fn refused_by_the_sweep(item: &str, known: &[Click]) -> Vec<Click> {
+    // Clicked on BDS it goes up over air all the same, and falls (`clicked`).
+    if item == "minecraft:scaffolding" {
+        return Vec::new();
+    }
     let stone = state("minecraft:stone", &json!({}));
     let air = state("minecraft:air", &json!({}));
     let above = IVec3::new(0, 2, 0);

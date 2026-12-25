@@ -53,6 +53,12 @@ work = 5
 ask = ["^items:.*bundle/bundle \\|", "ContainerRegistryCleanupPacket"]
 
 [[session]]
+id = "B11"
+title = "Vaults"
+work = 1
+ask = ["^blocks:minecraft:vault \\|"]
+
+[[session]]
 id = "B10"
 title = "Shelves"
 work = 2

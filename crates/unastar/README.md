@@ -1368,7 +1368,8 @@ and cancelled events produce no default chat delivery.
 
 Inventory transactions compare original slots with server state and validate
 registry IDs, maximum counts, metadata, containers, and item conservation before
-committing atomically. Creative creation requires server Creative mode. Unsupported
+committing atomically. Creative creation requires server Creative mode, and names
+only stacks of the creative inventory or copies of held ones. Unsupported
 stack-request operations return an error and resend inventory instead of reporting
 success or accepting client item grants.
 Creative acquisition retains the advertised damage, block runtime ID, and NBT;
@@ -1587,12 +1588,13 @@ enchanting offers from the player's seed
 reach 14 blocks in Creative and 8.7 otherwise from the eye to the block corner,
 hotbar matches are selected, main-inventory matches swap into the hotbar, only
 Creative creates the item, and an `item_lock` held item is never displaced. The
-picked item is the block's own item when it is in the creative content, or the
-sign item of a standing sign, and `GuiDataPickItem` names it first: a block item
+picked item is the one of the measured table (`unastar_data::block_picks`: a wall
+sign gives its sign, a crop its seeds), otherwise the block's own item when it is in the
+creative content, and `GuiDataPickItem` names it first: a block item
 by its block's measured translation key, another item by its native name key
-when the vanilla language file has it (a bed goes unnamed). Blocks whose pick
-item differs otherwise (wall signs, crops) and picks with block-entity data wait
-for a measured pick-item table and I8 block entities.
+when the vanilla language file has it (a bed goes unnamed). A pick with data
+copies a block actor's data (up to 64 KiB) with the lore `(+DATA)`, never that of a
+command or structure block.
 
 ### Containers
 

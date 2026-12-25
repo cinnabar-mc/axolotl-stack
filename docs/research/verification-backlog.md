@@ -132,6 +132,15 @@ Two kinds of rows need **no session**:
 - **Client:** can do it (`use`, `use-on`, `select`). Only case lists have to be written. Pick-block is a packet it cannot send yet (row
   `GuiDataPickItemPacket` alone).
 
+### I5. What a creative client may name
+
+- **Set up:** a creative operator with an empty inventory, server-authoritative inventory as always.
+- **Do:** the old slot transaction (`InventoryTransaction`, a creative source and a slot of window 0) with a stone, with `minecraft:element_1`, with a double slab, and with a lime shulker box that
+  holds 64 diamonds; then `CraftCreative` with entry numbers 0, 1980, 1981 and 4294967295.
+- **Record:** the slot afterwards, `InventoryContent`, `ItemStackResponse` with its status.
+- **Settles:** whether ours is right to refuse all but listed and held stacks (`inventory/mod.rs`, `may_name`).
+- **Client:** needs a raw packet, as the sessions of `docs/research/privilege-audit.md` do.
+
 ### B3. Break every block
 
 - **Set up:** the `mining` and `drops` jobs.
@@ -497,6 +506,15 @@ has asked what a creative player gets who picks the placed block. 525 item rows 
   player record. What lies on the ground after lava, cactus and blast.
 - **Settles:** the four guesses in every `*bundle/bundle` row, `ContainerRegistryCleanupPacket`, and [decision 0143](../decisions/0143-name-a-bundles-container-by-its-stack-id.md).
 - **Client:** cannot name a dynamic container yet. The unmodified game through the relay can.
+
+### B11. Vaults
+
+- **Set up:** a vault and an ominous one on a floor, nobody within 20 blocks.
+- **Do:** walk a survival player up to each in steps of a quarter block and away again, from the side and from above; the same as spectator, in creative and dead; then use a trial key, a second one, and an
+  ominous key on the wrong vault.
+- **Record:** `vault_state` tick by tick with the player's place, `BlockActorData`, sounds, what comes out.
+- **Settles:** from where and how fast a vault wakes and sleeps (`block_update/vault.rs`: 4 and 4.5 blocks, once a second), and what keys do.
+- **Client:** can do it.
 
 ### B10. Shelves
 

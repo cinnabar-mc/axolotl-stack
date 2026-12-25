@@ -452,16 +452,20 @@ fn a_survival_client_cannot_fill_a_box_by_itself() {
 #[test]
 fn a_creative_client_names_only_listed_and_held_items() {
     with_world(GameMode::Creative, |h| {
-        let plain = stack("minecraft:lime_shulker_box", 1);
+        // With its block, as the client names a listed item.
+        let mut listed =
+            |name: &str| crate::server::game::world_stack(h.world(), name, 1).expect("an item");
+        let plain = listed("minecraft:lime_shulker_box");
+        let hidden = [
+            "minecraft:element_1",
+            "minecraft:hard_glass",
+            "minecraft:oak_double_slab",
+            "minecraft:command_block",
+        ]
+        .map(&mut listed);
         let diamonds = made_up(vec![entry(0, 64, "minecraft:diamond")]);
         assert!(turn_slots(h, &[(0, plain.clone())]), "listed");
-        for refused in [
-            diamonds.clone(),
-            stack("minecraft:element_1", 1),
-            stack("minecraft:hard_glass", 1),
-            stack("minecraft:oak_double_slab", 1),
-            stack("minecraft:command_block", 1),
-        ] {
+        for refused in hidden.into_iter().chain([diamonds.clone()]) {
             assert!(!turn_slots(h, &[(0, refused)]));
             assert!(h.main_slot(0).same_kind(&plain), "unchanged");
         }

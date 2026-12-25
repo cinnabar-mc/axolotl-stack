@@ -107,7 +107,8 @@ pub(super) fn picked_item(
     })
 }
 
-/// One of `item` as the creative inventory first lists it.
+/// One of `item` as the creative inventory first lists it, without the user data
+/// that entry has (a banner its pattern).
 fn creative_item(world: &World, item: &str) -> Option<ItemStack> {
     let items = &world
         .get_resource::<super::super::types::ItemRegistryResource>()?
@@ -128,6 +129,7 @@ fn creative_item(world: &World, item: &str) -> Option<ItemStack> {
         creative_net_id,
         super::super::types::block_network_ids(world),
     )
+    .map(|stack| stack.with_raw_nbt(None))
 }
 
 /// What of a block actor says where it is or whom it belongs with.

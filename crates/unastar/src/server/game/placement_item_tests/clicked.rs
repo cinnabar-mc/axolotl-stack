@@ -24,10 +24,6 @@ const DIFFERS: &[(&str, &[&str])] = &[
         "keeps signal 0; BDS sets it from the sky at once",
         &["daylight_detector"],
     ),
-    (
-        "stays inactive; on BDS a player beside it wakes it",
-        &["vault"],
-    ),
 ];
 
 /// States BDS draws at random, `any` in the fixture.

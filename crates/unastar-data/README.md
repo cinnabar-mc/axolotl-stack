@@ -29,9 +29,8 @@ Gameplay facts should be merged in this order:
 2. Vanilla behavior/resource packs for exposed gameplay components absent from native tables.
 3. BDS handshake extraction for packet/runtime facts sent during login.
 4. Pinned protocolgen packet registry projections (Cloudburst) for item component flags/version.
-5. PMMP/BedrockData with recorded upstream provenance, currently creative inventory only.
-6. Prismarine `minecraft-data` for cross-checks only; it does not supply these block/item/biome artifacts.
-7. Local overrides with version/source notes.
+5. Prismarine `minecraft-data` for cross-checks only; it does not supply these block/item/biome artifacts.
+6. Local overrides with version/source notes.
 
 See [`source-gap-audit.md`](source-gap-audit.md) before adding new artifact
 families. In particular, do not derive canonical biome gameplay data from
@@ -118,7 +117,7 @@ Current golden artifacts:
   compact rows in `src/items.json`, decoded once by `items::vanilla()`; no
   per-item Rust constants remain. Native offhand/head capability tags and reviewed
   effective bucket stack limits are applied by datagen, with drift checks.
-- `creative.kdl`: PMMP creative inventory.
+- `creative.kdl`: the creative inventory BDS sends a joining player (`data/measured/creative_inventory.json`).
 - `loot_tables.json` (**OUT_DIR only**): the 309 canonical tables of the vanilla
   pack plus `data/overrides/loot_tables/blocks.json`, decoded at startup by
   `loot::vanilla() -> &unastar_rules::loot::LootTables`. Tables retain the
@@ -293,10 +292,10 @@ Regenerate the committed, openly licensed shape family:
 cargo run -p unastar-data-gen -- --shapes-only
 ```
 
-Refresh native items and PMMP creative data plus the manifest:
+Refresh the native items and the measured creative inventory plus the manifest:
 
 ```powershell
-cargo run -p unastar-data-gen -- --pmmp-only
+cargo run -p unastar-data-gen -- --items-only
 ```
 
 ### Block loot tables
