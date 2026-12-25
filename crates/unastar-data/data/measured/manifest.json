@@ -7064,6 +7064,11 @@
      "sha256": "e7487a004aab8c95f7dfc50b8bf2e6ea35e7bd3a03e9b19129295a01b8c51639"
     },
     {
+     "path": "pistons/pistons_fliers.json",
+     "rows": 48,
+     "sha256": "0b966dd868aefa4da1fd97fb72e43809cd376c152bc592321b2711ac44804b43"
+    },
+    {
      "path": "pistons/pistons_power.json",
      "rows": 12,
      "sha256": "0b36e263033b318569cc119bf8fab87dc68df612616df72ee4b777d4cd5ccd39"
@@ -7089,7 +7094,7 @@
      "sha256": "14868493cc600a887006adbd280d36f41c9f4b4363eeafe7be9740b261523c65"
     }
    ],
-   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 25eefa4a20c6b80c1cc8705f819182708917ed33; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 3062a24422bc3e70591e25990866088dc32535a6; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e8e158763d3cd54f3922b2c4b45d5b844e66cb49",
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 25eefa4a20c6b80c1cc8705f819182708917ed33; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 3062a24422bc3e70591e25990866088dc32535a6; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e8e158763d3cd54f3922b2c4b45d5b844e66cb49; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 964d6720ca063b641fc0c423f87c14a791726c11",
    "method": "circuits replayed tick by tick: sweep.py scenarios --family <redstone family> (tools/bds-sweep/circuits.py): each circuit is built in a cell of its own with block updates (`build`), left `wait` ticks, then run for a `timeline` of N server ticks in which `events` ([tick, event]) are applied at their tick and every `watch` offset is read once per tick after them. `trace` lists [tick, watch index, block, states] for the first read and every change. `witness` is the tick (2 or 3) at which a dust beside a redstone block set at tick 0 outside the cells lit in the same wave: BDS works redstone every other tick, and an update shows at the reads whose tick has the parity of `witness`. Offsets are relative to the cell origin on the superflat grass (the floor is y=-1); `minecraft:` is left out of block names. Round 4 rows also keep `items` (the item actors that ended in the cell, [item, data, count]) and `actors` (for timelines with an actor box: [tick, [[id, type, dx, dy, dz, vx, vy, vz, health], ...]] whenever the actors in the cell changed; positions relative to the cell origin).",
    "source": "bds_sweep",
    "sweeps": [
@@ -7173,6 +7178,18 @@
        "items": 19,
        "seconds": 51.0,
        "started": "20261112T223033Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-pistons-1",
+     "items": 48,
+     "runs": [
+      {
+       "items": 48,
+       "seconds": 12.4,
+       "started": "20261225T012859Z",
        "status": "done"
       }
      ]
