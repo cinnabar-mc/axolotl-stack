@@ -22,6 +22,7 @@ pub mod blocks;
 pub mod body;
 pub mod breeding;
 pub mod breeze;
+pub mod buoyant;
 pub mod carry;
 pub mod color;
 pub mod common;
@@ -75,6 +76,7 @@ pub mod teleport;
 pub mod timer_flags;
 pub mod transformation;
 pub mod variant;
+pub mod vehicle;
 pub mod vex;
 pub mod wither;
 
@@ -96,6 +98,7 @@ pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
 pub use breeze::{
     FireAtTargetGoal, JumpAroundTargetGoal, MoveAroundTargetGoal, ReflectConfig, ShotPoint,
 };
+pub use buoyant::BuoyantConfig;
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
@@ -355,6 +358,7 @@ pub fn register_component_kinds(
     teleport::register_component_kinds(builder)?;
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
+    vehicle::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
     skip::register_component_kinds(builder)?;
     wither::register_component_kinds(builder)?;
@@ -378,5 +382,6 @@ pub fn register_component_kinds(
     home::register_component_kinds(builder)?;
     piglin::register_component_kinds(builder)?;
     prioritized::register_component_kinds(builder)?;
+    buoyant::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

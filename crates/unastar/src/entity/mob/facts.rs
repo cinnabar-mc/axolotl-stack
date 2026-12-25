@@ -27,7 +27,9 @@ use crate::entity::systems::BlockSource;
 /// The tests [`fact`] answers.
 pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
     match test {
-        BuiltinTest::HasNametag | BuiltinTest::TargetDistance => subject == Subject::Self_,
+        BuiltinTest::HasNametag
+        | BuiltinTest::IsControllingPassengerFamily
+        | BuiltinTest::TargetDistance => subject == Subject::Self_,
         BuiltinTest::ActorHealth => {
             matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
         }
@@ -89,6 +91,15 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
         }
         BuiltinTest::IsBoundToCreakingHeart => {
             Fact::Bool(crate::server::game::creaking_heart::is_bound(world, entity))
+        }
+        // The first rider steers.
+        BuiltinTest::IsControllingPassengerFamily => {
+            let family = test.value.as_str()?;
+            Fact::Matches(
+                crate::entity::riding::riders_of(world, entity)
+                    .first()
+                    .is_some_and(|rider| super::events::is_family(world, *rider, family)),
+            )
         }
         BuiltinTest::HasNametag => {
             Fact::Bool(crate::command::context::name_tag(world, entity).is_some())

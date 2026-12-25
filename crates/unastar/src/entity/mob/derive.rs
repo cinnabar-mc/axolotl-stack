@@ -107,7 +107,8 @@ fn derive(
     }
     let (gravity, has_collision) =
         physics.map_or((false, false), |p| (p.has_gravity, p.has_collision));
-    let mut body = PhysicsBody::living(f64::from(width * scale), f64::from(height * scale));
+    let (body_width, body_height) = (f64::from(width * scale), f64::from(height * scale));
+    let mut body = PhysicsBody::living(body_width, body_height);
     body.wing_flap_drag = kind.0.native.wing_flap_drag;
     body.wall_climber = walk.is_some_and(|w| w.climbs_walls);
     if let Some(step) = step {
@@ -136,6 +137,9 @@ fn derive(
         // do too; provisional, none of BDS's is measured moving.
         body.gravity = 0.0;
         body.vertical_drag = LIVING_FRICTION_FACTOR * kind.0.native.flight_vertical_factor;
+    }
+    if let Some(class) = kind.0.vehicle {
+        body = class.body(body_width, body_height);
     }
     Derived {
         body,

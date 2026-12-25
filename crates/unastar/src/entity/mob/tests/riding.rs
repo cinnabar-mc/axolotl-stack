@@ -265,9 +265,12 @@ fn open_seats(count: usize) -> RideableConfig {
         lock_degrees: None,
         min_riders: 0,
         max_riders: count,
+        turn: None,
     };
     RideableConfig {
         seats: vec![seat; count].into(),
+        turns: Vec::new().into(),
+        pulls_in: false,
         seat_count: count,
         families: Vec::new().into(),
         crouching_skip_interact: true,
