@@ -44,9 +44,10 @@ use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{set_block, write_block};
 use crate::server::game::client_packets::permissions::{Ability, may, may_hurt};
+use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::vibration::{GameEvent, Vibration, emit};
 use crate::server::game::{copper, fire as block_fire};
-use crate::world::ecs::ChunkManager;
+use crate::world::ecs::{ChunkData, ChunkManager};
 use crate::world::rules::Difficulty;
 
 /// The bolt actor.
@@ -299,6 +300,30 @@ fn power_rod(world: &mut World, pos: IVec3) {
         .get_resource_or_init::<RodPulses>()
         .0
         .push((until, pos));
+}
+
+/// Observer: a rod that was powered when its chunk was saved gets a whole pulse
+/// anew, or nothing would end it after a restart.
+pub(crate) fn rods_loaded(
+    added: On<Add, ChunkData>,
+    chunks: Query<&ChunkData>,
+    blocks: Option<Res<BlockRegistryResource>>,
+    tick: Option<Res<TickCounter>>,
+    mut pulses: ResMut<RodPulses>,
+) {
+    let (Ok(chunk), Some(blocks)) = (chunks.get(added.entity), blocks) else {
+        return;
+    };
+    let until = tick.map_or(0, |tick| tick.current) + ROD_TICKS;
+    let powered = |state: u32| {
+        blocks.0.get_by_runtime_id(state).is_some_and(|entry| {
+            entry.string_id.ends_with("lightning_rod")
+                && entry.state_value(state, POWERED) == Some(StateValue::Byte(1))
+        })
+    };
+    chunk
+        .inner
+        .for_each_block(powered, |pos, _| pulses.0.push((until, pos)));
 }
 
 fn set_powered(world: &mut World, pos: IVec3, on: bool) {

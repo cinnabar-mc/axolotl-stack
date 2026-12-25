@@ -12,7 +12,9 @@
 //! | `WorldClocks` | `clocks`: `Name`, `Time` (the clock as an int), `IsPaused` |
 //! | `TheEnd` | `data`: `DragonFight` ([`StoredEnd`]) and `LimboEntities` |
 //!
-//! `unastar_raids` is ours (`entity::mob::raid::record`).
+//! `unastar_raids` (`entity::mob::raid::record`), `unastar_schedule`
+//! (`command::exec::function::saved`) and `unastar_lodestones`
+//! (`server::game::lodestone`) are ours.
 //!
 //! Decoders accept exactly the fields BDS writes and fail on anything else:
 //! a record unastar does not understand is left alone, never rewritten.
@@ -28,11 +30,15 @@ pub const PORTALS_KEY: &[u8] = b"portals";
 pub const RAIDS_KEY: &[u8] = b"unastar_raids";
 pub const RAIDS_NETHER_KEY: &[u8] = b"unastar_raids_nether";
 pub const RAIDS_END_KEY: &[u8] = b"unastar_raids_the_end";
+/// Ours: the scheduled functions (`command::exec::function::saved`).
+pub const SCHEDULE_KEY: &[u8] = b"unastar_schedule";
+/// Ours: where the numbered lodestones are (`server::game::lodestone`).
+pub const LODESTONES_KEY: &[u8] = b"unastar_lodestones";
 pub const TICKING_AREA_PREFIX: &[u8] = b"tickingarea_";
 pub const STRUCTURE_PREFIX: &[u8] = b"structuretemplate_";
 
 /// Keys of the single records unastar reads and writes.
-pub const SINGLE_KEYS: [&[u8]; 8] = [
+pub const SINGLE_KEYS: [&[u8]; 10] = [
     SCOREBOARD_KEY,
     MOB_EVENTS_KEY,
     WORLD_CLOCKS_KEY,
@@ -41,6 +47,8 @@ pub const SINGLE_KEYS: [&[u8]; 8] = [
     RAIDS_KEY,
     RAIDS_NETHER_KEY,
     RAIDS_END_KEY,
+    SCHEDULE_KEY,
+    LODESTONES_KEY,
 ];
 /// Key prefixes of the record families unastar reads and writes.
 pub const PREFIXES: [&[u8]; 2] = [TICKING_AREA_PREFIX, STRUCTURE_PREFIX];

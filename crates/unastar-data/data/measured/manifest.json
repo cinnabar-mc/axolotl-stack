@@ -7867,6 +7867,11 @@
      "sha256": "be639f97e0b00c6cbb5840b6f48014c6ac600b71a5f09fd21c1b75ba18f4f720"
     },
     {
+     "path": "technical/fire_ages_3.json",
+     "rows": 120,
+     "sha256": "5ccf90255d6cde2da8c55b08aca909184fcb063ffc647195ea9a966dd8a02048"
+    },
+    {
      "path": "technical/flyers.json",
      "rows": 18,
      "sha256": "a4f05356200150255e386c147a79b8a62ef1e377fcb01fdd00308472960ef900"

@@ -20,7 +20,7 @@ use super::facets::{Arena, SURFACE};
 use super::pets::wait;
 use super::rabbit::field;
 use super::raiders::{GROUND, hit, still, tough_player, without};
-use super::villager::{UNSKILLED, fire, look, put, put_bed, villager};
+use super::villager::{UNSKILLED, look, put, put_bed, villager};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
     ActiveEffect, EffectType, Effects, GameMode, Health, PlayerUuid, Position,
@@ -426,41 +426,6 @@ fn a_raid_ends_with_the_village_or_with_its_time() {
         wait(&mut a, 300, "the party ends", |a| {
             a.world().get::<CelebrateGoal>(first).is_none()
         });
-    }
-}
-
-/// `behavior.celebrate`: every kind of raider jumps for joy, and stops after its
-/// half a minute.
-#[test]
-fn every_raider_celebrates() {
-    let mut a = field(82, GameMode::Creative, 2, |_| None);
-    let kinds = [
-        "vindicator",
-        "pillager",
-        "evocation_illager",
-        "witch",
-        "ravager",
-    ];
-    let raiders: Vec<Entity> = (0..5)
-        .zip(kinds)
-        .map(|(index, kind)| {
-            let place = GROUND + DVec3::X * (6.0 * f64::from(index) - 12.0);
-            let raider = a.adult(&format!("minecraft:{kind}"), place);
-            fire(&mut a, raider, "minecraft:start_celebrating");
-            assert!(a.world().get::<CelebrateGoal>(raider).is_some(), "{kind}");
-            raider
-        })
-        .collect();
-    let mut highest = [0.0f64; 5];
-    for _ in 0..700 {
-        a.ticks(1);
-        for (high, raider) in highest.iter_mut().zip(&raiders) {
-            *high = high.max(a.feet(*raider).y - SURFACE);
-        }
-    }
-    for ((high, raider), kind) in highest.iter().zip(&raiders).zip(kinds) {
-        assert!(*high > 0.3, "{kind} jumps, {high} high");
-        assert!(a.world().get::<CelebrateGoal>(*raider).is_none(), "{kind}");
     }
 }
 

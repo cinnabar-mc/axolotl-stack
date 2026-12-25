@@ -87,6 +87,38 @@ pub(super) fn schedule_gravity_checks(world: &mut World, pos: IVec3) {
     }
 }
 
+fn now(world: &World) -> u64 {
+    world
+        .get_resource::<TickCounter>()
+        .map_or(0, |tick| tick.current)
+}
+
+/// The blocks that wait for their look, and the ticks until it (`super::waits`). Every
+/// block write asks for looks; only those at a block that may fall are worth keeping.
+pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
+    let now = now(world);
+    let checks = world.get_resource::<GravityChecks>();
+    let queue = checks.map_or(&[][..], |checks| &checks.queue);
+    let may_fall = |pos: IVec3| {
+        let registry = &world.get_resource::<BlockRegistryResource>()?.0;
+        registry.get_by_runtime_id(world.block_at(pos)?).map(falls)
+    };
+    queue
+        .iter()
+        .filter(|(pos, _)| may_fall(*pos) == Some(true))
+        .map(|&(pos, due)| (pos, due.saturating_sub(now)))
+        .collect()
+}
+
+/// Look at the blocks of a chunk that loaded once those ticks are over.
+pub(super) fn resume(world: &mut World, waiting: &[(IVec3, u64)]) {
+    let now = now(world);
+    let mut checks = world.get_resource_or_init::<GravityChecks>();
+    for &(pos, ticks) in waiting {
+        checks.schedule(pos, now + ticks);
+    }
+}
+
 /// Whether a falling block can fall into `pos` (the cell is replaceable).
 pub(crate) fn is_free(world: &World, pos: IVec3) -> bool {
     let Some(state) = world.block_at(pos) else {
@@ -376,6 +408,23 @@ mod tests {
             *blocks::SAND,
             "landed on the stone floor"
         );
+    }
+
+    /// Suspicious sand breaks where it lands, and nothing drops.
+    #[test]
+    fn suspicious_sand_breaks_where_it_lands() {
+        let (mut world, chunk) = world();
+        let sand = BlockRegistry::vanilla()
+            .default_state_id_by_name("minecraft:suspicious_sand")
+            .unwrap();
+        set_block(&mut world, IVec3::new(8, 66, 8), sand, false);
+        run(&mut world, 60);
+        for y in 61..=66 {
+            assert_eq!(block(&world, chunk, y), *blocks::AIR, "{y}");
+        }
+        assert_eq!(world.query::<&FallingBlock>().iter(&world).count(), 0);
+        let mut items = world.query_filtered::<(), With<DroppedItem>>();
+        assert_eq!(items.iter(&world).count(), 0);
     }
 
     #[test]

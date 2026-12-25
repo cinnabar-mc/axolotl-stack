@@ -87,6 +87,7 @@ fn a_spawn_egg_makes_the_baby_of_the_mobs_offspring_pair() {
         "minecraft:dolphin",
         "minecraft:frog",
         "minecraft:glow_squid",
+        "minecraft:happy_ghast",
         "minecraft:mule",
         "minecraft:skeleton_horse",
         "minecraft:sniffer",
@@ -105,9 +106,12 @@ fn a_spawn_egg_makes_the_baby_of_the_mobs_offspring_pair() {
 fn a_piston_pushes_resting_projectiles() {
     for identifier in [
         "minecraft:arrow",
+        "minecraft:breeze_wind_charge_projectile",
+        "minecraft:dragon_fireball",
         "minecraft:egg",
         "minecraft:ender_pearl",
         "minecraft:fireball",
+        "minecraft:fishing_hook",
         "minecraft:lingering_potion",
         "minecraft:llama_spit",
         "minecraft:small_fireball",
@@ -115,6 +119,8 @@ fn a_piston_pushes_resting_projectiles() {
         "minecraft:splash_potion",
         "minecraft:thrown_trident",
         "minecraft:wind_charge_projectile",
+        "minecraft:wither_skull",
+        "minecraft:wither_skull_dangerous",
         "minecraft:xp_bottle",
     ] {
         let mut a = floor(601, Difficulty::Normal, GameMode::Creative);
@@ -197,27 +203,29 @@ fn a_skeleton_horse_jumps_up_a_block() {
     assert!(climbed, "it is at {}", a.feet(horse));
 }
 
-/// `persistent`: a copper golem stays however far the players are, even with a
-/// zombie's `despawn` rules (it has none of its own); without the component
-/// those take it.
+/// `persistent`: a copper golem and an ender dragon stay however far the players
+/// are, even with a zombie's `despawn` rules (they have none of their own);
+/// without the component those take them.
 #[test]
-fn a_copper_golem_never_despawns() {
-    let mut a = field(604, GameMode::Creative, 1, |_| None);
-    let golem = a.adult("minecraft:copper_golem", GROUND);
-    let zombie = a.adult("minecraft:zombie", GROUND + DVec3::Z * 4.0);
-    let mortal = a.adult("minecraft:copper_golem", GROUND - DVec3::Z * 4.0);
-    let world = a.world();
-    let rules = world.get::<DespawnConfig>(zombie).unwrap().clone();
-    let inactivity = Inactivity::starting_now(world);
-    for golem in [golem, mortal] {
-        world.entity_mut(golem).insert((rules.clone(), inactivity));
+fn persistent_mobs_never_despawn() {
+    for identifier in ["minecraft:copper_golem", "minecraft:ender_dragon"] {
+        let mut a = field(604, GameMode::Creative, 1, |_| None);
+        let kept = a.adult(identifier, GROUND);
+        let zombie = a.adult("minecraft:zombie", GROUND + DVec3::Z * 4.0);
+        let mortal = a.adult(identifier, GROUND - DVec3::Z * 4.0);
+        let world = a.world();
+        let rules = world.get::<DespawnConfig>(zombie).unwrap().clone();
+        let inactivity = Inactivity::starting_now(world);
+        for mob in [kept, mortal] {
+            world.entity_mut(mob).insert((rules.clone(), inactivity));
+        }
+        world.entity_mut(mortal).remove::<Persistent>();
+        a.move_player(DVec3::new(200.5, SURFACE, 0.5));
+        a.ticks(2);
+        assert!(a.world().get_entity(zombie).is_err(), "a zombie goes");
+        assert!(a.world().get_entity(mortal).is_err(), "so does this one");
+        assert!(a.world().get_entity(kept).is_ok(), "{identifier}");
     }
-    world.entity_mut(mortal).remove::<Persistent>();
-    a.move_player(DVec3::new(200.5, SURFACE, 0.5));
-    a.ticks(2);
-    assert!(a.world().get_entity(zombie).is_err(), "a zombie goes");
-    assert!(a.world().get_entity(mortal).is_err(), "so does this golem");
-    assert!(a.world().get_entity(golem).is_ok());
 }
 
 /// `behavior.avoid_mob_type`: each illager backs off from a creaking.

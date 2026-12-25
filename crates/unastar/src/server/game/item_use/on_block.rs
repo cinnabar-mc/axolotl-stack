@@ -369,24 +369,9 @@ fn flatten(world: &mut World, ctx: &Use) -> bool {
         ctx.block_name(),
         "minecraft:campfire" | "minecraft:soul_campfire"
     ) {
-        let Some(out) = ctx
-            .block
-            .with_state_value(ctx.state, "extinguished", StateValue::Byte(1))
-            .filter(|out| *out != ctx.state)
-        else {
+        if !put_out_clicked(world, ctx, Some(ctx.player)) {
             return false;
-        };
-        // BDS sends the campfire's actor data after its block and plays the
-        // sound at the block's corner (tool-use capture).
-        set_block(world, ctx.clicked, out, false);
-        at_block(world, ctx.clicked, GameEvent::BlockChange, Some(ctx.player));
-        announce_campfire(world, ctx.clicked);
-        ctx.sound(
-            Some(ctx.player),
-            ctx.clicked.as_dvec3(),
-            "extinguish.fire",
-            -1,
-        );
+        }
         wear_and_answer(world, ctx);
         return true;
     }
@@ -611,11 +596,12 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
     }
     .filter(|lit| *lit != ctx.state);
     // A lit candle and a waterlogged one take nothing: no fire above it, no
-    // sound (BDS 1.26.51 `data/measured/candles/candles_lit.json`).
+    // sound (BDS 1.26.51 `data/measured/candles/candles_lit.json`). A campfire in
+    // water does not either.
     let waterlogged = crate::server::game::blocks::layer_at(world, ctx.clicked)
         .and_then(|layer| ctx.registry.liquid_state(layer))
         .is_some_and(|liquid| liquid.kind == LiquidKind::Water);
-    if lightable == Some(Lightable::Candle) && (lit.is_none() || waterlogged) {
+    if lightable.is_some() && waterlogged || lightable == Some(Lightable::Candle) && lit.is_none() {
         return false;
     }
     let (pos, state) = match lit {
@@ -706,6 +692,32 @@ pub(crate) fn wax_at(world: &mut World, pos: IVec3) -> bool {
         copper::wax(ctx.block.id)
             .is_some_and(|waxed| change_copper(world, ctx, waxed, LEVEL_EVENT_WAX_ON))
     })
+}
+
+/// Put out the clicked campfire, for `player` if one does it; whether it burned.
+fn put_out_clicked(world: &mut World, ctx: &Use, player: Option<Entity>) -> bool {
+    let out = ctx
+        .block
+        .with_state_value(ctx.state, "extinguished", StateValue::Byte(1))
+        .filter(|out| *out != ctx.state);
+    let Some(out) = out else {
+        return false;
+    };
+    // BDS sends the campfire's actor data after its block and plays the
+    // sound at the block's corner (tool-use capture).
+    set_block(world, ctx.clicked, out, false);
+    at_block(world, ctx.clicked, GameEvent::BlockChange, player);
+    announce_campfire(world, ctx.clicked);
+    ctx.sound(player, ctx.clicked.as_dvec3(), "extinguish.fire", -1);
+    true
+}
+
+/// Water put out the campfire at `pos`, if one burns there. That it looks and
+/// sounds as with a shovel is not measured.
+pub(crate) fn put_out(world: &mut World, pos: IVec3) {
+    without_player(world, pos, |world, ctx| {
+        ctx.block_name().ends_with("campfire") && put_out_clicked(world, ctx, None)
+    });
 }
 
 /// Light the campfire or candle at `pos` with no player; whether it is lit now
