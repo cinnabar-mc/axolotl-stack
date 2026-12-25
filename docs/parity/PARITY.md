@@ -1193,6 +1193,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a mob in it takes the same, one that is immune to fire too: /damage with this cause hurts BDS's fire-immune mobs (bds-1.26.51-fire-immune-causes.json); the block itself is not measured on a mob: `minecraft:campfire`, `minecraft:soul_campfire`
 - a mob is withered the same way, by its immunities: `minecraft:wither_rose`
 - a mob on it takes the same, unless it is immune to fire: `minecraft:magma`
+- a mob over 47 blocks away is no longer one of its own (Java Edition): `minecraft:trial_spawner`
 - a mob takes the same: `minecraft:cactus`
 - a mob that falls faster than 0.08 a tick goes back up as fast as it came, as measured on players: `minecraft:slime`
 - a mob walking into a wall behind it climbs it at 0.2 a tick, by the rule measured on the player: `minecraft:cave_vines`, `minecraft:twisting_vines`, `minecraft:vine`, `minecraft:weeping_vines`
@@ -1354,7 +1355,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it turns at a random tick when the time is not its own, at the hours of the creaking heart; the others within 3 blocks, 2 up or down, follow after 5 to 10 ticks a block (Java Edition): `minecraft:closed_eyeblossom`, `minecraft:open_eyeblossom`
 - it wakes for a player within 4 blocks and sleeps beyond 4.5, looking once a second (Java Edition); BDS is only seen active beside a survival player: `minecraft:vault`
 - its actor keeps `items_to_eject`, `rewarded_players` and `state_updating_resumes_at`: `minecraft:vault`
-- its actor keeps its mob under EntityIdentifier, as an ordinary spawner, and the rest under names of ours: `minecraft:trial_spawner`
 - its block actor is that of the clean statue, the only one recorded: `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - its block actor, command included, is sent to every player who sees it: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - its light: a level of 9 at its own block, counting the sky as the time of day darkens it (measured for wheat only): `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`
@@ -1511,7 +1511,6 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 
 - a command of up to 32767 bytes and a name of up to 256 characters are taken: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - a dropped box carries at most 256 KiB of contents, the rest falls beside it (decision 0089): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
-- a mob whose chunk is unloaded or that is over 47 blocks away counts as gone: `minecraft:trial_spawner`
 - a new lodestone gets a random number above 2^30 where BDS counts up: `minecraft:lodestone`
 - a player gets 128 answers a tick about lodestones: `minecraft:lodestone`
 - a reload takes the stay of a bee indoors back by less than 30 seconds: `minecraft:bee_nest`, `minecraft:beehive`
@@ -1524,6 +1523,8 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - in a world BDS saved, a lodestone is known once its chunk was loaded here: the list of BDS has a layout nobody recorded, ours is a record of our own: `minecraft:lodestone`
 - it remembers 16 players at most: `minecraft:trial_spawner`
 - one new portal is built per tick on the whole server: `minecraft:portal`
+- what it is at is kept in a compound of ours in its actor (`unastar:trial`), which BDS does not know: `minecraft:trial_spawner`
+- while a mob of it is not to be seen, it waits until all chunks within 47 blocks are loaded with their actors, and asks for them; one that cannot be read holds nobody: `minecraft:trial_spawner`
 
 ## Items
 
