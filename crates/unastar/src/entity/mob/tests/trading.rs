@@ -2,8 +2,9 @@
 //! stack requests and the close go through the server's queues and tick.
 //!
 //! The trader is a fletcher: its first offer is always 32 sticks for an
-//! emerald, its third 26 flint for an emerald at the second tier. No BDS
-//! capture has a trade, so nothing here compares with one.
+//! emerald, its third 26 flint for an emerald at the second tier. The prices of
+//! BDS are compared in `mob::trade`; its answers to requests (`answers` of
+//! `measured/technical/trading.json`) are named where a test expects them.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -556,7 +557,8 @@ fn an_offer_is_sold_as_often_as_it_has_uses() {
         .collect();
     let results = shop.send(requests);
     assert_eq!(results[0], Status::Success);
-    assert_ne!(results[1], Status::Success);
+    // As BDS answers for an offer that is used up.
+    assert_eq!(results[1], Status::Invalidcraftresult);
     assert_eq!((shop.has(STICK), shop.has(EMERALD)), (32, 1));
     assert_eq!(shop.trades().offers[0].uses, most);
 }
@@ -711,7 +713,10 @@ fn a_villager_reaches_its_next_tier_once_its_customer_left() {
         shop.give(slot, STICK, 64);
     }
     let paid = [(hotbar(0), 64), (hotbar(1), 64), (hotbar(2), 32)];
+    // BDS: a click on the offer sells one at a time, the slots several.
     let bought = shop.buy(craft_auto(STICKS_FOR_EMERALD, 5), &paid, 5, hotbar(5));
+    assert_eq!(bought, Status::Consumedtoomuchfromslot);
+    let bought = shop.buy(craft(STICKS_FOR_EMERALD, 5), &paid, 5, hotbar(5));
     assert_eq!(bought, Status::Success);
     assert_eq!(shop.trades().experience, 10);
     shop.ticks(LEVEL_UP_TICKS + 5);

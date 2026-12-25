@@ -18,9 +18,9 @@
 //! away, when the trader is hurt, or when it may not trade any more
 //! (`behavior.trade_with_player`).
 //!
-//! No BDS capture has a trade: the packet's fields are the protocol's, what
-//! goes in them follows public servers (Geyser), and the experience a trade
-//! gives and what ends one follow the Minecraft Wiki.
+//! The offers, prices, tiers and the experience of a trade are those of BDS
+//! 1.26.51 (`measured/technical/trading.json`), which does not send the screen
+//! again while it is open. What ends a trade follows the Minecraft Wiki.
 
 use std::cell::Cell;
 
@@ -183,7 +183,7 @@ fn offers_packet(world: &World, mob: Entity, container_id: u8) -> Option<UpdateT
         container_id,
         type_: TRADE_WINDOW,
         size: 0,
-        trader_tier: trades.tier as i32,
+        trader_tier: trades.reached_tier() as i32,
         entity_unique_id: ActorUniqueId {
             actor_unique_id: wire_actor_id(world, mob),
         },
@@ -232,7 +232,7 @@ pub(crate) fn open_offers(world: &World, player: Entity) -> Vec<OpenOffer> {
                     .chain(also)
                     .collect(),
                 gives: offer.gives.clone(),
-                unlocked: offer.tier <= trades.tier,
+                unlocked: offer.tier <= trades.reached_tier(),
                 uses_left: Cell::new(offer.uses_left()),
             }
         })

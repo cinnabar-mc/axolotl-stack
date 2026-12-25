@@ -155,8 +155,8 @@ impl std::str::FromStr for Form {
     }
 }
 
-/// The id the next form gets. Ids are the server's: two plugins never share
-/// one.
+/// The id the next form gets, or whatever else a plugin shows
+/// ([`super::shown`]). Ids are the server's: two plugins never share one.
 #[derive(Resource, Debug, Default)]
 pub struct FormIds(u32);
 
@@ -164,6 +164,11 @@ impl FormIds {
     pub fn allocate(&mut self) -> u32 {
         self.0 = self.0.wrapping_add(1);
         self.0
+    }
+
+    /// Whether `id` was given to something.
+    pub fn has_given(&self, id: u64) -> bool {
+        (1..=u64::from(self.0)).contains(&id)
     }
 }
 

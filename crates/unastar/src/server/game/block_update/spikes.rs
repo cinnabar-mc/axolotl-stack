@@ -120,17 +120,19 @@ pub(crate) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
 /// The spike a click places at `pos`: hanging from a block clicked from below
 /// (`under`), else on the floor, whatever the player looks at (BDS 1.26.51, on a wall
 /// between a floor and a ceiling at pitches -60 to 60); the other way round where
-/// only that holds, and `None` where neither does.
+/// only that holds, and `None` where neither does. `merge`: it joins a tip that
+/// points at it, which a sneaking player prevents.
 pub(crate) fn placed(
     blocks: &impl BlockSource,
     pos: IVec3,
     entry: &BlockEntry,
     state: u32,
     under: bool,
+    merge: bool,
 ) -> Option<u32> {
     let hanging = [under, !under]
         .into_iter()
         .find(|&hanging| holds(blocks, pos, entry, hanging))?;
     let state = entry.with_state_value(state, "hanging", StateValue::Byte(u8::from(hanging)))?;
-    Some(thickness(blocks, pos, entry, state, true))
+    Some(thickness(blocks, pos, entry, state, merge))
 }

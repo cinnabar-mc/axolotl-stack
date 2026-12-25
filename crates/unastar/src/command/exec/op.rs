@@ -40,8 +40,8 @@ pub struct PermissionEntry {
 const NOT_PERSISTED: &str = "Missing id, won't persist permissions on disk.";
 
 /// The level a joining player gets: the one `permissions.json` stores for its
-/// XUID, else operator when the config's `operators` list that XUID. A name
-/// gives nothing.
+/// XUID, else operator when the config's `operators` list that XUID, else the
+/// config's `default_player_permission_level`. A name gives nothing.
 #[derive(Resource, Debug, Clone, Default)]
 pub struct OperatorList {
     /// XUIDs, from the config.
@@ -49,6 +49,8 @@ pub struct OperatorList {
     /// Names of the visitors without an XUID, until the server stops.
     visitors: Vec<String>,
     permissions: Vec<PermissionEntry>,
+    /// Whether whoever has no level of its own is a visitor, not a member.
+    newcomers_visit: bool,
 }
 
 impl OperatorList {
@@ -58,6 +60,22 @@ impl OperatorList {
             operators,
             visitors: Vec::new(),
             permissions: Vec::new(),
+            newcomers_visit: false,
+        }
+    }
+
+    /// Players without a level of their own join as `level`. That is never an
+    /// operator: such rights are given to somebody by name only.
+    pub fn with_newcomers(mut self, level: PermissionLevel) -> Self {
+        self.newcomers_visit = level == PermissionLevel::Visitor;
+        self
+    }
+
+    fn newcomer(&self) -> PermissionLevel {
+        if self.newcomers_visit {
+            PermissionLevel::Visitor
+        } else {
+            PermissionLevel::Member
         }
     }
 
@@ -106,18 +124,22 @@ impl OperatorList {
     }
 
     /// The level of a player with this name and the XUID its login proved.
-    /// Without one it is a member or, when it was made one, a visitor: a
+    /// Without one it is a newcomer or, when it was made one, a visitor: a
     /// name anybody can choose may cost rights and never gives any.
     pub fn level(&self, name: &str, xuid: Option<&str>) -> PermissionLevel {
         let Some(xuid) = xuid.filter(|xuid| !xuid.is_empty()) else {
             return if self.visitors.iter().any(|v| v.eq_ignore_ascii_case(name)) {
                 PermissionLevel::Visitor
             } else {
-                PermissionLevel::Member
+                self.newcomer()
             };
         };
         self.stored(xuid).unwrap_or_else(|| {
-            PermissionLevel::from_operator(self.operators.iter().any(|operator| operator == xuid))
+            if self.operators.iter().any(|operator| operator == xuid) {
+                PermissionLevel::Operator
+            } else {
+                self.newcomer()
+            }
         })
     }
 
@@ -560,6 +582,24 @@ mod tests {
         );
         assert_eq!("operator".parse(), Ok(PermissionLevel::Operator));
         assert_eq!(PermissionLevel::Visitor.to_string(), "visitor");
+    }
+
+    /// Who has no level of its own gets the config's, by XUID or not; a stored
+    /// level and the list of operators go before it.
+    #[test]
+    fn newcomers_get_the_configured_level() {
+        use PermissionLevel::{Member, Operator, Visitor};
+        for newcomer in [Member, Visitor] {
+            let mut list = OperatorList::new(vec!["1".into()]).with_newcomers(newcomer);
+            list.store("2", Member);
+            let level = |xuid| list.level("Alex", xuid);
+            assert_eq!(
+                [Some("1"), Some("2"), Some("3"), None].map(level),
+                [Operator, Member, newcomer, newcomer]
+            );
+        }
+        let list = OperatorList::new(Vec::new()).with_newcomers(Operator);
+        assert_eq!(list.level("Alex", Some("3")), Member, "never an operator");
     }
 
     #[test]

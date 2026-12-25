@@ -1162,8 +1162,9 @@ fn generated_loot_enchants_its_books() {
             ..Default::default()
         };
         let table = unastar_data::loot::get(TABLE).unwrap();
-        // The first seed that rolls an enchanted book.
-        let seed = (0..200i64)
+        // The first seed that rolls an enchanted book; 0 stands for none, and one is
+        // drawn for the chest.
+        let seed = (1..200i64)
             .find(|seed| {
                 let mut rng = rand::rngs::StdRng::seed_from_u64(*seed as u64);
                 unastar_rules::loot::roll(unastar_data::loot::vanilla(), table, &context, &mut rng)

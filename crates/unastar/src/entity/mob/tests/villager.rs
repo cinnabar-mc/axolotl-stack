@@ -16,13 +16,15 @@ use super::pets::{decode, encode, flag, wait};
 use super::raiders::{GROUND, data, health, hit, still, tough_player, without};
 use super::spawnable_facets::oak_door_halves;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{ActiveEffect, EffectType, GameMode, Position};
+use crate::entity::components::{
+    ActiveEffect, EffectType, GameMode, Health, PhysicsBody, Position,
+};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::effects;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::village::{MingleGoal, SleepGoal, WorkComposterGoal, WorkGoal};
 use crate::entity::mob::components::{
-    EnvironmentSensorConfig, RandomStrollGoal, SelfEvent, TransformationDue,
+    EnvironmentSensorConfig, RandomStrollGoal, RangedAttackGoal, SelfEvent, TransformationDue,
 };
 use crate::entity::mob::events::{fire_named, is_family};
 use crate::entity::mob::gear::inventory::MobInventory;
@@ -383,8 +385,9 @@ fn villagers_work_meet_and_sleep_by_the_clock() {
     });
 }
 
-/// `behavior.sleep`: at night a villager lies in the bed it claimed, which is
-/// taken then. A click on the bed and a blow wake it, the morning too.
+/// `behavior.sleep`: at night a villager lies in the bed it claimed, as BDS
+/// 1.26.51's did: 0.6 up, 1 wide and 0.3 high, the bed not marked as taken. A click
+/// on the bed and a blow wake it. The morning does at once, and heals it.
 #[test]
 fn a_villager_sleeps_in_its_bed_until_it_is_woken() {
     let mut a = village(8, NIGHT);
@@ -393,15 +396,21 @@ fn a_villager_sleeps_in_its_bed_until_it_is_woken() {
     put_bed(&mut a, head);
     look(&mut a, mob);
     let asleep = |a: &mut Arena| a.world().get::<Asleep>(mob).is_some();
-    let taken = |a: &mut Arena| {
+    let size = |a: &mut Arena| {
+        let body = a.world().get::<PhysicsBody>(mob).unwrap();
+        (body.width as f32, body.height as f32)
+    };
+    let marked = |a: &mut Arena| {
         let state = a.world().block_at(head).unwrap();
         let entry = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
         entry.state_value(state, "occupied_bit") == Some(StateValue::Byte(1))
     };
     wait(&mut a, 600, "the villager sleeps", asleep);
-    assert!(flag(&mut a, mob, actor_flags::SLEEPING) && taken(&mut a));
+    assert!(flag(&mut a, mob, actor_flags::SLEEPING) && !marked(&mut a));
     let bed = head.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
-    assert!(a.feet(mob).distance(bed) < 0.6, "at {}", a.feet(mob));
+    let lies = a.feet(mob) - bed;
+    assert!((lies - DVec3::Y * 0.6).length() < 1e-6, "at {lies}");
+    assert_eq!(size(&mut a), (1.0, 0.3));
 
     // The click is one by day, or the player would lie down there itself.
     let player = a.player;
@@ -417,14 +426,21 @@ fn a_villager_sleeps_in_its_bed_until_it_is_woken() {
     let blow = hit(1.0, ActorDamageCause::EntityAttack, None);
     hurt_mob(a.world(), mob, blow);
     wait(&mut a, 5, "the blow wakes it", |a| !asleep(a));
-    assert!(!taken(&mut a), "its bed is free");
+    let health = |a: &mut Arena| a.world().get::<Health>(mob).unwrap().current;
+    assert_eq!(health(&mut a), 19.0);
 
     wait(&mut a, 600, "it sleeps again", asleep);
-    crate::world::clock::set_time(a.world(), 24_000 + WORK);
-    wait(&mut a, SCHEDULE + 20, "the morning wakes it", |a| {
-        !asleep(a)
-    });
-    assert!(!taken(&mut a), "its bed is free in the morning");
+    a.ticks(50);
+    assert_eq!(health(&mut a), 19.0, "it does not heal asleep");
+    crate::world::clock::set_time(a.world(), 24_000);
+    a.ticks(1);
+    assert!(!asleep(&mut a), "the morning wakes it");
+    assert_eq!(health(&mut a), 20.0);
+    assert_eq!(size(&mut a), (0.6, 1.9));
+    let beside = (a.feet(mob) - bed).with_y(0.0).length();
+    assert!((0.9..1.5).contains(&beside), "{beside} from the pillow");
+    a.ticks(200);
+    assert!(!asleep(&mut a), "it does not lie down again");
 }
 
 /// `behavior.work`, `trade_resupply`: a villager walks to its job site and
@@ -509,8 +525,8 @@ fn comes_through_the_door(a: &mut Arena, mob: Entity) {
 }
 
 /// `annotation.open_door`: a villager on its way to bed opens the oak door of
-/// the wall between them and closes it behind it; so does a piglin brute after
-/// a player.
+/// the wall between them and closes it behind it; so do a piglin brute, a piglin,
+/// an evoker and a copper golem after a player.
 #[test]
 fn mobs_open_a_door_on_their_way_and_close_it_behind_them() {
     let mut a = house(11, GameMode::Creative);
@@ -528,6 +544,23 @@ fn mobs_open_a_door_on_their_way_and_close_it_behind_them() {
     let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
     hurt_mob(a.world(), brute, blow);
     comes_through_the_door(&mut a, brute);
+
+    // The other openers, sent after the player as the brute goes.
+    for identifier in [
+        "minecraft:piglin",
+        "minecraft:evocation_illager",
+        "minecraft:copper_golem",
+    ] {
+        let mut a = house(22, GameMode::Survival);
+        tough_player(&mut a);
+        a.move_player(DVec3::new(9.5, SURFACE, 0.5));
+        let mob = a.adult(identifier, GROUND);
+        a.world()
+            .entity_mut(mob)
+            .remove::<(EnvironmentSensorConfig, RangedAttackGoal)>();
+        super::row_facets::borrow_hunt(&mut a, mob, "minecraft:piglin_brute");
+        comes_through_the_door(&mut a, mob);
+    }
 }
 
 /// `behavior.move_towards_dwelling_restriction`: a villager far from its bed

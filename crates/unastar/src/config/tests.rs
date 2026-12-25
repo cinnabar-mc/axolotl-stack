@@ -84,6 +84,32 @@ fn operators_that_are_not_xuids_are_refused() {
     }
 }
 
+/// The level of newcomers reaches the server; making all of them operators does
+/// not load.
+#[test]
+fn newcomers_are_members_or_visitors() {
+    use crate::command::exec::PermissionLevel;
+    let config = |level: &str| -> UnastarConfig {
+        toml_edit::de::from_str(&format!(
+            "{VOID_WORLD}[server]\ndefault_player_permission_level = \"{level}\"\n"
+        ))
+        .unwrap()
+    };
+    for (name, level) in [
+        ("member", PermissionLevel::Member),
+        ("visitor", PermissionLevel::Visitor),
+    ] {
+        let config = config(name);
+        config.validate().unwrap();
+        assert_eq!(
+            config.server_config().default_player_permission_level,
+            level
+        );
+    }
+    let error = config("operator").validate().unwrap_err();
+    assert!(error.contains("server.operators"), "{error}");
+}
+
 /// Without `java-worldgen` the default (Java-style) world is refused with an error that
 /// names the feature and the jar, instead of starting a world without structures.
 #[cfg(not(feature = "java-worldgen"))]

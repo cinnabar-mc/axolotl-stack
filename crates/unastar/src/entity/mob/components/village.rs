@@ -50,6 +50,8 @@ pub struct EconomyTradeConfig {
     pub cured_discount: [i32; 2],
     /// The lowest each of them goes.
     pub max_cured_discount: [i32; 2],
+    /// The minor gossip a cure nearby adds, negative, and the lowest it goes.
+    pub nearby_cured_discount: [i32; 2],
     /// The trades stay with the mob when it transforms.
     pub persist_trades: bool,
 }
@@ -77,8 +79,10 @@ pub enum DwellerRole {
     Inhabitant,
     /// It guards the village: the iron golem one made.
     Defender,
-    /// `hostile` (raiders) and `passive` (cats): read, without effect yet.
-    Other,
+    /// It lives there but does nothing for it: the cat.
+    Passive,
+    /// `hostile`: a raider, whose village is its raid's (`mob::raid`).
+    Hostile,
 }
 
 /// `minecraft:behavior.trade_with_player`: the mob stands still for its
@@ -109,6 +113,9 @@ pub struct SleepGoal {
     pub cooldown_ticks: u64,
     /// Ticks before it tries again when it does not reach its bed.
     pub timeout_ticks: u64,
+    /// The width and height of its box asleep, and how high it lies.
+    pub sleeping_box: (f32, f32),
+    pub height: f64,
 }
 
 /// `minecraft:behavior.work` and `minecraft:behavior.work_composter`: the mob
@@ -124,6 +131,8 @@ pub struct WorkGoal {
     pub in_rain: bool,
     /// With this many ticks of work left or fewer, rain does not stop it.
     pub rain_tolerance: u32,
+    /// Ticks between two sounds of its work, at least and at most.
+    pub sound_ticks: Option<(u64, u64)>,
 }
 
 /// The farmer's [`WorkGoal`], a component of its own as the packs give it one.
@@ -217,7 +226,8 @@ pub fn register_component_kinds(
         role: match b.dweller_role.as_str() {
             "inhabitant" => DwellerRole::Inhabitant,
             "defender" => DwellerRole::Defender,
-            _ => DwellerRole::Other,
+            "passive" => DwellerRole::Passive,
+            _ => DwellerRole::Hostile,
         },
         can_find_poi: b.can_find_poi,
         profession: b.preferred_profession.as_deref().map(Arc::from),
@@ -245,6 +255,8 @@ pub fn register_component_kinds(
         controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
         cooldown_ticks: ticks(b.cooldown_time),
         timeout_ticks: ticks(b.timeout_cooldown),
+        sleeping_box: (b.sleep_collider_width, b.sleep_collider_height),
+        height: f64::from(b.sleep_y_offset),
     })?;
     insert(builder, |b: body::BehaviorWork| {
         Ok::<_, VillageError>(WorkGoal {
@@ -255,6 +267,10 @@ pub fn register_component_kinds(
             on_arrival: arrival(&b.on_arrival)?,
             in_rain: b.can_work_in_rain,
             rain_tolerance: b.work_in_rain_tolerance.max(0) as u32,
+            sound_ticks: u64::try_from(b.sound_delay_min)
+                .ok()
+                .zip(u64::try_from(b.sound_delay_max).ok())
+                .filter(|(least, most)| 0 < *least && least <= most),
         })
     })?;
     insert(builder, |b: body::BehaviorWorkComposter| {
@@ -268,6 +284,7 @@ pub fn register_component_kinds(
                 on_arrival: arrival(&b.on_arrival)?,
                 in_rain: b.can_work_in_rain,
                 rain_tolerance: b.work_in_rain_tolerance.max(0) as u32,
+                sound_ticks: None,
             },
         })
     })?;
@@ -311,6 +328,7 @@ fn compile_trades(b: &body::EconomyTradeTable) -> Result<Option<EconomyTradeConf
         display_name: Arc::from(b.display_name.as_str()),
         cured_discount: b.cured_discount.pair(),
         max_cured_discount: b.max_cured_discount.pair(),
+        nearby_cured_discount: [b.nearby_cured_discount, b.max_nearby_cured_discount],
         persist_trades: b.persist_trades,
     }))
 }

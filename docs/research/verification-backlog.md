@@ -60,7 +60,7 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | 27 | [I1](#i1-thrown-things) thrown things | 13 (12) | 0 (0) | 41 (41) | 2 | yes, with new scripts |
 | 28 | [I3](#i3-stations-maps-and-the-crafting-grid) stations, maps, crafting grid | 8 (11) | 0 (0) | 27 (51) | 3 | lacks requests |
 | 29 | [I2](#i2-blows) blows | 5 (6) | 0 (0) | 20 (24) | 2 | yes, with new items |
-| 30 | [B8](#b8-shelves) shelves | 13 | 0 | 4 | 2 | lacks a click position |
+| 30 | [B12](#b12-shelves) shelves | 13 | 0 | 4 | 2 | lacks a click position |
 | 31 | [I4](#i4-bundles) bundles | 18 | 0 | 5 | 5 | lacks dynamic containers |
 | 32 | [B9](#b9-bookshelves-pots-and-brushes) bookshelves, pots, brushes | 5 | 0 | 12 | 2 | lacks a click position |
 | 33 | [I5](#i5-spears-and-thrown-tridents) spears, tridents | 21 | 0 | 10 | 2 | yes, with new items |
@@ -136,6 +136,15 @@ Two kinds of rows need **no session**:
 - **Settles:** `items/*/block_placer`, `entity_placer`, `spawn_egg`, and the holders of the plant blocks.
 - **Client:** can do it (`use`, `use-on`, `select`). Only case lists have to be written. Pick-block is a packet it cannot send yet (row
   `GuiDataPickItemPacket` alone).
+
+### I6. What a creative client may name
+
+- **Set up:** a creative operator with an empty inventory, server-authoritative inventory as always.
+- **Do:** the old slot transaction (`InventoryTransaction`, a creative source and a slot of window 0) with a stone, with `minecraft:element_1`, with a double slab, and with a lime shulker box that
+  holds 64 diamonds; then `CraftCreative` with entry numbers 0, 1980, 1981 and 4294967295.
+- **Record:** the slot afterwards, `InventoryContent`, `ItemStackResponse` with its status.
+- **Settles:** whether ours is right to refuse all but listed and held stacks (`inventory/mod.rs`, `may_name`).
+- **Client:** needs a raw packet, as the sessions of `docs/research/privilege-audit.md` do.
 
 ### B3. Break every block
 
@@ -498,7 +507,8 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 
 - **Set up:** `technical.py` groups `villages`, `village_player`, `night`, `cure` and `trading` are there; the player must stay within 128 blocks, or nobody takes a job.
 - **Do:** a villager with a bed and a job site 15, 16, 17, 33 and 49 blocks away and 3 to 6 up or down; a job site without a bed; two villagers and one bed; a bed behind a wall. A village of two beds, then a third 32 and 33 blocks outside its bounds, and beds at 65, 80, 96 and 97: the saved `VILLAGE` records after each. 20 beds and 10 villagers: when and where golems come, with 7 and 8 working, one homeless.
-  A player who hits a villager 14 and 15 times. Two villagers with bread and 2, 3, 4 beds. A farmer's day. `UpdateTrade` when fresh, after 1, 8 and 16 uses, a restock, a cure, with Hero of the Village I and V; each refused trade. Generated villages: who lives there; cats; a trader and its llamas.
+  A player who hits a villager 14 and 15 times. Two villagers with bread and 2, 3, 4 beds. A farmer's day. `UpdateTrade` when fresh, after 1, 8 and 16 uses, a restock, a cure, with Hero of the Village I and V; each refused trade. Generated villages: who lives there; a trader and its llamas.
+  Cats: 4, 8, 20 and 24 owned beds, how many come, where and how often, with a tamed one in the village; a black cat at midnight. A tamed cat 5 and 14 blocks from its sleeping owner: its place, flags and yaw, through a skipped night and an owner that gets up early, 30 mornings for the present. A villager without work for a day; a librarian with a bookshelf 2 and 4 blocks away; one in the open at dusk and in rain; two children for a day; a golem's night among three places; a fox 20 blocks outside a village at night: positions each tick. Which sound each job site makes at work. Two villages that grow until their bounds meet, and the `VILLAGE` records then. A cure with traders 8, 16, 32 and 64 blocks away: their `UpdateTrade`. A villager's way across grass beside a path, and over or round one block.
 - **Record:** entities each tick, `UpdateTrade`, the village records.
 - **Do too:** a wandering trader (`minecraft:scheduled`) whose first llama a player tamed by riding it on its lead and gave a chest with 10 stone, the second as it came; `minecraft:start_despawn`, the player 30 blocks away: is the tamed one still there, on a lead or off it, does its chest or a lead drop; then the player 60 blocks away.
 - **Settles:** `villager_v2`, `iron_golem`, `mobs.villages`, `crafting.trading`; M8 of the technical list.
@@ -550,7 +560,16 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Settles:** the four guesses in every `*bundle/bundle` row, `ContainerRegistryCleanupPacket`, and [decision 0143](../decisions/0143-name-a-bundles-container-by-its-stack-id.md).
 - **Client:** cannot name a dynamic container yet. The unmodified game through the relay can.
 
-### B8. Shelves
+### B13. Vaults
+
+- **Set up:** a vault and an ominous one on a floor, nobody within 20 blocks.
+- **Do:** walk a survival player up to each in steps of a quarter block and away again, from the side and from above; the same as spectator, in creative and dead; then use a trial key, a second one, and an
+  ominous key on the wrong vault.
+- **Record:** `vault_state` tick by tick with the player's place, `BlockActorData`, sounds, what comes out.
+- **Settles:** from where and how fast a vault wakes and sleeps (`block_update/vault.rs`: 4 and 4.5 blocks, once a second), and what keys do.
+- **Client:** can do it.
+
+### B12. Shelves
 
 - **Set up:** the `placements` job: an oak shelf in each of the four directions, a hopper above and one below another; five shelves in a row with a lever behind each; a comparator behind one.
 - **Do:** with 5 stone in the hand click the front at 0.1, 0.3, 0.34, 0.5, 0.66, 0.7 and 0.9 across and at 0.2, 0.26, 0.5, 0.74 and 0.8 up; with 3 stone on a third that has 5; with an empty hand; sneaking; in
@@ -571,7 +590,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Record:** `books_stored` and the comparator for each place; `BlockActorData` with its keys; the pot's `animation`; `brushed_progress` tick by tick, how often the client sends a click while the button is
   held, sounds, the brush's wear and where the find falls.
 - **Settles:** `chiseled_bookshelf`, `decorated_pot`, `suspicious_*`, `brush/brush` and `brush/durability`.
-- **Client:** needs a click position (as B8); holding a button on a block has to be seen from the unmodified game.
+- **Client:** needs a click position (as B12); holding a button on a block has to be seen from the unmodified game.
 
 ### I5. Spears and thrown tridents
 

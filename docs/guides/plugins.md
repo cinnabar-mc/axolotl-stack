@@ -83,6 +83,26 @@ button the form has, `true` or `false`, or one value per line of a `custom_form`
 the form or its client sent anything else; `busy` when another screen was open. A form shown from a chat callback meets
 the chat still open, so show it again on `busy`, as the example plugin's `!warp` does. A player that leaves answers nothing (`on-player-quit` comes instead).
 
+### What only one player sees
+
+These calls change what one client shows and nothing in the world. Each goes out when the callback returns, in the order asked, and is forgotten when
+the player leaves. A wrong value (a number that is not finite, a text too long, an id the server never gave) returns an error and sends nothing.
+
+| Calls | What they do |
+| --- | --- |
+| `send-toast` | A title and a line at the top of the screen |
+| `update-data`, `show-screen`, `close-screen`, `reload-screens` | Data-driven screens of a resource pack. Send the data first; the host counts the changes |
+| `draw-shape`, `change-shape`, `remove-shapes` | Lines, boxes, texts and other shapes in the dimension the player is in, also attached to an actor |
+| `add-volume`, `remove-volume` | A box with a fog of its own |
+| `play-sound`, `change-sound` | A sound that can be faded, paused, sought or stopped by its id |
+| `shift-texture`, `override-graphics` | Texture shifts and Vibrant Visuals settings |
+| `get-near-actors`, `override-property`, `clear-property-overrides` | Another value of an actor's synced property, for this player |
+| `send-script-message` | A message to a script on the client |
+| `set-presence`, `send-party-cookie` | What friends see the player play; the place a party goes to |
+
+The example plugin's `!mark` draws a frame with a sound and a toast, its `!coldcow` shows a cow in another coat. What a client answers to a
+data-driven screen (its closing and its data) reaches no plugin yet.
+
 `get-tps` reports ticks per second measured over the last 100 server ticks,
 capped at the nominal 20; before two ticks have run it reports 20. `get-game-mode`
 reads the player's current game mode.

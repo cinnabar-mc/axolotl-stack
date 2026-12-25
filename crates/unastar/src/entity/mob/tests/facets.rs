@@ -21,9 +21,10 @@ use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
+use crate::entity::mob::components::warden::DigGoal;
 use crate::entity::mob::components::{
-    EnvironmentSensorConfig, RandomLookAroundGoal, RandomStrollGoal, SpawnEntityConfig,
-    SpawnEntityTimers, TeleportConfig, TrailConfig,
+    EnvironmentSensorConfig, HurtOnConditionConfig, RandomLookAroundGoal, RandomStrollGoal,
+    SpawnEntityConfig, SpawnEntityTimers, TeleportConfig, TrailConfig,
 };
 use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment, equipment_count};
 use crate::entity::mob::state::{AttackTarget, Dead, Persistent};
@@ -497,6 +498,9 @@ fn listed_mobs_jump_a_block_to_reach_a_stroll_target() {
         "minecraft:pillager",
         "minecraft:vindicator",
         "minecraft:evocation_illager",
+        "minecraft:ravager",
+        "minecraft:warden",
+        "minecraft:breeze",
         VILLAGER,
         WANDERING_TRADER,
     ] {
@@ -509,6 +513,8 @@ fn listed_mobs_jump_a_block_to_reach_a_stroll_target() {
         a.keep_living(mob);
         // A snow golem fills its pit with snow.
         a.without::<TrailConfig>(mob);
+        // A warden left alone digs itself in.
+        a.without::<DigGoal>(mob);
         let mut climbed = false;
         for _ in 0..2400 {
             a.ticks(1);
@@ -572,6 +578,7 @@ const FLOATERS: &[&str] = &[
     CREEPER,
     SPIDER,
     CAVE_SPIDER,
+    ENDERMAN,
     VILLAGER,
     WANDERING_TRADER,
 ];
@@ -595,6 +602,10 @@ fn listed_mobs_float_up_in_water() {
         // Rising at most 0.1 a tick (`v = 0.8 v − 0.02` plus the 0.04
         // impulse, as BDS's floating slime rises).
         let mob = a.adult(identifier, DVec3::new(0.5, 56.0, 0.5));
+        // Water hurts an enderman, which teleports out of it.
+        a.world()
+            .entity_mut(mob)
+            .remove::<(HurtOnConditionConfig, TeleportConfig)>();
         a.ticks(120);
         let feet = a.feet(mob);
         assert!(feet.y > 61.5, "{identifier} still sunk at {feet}");

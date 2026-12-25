@@ -1,8 +1,8 @@
 use crate::command::exec::{Kicked, kick_player};
 use crate::ecs::events::{ActionQueue, PluginAction};
 use crate::entity::components::{PlayerSession, Position, Rotation, RuntimeEntityId};
-use crate::server::game::forms;
 use crate::server::game::types::system_text;
+use crate::server::game::{forms, shown};
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::{
@@ -22,7 +22,8 @@ const MOVE_PLAYER_SOURCE_ACTOR_TYPE_PLAYER: i32 = 63;
 /// Queues what a plugin call asked for, for [`process_plugin_actions`]. A
 /// player it kicks is [`Kicked`] at once: the next tick runs players'
 /// commands before it gets to these actions, the `Disconnect` among them.
-/// Forms open and close here, as the answers they get depend on it.
+/// Forms open and close here, as the answers they get depend on it, and what a
+/// plugin shows goes out here, in the order it asked.
 pub(crate) fn queue_actions(world: &mut World, actions: Vec<PluginAction>) {
     for action in actions {
         match action {
@@ -37,6 +38,10 @@ pub(crate) fn queue_actions(world: &mut World, actions: Vec<PluginAction>) {
             }
             PluginAction::CloseForms { entity } => {
                 forms::close(world, entity);
+                continue;
+            }
+            PluginAction::Show { entity, show } => {
+                shown::show(world, entity, show);
                 continue;
             }
             _ => {}
@@ -78,7 +83,9 @@ pub fn process_plugin_actions(
         info!("Processing plugin action: {:?}", action);
         match action {
             // Done when they were queued ([`queue_actions`]).
-            PluginAction::ShowForm { .. } | PluginAction::CloseForms { .. } => {}
+            PluginAction::ShowForm { .. }
+            | PluginAction::CloseForms { .. }
+            | PluginAction::Show { .. } => {}
             PluginAction::SendMessage { entity, message } => {
                 if let Ok((_, _, _, session, _)) = players.get(entity) {
                     let packet = system_text(&message);

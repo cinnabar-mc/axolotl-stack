@@ -170,7 +170,19 @@ fn change_game_mode(world: &mut World, player: Entity, mode: GameMode, explicit:
         tick: crate::entity::components::input_tick_of(world, player),
     };
     crate::dimension::broadcast(world, &game_type.into());
+    if mode == GameMode::Spectator {
+        end_what_spectators_may_not(world, player);
+    }
     actor_data::send_changes(world, player, actor_data::Keys::All);
+}
+
+/// A spectator starts nothing with blocks or items; what `player` was doing with
+/// them ends when it becomes one: the window of a block closes, a break stops and
+/// an item in use is let go of without effect. (Ours: not measured on BDS.)
+fn end_what_spectators_may_not(world: &mut World, player: Entity) {
+    crate::server::game::close_block_window(world, player);
+    crate::server::game::blocks::abandon_break(world, player);
+    crate::server::game::item_use::stop_using(world, player);
 }
 
 #[cfg(test)]

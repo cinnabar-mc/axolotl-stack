@@ -297,8 +297,13 @@ fn step(
 
     let mut removed = false;
     let mut next_hit = 0;
+    let mut actors_done = false;
+    let mut rebound = None;
     while let Some(&(t, target)) = hits.get(next_hit) {
         next_hit += 1;
+        if actors_done && target != Target::Block {
+            continue;
+        }
         // A mob that teleports from projectiles dodges this one: it flies on.
         if let Target::Actor(actor) = target
             && crate::entity::mob::life::teleport::dodge_projectile(world, actor)
@@ -349,7 +354,23 @@ fn step(
         // A piercing arrow flies on through an actor it hurt.
         let through = matches!(target, Target::Actor(actor)
             if enchanted::pierced(world, projectile).contains(&actor));
-        if removed || !(rules.multiple_targets || through) {
+        if removed {
+            break;
+        }
+        if rules.multiple_targets || through {
+            continue;
+        }
+        if target == Target::Block {
+            break;
+        }
+        // It meets one actor only. If that sent it back its step ends there: the
+        // rest of the segment may lie behind a wall. If not, blocks still stop it.
+        actors_done = true;
+        rebound = world
+            .get::<Velocity>(projectile)
+            .filter(|now| now.0 != velocity)
+            .map(|now| (at, now.0));
+        if rebound.is_some() {
             break;
         }
     }
@@ -386,7 +407,8 @@ fn step(
     if in_water {
         enchanted::douse(world, projectile);
     }
-    let mut next = velocity
+    let (to, leaving) = rebound.unwrap_or((to, velocity));
+    let mut next = leaving
         * if in_water {
             rules.liquid_inertia
         } else {

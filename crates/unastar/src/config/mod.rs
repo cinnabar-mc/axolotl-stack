@@ -5,6 +5,7 @@
 //! - World generator/bounds settings
 //! - Spawn rules (including optional previous-position spawning)
 
+use crate::command::exec::PermissionLevel;
 use crate::protection::GameplayConfig;
 use crate::server::ServerConfig;
 use crate::world::{WorldBounds, WorldConfig, WorldGenerator};
@@ -98,6 +99,7 @@ impl UnastarConfig {
             block_network_ids: self.server.block_network_ids,
             protection: self.gameplay.resolve(),
             operators: self.server.operators.clone(),
+            default_player_permission_level: self.server.default_player_permission_level,
             online_mode: self.server.online_mode,
             allow_list: self.server.allow_list,
             // Use defaults for new fields not in config file yet
@@ -135,6 +137,14 @@ impl UnastarConfig {
                  no rights, because somebody else can take one: type `op {entry}` on the server \
                  console while the player is online; {kept}"
             ));
+        }
+        if self.server.default_player_permission_level == PermissionLevel::Operator {
+            return Err(
+                "`server.default_player_permission_level` must be \"member\" or \"visitor\": \
+                 everybody who joins would be an operator. List operators by XUID in \
+                 `server.operators`"
+                    .into(),
+            );
         }
         self.gameplay.validate()?;
         if !(1..=9).contains(&self.server.compression_level) {
@@ -264,6 +274,9 @@ pub struct ServerConfigFile {
     /// when they join. Any other entry, a name too, fails to load. Without
     /// `online_mode` no login proves an XUID, so nobody is granted it.
     pub operators: Vec<String>,
+    /// What players without a level of their own may do: "member" or "visitor",
+    /// who only looks around (BDS `default-player-permission-level`).
+    pub default_player_permission_level: PermissionLevel,
     /// Only players in `allowlist.json` may join (BDS `allow-list`);
     /// `/allowlist on|off` changes it while the server runs.
     pub allow_list: bool,
@@ -286,6 +299,7 @@ impl Default for ServerConfigFile {
             block_network_ids: crate::registry::block::BlockNetworkIds::Hashed,
             compression_level: 4,
             operators: Vec::new(),
+            default_player_permission_level: PermissionLevel::Member,
             allow_list: false,
         }
     }
