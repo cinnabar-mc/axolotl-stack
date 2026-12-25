@@ -234,7 +234,6 @@ fn condition_passes(
         }
         LootCondition::BiomeHasTag { tag, present } => ctx.biome_has_tag(tag) == *present,
         LootCondition::KilledByEntity { entity_type } => ctx.killed_by(entity_type),
-        LootCondition::DamagedByEntity { entity_type } => ctx.damaged_by(entity_type),
         LootCondition::RandomDifficultyChance { chances } => {
             let roll = rng.r#gen::<f32>();
             let difficulty = ctx
