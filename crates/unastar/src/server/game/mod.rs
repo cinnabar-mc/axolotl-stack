@@ -2462,7 +2462,7 @@ mod tests {
     #[test]
     fn the_view_streams_within_the_acknowledged_send_window() {
         use super::packet_queues::{ChunkAction, ChunkPacketQueue};
-        use crate::world::ecs::{ColumnLoads, SendWindow};
+        use crate::world::ecs::{ChunkManagerWorldExt, ColumnLoads, SendWindow};
         use jolyne::valentine::SubChunkRequestPacket;
         use jolyne::valentine::types::{
             DimensionType, SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos,
@@ -2477,6 +2477,19 @@ mod tests {
             },
             ..ServerConfig::default()
         });
+        // The view disk: dx² + dz² <= (radius + 1)². It is there before the
+        // player joins: a column waits only three seconds for its request, and
+        // a busy machine may take longer to generate them all.
+        let in_view = |(x, z): (i32, i32)| x * x + z * z <= (radius + 1) * (radius + 1);
+        let view: Vec<_> = (-radius - 1..=radius + 1)
+            .flat_map(|x| (-radius - 1..=radius + 1).map(move |z| (x, z)))
+            .filter(|&c| in_view(c))
+            .collect();
+        for &(x, z) in &view {
+            let world = server.ecs.world_mut();
+            world.get_or_create_chunk(x, z).expect("a flat column");
+        }
+        let view = view.len();
         let (outbound_tx, mut outbound_rx) = tokio::sync::mpsc::channel(4096);
         let player = server
             .spawn_player(PlayerSpawnData {
@@ -2533,12 +2546,6 @@ mod tests {
             "one window, then nothing more without requests"
         );
 
-        // The view disk: dx² + dz² <= (radius + 1)².
-        let in_view = |(x, z): (i32, i32)| x * x + z * z <= (radius + 1) * (radius + 1);
-        let view = (-radius - 1..=radius + 1)
-            .flat_map(|x| (-radius - 1..=radius + 1).map(move |z| (x, z)))
-            .filter(|&c| in_view(c))
-            .count();
         let mut received: Vec<(i32, i32)> = first.clone();
         let mut unacked = first;
         for _ in 0..100 {
