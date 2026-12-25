@@ -276,6 +276,7 @@ mod tests {
     };
     use crate::item::test_support::stack;
     use crate::item::user_data::stored_user_data;
+    use crate::world::ecs::{ChunkData, ChunkManager};
     use jolyne::valentine::McpePacketData;
 
     use super::super::actor_pick::tests::Pick;
