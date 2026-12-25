@@ -948,6 +948,19 @@ fn placeable_here(
                     || held.block_id() == BlockId::KELP
                         && name_at(position - IVec3::Y) == "minecraft:kelp")
         }
+        // On clay or moss, and in water on any dirt (public reference: BDS is
+        // only seen refusing it a flower pot).
+        "minecraft:small_dripleaf_block" => {
+            let soil = blocks
+                .block_at(position - IVec3::Y)
+                .and_then(|id| registry.get_by_runtime_id(id));
+            soil.is_some_and(|soil| {
+                matches!(
+                    soil.block_id(),
+                    BlockId::CLAY | BlockId::MOSS_BLOCK | BlockId::PALE_MOSS_BLOCK
+                ) || soil.has_tag("dirt") && is_water(registry, target, target_state)
+            })
+        }
         "minecraft:pitcher_crop" => name_at(position - IVec3::Y) == "minecraft:farmland",
         "minecraft:cocoa" => matches!(
             name_at(input.clicked),
@@ -1501,6 +1514,27 @@ mod tests {
             blocks.set(top.clicked + IVec3::Z * far, "minecraft:scaffolding");
         }
         assert!(resolve_placement(&blocks, scaffolding, &top).is_none());
+    }
+
+    #[test]
+    fn a_small_dripleaf_goes_on_clay_and_in_water_on_dirt() {
+        let dripleaf = entry("minecraft:small_dripleaf_block");
+        let foot = IVec3::new(0, 64, 0);
+        for (soil, dry, wet) in [
+            ("minecraft:clay", true, true),
+            ("minecraft:moss_block", true, true),
+            ("minecraft:dirt", false, true),
+            ("minecraft:stone", false, false),
+        ] {
+            let mut blocks = world();
+            blocks.set(foot, soil);
+            let places = |blocks: &TestBlocks| {
+                resolve_placement(blocks, dripleaf, &input(1, 1.0, 0.0)).is_some()
+            };
+            assert_eq!(places(&blocks), dry, "{soil}");
+            blocks.set(foot + IVec3::Y, "minecraft:water");
+            assert_eq!(places(&blocks), wet, "{soil} under water");
+        }
     }
 
     #[test]

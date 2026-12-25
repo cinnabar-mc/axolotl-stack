@@ -274,6 +274,34 @@ Two kinds of rows need **no session**:
 - **Settles:** the saplings, crops and climbing plants, `world.random_ticks`; its trees can replace the shapes taken from Java Edition (decision 0087).
 - **Client:** one player for dripleaf, ore and egg steps, with `move`; bone meal works through dispensers.
 
+### B5a. Blocks that act on their own
+
+What `feat/blocks-rest` built after public references; every scene settles the `provisional` of the row it names. Not in the table of sessions above:
+the script counts them once this is run again.
+
+- **Set up:** script pack, `randomtickspeed 0` but where a scene says otherwise, a dust line and a lamp at each part of a circuit.
+- **Do:**
+  - Target: arrow, trident, snowball, egg and wind charge at the middle, a quarter out and the edge of each face: the level of the dust each tick; a second hit 5 ticks after the first; dust running past it.
+  - Daylight detector, plain and inverted: `/time set` each 250 ticks, clear, in rain and thunder, under glass and a roof open at the side: `redstone_signal`, in which ticks it changes; a click by a survival and an adventure player.
+  - Trapped chest, single and double: one, two and three players look in; one disconnects: the dust beside, above and below each half.
+  - Tripwire: string broken by hand, with shears, by a piston, by TNT; a hook broken; hooks 1, 2, 40, 41 and 42 apart; hooks side by side. Each tick of both hooks.
+  - TNT with `explode_bit` broken in survival and creative, with `tntExplodes` off.
+  - Dripleaf: a leaf at each tilt beside a redstone block and a lever; each projectile; a sneaking player; the sounds. Small dripleaf clicked on clay, moss, dirt, mud and stone, dry and in water.
+  - Sponge: set into a pool of 7 x 7 x 7, beside one source, beside waterlogged stairs, kelp and coral, and water led to a dry one: the cells emptied, in which tick.
+  - Farmland: 200 falls each from 0.6, 1, 1.5 and 2 blocks of a player, a cow, a chicken and a rabbit, `mobgriefing` on and off; slab, fence, carpet, glass and leaves put on farmland and on a path.
+  - Cactus beside stone, glass, slab, fence, torch, another cactus and lava.
+  - Eyeblossoms: 100 in a field from sunset to sunrise at speed 3, in thunder: which turns when, the sounds.
+  - Dripstone at speed 100: water, lava and mud over one to twelve segments, cauldrons 1 to 12 below: levels, sounds, events; growth under water on dripstone and on stone, to the longest.
+  - Potent sulfur under 0 to 6 blocks of water, over stone, magma, lava and flowing lava: its state each second for 5 minutes; a player, a cow, an item and a boat in the water and over it: effects and speed each tick.
+  - Sea pickles whose water a bucket takes and gives back. Pale moss set 100 times beside walls one, two and three high. Scaffolding clicked on side and top, looking each way, sneaking, rows of 1 to 8. A second shelf mushroom. Cane on each soil.
+  - Allow and deny: a member and an operator, survival and creative, break, place, use a bucket, a hoe and a door 0, 1, 64 and 300 above a deny block, with an allow block between; TNT and a piston there.
+  - Slime under a cow that falls 2, 5 and 20 blocks. An item dropped into a cobweb and pushed over honey. An arrow through a cobweb.
+  - Oaks, birches and cherries, 1,000 each, grown beside a flower at 1, 2 and 3 blocks: nests, bees, height, side.
+  - Pitcher crops of every `growth`, both halves, on farmland, stone, grass and dirt, a neighbour changed on each side in turn: BDS dropped stage 2 on stone and stage 0 on grass and kept others.
+- **Record:** the blocks each tick, `LevelEvent`, sounds, the players' effects, positions each tick.
+- **Settles:** the `provisional` texts of these blocks and the row of the pitcher crop.
+- **Client:** can do it but for the third player at the trapped chest (`--also`).
+
 ### P1. Players seen by players
 
 - **Set up:** plain BDS, three clients in one process (`--also`), one operator, one member, one visitor.
