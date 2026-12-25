@@ -393,8 +393,9 @@ impl NamedSlot {
     }
 
     /// The slot, if `player` has that item in it: a use and a placement are done with
-    /// the slot they name, whatever slot is selected (BDS 1.26.51). One that names
-    /// something the player does not have there is done with what it holds.
+    /// the slot they name, whatever slot is selected (BDS 1.26.51). When something else or
+    /// nothing is there, which no capture has, a use is done with what the player holds,
+    /// and a click places nothing (`blocks::click_names_held_stack`).
     fn held_by(self, world: &World, player: Entity) -> Option<u8> {
         let inventory = world.get::<MainInventory>(player)?;
         let there = inventory.0.item(usize::from(self.slot))?.item()?;

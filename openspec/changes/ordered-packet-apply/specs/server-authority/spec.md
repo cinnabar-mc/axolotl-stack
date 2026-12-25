@@ -90,7 +90,7 @@ Each tick the server SHALL empty each player's queue up to its last `PlayerAuthI
 Evidence: crates/unastar/src/server/game/packet_apply.rs, crates/unastar/src/server/game/packet_order_replay.rs, crates/unastar/src/server/game/testdata/pvp-race-*.jsonl
 
 ### Requirement: A use and a click are done with the slot they name
-A use of an item in the air and a click on a block SHALL be done with the server's stack in the hotbar slot the packet names, if the named item is there, and else with the held one. An attack that names another slot or item than the held one MUST do nothing.
+A use of an item in the air and a click on a block SHALL be done with the server's stack in the hotbar slot the packet names, if the named item is there. Otherwise a use SHALL be done with the held item, and a click MUST place nothing. An attack that names another slot or item than the held one MUST do nothing.
 
 #### Scenario: A placement names another slot than the held one
 - **WHEN** a player sends a click that names a slot holding planks and that item, with cobblestone in the selected slot, and an input

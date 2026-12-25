@@ -586,6 +586,42 @@ fn breaks_and_switches_replay_like_bds() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A break goes on with each input, whatever is in it, and in no tick without one; the
+/// inputs of a silence count when they come. `StopDestroyBlock` does not end it,
+/// `AbortDestroyBlock` does.
+#[test]
+fn breaks_take_as_many_inputs_as_on_bds() {
+    let race = fixture(include_str!("testdata/pvp-race-break-time.jsonl"));
+    let mut failures = Vec::new();
+    for (variant, sent) in &race.sent {
+        // The client tick the break reached the clients in; none for one that ended.
+        let bds: BTreeSet<Option<i64>> = in_short(&race, variant, |_| true)
+            .iter()
+            .map(|outcome| {
+                let at = outcome
+                    .split(" | ")
+                    .find_map(|event| event.strip_prefix("block breaks at "));
+                at.map(|at| at.parse().unwrap())
+            })
+            .collect();
+        let mut arena = arena(&race, sent);
+        let mut ours = None;
+        for rel in sent[0].rel..=28 {
+            for packet in sent.iter().filter(|packet| packet.rel == rel) {
+                arena.route(&packet.player, &packet.packet);
+            }
+            arena.tick();
+            if rel >= 0 && ours.is_none() && beside(&arena) == "minecraft:air" {
+                ours = Some(rel + 1);
+            }
+        }
+        if !bds.contains(&ours) {
+            failures.push(format!("{variant}: BDS {bds:?}, ours {ours:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// `/setblock` of stone and the input that breaks the leaves there with shears, in either
 /// order: the stone is there first, and stays.
 #[test]
@@ -646,6 +682,12 @@ fn uses_and_placements_take_the_slot_they_name_like_on_bds() {
             variant if variant.contains("-old") => "minecraft:cobblestone",
             _ => "minecraft:oak_planks",
         };
+        let bds = in_short(&race, variant, |event| event.starts_with("block "));
+        let ours = match named {
+            "minecraft:air" => String::new(),
+            _ => named.replace("minecraft:", "block "),
+        };
+        assert_eq!(bds, BTreeSet::from([ours]), "{variant}");
         assert_eq!(beside(&arena), named, "{variant}");
         assert_eq!(hotbar(&mut arena), left(variant), "{variant}");
     }
