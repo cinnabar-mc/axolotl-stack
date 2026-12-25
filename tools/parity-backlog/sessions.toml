@@ -57,6 +57,18 @@ ask = []
 recheck = ["^items:minecraft:[^/]+$"]
 
 [[session]]
+id = "I4"
+title = "Bundles"
+work = 5
+ask = ["^items:.*bundle/bundle \\|", "ContainerRegistryCleanupPacket"]
+
+[[session]]
+id = "B8"
+title = "Shelves"
+work = 2
+ask = ["^blocks:.*_shelf \\|"]
+
+[[session]]
 id = "B2"
 title = "Click every block item"
 work = 1
