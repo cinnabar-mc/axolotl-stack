@@ -42,7 +42,9 @@ import native  # noqa: E402
 import placements  # noqa: E402
 import pvp_items  # noqa: E402
 import random_ticks  # noqa: E402
+import recipes  # noqa: E402
 import scenarios  # noqa: E402
+import sight  # noqa: E402
 import tnt  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -1955,7 +1957,8 @@ def build_job(args, out: Path) -> dict:
         job['setup_commands'] = SETUP + [f'difficulty {args.difficulty}', 'time set 18000']
         job['items'] = effect_items(args)
     elif args.kind in ('ranged', 'mooshroom', 'melee-effects', 'silverfish', 'creeper', 'spider', 'enderman',
-                       'slime', 'drowned', 'witch', 'bat', 'polar-bear', 'tadpole', 'ghast', 'vex', 'goat'):
+                       'slime', 'drowned', 'witch', 'bat', 'polar-bear', 'tadpole', 'ghast', 'vex', 'goat', 'melee-sight',
+                       'door-halves', 'recipes'):
         # The generic per-tick job of `effects`; hostile mobs need a
         # difficulty above peaceful and skeletons burn in daylight.
         job['kind'] = 'effects'
@@ -1966,7 +1969,11 @@ def build_job(args, out: Path) -> dict:
                         'enderman': enderman_items, 'slime': slime_items, 'drowned': drowned_items,
                         'witch': witch_items, 'bat': bat_items, 'polar-bear': polar_bear_items,
                         'tadpole': tadpole_items, 'ghast': ghast_items, 'vex': vex_items,
-                        'goat': goat_items}[args.kind](args)
+                        'goat': goat_items,
+                        'melee-sight': lambda args: sight.melee_sight(f'"{PLAYER}"', args.items),
+                        'door-halves': lambda args: sight.door_halves(f'"{PLAYER}"'),
+                        'recipes': lambda args: pick('recipes', recipes.recipe_items(f'"{PLAYER}"'), args.items),
+                        }[args.kind](args)
     elif args.kind == 'slime-spawn':
         job['kind'] = 'spawn_watch'
         job['items'] = slime_spawn_items(args)
@@ -2000,7 +2007,8 @@ def main() -> int:
                                          'knockback-reload', 'range', 'bonus', 'walk', 'effects', 'entity-loot',
                                          'ranged', 'mooshroom', 'melee-effects', 'pvp', 'silverfish', 'creeper',
                                          'spider', 'enderman', 'slime', 'slime-spawn', 'drowned', 'witch', 'bat',
-                                         'polar-bear', 'tadpole', 'ghast', 'vex', 'goat'])
+                                         'polar-bear', 'tadpole', 'ghast', 'vex', 'goat', 'melee-sight', 'door-halves',
+                                         'recipes'])
     parser.add_argument('--out', type=Path)
     parser.add_argument('--blocks', default='slice', help="'slice', 'all' or comma-separated identifiers")
     parser.add_argument('--states', default='first', choices=['first', 'all'])

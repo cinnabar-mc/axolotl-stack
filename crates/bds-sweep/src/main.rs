@@ -47,6 +47,11 @@
 //! * `bds-sweep:equip-head SLOT` / `bds-sweep:equip-feet SLOT`: open the
 //!   inventory (as an inventory drop does) and move one item from hotbar
 //!   index SLOT to the head or feet armour slot (`ItemStackRequest` place).
+//! * `bds-sweep:craft RECIPE COUNT TO SLOT...`: open the inventory, put one
+//!   item of each hotbar index SLOT in the 2 x 2 crafting grid (its first,
+//!   second, ... cell; `-` leaves a cell empty), craft the recipe with
+//!   network id RECIPE once (each SLOT at most once) and take COUNT of what it makes to hotbar index
+//!   TO, in two requests of one `ItemStackRequest`, then close the inventory.
 //! * `bds-sweep:use X Y Z FACE CX CY CZ TARGET`: use the held stack on the
 //!   block at X Y Z (`InventoryTransaction` item use `Place`, the block
 //!   click a vanilla client sends to place a block), clicking face FACE at
@@ -130,14 +135,16 @@ use jolyne::{
         EnumsNewInteractionModel, EnumsPlayerActionType,
         EnumsPlayerAuthInputPacketPayloadInputData, EnumsPlayerRespawnState, FullContainerName,
         InteractPacket, InventoryTransactionPacket, InventoryTransactionPacketTransaction,
-        ItemReleaseInventoryTransaction, ItemStackRequestCerealDropActionData,
+        ItemReleaseInventoryTransaction, ItemStackRequestCerealConsumeActionData,
+        ItemStackRequestCerealCraftRecipeActionData, ItemStackRequestCerealDropActionData,
         ItemStackRequestCerealPlaceActionData, ItemStackRequestCerealSlotInfoData,
         ItemStackRequestPacket, ItemStackRequestPacketDataRequestData,
         ItemStackRequestPacketDataRequestDataActionsItem, ItemUseInventoryTransaction,
         ItemUseOnActorInventoryTransaction, McpePacket, McpePacketData, McpePacketName,
         MobEquipmentPacket, PackedItemUseLegacyInventoryTransaction, PlayerActionPacket,
         PlayerAuthInputPacket, PlayerBlockActionData, PlayerInputTick, RespawnPacket,
-        TypedClientNetIdstructItemStackRequestIdTagint32T0, Vec2, Vec3, actor_flags,
+        TypedClientNetIdstructItemStackRequestIdTagint32T0, TypedServerNetIdstructRecipeNetIdTag,
+        Vec2, Vec3, actor_flags,
     },
 };
 use physics::{Body, Changes, Controls};
@@ -333,6 +340,8 @@ enum Order {
         slot: u8,
         armour: u8,
     },
+    /// Craft one recipe in the inventory's grid.
+    Craft(CraftOrder),
     /// Hold the movement keys: forward (W +) and strafe (A +), each -1..=1.
     Move {
         forward: f32,
@@ -577,6 +586,44 @@ fn subchunk_flood(center: [i32; 3], entries: u32) -> jolyne::valentine::SubChunk
             subchunk_position_z: center[2],
         },
         sub_chunk_position_offset_list: (0..entries).map(offset).collect(),
+    }
+}
+
+/// A `craft` order: one craft in the inventory's 2 x 2 grid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CraftOrder {
+    recipe: u32,
+    /// How many of the result the craft makes.
+    count: u8,
+    /// The hotbar index the result goes to.
+    to: u8,
+    /// Per grid cell, the hotbar index one item is taken from.
+    grid: Vec<Option<u8>>,
+}
+
+impl CraftOrder {
+    fn parse<'a>(mut words: impl Iterator<Item = &'a str>) -> Option<Self> {
+        let head = numbers(words.by_ref().take(3), 3)?;
+        let hotbar = |slot: u8| (slot < 9).then_some(slot);
+        // Whatever follows the order in a chat line is not a grid cell.
+        let grid: Vec<_> = words
+            .map_while(|word| match word {
+                "-" => Some(None),
+                _ => word.parse().ok().and_then(hotbar).map(Some),
+            })
+            .take(4)
+            .collect();
+        // Each cell takes from a slot of its own: what a second move from one
+        // slot has to call the stack is not worth finding out here.
+        let mut slots: Vec<u8> = grid.iter().copied().flatten().collect();
+        slots.sort_unstable();
+        let distinct = slots.windows(2).all(|pair| pair[0] != pair[1]);
+        (!slots.is_empty() && distinct).then_some(Self {
+            recipe: u32::try_from(head[0]).ok()?,
+            count: u8::try_from(head[1]).ok()?,
+            to: u8::try_from(head[2]).ok().and_then(hotbar)?,
+            grid,
+        })
     }
 }
 
@@ -848,6 +895,7 @@ fn parse_order(text: &str) -> Option<Order> {
         word if word.starts_with("quit") && !word[4..].starts_with(char::is_alphanumeric) => {
             Some(Order::Quit)
         }
+        "craft" => Some(Order::Craft(CraftOrder::parse(words)?)),
         "equip-head" | "equip-feet" => Some(Order::Equip {
             slot: u8::try_from(numbers(words, 1)?[0]).ok()?,
             armour: if first == "equip-head" { 0 } else { 3 },
@@ -968,6 +1016,7 @@ struct Player {
     quit: bool,
     /// Hotbar slot to equip on the head once the inventory opens.
     pending_equip: Option<(u8, u8)>,
+    pending_craft: Option<CraftOrder>,
     /// `CorrectPlayerMovePrediction` packets received.
     corrections: u32,
     /// How server teleports are taken, and one a `Late` client has not
@@ -1333,6 +1382,7 @@ impl Player {
             pressed: Vec::new(),
             quit: false,
             pending_equip: None,
+            pending_craft: None,
             corrections: 0,
             teleport_mode: TeleportMode::Follow,
             pending_teleport: None,
@@ -1582,6 +1632,20 @@ impl Player {
                 })]);
             }
             Order::Quit => self.quit = true,
+            Order::Craft(craft) => {
+                ensure!(
+                    self.inventory_window.is_none(),
+                    "the inventory is open already"
+                );
+                self.pending_craft = Some(craft);
+                return Ok(vec![McpePacket::from(InteractPacket {
+                    action: EnumsInteractPacketPayloadAction::Openinventory,
+                    target_runtime_id: ActorRuntimeId {
+                        actor_runtime_id: self.runtime_id,
+                    },
+                    ..Default::default()
+                })]);
+            }
             Order::Equip { slot, armour } => {
                 if self.inventory_window.is_some() {
                     return Ok(vec![self.equip_request(slot, armour)?]);
@@ -1967,6 +2031,78 @@ impl Player {
                 ],
                 ..Default::default()
             }],
+        }))
+    }
+
+    /// `ItemStackRequest`: one request that lays the grid, one that crafts
+    /// `craft`'s recipe from it. The second names what the first moved by
+    /// the first's request id, as a client that has no answer yet does.
+    fn craft_request(&mut self, craft: &CraftOrder) -> Result<McpePacket> {
+        use ItemStackRequestPacketDataRequestDataActionsItem as Action;
+        /// The first cell of the inventory's grid, and the result's slot.
+        const GRID: u8 = 28;
+        const OUTPUT: u8 = 50;
+        let place = |amount, source, destination| {
+            Action::PlaceActionData(ItemStackRequestCerealPlaceActionData {
+                actiontype: EnumsItemStackRequestActionType::Place,
+                amount,
+                source,
+                destination,
+            })
+        };
+        let slot = |container_name, slot, net_id_variant| ItemStackRequestCerealSlotInfoData {
+            fullcontainername: FullContainerName {
+                container_name,
+                dynamic_id: None,
+            },
+            slot,
+            net_id_variant,
+        };
+        let lay = self.next_request_id;
+        let make = lay.checked_sub(2).context("stack request ID exhausted")?;
+        self.next_request_id = make.checked_sub(2).context("stack request ID exhausted")?;
+        let mut laid = Vec::new();
+        let mut made = vec![Action::CraftRecipeActionData(
+            ItemStackRequestCerealCraftRecipeActionData {
+                actiontype: EnumsItemStackRequestActionType::Craftrecipe,
+                recipe_net_id: TypedServerNetIdstructRecipeNetIdTag {
+                    raw_id: craft.recipe,
+                },
+                numberofrequestedcrafts: 1,
+            },
+        )];
+        for (cell, from) in (GRID..).zip(&craft.grid) {
+            let Some(from) = *from else { continue };
+            let net_id = self.inventory[usize::from(from)]
+                .as_ref()
+                .and_then(|stack| stack.net_id_variant)
+                .with_context(|| format!("hotbar slot {from} has no synchronized stack"))?;
+            laid.push(place(
+                1,
+                slot(EnumsContainerEnumName::Hotbarcontainer, from, net_id),
+                slot(EnumsContainerEnumName::Craftinginputcontainer, cell, 0),
+            ));
+            made.push(Action::ConsumeActionData(
+                ItemStackRequestCerealConsumeActionData {
+                    actiontype: EnumsItemStackRequestActionType::Consume,
+                    amount: 1,
+                    source: slot(EnumsContainerEnumName::Craftinginputcontainer, cell, lay),
+                },
+            ));
+        }
+        made.push(place(
+            craft.count,
+            slot(EnumsContainerEnumName::Createdoutputcontainer, OUTPUT, make),
+            slot(EnumsContainerEnumName::Hotbarcontainer, craft.to, 0),
+        ));
+        info!(?craft, lay, make, "crafting in the inventory");
+        let request = |id, actions| ItemStackRequestPacketDataRequestData {
+            client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 { id },
+            actions,
+            ..Default::default()
+        };
+        Ok(McpePacket::from(ItemStackRequestPacket {
+            requests: vec![request(lay, laid), request(make, made)],
         }))
     }
 
@@ -2483,6 +2619,13 @@ impl Player {
                 }
                 if let Some((slot, armour)) = self.pending_equip.take() {
                     return Ok(vec![self.equip_request(slot, armour)?]);
+                }
+                if let Some(craft) = self.pending_craft.take() {
+                    let request = self.craft_request(&craft)?;
+                    return Ok([request]
+                        .into_iter()
+                        .chain(self.close_inventory())
+                        .collect());
                 }
             }
             McpePacketData::ContainerClosePacket(close)
@@ -3233,6 +3376,53 @@ there"
             .unwrap()
     }
 
+    #[test]
+    fn crafting_lays_the_grid_and_takes_the_result_in_one_packet() {
+        use ItemStackRequestPacketDataRequestDataActionsItem as Action;
+        let mut player = standing_player();
+        for (slot, net_id) in [(2, 41), (3, 43)] {
+            player.inventory[slot] = Some(CerealizerNetworkItemStackDescriptorSerializedData {
+                net_id_variant: Some(net_id),
+                ..Default::default()
+            });
+        }
+        let order = parse_order("bds-sweep:craft 512 4 5 2 - 3").unwrap();
+        assert_eq!(player.order(order).unwrap().len(), 1);
+        let craft = player.pending_craft.take().unwrap();
+        let packet = player.craft_request(&craft).unwrap();
+        let McpePacketData::ItemStackRequestPacket(packet) = packet.data else {
+            panic!("expected an ItemStackRequest");
+        };
+        let [lay, make] = &packet.requests[..] else {
+            panic!("two requests");
+        };
+        let [
+            Action::PlaceActionData(first),
+            Action::PlaceActionData(second),
+        ] = &lay.actions[..]
+        else {
+            panic!("two moves into the grid");
+        };
+        let laid = lay.client_request_id.id;
+        assert_eq!((first.source.slot, first.source.net_id_variant), (2, 41));
+        assert_eq!((second.source.slot, second.source.net_id_variant), (3, 43));
+        assert_eq!((first.destination.slot, second.destination.slot), (28, 30));
+        let [
+            Action::CraftRecipeActionData(recipe),
+            Action::ConsumeActionData(_),
+            Action::ConsumeActionData(used),
+            Action::PlaceActionData(result),
+        ] = &make.actions[..]
+        else {
+            panic!("craft, consume twice, take the result");
+        };
+        assert_eq!(recipe.recipe_net_id.raw_id, 512);
+        assert_eq!((used.source.slot, used.source.net_id_variant), (30, laid));
+        assert_eq!((result.source.slot, result.destination.slot), (50, 5));
+        assert_eq!(result.source.net_id_variant, make.client_request_id.id);
+        assert_eq!(player.next_request_id, make.client_request_id.id - 2);
+    }
+
     fn decoded_request(packet: &McpePacket) -> ItemStackRequestPacketDataRequestData {
         let mut wire = Vec::new();
         packet.data.encode_inner(&mut wire, 0, 0).unwrap();
@@ -3314,6 +3504,25 @@ there"
             parse_order(&tellraw("equip-head 3")),
             Some(Order::Equip { slot: 3, armour: 0 })
         );
+        let craft = |recipe, count, to, grid: &[Option<u8>]| {
+            Some(Order::Craft(CraftOrder {
+                recipe,
+                count,
+                to,
+                grid: grid.to_vec(),
+            }))
+        };
+        assert_eq!(
+            parse_order(&tellraw("craft 512 4 3 0")),
+            craft(512, 4, 3, &[Some(0)])
+        );
+        assert_eq!(
+            parse_order("bds-sweep:craft 7 4 3 0 - 1"),
+            craft(7, 4, 3, &[Some(0), None, Some(1)])
+        );
+        assert_eq!(parse_order("bds-sweep:craft 7 4 3"), None);
+        assert_eq!(parse_order("bds-sweep:craft 7 4 9 0"), None);
+        assert_eq!(parse_order("bds-sweep:craft 7 4 3 0 0"), None);
         assert_eq!(parse_order(&tellraw("press nothing")), None);
         assert_eq!(parse_order(&tellraw("user")), None);
     }
