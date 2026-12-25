@@ -36,6 +36,7 @@ mod join_data;
 pub mod jukebox;
 pub(crate) mod liquids;
 mod loot;
+pub(crate) mod mending;
 mod mining;
 mod movement;
 mod packet_domains;

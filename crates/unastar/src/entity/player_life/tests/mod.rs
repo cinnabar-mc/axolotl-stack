@@ -8,6 +8,7 @@ mod authority;
 mod breath;
 mod death;
 mod doors;
+mod enchant;
 mod environment;
 mod hurt;
 mod input_tick;

@@ -7,6 +7,7 @@ use glam::DVec3;
 use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_identifiers::ActorType;
 
+use super::enchanted;
 use super::hit::on_hit;
 use super::launch::heading;
 use super::{ProjectileConfig, ProjectileFlight, ProjectileRules};
@@ -139,8 +140,12 @@ fn step(
     }
     let grow = ((ticks as f64 - PROJECTILE_HIT_INFLATE_DELAY) * PROJECTILE_HIT_INFLATE_STEP)
         .clamp(0.0, PROJECTILE_HIT_INFLATE_MAX);
+    let pierced = enchanted::pierced(world, projectile);
     let candidate = |entity: Entity, actor: ActorType| {
-        entity != projectile && Some(entity) != flight.owner && !rules.ignored.contains(&actor)
+        entity != projectile
+            && Some(entity) != flight.owner
+            && !rules.ignored.contains(&actor)
+            && !pierced.contains(&entity)
     };
     for (entity, position, body, kind) in mobs.iter(world) {
         if !candidate(entity, kind.0.actor_type) {
@@ -179,7 +184,10 @@ fn step(
         // the top of the block it fell on.
         let at = from + velocity * t;
         removed |= on_hit(world, projectile, flight.owner, rules, from, at, target);
-        if removed || !rules.multiple_targets {
+        // A piercing arrow flies on through an actor it hurt.
+        let through = matches!(target, Target::Actor(actor)
+            if enchanted::pierced(world, projectile).contains(&actor));
+        if removed || !(rules.multiple_targets || through) {
             break;
         }
     }
@@ -209,6 +217,9 @@ fn step(
         .map_or((0.0, 0.0), |b| (f64::from(b.width), f64::from(b.height)));
     let in_water =
         living_liquid(world, Aabb::from_feet(from, width, height)) == Some(LiquidKind::Water);
+    if in_water {
+        enchanted::douse(world, projectile);
+    }
     let mut next = velocity
         * if in_water {
             rules.liquid_inertia

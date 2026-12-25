@@ -182,6 +182,7 @@ pub fn apply_movement(
                             on_ground: input.on_ground,
                             falling: fall.is_some_and(|fall| fall.fall.distance > 0.0),
                             sprinting: state.sprinting,
+                            fall_distance: fall.map_or(0.0, |fall| fall.fall.distance),
                         },
                     };
                 }
@@ -361,6 +362,11 @@ fn process_auth_input(
             state.flying,
             state.gliding,
         );
+        // A slow-falling body counts no fall, as a mob's does not (BDS
+        // 1.26.51: a cow slow falling 20 blocks lands unhurt).
+        if situation.effects.slow_falling {
+            *fall = PlayerFall::default();
+        }
     }
     if let Some(mut moves) = moves {
         moves.record(

@@ -363,6 +363,7 @@ pub(super) fn move_entity_as(
     {
         motion.teleported(eye);
     }
+    crate::entity::player_life::environment::end_fall(world, entity);
     let runtime_id = world.get::<RuntimeEntityId>(entity).map_or(0, |r| r.0);
     let packet = MovePlayerPacket {
         player_runtime_id: ActorRuntimeId {

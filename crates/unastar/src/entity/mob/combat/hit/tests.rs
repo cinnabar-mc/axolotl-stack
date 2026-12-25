@@ -17,6 +17,8 @@ use crate::world::ChunkManager;
 use crate::world::chunk::{Chunk, blocks};
 use crate::world::ecs::{ChunkData, ChunkPosition, ChunkViewers};
 
+mod enchant;
+
 struct Harness {
     server: GameServer,
     player: Entity,

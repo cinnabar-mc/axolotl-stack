@@ -171,13 +171,14 @@ fn despawn_mobs(a: &mut Arena) {
     }
 }
 
-/// The player, two blocks west of `mob`, punches it with one health left.
+/// The player, two blocks west of `mob`, punches it with less health left
+/// than a punch deals through any armour.
 fn kill_by_player(a: &mut Arena, mob: Entity) {
     let feet = a.feet(mob);
     a.move_player(feet - DVec3::X * 2.0);
     let player = a.player;
     let world = a.world();
-    world.get_mut::<Health>(mob).unwrap().current = 1.0;
+    world.get_mut::<Health>(mob).unwrap().current = 0.1;
     combat::player_attack(world, player, mob, &Default::default());
     assert!(world.get::<Dead>(mob).is_some());
 }

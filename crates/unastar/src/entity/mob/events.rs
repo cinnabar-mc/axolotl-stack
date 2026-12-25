@@ -108,6 +108,21 @@ impl MobFacts<'_> {
         })
     }
 
+    /// The actor's box: a player's from its eye, a mob's physics body.
+    fn body_box(&self, entity: Entity) -> Option<crate::registry::collision::Aabb> {
+        if self.world.get::<Player>(entity).is_some() {
+            let eye = self.world.get::<Position>(entity)?.0;
+            return Some(crate::server::game::player_box(eye));
+        }
+        let feet = self.feet(entity)?;
+        let body = self.world.get::<PhysicsBody>(entity)?;
+        Some(crate::registry::collision::Aabb::from_feet(
+            feet,
+            body.width,
+            body.height,
+        ))
+    }
+
     fn in_liquid(&self, entity: Entity, lava: bool) -> Option<bool> {
         let position: IVec3 = self.feet(entity)?.floor().as_ivec3();
         let state = self.world.block_at(position)?;
@@ -128,10 +143,8 @@ impl MobFacts<'_> {
     /// `in_contact_with_water`: water overlaps the actor's box (the liquid
     /// rule of the living physics step), or rain falls on it (BDS 1.26.51
     /// hurts an enderman in both).
-    fn touches_water(&self, entity: Entity) -> Option<bool> {
-        let feet = self.feet(entity)?;
-        let body = self.world.get::<PhysicsBody>(entity)?;
-        let aabb = crate::registry::collision::Aabb::from_feet(feet, body.width, body.height);
+    pub(crate) fn touches_water(&self, entity: Entity) -> Option<bool> {
+        let aabb = self.body_box(entity)?;
         Some(
             crate::entity::systems::physics::living_liquid(self.world, aabb)
                 == Some(crate::registry::block::LiquidKind::Water)
@@ -156,8 +169,8 @@ impl MobFacts<'_> {
         {
             return Some(false);
         }
-        let height = self.world.get::<PhysicsBody>(entity)?.height;
-        let head = (self.feet(entity)? + DVec3::Y * height).floor().as_ivec3();
+        let head = self.feet(entity)?.with_y(self.body_box(entity)?.max.y);
+        let head = head.floor().as_ivec3();
         let (lx, _, lz) = world_to_local_coords(head.x, head.y, head.z);
         let top = self.chunk(head)?.inner.height_map().at(lx, lz);
         Some(i32::from(top) <= head.y)

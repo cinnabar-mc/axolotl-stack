@@ -9,11 +9,12 @@ use tracing::warn;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::config::{ImpactDamage, ParticleOnHit, ProjectileRules, SpawnChance};
+use super::enchanted::{self, ArrowEnchants};
 use super::flight::Target;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Player, Rotation};
 use crate::entity::definition::apply_pending_definitions;
-use crate::entity::mob::combat::{Hit, hurt_mob, knockback_power_of};
+use crate::entity::mob::combat::{Hit, enchant, knockback_power_of};
 use crate::entity::mob::constants::{
     DEFAULT_POTION_COLOUR_ARGB, ICONCRACK_ITEM_SHIFT, POTION_SPLASH_LEVEL_EVENT,
     PROJECTILE_PARTICLE_LEVEL_EVENT, SHOT_DAMAGE_PER_DIFFICULTY, SHOT_DAMAGE_SPREAD,
@@ -166,6 +167,8 @@ fn grant_xp(world: &mut World, (min, max): (i32, i32), at: DVec3) {
 /// `ceil_pre_critical_damage`, plus
 /// for a critical shot a random bonus of up to half that plus one
 /// (public reference; recorded as unmeasured in `docs/quirks/bds.md`).
+/// Power raises the speed damage before it is rounded up; a hit that hurts
+/// may set the target alight (Flame) and let the arrow through (Piercing).
 fn impact_damage(
     world: &mut World,
     projectile: Entity,
@@ -177,6 +180,7 @@ fn impact_damage(
     if world.get::<MobKind>(actor).is_none() && world.get::<Player>(actor).is_none() {
         return (false, 0.0);
     }
+    let enchants = world.get::<ArrowEnchants>(projectile).cloned();
     let filtered_out = impact.filter.as_deref().is_some_and(|wanted| {
         world
             .get::<MobKind>(actor)
@@ -203,7 +207,8 @@ fn impact_damage(
             0.0
         };
         let multiplier = speed_damage_multiplier(impact, difficulty, draw);
-        let mut damage = speed * multiplier;
+        let mut damage =
+            speed * multiplier * enchants.as_ref().map_or(1.0, ArrowEnchants::damage_factor);
         if impact.ceil_pre_critical {
             damage = damage.ceil();
         }
@@ -239,11 +244,18 @@ fn impact_damage(
     };
     // Players take hits through the player hurt path (game mode, armour,
     // death); mobs through the mob one.
-    let applied = if world.get::<Player>(actor).is_some() {
-        crate::entity::player_life::hurt_player(world, actor, &hit)
-    } else {
-        hurt_mob(world, actor, hit)
-    };
+    let weapon = enchants
+        .as_ref()
+        .map_or_else(Default::default, ArrowEnchants::hit);
+    let applied = enchant::deal(world, actor, hit, weapon);
+    if applied > 0.0 {
+        if enchants.is_some_and(|enchants| enchants.flame) {
+            enchant::ignite(world, actor, enchanted::FLAME_TICKS);
+        }
+        if enchanted::pierces(world, projectile, actor) {
+            return (false, applied);
+        }
+    }
     (
         impact.destroy_on_hit && (applied > 0.0 || !impact.destroy_requires_damage),
         applied,

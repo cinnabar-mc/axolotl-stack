@@ -15,11 +15,20 @@
 //! 0.28 a tick landed unhurt; the limit itself is provisional, Java
 //! Edition's).
 //!
-//! Every tick each live player in survival or adventure is checked against
-//! the blocks its collision box overlaps:
-//! - water resets the fall distance and puts out [`Burning`];
-//! - powder snow resets the fall distance (BDS 1.26.51: 10 blocks into
-//!   2-deep powder snow, sinking through it onto dirt, did no damage);
+//! Slow Falling counts no fall (the movement system; BDS 1.26.51: a cow slow
+//! falling 20 blocks lands unhurt), and a teleport ends one ([`end_fall`]).
+//!
+//! Every tick each live player is checked against the blocks its collision
+//! box overlaps. In any game mode a fall ends (a mace counts it too):
+//! - in water;
+//! - in a block that holds the body: powder snow (BDS 1.26.51: 10 blocks into
+//!   2-deep powder snow, sinking through it onto dirt, did no damage), a
+//!   cobweb, a sweet berry bush, a bubble column, a honey block's side;
+//! - climbing: a ladder, vines or scaffolding in the block of its feet.
+//!   Only water and powder snow are measured.
+//!
+//! In survival and adventure:
+//! - water puts out [`Burning`];
 //! - each hurt condition whose filter holds deals its damage per tick
 //!   (under the hurt timer, so lava's 4 lands every 10 ticks);
 //! - lava sets the player alight for [`LAVA_IGNITE_TICKS`] and fire blocks
@@ -39,18 +48,18 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
+use unastar_rules::movement::BlockKind;
 
 use super::constants::{
-    BURN_DAMAGE, BURN_INTERVAL_TICKS, BURNING_BLOCKS, FEATHER_FALLING_POINTS,
-    FIRE_BLOCK_IGNITE_TICKS, GLIDE_SAFE_DESCENT, LAVA_IGNITE_TICKS, POWDER_SNOW, PROTECTION_POINT,
-    VOID_DAMAGE, VOID_DEPTH,
+    BURN_DAMAGE, BURN_INTERVAL_TICKS, BURNING_BLOCKS, FIRE_BLOCK_IGNITE_TICKS, GLIDE_SAFE_DESCENT,
+    LAVA_IGNITE_TICKS, VOID_DAMAGE, VOID_DEPTH,
 };
 use super::hurt::{apply_hit, send_player_event};
 use super::rules::PlayerRules;
 use super::{Dead, hurt_player};
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{ArmourInventory, FallDistance, GameMode, Player, Position};
+use crate::entity::components::{FallDistance, GameMode, Player, Position};
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::combat::fall::{
     LandingTable, play_block_fall_sound, play_landing_sound, resolve_landing,
@@ -60,7 +69,6 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::LiquidKind;
 use jolyne::valentine::types::EnumsActorEvent;
-use unastar_rules::ids::Enchantment;
 
 /// A player's fall, tracked from its movement input.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
@@ -93,6 +101,14 @@ impl PlayerFall {
     }
 }
 
+/// End `player`'s fall where it is: it was teleported, or its mace turned the
+/// fall into damage.
+pub fn end_fall(world: &mut World, player: Entity) {
+    if let Some(mut fall) = world.get_mut::<PlayerFall>(player) {
+        *fall = PlayerFall::default();
+    }
+}
+
 /// A burning player: it burns until `until_tick`.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
@@ -106,7 +122,10 @@ enum Contact {
     None,
     Water,
     Lava,
-    PowderSnow,
+    /// A block that holds the body and ends its fall.
+    Holds,
+    /// A block that is climbed, when the feet are in it.
+    Climbed,
     /// A fire block and its damage per tick.
     Fire(f32),
 }
@@ -133,8 +152,16 @@ impl ContactTable {
                     (Some(LiquidKind::Water), _) => Contact::Water,
                     (Some(LiquidKind::Lava), _) => Contact::Lava,
                     (None, Some(damage)) => Contact::Fire(damage),
-                    (None, None) if entry.string_id == POWDER_SNOW => Contact::PowderSnow,
-                    (None, None) => Contact::None,
+                    // The families the movement simulation moves bodies by.
+                    (None, None) => match unastar_data::motion::block(id).kind {
+                        BlockKind::PowderSnow
+                        | BlockKind::Cobweb
+                        | BlockKind::SweetBerryBush
+                        | BlockKind::Honey
+                        | BlockKind::BubbleColumn { .. } => Contact::Holds,
+                        BlockKind::Climbable | BlockKind::Scaffolding => Contact::Climbed,
+                        _ => Contact::None,
+                    },
                 };
             }
         }
@@ -154,7 +181,9 @@ impl ContactTable {
 struct Overlap {
     water: bool,
     lava: bool,
-    powder_snow: bool,
+    /// Something ends a fall: water, a block that holds the body or one it
+    /// climbs.
+    ends_fall: bool,
     /// The strongest fire block's damage.
     fire: Option<f32>,
 }
@@ -166,6 +195,7 @@ fn overlap(world: &World, table: &ContactTable, feet: DVec3, rules: &PlayerRules
     let max = (feet + DVec3::new(half, rules.height - INSET, half))
         .floor()
         .as_ivec3();
+    let foot = (feet + DVec3::Y * INSET).floor().as_ivec3();
     let mut found = Overlap::default();
     for x in min.x..=max.x {
         for y in min.y..=max.y {
@@ -175,9 +205,13 @@ fn overlap(world: &World, table: &ContactTable, feet: DVec3, rules: &PlayerRules
                     .map_or(Contact::None, |id| table.get(id))
                 {
                     Contact::None => {}
-                    Contact::Water => found.water = true,
+                    Contact::Water => {
+                        found.water = true;
+                        found.ends_fall = true;
+                    }
                     Contact::Lava => found.lava = true,
-                    Contact::PowderSnow => found.powder_snow = true,
+                    Contact::Holds => found.ends_fall = true,
+                    Contact::Climbed => found.ends_fall |= IVec3::new(x, y, z) == foot,
                     Contact::Fire(damage) => {
                         found.fire = Some(found.fire.map_or(damage, |other| other.max(damage)));
                     }
@@ -261,30 +295,15 @@ pub fn land_players(
             continue;
         }
         play_landing_sound(world, player, feet, outcome.damage);
-        let damage = outcome.damage as f32 * feather_falling(world, player);
         apply_hit(
             world,
             player,
-            &environment_hit(damage, outcome.cause),
+            &environment_hit(outcome.damage as f32, outcome.cause),
             Some(distance),
         );
         play_block_fall_sound(world, player, feet, outcome.block);
     }
     super::actor_data::leave_player_tick(world);
-}
-
-/// The share of a landing's damage that Feather Falling on `player`'s boots
-/// lets through: 3 protection points a level, 4 % each (BDS 1.26.51:
-/// level IV took a 10-block fall's 7 down to 3.64). The cap on the points
-/// matters only with other protection enchantments, which the server does
-/// not apply yet.
-fn feather_falling(world: &World, player: Entity) -> f32 {
-    let level = world.get::<ArmourInventory>(player).map_or(0, |armour| {
-        armour
-            .boots()
-            .enchantment_level(Enchantment::FeatherFalling)
-    });
-    1.0 - f32::from(level.min(4)) * FEATHER_FALLING_POINTS * PROTECTION_POINT
 }
 
 /// The players the environment can hurt: alive, with a position.
@@ -321,16 +340,16 @@ pub fn hurt_players_by_environment(
                 &environment_hit(VOID_DAMAGE, ActorDamageCause::Void),
             );
         }
-        if !hurtable(world, player) {
-            continue;
-        }
         let overlap = overlap(world, table, feet, &rules);
-        let now = world.resource::<TickCounter>().current;
-        if (overlap.water || overlap.powder_snow)
+        if overlap.ends_fall
             && let Some(mut fall) = world.get_mut::<PlayerFall>(player)
         {
             fall.fall = FallDistance::default();
         }
+        if !hurtable(world, player) {
+            continue;
+        }
+        let now = world.resource::<TickCounter>().current;
         if overlap.water {
             world.entity_mut(player).remove::<Burning>();
         }

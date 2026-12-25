@@ -1055,7 +1055,8 @@ data is stored verbatim and compared decoded, so a default buffer equals none.
 Enchantments are the generated `unastar_rules::ids::Enchantment` (decision
 [0052](../../docs/decisions/0052-generate-one-enchantment-type.md)): a stack
 decodes its `ench` levels once when its user data is set, so
-`stack.enchantment_level(Enchantment::Sharpness)` is an array index, and
+`stack.enchantment_level(Enchantment::Sharpness)` is an array index capped at
+the highest vanilla level, and
 `item::enchant::with_enchantments` writes them back. `ench` entries with ids
 that are not Bedrock enchantments stay in the buffer untouched.
 
@@ -1295,7 +1296,9 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Player effects (regeneration, poison, wither, hunger, saturation, absorption, health boost, resistance, fire resistance, speed and slowness attributes, instant health/damage) and `MobEffect` packets | done | the shared `entity::effects` step, replayed against BDS effects captures (`entity/effects/testdata`) and the stew/golden apple captures; BDS sends a duplicate modify after a stew effect, not copied |
 | Tool wear: mining (swords, mace, trident 2; other tools and shears 1; non-tools 0), melee (swords, mace, trident, spears 1; other tools 2), bow and crossbow shots, Unbreaking, break sound | done | BDS mining and attack sweeps (`unastar-data/data/measured/`) for mining and melee wear; Unbreaking and sounds are public references |
 | Break time: tier speed, Efficiency (not on a sword's cobweb speed), Haste `(1 + 0.2L) × 1.2^L`, Mining Fatigue `0.21^L`, harvestability divisor | done | BDS mining sweep, every measured cell within ±1 tick (`server/game/mining/measured_tests.rs`); airborne, riding and underwater divisors are public references |
-| Melee damage: measured per item, Sharpness +1.25 per level truncated to whole points | done | BDS attack sweep (`entity/mob/combat/hit/measured_tests.rs`); critical hits not done |
+| Melee damage: measured per item, Sharpness +1.25 per level truncated to whole points | done | BDS attack sweep (`entity/mob/combat/hit/measured_tests.rs`); critical hits, Strength and the sprint and Knockback pushes as in the PvP sweep |
+| Weapon enchantments (Smite, Bane of Arthropods, Impaling, Fire Aspect, Breach, Density, Wind Burst), a mace's smash, Thorns, the protection enchantments by cause, Power, Punch, Flame, Infinity, Multishot, Piercing, Quick Charge, Mending, the curses, the turtle helmet | done, numbers provisional | `entity/mob/combat/enchant.rs`, `enchant_armour.rs`, `entity/projectile/enchanted.rs`, `server/game/mending.rs`: Minecraft Wiki numbers, listed in the parity row `crafting.enchantments`; a level counts at most as the highest vanilla one |
+| A mob's armour, worn and its own, reduces damage | done | husks in netherite against TNT (`server/game/explosion/tests/round2/live.rs`); only the husk's own points are measured |
 | Melee reach (6 blocks from the eye to the mob's box) and a killing hit showing only the death | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`): a sword hit 5.55 blocks away lands, 6.55 does not |
 | Item cooldowns (`minecraft:cooldown`): a spear's attack cooldown starts on a hit and on a jab that hits nothing, `PlayerStartItemCooldown` with the category, every hit and jab of that category refused while it runs | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`); use cooldowns (wind charge) are not wired |
 | Spear jab (`UseAsAttack`, also packed into the input): the tier's miss sound and the cooldown, no damage; holding a spear sets the using flag | done | BDS spear capture; the charge (kinetic damage) and a jab that pierces several entities are not done |
@@ -1316,7 +1319,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Stuck arrows: shake, pickup, despawn after 1200 ticks | done | capture (shake event); lifetime is a public reference |
 | Ender pearls, lingering potions, wind charges | not done | measured (row notes in `docs/parity/items.toml`); their actors cannot spawn yet |
 | Tridents | not done | `minecraft:thrown_trident` lacks a measured `AddActor` shape |
-| Potions and ominous bottles: drinking (32 ticks), the effects of all 47 potion data values, instant health and damage, Bad Omen, sounds, glass bottle | done | BDS item-use capture (`server/game/item_use/drink_tests.rs`); tipped arrows not done |
+| Potions and ominous bottles: drinking (32 ticks), the effects of all 47 potion data values, instant health and damage, Bad Omen, sounds, glass bottle | done | BDS item-use capture (`server/game/item_use/drink_tests.rs`); tipped arrows give theirs for an eighth of the time |
 | Effect pulses (poison, wither, regeneration on the duration before the tick), poison as a hurt, invisibility sounds, effect packet order | done | BDS item-use capture |
 | Goat horns (`horn_call<data>`, 140-tick cooldown, using flag) and the spyglass (using flag) | done | BDS item-use capture |
 | Jukeboxes: music discs in and out, popup, actor data, drops, breaking a playing jukebox | done | BDS jukebox capture (`server/game/jukebox/tests.rs`); no redstone signal |
@@ -1347,7 +1350,8 @@ of `docs/quirks/bds.md`.
 | Feedback: `SetLastHurtBy`, crit and magic-crit `Animate`, the attack sound a tick later to all but the attacker | done | sweep |
 | Order: attacks after their player's input of the tick, and different players' attacks in one tick | not done | needs packets applied in BDS's order (decision 0045); ignored tests |
 | Shields and totems of undying | partial | BDS shield and totem captures of `/damage` hits (`server/game/item_use/shield_totem_tests.rs`); a player's blocked hit is not measured; open points in the `minecraft:shield` and `minecraft:totem_of_undying` rows of `docs/parity/items.toml` |
-| Thrown tridents, mace smash | not done | not measured |
+| Mace smash | done | not measured above a jump's fall, which is a plain crit; numbers from the Minecraft Wiki |
+| Thrown tridents | not done | not measured |
 
 ### Sleeping
 

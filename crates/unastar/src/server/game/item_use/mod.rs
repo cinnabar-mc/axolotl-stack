@@ -454,6 +454,7 @@ pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: Tel
     {
         motion.teleported(eye);
     }
+    crate::entity::player_life::environment::end_fall(world, player);
     let packet = McpePacket::from(jolyne::valentine::MovePlayerPacket {
         player_runtime_id: ActorRuntimeId {
             actor_runtime_id: runtime_id as u64,

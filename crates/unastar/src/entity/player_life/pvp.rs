@@ -22,11 +22,12 @@
 //!    [`SURVIVAL_REACH`] ([`CREATIVE_REACH`] in creative) apart. Facing and
 //!    walls are not checked (BDS checks facing only with strict entity
 //!    interactions, which are off by default).
-//! 2. Damage: the held item's melee damage plus Sharpness
-//!    ([`crate::entity::mob::combat::melee_damage`]); Strength and Weakness
-//!    as for mobs (`entity::effects::strengthened`); then × 1.5 for a
-//!    critical hit (falling, not on the ground, no Blindness, no Slow
-//!    Falling; sprinting allowed). Difficulty does not scale it.
+//! 2. Damage, worked out as for a hit on a mob
+//!    ([`crate::entity::mob::combat::enchant::Strike`]): the held item's
+//!    melee damage plus its enchantments'; Strength and Weakness as for mobs
+//!    (`entity::effects::strengthened`); then × 1.5 for a critical hit
+//!    (falling, not on the ground, no Blindness, no Slow Falling; sprinting
+//!    allowed). Difficulty does not scale it.
 //! 3. The victim's side ([`super::hurt`]): armour with toughness,
 //!    Protection, Resistance, then the hurt window; `SetLastHurtBy`; the
 //!    native push away from the attacker and a second push of power
@@ -38,8 +39,6 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::types::{ItemUseOnActorInventoryTransaction, Vec3};
 use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
-use unastar_data::actor_components::body::ActorDamageCause;
-use unastar_rules::ids::Enchantment;
 
 use super::hurt::{self, PlayerHit};
 use crate::ecs::resources::TickCounter;
@@ -48,6 +47,7 @@ use crate::entity::components::{
     Position, RuntimeEntityId,
 };
 use crate::entity::mob::combat::Hit;
+use crate::entity::mob::combat::enchant::Strike;
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::events::held_item;
 use crate::entity::mob::state::Dead;
@@ -80,21 +80,25 @@ pub struct Swing {
     /// It has moved down since it left the ground (a fall distance above 0).
     pub falling: bool,
     pub sprinting: bool,
+    /// The blocks it has fallen (a mace's smash).
+    pub fall_distance: f64,
 }
 
 impl Swing {
     /// `player`'s state as the world holds it now.
     pub fn now(world: &World, player: Entity) -> Option<Self> {
         let input = world.get::<PlayerInput>(player);
+        let fall_distance = world
+            .get::<super::environment::PlayerFall>(player)
+            .map_or(0.0, |fall| fall.fall.distance);
         Some(Self {
             eye: world.get::<Position>(player)?.0,
             on_ground: input.is_some_and(|input| input.on_ground),
-            falling: world
-                .get::<super::environment::PlayerFall>(player)
-                .is_some_and(|fall| fall.fall.distance > 0.0),
+            falling: fall_distance > 0.0,
             sprinting: world
                 .get::<PlayerState>(player)
                 .is_some_and(|state| state.sprinting),
+            fall_distance,
         })
     }
 
@@ -177,7 +181,8 @@ pub fn resolve_held_attack(
 /// `attacker` hits `victim` as described in the module docs; `arrived` is
 /// the server tick the attack's packet arrived in, which the victim's hurt
 /// window counts from. Returns the health removed (0 for a hit inside the
-/// hurt window that does not exceed it) or why it was refused.
+/// hurt window that does not exceed it, and for one that absorption took
+/// whole) or why it was refused.
 pub fn player_hits_player(
     world: &mut World,
     attacker: Entity,
@@ -187,63 +192,45 @@ pub fn player_hits_player(
     arrived: u64,
 ) -> Result<f32, Refusal> {
     check(world, attacker, victim, swing, transaction)?;
-    let crit = critical(world, attacker, swing);
     let held = held_item(world, attacker).cloned();
-    let sharpness = held
-        .as_ref()
-        .map_or(0, |stack| stack.enchantment_level(Enchantment::Sharpness));
-    let knockback_level = held
-        .as_ref()
-        .map_or(0, |stack| stack.enchantment_level(Enchantment::Knockback));
-    let mut damage = crate::entity::mob::combat::melee_damage(held.as_ref());
-    damage = crate::entity::effects::strengthened(world, attacker, damage);
-    if crit {
-        damage *= CRITICAL_FACTOR;
-    }
-    let power = KNOCKBACK_ENCHANT_POWER * f64::from(knockback_level)
-        + if swing.sprinting {
-            SPRINT_KNOCKBACK_POWER
-        } else {
-            0.0
-        };
-    let extra = (power > 0.0).then_some(KnockbackPower {
-        horizontal: power,
-        vertical: power * EXTRA_KNOCKBACK_LIFT,
-        ..KnockbackPower::DEFAULT
-    });
-    let applied = hurt::apply_player_hit(
+    let strike = Strike::of(world, attacker, victim, held.as_ref(), swing);
+    let taken = hurt::apply_player_hit(
         world,
         victim,
         &Hit {
-            damage,
-            cause: ActorDamageCause::EntityAttack,
+            damage: strike.damage,
+            cause: strike.cause,
             attacker: Some(attacker),
             by_player: true,
             knockback_from: Some(swing.eye),
             knockback_power: KnockbackPower::DEFAULT,
         },
         PlayerHit {
-            extra_knockback: extra,
-            critical: crit,
-            enchanted: sharpness > 0,
+            extra_knockback: strike.weapon.extra_knockback,
+            breach: strike.weapon.breach,
+            critical: strike.critical,
+            enchanted: strike.enchanted,
             by_player_hit: true,
             at_tick: Some(arrived),
             ..PlayerHit::default()
         },
     );
-    if applied > 0.0 {
-        queue_hit_sound(world, attacker, swing.eye, crit);
+    // By the damage before absorption: a hit that absorption took whole
+    // pushed the victim and showed the hurt, so it landed.
+    if taken.damage > 0.0 {
+        queue_hit_sound(world, attacker, swing.eye, strike.critical);
+        strike.landed(world, attacker, victim, held.as_ref());
     }
     // The attacker pays food for the swing and, for a hit that landed,
     // weapon durability.
     crate::server::game::hunger::exhaust_player(world, attacker, |values| values.attack);
-    if applied > 0.0
+    if taken.damage > 0.0
         && let Some(entry) = held.as_ref().and_then(|stack| stack.item())
     {
         let wear = crate::server::game::durability::attack_wear(entry);
         crate::server::game::durability::wear_held(world, attacker, wear);
     }
-    Ok(applied)
+    Ok(taken.health)
 }
 
 /// The refusals of step 1.
@@ -385,7 +372,7 @@ fn alive(world: &World, player: Entity) -> bool {
 
 /// A critical hit: falling, off the ground, without Blindness or Slow
 /// Falling.
-fn critical(world: &World, attacker: Entity, swing: Swing) -> bool {
+pub(crate) fn critical(world: &World, attacker: Entity, swing: Swing) -> bool {
     let effects = world.get::<Effects>(attacker);
     let has = |effect| effects.is_some_and(|effects| effects.has(effect));
     swing.falling
