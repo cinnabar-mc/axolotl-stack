@@ -38,7 +38,7 @@ use tracing::warn;
 use crate::entity::EntityRandom;
 use crate::entity::components::{Position, Rotation, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::mob::ai::wire_actor_id;
+use crate::entity::mob::ai::{SkullShot, wire_actor_id};
 use crate::entity::mob::components::ShooterConfig;
 use crate::entity::mob::constants::{
     CROSSBOW_SHOT_SOUND, RANGED_SHOT_CREATED_CENTRE, RANGED_SHOT_EYE_RATIO, RANGED_SHOT_FORWARD,
@@ -84,6 +84,7 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
         height,
         aim,
         power: config.power,
+        from: None,
     };
     let mut launched = None;
     for &yaw in yaws {
@@ -126,7 +127,61 @@ struct Muzzle {
     aim: DVec3,
     /// The shooter's launch speed, if it names one.
     power: Option<f64>,
+    /// Where the shot starts, instead of where the projectile's anchor says.
+    from: Option<DVec3>,
 }
+
+/// `shooter` launches `projectile` from `from` at `at` (a goal that aims by
+/// itself: the breeze's, the wither's heads), with its class's shot sound.
+pub fn shoot_from(
+    world: &mut World,
+    shooter: Entity,
+    projectile: &Arc<str>,
+    from: DVec3,
+    at: DVec3,
+) {
+    if world.get::<Dead>(shooter).is_some() {
+        return;
+    }
+    let (Some(feet), Some(height)) = (
+        world.get::<Position>(shooter).map(|p| p.0),
+        world
+            .get::<crate::entity::components::PhysicsBody>(shooter)
+            .map(|body| body.height),
+    ) else {
+        return;
+    };
+    let shot = Shot {
+        projectile: Arc::clone(projectile),
+        aux: None,
+        lose_target: false,
+    };
+    let muzzle = Muzzle {
+        feet,
+        height,
+        aim: at,
+        power: None,
+        from: Some(from),
+    };
+    if launch_shot(world, shooter, &shot, &muzzle, 0.0, None).is_none() {
+        return;
+    }
+    let sound = world
+        .get::<MobKind>(shooter)
+        .and_then(|kind| kind.0.native.sounds.shot);
+    if let Some(sound) = sound {
+        play_level_sound(world, Some(shooter), from, sound, -1);
+    }
+}
+
+/// A wither's head shoots a black or a blue skull.
+pub(in crate::entity::mob) fn shoot_skull(world: &mut World, wither: Entity, skull: &SkullShot) {
+    let name = if skull.blue { BLUE_SKULL } else { BLACK_SKULL };
+    shoot_from(world, wither, &Arc::from(name), skull.from, skull.at);
+}
+
+const BLACK_SKULL: &str = "minecraft:wither_skull";
+const BLUE_SKULL: &str = "minecraft:wither_skull_dangerous";
 
 /// Launch one projectile of `shot`, turned `yaw` degrees from its target,
 /// with what the weapon's enchantments give an arrow. Returns its rules.
@@ -143,6 +198,7 @@ fn launch_shot(
         height,
         aim,
         power,
+        from,
     } = muzzle;
     let projectile = match create(world, &shot.projectile, feet, shooter) {
         Ok(projectile) => projectile,
@@ -174,8 +230,10 @@ fn launch_shot(
         Anchor::Middle => RANGED_SHOT_MIDDLE_RATIO,
     };
     let power = power.unwrap_or(rules.power);
-    let start = feet + forward + DVec3::Y * (height * anchor + rules.offset.y);
-    let straight = aim_direction(feet, start, aim, power, rules.gravity);
+    let start =
+        from.unwrap_or_else(|| feet + forward + DVec3::Y * (height * anchor + rules.offset.y));
+    // A shot with a start of its own leaves from there, not from the feet.
+    let straight = aim_direction(from.unwrap_or(feet), start, aim, power, rules.gravity);
     let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
     let mut direction = DVec3::new(
         straight.x * cos - straight.z * sin,

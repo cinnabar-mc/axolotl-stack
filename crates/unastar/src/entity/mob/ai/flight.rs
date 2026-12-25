@@ -32,9 +32,7 @@ use super::control::{Body, MoveControl, rotate_towards, yaw_toward};
 use super::goals::{Goal, GoalContext};
 use super::path::{air_cell, find_flight};
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
-use crate::entity::mob::components::{
-    AirNavigation, FlyingSpeed, HomeRestriction, RandomFlyGoal, RandomHoverGoal,
-};
+use crate::entity::mob::components::{AirNavigation, FlyingSpeed, RandomFlyGoal, RandomHoverGoal};
 use crate::entity::mob::constants::{
     FLY_DESCENT_KEPT, FLY_GROUND_SEARCH, FLY_NODE_BUDGET, FLY_NODES_PER_TICK, FLY_RETRY_TICKS,
     FLY_SEARCH_TICKS, FLY_SLOWDOWN, FLY_STOP_DIST, FLY_TURN_SPEED, LIQUID_JUMP_IMPULSE,
@@ -289,15 +287,6 @@ impl GoalContext<'_> {
             .find(|below| !self.open_air(*below))
     }
 
-    /// Whether the mob's home lets it wander to `point`.
-    pub(super) fn home_allows(&self, point: DVec3) -> bool {
-        let Some(restriction) = self.config::<HomeRestriction>() else {
-            return true;
-        };
-        self.home_centre(restriction)
-            .is_none_or(|home| home.distance_squared(point) <= restriction.radius.powi(2))
-    }
-
     /// A random open cell up to `xz` across and `y` up or down (moved by
     /// `y_offset`), not toward `away`, that `settle` accepts or moves.
     fn random_air(
@@ -322,7 +311,7 @@ impl GoalContext<'_> {
                 return None;
             }
             let cell = settle(self, origin + offset, draw)?;
-            (cell != origin && self.open_air(cell) && self.home_allows(foot(cell)))
+            (cell != origin && self.open_air(cell) && self.within_home(foot(cell), false))
                 .then(|| foot(cell))
         })
     }

@@ -66,9 +66,11 @@ const WORK_CHANCE: f64 = 0.005;
 const SMOKE_REACH: i32 = 5;
 /// Ticks between two looks for fire beside a hive.
 const FIRE_CHECK_TICKS: u64 = 20;
-/// Ticks between two writes of the stays to the chunk's actor. Bees that come
-/// and go are written at once.
-const SAVE_TICKS: u64 = 200;
+/// Ticks between two writes of the running stays to the chunk's actor; a reload
+/// takes a stay back by less than this. Bees that come and go are written at
+/// once, and stays that are over not again, so a hive at rest leaves its chunk
+/// clean.
+const SAVE_TICKS: u64 = 600;
 
 const BEE: &str = "minecraft:bee";
 /// A bee of a fresh nest: the definition's event for it.
@@ -140,7 +142,30 @@ impl Occupant {
 #[derive(Resource, Debug, Default)]
 pub(super) struct Hives {
     now: u64,
-    living: BTreeMap<[i32; 3], Vec<Occupant>>,
+    living: BTreeMap<[i32; 3], Housed>,
+}
+
+/// The bees of one hive.
+#[derive(Debug, Clone)]
+struct Housed {
+    bees: Vec<Occupant>,
+    /// A stay ran on since the chunk's actor was written.
+    stale: bool,
+}
+
+impl From<Vec<Occupant>> for Housed {
+    fn from(bees: Vec<Occupant>) -> Self {
+        Self { bees, stale: false }
+    }
+}
+
+/// When within [`SAVE_TICKS`] the hive at `pos` does what it does now and then,
+/// so that the hives of a farm do not all do it in one tick.
+pub(super) fn phase(pos: IVec3) -> u64 {
+    let mixed = pos.x.wrapping_mul(73_856_093)
+        ^ pos.y.wrapping_mul(19_349_663)
+        ^ pos.z.wrapping_mul(83_492_791);
+    u64::from(mixed.unsigned_abs()) % SAVE_TICKS
 }
 
 /// How the bees leave.
@@ -183,7 +208,8 @@ fn hive_at(world: &World, pos: IVec3) -> Option<(BlockEntry, u32)> {
 fn bees_at(world: &World, pos: IVec3) -> Vec<Occupant> {
     let living = world
         .get_resource::<Hives>()
-        .and_then(|hives| hives.living.get(&pos.to_array()).cloned());
+        .and_then(|hives| hives.living.get(&pos.to_array()))
+        .map(|housed| housed.bees.clone());
     living.unwrap_or_else(|| {
         block_actors::read(world, pos)
             .map(|actor| bees_in(&actor))
@@ -213,7 +239,7 @@ fn house(world: &mut World, pos: IVec3, bees: Vec<Occupant>) {
     if bees.is_empty() {
         hives.living.remove(&pos.to_array());
     } else {
-        hives.living.insert(pos.to_array(), bees);
+        hives.living.insert(pos.to_array(), bees.into());
     }
 }
 
@@ -473,6 +499,7 @@ fn tend(world: &mut World, pos: IVec3, now: u64, asleep: bool) {
         world.resource_mut::<Hives>().living.remove(&pos.to_array());
         return;
     };
+    let now = now + phase(pos);
     if now.is_multiple_of(FIRE_CHECK_TICKS) && fire_near(world, pos) {
         evacuate(world, pos, Exit::Fire);
         return;
@@ -487,24 +514,26 @@ fn tend(world: &mut World, pos: IVec3, now: u64, asleep: bool) {
     let step = front(&block, state);
     let may_leave = !asleep && is_open(world, pos + step);
     let mut hives = world.resource_mut::<Hives>();
-    let Some(bees) = hives.living.get_mut(&pos.to_array()) else {
+    let Some(housed) = hives.living.get_mut(&pos.to_array()) else {
         return;
     };
-    for bee in bees.iter_mut() {
-        bee.left = (bee.left - 1).max(0);
+    for bee in housed.bees.iter_mut().filter(|bee| bee.left > 0) {
+        bee.left -= 1;
+        housed.stale = true;
     }
     let due = may_leave
-        .then(|| bees.iter().position(|bee| bee.left == 0))
+        .then(|| housed.bees.iter().position(|bee| bee.left == 0))
         .flatten();
     let Some(due) = due else {
-        if now.is_multiple_of(SAVE_TICKS) {
-            let bees = bees.clone();
+        if housed.stale && now.is_multiple_of(SAVE_TICKS) {
+            housed.stale = false;
+            let bees = housed.bees.clone();
             write_bees(world, pos, &bees);
         }
         return;
     };
     // One a tick: they come out in a row.
-    let mut bees = bees.clone();
+    let mut bees = housed.bees.clone();
     let mut leaving = bees.remove(due);
     if let_out(world, pos, doorstep(pos, step), &leaving, Exit::Calm) {
         house(world, pos, bees);
@@ -542,6 +571,7 @@ pub(super) fn loaded(world: &mut World, pos: IVec3) {
         house(world, pos, bees);
     } else if !bees.is_empty() {
         let mut hives = world.get_resource_or_init::<Hives>();
+        let bees = Housed::from(bees);
         hives.living.entry(pos.to_array()).or_insert(bees);
     }
 }

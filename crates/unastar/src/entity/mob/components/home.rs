@@ -1,7 +1,11 @@
 //! `minecraft:home`, `minecraft:behavior.go_home` and
 //! `minecraft:behavior.move_towards_home_restriction` (run by
-//! `mob::ai::go_home`): the place a mob spawned at, how far it wanders from
-//! it, and its walks back.
+//! `mob::ai::go_home`): the place a mob belongs to, how far from it the mob
+//! may go (`GoalContext::within_home`) and its ways back.
+//!
+//! A mob's home is where it stands when it gains the component; the creaking's
+//! is its heart (`server::game::creaking_heart`), a bee's the hive it last came
+//! out of (`server::game::utility::beehive`). It is saved (`mob::life::home`).
 
 use std::sync::Arc;
 
@@ -23,8 +27,6 @@ use crate::entity::goal_selector::GoalControls;
 /// Why one of these bodies cannot be compiled.
 #[derive(Debug, Error)]
 pub enum HomeError {
-    #[error("home restriction {0:?} is not implemented")]
-    Restriction(RestrictionType),
     #[error(transparent)]
     Block(#[from] UnknownBlock),
     #[error(transparent)]
@@ -35,22 +37,25 @@ pub enum HomeError {
 
 impl ComponentError for HomeError {}
 
-/// Where the mob spawned: its feet when it gained `minecraft:home`, or the
-/// hive a bee came out of. It is saved with the mob (`mob::persistence`).
+/// Where the mob belongs.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct Home(pub DVec3);
 
-/// `minecraft:home` with a `restriction_type` of `random_movement`: how far
-/// from its home the mob picks places to go.
+/// How far from its [`Home`] the mob goes: a point farther off is refused
+/// unless it is nearer home than the mob is.
 #[derive(Component, Debug, Clone, PartialEq)]
-pub struct HomeRestriction {
+pub struct HomeRange {
     pub radius: f64,
-    /// `home_block_list`: first and last runtime id of each block that can
-    /// be a home. The restriction holds only while one is there.
+    /// `home_block_list`: the first and last state of each block that can be a
+    /// home. The mob is held only while one is at its home.
     pub blocks: Option<Arc<[(u32, u32)]>>,
+    /// Every walk is held (`all_movement`), not only strolls
+    /// (`random_movement`).
+    pub every_walk: bool,
 }
 
-/// `minecraft:behavior.move_towards_home_restriction`.
+/// `minecraft:behavior.move_towards_home_restriction`: back within the
+/// [`HomeRange`].
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct HomeRestrictionGoal {
     pub priority: i32,
@@ -74,24 +79,42 @@ pub struct GoHomeGoal {
     pub on_home: Arc<[BlockTrigger]>,
 }
 
+fn compile(b: &body::Home) -> Result<Option<HomeRange>, HomeError> {
+    let blocks = b
+        .home_block_list
+        .iter()
+        .map(|name| block_entry(name).map(|block| (block.min_state_id, block.max_state_id)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let every_walk = match b.restriction_type {
+        RestrictionType::None => return Ok(None),
+        RestrictionType::RandomMovement => false,
+        RestrictionType::AllMovement => true,
+    };
+    Ok(Some(HomeRange {
+        radius: f64::from(b.restriction_radius.max(0)),
+        blocks: (!blocks.is_empty()).then(|| blocks.into()),
+        every_walk,
+    }))
+}
+
 /// Register the home kinds.
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
 ) -> Result<(), DefinitionError> {
     builder.register(
-        |b: body::Home| Ok(compile_restriction(&b)?),
-        |restriction: &Option<HomeRestriction>, entity| {
+        |b: body::Home| Ok(compile(&b)?),
+        |range: &Option<HomeRange>, entity| {
             if !entity.contains::<Home>()
                 && let Some(feet) = entity.get::<Position>().map(|position| position.0)
             {
                 entity.insert(Home(feet));
             }
-            if let Some(restriction) = restriction {
-                entity.insert(restriction.clone());
+            if let Some(range) = range {
+                entity.insert(range.clone());
             }
         },
         |entity| {
-            entity.remove::<(Home, HomeRestriction)>();
+            entity.remove::<(Home, HomeRange)>();
         },
     )?;
     insert_infallible(builder, |b: body::BehaviorMoveTowardsHomeRestriction| {
@@ -113,20 +136,4 @@ pub fn register_component_kinds(
             on_home: block_triggers(&b.on_home)?,
         })
     })
-}
-
-fn compile_restriction(b: &body::Home) -> Result<Option<HomeRestriction>, HomeError> {
-    let blocks = b
-        .home_block_list
-        .iter()
-        .map(|name| block_entry(name).map(|block| (block.min_state_id, block.max_state_id)))
-        .collect::<Result<Vec<_>, _>>()?;
-    match b.restriction_type {
-        RestrictionType::RandomMovement if b.restriction_radius > 0 => Ok(Some(HomeRestriction {
-            radius: f64::from(b.restriction_radius),
-            blocks: (!blocks.is_empty()).then(|| blocks.into()),
-        })),
-        RestrictionType::None | RestrictionType::RandomMovement => Ok(None),
-        RestrictionType::AllMovement => Err(HomeError::Restriction(b.restriction_type)),
-    }
 }
