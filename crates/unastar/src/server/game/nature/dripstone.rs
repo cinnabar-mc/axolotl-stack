@@ -230,12 +230,3 @@ fn put_spike(world: &mut World, pos: IVec3, hanging: bool) {
         set_block(world, pos, state, false);
     }
 }
-
-/// Let the root at `pos` drip, or grow, as a lucky random tick would.
-#[cfg(test)]
-pub(super) fn work(world: &mut World, pos: IVec3, grows: Option<bool>) {
-    match grows {
-        Some(down) => grow(world, pos, down),
-        None => drip(world, pos, 0.0),
-    }
-}

@@ -86,14 +86,6 @@ pub(super) fn feed_small_dripleaf<T: UpdateTarget>(
     for up in 0..height {
         dripleaf(world, foot + IVec3::Y * up, facing, up + 1 == height);
     }
-    // The upper half of one that found no room for its leaf.
-    let above = foot + IVec3::Y * height;
-    if let Some(left) = world
-        .block_at(above)
-        .filter(|_| is(world, above, BlockId::SMALL_DRIPLEAF_BLOCK))
-    {
-        world.pop(above, left);
-    }
     world.settle(foot + IVec3::Y * (height - 1));
     true
 }

@@ -261,12 +261,13 @@ pub(crate) fn signal_at(world: &World, pos: IVec3) -> Option<u8> {
 }
 
 /// The actors that can press plates: every one with a body (dying mobs too),
-/// and players that are not spectating.
+/// projectiles, and players that are not spectating.
 fn pressers(world: &mut World) -> Vec<Presser> {
     use crate::entity::components::{
-        DroppedItem, GameMode, PhysicsBody, Player, Position, Projectile,
+        DroppedItem, GameMode, Health, PhysicsBody, Player, Position, Projectile,
     };
-    use crate::entity::mob::MobKind;
+    use crate::entity::definition::components::RawCollisionBox;
+    use crate::entity::projectile::ProjectileConfig;
     use crate::entity::vehicle::{Vehicle, VehicleClass};
     use crate::registry::collision::Aabb;
     let mut out = Vec::new();
@@ -274,15 +275,27 @@ fn pressers(world: &mut World) -> Vec<Presser> {
         &Position,
         &PhysicsBody,
         Has<DroppedItem>,
-        Has<Projectile>,
-        Has<MobKind>,
+        Has<Health>,
         Option<&Vehicle>,
     ), Without<Player>>();
-    for (position, body, item, projectile, mob, vehicle) in actors.iter(world) {
+    for (position, body, item, lives, vehicle) in actors.iter(world) {
         out.push(Presser {
             aabb: Aabb::from_feet(position.0, body.width, body.height),
-            lifeless: item || projectile || !mob || vehicle.is_some(),
+            lifeless: item || !lives || vehicle.is_some(),
             cart: vehicle.is_some_and(|vehicle| vehicle.class == VehicleClass::Minecart),
+        });
+    }
+    // Projectiles fly without a body.
+    let mut projectiles = world.query_filtered::<(&Position, &RawCollisionBox), (With<Projectile>, With<ProjectileConfig>)>();
+    for (position, size) in projectiles.iter(world) {
+        out.push(Presser {
+            aabb: Aabb::from_feet(
+                position.0,
+                f64::from(size.width.clamp(0.0, 1.0)),
+                f64::from(size.height.clamp(0.0, 1.0)),
+            ),
+            lifeless: true,
+            cart: false,
         });
     }
     let mut players = world.query_filtered::<(&Position, Option<&GameMode>), With<Player>>();

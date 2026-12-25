@@ -38,6 +38,8 @@ mod fliers_tests;
 mod holds;
 pub(crate) mod kinds;
 mod live;
+#[cfg(test)]
+mod parts_tests;
 pub(crate) mod piston_actors;
 #[cfg(test)]
 mod piston_packets;
