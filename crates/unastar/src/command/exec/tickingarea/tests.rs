@@ -515,7 +515,7 @@ impl RecordedPlace {
         self.rows
             .iter()
             .filter(|(_, kind, value)| {
-                value == &true && !matches!(kind.as_str(), "loaded" | "command" | "power")
+                *value == true && !matches!(kind.as_str(), "loaded" | "command" | "power")
             })
             .map(|(_, kind, _)| kind.as_str())
             .collect()

@@ -93,7 +93,7 @@ pub(super) enum Wrong {
     #[error("the actor has no property {0} that clients know")]
     NoProperty(String),
     #[error("the property {0} does not take this value")]
-    WrongValue(String),
+    NotItsKind(String),
     #[error("cannot be encoded: {0}")]
     Encoding(String),
 }
@@ -766,7 +766,7 @@ pub(super) fn property_override(
     };
     update
         .map(|update| overriding(actor, index, update))
-        .ok_or_else(|| Wrong::WrongValue(property.to_owned()))
+        .ok_or_else(|| Wrong::NotItsKind(property.to_owned()))
 }
 
 pub(super) fn no_overrides(

@@ -236,7 +236,7 @@ fn work_is_heard_and_rain_stops_it() {
             .iter()
             .filter(|packet| {
                 matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
-                    if sound.sound_event.to_string() == "block.fletching_table.use")
+                    if sound.sound_event == "block.fletching_table.use")
             })
             .count()
     };

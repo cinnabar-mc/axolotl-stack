@@ -919,7 +919,8 @@ mod tests {
             let (x, z) = (f64::from(x), f64::from(z));
             (1.5 * (x * 0.9).sin() * (z * 0.7).cos()).round() as i32
         };
-        let grounds: [(&str, &dyn Fn(i32, i32) -> i32); 4] = [
+        type Ground<'a> = (&'a str, &'a dyn Fn(i32, i32) -> i32);
+        let grounds: [Ground; 4] = [
             ("grass", &|_, _| 0),
             ("hills", &hill),
             ("a slope", &|x, _| x.div_euclid(2)),

@@ -42,9 +42,12 @@ struct Answer {
     blocks: BTreeMap<String, String>,
 }
 
-/// The clicks of `technical/scenarios/placing.js`: the clicked block, its
-/// face, the yaw, the pitch, and how high on a side face.
-const TRIES: &[(&str, [i32; 3], u8, f32, f32, f64)] = &[
+/// A click: its name, the clicked block, its face, the yaw, the pitch, and how high
+/// on a side face.
+type Try = (&'static str, [i32; 3], u8, f32, f32, f64);
+
+/// The clicks of `technical/scenarios/placing.js`.
+const TRIES: &[Try] = &[
     ("floor 0", [0, -1, 2], 1, 0.0, 45.0, 1.0),
     ("floor 90", [0, -1, 2], 1, 90.0, 45.0, 1.0),
     ("floor 180", [0, -1, 2], 1, 180.0, 45.0, 1.0),
