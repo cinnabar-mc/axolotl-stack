@@ -298,11 +298,11 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 **crops_growing**
 
 - `minecraft:amethyst_cluster`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`: no growth from budding amethyst
-- `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`: bone meal follows public references, not a BDS measurement; sky light does not spread sideways, so under a solid roof with open sides it needs a torch, where BDS lights it from the sides
 - `minecraft:bamboo`, `minecraft:nether_wart`, `minecraft:weeping_vines`: no growth
+- `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`: bone meal follows public references, not a BDS measurement; sky light does not spread sideways, so under a solid roof with open sides it needs a torch, where BDS lights it from the sides; it grows all night under the open sky, because the sky counts undarkened here; on BDS it stops at dusk, when the darkened sky leaves less than 9 (measured on wheat)
 - `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`: glow berries cannot be picked; no growth
 - `minecraft:chorus_flower`, `minecraft:twisting_vines`: no growth; no support check (stays when the block holding it is removed)
-- 17 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- 18 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **doors**
 
@@ -394,8 +394,6 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
-- grows only with a light of 9 at its own block: the brighter of the undarkened sky light and the block light: `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`
-- spreads only with a light of 9 above it: the brighter of the undarkened sky light and the block light: `minecraft:grass_block`
 - which bookshelf positions count beyond the four captured layouts: `minecraft:enchanting_table`
 
 ## Items
@@ -805,7 +803,6 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
-- a block and the liquid in its cell give off and dampen light by the larger of their two values: `world.lighting`
 - a block that is blown up, pops off or is destroyed by a command drops no experience: `player.experience`
 - a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so past the speeds the runs show the copy follows its client between a limit just above them and none at all, or 1.8 up: `player.movement`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
@@ -813,7 +810,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
 - a swimmer holding the jump key steers and rises 0.04 more: no BDS run has one, so the copy follows its client with or without the steering: `player.movement`
 - an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
-- an emitter that lets no light in (glowstone, lava) is as bright inside as it emits: `world.lighting`
 - an enchanted book becomes a plain book that keeps its name: `crafting.grindstone`
 - an enchantment of selection weight 1 costs 8 levels a level, and books of weights 2 and 1 half their price: `crafting.anvil`
 - an item with a curse is refused: `crafting.grindstone`
@@ -822,10 +818,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - bubble columns side by side each push, and one under another block pushes as below its top: no BDS run has either, so the copy follows its client between one push and all of them: `player.movement`
 - combining adds 5 % durability, as in the captured crafting-grid repair: `crafting.grindstone`
 - combining two items adds 5 % durability, as in the captured crafting-grid repair; the anvil captures repair to full either way: `crafting.anvil`
-- crops grow at a light of 9 at their block and grass spreads at 9 above it, both counting the undarkened sky (BDS's fields were measured under the open sky only): `world.random_ticks`
 - doLimitedCrafting also refuses locked stonecutter and cartography table recipes; smithing recipes have no unlock condition: `crafting.recipe_book`
 - experience is half the removed enchantments' lowest enchanting costs plus a draw below that half; two captured grinds of Sharpness III paid 16 and 18: `crafting.grindstone`
-- light entering a cell loses the cell's dampening, at least 1: `world.lighting`
 - names over the 30 characters of the vanilla text box are refused: `crafting.anvil`
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
 - survival work costing 40 levels or more is refused: BDS did work costing 35, where it stops is not captured: `crafting.anvil`

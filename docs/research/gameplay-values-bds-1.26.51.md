@@ -118,8 +118,11 @@ BDS sends no light levels; wheat, grass and monsters are the sensors. Data:
   could have light enough.
 - **Grass** spreads when the cell over the spreading grass block has 9, not at 8, and the dirt needs no light
   at all: it turned with 0 over it (96 of 96 cells at 0 to 9, `ice.json`). A grass block under air does not die in the dark.
-- **The sky counts darkened.** Under the open sky wheat grew at noon in 8 of 8 cells and at midnight in 0
-  of 8. Ours counts the undarkened sky, so its crops grow all night.
+- **The sky counts darkened.** Under the open sky wheat grew and grass spread in 8 of 8 cells each at noon and
+  at time 12950 (the sky darkened by 6, which leaves 9), and in 0 of 8 at 13150 (by 7) and at midnight; with a
+  light block near, in 8 of 8 at midnight. Ours counts the undarkened sky, so both go on all night.
+- **Glowstone and sea lanterns**, which let no light in, light the cell beside them with 14, one less than they
+  emit: behind media that leave 9 wheat grew in 4 of 4 cells each, behind media that leave 8 in none. As ours.
 - **Monsters need a block light of 0 at their feet.** At midnight, 800 ticks per level (`spawns.json`):
   under a stone roof 107 and 83 monsters spawned on the dark floor and none on a floor at 1, 2, 4, 7 or
   8, except slimes (5), which ignore light, and two endermen, which teleport in their spawn tick and
