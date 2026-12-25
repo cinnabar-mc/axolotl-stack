@@ -4,9 +4,9 @@
 //! itself included, with the durability each gives back. The vanilla packs
 //! carry one for the spears only. The other tools and the armour of a spear's
 //! tier take that spear's material (`unastar_data::stations`: captured for the
-//! iron pickaxe), and two of the same item give both remaining durabilities
-//! plus the bonus of a captured crafting-grid repair. An item with neither has
-//! no known material.
+//! iron pickaxe), items without such a tier the material the same file lists
+//! (public reference), and two of the same item give both remaining
+//! durabilities plus the bonus of a captured crafting-grid repair.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,8 +20,9 @@ use unastar_rules::molang::{
 
 use super::RuleError;
 use crate::crafting::execution::tag_expression_items;
+use crate::crafting::special::Made;
 use crate::item::ItemStack;
-use crate::item::enchant::durability_damage;
+use crate::item::enchant::{durability_damage, with_durability_damage};
 use crate::registry::ItemRegistry;
 use crate::registry::item::ItemEntry;
 use crate::server::game::durability::max_durability;
@@ -92,13 +93,16 @@ impl Repairs {
             rules.insert(own, compiled.into());
         }
         for item in items.iter() {
-            if rules.contains_key(&item.network_id())
-                || max_durability(item) == 0
-                || shared
-                    .no_known_material
-                    .iter()
-                    .any(|other| other == item.identifier())
-            {
+            if rules.contains_key(&item.network_id()) || max_durability(item) == 0 {
+                continue;
+            }
+            let listed = shared
+                .materials
+                .iter()
+                .find(|rule| rule.items.iter().any(|name| name == item.identifier()));
+            if let Some(listed) = listed {
+                let rule = Rule::compile(item, &listed.with, items)?;
+                rules.insert(item.network_id(), Arc::new([rule]));
                 continue;
             }
             let tier = shared.tiers.iter().find(|tier| item.has_tag(tier));
@@ -136,6 +140,35 @@ impl Repairs {
             remaining + max * stations::repair().combine_bonus_percent / 100
         });
         (durability_damage(target) - given).max(0)
+    }
+}
+
+/// The crafting grid's item repair.
+impl Repairs {
+    /// One item of the two in `grid`, which are of one kind and wear: with both
+    /// durabilities and the bonus, and without enchantments, a name or other
+    /// data. `None` for any other grid and for more than one craft, which such
+    /// items do not stack for.
+    pub fn in_grid(&self, grid: &[&ItemStack], crafts: u8) -> Option<Made> {
+        let used: Vec<usize> = (0..grid.len())
+            .filter(|cell| !grid[*cell].is_empty())
+            .collect();
+        let [first, second] = used[..] else {
+            return None;
+        };
+        let (first, second) = (grid[first], grid[second]);
+        let item = first.item_type()?;
+        if crafts != 1
+            || first.count != 1
+            || second.count != 1
+            || item.network_id() != second.item()?.network_id()
+            || max_durability(item) == 0
+        {
+            return None;
+        }
+        let damage = self.combined_damage(first, second);
+        let output = with_durability_damage(&ItemStack::new(item.clone(), 1), damage);
+        Some(Made { output, used })
     }
 }
 

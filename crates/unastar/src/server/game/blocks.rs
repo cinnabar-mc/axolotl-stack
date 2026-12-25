@@ -560,7 +560,7 @@ pub(crate) fn block_at(world: &World, position: (i32, i32, i32)) -> Option<u32> 
 }
 
 /// Reach is measured from server-tracked position to the target block's box.
-/// Missing/non-finite player state and non-building modes fail closed.
+/// Missing/non-finite player state and spectators fail closed.
 fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> bool {
     use crate::entity::components::{GameMode, Position};
     let Some(mode) = world.get::<GameMode>(entity) else {
@@ -569,7 +569,7 @@ fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> boo
     let Some(origin) = world.get::<Position>(entity).map(|position| position.0) else {
         return false;
     };
-    if !mode.can_break_blocks() || !origin.is_finite() || block_at(world, position).is_none() {
+    if !mode.uses_blocks() || !origin.is_finite() || block_at(world, position).is_none() {
         return false;
     }
     let min = glam::DVec3::new(
@@ -586,9 +586,12 @@ fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> boo
     origin.distance_squared(nearest) <= reach * reach
 }
 
-/// [`can_interact`] for breaking, which the player's permissions must allow.
+/// [`can_interact`] for breaking, which the player's permissions and an
+/// adventure player's tool must allow.
 fn can_mine(world: &World, player: Entity, position: (i32, i32, i32)) -> bool {
-    can_interact(world, player, position) && may(world, player, Ability::Mine)
+    can_interact(world, player, position)
+        && may(world, player, Ability::Mine)
+        && adventure::may_break(world, player, position)
 }
 
 /// Ends the break a player is at, for it and everyone who sees the crack.
@@ -726,12 +729,14 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             face,
             ..
         } => {
-            let upper =
-                if can_interact(world, *entity, *position) && may(world, *entity, Ability::Build) {
-                    placement_upper(world, *entity, *position, *block_id)
-                } else {
-                    None
-                };
+            let upper = if can_interact(world, *entity, *position)
+                && may(world, *entity, Ability::Build)
+                && adventure::may_use_item_on(world, *entity, *clicked)
+            {
+                placement_upper(world, *entity, *position, *block_id)
+            } else {
+                None
+            };
             let Some(upper) = upper else {
                 reject_block_event(world, event);
                 return;
@@ -795,8 +800,9 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             }
             super::golems::block_placed(world, pos);
             super::wither::block_placed(world, pos);
-            if world.get::<crate::entity::components::GameMode>(*entity)
-                == Some(&crate::entity::components::GameMode::Survival)
+            if world
+                .get::<crate::entity::components::GameMode>(*entity)
+                .is_some_and(|mode| !mode.instant_break())
             {
                 let slot = usize::from(
                     world
@@ -1336,6 +1342,13 @@ fn handle_block_click(
     }
     if !may(world, entity, Ability::Build) {
         return refuse(world);
+    }
+    if !adventure::may_use_item_on(world, entity, clicked) {
+        // A jukebox takes its disc and gives it back in adventure too.
+        if !super::jukebox::use_jukebox(world, entity, clicked_pos, data.face) {
+            refuse(world);
+        }
+        return;
     }
     // Spawn eggs spawn their mob on the clicked face instead of placing.
     let main_hand_selected = data.hand == jolyne::valentine::EnumsHandSlot::Mainhand
@@ -1948,6 +1961,8 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
     break_other_half(world, pos, original);
     super::block_update::world_changed(world, pos, false);
 }
+
+mod adventure;
 
 #[cfg(test)]
 mod breaking_tests;

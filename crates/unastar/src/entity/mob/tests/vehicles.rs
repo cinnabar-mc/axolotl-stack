@@ -10,6 +10,7 @@ use jolyne::valentine::types::BlockPos;
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause as Cause;
 use unastar_data::actor_identifiers::ActorType;
+use unastar_data::game_rules::GameRuleValue;
 use unastar_rules::ids::Enchantment;
 use zuri_nbt::NBTTag;
 use zuri_nbt::encoding::LittleEndian;
@@ -26,7 +27,7 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::effects;
 use crate::entity::mob::combat::fire::ignite;
-use crate::entity::mob::combat::{Hit, hurt_mob, player_attack};
+use crate::entity::mob::combat::{Hit, hurt_mob, kill_mob, player_attack};
 use crate::entity::mob::components::explode::Fuse;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::vehicle::OutOfControl;
@@ -618,6 +619,29 @@ fn hits_break_a_vehicle_into_one_item() {
     strike(&mut a, cart);
     assert!(!exists(&mut a, cart));
     assert!(a.take_drops().is_empty());
+}
+
+/// `/kill` breaks a vehicle, which has no health to lose; without
+/// `doEntityDrops` nothing is left of it, whatever breaks it.
+#[test]
+fn a_broken_vehicle_leaves_its_item_by_the_rule_of_entity_drops() {
+    for drops in [true, false] {
+        let mut a = world_of(43);
+        a.world()
+            .resource_mut::<GameRules>()
+            .set_value("doEntityDrops", GameRuleValue::Bool(drops))
+            .unwrap();
+        for by_kill in [true, false] {
+            let cart = a.adult(CART, DVec3::new(8.5, SURFACE, 8.5));
+            if by_kill {
+                assert!(kill_mob(a.world(), cart));
+            } else {
+                hit(&mut a, cart, 10.0, Cause::EntityAttack, true);
+            }
+            assert!(!exists(&mut a, cart));
+            assert_eq!(a.take_drops().len(), usize::from(drops), "{by_kill}");
+        }
+    }
 }
 
 /// Water 3 deep on stone around (8, 8), its surface at the floor's.

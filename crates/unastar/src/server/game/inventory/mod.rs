@@ -102,6 +102,13 @@ pub(crate) mod test_support {
                     .find(|recipe| &*recipe.recipe_id == identifier)
                     .map(|recipe| recipe.net_id.raw_id)
             })
+            .or_else(|| {
+                packet
+                    .user_data_shapeless_recipes
+                    .iter()
+                    .find(|recipe| &*recipe.recipe_id == identifier)
+                    .map(|recipe| recipe.net_id.raw_id)
+            })
             .expect("vanilla recipe is advertised")
     }
 }

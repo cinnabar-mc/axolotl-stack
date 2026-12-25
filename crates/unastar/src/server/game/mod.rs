@@ -987,6 +987,7 @@ impl GameServer {
                 crate::entity::player_life::environment::land_players,
                 crate::entity::projectile::wind::settle_thrown,
                 crate::entity::player_life::environment::hurt_players_by_environment,
+                crate::entity::player_life::hazards::expose_players,
                 attributes::sync_player_attributes,
                 crate::entity::player_life::breath::breathe,
                 crate::entity::player_life::actor_data::sync_breath,

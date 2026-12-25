@@ -22,7 +22,7 @@ use super::super::block_actors::block_tag;
 use super::super::items::world_stack;
 use super::super::types::{BlockRegistryResource, ItemRegistryResource};
 use super::{BrokenContainer, container_mut};
-use crate::block_entity::{BlockContainer, is_shulker_box, item_to_nbt};
+use crate::block_entity::{BlockContainer, item_to_nbt};
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, try_with_item_tag};
 use crate::registry::BlockRegistry;
@@ -114,20 +114,5 @@ pub(super) fn unpack(world: &mut World, pos: IVec3, item: &ItemStack, face: u8) 
         if let Some(user) = user {
             container.unpack(&user, &items, &blocks);
         }
-    }
-}
-
-/// The crafted `output` with the contents of the shulker box it was made from,
-/// so dyeing a box does not empty it.
-pub(in crate::server::game) fn dyed<'a>(
-    output: ItemStack,
-    mut inputs: impl Iterator<Item = &'a ItemStack>,
-) -> ItemStack {
-    if !is_shulker_box(output.item_id()) {
-        return output;
-    }
-    match inputs.find(|input| is_shulker_box(input.item_id())) {
-        Some(from) => output.with_raw_nbt(from.nbt().cloned()),
-        None => output,
     }
 }

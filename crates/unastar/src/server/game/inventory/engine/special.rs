@@ -1,19 +1,20 @@
-//! Copying a book or a banner in the crafting grid
-//! ([`crate::crafting::copying`]).
+//! The multi recipes in the crafting grid ([`crate::crafting::special`]):
+//! copying a book or a banner, fireworks, and repairing an item with another.
 
 use super::{
-    CREATED_OUTPUT_SLOT, ExpectedConsumption, GridCraftError, Request, ScreenKind, Status, Store,
-    ValidationError, fresh_net_id,
+    ExpectedConsumption, GridCraftError, Request, ScreenKind, Status, Store, ValidationError,
 };
-use crate::crafting::copying::Copying;
 use crate::crafting::execution::GridSize;
+use crate::crafting::special::Special;
 
 impl Request<'_, '_> {
-    /// Create the copies the grid makes. The original stays in the grid: a
-    /// request that consumes it is refused.
-    pub(super) fn craft_copies(
+    /// Create what `special` makes of the grid and expect the request to take
+    /// one item for each craft from every cell it uses. A copied original is
+    /// none of them: it stays in the grid, and a request that takes it is
+    /// refused.
+    pub(super) fn craft_special(
         &mut self,
-        copying: &Copying,
+        special: &Special,
         num_crafts: u32,
     ) -> Result<(), Status> {
         let (size, cells) = if self.ctx.screen == ScreenKind::Workbench {
@@ -33,21 +34,20 @@ impl Request<'_, '_> {
                     .get(self.stores, (Store::Ui, usize::from(*slot)))
             })
             .collect();
+        let made = match special {
+            Special::Copying(copying) => copying.copies(&grid, crafts),
+            Special::Fireworks(fireworks) => fireworks.make(&grid, crafts),
+            Special::Repair => self.ctx.station.rules.repairs.in_grid(&grid, crafts),
+        };
         let mismatch = GridCraftError::Validation(ValidationError::GridMismatch);
-        let copies = copying
-            .copies(&grid, crafts)
-            .ok_or_else(|| mismatch.status())?;
-        let mut used = copies.used.iter().map(|cell| ExpectedConsumption {
+        let made = made.ok_or_else(|| mismatch.status())?;
+        let mut used = made.used.iter().map(|cell| ExpectedConsumption {
             ui_slot: slots[*cell],
             stack: grid[*cell].clone(),
             remaining: crafts,
         });
         let consumption = std::array::from_fn(|_| used.next());
         self.consumption = consumption;
-        self.staging.set(
-            (Store::Ui, CREATED_OUTPUT_SLOT),
-            copies.output.with_net_id(fresh_net_id()),
-        );
-        Ok(())
+        self.offer(vec![made.output])
     }
 }

@@ -340,7 +340,7 @@ static BEASTS: [Beast; 9] = [
 ];
 
 /// What players are given: item, how many, data value.
-static SUPPLIES: [(&str, u8, u8); 26] = [
+static SUPPLIES: [(&str, u8, u8); 27] = [
     ("oak_log", 8, 0),
     ("oak_planks", 16, 0),
     ("stick", 8, 0),
@@ -362,6 +362,7 @@ static SUPPLIES: [(&str, u8, u8); 26] = [
     ("frame", 2, 0),
     ("dandelion", 3, 0),
     ("undyed_shulker_box", 1, 0),
+    ("red_dye", 4, 0),
     ("diamond_sword", 1, 0),
     ("lapis_lazuli", 16, 0),
     ("glass_bottle", 2, 0),
@@ -409,6 +410,9 @@ static RECIPES: [Recipe; 5] = [
     recipe("gold_block", "gold_ingot", 9, 1),
     recipe("gold_ingot_from_nuggets", "gold_nugget", 9, 1),
 ];
+
+/// Dyes a shulker box with whatever it holds.
+const DYE_BOX: &str = "shulkerBox_shulker_box_color_dye_1_0";
 
 /// Steps from one round of putting back what the play used up to the next.
 const ROUND: u32 = 40;
@@ -960,6 +964,7 @@ impl Writer<'_> {
     fn craft(&mut self, who: usize) {
         let window = self.players[who].window;
         match window.first() {
+            Some(&("grid", _, cells)) if self.rng.chance(40) => self.craft_from_book(who, cells),
             Some(&("grid", first, cells)) => self.craft_in_grid(who, first, cells),
             Some(("grindstone", ..)) => self.grind(who),
             Some(("anvil", ..)) => {
@@ -1032,6 +1037,57 @@ impl Writer<'_> {
                 }
             }
             5 => parts[craft] = format!("craft minecraft:{id} {}", times + 1),
+            _ => {}
+        }
+        self.act(who, None, format!("request {}", parts.join(" ; ")));
+    }
+
+    /// Craft from the recipe book, half of the time dyeing one or two boxes:
+    /// the ingredients come from anywhere, in one or more parts.
+    fn craft_from_book(&mut self, who: usize, cells: u8) {
+        let recipe = self.rng.pick(&RECIPES);
+        let dye = self.rng.chance(50);
+        if !dye && recipe.cells > cells {
+            return self.rearrange(who);
+        }
+        let crafts = 1 + self.rng.below(2);
+        let mut parts = Vec::new();
+        if dye {
+            parts.push(format!("book {DYE_BOX} {crafts}"));
+            for _ in 0..crafts {
+                parts.push("consume 1 first:minecraft:undyed_shulker_box".to_owned());
+            }
+            parts.push(format!("consume {crafts} first:minecraft:red_dye"));
+            for _ in 0..crafts {
+                parts.push("take 1 created:50 free".to_owned());
+            }
+        } else {
+            let (id, item) = (recipe.id, recipe.ingredient);
+            parts.push(format!("book minecraft:{id} {crafts}"));
+            let needed = crafts * u32::from(recipe.cells);
+            let first = self.rng.below(needed);
+            for part in [first, needed - first] {
+                if part > 0 {
+                    parts.push(format!("consume {part} first:minecraft:{item}"));
+                }
+            }
+            let made = crafts * u32::from(recipe.makes);
+            parts.push(format!("take {made} created:50 free"));
+        }
+        // As in the grid, some keep, take or claim what is not theirs.
+        match self.rng.below(10) {
+            0 => {
+                parts.pop();
+            }
+            1 => {
+                parts.remove(1);
+            }
+            2 => parts.push("take 1 created:50 free".to_owned()),
+            3 => parts.push(parts[1].clone()),
+            4 => {
+                let last = parts.len() - 1;
+                parts.swap(1, last);
+            }
             _ => {}
         }
         self.act(who, None, format!("request {}", parts.join(" ; ")));

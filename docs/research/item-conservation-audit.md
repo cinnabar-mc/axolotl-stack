@@ -87,7 +87,7 @@ half does the same, in `requests.rs`.
 | `swap-old A B`, `claim-old A B` | An old inventory transaction that swaps two slots, or only claims to have got B | **Missing** |
 
 The parts of a request are `take N FROM TO`, `place N FROM TO`, `swap A B`, `drop N FROM`, `consume N FROM`,
-`craft RECIPE TIMES`, `grind SLOT` (naming the id of the stack in it), `rename NAME` and `offer N` (of the enchanting table's
+`craft RECIPE TIMES` (from the grid), `book RECIPE TIMES` (from the recipe book, paid from anywhere), `grind SLOT` (naming the id of the stack in it), `rename NAME` and `offer N` (of the enchanting table's
 last three). N may be `all`. A slot is `CONTAINER:SLOT`, with `!ID` behind it if the stack id is made up; `first:ITEM` is the
 first of the 36 main slots with at least N of the item, `free` the first empty one. The id of a slot is the one the server
 gave, 0 if it is empty, and the request's own if the request changed it before. The containers are the protocol's:
@@ -146,6 +146,8 @@ chunk loaded when the set-up fills it.
 | A mob killed in the tick it picks an item up | The item went with the body | Unknown, D19 | `a_mob_killed_since_it_chose_an_item_leaves_it` |
 | A mob saved with an item it is about to put on, or a piglin that owes a trade | Both were gone after loading | Unknown, D11 | `what_a_mob_has_between_its_hands_is_saved_with_it` |
 | A jukebox nobody used since the server started | Its disc was gone when it broke | Unlikely, D16 | `a_jukebox_gives_its_disc_back_after_a_restart` |
+| Two shulker boxes or bundles with different contents dyed in one recipe-book request (never in a release: found in the review of #191) | One's contents came out twice, the other's were gone | Unknown: BDS was not asked for two at once | `dyeing_two_at_once_never_mixes_their_contents`, `no_request_makes_or_loses_an_item`, and the driver's `book` steps |
+| Any dyed bundle, harness or cushion | It lost its data; only a shulker box kept it | Unlikely | `dyeing_keeps_what_the_item_carries` |
 | A flower pot that breaks | Its plant was gone | Unlikely, D16 | `a_flower_pot_gives_its_plant_back` |
 | A chest that a piston moves is blown up | It was gone with all it held; now a blast leaves a block in motion, which lands | Unknown, D21 | `a_chest_in_motion_outlasts_a_blast` |
 | A connection task that panics | The player stayed in the world and its account taken until a restart; now its end is reported like any other | No | `a_connection_task_that_panics_still_says_goodbye` |

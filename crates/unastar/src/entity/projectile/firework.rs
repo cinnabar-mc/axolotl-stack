@@ -72,9 +72,9 @@ const SUMMONED_RISE: f64 = 0.02;
 /// The most a rocket is taken to carry, whatever its NBT says: the seven
 /// stars that fit a crafting grid beside the paper and one gunpowder, eight
 /// dyes a star, three gunpowder.
-const MAX_STARS: usize = 7;
-const MAX_DYES: usize = 8;
-const MAX_FLIGHT: i8 = 3;
+pub(crate) const MAX_STARS: usize = 7;
+pub(crate) const MAX_DYES: usize = 8;
+pub(crate) const MAX_FLIGHT: u8 = 3;
 
 /// The width and height of a rocket (its `minecraft:collision_box`), and what
 /// is kept between it and the block it is launched from.
@@ -89,17 +89,25 @@ const STAR_DAMAGE: f32 = 2.0;
 /// One firework star.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Star {
-    dyes: Vec<u8>,
-    fade: Vec<u8>,
-    flicker: bool,
-    trail: bool,
-    shape: u8,
+    pub(crate) dyes: Vec<u8>,
+    pub(crate) fade: Vec<u8>,
+    pub(crate) flicker: bool,
+    pub(crate) trail: bool,
+    pub(crate) shape: u8,
 }
 
 /// The large ball's shape number.
 const LARGE_BALL: u8 = 1;
 
 impl Star {
+    /// The star a firework star item's compound carries.
+    pub(crate) fn of(item: &tag::Compound) -> Option<Self> {
+        match item.0.get("FireworksItem") {
+            Some(NBTTag::Compound(star)) => Some(Self::read(star)),
+            _ => None,
+        }
+    }
+
     fn read(star: &tag::Compound) -> Self {
         let byte = |key: &str| match star.0.get(key) {
             Some(NBTTag::Byte(value)) => value.0,
@@ -118,7 +126,7 @@ impl Star {
         }
     }
 
-    fn tag(&self) -> NBTTag {
+    pub(crate) fn tag(&self) -> NBTTag {
         let byte = |value: u8| NBTTag::Byte(tag::Byte(value));
         compound([
             (
@@ -161,7 +169,7 @@ impl Fireworks {
             return None;
         };
         let flight = match fireworks.0.get("Flight") {
-            Some(NBTTag::Byte(flight)) => (flight.0 as i8).clamp(0, MAX_FLIGHT) as u8,
+            Some(NBTTag::Byte(flight)) => ((flight.0 as i8).max(0) as u8).min(MAX_FLIGHT),
             _ => 0,
         };
         let stars = match fireworks.0.get("Explosions") {
@@ -179,7 +187,7 @@ impl Fireworks {
         Some(Self { flight, stars })
     }
 
-    fn tag(&self) -> NBTTag {
+    pub(crate) fn tag(&self) -> NBTTag {
         compound([(
             "Fireworks",
             compound([

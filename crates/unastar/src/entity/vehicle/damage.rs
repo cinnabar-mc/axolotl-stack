@@ -22,6 +22,7 @@ use crate::entity::mob::events::fire_named;
 use crate::entity::riding;
 use crate::entity::spawn_item_drop;
 use crate::server::game::world_stack;
+use crate::world::rules::GameRules;
 
 /// The integrity of a whole vehicle.
 pub const INTEGRITY: i32 = 40;
@@ -149,11 +150,16 @@ pub(super) fn prime(world: &mut World, vehicle: Entity) -> bool {
     explosive
 }
 
-/// Break `vehicle`: its riders get off and, with `drops`, its item is left.
+/// Break `vehicle`: its riders get off and, with `drops` and the
+/// `doEntityDrops` rule, its item is left.
 /// It is gone when this returns, so whatever acts on what it hit after the
 /// hit must not count on it being there.
 pub(crate) fn shatter(world: &mut World, vehicle: Entity, drops: bool) {
     riding::let_off(world, vehicle);
+    let drops = drops
+        && world
+            .get_resource::<GameRules>()
+            .is_none_or(GameRules::drops_entities);
     let left = drops
         .then(|| {
             let feet = world.get::<Position>(vehicle)?.0;
