@@ -13,7 +13,8 @@
 //!    chunks in which something may have changed hands during step 1 (at most
 //!    [`MAX_CLOSING_CHUNKS`]): the *closing tick*. An item that moved between a
 //!    player and a chest meanwhile is then stored in one of them. How the
-//!    dragon fight stands and which portals there are is copied in the same tick;
+//!    dragon fight stands and which portals and raids there are is copied in the
+//!    same tick;
 //! 3. the level data, once those writes ended, so every saved mob has the
 //!    unique id its scores are stored under;
 //! 4. a checkpoint of the world provider.

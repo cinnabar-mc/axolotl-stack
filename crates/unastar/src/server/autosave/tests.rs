@@ -27,6 +27,7 @@ use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::leash::knot;
 use crate::entity::mob::npc::Npc;
 use crate::entity::mob::persistence::unload_mob;
+use crate::entity::mob::raid;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::network::inbound::session_inbound;
@@ -669,6 +670,48 @@ fn a_crash_after_an_autosave_keeps_an_npc_and_its_actions() {
             .await;
         let npc = live.mobs()[0];
         assert_eq!(live.world().get::<Npc>(npc), Some(&edited));
+    });
+}
+
+/// A wave of a raid that comes at any tick of a pass, also when its chunk was
+/// already copied: a crash after the pass leaves no raid that waits for raiders
+/// storage does not have.
+#[test]
+fn a_crash_leaves_no_raid_without_its_raiders() {
+    on_big_stack(|| async {
+        let mut saved = 0;
+        for ticks in 0..8 {
+            let directory = tempfile::tempdir().unwrap();
+            let mut live = Live::on_disk(directory.path()).await;
+            let chunks = [0, 1, 2].map(|x| live.load_chunk(x, 0));
+            live.autosave().saves_per_tick = 1;
+            live.pass().await;
+            for chunk in chunks {
+                live.touch(chunk);
+            }
+            live.begin_pass().await;
+            for _ in 0..ticks {
+                live.tick().await;
+            }
+            raid::wave_at(live.world(), middle((0, 0)));
+            // It is in the world for the passes to come, but the crash is now.
+            live.finish_pass().await;
+            drop(live);
+
+            let mut live = Live::on_disk(directory.path()).await;
+            live.load_chunk(0, 0);
+            let Some(raids) = live.world().get_resource::<raid::Raids>() else {
+                continue;
+            };
+            assert_eq!(raid::raiders_here_and_away(raids), (0, 4), "{ticks}");
+            saved += 1;
+            live.tick_until("the raiders are back", |live| {
+                let raids = live.world().resource::<raid::Raids>();
+                raid::raiders_here_and_away(raids) == (4, 0)
+            })
+            .await;
+        }
+        assert!(saved > 0, "no pass had the raid");
     });
 }
 
