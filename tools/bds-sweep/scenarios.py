@@ -734,6 +734,11 @@ def _tnt_families() -> dict:
     return tnt.FAMILIES
 
 
+def _light_families() -> dict:
+    import light
+    return light.FAMILIES
+
+
 def _candle_families() -> dict:
     import candles
     return candles.FAMILIES
@@ -752,6 +757,7 @@ FAMILIES.update(ROUND_FOUR)
 FAMILIES.update(TNT)
 FAMILIES.update(INFESTED)
 FAMILIES.update(_candle_families())
+FAMILIES.update(_light_families())
 # Families that need their own cell layout (name in sweep.ARENAS) and server
 # properties; every family in one run must share a layout.
 LAYOUTS = ({name: 'circuits' for name in ROUND_THREE | ROUND_FOUR | INFESTED} | {name: 'fields' for name in RANDOM_TICKS}

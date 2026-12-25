@@ -6,7 +6,8 @@ survival player stand still less than 0.8 blocks apart, so the mob hits once
 a second. The blocks under test are put between them on ticks 50, 140 and 230
 for 60 ticks and taken away again: every trial holds its own control, and a
 mob that hits again right after the block goes had not lost its target. The
-mob is put back every 5 ticks; barriers keep the hit player in its cell.
+mob is put back every 5 ticks, the player every 10 (a hit knocks it out of
+reach), behind barriers so that it cannot fly further.
 
 Two geometries, `w` being the mob's width:
 
@@ -45,6 +46,10 @@ def door(half: str, is_open: bool, facing: str = 'south') -> str:
 # name: [(lowest y, highest y, block)] over the floor, in rows along z.
 ROWS = {'pane': [(0, 1, 'glass_pane')], 'bars': [(0, 1, 'iron_bars')], 'fence_2': [(0, 1, 'oak_fence')],
         'fence_1': [(0, 0, 'oak_fence')], 'pane_head': [(1, 1, 'glass_pane')], 'pane_feet': [(0, 0, 'glass_pane')]}
+# Blocks at the feet, where the line between the eyes passes over them: the
+# mob in the block's own cell (`feet`) or in the cell before it (`far`).
+FEET = {'pane': 'glass_pane', 'bars': 'iron_bars', 'fence': 'oak_fence', 'wall': 'cobblestone_wall',
+        'gate': 'fence_gate ["minecraft:cardinal_direction"="east"]'}
 PANELS = {'door_closed': [(0, 0, door('lower', False)), (1, 1, door('upper', False))],
           'door_open': [(0, 0, door('lower', True)), (1, 1, door('upper', False))],
           'trapdoor_2': [(0, 1, OPEN_TRAPDOOR)], 'trapdoor_head': [(1, 1, OPEN_TRAPDOOR)],
@@ -72,6 +77,10 @@ def item(player: str, mob: str, key: str, spot, stand, put: list[str], take: lis
     by_tick: dict[int, list[str]] = {0: [f'effect {player} instant_health 1 9 true']}
     for t in range(2, TICKS, 5):
         by_tick.setdefault(t, []).append(back)
+    # A hit throws the player up to 0.8 blocks back, out of the mob's reach.
+    home = f'tp {player} {stand[0]:.4f} {GROUND} {stand[1]:.4f} 90 0'
+    for t in range(4, TICKS, 10):
+        by_tick.setdefault(t, []).append(home)
     for t in PLACED:
         by_tick.setdefault(t, []).extend(put)
         by_tick.setdefault(t + HELD, []).extend(take)
@@ -114,6 +123,13 @@ def melee_sight(player: str, choice: str) -> list[dict]:
             put, take = fills(rows, (1, -2), (1, 2))
             items.append((mob, f'thin-{name}', (1 + edge - half, 0.5), (2 - edge + 0.32, 0.5), put, take,
                           cage(2, 0, 'west')))
+        for name, block in FEET.items():
+            for row, (low, high) in {'row': (-2, 2), 'one': (0, 0)}.items():
+                put, take = fills([(0, 0, block)], (1, low), (1, high))
+                items.append((mob, f'feet-{name}_{row}', (1 + 0.375 - half, 0.5), (1.945, 0.5), put, take,
+                              cage(2, 0, 'west')))
+            put, take = fills([(0, 0, block)], (1, -2), (1, 2))
+            items.append((mob, f'far-{name}_row', (1 - half, 0.5), (1.945, 0.5), put, take, cage(2, 0, 'west')))
         for name, rows in PANELS.items():
             put, take = fills(rows, (1, 0), (1, 0))
             items.append((mob, f'thin-{name}', (1 - half, 0.5), (1.51, 0.5), put, take, cage(1, 0, 'west')))
@@ -132,9 +148,10 @@ def melee_sight(player: str, choice: str) -> list[dict]:
             poses = [(t, [order(player, f'press {start}')]) for t in range(5, TICKS, 20)]
             items.append((mob, pose, (1 - half - 0.28, 0.5), (1.35, 0.5), put, take, tunnel, poses))
     out = [item(player, *row) for row in items]
-    chosen = {mob: cases for mob, *cases in wanted}
+    # The foot-height variants run by name only (`zombie:feet`, `zombie:far`).
+    chosen = {mob: cases or ['thin', 'corner', 'crawl', 'swim'] for mob, *cases in wanted}
     return [row for row in out
-            if (lambda mob, key: not chosen[mob] or key in chosen[mob] or key.split('-')[0] in chosen[mob])(
+            if (lambda mob, key: key in chosen[mob] or key.split('-')[0] in chosen[mob])(
                 *row['key'].split('|'))]
 
 
@@ -144,7 +161,9 @@ HALVES = {'closed': (False, False), 'lower_open': (True, False), 'upper_open': (
 def door_halves(player: str) -> list[dict]:
     """A stone wall at x=3 with a doorway at z=0. `zombie`: it starts at
     x=6.5, the player stands at x=0.5 (behind barriers, so it stays) for 200
-    ticks. `walk`: the player holds forward from x=5.5 to the west for 60 ticks."""
+    ticks. `walk`: the player holds forward from x=5.5 to the west for 60 ticks.
+    `/setblock` of a lower half places both, so the upper half's own command
+    may answer that nothing changed; `testforblock` checks what is stored."""
     items = []
     wall = [f'fill 3 {GROUND} -12 3 {GROUND + 3} 12 stone', f'fill 3 {GROUND} 0 3 {GROUND + 1} 0 air']
     clear = [f'fill -2 {GROUND} -12 8 {GROUND + 3} 12 air', f'effect {player} clear', f'gamemode creative {player}',
@@ -156,11 +175,13 @@ def door_halves(player: str) -> list[dict]:
                       f'testforblock 3 {GROUND + 1} 0 {door("upper", upper)}']
             items.append({'key': f'zombie|{name}-{n}', 'mob': 'minecraft:zombie', 'at': [6.5, GROUND, 0.5, 90],
                           'player': [0.5, GROUND, 0.5, -90], 'frozen': False, 'ticks': 200,
-                          'setup': [*wall, *halves, *cage(0, 0, 'east'), *protect(player)], 'cleanup': clear,
-                          'actions': [{'t': 1, 'commands': stored}, {'t': 199, 'commands': stored}]})
+                          'setup': [*wall, *cage(0, 0, 'east'), *protect(player)], 'cleanup': clear,
+                          'actions': [{'t': 0, 'commands': halves}, {'t': 1, 'commands': stored},
+                                      {'t': 199, 'commands': stored}]})
             items.append({'key': f'walk|{name}-{n}', 'mob': None, 'at': None, 'player': [5.5, GROUND, 0.5, 90],
-                          'ticks': 70, 'setup': [*wall, *halves, f'gamemode survival {player}'],
+                          'ticks': 70, 'setup': [*wall, f'gamemode survival {player}'],
                           'cleanup': [order(player, 'move 0 0'), *clear],
-                          'actions': [{'t': 1, 'commands': stored}, {'t': 5, 'commands': [order(player, 'move 1 0')]},
+                          'actions': [{'t': 0, 'commands': halves}, {'t': 1, 'commands': stored},
+                                      {'t': 5, 'commands': [order(player, 'move 1 0')]},
                                       {'t': 65, 'commands': [order(player, 'move 0 0'), *stored]}]})
     return items
