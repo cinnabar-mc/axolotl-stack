@@ -152,6 +152,13 @@ Current golden artifacts:
   `valentine_gen/bedrock-data` submodule and its history. Regenerate with
   `python tools/extract_legacy_names.py`, which also checks it against the measured
   tables ([decision 0126](../../docs/decisions/0126-take-old-names-from-dumps-of-the-game-upgrades.md)).
+- `block_upgrades.json`: what the blocks and items of worlds from 1.9 on are today
+  (`block_upgrade`), from pmmp's
+  [BedrockBlockUpgradeSchema](https://github.com/pmmp/BedrockBlockUpgradeSchema) and
+  [BedrockItemUpgradeSchema](https://github.com/pmmp/BedrockItemUpgradeSchema), both
+  CC0-1.0; the file names the commits. `python tools/extract_block_upgrades.py` writes it and,
+  with a checkout of their BedrockBlockPaletteArchive, takes every recorded old state through it
+  ([decision 0154](../../docs/decisions/0154-upgrade-old-worlds-with-the-public-schemas.md)).
 - `lang::en_us()`: the vanilla `en_US.lang`, read from the samples submodule at
   build time (nothing committed), for console command feedback and the English
   item/entity names BDS writes into command messages.

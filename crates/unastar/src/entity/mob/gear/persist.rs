@@ -5,8 +5,8 @@
 //! of four (head, chest, legs, feet); an empty slot is an item compound
 //! with an empty `Name` and `Count` 0. An item compound carries `Name`
 //! (String), `Count` (Byte), `Damage` (Short, the data value), `WasPickedUp`
-//! (Byte) and, when the item has one, its `tag` compound (enchantments,
-//! wear). `SlotDropChances` lists the slots with a recorded drop chance as
+//! (Byte), the `Block` of a block item and, when the item has one, its `tag` compound
+//! (enchantments, wear). `SlotDropChances` lists the slots with a recorded drop chance as
 //! `{Slot: String, DropChance: Float}`; `canPickupItems` and
 //! `hasSetCanPickupItems` (Bytes) keep the `pickup_based_on_chance` roll.
 //!
@@ -34,11 +34,13 @@ use super::inventory::MobInventory;
 use super::{
     CanPickUpLoot, GearItem, GearSlot, MobEquipment, PendingEquip, spawn::roll_loot_pickup,
 };
+use crate::block_entity::{block_of, item_of_today};
 use crate::entity::mob::ai::admire::OwesTrade;
 use crate::entity::mob::components::{BarterConfig, PickupItemsGoal};
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
 use crate::server::game::saved_stack;
+use crate::server::game::types::ItemRegistryResource;
 
 /// Why the saved equipment of a mob cannot be restored.
 #[derive(Debug, thiserror::Error)]
@@ -88,6 +90,9 @@ pub(in crate::entity::mob) fn item_nbt(item: &GearItem) -> NBTTag {
         .with_short("Damage", stack.damage)
         .with_byte("WasPickedUp", u8::from(item.picked_up))
         .build();
+    if let Some(block) = block_of(stack) {
+        compound.0.insert("Block".to_owned(), block);
+    }
     if let Some(item_tag) = item_tag(stack) {
         compound
             .0
@@ -256,18 +261,21 @@ pub(in crate::entity::mob) fn read_item(
     if item_id.is_empty() || count == 0 {
         return Ok((ItemStack::empty(), false));
     }
-    let damage = match fields.get("Damage") {
-        Some(NBTTag::Short(value)) => value.0,
-        None => 0,
-        Some(_) => return Err(wrong("an item with a Short Damage")),
-    };
+    if !matches!(fields.get("Damage"), None | Some(NBTTag::Short(_))) {
+        return Err(wrong("an item with a Short Damage"));
+    }
+    let today = world
+        .get_resource::<ItemRegistryResource>()
+        .and_then(|items| item_of_today(fields, &items.0));
+    let (item_id, damage) =
+        today.ok_or_else(|| GearDecodeError::UnknownItem(item_id.to_owned()))?;
     let picked_up = match fields.get("WasPickedUp") {
         Some(NBTTag::Byte(value)) => value.0 != 0,
         None => false,
         Some(_) => return Err(wrong("an item with a Byte WasPickedUp")),
     };
-    let mut stack = saved_stack(world, item_id, count)
-        .ok_or_else(|| GearDecodeError::UnknownItem(item_id.to_owned()))?;
+    let mut stack =
+        saved_stack(world, &item_id, count).ok_or(GearDecodeError::UnknownItem(item_id))?;
     stack.damage = damage;
     match fields.get("tag") {
         None => {}

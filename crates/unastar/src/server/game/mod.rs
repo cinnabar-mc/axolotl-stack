@@ -94,6 +94,7 @@ pub(crate) mod telemetry;
 pub(crate) mod test_support;
 pub(crate) mod trading;
 pub mod types;
+pub(crate) mod upgraded;
 pub(crate) mod utility;
 pub(crate) mod vibration;
 pub(crate) mod waits;
@@ -1165,6 +1166,13 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(containers::end_tick)
                 .before(tick_block_breaking),
+        );
+        // Fences and the like of old chunks that were loaded (exclusive).
+        ecs.schedule_mut().add_systems(
+            upgraded::shape_old_blocks
+                .in_set(EntityLogicSet)
+                .after(containers::end_tick)
+                .before(block_update::stepped::step_on_blocks),
         );
         // Structures that waited for their chunks or are animated (exclusive).
         ecs.schedule_mut().add_systems(

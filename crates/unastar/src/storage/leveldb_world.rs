@@ -353,6 +353,8 @@ impl WorldProvider for LevelDBWorldProvider {
                         chunk.set_known_structures(known);
                     }
 
+                    chunk.name_old_skulls();
+
                     let mut column = ChunkColumn::new(chunk);
                     // Actors live under `actorprefix<id>` records listed by the
                     // chunk's `digp` digest of concatenated 8-byte IDs.
@@ -739,6 +741,68 @@ mod tests {
         Ok(())
     }
 
+    /// A block nobody knows, in both layers: `minecraft:unknown` while the world runs,
+    /// and what it was in the world. Once it is replaced it is gone.
+    #[tokio::test]
+    async fn unknown_blocks_are_saved_as_they_were() -> StorageResult<()> {
+        use crate::registry::BlockRegistry;
+        use crate::world::chunk::blocks;
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(3, 3);
+        let mut chunk = Chunk::new(pos.x, pos.z);
+        chunk.set_block_layers(1, 2, 3, *blocks::STONE, Some(*blocks::WATER));
+        chunk.set_block(4, 5, 6, *blocks::DIRT);
+        provider
+            .save_column(pos, 0, &ChunkColumn::new(chunk))
+            .await?;
+        // Of a newer game: names of ours, made into others of the same length.
+        let key = keys::subchunk_key(pos, 0, 0);
+        let mut record = provider.db.get(&key)?.unwrap();
+        let mut rename = |from: &[u8], to: &[u8]| {
+            let found = record.windows(from.len()).position(|part| part == from);
+            let at = found.expect("the name is in the record");
+            record[at..at + to.len()].copy_from_slice(to);
+        };
+        rename(b"minecraft:stone", b"minecraft:zzone");
+        rename(b"minecraft:water", b"minecraft:zzter");
+        put(&provider, &key, &record);
+
+        let mut column = provider.load_column(pos, 0).await?.unwrap();
+        let name = |state: u32| {
+            let entry = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+            entry.string_id.to_string()
+        };
+        let (block, layer) = (
+            column.chunk.get_block(1, 2, 3),
+            column.chunk.get_block_layer(1, 2, 3, 1),
+        );
+        assert_eq!(name(block), "minecraft:unknown");
+        assert_eq!(name(layer), "minecraft:unknown");
+        assert_ne!(block, layer, "each keeps its own name");
+        assert_eq!(column.chunk.get_block(4, 5, 6), *blocks::DIRT);
+
+        // Another block changes, and the chunk is saved.
+        column.chunk.set_block(4, 5, 6, *blocks::GRASS_BLOCK);
+        provider.save_column(pos, 0, &column).await?;
+        let saved = provider.db.get(&key)?.unwrap();
+        let has = |saved: &[u8], name: &[u8]| saved.windows(name.len()).any(|part| part == name);
+        assert!(has(&saved, b"minecraft:zzone") && has(&saved, b"minecraft:zzter"));
+        assert!(!has(&saved, b"minecraft:unknown"));
+        let mut column = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(column.chunk.get_block(1, 2, 3), block);
+        assert_eq!(column.chunk.get_block_layer(1, 2, 3, 1), layer);
+
+        column
+            .chunk
+            .set_block_layers(1, 2, 3, *blocks::DIRT, Some(*blocks::AIR));
+        provider.save_column(pos, 0, &column).await?;
+        let column = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(column.chunk.get_block(1, 2, 3), *blocks::DIRT);
+        assert_eq!(column.chunk.get_block_layer(1, 2, 3, 1), *blocks::AIR);
+        Ok(())
+    }
+
     /// What cannot be read is an error, never a missing chunk.
     #[tokio::test]
     async fn an_old_chunk_that_cannot_be_read_is_not_missing() -> StorageResult<()> {
@@ -757,10 +821,12 @@ mod tests {
             &keys::chunk_key(short, 0, &[keys::KEY_2D_DATA]),
             &[0; 700],
         );
-        // Blocks by number, as before 1.2.13.
+        // Blocks by number, of which there is none.
         let numbers = ChunkPos::new(3, 1);
         put_old_chunk(&provider, numbers);
-        put(&provider, &keys::subchunk_key(numbers, 0, 0), &[0; 6145]);
+        let mut section = [0; 6145];
+        section[1] = 254;
+        put(&provider, &keys::subchunk_key(numbers, 0, 0), &section);
         let actor = ChunkPos::new(4, 1);
         put_old_chunk(&provider, actor);
         put(

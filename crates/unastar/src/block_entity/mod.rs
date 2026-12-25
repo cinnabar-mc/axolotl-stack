@@ -19,10 +19,12 @@
 //! - copper chest of any age, waxed or not: a `Chest` actor;
 //! - ender chest: the header only (contents belong to the player).
 //!
-//! Item NBT is `Name`, `Count` Byte, `Damage` Short, `WasPickedUp` Byte and
-//! `tag` when the item carries user data. The `Block` compound BDS adds for
-//! block items is not written: unastar items carry the block's default state,
-//! as `ItemRegistry::stack_with_block` does on every other load path.
+//! Item NBT is `Name`, `Count` Byte, `Damage` Short, `WasPickedUp` Byte,
+//! `tag` when the item carries user data and, for a block item, its `Block`
+//! (`name`, `states`, `version`). It is read only where the name says nothing: unastar
+//! items carry the block's default state, as `ItemRegistry::stack_with_block` does on
+//! every other load path. Items of older games are read under their names of today
+//! ([`item_of_today`]).
 //!
 //! Keys this module does not model (`CustomName`, `LootTable`,
 //! `LootTableSeed`, `isMovable`, dynamic properties) are kept verbatim.
@@ -32,6 +34,7 @@ use std::collections::HashMap;
 use glam::IVec3;
 use jolyne::valentine::EnumsContainerEnumName as Name;
 use unastar_data::recipes::SmeltingStation;
+use unastar_data::{added, block_upgrade};
 use zuri_nbt::{NBTTag, tag};
 
 use crate::entity::components::Inventory;
@@ -616,6 +619,9 @@ pub fn item_to_nbt(stack: &ItemStack) -> tag::Compound {
     out.insert("Count".into(), byte(stack.count));
     out.insert("Damage".into(), NBTTag::Short(tag::Short(stack.damage)));
     out.insert("WasPickedUp".into(), byte(0));
+    if let Some(block) = block_of(stack) {
+        out.insert("Block".into(), block);
+    }
     if let Some(user) = item_tag(stack) {
         out.insert("tag".into(), NBTTag::Compound(user));
     }
@@ -627,6 +633,49 @@ pub fn item_to_nbt(stack: &ItemStack) -> tag::Compound {
         }
     }
     tag::Compound(out)
+}
+
+/// The block a stack describes, as BDS saves it with the item.
+pub(crate) fn block_of(stack: &ItemStack) -> Option<NBTTag> {
+    let blocks = BlockRegistry::vanilla();
+    // The number of the first block is that of none, too.
+    let state = match u32::try_from(stack.runtime_id).ok()? {
+        0 => crate::registry::item::item_block_state(blocks, stack.item_id())?,
+        state => state,
+    };
+    let block = blocks.get_by_runtime_id(state)?;
+    Some(crate::server::game::block_actors::block_tag(block, state))
+}
+
+/// The name and data value a saved item has today. Before 1.6 its name was a number,
+/// `id`. An item whose name is still not known is what its `Block` is called today, if
+/// that is an item. `None` for no item.
+pub(crate) fn item_of_today(
+    fields: &HashMap<String, NBTTag>,
+    items: &ItemRegistry,
+) -> Option<(String, i16)> {
+    let name = match (fields.get("Name"), fields.get("id")) {
+        (Some(NBTTag::String(name)), _) => name.0.as_str(),
+        (None, Some(NBTTag::Short(number))) => block_upgrade::numbered_item(i32::from(number.0))?,
+        _ => return None,
+    };
+    let data = match fields.get("Damage") {
+        Some(NBTTag::Short(data)) => data.0,
+        _ => 0,
+    };
+    let (name, data) = block_upgrade::item(name, i32::from(data));
+    let data = i16::try_from(data).unwrap_or_default();
+    if items.item_type(&name).is_none()
+        && let Some(block) = fields.get("Block")
+        && let Ok(state) =
+            crate::server::game::block_actors::state_of(BlockRegistry::vanilla(), block)
+        && let Some(block) = BlockRegistry::vanilla().get_by_runtime_id(state)
+        && block.string_id != added::UNKNOWN
+        && items.item_type(&block.string_id).is_some()
+    {
+        return Some((block.string_id.clone(), 0));
+    }
+    Some((name, data))
 }
 
 /// The blocks an adventure player may place an item on and destroy with it
@@ -659,9 +708,6 @@ pub fn item_from_nbt(
     items: &ItemRegistry,
     blocks: &BlockRegistry,
 ) -> Option<ItemStack> {
-    let Some(NBTTag::String(name)) = entry.0.get("Name") else {
-        return None;
-    };
     let count = match entry.0.get("Count") {
         Some(NBTTag::Byte(count)) => count.0,
         _ => return None,
@@ -669,13 +715,8 @@ pub fn item_from_nbt(
     if count == 0 {
         return None;
     }
-    let damage = match entry.0.get("Damage") {
-        Some(NBTTag::Short(damage)) => damage.0,
-        _ => 0,
-    };
-    let stack = items
-        .saved_stack(&name.0, count, blocks)?
-        .with_damage(damage);
+    let (name, damage) = item_of_today(&entry.0, items)?;
+    let stack = items.saved_stack(&name, count, blocks)?.with_damage(damage);
     let stack = match entry.0.get("tag") {
         Some(NBTTag::Compound(user)) => with_item_tag(&stack, user.clone()),
         _ => stack,
@@ -694,6 +735,95 @@ pub fn item_from_nbt(
 mod tests {
     use super::*;
     use crate::item::test_support::{VANILLA, stack};
+
+    fn saved(fields: &[(&str, NBTTag)]) -> tag::Compound {
+        let fields = fields.iter().cloned();
+        tag::Compound(fields.map(|(key, value)| (key.to_owned(), value)).collect())
+    }
+
+    fn short(value: i16) -> NBTTag {
+        NBTTag::Short(tag::Short(value))
+    }
+
+    /// Items of older games: by number, by a name and a data value, and by their block.
+    #[test]
+    fn old_items_are_read_as_those_of_today() {
+        let block = |name: &str| {
+            let states = NBTTag::Compound(tag::Compound(HashMap::new()));
+            let version = NBTTag::Int(tag::Int(17_879_555));
+            let fields = [
+                ("name", string(name)),
+                ("states", states),
+                ("version", version),
+            ];
+            NBTTag::Compound(saved(&fields))
+        };
+        for (fields, name, damage) in [
+            (vec![("id", short(264))], "minecraft:diamond", 0),
+            (
+                vec![("id", short(35)), ("Damage", short(14))],
+                "minecraft:red_wool",
+                0,
+            ),
+            (
+                vec![("Name", string("minecraft:planks")), ("Damage", short(2))],
+                "minecraft:birch_planks",
+                0,
+            ),
+            (
+                vec![
+                    ("Name", string("minecraft:iron_sword")),
+                    ("Damage", short(9)),
+                ],
+                "minecraft:iron_sword",
+                9,
+            ),
+            (
+                vec![
+                    ("Name", string("minecraft:never_was")),
+                    ("Block", block("minecraft:seaLantern")),
+                ],
+                "minecraft:sea_lantern",
+                0,
+            ),
+            (
+                vec![("Name", string("minecraft:never_was"))],
+                "minecraft:never_was",
+                0,
+            ),
+        ] {
+            let mut entry = saved(&fields);
+            entry.0.insert("Count".into(), byte(3));
+            let read = item_from_nbt(&entry, &VANILLA, blocks()).unwrap();
+            assert_eq!((read.item_id(), read.damage, read.count), (name, damage, 3));
+        }
+        assert!(item_from_nbt(&saved(&[("Count", byte(1))]), &VANILLA, blocks()).is_none());
+    }
+
+    /// A block item is saved with its block, any other without; both are read back.
+    #[test]
+    fn block_items_are_saved_with_their_block() {
+        // The first block of all has the number of none.
+        let first = BlockRegistry::vanilla().get_by_runtime_id(0).unwrap();
+        for (name, block) in [
+            ("minecraft:stone", true),
+            (first.string_id.as_str(), true),
+            ("minecraft:diamond", false),
+            ("minecraft:iron_door", false),
+        ] {
+            let item = VANILLA.stack_with_block(name, 2, blocks()).unwrap();
+            let entry = item_to_nbt(&item);
+            match entry.0.get("Block") {
+                Some(NBTTag::Compound(saved)) => {
+                    assert!(block, "{name}");
+                    assert_eq!(saved.0.get("name"), Some(&string(name)));
+                }
+                other => assert!(!block && other.is_none(), "{name}: {other:?}"),
+            }
+            let read = item_from_nbt(&entry, &VANILLA, blocks()).unwrap();
+            assert_eq!((read.item_id(), read.runtime_id), (name, item.runtime_id));
+        }
+    }
 
     fn blocks() -> &'static BlockRegistry {
         BlockRegistry::vanilla()

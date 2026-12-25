@@ -4,10 +4,12 @@
 //! Each block type has multiple runtime IDs (one per state combination).
 
 use super::RegistryEntry;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock, OnceLock};
-use unastar_data::added::{self, Added};
+use unastar_data::added::{self, Added, OwnedValue, SavedBlock};
+use unastar_data::block_upgrade::{self, OldBlock};
 pub use unastar_data::blocks::{BlockId, StateValue};
+use unastar_data::legacy_names::LegacyValue;
 
 const MISSING_INDEX: usize = usize::MAX;
 
@@ -163,6 +165,26 @@ pub enum SavedStateValue<'a> {
     Str(#[serde(borrow)] &'a str),
 }
 
+impl From<StateValue> for SavedStateValue<'_> {
+    fn from(value: StateValue) -> Self {
+        match value {
+            StateValue::Byte(byte) => Self::Byte(byte),
+            StateValue::Int(int) => Self::Int(int),
+            StateValue::Str(text) => Self::Str(text),
+        }
+    }
+}
+
+impl<'a> From<&'a OwnedValue> for SavedStateValue<'a> {
+    fn from(value: &'a OwnedValue) -> Self {
+        match value {
+            OwnedValue::Byte(byte) => Self::Byte(*byte),
+            OwnedValue::Int(int) => Self::Int(*int),
+            OwnedValue::Str(text) => Self::Str(text),
+        }
+    }
+}
+
 impl SavedStateValue<'_> {
     pub(crate) fn owned(self) -> added::OwnedValue {
         match self {
@@ -195,6 +217,14 @@ pub enum UnknownBlockState {
     /// The block belongs to a pack that is gone, and cannot be kept.
     #[error("block `{name}` cannot be kept: {reason}")]
     NotKept { name: String, reason: String },
+}
+
+/// Whether the state `key` is one of those that say, since 1.26.50, how a block meets
+/// those beside it: the arms of fences and panes, the corner of stairs. BDS works them
+/// out for a chunk that has none, and not what a wall says of itself, which is older
+/// (`server/game/testdata/bds-old-chunks.json`).
+pub(crate) fn tells_neighbours(key: &str) -> bool {
+    key.starts_with("minecraft:connection_") || key == "minecraft:corner"
 }
 
 /// Whether a block of this name is of a pack, not of the game.
@@ -461,7 +491,14 @@ impl BlockRegistry {
     /// saved ones do not say, or say with a value there is no more, is the
     /// default (provisional).
     pub fn defined(&self, state: u32) -> Option<u32> {
-        let saved = &added::of(state).filter(|block| block.is_placeholder)?.data;
+        let stand_in = added::of(state).filter(|block| block.is_placeholder)?;
+        // One of the game is not known, or not with these states: there is nothing to
+        // put in its place.
+        let of_a_pack = |saved: &SavedBlock| is_of_a_pack(&saved.name);
+        if !stand_in.saved.as_ref().is_some_and(of_a_pack) {
+            return None;
+        }
+        let saved = &stand_in.data;
         let block = self.get_by_name(saved.identifier)?.data;
         let states = saved.properties.iter();
         Some(states.fold(block.default_state_id, |state, property| {
@@ -471,16 +508,40 @@ impl BlockRegistry {
         }))
     }
 
-    /// [`Self::state_by_properties`] for a block of a saved world, which can be of
-    /// a pack: this server's own then, whatever states it had when it was saved
-    /// ([`Self::defined`]), or a state that keeps name and values.
+    /// [`Self::saved_block`], without what is new about it.
     pub fn saved_state(
         &self,
         name: &str,
         states: &[(&str, SavedStateValue<'_>)],
+        version: Option<i32>,
     ) -> Result<u32, UnknownBlockState> {
+        self.saved_block(name, states, version)
+            .map(|(state, _)| state)
+    }
+
+    /// [`Self::state_by_properties`] for a block of a saved world with the block state
+    /// version `version`: what it is called today ([`block_upgrade`]). One of a pack is
+    /// this server's own, whatever states it had when it was saved ([`Self::defined`]).
+    /// A block nobody knows, of a pack that is gone or of a newer game, is a state that
+    /// stands for it and keeps name, states and version ([`added::placeholder`]).
+    ///
+    /// Also whether the older game had no word for how the block meets its neighbours
+    /// (the arms of a fence, the corner of stairs), so that it has to be worked out.
+    pub fn saved_block(
+        &self,
+        name: &str,
+        states: &[(&str, SavedStateValue<'_>)],
+        version: Option<i32>,
+    ) -> Result<(u32, bool), UnknownBlockState> {
         if !is_of_a_pack(name) {
-            return self.state_by_properties(name, states);
+            let is_current =
+                version.is_none_or(|version| version >= block_upgrade::CURRENT_VERSION);
+            if is_current && let Ok(state) = self.state_by_properties(name, states) {
+                return Ok((state, false));
+            }
+            if let Some(found) = self.upgraded(name, states, version.unwrap_or(0)) {
+                return Ok(found);
+            }
         }
         let not_kept = |reason: String| UnknownBlockState::NotKept {
             name: name.to_owned(),
@@ -494,8 +555,64 @@ impl BlockRegistry {
         if owned.windows(2).any(|pair| pair[0].0 == pair[1].0) {
             return Err(not_kept("it has a state twice".into()));
         }
-        let saved = added::placeholder(name, owned).map_err(|e| not_kept(e.to_string()))?;
-        Ok(self.defined(saved).unwrap_or(saved))
+        let saved = SavedBlock {
+            name: name.to_owned(),
+            states: owned,
+            version: version.unwrap_or(0),
+        };
+        let saved = added::placeholder(saved).map_err(|e| not_kept(e.to_string()))?;
+        Ok((self.defined(saved).unwrap_or(saved), false))
+    }
+
+    /// The state of today of a block the game had, `None` for one that is not known
+    /// after all changes either.
+    fn upgraded(
+        &self,
+        name: &str,
+        states: &[(&str, SavedStateValue<'_>)],
+        version: i32,
+    ) -> Option<(u32, bool)> {
+        let mut old = OldBlock {
+            name: name.to_owned(),
+            states: BTreeMap::new(),
+        };
+        for &(key, value) in states {
+            let value = match value {
+                SavedStateValue::Byte(byte @ (0 | 1)) => LegacyValue::Bool(byte == 1),
+                SavedStateValue::Byte(_) => return None,
+                SavedStateValue::Int(int) => LegacyValue::Int(int),
+                SavedStateValue::Str(text) => LegacyValue::String(text.to_owned()),
+            };
+            // Twice the same state.
+            if old.states.insert(key.to_owned(), value).is_some() {
+                return None;
+            }
+        }
+        block_upgrade::upgrade(&mut old, version);
+        let state = self.state_of_today(&old)?;
+        let new = |key: &String| states.iter().all(|(old, _)| old != key);
+        let unshaped = old
+            .states
+            .keys()
+            .any(|key| tells_neighbours(key) && new(key));
+        Some((state, unshaped))
+    }
+
+    /// The state of a block that has the names of today.
+    pub fn state_of_today(&self, block: &OldBlock) -> Option<u32> {
+        let states: Vec<_> = block
+            .states
+            .iter()
+            .map(|(key, value)| {
+                let value = match value {
+                    LegacyValue::Bool(value) => SavedStateValue::Byte(u8::from(*value)),
+                    LegacyValue::Int(value) => SavedStateValue::Int(*value),
+                    LegacyValue::String(value) => SavedStateValue::Str(value),
+                };
+                (key.as_str(), value)
+            })
+            .collect();
+        self.state_by_properties(&block.name, &states).ok()
     }
 
     /// Whether the vanilla blocks are all here, first and under their own

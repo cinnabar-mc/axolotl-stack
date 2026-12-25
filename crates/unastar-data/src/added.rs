@@ -92,6 +92,18 @@ pub struct Added {
     pub placement: PlacementTraits,
     /// Nobody defines it: it stands for what a saved world has.
     pub is_placeholder: bool,
+    /// How the world has it.
+    pub saved: Option<SavedBlock>,
+}
+
+/// A block as a world names it that nobody defines, to be written back so.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SavedBlock {
+    pub name: String,
+    /// Sorted by name.
+    pub states: Vec<(String, OwnedValue)>,
+    /// The version of the block states.
+    pub version: i32,
 }
 
 impl Added {
@@ -118,15 +130,13 @@ pub enum AddError {
     TooManyStates(usize),
 }
 
-type SavedStates = Vec<(String, OwnedValue)>;
-
 #[derive(Default)]
 struct Used {
     /// States of packs that have a number, and stand-ins that have one.
     states: usize,
     stand_ins: usize,
     blocks: Vec<(NewBlock, &'static Added)>,
-    placeholders: HashMap<(String, SavedStates), u32>,
+    placeholders: HashMap<SavedBlock, u32>,
 }
 
 /// By number, from [`FIRST_STATE`] on. Written once each, read without a lock.
@@ -211,21 +221,26 @@ pub fn add(block: NewBlock) -> Result<&'static Added, AddError> {
         .map(|(_, values)| values.len())
         .product();
     assert_eq!(combinations, block.states.len(), "a fact for each state");
-    let added = used.insert(block.clone(), false)?;
+    let added = used.insert(block.clone(), None)?;
     used.blocks.push((block, added));
     Ok(added)
 }
 
-/// The state that stands for a saved `{name, states}` nobody defines. It is as
+/// The name of the block that stands for those nobody knows.
+pub const UNKNOWN: &str = "minecraft:unknown";
+
+/// The state that stands for the block `saved`, which nobody defines. It is as
 /// solid as `minecraft:unknown`, clients see that block, and it is saved as it
-/// was read.
-pub fn placeholder(name: &str, states: SavedStates) -> Result<u32, AddError> {
+/// was read. A block of a pack keeps its name, for a pack that comes back; one of the
+/// game is `minecraft:unknown` for everybody: its name may be one that is known, with
+/// states that are not.
+pub fn placeholder(saved: SavedBlock) -> Result<u32, AddError> {
     let mut used = USED.lock().unwrap_or_else(PoisonError::into_inner);
-    let key = (name.to_owned(), states);
-    if let Some(state) = used.placeholders.get(&key) {
+    if let Some(state) = used.placeholders.get(&saved) {
         return Ok(*state);
     }
-    let unknown = crate::blocks::get("minecraft:unknown").expect("a vanilla block");
+    let unknown = crate::blocks::get(UNKNOWN).expect("a vanilla block");
+    let of_the_game = saved.name.starts_with("minecraft:") || !saved.name.contains(':');
     let state = unknown.default_state_id;
     let boxes = |shape: Option<crate::shapes::ShapeRef<'static>>| {
         shape
@@ -234,11 +249,16 @@ pub fn placeholder(name: &str, states: SavedStates) -> Result<u32, AddError> {
             .to_vec()
     };
     let block = NewBlock {
-        identifier: key.0.clone(),
+        identifier: if of_the_game {
+            UNKNOWN.to_owned()
+        } else {
+            saved.name.clone()
+        },
         tags: Vec::new(),
-        properties: key
-            .1
+        properties: saved
+            .states
             .iter()
+            .filter(|_| !of_the_game)
             .map(|(property, value)| (property.clone(), vec![value.clone()]))
             .collect(),
         states: vec![StateFacts {
@@ -255,8 +275,8 @@ pub fn placeholder(name: &str, states: SavedStates) -> Result<u32, AddError> {
         definition: Vec::new(),
         placement: PlacementTraits::default(),
     };
-    let added = used.insert(block, true)?;
-    used.placeholders.insert(key, added.data.min_state_id);
+    let added = used.insert(block, Some(saved.clone()))?;
+    used.placeholders.insert(saved, added.data.min_state_id);
     Ok(added.data.min_state_id)
 }
 
@@ -264,8 +284,9 @@ impl Used {
     fn insert(
         &mut self,
         block: NewBlock,
-        is_placeholder: bool,
+        saved: Option<SavedBlock>,
     ) -> Result<&'static Added, AddError> {
+        let is_placeholder = saved.is_some();
         let count = block.states.len();
         if count > MAX_BLOCK_STATES {
             return Err(AddError::TooManyStates(count));
@@ -348,6 +369,7 @@ impl Used {
             states,
             placement: block.placement,
             is_placeholder,
+            saved,
         }));
         for slot in slots {
             slot.set(added).expect("a number is given once");
@@ -463,14 +485,44 @@ mod tests {
         assert_eq!(first.data.network_hashes, other.data.network_hashes);
     }
 
+    fn saved(name: &str, states: Vec<(String, OwnedValue)>) -> SavedBlock {
+        SavedBlock {
+            name: name.to_owned(),
+            states,
+            version: 7,
+        }
+    }
+
+    /// One of the game is no block anybody knows, whatever it is called.
+    #[test]
+    fn a_placeholder_of_the_game_is_unknown() {
+        let saved = saved(
+            "minecraft:stone",
+            vec![("odd".to_owned(), OwnedValue::Int(3))],
+        );
+        let state = placeholder(saved.clone()).unwrap();
+        let added = of(state).unwrap();
+        assert_eq!(added.data.identifier, UNKNOWN);
+        assert!(added.data.properties.is_empty());
+        assert_eq!(added.saved, Some(saved));
+    }
+
     #[test]
     fn a_placeholder_keeps_the_name_and_values_and_shows_as_unknown() {
-        let states = vec![("gone:size".to_owned(), OwnedValue::Int(3))];
-        let state = placeholder("gone:block", states.clone()).unwrap();
-        assert_eq!(placeholder("gone:block", states).unwrap(), state);
-        assert_ne!(placeholder("gone:block", Vec::new()).unwrap(), state);
+        let saved = saved(
+            "gone:block",
+            vec![("gone:size".to_owned(), OwnedValue::Int(3))],
+        );
+        let state = placeholder(saved.clone()).unwrap();
+        assert_eq!(placeholder(saved.clone()).unwrap(), state);
+        let bare = SavedBlock {
+            states: Vec::new(),
+            ..saved.clone()
+        };
+        assert_ne!(placeholder(bare).unwrap(), state);
         let added = of(state).unwrap();
         assert!(added.is_placeholder);
+        assert_eq!(added.saved, Some(saved));
         assert_eq!(added.data.identifier, "gone:block");
         let size = added.data.state_value(state, "gone:size");
         assert_eq!(size, Some(StateValue::Int(3)));
@@ -485,7 +537,7 @@ mod tests {
         let packs = FIRST_STATE..FIRST_STATE + MAX_STATES as u32;
         for size in 0..50 {
             let states = vec![("many:size".to_owned(), OwnedValue::Int(size))];
-            let state = placeholder("many:block", states).unwrap();
+            let state = placeholder(saved("many:block", states)).unwrap();
             assert!(!packs.contains(&state) && of(state).is_some(), "{state}");
         }
         let block = add(ruby("test:beside", 1.0)).unwrap();
