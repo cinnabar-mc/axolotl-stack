@@ -48,9 +48,10 @@ change of its hand, it shows the same as option 2.
 
 A skin passes one check for a login and for a change (`roster::checked`), with the login validator's
 rules and limits of ours: 2 MiB on the wire, images at most 4,096 a side, 65,536 values in a geometry that
-nests at most 64 deep. Under decision 0078 (PR #139) a login has a batch of 3 MiB with the skin base64 twice
-in it, so at most 1.69 MiB of skin, and every size it admits passes. A login whose skin does not pass joins
-looking plain grey; a change that does not pass is dropped without an answer, and the old skin stays.
+nests at most 64 deep. Under decision 0078 (PR #139) a login has a batch of 3.5 MiB with the skin base64
+twice in it, so at most 1.97 MiB of skin, and every size it admits passes. A login whose skin does not pass joins
+looking plain grey; a change that does not pass is dropped without an answer, and the old skin stays. A packet over
+2 MiB ends the connection, whatever it is (decision 0078).
 
 The check can take a tenth of a second, so it never runs on the game loop: the connection task builds a
 joining player's list entry, and one thread checks changes, one at a time for the whole server.
@@ -64,11 +65,11 @@ for the whole server, at 1 MiB a tick. A receiver whose connection has no room w
 | | At most |
 | --- | --- |
 | The game loop | 1 MiB and one skin copied a tick, about 4 ms with the largest |
-| The checking thread | one skin per player and turn; the newest waits, older ones are dropped |
+| The checking thread | one skin per player and turn, and one at a time: who has waited longest is next. The newest waits on its player, older ones are dropped, and what waits is gone when the player leaves |
 | One player's changes | a turn is 10 seconds for every 64 KiB of the skin (320 for 2 MiB), 52 kbit/s to each other player |
 | All changes | 20 MiB a second over all players |
 | A join | player lists without skins over 128 KiB, which are plain there and follow from the queue: 12.5 MiB in one tick with 100 players |
-| A late joiner | every online player's skin. Usual ones (16 to 64 KiB) make 2 to 6 MiB for 100 players; 100 of the largest a login brings make 169 MiB, over 9 seconds |
+| A late joiner | every online player's skin. Usual ones (16 to 64 KiB) make 2 to 6 MiB for 100 players; 100 of the largest a login brings make 197 MiB, 10 seconds |
 
 Sharing the encoded bytes between receivers would be cheaper still. It needs skin images as shared bytes in
 the generated protocol, or a channel that carries encoded packets; either touches every packet's path.
