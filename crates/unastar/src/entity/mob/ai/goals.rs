@@ -18,13 +18,13 @@ use super::path::{PathBlockTable, WalkPolicy, find_path, ground_below, random_ta
 use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
 use crate::entity::mob::components::{
-    AvoidMobTypeGoal, BreedGoal, BreedableConfig, ChargeAttackGoal, EatBlockGoal, EquipItemGoal,
-    FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal, HopAttackGoal, HopFloatGoal,
-    HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, LeapAtTargetGoal,
-    LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal,
-    NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal, RandomLookAroundGoal,
-    RandomStrollGoal, RangedAttackGoal, SwellGoal, TakeBlockGoal, TemptGoal, WakeUpFriendsGoal,
-    WalkNavigationConfig,
+    AvoidMobTypeGoal, BreedGoal, BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal,
+    DrinkPotionGoal, EatBlockGoal, EquipItemGoal, FleeSunGoal, FloatGoal, FloatWanderGoal,
+    FollowParentGoal, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopRandomDirectionGoal,
+    HurtByTargetGoal, LeapAtTargetGoal, LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal,
+    MergeWithStoneGoal, NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal,
+    RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, SendEventGoal, SummonEntityGoal,
+    SwellGoal, TakeBlockGoal, TemptGoal, WakeUpFriendsGoal, WalkNavigationConfig,
 };
 use crate::entity::mob::constants::{
     BREED_CHECK_TICKS, BREED_HEAD_TURN, BREED_MAX_PARTNER_DIST, BREED_SEARCH, BREED_TOUCH_DIST,
@@ -74,10 +74,14 @@ pub enum Goal {
     LeapAtTarget,
     TakeBlock,
     PlaceBlock,
+    DrinkPotion,
+    ChargeHeldItem,
+    SummonEntity,
+    SendEvent,
 }
 
 impl Goal {
-    const ALL: [Goal; 30] = [
+    const ALL: [Goal; 34] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -108,6 +112,10 @@ impl Goal {
         Goal::LeapAtTarget,
         Goal::TakeBlock,
         Goal::PlaceBlock,
+        Goal::DrinkPotion,
+        Goal::ChargeHeldItem,
+        Goal::SummonEntity,
+        Goal::SendEvent,
     ];
 
     pub fn id(self) -> GoalId {
@@ -144,6 +152,10 @@ impl Goal {
             Goal::FloatWander => GoalControls::NONE,
             Goal::ChargeAttack => GoalControls::MOVE | GoalControls::LOOK,
             Goal::LeapAtTarget => GoalControls::MOVE | GoalControls::JUMP,
+            Goal::DrinkPotion => GoalControls::NONE,
+            Goal::ChargeHeldItem | Goal::SummonEntity | Goal::SendEvent => {
+                GoalControls::MOVE | GoalControls::LOOK
+            }
         }
     }
 }
@@ -335,6 +347,32 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             controls: goal.controls,
         });
     }
+    let armed = [
+        (
+            Goal::DrinkPotion,
+            entity
+                .get::<DrinkPotionGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::ChargeHeldItem,
+            entity
+                .get::<ChargeHeldItemGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::SummonEntity,
+            entity
+                .get::<SummonEntityGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::SendEvent,
+            entity
+                .get::<SendEventGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+    ];
     let hops = [
         (
             Goal::HopFloat,
@@ -361,15 +399,20 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
                 .map(|g| (g.priority, g.controls)),
         ),
     ];
-    out.extend(hops.into_iter().filter_map(|(goal, authored)| {
-        let (priority, controls) = authored?;
-        Some(GoalSpec {
-            id: goal.id(),
-            kind: GoalKind::Normal,
-            priority,
-            controls,
-        })
-    }));
+    out.extend(
+        armed
+            .into_iter()
+            .chain(hops)
+            .filter_map(|(goal, authored)| {
+                let (priority, controls) = authored?;
+                Some(GoalSpec {
+                    id: goal.id(),
+                    kind: GoalKind::Normal,
+                    priority,
+                    controls,
+                })
+            }),
+    );
 }
 
 /// A mob's eyes, as the look goals see them.
@@ -413,6 +456,12 @@ pub struct Effects {
     pub charging: Option<bool>,
     /// The leap goal started: the mob's velocity after this tick's travel.
     pub leap: Option<DVec3>,
+    /// A potion taken in hand, drunk or put away (`super::potion`).
+    pub potion: Option<super::potion::PotionWork>,
+    /// A crossbow being loaded (`super::crossbow`).
+    pub crossbow: Option<super::crossbow::CrossbowWork>,
+    /// What a spell being cast does this tick (`super::spell`).
+    pub spells: Vec<super::spell::SpellWork>,
 }
 
 #[derive(Debug, Default)]
@@ -463,6 +512,10 @@ pub struct GoalStates {
     pub(super) hop: super::hop::HopState,
     pub(super) fly: super::fly::FlyState,
     pub(super) charge: super::vex::ChargeState,
+    pub(super) potion: super::potion::DrinkState,
+    pub(super) crossbow: super::crossbow::CrossbowState,
+    pub(super) summon: super::spell::SpellState,
+    pub(super) send_event: super::spell::SpellState,
     /// Ticks the swell goal has run.
     swell_ticks: u32,
 }
@@ -951,6 +1004,10 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::LeapAtTarget => self.leap_can_start(),
             Goal::TakeBlock => self.take_can_start(),
             Goal::PlaceBlock => self.place_can_start(),
+            Goal::DrinkPotion => self.drink_can_start(),
+            Goal::ChargeHeldItem => self.load_can_start(),
+            Goal::SummonEntity => self.summon_can_start(),
+            Goal::SendEvent => self.send_event_can_start(),
         }
     }
 
@@ -971,6 +1028,10 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::LeapAtTarget => !self.body.on_ground,
             // Taking and placing are done the tick they start.
             Goal::TakeBlock | Goal::PlaceBlock => false,
+            Goal::DrinkPotion => self.drink_can_continue(),
+            Goal::ChargeHeldItem => self.load_can_start(),
+            Goal::SummonEntity => self.summon_can_continue(),
+            Goal::SendEvent => self.send_event_can_continue(),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
@@ -1121,6 +1182,10 @@ impl GoalCallbacks for GoalContext<'_> {
             }
             Goal::LeapAtTarget => self.leap_start(),
             Goal::TakeBlock | Goal::PlaceBlock => {}
+            Goal::DrinkPotion => self.drink_start(),
+            Goal::ChargeHeldItem => self.load_start(),
+            Goal::SummonEntity => self.summon_start(),
+            Goal::SendEvent => self.send_event_start(),
         }
     }
 
@@ -1169,6 +1234,10 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::EquipItem => {}
             Goal::RangedAttack => self.ranged_stop(),
             Goal::AvoidMobType => self.avoid_stop(),
+            Goal::DrinkPotion => self.drink_stop(),
+            Goal::ChargeHeldItem => self.load_stop(),
+            Goal::SummonEntity => self.summon_stop(),
+            Goal::SendEvent => self.send_event_stop(),
         }
     }
 
@@ -1225,6 +1294,10 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::EquipItem => self.equip_tick(),
             Goal::RangedAttack => self.ranged_tick(),
             Goal::AvoidMobType => self.avoid_tick(),
+            Goal::DrinkPotion => self.drink_tick(),
+            Goal::ChargeHeldItem => self.load_tick(),
+            Goal::SummonEntity => self.summon_tick(),
+            Goal::SendEvent => self.send_event_tick(),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return;

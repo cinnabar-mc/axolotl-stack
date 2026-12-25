@@ -9,6 +9,7 @@ use thiserror::Error;
 use unastar_data::actor_components::body::{
     self, EntityTypes, MobDescriptor, RangedAttackGoalDefinitionInRangeMovementMode,
 };
+use unastar_data::actor_identifiers::ActorType;
 use unastar_rules::filter::Filter;
 
 use super::common::{FilterError, filter, insert};
@@ -67,6 +68,26 @@ pub struct ShooterConfig {
     pub aux: Option<u8>,
     /// Played by the shooter as it shoots (none when empty).
     pub sound: Option<Arc<str>>,
+    /// Launch speed instead of the projectile's own `power`.
+    pub power: Option<f64>,
+    /// `magic`: the ranged goal waits while the mob drinks a potion
+    /// (`mob::ai::potion`).
+    pub magic: bool,
+    /// Projectiles shot instead of `projectile`: the first whose filter and
+    /// chance pass.
+    pub choices: Arc<[ShooterChoice]>,
+}
+
+/// One `projectiles` entry of `minecraft:shooter`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShooterChoice {
+    pub projectile: Arc<str>,
+    pub aux: Option<u8>,
+    /// Evaluated with the target as `other`.
+    pub filter: Filter,
+    pub chance: f32,
+    /// The shooter drops its target after the shot.
+    pub lose_target: bool,
 }
 
 /// One `entity_types` entry of `behavior.avoid_mob_type`.
@@ -144,31 +165,53 @@ fn compile_ranged_attack(b: body::BehaviorRangedAttack) -> Result<RangedAttackGo
 }
 
 fn compile_shooter(b: body::Shooter) -> Result<ShooterConfig, RangedError> {
-    if b.magic {
-        return Err(RangedError::Shooter("magic"));
+    if !b.power.is_finite() || b.power < 0.0 {
+        return Err(RangedError::Shooter("a negative power"));
     }
-    if b.power != 0.0 {
-        return Err(RangedError::Shooter("power"));
-    }
-    if !b.projectiles.is_empty() {
-        return Err(RangedError::Shooter("projectiles"));
-    }
-    let aux = u8::try_from(b.aux_val).ok();
-    if let Some(aux) = aux
+    let (projectile, aux) = shot(&b.def, b.aux_val)?;
+    let choices = b
+        .projectiles
+        .iter()
+        .map(|choice| {
+            let (projectile, aux) = shot(&choice.def, choice.aux_val)?;
+            Ok(ShooterChoice {
+                projectile,
+                aux,
+                filter: match &choice.filters {
+                    Some(json) => filter(json)?,
+                    None => Filter::always(),
+                },
+                chance: choice.chance,
+                lose_target: choice.lose_target,
+            })
+        })
+        .collect::<Result<Vec<_>, RangedError>>()?;
+    Ok(ShooterConfig {
+        projectile,
+        aux,
+        sound: (!b.sound.is_empty()).then(|| Arc::from(b.sound.as_str())),
+        power: (b.power > 0.0).then_some(f64::from(b.power)),
+        magic: b.magic,
+        choices: choices.into(),
+    })
+}
+
+/// A shot's projectile and its aux value: a splash potion's potion, or a
+/// tipped arrow's potion plus one, whose hit effect must be measured.
+fn shot(def: &str, aux_val: i32) -> Result<(Arc<str>, Option<u8>), RangedError> {
+    let projectile = if def.contains(':') {
+        def.to_owned()
+    } else {
+        format!("minecraft:{def}")
+    };
+    let aux = u8::try_from(aux_val).ok();
+    if projectile != ActorType::SplashPotion.name()
+        && let Some(aux) = aux
         && !crate::entity::mob::constants::MEASURED_TIPPED_ARROWS.contains(&aux)
     {
         return Err(RangedError::TippedArrow(aux));
     }
-    let projectile = if b.def.contains(':') {
-        b.def.clone()
-    } else {
-        format!("minecraft:{}", b.def)
-    };
-    Ok(ShooterConfig {
-        projectile: Arc::from(projectile.as_str()),
-        aux,
-        sound: (!b.sound.is_empty()).then(|| Arc::from(b.sound.as_str())),
-    })
+    Ok((Arc::from(projectile.as_str()), aux))
 }
 
 fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeGoal, RangedError> {

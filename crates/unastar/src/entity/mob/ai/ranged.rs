@@ -35,6 +35,7 @@ impl GoalContext<'_> {
     pub(super) fn ranged_can_start(&mut self) -> bool {
         self.config::<RangedAttackGoal>().is_some()
             && self.config::<ShooterConfig>().is_some()
+            && self.weapon_ready()
             && self.ranged_target().is_some()
     }
 
@@ -62,6 +63,11 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<RangedAttackGoal>() else {
             return;
         };
+        // A witch's reload waits while it drinks (`super::potion`).
+        if self.states.potion.drinking() && self.config::<ShooterConfig>().is_some_and(|s| s.magic)
+        {
+            return;
+        }
         let Some(target) = self.ranged_target() else {
             return;
         };

@@ -20,6 +20,7 @@ pub mod breeding;
 pub mod carry;
 pub mod color;
 pub mod common;
+pub mod crossbow;
 pub mod damage_sensor;
 pub mod despawn;
 pub mod doors;
@@ -35,12 +36,14 @@ pub mod leap;
 pub mod looked_at;
 pub mod loot;
 pub mod movement;
+pub mod potion;
 pub mod ranged;
 pub mod sensors;
 pub mod shearing;
 pub mod silverfish;
 pub mod slime;
 pub mod spawn_entity;
+pub mod spell;
 pub mod stats;
 pub mod target_triggers;
 pub mod teleport;
@@ -59,6 +62,7 @@ pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
+pub use crossbow::ChargeHeldItemGoal;
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
 pub use despawn::DespawnConfig;
 pub use equipment::{
@@ -83,7 +87,8 @@ pub use leap::LeapAtTargetGoal;
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
-pub use ranged::{AvoidEntry, AvoidMobTypeGoal, RangedAttackGoal, ShooterConfig};
+pub use potion::DrinkPotionGoal;
+pub use ranged::{AvoidEntry, AvoidMobTypeGoal, RangedAttackGoal, ShooterChoice, ShooterConfig};
 pub use sensors::{EnvironmentSensorConfig, TargetNearbySensorConfig, TargetZone, Timer};
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
 pub use slime::{
@@ -91,7 +96,10 @@ pub use slime::{
     HopRandomDirectionGoal,
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
-pub use target_triggers::{OnFriendlyAnger, OnTargetAcquired, OnTargetEscape, TargetTrigger};
+pub use spell::{SendEventGoal, SummonEntityGoal};
+pub use target_triggers::{
+    OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnTargetAcquired, OnTargetEscape, TargetTrigger,
+};
 pub use teleport::TeleportConfig;
 pub use transformation::{TransformationConfig, TransformationDue};
 pub use vex::{ChargeAttackGoal, DamageOverTime};
@@ -199,6 +207,36 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "emits flap/move/swim game events, which only vibration listeners \
          (sculk sensors, wardens, allays) consume; vibrations are not implemented",
     ),
+    (
+        ActorComponent::BehaviorCelebrate,
+        "raiders celebrate a lost raid, and raids are not implemented; \
+         `start_celebrating` alone changes nothing",
+    ),
+    (
+        ActorComponent::BehaviorFollowTargetCaptain,
+        "patrols are not implemented: a follower has no captain",
+    ),
+    (
+        ActorComponent::BehaviorHoldGround,
+        "patrols are not implemented: a patrolling pillager does not wait \
+         for its target to come near",
+    ),
+    (
+        ActorComponent::BehaviorMoveToRandomBlock,
+        "patrols are not implemented: a captain leads nobody anywhere",
+    ),
+    (
+        ActorComponent::BehaviorMoveToVillage,
+        "villages are not implemented; only raiders use the goal",
+    ),
+    (
+        ActorComponent::CanJoinRaid,
+        "raids are not implemented; there is none to join",
+    ),
+    (
+        ActorComponent::Dweller,
+        "villages are not implemented; nothing dwells in one",
+    ),
 ];
 
 /// Register every mob component kind (besides the core kinds of
@@ -240,6 +278,13 @@ pub fn register_component_kinds(
     inert::<bodies::FreezingVulnerable>(builder)?;
     inert::<bodies::Addrider>(builder)?;
     inert::<bodies::BlockMovementSlowdownImmunity>(builder)?;
+    inert::<bodies::BehaviorCelebrate>(builder)?;
+    inert::<bodies::BehaviorFollowTargetCaptain>(builder)?;
+    inert::<bodies::BehaviorHoldGround>(builder)?;
+    inert::<bodies::BehaviorMoveToRandomBlock>(builder)?;
+    inert::<bodies::BehaviorMoveToVillage>(builder)?;
+    inert::<bodies::CanJoinRaid>(builder)?;
+    inert::<bodies::Dweller>(builder)?;
     ranged::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
     sensors::register_component_kinds(builder)?;
@@ -260,5 +305,8 @@ pub fn register_component_kinds(
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
+    potion::register_component_kinds(builder)?;
+    crossbow::register_component_kinds(builder)?;
+    spell::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

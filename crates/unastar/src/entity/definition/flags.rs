@@ -116,6 +116,7 @@ pub fn register_component_kinds(
     register_flag::<body::IsSaddled, { actor_flags::SADDLED }>(builder)?;
     register_flag::<body::UsesUniformAirDrag, { actor_flags::USES_UNIFORM_AIR_DRAG }>(builder)?;
     register_flag::<body::IsShaking, { actor_flags::SHAKING }>(builder)?;
+    register_flag::<body::IsIllagerCaptain, { actor_flags::IS_ILLAGER_CAPTAIN }>(builder)?;
     // A charged creeper's AddActor carries POWERED (BDS 1.26.51: a creeper
     // given `minecraft:become_charged` on its spawn tick).
     register_flag::<body::IsCharged, { actor_flags::POWERED }>(builder)?;

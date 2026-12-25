@@ -12,6 +12,9 @@
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
 //! and
+//! the raiders ([`raiders`]) and what each does alone: the witch against
+//! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
+//! the evoker with its fangs ([`evoker`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`]).
 
@@ -23,12 +26,15 @@ mod creeper;
 mod doors;
 mod drowned;
 mod enderman;
+mod evoker;
 mod facets;
 mod hostile;
+mod illagers;
 mod interaction;
 mod passive;
 mod polar_bear;
 mod projectiles;
+mod raiders;
 mod sensors;
 mod silverfish;
 mod slime;
@@ -36,4 +42,5 @@ mod spawn;
 mod spawnable_facets;
 mod spider;
 mod vex;
+mod witch;
 mod zombie;

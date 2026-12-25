@@ -388,7 +388,7 @@ fn actor_spawn_packet(
 /// its send range (`entity::send_range`), and stream its movement to them.
 ///
 /// New viewers get the spawn packet (`AddItemActor` for items, `AddActor`
-/// for falling blocks and experience orbs), players out of range get
+/// for falling blocks, evocation fangs and experience orbs), players out of range get
 /// `RemoveActor` a tick later, and existing viewers get
 /// `MoveActorAbsolute` + `SetActorMotion` when the position or velocity
 /// changed and `ActorEvent(UpdateStackSize)` (event 69) when a merge or
@@ -417,6 +417,11 @@ pub fn sync_actor_viewers(
                 &crate::entity::components::Rotation,
                 &mut crate::entity::mob::net::network::MobNetState,
                 Option<&crate::entity::mob::components::BandwidthOptimization>,
+            )>,
+            Option<(
+                &crate::entity::evocation_fang::EvocationFang,
+                &crate::entity::components::Rotation,
+                &crate::entity::EntityMetadata,
             )>,
         ),
         // Mobs replicate through `entity::mob::net::network::sync_mob_viewers`.
@@ -452,6 +457,7 @@ pub fn sync_actor_viewers(
         owner,
         falling,
         orb,
+        fang,
     ) in actors.iter_mut()
     {
         let desired = candidates.in_range_of(position.0, None);
@@ -556,16 +562,27 @@ pub fn sync_actor_viewers(
         }
 
         if !changes.fresh.is_empty()
-            && let Some(spawn) = actor_spawn_packet(
-                runtime_id.0,
-                wire_position,
-                velocity.0,
-                stack.zip(owner),
-                falling,
-                body,
-                &items.0,
-                config.0.block_network_ids,
-            )
+            && let Some(spawn) = fang
+                .map(|(_, rotation, metadata)| {
+                    McpePacket::from(crate::entity::evocation_fang::add_actor_packet(
+                        runtime_id.0,
+                        wire_position,
+                        rotation,
+                        metadata,
+                    ))
+                })
+                .or_else(|| {
+                    actor_spawn_packet(
+                        runtime_id.0,
+                        wire_position,
+                        velocity.0,
+                        stack.zip(owner),
+                        falling,
+                        body,
+                        &items.0,
+                        config.0.block_network_ids,
+                    )
+                })
         {
             for viewer in changes.fresh {
                 if let Ok((_, session, _)) = sessions.get(viewer)

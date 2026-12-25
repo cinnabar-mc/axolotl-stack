@@ -422,7 +422,7 @@ impl FilterContext for MobFacts<'_> {
                     super::constants::RANGED_WEAPONS.contains(&stack.item_id())
                 }))
             }
-            _ => return None,
+            _ => return super::facts::fact(self.world, entity, test),
         })
     }
 }

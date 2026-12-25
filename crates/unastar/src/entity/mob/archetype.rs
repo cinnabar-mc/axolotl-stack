@@ -148,7 +148,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSkinId => {
             matches!(subject, Subject::Self_ | Subject::Other)
         }
-        _ => false,
+        _ => super::facts::supports(test, subject),
     }
 }
 

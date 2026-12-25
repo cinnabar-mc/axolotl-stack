@@ -53,6 +53,15 @@ pub struct OnTargetEscape(pub TargetTrigger);
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct OnFriendlyAnger(pub TargetTrigger);
 
+/// `minecraft:on_hurt`: fired when a hit lands on the mob, with the
+/// attacker as `other` (`mob::combat::on_hurt`).
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct OnHurt(pub TargetTrigger);
+
+/// `minecraft:on_hurt_by_player`: [`OnHurt`] for a player's hit.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct OnHurtByPlayer(pub TargetTrigger);
+
 fn trigger(
     event: String,
     filters: Option<&unastar_data::actor_components::FilterJson>,
@@ -82,6 +91,12 @@ pub fn register_component_kinds(
     })?;
     insert(builder, |b: body::OnTargetEscape| {
         trigger(b.event, b.filters.as_ref(), b.target).map(OnTargetEscape)
+    })?;
+    insert(builder, |b: body::OnHurt| {
+        trigger(b.event, b.filters.as_ref(), b.target).map(OnHurt)
+    })?;
+    insert(builder, |b: body::OnHurtByPlayer| {
+        trigger(b.event, b.filters.as_ref(), b.target).map(OnHurtByPlayer)
     })?;
     insert(builder, |b: body::OnFriendlyAnger| {
         trigger(b.event, b.filters.as_ref(), b.target).map(OnFriendlyAnger)

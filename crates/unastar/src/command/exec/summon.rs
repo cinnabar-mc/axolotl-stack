@@ -131,6 +131,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
     {
         let tagged = std::mem::take(&mut *metadata).with_nametag(&name);
         *metadata = tagged;
+        crate::entity::mob::life::naming::named(ctx.world, entity, &name);
     }
     success!("commands.summon.success")
 }

@@ -14,6 +14,7 @@ pub mod fall;
 pub mod fire;
 pub mod hit;
 pub mod melee;
+pub mod on_hurt;
 pub mod ranged;
 
 #[cfg(test)]

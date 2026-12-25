@@ -1,6 +1,7 @@
-//! Target goals: `minecraft:behavior.hurt_by_target` and
-//! `minecraft:behavior.nearest_attackable_target`, run in the target phase
-//! of the goal selector before the normal goals.
+//! Target goals: `minecraft:behavior.hurt_by_target`,
+//! `minecraft:behavior.nearest_attackable_target` and its
+//! `nearest_prioritized` variant, run in the target phase of the goal
+//! selector before the normal goals.
 //!
 //! Both share the native target-goal rules ([`can_attack`],
 //! [`keep_target`]): a target must be another living actor, a player only
@@ -202,8 +203,11 @@ impl GoalContext<'_> {
     /// of the zombie classes is kept but not applied: its effect on the AI
     /// is not measured.
     fn follow_range(&self) -> f64 {
-        if let Some(goal) = self.config::<NearestAttackableTargetGoal>() {
-            return f64::from(goal.follow_range);
+        if let Some(radius) = self
+            .config::<NearestAttackableTargetGoal>()
+            .and_then(|goal| goal.follow_range)
+        {
+            return f64::from(radius);
         }
         self.config::<FollowRange>()
             .map_or(f64::from(DEFAULT_FOLLOW_RANGE), |range| {
@@ -243,7 +247,10 @@ impl GoalContext<'_> {
             if !entry.filter.evaluate(&facts) {
                 continue;
             }
-            if best.is_none_or(|b| base.entries[b].max_dist < entry.max_dist) {
+            if best.is_none_or(|b| {
+                let best = &base.entries[b];
+                (entry.priority, best.max_dist) < (best.priority, entry.max_dist)
+            }) {
                 best = Some(index);
             }
         }
@@ -350,7 +357,8 @@ impl GoalContext<'_> {
             .any(|&(mob, head)| mob == &*self.archetype.identifier && head == helmet)
     }
 
-    /// The nearest actor the nearest-attackable-target goal may target.
+    /// The nearest actor the nearest-attackable-target goal may target,
+    /// among those of the lowest priority number.
     fn find_target(&mut self, goal: &NearestAttackableTargetGoal) -> Option<(Entity, usize)> {
         let range = goal
             .base
@@ -382,11 +390,16 @@ impl GoalContext<'_> {
                 .distance_squared(feet)
                 .total_cmp(&b.pos.distance_squared(feet))
         });
+        let first = goal.base.entries.iter().map(|entry| entry.priority).min();
+        let mut best: Option<(i32, Entity, usize)> = None;
         for candidate in candidates {
             let Some(index) = self.can_attack(&goal.base, &candidate, false) else {
                 continue;
             };
             let entry = &goal.base.entries[index];
+            if best.is_some_and(|(priority, ..)| priority <= entry.priority) {
+                continue;
+            }
             if self
                 .states
                 .targets
@@ -399,12 +412,16 @@ impl GoalContext<'_> {
             if !self.target_visible(goal, &candidate, entry) {
                 continue;
             }
-            if goal.set_persistent {
-                self.effects.persistent = true;
+            best = Some((entry.priority, candidate.entity, index));
+            if Some(entry.priority) == first {
+                break;
             }
-            return Some((candidate.entity, index));
         }
-        None
+        let (_, target, index) = best?;
+        if goal.set_persistent {
+            self.effects.persistent = true;
+        }
+        Some((target, index))
     }
 
     /// One acquisition attempt: roll the acquisition probability, find

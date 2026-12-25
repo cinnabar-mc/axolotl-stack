@@ -12,6 +12,7 @@ pub mod breeding;
 pub mod despawn;
 pub mod infested;
 pub mod looked_at;
+pub mod naming;
 pub mod sensors;
 pub mod spawn_entity;
 pub mod split;

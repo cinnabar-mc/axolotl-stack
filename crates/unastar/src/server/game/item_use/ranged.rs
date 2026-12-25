@@ -123,12 +123,12 @@ fn sound(world: &World, player: Entity, name: &str) {
 }
 
 /// The arrow a crossbow holds, if loaded.
-fn charged(stack: &ItemStack) -> bool {
+pub(crate) fn charged(stack: &ItemStack) -> bool {
     item_tag(stack).is_some_and(|tag| tag.0.contains_key("chargedItem"))
 }
 
 /// `stack` with a plain arrow stored as its `chargedItem`, or without one.
-fn with_charge(stack: &ItemStack, loaded: bool) -> ItemStack {
+pub(crate) fn with_charge(stack: &ItemStack, loaded: bool) -> ItemStack {
     let mut compound = item_tag(stack).unwrap_or_default();
     if loaded {
         let mut arrow = std::collections::HashMap::new();
@@ -243,14 +243,21 @@ pub fn tick_crossbow(
     using: &ItemUsing,
 ) {
     let ticks = used_ticks(world, using);
+    if let Some(name) = loading_sound(ticks) {
+        sound(world, player, name);
+    }
+    if ticks >= CROSSBOW_LOAD_TICKS {
+        load_crossbow(world, player, slot, stack);
+    }
+}
+
+/// The sound of a crossbow that has been loading for `ticks`.
+pub(crate) fn loading_sound(ticks: u64) -> Option<&'static str> {
     match ticks {
-        5 => sound(world, player, "crossbow.loading.start"),
-        15 => sound(world, player, "crossbow.loading.middle"),
-        CROSSBOW_LOAD_TICKS.. => {
-            sound(world, player, "crossbow.loading.end");
-            load_crossbow(world, player, slot, stack);
-        }
-        _ => {}
+        5 => Some("crossbow.loading.start"),
+        15 => Some("crossbow.loading.middle"),
+        CROSSBOW_LOAD_TICKS.. => Some("crossbow.loading.end"),
+        _ => None,
     }
 }
 

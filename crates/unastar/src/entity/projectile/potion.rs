@@ -12,19 +12,23 @@
 //! - A splash potion makes five item-crack particles of the splash potion
 //!   item and gives its effects to the players around the hit point
 //!   ([`splash_factor`]); instant effects act at once without a
-//!   `MobEffect`.
+//!   `MobEffect`. The mobs around it get them too (a witch swept on BDS
+//!   1.26.51 lost health to its own poison), by the players' rule: how the
+//!   effect falls off for a mob is not measured.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
 use super::ProjectilePotion;
 use super::flight::Target;
-use crate::entity::components::{EffectType, Player, Position};
+use crate::entity::components::{EffectType, Mob, PhysicsBody, Player, Position};
 use crate::entity::mob::constants::{
     ICONCRACK_ITEM_SHIFT, ICONCRACK_PARTICLE, POTION_SPLASH_LEVEL_EVENT,
     PROJECTILE_PARTICLE_LEVEL_EVENT, SPLASH_POTION_ICONCRACKS,
 };
 use crate::entity::mob::net::sound::level_event;
+use crate::entity::mob::state::Dead;
+use crate::registry::collision::Aabb;
 use crate::server::game::item_use::food::potion_effects;
 use crate::server::game::types::ItemRegistryResource;
 
@@ -53,13 +57,13 @@ pub fn splash_factor(distance: f64) -> Option<f64> {
 }
 
 /// The distance from `point` to the nearest point of `aabb` (0 inside).
-fn distance_to_box(point: DVec3, aabb: &crate::registry::collision::Aabb) -> f64 {
+fn distance_to_box(point: DVec3, aabb: &Aabb) -> f64 {
     point.clamp(aabb.min, aabb.max).distance(point)
 }
 
 /// `thrown_potion_effect`: the splash, the item-crack particles and the
-/// potion's effects on the players around `at` (a player hit directly gets
-/// all of it).
+/// potion's effects on the players and living mobs around `at` (an actor hit
+/// directly gets all of it).
 pub(super) fn splash(
     world: &mut World,
     projectile: Entity,
@@ -87,7 +91,8 @@ pub(super) fn splash(
     if effects.is_empty() {
         return;
     }
-    let mut players: Vec<(Entity, f64)> = Vec::new();
+    // Players first, then mobs.
+    let mut splashed: Vec<(Entity, f64)> = Vec::new();
     let mut query = world.query_filtered::<(Entity, &Position), With<Player>>();
     for (player, eye) in query.iter(world) {
         let aabb = crate::server::game::player_box(eye.0);
@@ -97,17 +102,28 @@ pub(super) fn splash(
             splash_factor(distance_to_box(at, &aabb))
         };
         if let Some(factor) = factor {
-            players.push((player, factor));
+            splashed.push((player, factor));
         }
     }
-    for (player, factor) in players {
+    let mut mobs =
+        world.query_filtered::<(Entity, &Position, &PhysicsBody), (With<Mob>, Without<Dead>)>();
+    for (mob, feet, body) in mobs.iter(world) {
+        let aabb = Aabb::from_feet(feet.0, body.width, body.height);
+        let factor = if target == Target::Actor(mob) {
+            Some(1.0)
+        } else {
+            splash_factor(distance_to_box(at, &aabb))
+        };
+        splashed.extend(factor.map(|factor| (mob, factor)));
+    }
+    for (actor, factor) in splashed {
         for &(effect, amplifier, duration) in effects {
             if matches!(
                 effect,
                 EffectType::INSTANT_HEALTH | EffectType::INSTANT_DAMAGE
             ) {
                 crate::server::game::effects::apply_instant(
-                    world, player, effect, amplifier, factor,
+                    world, actor, effect, amplifier, factor,
                 );
                 continue;
             }
@@ -116,7 +132,7 @@ pub(super) fn splash(
                 // An item's effect first counts down on the next effect step
                 // (`effects::give_from_item`), so the client hears the full
                 // duration (BDS sent the full 900 ticks of a poison splash).
-                crate::server::game::effects::add_effect(world, player, effect, amplifier, ticks);
+                crate::server::game::effects::add_effect(world, actor, effect, amplifier, ticks);
             }
         }
     }

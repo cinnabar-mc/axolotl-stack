@@ -906,6 +906,31 @@ pub const TIPPED_ARROW_DURATION_DIVISOR: u32 = 8;
 /// sends `undefined` with an empty actor identifier on every shot).
 pub const RANGED_SHOT_SOUND: &str = "undefined";
 
+// --- Potion drinking (`mob::ai::potion`) ------------------------------------------
+
+/// A drinking mob holds the potion for this many ticks (BDS 1.26.51 witch
+/// sweep, `docs/research/witch-bds-1.26.51.md`).
+pub const DRINK_TICKS: u32 = 33;
+/// It looks for a potion to drink every so many ticks of its age, on the
+/// ticks that leave [`DRINK_SEARCH_PHASE`]: the sweep's first drinks began
+/// at ticks 17, 23, 29 and 191.
+pub const DRINK_SEARCH_INTERVAL_TICKS: u64 = 6;
+pub const DRINK_SEARCH_PHASE: u64 = 4;
+/// What it holds while it drinks.
+pub const POTION_ITEM: &str = "minecraft:potion";
+/// Played as it starts; the client has it for the witch alone. When BDS
+/// plays it is not measured.
+pub const DRINK_SOUND: &str = "drink";
+/// The share of magic damage a witch takes (BDS 1.26.51: `/damage` 20 magic
+/// took 3 health, Instant Damage II 1.8 and each poison hit 0.15, while 5
+/// `entity_attack` and 10 `wither` landed in full).
+pub const WITCH_MAGIC_DAMAGE_SHARE: f32 = 0.15;
+/// How fast a caster turns its head to its target, degrees a tick (the
+/// published `y_max_head_rotation` of the attack goals).
+pub const SPELL_HEAD_TURN: f32 = 30.0;
+/// A mob's crossbow shot, in place of the shooter's own sound.
+pub const CROSSBOW_SHOT_SOUND: &str = "crossbow.shoot";
+
 // --- Silverfish (`mob::ai::silverfish`, `mob::life::infested`) ---------------------
 
 /// The merge goal tries to merge on one roll in this many per tick it may
