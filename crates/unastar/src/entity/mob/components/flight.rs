@@ -39,6 +39,12 @@ pub struct FloatNavigation {
     pub can_walk: bool,
 }
 
+/// `minecraft:flying_speed`: how hard the air pushes the mob per unit of its
+/// movement speed; the published default is the push every other mob in the
+/// air gets (`constants::MOB_AIR_ACCELERATION`).
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct FlyingSpeed(pub f32);
+
 /// `minecraft:behavior.float_wander`: fly to random points around the mob.
 ///
 /// Each wander lasts a duration drawn from `float_duration`; on each of its
@@ -119,6 +125,9 @@ fn compile_float_wander(b: body::BehaviorFloatWander) -> Result<FloatWanderGoal,
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
 ) -> Result<(), DefinitionError> {
+    insert_infallible(builder, |b: body::FlyingSpeed| {
+        FlyingSpeed(b.value.max(0.0))
+    })?;
     insert_infallible(builder, |b: body::NavigationFloat| FloatNavigation {
         can_walk: b.0.can_walk,
     })?;

@@ -27,6 +27,7 @@ pub mod crossbow;
 pub mod damage_sensor;
 pub mod despawn;
 pub mod doors;
+pub mod dragon;
 pub mod effect_aura;
 pub mod entity_sensor;
 pub mod equipment;
@@ -101,7 +102,7 @@ pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
 pub use equipment::{
     EquipItemConfig, EquipItemGoal, EquipmentConfig, PickupItemsGoal, ShareablesConfig,
 };
-pub use flight::{FloatNavigation, FloatWanderGoal};
+pub use flight::{FloatNavigation, FloatWanderGoal, FlyingSpeed};
 pub use genetics::GeneticsConfig;
 pub use goals::{
     BreedGoal, EatBlockGoal, EatBlockPair, FleeSunGoal, FloatGoal, FollowParentGoal, GoalBase,
@@ -153,7 +154,8 @@ pub use tame::{
     SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,
 };
 pub use target_triggers::{
-    OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnTargetAcquired, OnTargetEscape, TargetTrigger,
+    OnDeath, OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnStartLanding, OnStartTakeoff,
+    OnTargetAcquired, OnTargetEscape, TargetTrigger,
 };
 pub use teleport::TeleportConfig;
 pub use timer_flags::{TimerFlagConfig, TimerFlagGoal};
@@ -348,6 +350,7 @@ pub fn register_component_kinds(
     wither::register_component_kinds(builder)?;
     breeze::register_component_kinds(builder)?;
     super::boss::bar::register_component_kinds(builder)?;
+    dragon::register_component_kinds(builder)?;
     raid_garden::register_component_kinds(builder)?;
     ram::register_component_kinds(builder)?;
     jump_to_block::register_component_kinds(builder)?;

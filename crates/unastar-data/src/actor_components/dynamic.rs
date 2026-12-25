@@ -170,6 +170,7 @@ defaults! {
     sway_amplitude -> f32 = p::MOVEMENT_SWAY_AMPLITUDE;
     sway_frequency -> f32 = p::MOVEMENT_SWAY_FREQUENCY;
     drag_factor -> f32 = p::WATER_MOVEMENT_DRAG_FACTOR;
+    flying_speed -> f32 = p::FLYING_SPEED;
     allow_name_tag_renaming -> bool = p::NAMEABLE_ALLOW_NAME_TAG_RENAMING;
     always_show -> bool = p::NAMEABLE_ALWAYS_SHOW;
     avoid_damage_blocks -> bool = p::NAVIGATION_AVOID_DAMAGE_BLOCKS;
@@ -884,6 +885,14 @@ pub struct MovementSway {
     pub sway_amplitude: f32,
     #[serde(default = "sway_frequency")]
     pub sway_frequency: f32,
+}
+
+/// `minecraft:flying_speed`, in blocks per tick.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlyingSpeed {
+    #[serde(default = "flying_speed")]
+    pub value: f32,
 }
 
 /// `minecraft:nameable`.
@@ -2296,6 +2305,7 @@ dynamic_bodies!(
     EquipItem,
     Equipment,
     Explode,
+    FlyingSpeed,
     FollowRange,
     Genetics,
     GroupSize,
