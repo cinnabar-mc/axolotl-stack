@@ -9,10 +9,9 @@ status: current
 
 ## Context
 
-A client that sends `ClientCacheStatus(true)` asks for chunks by blob hash. unastar ignores the
-claim and sends every chunk whole (`ClientCacheStatusPacket` missing). Chunk streaming is being
-rewritten in PR #104, which is not in the base of this round, so this note is the design handover
-rather than an implementation.
+A client that sends `ClientCacheStatus(true)` asks for chunks by blob hash. unastar does what BDS
+does for `LevelChunk` and, for sub-chunks, what Mojang's sub-chunk notes say
+(`crates/valentine_gen/bedrock-protocol-docs/additional_docs`), which no capture confirms yet.
 
 ## What we measured
 
@@ -33,17 +32,21 @@ rather than an implementation.
 - Not measured: sub-chunk responses in cache mode (the extractor sends no `SubChunkRequest`), what
   BDS does with `found` ids, and how long it keeps blobs for a client.
 
-## Design for unastar (after #104)
+## How unastar does it
 
-1. Record the claim per session at login (`ClientCacheStatus` arrives before `StartGame`; jolyne
-   already reads it) as a component on the player.
-2. When a chunk is sent to a caching player: build the payload as today, split off the last byte,
-   hash the rest with XXH64 seed 0, send `LevelChunk` with that one blob id and the payload `[0]`,
-   and keep `id -> blob` in a per-player pending map.
-3. `ClientCacheBlobStatus`: answer the `missing` ids found in the pending map with one
-   `ClientCacheMissResponse` (request order), drop answered and `found` ids from the map. The
-   current empty answer (`client_packets::answer_blob_status`) stays right for unknown ids.
-4. Before claiming parity, measure sub-chunk responses in cache mode: add `SubChunkRequest` to
-   the extractor's input stream and rerun `cache-miss`.
+- `world::ecs::blob_cache::BlobCache` is on the player while the client claims a cache. jolyne
+  hands the claim over with the packets it held back during the login, so the first columns may
+  still go out whole.
+- `EncodedColumn` hashes its biomes (without the border byte) and each sub-chunk once per chunk
+  revision, away from the tick.
+- An id is only sent when its blob fits what the client may owe an answer for (1 MiB, 4096 blobs);
+  otherwise that packet carries the terrain. So nothing is thrown away that a client may still ask
+  for, and one that never answers costs a bounded amount and falls back to whole chunks.
+- The bound also keeps a client that asks for everything at once below the transport's queue limit:
+  a blob's bytes leave outside the send window, which charged them when the id was sent.
+- Duplicate ids are normal (flat biomes, equal sections). A blob is forgotten when it is first
+  answered for; a second request for it gets nothing, as public servers do.
 
-Keep each step a separate hunk on the chunk path so it rebases cleanly on #104.
+Still to measure on BDS: a cached `SubChunk` answer. Add `SubChunkRequest` to the extractor's input
+stream and rerun `cache-miss`; compare `cache_enabled`, `blob_id`, the payload beside it, and what
+an all-air section carries.

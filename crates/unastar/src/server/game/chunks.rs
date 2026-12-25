@@ -17,8 +17,8 @@ use crate::world::SUBCHUNK_COUNT;
 use crate::world::chunk::MIN_Y;
 use crate::world::ecs::streaming::ENTRY_OVERHEAD;
 use crate::world::ecs::{
-    ChunkData, ChunkLoader, ChunkManager, ChunkNetCache, ChunkViewers, ColumnLoads, EncodedColumn,
-    SendWindow, StreamStats,
+    Blob, BlobCache, ChunkData, ChunkLoader, ChunkManager, ChunkNetCache, ChunkViewers,
+    ColumnLoads, EncodedColumn, SendWindow, StreamStats,
 };
 use jolyne::valentine::types::{
     EnumsSubChunkPacketPayloadHeightMapDataType, EnumsSubChunkPacketPayloadSubChunkRequestResult,
@@ -120,6 +120,7 @@ pub fn apply_chunk_requests(
     mut loaders: Query<&mut ChunkLoader>,
     mut chunk_data_q: Query<(&ChunkData, Option<&mut ChunkNetCache>)>,
     mut chunk_viewers_q: Query<&mut ChunkViewers>,
+    mut blob_caches: Query<&mut BlobCache>,
 ) {
     let _span = tracing::info_span!("apply_chunk_requests", count = queue.0.len()).entered();
     // Requests that wait (an edited column being encoded again, or the
@@ -165,6 +166,7 @@ pub fn apply_chunk_requests(
                 &mut loaders,
                 &mut chunk_data_q,
                 &mut chunk_viewers_q,
+                &mut blob_caches,
             )
         };
         if !rest.is_empty() {
@@ -261,7 +263,7 @@ fn take_wanted(
                 .window_mut()
                 .answered(refused.len() * ENTRY_OVERHEAD, Instant::now());
         }
-        send_answer(session, req, refused);
+        send_answer(session, req, refused, None);
     }
     wanted
 }
@@ -279,15 +281,42 @@ fn first_offsets(
         .collect()
 }
 
-/// Sends `entries` as answers to `req`.
+/// Whether `entries` may be sent by the ids of their blobs, which `cache`
+/// then remembers. An answer without terrain names none.
+fn by_id(entries: &[SubChunkPacketPayloadSubChunkPacketData], cache: &mut BlobCache) -> bool {
+    let blobs: Vec<Blob> = entries
+        .iter()
+        .filter_map(|entry| {
+            Some(Blob {
+                id: entry.blob_id?,
+                data: entry.serialized_sub_chunk.clone()?,
+            })
+        })
+        .collect();
+    !blobs.is_empty() && cache.offer(&blobs, Instant::now())
+}
+
+/// Sends `entries` as answers to `req`: the terrain itself or, to a client
+/// with a blob cache that has room for it, its ids.
 fn send_answer(
     session: &PlayerSession,
     req: &SubChunkRequestPacket,
     entries: Vec<SubChunkPacketPayloadSubChunkPacketData>,
+    mut cache: Option<&mut BlobCache>,
 ) {
-    for sub_chunk_data in split_answer(entries) {
+    for mut sub_chunk_data in split_answer(entries) {
+        let cache_enabled = cache
+            .as_deref_mut()
+            .is_some_and(|cache| by_id(&sub_chunk_data, cache));
+        for entry in &mut sub_chunk_data {
+            if !cache_enabled {
+                entry.blob_id = None;
+            } else if entry.blob_id.is_some() {
+                entry.serialized_sub_chunk = Some(bytes::Bytes::new());
+            }
+        }
         let answer = SubChunkPacket {
-            cache_enabled: false,
+            cache_enabled,
             dimension_type: req.dimension_type.clone(),
             center_pos: req.center_pos.clone(),
             sub_chunk_data,
@@ -363,6 +392,7 @@ fn handle_subchunk_request(
     loaders: &mut Query<&mut ChunkLoader>,
     chunk_data_q: &mut Query<(&ChunkData, Option<&mut ChunkNetCache>)>,
     chunk_viewers_q: &mut Query<&mut ChunkViewers>,
+    blob_caches: &mut Query<&mut BlobCache>,
 ) -> Vec<SubChunkPacketPayloadSubChunkPosOffset> {
     if wanted.is_empty() {
         return Vec::new();
@@ -477,7 +507,8 @@ fn handle_subchunk_request(
     }
 
     if let Ok(session) = sessions.get(entity) {
-        send_answer(session, req, entries);
+        let mut cache = blob_caches.get_mut(entity).ok();
+        send_answer(session, req, entries, cache.as_deref_mut());
     }
     stats.answered.record(started.elapsed());
     first_offsets(wanted, |column| !answering.contains(&column))

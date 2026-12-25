@@ -282,6 +282,9 @@ impl GameServer {
             McpePacketData::LecternUpdatePacket(pk) => {
                 super::utility::turn_page(world, entity, &pk);
             }
+            McpePacketData::ClientCacheStatusPacket(pk) => {
+                super::client_packets::blob_cache_claimed(world, entity, &pk);
+            }
             McpePacketData::ClientCacheBlobStatusPacket(pk) => {
                 super::client_packets::answer_blob_status(world, entity, &pk);
             }

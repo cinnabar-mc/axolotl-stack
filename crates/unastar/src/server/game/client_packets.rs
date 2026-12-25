@@ -7,9 +7,11 @@
 //! - `Emote` for the sender itself reaches the other players with the
 //!   server-side flag (1) added; `EmoteList` reaches them unchanged; neither
 //!   is echoed to the sender.
+//! - `ClientCacheStatus` says whether the client keeps a blob cache; one that
+//!   does is sent chunks by the ids of their blobs ([`BlobCache`]).
 //! - `ClientCacheBlobStatus` is answered with a `ClientCacheMissResponse`
-//!   holding the missing blobs the server has, even when the client claimed
-//!   no blob cache (unastar never has any).
+//!   holding the missing blobs the server told the client of, in the order
+//!   asked for, even when there are none or the client claimed no cache.
 //! - `ServerboundDataDrivenScreenClosed` with a close reason BDS does not know
 //!   ([`DDUI_CLOSE_REASONS`], any case) is a malformed packet: BDS sends a
 //!   terminating `PacketViolationWarning` and closes the connection. A known
@@ -34,9 +36,9 @@ use jolyne::valentine::types::{
     EnumsActorEvent, EnumsPacketViolationSeverity, EnumsPacketViolationType,
 };
 use jolyne::valentine::{
-    ActorEventPacket, ClientCacheBlobStatusPacket, ClientCacheMissResponsePacket, EmoteListPacket,
-    EmotePacket, McpePacket, McpePacketName, PacketViolationWarningPacket,
-    ServerboundDataDrivenScreenClosedPacket,
+    ActorEventPacket, ClientCacheBlobStatusPacket, ClientCacheMissResponsePacket,
+    ClientCacheStatusPacket, EmoteListPacket, EmotePacket, McpePacket, McpePacketName,
+    PacketViolationWarningPacket, ServerboundDataDrivenScreenClosedPacket,
 };
 use valentine::bedrock::codec::BedrockSized;
 
@@ -44,6 +46,7 @@ use super::item_use::{self, ItemUsing, UseKind};
 use crate::entity::components::{PlayerSession, RuntimeEntityId};
 use crate::entity::player_life::player_viewers;
 use crate::server::broadcast::players_seeing;
+use crate::world::ecs::BlobCache;
 
 /// The `Emote` flag BDS adds to every emote it relays (server side).
 pub const EMOTE_FLAG_SERVER: u8 = 1;
@@ -169,17 +172,47 @@ pub fn relay_eating(world: &mut World, player: Entity, event: &ActorEventPacket)
     }
 }
 
-/// Answers a blob status: the server keeps no blob cache, so no blob is
-/// ever missing on its side and the response is empty.
-pub fn answer_blob_status(world: &World, player: Entity, _status: &ClientCacheBlobStatusPacket) {
-    if let Some(session) = world.get::<PlayerSession>(player) {
-        let _ = session.send(
-            ClientCacheMissResponsePacket {
-                missing_blobs: Vec::new(),
-            }
-            .into(),
-        );
+/// A client says whether it keeps a blob cache: from then on it is sent
+/// chunks by the ids of their blobs, or whole again.
+pub fn blob_cache_claimed(world: &mut World, player: Entity, status: &ClientCacheStatusPacket) {
+    let Ok(mut player) = world.get_entity_mut(player) else {
+        return;
+    };
+    if !status.iscachesupported {
+        player.remove::<BlobCache>();
+    } else if !player.contains::<BlobCache>() {
+        player.insert(BlobCache::default());
     }
+}
+
+/// Blob bytes in one miss response; more go into the next. BDS sent 263 KB in
+/// one; a peer drops messages of about 700 KB (see `chunks`).
+const MISS_RESPONSE_BYTES: usize = 512 * 1024;
+
+/// Answers a blob status with the blobs the client is missing.
+pub fn answer_blob_status(world: &mut World, player: Entity, status: &ClientCacheBlobStatusPacket) {
+    let missing = world
+        .get_mut::<BlobCache>(player)
+        .map_or_else(Vec::new, |mut cache| {
+            cache.answered(&status.found_ids, &status.missing_ids)
+        });
+    let Some(session) = world.get::<PlayerSession>(player) else {
+        return;
+    };
+    let respond = |missing_blobs| {
+        let _ = session.send(ClientCacheMissResponsePacket { missing_blobs }.into());
+    };
+    let (mut packet, mut bytes) = (Vec::new(), 0);
+    for blob in missing {
+        let len = blob.blob_data.len();
+        if bytes > 0 && bytes + len > MISS_RESPONSE_BYTES {
+            respond(std::mem::take(&mut packet));
+            bytes = 0;
+        }
+        bytes += len;
+        packet.push(blob);
+    }
+    respond(packet);
 }
 
 /// The violation BDS sends for an unknown close reason (without BDS's

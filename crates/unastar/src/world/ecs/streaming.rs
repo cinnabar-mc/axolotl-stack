@@ -29,13 +29,14 @@ use bytes::Bytes;
 use jolyne::valentine::LevelChunkPacket;
 use jolyne::valentine::types::{
     ChunkPos as WireChunkPos, DimensionType, EnumsSubChunkPacketPayloadHeightMapDataType,
-    EnumsSubChunkPacketPayloadSubChunkRequestResult, SubChunkPacketPayloadHeightmapData,
-    SubChunkPacketPayloadHeightmapDataRenderHeightMapType, SubChunkPacketPayloadSubChunkPacketData,
-    SubChunkPacketPayloadSubChunkPosOffset,
+    EnumsSubChunkPacketPayloadSubChunkRequestResult, LevelChunkPacketPayloadSubChunkMetadata,
+    SubChunkPacketPayloadHeightmapData, SubChunkPacketPayloadHeightmapDataRenderHeightMapType,
+    SubChunkPacketPayloadSubChunkPacketData, SubChunkPacketPayloadSubChunkPosOffset,
 };
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
+use super::blob_cache::Blob;
 use super::generation_worker::ChunkGenerationWorker;
 use super::manager::ChunkManager;
 use crate::registry::block::BlockNetworkIds;
@@ -57,6 +58,9 @@ pub struct EncodedColumn {
     revision: ChunkRevision,
     highest_subchunk: u16,
     biomes: Bytes,
+    /// The biomes for a client with a blob cache: without the closing count
+    /// of border blocks.
+    biome_blob: Blob,
     /// Indexed from the lowest sub-chunk up.
     subchunks: Vec<EncodedSubChunk>,
 }
@@ -64,7 +68,7 @@ pub struct EncodedColumn {
 #[derive(Debug)]
 struct EncodedSubChunk {
     /// `None` for an all-air section without block entities.
-    payload: Option<Bytes>,
+    payload: Option<Blob>,
     height_map: SubChunkPacketPayloadHeightmapData,
     /// Its share of the column's estimated wire bytes.
     wire_bytes: usize,
@@ -84,8 +88,9 @@ impl EncodedColumn {
                 let sub_y = LOWEST_SUBCHUNK + index;
                 let empty =
                     chunk.is_subchunk_empty(sub_y) && !chunk.has_block_entities_in_subchunk(sub_y);
-                let payload = (!empty)
-                    .then(|| Bytes::from(chunk.encode_subchunk(sub_y, ids).unwrap_or_default()));
+                let payload = (!empty).then(|| {
+                    Blob::new(chunk.encode_subchunk(sub_y, ids).unwrap_or_default().into())
+                });
                 EncodedSubChunk {
                     payload,
                     height_map: height_map_data(chunk.get_subchunk_heightmap(sub_y)),
@@ -96,10 +101,12 @@ impl EncodedColumn {
         let highest_subchunk = chunk.highest_subchunk();
         let requested = usize::from(highest_subchunk).min(subchunks.len());
         estimate_wire_bytes(&mut subchunks[..requested]);
+        let biomes = Bytes::from(chunk.encode_biomes());
         Self {
             revision,
             highest_subchunk,
-            biomes: Bytes::from(chunk.encode_biomes()),
+            biome_blob: Blob::new(biomes.slice(..biomes.len() - BORDER_BLOCKS)),
+            biomes,
             subchunks,
         }
     }
@@ -137,7 +144,28 @@ impl EncodedColumn {
         }
     }
 
-    /// The answer for sub-chunk `sub_y`, or `None` outside the column.
+    /// The blob [`Self::cached_level_chunk`] names.
+    pub fn biome_blob(&self) -> &Blob {
+        &self.biome_blob
+    }
+
+    /// The column's `LevelChunk` for a client with a blob cache, as BDS
+    /// 1.26.51 sends it: the biomes by the id of their blob, and the count of
+    /// border blocks (none).
+    pub fn cached_level_chunk(&self, x: i32, z: i32, dimension: i32) -> LevelChunkPacket {
+        LevelChunkPacket {
+            cache_enabled: true,
+            cache_metadata: vec![LevelChunkPacketPayloadSubChunkMetadata {
+                blob_id: self.biome_blob.id,
+            }],
+            serialized_chunk_data: self.biomes.slice(self.biome_blob.data.len()..),
+            ..self.level_chunk(x, z, dimension)
+        }
+    }
+
+    /// The answer for sub-chunk `sub_y` with both its data and the id of the
+    /// blob that is, or `None` outside the column. One of the two is sent
+    /// ([`super::blob_cache`]).
     pub fn subchunk_entry(
         &self,
         sub_y: i32,
@@ -152,9 +180,9 @@ impl EncodedColumn {
             } else {
                 EnumsSubChunkPacketPayloadSubChunkRequestResult::Successallair
             },
-            serialized_sub_chunk: sub.payload.clone(),
+            serialized_sub_chunk: sub.payload.as_ref().map(|blob| blob.data.clone()),
             height_map_data: sub.height_map.clone(),
-            blob_id: None,
+            blob_id: sub.payload.as_ref().map(|blob| blob.id),
         })
     }
 }
@@ -187,6 +215,9 @@ fn height_map_data(
     }
 }
 
+/// Bytes that close a column's biomes: the count of its border blocks, 0.
+const BORDER_BLOCKS: usize = 1;
+
 /// Answer bytes per sub-chunk entry besides its payload (offset, result,
 /// height map types) before compression.
 pub(crate) const ENTRY_OVERHEAD: usize = 8;
@@ -202,8 +233,8 @@ fn estimate_wire_bytes(subchunks: &mut [EncodedSubChunk]) {
     for sub in &*subchunks {
         let mut size = 0;
         if let Some(payload) = &sub.payload {
-            encoder.write_all(payload).expect("in-memory write");
-            size += payload.len();
+            encoder.write_all(&payload.data).expect("in-memory write");
+            size += payload.data.len();
         }
         for rows in [
             &sub.height_map.subchunk_height_map,
