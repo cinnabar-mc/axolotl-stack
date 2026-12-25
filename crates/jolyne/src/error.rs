@@ -172,6 +172,14 @@ pub enum PackError {
         /// The client's pack limit.
         max: usize,
     },
+    /// A client's pack packet is larger than any answer to the offer.
+    #[error("resource pack answer of {size} bytes (max {max})")]
+    AnswerTooLarge {
+        /// The packet size in bytes.
+        size: usize,
+        /// The server's limit in bytes.
+        max: usize,
+    },
     /// An offered pack is larger than the client accepts.
     #[error("resource pack {pack} is {size} bytes (max {max})")]
     PackTooLarge {

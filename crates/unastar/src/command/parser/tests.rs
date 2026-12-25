@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::command::args::Args;
-use unastar_data::commands::{CommandOverload, CommandParam};
+use unastar_data::commands::{CommandDefinition, CommandOverload, CommandParam};
 
 fn schema() -> CommandSchema {
     CommandSchema::vanilla()
@@ -65,10 +65,19 @@ fn syntax_error(line: &str) -> (String, String, String) {
     }
 }
 
-#[test]
-fn every_captured_overload_parses_with_and_without_optional_parameters() {
-    let schema = schema();
-    let mut checked = 0;
+/// One overload typed out.
+pub(crate) struct OverloadLine {
+    pub command: &'static CommandDefinition,
+    index: usize,
+    /// How many of the overload's parameters the line has.
+    count: usize,
+    pub text: String,
+}
+
+/// Every overload of every captured command, with its required parameters
+/// and with all of them.
+pub(crate) fn every_overload(schema: &CommandSchema) -> Vec<OverloadLine> {
+    let mut lines = Vec::new();
     for command in &schema.syntax().commands {
         for (index, overload) in command.overloads.iter().enumerate() {
             let required = overload.params.iter().take_while(|p| !p.optional).count();
@@ -86,22 +95,40 @@ fn every_captured_overload_parses_with_and_without_optional_parameters() {
                 }) {
                     continue;
                 }
-                let text = line(&schema, &command.name, overload, count);
-                let args = parse(&schema, &text)
-                    .unwrap_or_else(|e| panic!("/{text} (overload {index}): {e:?}"));
-                // An earlier overload may accept the same line; the matched one
-                // must still have read every parameter we wrote.
-                assert!(args.overload() <= index, "/{text}");
-                if args.overload() == index {
-                    for param in &overload.params[..count] {
-                        assert!(args.has(&param.name), "/{text}: {} missing", param.name);
-                    }
-                }
-                checked += 1;
+                lines.push(OverloadLine {
+                    command,
+                    index,
+                    count,
+                    text: line(schema, &command.name, overload, count),
+                });
             }
         }
     }
-    assert!(checked > 300, "only {checked} lines");
+    assert!(lines.len() > 300, "only {} lines", lines.len());
+    lines
+}
+
+#[test]
+fn every_captured_overload_parses_with_and_without_optional_parameters() {
+    let schema = schema();
+    for OverloadLine {
+        command,
+        index,
+        count,
+        text,
+    } in every_overload(&schema)
+    {
+        let args =
+            parse(&schema, &text).unwrap_or_else(|e| panic!("/{text} (overload {index}): {e:?}"));
+        // An earlier overload may accept the same line; the matched one
+        // must still have read every parameter we wrote.
+        assert!(args.overload() <= index, "/{text}");
+        if args.overload() == index {
+            for param in &command.overloads[index].params[..count] {
+                assert!(args.has(&param.name), "/{text}: {} missing", param.name);
+            }
+        }
+    }
 }
 
 #[test]
