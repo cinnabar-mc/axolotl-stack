@@ -1421,6 +1421,7 @@ def end(args: argparse.Namespace) -> None:
             print(label, 'after', where(s, f'@a[name={PLAYER}]'), flush=True)
 
 
+# BDS refuses /damage on the dragon that names no player as its source.
 BOSS = '@e[type=ender_dragon]'
 
 
@@ -1477,7 +1478,7 @@ def dragon(args: argparse.Namespace) -> None:
             s.ask('querytarget @e[type=ender_crystal]', TARGETS)
             time.sleep(5)
         s.mark('hurt')
-        s.cmd(f'damage {BOSS} 60 entity_attack')
+        s.cmd(f'damage {BOSS} 60 entity_attack entity {PLAYER}')
         time.sleep(20)
         for number in range(3):
             s.mark(f'crystal-{number}')
@@ -1552,10 +1553,10 @@ def dragon(args: argparse.Namespace) -> None:
         time.sleep(45)
         s.mark('percent')
         for _ in range(4):
-            s.cmd(f'damage {BOSS} 7 entity_attack')
+            s.cmd(f'damage {BOSS} 7 entity_attack entity {PLAYER}')
             time.sleep(2.5)
         s.mark('dies')
-        s.cmd(f'damage {BOSS} 400 entity_attack')
+        s.cmd(f'damage {BOSS} 400 entity_attack entity {PLAYER}')
         time.sleep(20)
         s.mark('dead')
         s.cmd('testfor @e[type=xp_orb]')
@@ -1586,11 +1587,11 @@ def crystals(args: argparse.Namespace) -> None:
         time.sleep(2)
         for number, hurt in enumerate((60, 100)):
             s.mark(f'heals-{number}')
-            s.cmd(f'damage {BOSS} {hurt} entity_attack')
+            s.cmd(f'damage {BOSS} {hurt} entity_attack entity {PLAYER}')
             time.sleep(45)
         # One crystal after the other, from the nearest to the middle on.
         for number in range(4):
-            s.cmd(f'damage {BOSS} 5 entity_attack')
+            s.cmd(f'damage {BOSS} 5 entity_attack entity {PLAYER}')
             s.mark(f'crystal-{number}')
             s.cmd('execute in the_end positioned 0 90 0 run kill @e[type=ender_crystal,c=1]')
             time.sleep(6)
@@ -1603,8 +1604,22 @@ def crystals(args: argparse.Namespace) -> None:
         time.sleep(8)
         s.cmd('kill @e[type=ender_crystal]')
         s.mark('no-crystals')
-        s.cmd(f'damage {BOSS} 10 entity_attack')
+        s.cmd(f'damage {BOSS} 10 entity_attack entity {PLAYER}')
         time.sleep(15)
+        s.mark('percent')
+        for _ in range(4):
+            s.cmd(f'damage {BOSS} 7 entity_attack entity {PLAYER}')
+            time.sleep(2.5)
+        s.mark('refused')
+        for cause in ('entity_attack', 'fall', 'magic', 'void', 'override', 'entity_explosion'):
+            print(cause, s.ask(f'damage {BOSS} 3 {cause}', r'pplied damage|Could not|ERROR').string.split('] ', 1)[-1], flush=True)
+            time.sleep(0.6)
+        s.mark('dies')
+        s.cmd(f'damage {BOSS} 1000 entity_attack entity {PLAYER}')
+        time.sleep(20)
+        s.mark('dead')
+        s.cmd('testfor @e[type=xp_orb]')
+        time.sleep(5)
         s.mark('end')
 
 
@@ -1702,7 +1717,7 @@ def fight_record(args: argparse.Namespace) -> None:
         s.join(PLAYER)
         s.cmd(f'effect {PLAYER} resistance 100000 4 true', f'{here} 100 50 0')
         time.sleep(15)
-        s.cmd(f'damage {BOSS} 50 entity_attack')
+        s.cmd(f'damage {BOSS} 50 entity_attack entity {PLAYER}')
         time.sleep(3)
         out = s.out
     with stage_('dying', out / 'world') as s:
