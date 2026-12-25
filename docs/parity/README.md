@@ -59,25 +59,58 @@ Every row has exactly one entry. Fields, in this order (empty ones omitted):
 | `gaps` | short text: what is still missing |
 | `provisional` | list: each value or rule of ours that stands in for a vanilla one nobody has measured |
 | `notes` | anything else, e.g. work that exists on an unmerged branch |
+| `limits` | list: each limit or storage rule of our own server, such as a size a hostile client may not pass or how often a furnace is saved |
+| `no_recording` | why a `done` row needs no recording of BDS: one of the two reasons [below](#when-is-a-row-finished) |
 
 | Status | Requires | Means |
 |---|---|---|
 | `missing` | nothing | nothing implemented |
 | `partial` | `gaps` | some behaviour exists; `gaps` says what does not |
 | `done` | `owner`, `tests` | implemented and a test in the workspace exercises it |
-| `verified` | `owner`, `tests`, `evidence` (a path git tracks), no `provisional` | done, and the test compares against that native evidence |
+| `verified` | `owner`, `tests`, `evidence` (a path git tracks and one of the tests reads), no `provisional` | done, and the test compares against that native evidence |
 | `not_applicable` | `notes` | vanilla has it but a server never implements it (client-only, editor or Education Edition content), or it belongs to an actor whose definition the reference server never runs, with the capture that shows so in `notes`; excluded from percentages |
 
 Statuses describe the code on the branch the file is on. Work that only exists on an
 unmerged branch goes in `notes` until it is merged.
 
 `gaps` and `provisional` differ: a gap is behaviour we lack, a provisional value is behaviour we have but
-made up, such as a rate limit chosen before anyone measured vanilla's. `PARITY.md` lists provisional values
+made up, such as a search radius chosen before anyone measured vanilla's. `PARITY.md` lists provisional values
 per domain, as the list of what to measure next. Only `partial` and `done` rows can have them.
+
+`provisional` and `limits` differ too: a provisional value is a question for BDS, a limit is ours on purpose and no
+question. Where BDS may well have a limit of its own (how often it relays a client's swings, how often it saves), the
+row has both: our number in `limits`, and in `provisional` the question what BDS does. Limits alone keep no row from `verified`; only rows without behaviour (`missing`, `not_applicable`) cannot have them.
 
 Text in `gaps`, `provisional`, `notes` and `evidence` describes behaviour, never engine internals (no
 BDS or client class/function names, addresses or offsets). Black-box provenance such as
 "matches the BDS 1.26.51 capture" is fine. `parity check` rejects a few obvious patterns.
+
+## When is a row finished
+
+`done` says that we have the behaviour and test it, not that anybody compared it with BDS. A row is **checked**, and so
+finished, when it is
+
+- `verified`, or
+- `done`, with a `no_recording` reason and no `provisional` value ([decision 0138](../decisions/0138-count-a-row-as-finished-only-when-it-was-checked.md)).
+
+`PARITY.md` counts both next to done. `parity check` accepts a reason only when it finds what the reason claims:
+
+| `no_recording` | Claims | `parity check` wants |
+|---|---|---|
+| `ungiven` | nobody can get or make the item on BDS | an items row whose item is in `not_given` of the measured `item_blocks.json`, belongs to no block, and which neither the creative inventory, a recipe, a measured block drop, a pick from an actor nor signing a book gives |
+| `java_edition` | the row is Java Edition's generator, and frames of Java Edition are its recording | a `java/` row of worldgen whose `evidence` is a tracked file of Java Edition 1.21.11 (`1_21_11` in its name) that one of its tests reads |
+
+`parity ungiven` lists the items the first reason holds for. An item of a block is never among them: a creative player can
+pick the placed block, and what BDS hands out then is not measured yet (session B11 of
+[the backlog](../research/verification-backlog.md)).
+
+A test **reads** the evidence when the file's name stands in a string of the code (no comment, no attribute) of a file
+that `tests` names, or of a module that file uses. A name may be put together from its folder and its stem, as in
+`rows("stairs_blocks")`. A test that reads a whole folder is cited with the folder. This shows that the recording is
+opened, not what is compared: that stays a question for the reviewer.
+
+`python tools/parity-backlog/settle.py --write` sets `ungiven`, and moves a `provisional` text that is word for word a
+limit of another row to `limits`; run it after merging lanes that wrote rows the old way.
 
 ## Headline rows
 
@@ -120,8 +153,8 @@ UNASTAR_BDS_DIR=/path/to/bds/server cargo run -p parity -- generate   # also ref
 ```
 
 `parity diff [<rev>]` compares the working tree with the point where the branch left `<rev>` (default
-`origin/main`). Its "Weaker than before" list names rows that were removed or lost status, a test or
-evidence. Put the output in the pull request. After a merge run it against both parents, `diff HEAD^1` and
+`origin/main`), and lists the rows that newly claim a `no_recording` reason. Its "Weaker than before" list names
+rows that were removed or lost status, a test, evidence, a limit or their reason. Put the output in the pull request. After a merge run it against both parents, `diff HEAD^1` and
 `diff HEAD^2`: a bad conflict resolution shows there, and `origin/main` alone would miss rows your own branch
 had raised.
 
@@ -133,8 +166,10 @@ had raised.
   whose file has no `#[test]` / `#[tokio::test]` function `name` (a mention in a comment or a
   helper `fn` does not count);
 - a required field is missing (see the table above), a `missing`, `verified` or `not_applicable` row has
-  `provisional` values, or `verified` evidence is not a path git
+  `provisional` values, or no test of a `verified` row reads its evidence, or that is not a path git
   tracks (an untracked or gitignored file fails; files inside a submodule count);
+- a `no_recording` reason is not one of the two, does not hold, or stands on a row that is not `done`; a `missing`
+  or `not_applicable` row has `limits`; or one text is in both `provisional` and `limits`;
 - a claim names an unknown domain, family or row id, a prefix that matches no row, has no
   owner, no selector or a `since` that is not a date, or two claims cover the same row;
 - a claim names an OpenSpec `change` that does not exist or is already archived;

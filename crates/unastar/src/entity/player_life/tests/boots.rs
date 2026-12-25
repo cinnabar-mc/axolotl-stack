@@ -10,6 +10,7 @@ use crate::entity::player_life::authority::PlayerMotion;
 use crate::item::enchant::{durability_damage, with_enchantments};
 use crate::item::test_support::stack;
 use crate::registry::BlockRegistry;
+use crate::server::game::boots::LastStep;
 use crate::world::clock::set_time;
 
 const NOON: i64 = 6_000;
@@ -77,19 +78,83 @@ fn frost_walker_freezes_the_water_around_a_walker() {
     spawn_mob(h.world(), "minecraft:cow", cow, 0.0, SpawnCause::Spawned).unwrap();
     h.set_block(pond_cell(5) + IVec3::Y, id("minecraft:waterlily"));
     h.idle();
-    // Three blocks from the feet at 4.5.
-    assert!(frozen(&mut h).is_empty());
+    // Three blocks from the one it stands in.
+    assert_eq!(frozen(&mut h), [7]);
     let beside = h.world().block_at(IVec3::new(5, 15, 3));
     assert_eq!(beside, Some(id("minecraft:frosted_ice")));
 
     let mut h = beside_a_pond();
     wear(&mut h, Enchantment::FrostWalker, 1);
     h.idle();
-    assert_eq!(frozen(&mut h), [5, 6]);
+    assert_eq!(frozen(&mut h), [5, 6, 7]);
+    // Corners, too: it is a square.
+    for z in 6..=7 {
+        for x in POND.0..=POND.1 {
+            h.set_block(IVec3::new(x, 15, z), id("minecraft:water"));
+        }
+    }
+    let player = h.player;
+    h.world().entity_mut(player).remove::<LastStep>();
+    h.idle();
+    let corner = h.world().block_at(IVec3::new(7, 15, 7));
+    assert_eq!(corner, Some(id("minecraft:frosted_ice")));
+
     let mut h = beside_a_pond();
     wear(&mut h, Enchantment::FrostWalker, 2);
     h.idle();
-    assert_eq!(frozen(&mut h), [5, 6, 7]);
+    assert_eq!(frozen(&mut h), [5, 6, 7, 8]);
+}
+
+/// The ice around a player that walks over a pool, block by block, for each
+/// walk of `measured/technical/frost.json` (two sessions, the same ice).
+#[test]
+fn frost_walker_freezes_what_it_freezes_on_bds() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/frost.json"
+    ))
+    .unwrap();
+    let registry = BlockRegistry::vanilla();
+    let ice = registry.get_by_name("minecraft:frosted_ice").unwrap();
+    let cases = fixture["cases"].as_object().unwrap();
+    for (name, case) in cases {
+        let level = match name.split(',').next().unwrap() {
+            "Frost Walker I" => 1,
+            "Frost Walker II" => 2,
+            _ => 0,
+        };
+        let mut h = harness(Difficulty::Normal);
+        // The corner of the pool, 13 wide and 17 long, beside the player's way.
+        let corner = IVec3::new(-4, 15, -6);
+        for (x, z) in (0..13).flat_map(|x| (0..17).map(move |z| (x, z))) {
+            h.set_block(corner + IVec3::new(x, 0, z), id("minecraft:water"));
+        }
+        if level > 0 {
+            wear(&mut h, Enchantment::FrostWalker, level);
+        }
+        let mut rows: Vec<_> = case["rows"].as_array().unwrap().iter().collect();
+        rows.extend(case["only"][0].as_array().into_iter().flatten());
+        rows.sort_by_key(|row| row[0].as_u64());
+        let maps = rows.iter().filter(|row| row[1] == "ice").skip(1);
+        let mut walked = 0;
+        // It comes from two blocks before the pool; each new block has its map.
+        for (step, map) in maps.enumerate() {
+            let feet = corner + IVec3::new(6, 1, step as i32 - 2);
+            h.put(feet.as_dvec3() + DVec3::new(0.5, 0.0, 0.5));
+            h.idle();
+            for x in 0..13 {
+                let bds = map[2][x].as_str().unwrap().as_bytes();
+                for (z, cell) in bds.iter().enumerate() {
+                    let at = corner + IVec3::new(x as i32, 0, z as i32);
+                    let state = h.world().block_at(at).unwrap();
+                    let frozen = (ice.min_state_id..=ice.max_state_id).contains(&state);
+                    assert_eq!(frozen, *cell != b'.', "{name}, step {step}: {x}, {z}");
+                }
+            }
+            walked += 1;
+        }
+        assert_eq!(walked, if level > 0 { 8 } else { 0 }, "{name}");
+    }
+    assert_eq!(cases.len(), 5);
 }
 
 /// In the air nobody freezes water, whatever the client says of the ground.
@@ -124,7 +189,7 @@ fn frosted_ice_melts_in_the_light_only() {
         set_time(h.world(), time);
         wear(&mut h, Enchantment::FrostWalker, 1);
         h.idle();
-        assert_eq!(frozen(&mut h), [5, 6]);
+        assert_eq!(frozen(&mut h), [5, 6, 7]);
         let gone = (0..1_000).any(|_| {
             h.tick();
             frozen(&mut h).is_empty()

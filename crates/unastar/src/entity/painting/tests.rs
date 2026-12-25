@@ -16,11 +16,13 @@ use crate::entity::mob::persistence::{
     RestoreError, Unsaved, restore_mob, snapshot_chunks, unload_mob, unsaved_chunks,
 };
 use crate::item::ItemStack;
+use crate::item::enchant::with_enchantments;
 use crate::server::game::blocks::write_block;
 use crate::server::game::capture_replay::{FEET, Replay};
 use crate::server::game::explosion::{Blast, explode};
 use crate::server::game::item_use::{ItemUseQueue, UseRequest};
 use crate::world::ecs::{ChunkManager, ChunkStateFlags};
+use unastar_rules::ids::Enchantment;
 
 /// The wall's block the player clicks, and its west face.
 const CLICKED: IVec3 = IVec3::new(3, -59, 0);
@@ -325,6 +327,50 @@ fn explosions_and_projectiles_take_paintings_down() {
     }
     assert!(hung_paintings(&mut h).is_empty(), "the snowball hit it");
     assert_eq!(dropped(&mut h), 2);
+}
+
+/// What a player shot or threw at a painting is not lost with it: a trident and an
+/// arrow lie there, and Loyalty brings the trident back.
+#[test]
+fn a_painting_swallows_no_trident_and_no_arrow() {
+    const TRIDENT: &str = "minecraft:trident";
+    for (weapon, loyalty, thrown) in [
+        (TRIDENT, 0, TRIDENT),
+        (TRIDENT, 3, TRIDENT),
+        ("minecraft:bow", 0, "minecraft:arrow"),
+    ] {
+        let mut h = gallery(1);
+        click(&mut h, CLICKED, WEST);
+        the_painting(&mut h);
+        let weapon = world_stack(h.world(), weapon, 1).unwrap();
+        let loyal = (loyalty > 0).then_some((Enchantment::Loyalty, loyalty));
+        h.put(1, with_enchantments(&weapon, loyal));
+        let arrow = world_stack(h.world(), "minecraft:arrow", 1).unwrap();
+        h.put(2, arrow);
+        h.select(1);
+        let player = h.player;
+        for request in [UseRequest::UseAir, UseRequest::Release] {
+            h.world()
+                .resource_mut::<ItemUseQueue>()
+                .0
+                .push((player, request));
+            for _ in 0..25 {
+                h.tick();
+            }
+        }
+        assert!(hung_paintings(&mut h).is_empty(), "{thrown} hit it");
+        for _ in 0..40 {
+            h.tick();
+        }
+        let world = h.world();
+        let main = world.get::<MainInventory>(player).unwrap();
+        let of = |stack: &&ItemStack| stack.item_id() == thrown;
+        let carried = main.0.slots().iter().filter(of).count();
+        let mut items = world.query::<&ItemEntityStack>();
+        let lying = items.iter(world).map(|item| &item.0).filter(of).count();
+        let expected = if loyalty > 0 { (1, 0) } else { (0, 1) };
+        assert_eq!((carried, lying), expected, "{thrown}, Loyalty {loyalty}");
+    }
 }
 
 #[test]

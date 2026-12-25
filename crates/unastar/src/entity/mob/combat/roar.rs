@@ -4,11 +4,12 @@
 //! The roar hurts who is within `knockback_range` of the mob's box and passes
 //! `damage_filters`, and throws back who passes `knockback_filters`. A blocked
 //! hit pushes the one behind the shield and draws one of the reactions: half the
-//! time the ravager is stunned, and roars after that.
+//! time the ravager is stunned, and roars after that. The strengths scale the
+//! knockback of an ordinary hit (`KnockbackPower`): BDS 1.26.51 pushes a player
+//! behind a shield 1.2 along, three times 0.4, and half as far when the block
+//! stuns (`docs/research/differences-found.md`).
 //!
-//! Provisional, nothing of it is captured: the strengths scale the knockback of
-//! an ordinary hit (`KnockbackPower`), and a player nothing can hurt is not
-//! thrown either.
+//! Provisional: a player nothing can hurt is not thrown.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -19,6 +20,7 @@ use unastar_rules::filter::Filter;
 use super::{Hit, hurt_mob};
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position};
 use crate::entity::mob::components::KnockbackPower;
+use crate::entity::mob::components::common::SelfEvent;
 use crate::entity::mob::components::ravager::{BlockedConfig, KnockbackRoarGoal};
 use crate::entity::mob::constants::{KNOCKBACK_RETAIN, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::events::{MobFacts, fire_named};
@@ -26,6 +28,10 @@ use crate::entity::mob::state::Dead;
 use crate::entity::player_life::hurt::{hurt_player, knock_player};
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::registry::collision::Aabb;
+
+/// The share of its push a block that brings a reaction has (measured: 0.6 for
+/// 1.2).
+const STUNNING_PUSH: f64 = 0.5;
 
 /// Push `target` away from `from`.
 fn push(world: &mut World, target: Entity, from: DVec3, power: KnockbackPower) {
@@ -125,23 +131,34 @@ pub fn blocked(world: &mut World, mob: Entity, player: Entity) {
     ) else {
         return;
     };
+    let reaction = draw(world, &config);
+    let share = if reaction.is_some() {
+        STUNNING_PUSH
+    } else {
+        1.0
+    };
     let power = KnockbackPower {
-        horizontal: config.strength,
+        horizontal: config.strength * share,
         ..KnockbackPower::DEFAULT
     };
     push(world, player, feet, power);
+    if let Some(event) = reaction {
+        fire_named(world, mob, event, Some(player), "ravager_blocked");
+    }
+}
+
+/// One of the reactions by its weight.
+fn draw<'a>(world: &mut World, config: &'a BlockedConfig) -> Option<&'a SelfEvent> {
     let total: u32 = config.reactions.iter().map(|(weight, _)| weight).sum();
     if total == 0 {
-        return;
+        return None;
     }
     let mut roll = world.resource_mut::<EntityRandom>().0.gen_range(0..total);
     for (weight, reaction) in &config.reactions {
         if roll < *weight {
-            if let Some(event) = reaction {
-                fire_named(world, mob, event, Some(player), "ravager_blocked");
-            }
-            return;
+            return reaction.as_ref();
         }
         roll -= weight;
     }
+    None
 }

@@ -278,6 +278,7 @@ fn drop_everything(world: &mut World, player: Entity) {
     let Some(feet) = world
         .get::<Position>(player)
         .map(|position| position.0 - glam::DVec3::Y * PLAYER_EYE_HEIGHT)
+        .map(|feet| crate::entity::riding::above_floor(world, player, feet))
     else {
         return;
     };

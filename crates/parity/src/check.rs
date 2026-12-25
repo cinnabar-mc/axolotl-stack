@@ -5,6 +5,8 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::catalog::DomainRows;
+use crate::citation::Citations;
+use crate::recording;
 use crate::status::{Entry, Status, StatusFile};
 
 /// Problems found in one domain's status file against its generated rows.
@@ -13,6 +15,7 @@ pub fn validate(
     rows: &DomainRows,
     entries: &StatusFile,
     files: &mut TestFiles,
+    ungiven: &mut recording::Ungiven,
 ) -> Vec<String> {
     let domain = rows.domain;
     let mut problems = Vec::new();
@@ -34,6 +37,7 @@ pub fn validate(
             problems.push(format!("{domain}: `{id}`: {problem}"));
         }
     }
+    problems.extend(recording::validate(root, rows, entries, files, ungiven));
     problems
 }
 
@@ -82,7 +86,12 @@ pub(crate) fn validate_entry(root: &Path, entry: &Entry, files: &mut TestFiles) 
             ));
         } else {
             match files.is_tracked(root, &entry.evidence) {
-                Ok(true) => {}
+                Ok(true) if files.reads(root, entry) => {}
+                Ok(true) => problems.push(format!(
+                    "no test of the row reads evidence `{}`: its name must stand in the code of a \
+                     named test's file or of a module that file uses",
+                    entry.evidence
+                )),
                 Ok(false) => problems.push(format!(
                     "evidence `{}` is not tracked by git; commit it (an untracked or \
                      ignored file is not evidence anyone else can check)",
@@ -112,17 +121,36 @@ pub(crate) fn validate_entry(root: &Path, entry: &Entry, files: &mut TestFiles) 
             entry.status.as_str()
         ));
     }
-    if entry.provisional.iter().any(|item| item.trim().is_empty()) {
-        problems.push("`provisional` has a blank item".to_owned());
+    if !entry.limits.is_empty() && matches!(entry.status, Status::Missing | Status::NotApplicable) {
+        problems.push(format!(
+            "`{}` cannot have `limits`: there is no behaviour of ours to limit",
+            entry.status.as_str()
+        ));
     }
-    let provisional = entry.provisional.iter().map(|item| ("provisional", item));
+    for (field, items) in [
+        ("provisional", &entry.provisional),
+        ("limits", &entry.limits),
+    ] {
+        if items.iter().any(|item| item.trim().is_empty()) {
+            problems.push(format!("`{field}` has a blank item"));
+        }
+    }
+    for item in &entry.limits {
+        if entry.provisional.contains(item) {
+            problems.push(format!(
+                "`{item}` is in both `provisional` and `limits`; it is one or the other"
+            ));
+        }
+    }
+    let lists = (entry.provisional.iter().map(|item| ("provisional", item)))
+        .chain(entry.limits.iter().map(|item| ("limits", item)));
     for (field, text) in [
         ("gaps", &entry.gaps),
         ("notes", &entry.notes),
         ("evidence", &entry.evidence),
     ]
     .into_iter()
-    .chain(provisional)
+    .chain(lists)
     {
         if let Some(pattern) = forbidden_provenance(text) {
             problems.push(format!(
@@ -147,6 +175,7 @@ pub(crate) fn forbidden_provenance(text: &str) -> Option<&'static str> {
 #[derive(Default)]
 pub struct TestFiles {
     contents: HashMap<String, Option<String>>,
+    citations: Citations,
     tracked: Option<Result<Tracked, String>>,
     /// Whether the `git ls-files` failure has been reported already.
     untracked_reported: bool,
@@ -235,7 +264,7 @@ impl TestFiles {
     /// Whether git tracks `path` (relative to `root`); `git ls-files` runs once.
     /// If it cannot run, the first call returns the problem and later calls
     /// `Err(None)`, so the failure is reported once per run.
-    fn is_tracked(&mut self, root: &Path, path: &str) -> Result<bool, Option<String>> {
+    pub(crate) fn is_tracked(&mut self, root: &Path, path: &str) -> Result<bool, Option<String>> {
         match self.tracked.get_or_insert_with(|| Tracked::list(root)) {
             Ok(tracked) => Ok(tracked.contains(path)),
             Err(problem) if !self.untracked_reported => {
@@ -246,18 +275,17 @@ impl TestFiles {
         }
     }
 
+    /// Whether one of the row's tests reads its `evidence`.
+    pub(crate) fn reads(&mut self, root: &Path, entry: &Entry) -> bool {
+        normalise(&entry.evidence)
+            .is_some_and(|evidence| self.citations.read(root, &entry.tests, &evidence))
+    }
+
     /// `path` must be a file in the repository; `path::name` must also define
     /// a `#[test]` function `name` in it.
     pub(crate) fn resolve(&mut self, root: &Path, reference: &str) -> Result<(), String> {
-        let (file, function) = match reference.split_once("::") {
-            Some((file, rest)) => (file, Some(rest.rsplit("::").next().unwrap_or(rest))),
-            None => (reference, None),
-        };
-        let content = self
-            .contents
-            .entry(file.to_owned())
-            .or_insert_with(|| std::fs::read_to_string(root.join(file)).ok());
-        let Some(content) = content else {
+        let (file, function) = split_reference(reference);
+        let Some(content) = self.content(root, file) else {
             return Err(format!("test file `{file}` does not exist"));
         };
         if let Some(function) = function
@@ -268,6 +296,21 @@ impl TestFiles {
             ));
         }
         Ok(())
+    }
+
+    fn content(&mut self, root: &Path, file: &str) -> Option<&str> {
+        self.contents
+            .entry(file.to_owned())
+            .or_insert_with(|| std::fs::read_to_string(root.join(file)).ok())
+            .as_deref()
+    }
+}
+
+/// `path::module::name` as its path and `name`.
+fn split_reference(reference: &str) -> (&str, Option<&str>) {
+    match reference.split_once("::") {
+        Some((file, rest)) => (file, Some(rest.rsplit("::").next().unwrap_or(rest))),
+        None => (reference, None),
     }
 }
 
@@ -468,6 +511,40 @@ mod tests {
     }
 
     #[test]
+    fn limits_fit_every_row_with_behaviour_and_are_no_provisional_values() {
+        let root = scratch("limits");
+        write(&root, "tests/a.rs", TESTS);
+        let limits_problems = |status: Status, provisional: &str, limit: &str| {
+            let entry = Entry {
+                gaps: "one".to_owned(),
+                notes: "why".to_owned(),
+                provisional: vec![provisional.to_owned()],
+                limits: vec![limit.to_owned()],
+                ..entry(status)
+            };
+            let mut problems = validate_entry(&root, &entry, &mut TestFiles::default());
+            problems.retain(|problem| problem.contains("`limits`"));
+            problems
+        };
+        let ours = "at most 64 a tick";
+        for status in [Status::Partial, Status::Done, Status::Verified] {
+            assert_eq!(limits_problems(status, "a radius", ours), [""; 0]);
+        }
+        for status in [Status::Missing, Status::NotApplicable] {
+            assert_eq!(limits_problems(status, "a radius", ours).len(), 1);
+        }
+        for (limit, problem) in [
+            (ours, "is in both `provisional` and `limits`"),
+            (" ", "`limits` has a blank item"),
+            ("from FUN_1", "`limits` contains `fun_`"),
+        ] {
+            let found = limits_problems(Status::Done, ours, limit);
+            assert!(found.len() == 1 && found[0].contains(problem), "{found:?}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn forbidden_provenance_flags_engine_internals_case_insensitively() {
         assert_eq!(forbidden_provenance("see FUN_1234"), Some("fun_"));
         assert_eq!(forbidden_provenance("at 0x1400a0"), Some("0x14"));
@@ -540,14 +617,16 @@ mod tests {
     fn verified_evidence_must_be_tracked_by_git() {
         let root = scratch("tracked");
         git(&root, &["init", "-q"]);
-        write(&root, "tests/a.rs", TESTS);
+        let reads = "const READ: [&str; 2] = [\"captures/tracked.bin\", \"captures\"];\n\n";
+        write(&root, "tests/a.rs", &format!("{reads}{TESTS}"));
+        write(&root, "tests/unread.rs", TESTS);
         write(&root, "captures/tracked.bin", "x");
         write(&root, "captures/untracked.bin", "x");
         write(&root, ".gitignore", "ignored.bin\n");
         write(&root, "captures/ignored.bin", "x");
         git(
             &root,
-            &["add", "tests/a.rs", "captures/tracked.bin", ".gitignore"],
+            &["add", "tests", "captures/tracked.bin", ".gitignore"],
         );
 
         let verified = |evidence: &str| Entry {
@@ -558,6 +637,15 @@ mod tests {
             ..Entry::missing()
         };
         let mut files = TestFiles::default();
+        let unread = Entry {
+            tests: vec!["tests/unread.rs::plain_test".to_owned()],
+            ..verified("captures/tracked.bin")
+        };
+        let problems = validate_entry(&root, &unread, &mut files);
+        assert!(
+            problems.len() == 1 && problems[0].contains("no test of the row reads evidence"),
+            "{problems:?}"
+        );
         let mut check = |evidence: &str| validate_entry(&root, &verified(evidence), &mut files);
         assert!(check("captures/tracked.bin").is_empty());
         assert!(

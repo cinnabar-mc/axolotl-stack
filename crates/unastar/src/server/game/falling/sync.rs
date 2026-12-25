@@ -126,7 +126,7 @@ mod tests {
     use crate::entity::components::{PlayerSession, Position};
     use crate::registry::BlockRegistry;
     use crate::server::broadcast::{broadcast_block_updates, sync_actor_viewers};
-    use crate::server::game::blocks::set_block;
+    use crate::server::game::blocks::{set_block, write_block};
     use crate::server::game::types::ServerConfigResource;
     use crate::world::ecs::ChunkViewers;
 
@@ -259,8 +259,9 @@ mod tests {
                 .resource_mut::<bevy_ecs::message::Messages<BlockBroadcastEvent>>()
                 .clear();
             run(&mut world, 1);
-            // Another block of the sub-chunk changes in every tick.
-            set_block(&mut world, IVec3::new(at % 16, 62, 0), stone, false);
+            // Another block of the sub-chunk changes in every tick, told with the
+            // tick's batch as the landing is.
+            write_block(&mut world, IVec3::new(at % 16, 62, 0), stone, false);
             world.run_system_once(broadcast_block_updates).unwrap();
             let sent: Vec<McpePacketData> =
                 std::iter::from_fn(|| rx.try_recv().ok().map(|packet| packet.data)).collect();

@@ -5,19 +5,22 @@
 //!   through every block that lets some light through, and bedrock; under one
 //!   that lets none it does nothing. Its level is the number of full layers,
 //!   3, 5, 7 and 9 blocks wide, of [`BASE`] blocks below it.
-//! - With a level and a chosen power, every player within 10 blocks and 10 more
-//!   for each level, from as far below up to the top of the world, gets the
-//!   power for 9 seconds and 2 more for each level.
+//! - With a level and a chosen power, every player in a square of 11 blocks and
+//!   10 more for each level to each side of the beacon's corner, from as far
+//!   below up to the top of the world, gets the power for 9 seconds and 2 more
+//!   for each level.
 //! - The window's one slot takes one [`PAYMENTS`] item. The client's request
 //!   names the primary and the secondary power (`0` for none) and destroys the
 //!   item; [`Choice::new`] says which choices a level allows. At level 4 the
 //!   secondary power is regeneration, or the primary one again, which makes it
-//!   level II.
+//!   level II; another one is paid for like these and never given.
 //! - The choice is in the block actor (`primary`, `secondary`), so it is saved
 //!   with the chunk.
 //!
-//! None of it is measured on BDS: the numbers are public reference (Minecraft
-//! Wiki "Beacon"), the request is the one other servers read from the client.
+//! Measured on BDS 1.26.51 (`docs/research/technical-bds-1.26.51.md`): the powers a
+//! payment is taken for, how long they last, the reach to the four sides and
+//! what cuts the beam. How far below a beacon reaches is public reference
+//! (Minecraft Wiki "Beacon").
 
 use std::collections::HashMap;
 
@@ -62,17 +65,19 @@ const PAYMENTS: [&str; 5] = [
 ];
 const MAX_LEVEL: u8 = 4;
 /// The primary powers and the level each needs.
-const POWERS: [(EffectType, u8); 5] = [
+const POWERS: [(EffectType, u8); 6] = [
     (EffectType::SPEED, 1),
     (EffectType::HASTE, 1),
     (EffectType::RESISTANCE, 2),
     (EffectType::JUMP_BOOST, 2),
     (EffectType::STRENGTH, 3),
+    (EffectType::REGENERATION, 4),
 ];
 /// The secondary power beside the primary one again.
 const SECONDARY: EffectType = EffectType::REGENERATION;
-/// Reach: these blocks, and these for each level.
-const REACH: (i32, i32) = (10, 10);
+/// Reach from the corner of lowest x and z: these blocks, and these for each
+/// level.
+const REACH: (i32, i32) = (11, 10);
 /// Ticks a power lasts: these, and these for each level.
 const LASTS: (u32, u32) = (180, 40);
 
@@ -106,12 +111,14 @@ impl Choice {
         let secondary = match secondary {
             0 => None,
             _ if level < MAX_LEVEL => return Err(Status::Secondaryeffectunavailable),
-            named => Some(
-                [primary, SECONDARY]
+            named => {
+                let (power, _) = POWERS
                     .into_iter()
-                    .find(|power| i32::from(power.0) == named)
-                    .ok_or(Status::Secondaryeffectoutofrange)?,
-            ),
+                    .find(|(power, _)| i32::from(power.0) == named)
+                    .ok_or(Status::Secondaryeffectoutofrange)?;
+                // BDS takes the payment for any other, and gives nothing.
+                [primary, SECONDARY].contains(&power).then_some(power)
+            }
         };
         Ok(Self { primary, secondary })
     }
@@ -214,7 +221,7 @@ pub(super) fn look(world: &mut World, pos: IVec3) -> bool {
     let lasts = LASTS.0 + LASTS.1 * u32::from(level);
     let (low, high) = (
         (pos - IVec3::splat(reach)).as_dvec3(),
-        (pos + IVec3::splat(reach + 1)).as_dvec3(),
+        (pos + IVec3::splat(reach)).as_dvec3(),
     );
     for (player, feet) in players(world) {
         let across = |at: f64, low: f64, high: f64| (low..=high).contains(&at);

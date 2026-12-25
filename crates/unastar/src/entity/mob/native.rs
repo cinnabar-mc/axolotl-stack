@@ -516,7 +516,7 @@ impl AttackSounds {
             },
             melee: match class {
                 ActorType::IronGolem => Some(MOB_THROW_SOUND),
-                ActorType::Creaking => Some(MOB_ATTACK_SOUND),
+                ActorType::Creaking | ActorType::Ravager => Some(MOB_ATTACK_SOUND),
                 _ => None,
             },
         }

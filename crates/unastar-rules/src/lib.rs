@@ -21,13 +21,14 @@
 //! [`melee`] is the melee damage rule (Sharpness), and [`movement`] simulates
 //! a player's movement and judges the positions its client reports the way
 //! BDS does, for the server and for the sweep client that measures BDS with
-//! it. [`plants`] pairs the plants that share their ground.
+//! it; [`boat`] moves a rowed boat. [`plants`] pairs the plants that share their ground.
 //!
 //! Parse rules follow the parser-fidelity requirement of the entities research
 //! (`docs/research/2026-10-24-data-driven-entities.md` §4.7): what a
 //! parser tolerates is listed next to it, and every tolerated oddity of vanilla
 //! data is reported as a [`Diagnostic`] instead of being silently dropped.
 
+pub mod boat;
 pub mod enchanting;
 pub mod event;
 pub mod filter;

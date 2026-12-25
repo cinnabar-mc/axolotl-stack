@@ -7,27 +7,20 @@
 //! an empty body slot. A slot that changes later is sent on its own as the
 //! equip goal sends it: a hand as `MobEquipment` (its slot, selected 0,
 //! container 0), an armour slot as `MobEquipment` with slot `2..=5` and the
-//! armour container.
+//! armour container. Items with a lot of user data go out plain, as a player's do
+//! ([`shown`]): anybody can put a box full of books on an armor stand.
 
 use jolyne::valentine::types::{
     ActorRuntimeId, CerealizerNetworkItemStackDescriptorSerializedData as WireItem,
 };
 use jolyne::valentine::{McpePacket, MobArmorEquipmentPacket, MobEquipmentPacket};
-use tracing::warn;
 
 use super::{GearSlot, MobEquipment};
 use crate::entity::mob::constants::{GEAR_ARMOUR_CONTAINER, GEAR_OFFHAND_CONTAINER};
 use crate::item::ItemStack;
 use crate::registry::ItemRegistry;
 use crate::registry::block::BlockNetworkIds;
-use crate::server::game::item_descriptor;
-
-fn wire(stack: &ItemStack, items: &ItemRegistry, block_ids: BlockNetworkIds) -> WireItem {
-    item_descriptor(stack, items, block_ids).unwrap_or_else(|| {
-        warn!(item = %stack.item_id(), "Mob equipment item has no network form");
-        WireItem::default()
-    })
-}
+use crate::server::game::appearance::equipment::shown;
 
 fn equipment_packet(
     runtime_id: i64,
@@ -42,7 +35,7 @@ fn equipment_packet(
         target_runtime_id: ActorRuntimeId {
             actor_runtime_id: runtime_id as u64,
         },
-        item: wire(stack, items, block_ids),
+        item: shown(stack, items, block_ids),
         slot,
         selected_slot,
         container_id,
@@ -56,7 +49,7 @@ pub fn inventory_packets(
     items: &ItemRegistry,
     block_ids: BlockNetworkIds,
 ) -> [McpePacket; 3] {
-    let armour = |slot| wire(equipment.get(slot), items, block_ids);
+    let armour = |slot| shown(equipment.get(slot), items, block_ids);
     [
         equipment_packet(
             runtime_id,
@@ -198,6 +191,36 @@ mod tests {
         assert_eq!(sent, [network_id, network_id, 0]);
         assert!(equipment.get(GearSlot::Mainhand).is_empty());
         assert_eq!(equipment.count(), 0);
+    }
+
+    /// Whoever swaps a box full of books on an armor stand does not send the books
+    /// to everyone around it.
+    #[test]
+    fn what_an_item_holds_is_not_sent() {
+        const LIMIT: usize = crate::server::game::appearance::equipment::MAX_SHOWN_USER_DATA;
+        let items = registry();
+        let full = || {
+            let book = items.stack("minecraft:written_book", 1).unwrap();
+            book.with_nbt(vec![1_u8; 200_000])
+        };
+        let mut equipment = MobEquipment::default();
+        for slot in [GearSlot::Mainhand, GearSlot::Offhand, GearSlot::Head] {
+            equipment.set(slot, full(), false);
+        }
+        let ids = BlockNetworkIds::Hashed;
+        let mut sent: Vec<McpePacket> = inventory_packets(3, &equipment, &items, ids).into();
+        changed_packets(3, &mut equipment, &items, ids, &mut sent);
+        assert_eq!(sent.len(), 3 + 3);
+        for packet in sent {
+            let item = match packet.data {
+                McpePacketData::MobEquipmentPacket(hand) => hand.item,
+                McpePacketData::MobArmorEquipmentPacket(armour) => armour.head,
+                other => panic!("{other:?}"),
+            };
+            assert_ne!(item, WireItem::default(), "it is shown");
+            assert!(item.user_data_buffer.len() <= LIMIT);
+        }
+        assert_eq!(equipment.get(GearSlot::Head).nbt().unwrap().len(), 200_000);
     }
 
     #[test]

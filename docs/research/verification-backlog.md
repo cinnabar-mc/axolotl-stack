@@ -21,7 +21,7 @@ other notes in this folder, merged into **sessions**: one world, one set of play
 | `finish` | the finish line at the end of this page |
 
 `--with origin/feat/horses` in front of the command counts as if that branch were merged. Which session takes which question is
-in `tools/parity-backlog/sessions.toml`; `test_backlog.py` beside it fails when a new text has none (run by hand, not in CI).
+in `tools/parity-backlog/sessions.toml`; `test_backlog.py` beside it fails when a new text has none (CI runs it).
 
 The table counts `join/wave-3` at `17b59e19b` (2026-12-25), and in brackets the same with #131 and all of #169 to #201 merged.
 *Closes*: no other session has to answer for the row. *Work*: 1 the harness plays it and only its items are new; 2 a new scenario
@@ -33,6 +33,7 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | 1 | [B1](#b1-stack-sizes) stack sizes | 1660 (1659) | 1660 (1659) | 0 (0) | 1 | yes |
 | 2 | [B2](#b2-click-every-block-item) click every block item | 575 (636) | 521 (555) | 38 (45) | 1 | yes |
 | 3 | [B3](#b3-break-every-block) break every block | 574 (576) | 556 (557) | 8 (9) | 1 | yes |
+| | [B11](#b11-pick-every-block-bds-refuses-to-give) pick every block BDS refuses to give | 526 | 526 | 0 | 2 | sends no block pick |
 | 4 | [M2](#m2-census-of-the-mobs) census of the mobs | 499 (897) | 489 (867) | 10 (41) | 2 | yes, with a new group |
 | 5 | [M6](#m6-every-mob-alone-and-beside-a-player) every mob alone and beside a player | 418 (766) | 370 (674) | 31 (62) | 2 | yes, with new items |
 | 6 | [M4](#m4-names-leads-and-hands-on-a-mob) names, leads, hands on a mob | 199 (462) | 79 (207) | 51 (89) | 2 | yes, with a new script |
@@ -64,6 +65,8 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | 32 | [B9](#b9-bookshelves-pots-and-brushes) bookshelves, pots, brushes | 5 | 0 | 12 | 2 | lacks a click position |
 | 33 | [I5](#i5-spears-and-thrown-tridents) spears, tridents | 21 | 0 | 10 | 2 | yes, with new items |
 | 34 | [B10](#b10-power-from-what-is-open-or-plays) chests, heads, jukeboxes, statues beside redstone | 3 | 0 | 3 | 2 | yes, with a new group |
+| | [B5a](#b5a-blocks-that-act-on-their-own) blocks that act on their own | 31 | 0 | 44 | 2 | yes |
+| | [X2, X5, X7](#sessions-that-settle-contraptions-and-glitches) portals, stops, the End's doors | 4 | 0 | 25 | 2 to 3 | mostly |
 | 35 | [M16](#m16-pistons-with-a-block-in-the-way) pistons with a block in the way | 1 | 0 | 1 | 1 | yes |
 
 Sessions 1 to 10 close 4,651 rows now and 5,927 with the open branches: about nine in ten of the rows that wait for BDS alone. They are mostly breadth,
@@ -75,8 +78,8 @@ What the script does **not** send to BDS:
 | Class | Rows | What to do |
 |---|---:|---|
 | `java`: the Java-style generator | 444 (444) | Commit frames of Java Edition 1.21.11 and compare. BDS has no answer |
-| `ungiven`: items `/give` does not know | 538 (539) | Shown to need no recording (see [the finish line](#when-is-parity-finished)). Creative content and pick-block could still hold one: check the list against both captures once |
-| `ours`: limits against hostile clients, save intervals | 71 (109) | A decision: a limit is not a vanilla value nobody measured |
+| `ungiven`: items BDS gives nobody | 0 | 13 rows say so in `no_recording`. The other 526 rows of items `/give` does not know are asked in B11 |
+| `ours`: limits against hostile clients, save intervals | 0 | They stand in `limits` |
 | `answered`: measured, but the text still stands | 3 (13) | Copy the value, see below |
 
 ### One recording away
@@ -85,7 +88,7 @@ Two kinds of rows need **no session**:
 
 - 477 rows (488) are `done` and already name a recording as evidence. Either a test compares with it, and the row is `verified`, or it says what the
   recording leaves out.
-- The `java` and `ungiven` rows above.
+- The `java` rows above: they need frames of Java Edition.
 
 ## How to run a session
 
@@ -144,6 +147,21 @@ Two kinds of rows need **no session**:
 - **Record:** break ticks, tool wear, drops, orbs.
 - **Settles:** the `blocks` rows whose break time and drops only our own tests hold.
 - **Client:** can do it. A hand needs minutes for obsidian and its like: give Haste, whose factor is measured, and check two blocks without.
+
+### B11. Pick every block BDS refuses to give
+
+BDS refuses 415 items to `/give` and `/replaceitem`. That does not show that nobody has them: 172 drop from their block, and nobody
+has asked what a creative player gets who picks the placed block. 526 item rows wait for it.
+
+- **Set up:** one creative operator on a flat floor, an empty inventory, 3 blocks from one cell.
+- **Do:** for each block whose name, or whose name after `item.`, is in `not_given` of `item_blocks.json`: `/setblock` it (with `[]` and, for
+  double slabs, wall signs, crops and cakes, once in a grown or turned state), then `BlockPickRequest` without data, then with it.
+  Clear the inventory between two. **Controls:** stone, an oak standing sign (known: the sign item) and an empty cell. A block BDS refuses to
+  set is written down as such, not left out.
+- **Record:** `GuiDataPickItem`, the slot in the next `InventoryContent`, `PlayerHotbar`; nothing within 20 ticks is an answer too.
+- **Settles:** which of these items a player can hold at all. Commit the answer as a measured table; `crates/parity/src/recording.rs` then reads
+  it, the items no pick gives become `ungiven`, and the others can be held and asked for their stack size and their click (B1, B2).
+- **Client:** has to learn the block pick. `protocol_probe.py` sent it for the captures `protocol/pick*`.
 
 ### M2. Census of the mobs
 
@@ -284,8 +302,7 @@ Two kinds of rows need **no session**:
 
 ### B5a. Blocks that act on their own
 
-What `feat/blocks-rest` built after public references; every scene settles the `provisional` of the row it names. Not in the table of sessions above:
-the script counts them once this is run again.
+What `feat/blocks-rest` built after public references; every scene settles the `provisional` of the row it names.
 
 - **Set up:** script pack, `randomtickspeed 0` but where a scene says otherwise, a dust line and a lamp at each part of a circuit.
 - **Do:**
@@ -308,12 +325,19 @@ the script counts them once this is run again.
   - Pitcher crops of every `growth`, both halves, on farmland, stone, grass and dirt, a neighbour changed on each side in turn: BDS dropped stage 2 on stone and stage 0 on grass and kept others.
   - A dispenser of shears at a sheep, a lamb, a shorn sheep, a mooshroom, a snow golem and a bogged, two of them at once; of glowstone at an anchor of each charge; of carved and lit pumpkins, heads and skulls over each golem body, over none, at a player and an armor stand: slots, sounds, `LevelEvent`, wear.
   - A cow and a player that burn walk into powder snow one and two deep, `mobgriefing` on and off: the tick the fire ends, the blocks, the sound.
-  - Torches clicked under a block with a wall on the north, the south and on all sides.
   - Large ferns and tall grass, 400 each, whose lower half water breaks, and 400 whose upper half does: the seeds of each.
   - Border blocks: a member and an operator, survival and creative, a cow, a boat, an arrow, an item and a piston cross them at their height, 1, 10 and 100 above and below; the `LevelChunk` of a chunk with none, one and three columns of them, byte for byte.
   - A geyser over magma and over lava under 1 to 6 blocks of water: the height each tick of a cow, an item, a boat and a player over it.
   - A world of ours opened by BDS and by the client, whose chunks hold block actors with an id BDS does not know (`unastar:waits`) and known actors with a key it does not know, some of them beside blocks that have no actor: does it load, warn, keep or drop them, and does the block beside go on?
   - A stop of the server in the 5th tick of a wooden and a stone button, a tilting leaf, frosted ice, a struck lightning rod and a cut tripwire: when each goes on.
+  - Torches clicked under a block with a wall on the north, the south and on all sides, and at a top and a side that do not hold them.
+  - Spawners set by `/setblock` and from a dungeon, for a zombie, a blaze and a silverfish, a player at 15, 16 and 17 blocks, in light 0, 7 and 15: the saved block actor, each wait, how many come and where, and when it stops.
+  - Soul sand and magma set under and taken from under a column of 1, 8 and 30 blocks of water: which cells are bubbles in each tick.
+  - Grass and mycelium under stone, glass, leaves, a slab, water and snow at speed 100.
+  - A propagule clicked under mangrove leaves; a block clicked at a structure void; a click at the old stonecutter (`/setblock`).
+  - A cake eaten by a creative, a full and an adventure player, and clicked with flint and steel, a fire charge and a candle.
+  - A copper door of each age clicked with an axe and honeycomb at its upper and its lower half: both halves, each `LevelEvent` with its place. A wet sponge set in the Nether: the event with place and data.
+  - A player in powder snow bare and in leather, 400 ticks: each hurt with its amount and tick.
 - **Record:** the blocks each tick, `LevelEvent`, sounds, the players' effects, positions each tick.
 - **Settles:** the `provisional` texts of these blocks and the row of the pitcher crop.
 - **Client:** can do it but for the third player at the trapped chest (`--also`).
@@ -452,7 +476,7 @@ the script counts them once this is run again.
 
 - **Set up:** script pack; `dimensions.py dragon` for the dragon; stone and wool rooms for sculk.
 - **Do:** withers on each difficulty: growth, burst, health, hover, skull times, half health, blocks around it beside allow, deny and border blocks; bars. What #168 left of the dragon: arrow and sword on head, body and wing, crystals broken as it heals, a bottle beside a cloud, `mobgriefing` off, the experience of a
-  first and a later one, a restart in each phase, four crystals on the portal. Shulkers on slab, fence, glass, mud; their holder broken; a hit shut and open; 50 bullets at one alone and with five around. Crystals: every kind of hit, a chain of 20. Sensors: every event at 1 to 17 blocks, wool on one to six lines,
+  first and a later one, a restart in each phase, four crystals on the portal, on the middle and the corner of each side, one of them broken during the respawn, a chest where the portal and a tower come back, everybody leaving the End meanwhile. Shulkers on slab, fence, glass, mud; their holder broken; a hit shut and open; 50 bullets at one alone and with five around. Crystals: every kind of hit, a chain of 20. Sensors: every event at 1 to 17 blocks, wool on one to six lines,
   a calibrated one at each input; shriekers, four warnings, and when they fade; a catalyst with each experience value; the warden from its rise to its dig, noises, smells, booms through walls.
 - **Record:** tracked actors, `LevelEventGeneric` 2027 and 2035, the packets of one player, block power each tick.
 - **Settles:** the rows of these mobs, the sculk blocks, `mobs.game_events`.
@@ -465,6 +489,7 @@ the script counts them once this is run again.
   A beacon on 1 to 4 layers, one corner missing, under glass, leaves, a slab, water, bedrock and stone: open it (`ContainerOpen`, the slots), pay with each item for each power, without destroying the item, with two, for a power the level has not; the player 19 to 52 blocks away on each side, below and 100 blocks above: every
   `MobEffect` with its duration, each sound, the block actor before and after, then take a layer, and break it. A conduit in water with 15, 16, 21, 28, 41 and 42 ring blocks: players in the water, in rain and dry at every 16 blocks, a zombie, a drowned and a cow within 8 and 9 blocks: `MobEffect`, hurts, sounds, the block actor.
 - **Set up:** plain BDS, two players, one of them an operator.
+- **Do too:** a plain trident, one with Loyalty III and an arrow at a painting: does the painting fall, and where is the trident or the arrow after 100 ticks.
 - **Record:** `BlockActorData`, `LevelEvent`, sounds, the answers, the saved blocks.
 - **Settles:** the rows of these blocks and their packets.
 - **Client:** clicks yes; **lacks** `LecternUpdate`, `CommandBlockUpdate`, `StructureBlockUpdate`, `PositionTrackingDBClientRequest`, `PlayerToggleCrafterSlotRequest`: see the one order proposed in P1.
@@ -475,6 +500,7 @@ the script counts them once this is run again.
 - **Do:** a villager with a bed and a job site 15, 16, 17, 33 and 49 blocks away and 3 to 6 up or down; a job site without a bed; two villagers and one bed; a bed behind a wall. A village of two beds, then a third 32 and 33 blocks outside its bounds, and beds at 65, 80, 96 and 97: the saved `VILLAGE` records after each. 20 beds and 10 villagers: when and where golems come, with 7 and 8 working, one homeless.
   A player who hits a villager 14 and 15 times. Two villagers with bread and 2, 3, 4 beds. A farmer's day. `UpdateTrade` when fresh, after 1, 8 and 16 uses, a restock, a cure, with Hero of the Village I and V; each refused trade. Generated villages: who lives there; cats; a trader and its llamas.
 - **Record:** entities each tick, `UpdateTrade`, the village records.
+- **Do too:** a wandering trader (`minecraft:scheduled`) whose first llama a player tamed by riding it on its lead and gave a chest with 10 stone, the second as it came; `minecraft:start_despawn`, the player 30 blocks away: is the tamed one still there, on a lead or off it, does its chest or a lead drop; then the player 60 blocks away.
 - **Settles:** `villager_v2`, `iron_golem`, `mobs.villages`, `crafting.trading`; M8 of the technical list.
 - **Client:** watches and hits; taking a trade needs the stack request of I3.
 
@@ -596,8 +622,8 @@ finish line: every line of the technical list `measured`.
 | Session | Questions | Scenes | Harness |
 |---|---|---|---|
 | X1 Redstone | R2, R3, R4, R6, R7, R8 | Pistons with containers, 12 and 13 blocks on slime and honey, pulses of 1 to 4 ticks; observers on portals, water, crops, cauldrons, note blocks; every position beside and above a piston, powered one at a time; a comparator behind every container and block with a level; water, rails, torches and beds pushed | script pack; no client |
-| X2 Portals | T1 to T4, T8, T9, T11 to T13, P5 | What #168 left of Q7: riders, leads, sitting pets, a crowd of 30, health, effects, name, speed and owner afterwards; each projectile through a Nether portal, an End portal and a gateway; portals of 2 x 3 and 21 x 21 at `randomtickspeed` 1 and 1000 per difficulty; how long an arrival keeps chunks loaded; sand, a dragon egg and concrete powder into an End portal; beds and anchors in each dimension with `respawnblocksexplode` on and off; a player's bucket, cauldron and broken ice in the Nether; `is_brightness` and `is_daytime` of a mob in each; spawns in a fortress | `dimensions.py travellers` and the script pack |
-| X7 The End's doors | - | A ring of twelve frames with one, then two, turned away, and one filled last from each side; a frame of an open ring taken away by a player in creative, by `/setblock` and by TNT; a boat with a cow, a ridden pig and a minecart into an End portal and into a gateway; a cow, an item and a minecart into the exit portal; the way home with a bed, with a bed that is gone and with an anchor as the spawn point; the player killed, or walking out of the portal, while the credits run; two cows and five items into one gateway in one tick; arrows, snowballs and tridents at a gateway's side; the first gateway used, left for a minute and used again on ground that slopes, for the block its exit moves by; a gateway set by a command; a chest with items where the next platform, and where the way back's frame, will be | `dimensions.py end` and `gateway` |
+| X2 Portals | T1 to T4, T8, T9, T11 to T13, P5 | What #168 left of Q7: riders, leads, sitting pets, a crowd of 30, health, effects, name, speed and owner afterwards; each projectile through a Nether portal, an End portal and a gateway; portals of 2 x 3 and 21 x 21 at `randomtickspeed` 1 and 1000 per difficulty; how long an arrival keeps chunks loaded; sand, a dragon egg and concrete powder into an End portal; beds and anchors in each dimension, two players dead at once on an anchor of one charge and one that leaves while dead, with `respawnblocksexplode` on and off; a player's bucket, cauldron and broken ice in the Nether; `is_brightness` and `is_daytime` of a mob in each; spawns in a fortress | `dimensions.py travellers` and the script pack |
+| X7 The End's doors | - | A ring of twelve frames with one, then two, turned away, and one filled last from each side; a frame of an open ring taken away by a player in creative, by `/setblock` and by TNT; a boat with a cow, a ridden pig and a minecart into an End portal and into a gateway; a cow, an item and a minecart into the exit portal; the way home with a bed, with a bed that is gone and with an anchor as the spawn point; the player killed, or walking out of the portal, while the credits run; two cows and five items into one gateway in one tick; arrows, snowballs and tridents at a gateway's side; a cow at the edge of a portal and of a gateway, with its box in and its feet out; the first gateway used, left for a minute and used again on ground that slopes, for the block its exit moves by; a gateway set by a command; a chest with items where the next platform, and where the way back's frame, will be | `dimensions.py end` and `gateway` |
 | X8 Eyes of ender | - | At seed 12345, thrown 1,000, 200, 20 and 5 blocks from a stronghold: `AddActor` and every move, when it ends, how many of 100 shatter, with what event and sound; in the Nether, the End and a flat world | one client |
 | X3 Cannons and items | P6, P7, P8, M6 | Four pearls in one tick; pearls, arrows and items beside one to 20 TNT, wind bursts and pistons, their speed each tick; arrows on buttons and strings; tridents with Loyalty and Channeling; items that merge, are taken by a hopper, a mob and a player in one tick; five minutes in a chunk that ticks and one that does not | script pack, one client |
 | X4 Doubling | D1 to D9, D12, D14 to D16, D18 to D20 | The step lists of [the comparison](#the-same-random-steps-on-both-servers), then one scene for each that shows a difference | needs the client of I3 |
@@ -619,33 +645,32 @@ Texts that still stand in rows although one of these answered them: `backlog.py 
 
 When `python tools/parity-backlog/backlog.py finish` prints the right column, on `main`:
 
-| Number | Now | With the open branches | Finished |
-|---|---:|---:|---|
-| rows that apply | 11263 | 11263 | |
-| verified | 1631 | 1841 | all but the rows shown to need no recording |
-| done, recording named but not verified | 477 | 488 | 0 |
-| done, only our own tests | 5360 | 6387 | 0, or shown to need no recording |
-| rows with provisional values | 701 | 1399 | 0 |
-| of them only limits of ours | 34 | 39 | 0, once limits have a field of their own |
-| partial | 2454 | 1060 | 0 |
-| missing | 786 | 245 | 0 |
-| provisional texts for BDS | 548 | 1276 | 0 |
-| provisional texts answered on a branch, not copied | 8 | 19 | 0 |
-| questions without a session | 0 | 0 | 0 |
+| Number | Now | Finished |
+|---|---:|---:|
+| rows that apply | 11199 | |
+| **checked**: the next two lines | 1856 | all of them |
+| verified | 1843 | all but the next line |
+| done, shown to need no recording | 13 | the rest |
+| done, recording named but not verified | 512 | 0 |
+| done, only our own tests | 6474 | 0 |
+| of them the Java generator, without frames of Java Edition | 444 | 0 |
+| rows with provisional values | 1586 | 0 |
+| limits of ours still in provisional, for `settle.py` to move | 0 | 0 |
+| partial | 797 | 0 |
+| missing | 108 | 0 |
+| provisional texts for BDS | 1575 | 0 |
+| provisional texts answered on a branch, not copied | 8 | 0 |
+| questions without a session | 0 | 0 |
 
 The number of texts goes **up** as features land: that is honest, and not a step back. And two numbers the script does not know:
 
 - every line of [technical-behaviours-to-confirm.md](technical-behaviours-to-confirm.md) is `ours`: measured, and a test of ours does the same;
 - the comparison below runs 1,000 lists of 400 steps with no difference that BDS's own runs do not show among themselves.
 
-**Shown to need no recording.** Today a row has no way to say this. Proposal, for the owner to decide, because it changes the
-catalog's format: a field `no_recording` with one of four reasons, which `parity check` accepts instead of `evidence`:
-
-1. BDS gives nobody the item, or never makes the block or actor (the measured table names it).
-2. The behaviour is the pack's own data, and a test compares our compiled value with the pack for every row at once. It holds only for a plain value whose meaning was
-   recorded on at least one other row, such as a family or a box; never for a goal.
-3. The row is about Java Edition's generator, and frames of Java Edition are its recording.
-4. A limit of ours. It moves from `provisional` to a field `limits`, so that `provisional` means one thing again: a vanilla value nobody has measured.
+**Shown to need no recording.** A `done` row says so with the field `no_recording`, one of two reasons that `parity check`
+proves, and limits of ours have the field `limits`: see [the README](../parity/README.md#when-is-a-row-finished) and
+[decision 0138](../decisions/0138-count-a-row-as-finished-only-when-it-was-checked.md). After merging lanes that wrote rows
+the old way, run `python tools/parity-backlog/settle.py`, read its list, and run it again with `--write`.
 
 ### What no recording of a server can show
 

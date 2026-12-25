@@ -7,11 +7,9 @@ use std::io::{self, Read};
 use unastar_noise::features::eval::BlockEntityData;
 use unastar_noise::structures::native_actor::{self, Tag as JavaTag};
 use valentine::bedrock::codec::Nbt;
-use zuri_nbt::{
-    NBTTag,
-    encoding::{LittleEndian, NetworkLittleEndian},
-    reader::Reader,
-};
+use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, reader::Reader};
+
+use crate::item::nbt::DiskNbt;
 
 include!("native_actor_blocks.rs");
 
@@ -108,7 +106,7 @@ impl BlockEntity {
 
     /// Read one standard Bedrock block actor; leave subsequent actors in `input`.
     pub fn read_disk_nbt(input: &mut &[u8]) -> io::Result<Self> {
-        let tag = NBTTag::read(input, LittleEndian).map_err(invalid_nbt)?;
+        let tag = NBTTag::read(input, DiskNbt).map_err(invalid_nbt)?;
         let position = position_of(&tag)?;
         let mut bytes = Vec::new();
         tag.write(&mut bytes, NetworkLittleEndian)
@@ -127,7 +125,7 @@ impl BlockEntity {
             ));
         };
         let tag = NBTTag::read(nbt.0.as_ref(), NetworkReader).map_err(invalid_nbt)?;
-        tag.write(out, LittleEndian).map_err(invalid_nbt)
+        tag.write(out, DiskNbt).map_err(invalid_nbt)
     }
 
     /// Construct a trusted Bedrock actor without decoding its AOT child prefix.
@@ -749,7 +747,7 @@ mod tests {
     fn semantic(entity: &BlockEntity) -> NBTTag {
         let mut disk = Vec::new();
         entity.write_disk_nbt(&mut disk).unwrap();
-        NBTTag::read(disk.as_slice(), LittleEndian).unwrap()
+        NBTTag::read(disk.as_slice(), DiskNbt).unwrap()
     }
 
     fn java_compound<const N: usize>(fields: [(&str, JavaTag); N]) -> JavaTag {
@@ -1079,7 +1077,7 @@ mod signed_boundary_tests {
             );
             let mut disk = Vec::new();
             entity.write_disk_nbt(&mut disk).unwrap();
-            let expected = NBTTag::read(disk.as_slice(), LittleEndian).unwrap();
+            let expected = NBTTag::read(disk.as_slice(), DiskNbt).unwrap();
             let NBTTag::Compound(fields) = &expected else {
                 panic!()
             };

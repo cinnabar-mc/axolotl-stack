@@ -11,8 +11,8 @@ of the rows it changed since it left HEAD's history, the texts it dropped go, th
 the further status counts.
 
 It reads `docs/parity/*.toml` and `sessions.toml` beside this file, which gives every open text and
-every `done` row without a recording to one session. Nothing is written. The questions themselves are
-in docs/research/verification-backlog.md.
+every `done` row without a recording to one session. Nothing is written (`settle.py` beside it writes).
+The questions themselves are in docs/research/verification-backlog.md.
 """
 
 from __future__ import annotations
@@ -30,10 +30,10 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = 'docs/parity'
 DOMAINS = ('entities', 'blocks', 'items', 'commands', 'protocol', 'worldgen', 'systems')
 RANK = {'not_applicable': 0, 'missing': 1, 'partial': 2, 'done': 3, 'verified': 4}
-# Not questions to BDS: ours on purpose, answered already, compared with Java Edition instead, items BDS gives nobody.
-CLASSES = ('ours', 'answered', 'java', 'ungiven')
+# Not questions to BDS: ours on purpose, answered already, compared with Java Edition instead.
+CLASSES = ('ours', 'answered', 'java')
 ITEM_BLOCKS = 'crates/unastar-data/data/measured/item_blocks.json'
-COLUMNS = ('verified', 'done, recording named', 'done, own tests', 'done, provisional', 'partial', 'missing')
+COLUMNS = ('verified', 'done, no recording needed', 'done, recording named', 'done, own tests', 'done, provisional', 'partial', 'missing')
 # A `# family (rows)` comment heads the rows of each family in a status file.
 FAMILY = re.compile(r'^# (\S.*) \(\d+\)$')
 ROW = re.compile(r'^(?:"([^"]+)"|([\w.-]+)) = \{')
@@ -117,13 +117,17 @@ def column(entry: dict) -> str | None:
         return status
     if entry.get('provisional'):
         return 'done, provisional'
+    if entry.get('no_recording'):
+        return 'done, no recording needed'
     return 'done, recording named' if recorded(entry) else 'done, own tests'
 
 
 class Sessions:
-    """`sessions.toml`: the first entry with a matching pattern takes a question."""
+    """`sessions.toml`: the first entry with a matching pattern takes a question. `limits` are the texts
+    that some row has in its `limits`: the same text in `provisional` is no question."""
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, limits: frozenset[str] = frozenset()) -> None:
+        self.limits = limits
         self.entries = tomllib.loads(text)['session']
         self.by_id = {entry['id']: entry for entry in self.entries}
         if len(self.by_id) != len(self.entries):
@@ -134,6 +138,9 @@ class Sessions:
         # What is no question comes first, whatever its place in the file.
         self.order = sorted(self.entries, key=lambda entry: entry['id'] not in CLASSES)
 
+    def asks(self, row: str, text: str) -> str | None:
+        return 'ours' if text in self.limits else self.of('ask', f'{row} | {text}')
+
     def of(self, key: str, subject: str) -> str | None:
         for entry in self.order:
             if any(pattern.search(subject) for pattern in entry[key]):
@@ -141,21 +148,26 @@ class Sessions:
         return None
 
 
-def ungiven() -> set[str]:
-    """The items `/give` of BDS does not know, from its measured table."""
+def refused() -> set[str]:
+    """The items BDS refuses to give, as measured. Which of them nobody can get is for `parity ungiven` to say."""
     return set(json.loads((ROOT / ITEM_BLOCKS).read_text(encoding='utf-8'))['not_given'])
+
+
+def read_sessions(rows: dict[str, dict]) -> Sessions:
+    limits = frozenset(text for entry in rows.values() for text in entry.get('limits', []))
+    return Sessions((Path(__file__).parent / 'sessions.toml').read_text(encoding='utf-8'), limits)
 
 
 def assign(rows: dict[str, dict], sessions: Sessions) -> dict[str, list[tuple[str | None, str | None]]]:
     """Per row what is open: (session, provisional text), or (session, None) for a `done` row that
-    neither names a recording nor has a provisional value."""
-    open_rows, unknown = {}, ungiven()
+    neither names a recording, nor shows that it needs none, nor has a provisional value."""
+    open_rows, unknown = {}, refused()
     for row, entry in rows.items():
         if texts := entry.get('provisional'):
-            open_rows[row] = [(sessions.of('ask', f'{row} | {text}'), text) for text in texts]
+            open_rows[row] = [(sessions.asks(row, text), text) for text in texts]
         elif column(entry) == 'done, own tests':
             item = row.removeprefix('items:').split('/')[0] if row.startswith('items:') else None
-            open_rows[row] = [('ungiven' if item in unknown else sessions.of('recheck', row), None)]
+            open_rows[row] = [('B11' if item in unknown else sessions.of('recheck', row), None)]
     return open_rows
 
 
@@ -190,7 +202,7 @@ def print_texts(rows: dict[str, dict], sessions: Sessions, top: int | None) -> N
     ordered = sorted(where.items(), key=lambda item: (-len(item[1]), item[0]))
     print(f'{len(where)} provisional texts in {len({row for named in where.values() for row in named})} rows\n')
     for text, named in ordered[:top]:
-        homes = sorted({sessions.of('ask', f'{row} | {text}') or 'NO SESSION' for row in named})
+        homes = sorted({sessions.asks(row, text) or 'NO SESSION' for row in named})
         print(f'{len(named):4}  [{", ".join(homes)}] {text}')
         print(f'        {", ".join(named)}')
 
@@ -256,15 +268,20 @@ def print_session(rows: dict[str, dict], sessions: Sessions, name: str) -> None:
 def print_finish(rows: dict[str, dict], sessions: Sessions) -> None:
     places = Counter(filter(None, map(column, rows.values())))
     open_rows = assign(rows, sessions)
-    limits = {row for row, questions in open_rows.items() if {session for session, _ in questions} == {'ours'}}
+    java = sum(1 for questions in open_rows.values() if questions[0] == ('java', None))
+    unsettled = sum(1 for questions in open_rows.values() for session, _ in questions if session == 'ours')
+    checked = places['verified'] + places['done, no recording needed']
     texts = {(session, text) for questions in open_rows.values() for session, text in questions if text}
     table(['Number', 'Now', 'Finished'], [
         ['rows that apply', sum(places.values()), 'all of them'],
+        ['**checked**: the next two lines', checked, 'all of them'],
         ['verified', places['verified'], 'all but the next line'],
+        ['done, shown to need no recording', places['done, no recording needed'], 'the rest'],
         ['done, recording named but not verified', places['done, recording named'], 0],
-        ['done, only our own tests', places['done, own tests'], '0, or shown to need no recording'],
+        ['done, only our own tests', places['done, own tests'], 0],
+        ['of them the Java generator, without frames of Java Edition', java, 0],
         ['done or partial with provisional values', sum(1 for entry in rows.values() if entry.get('provisional')), 0],
-        ['of them only limits of ours', len(limits), '0, once limits have a field of their own'],
+        ['limits of ours still in provisional, for `settle.py` to move', unsettled, 0],
         ['partial', places['partial'], 0],
         ['missing', places['missing'], 0],
         ['provisional texts for BDS', sum(1 for session, _ in texts if session not in CLASSES), 0],
@@ -287,7 +304,7 @@ def main() -> None:
     if args.command is None:
         print_families(rows)
         return
-    sessions = Sessions((Path(__file__).parent / 'sessions.toml').read_text(encoding='utf-8'))
+    sessions = read_sessions(rows)
     match args.command:
         case 'texts':
             print_texts(rows, sessions, args.top)

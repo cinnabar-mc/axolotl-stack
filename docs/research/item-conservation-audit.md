@@ -157,6 +157,8 @@ chunk loaded when the set-up fills it.
 | Any dyed bundle, harness or cushion | It lost its data; only a shulker box kept it | Unlikely | `dyeing_keeps_what_the_item_carries` |
 | A flower pot that breaks | Its plant was gone | Unlikely, D16 | `a_flower_pot_gives_its_plant_back` |
 | A chest that a piston moves is blown up | It was gone with all it held; now a blast leaves a block in motion, which lands | Unknown, D21 | `a_chest_in_motion_outlasts_a_blast` |
+| A player that dies in a boat or minecart | Its seat has its feet inside the floor. Everything it carried, and its experience, fell from there out of the world. Found from seed 12 of batch 4. A mob sits less deep and lost things only when a piston pushed it further down (seed 3) | Unknown, D22 | `a_player_that_dies_in_a_boat_drops_everything_above_the_floor` |
+| A boat on a lead that breaks | The lead was gone with it. Found from seeds 3, 4, 8, 9 and 13 of batch 4 | Unknown, D22 | `a_boat_that_breaks_leaves_its_lead` |
 | A piston lets a block down on a mob | It pushed the mob through the floor, and the mob fell out of the world with what it carried. Found by the long runs from seeds 100, 104, 107, 109 and 110. Now the push ends at the blocks in its way | Unknown | `a_piston_pushes_no_mob_through_the_floor` |
 | A mob beside a wall that was saved, summoned or teleported there | Its position is a 32-bit float, which can put it further into the wall than the collision tolerated, so it walked through. Found from seed 102 | Unlikely | `a_mob_at_a_wall_does_not_leave_through_it` |
 | A connection task that panics | The player stayed in the world and its account taken until a restart; now its end is reported like any other | No | `a_connection_task_that_panics_still_says_goodbye` |

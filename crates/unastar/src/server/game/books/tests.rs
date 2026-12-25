@@ -187,22 +187,37 @@ fn opening_a_book_stores_an_empty_page_list_like_bds() {
     );
 }
 
-/// Every use tells the player itself again, as BDS does: the same attributes
+/// Every use tells the player itself again, as BDS does, of the blank book and of
+/// the signed one it became (`book-held` session): the same attributes
 /// with the same values and the same actor data keys, its interact text included.
 #[test]
 fn using_a_book_tells_the_player_itself_again_like_bds() {
     let mut server = server();
     let (player, mut rx) = spawn(&mut server);
     put_book(&mut server, player, 0);
-    server
-        .ecs
-        .world_mut()
-        .run_system_once(sync_interact_text)
-        .unwrap();
-    for (attributes, data) in [
-        ("01816-UpdateAttributesPacket", "01817-SetActorDataPacket"),
-        ("02086-UpdateAttributesPacket", "02087-SetActorDataPacket"),
+    for (attributes, data, signed) in [
+        (
+            "01816-UpdateAttributesPacket",
+            "01817-SetActorDataPacket",
+            false,
+        ),
+        (
+            "02086-UpdateAttributesPacket",
+            "02087-SetActorDataPacket",
+            true,
+        ),
     ] {
+        let world = server.ecs.world_mut();
+        if signed {
+            apply_book_edit(world, player, &book_edit(0, replace("held")));
+            let sign = Operation::Finalize(jolyne::valentine::types::BookEditActionFinalize {
+                title: "HeldTitle".into(),
+                author: "HeldAuthor".into(),
+                xuid: "".into(),
+            });
+            apply_book_edit(world, player, &book_edit(0, sign));
+        }
+        world.run_system_once(sync_interact_text).unwrap();
         drain(&mut rx);
         use_book(&mut server, player, 0);
         let sent = drain(&mut rx);

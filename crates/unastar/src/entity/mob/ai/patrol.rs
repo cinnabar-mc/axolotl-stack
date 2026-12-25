@@ -29,6 +29,7 @@ use crate::entity::mob::MobKind;
 use crate::entity::mob::components::SelfEvent;
 use crate::entity::mob::components::patrol::{FollowCaptainGoal, HoldGroundGoal, RandomBlockGoal};
 use crate::entity::mob::components::raider::{CelebrateGoal, MoveToVillageGoal};
+use crate::entity::mob::components::ravager::KnockbackRoarGoal;
 use crate::entity::mob::constants::{GO_HOME_LEG, RAID_HEAD_TURN};
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::state::{AttackTarget, Dead};
@@ -62,8 +63,8 @@ pub struct Alarm {
     pub event: Option<SelfEvent>,
 }
 
-/// The patrol's and the raider's goals (`super::raider`) of `entity`'s
-/// composition.
+/// The patrol's and the raider's goals (`super::raider`, `super::roar`) of
+/// `entity`'s composition.
 pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
     let goals = [
         entity
@@ -78,6 +79,9 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
         entity
             .get::<MoveToVillageGoal>()
             .map(|g| (Goal::MoveToVillage, g.priority, g.controls)),
+        entity
+            .get::<KnockbackRoarGoal>()
+            .map(|g| (Goal::KnockbackRoar, g.priority, g.controls)),
         entity
             .get::<CelebrateGoal>()
             .map(|g| (Goal::Cheer, g.priority, g.controls)),

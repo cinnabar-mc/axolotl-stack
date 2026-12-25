@@ -790,6 +790,12 @@ fn blocks_and_sounds<'a>(packets: impl IntoIterator<Item = &'a McpePacketData>) 
 /// the block (both halves of the door in one batch), then its sound.
 #[test]
 fn a_lever_and_a_door_tell_their_blocks_before_their_sounds_like_bds() {
+    // The plugin host needs a runtime.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _guard = runtime.enter();
     let cases = cases();
     for key in ["use_lever_twice", "use_door_twice"] {
         let case = cases.iter().find(|case| case["key"] == key).unwrap();

@@ -25,7 +25,7 @@ use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Health, Player, Position};
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::{AttackConfig, MeleeAttackGoal, MeleeReach};
+use crate::entity::mob::components::{AttackConfig, MeleeAttackGoal};
 use crate::entity::mob::constants::{MELEE_FIRE_SPREAD_CHANCE, TICKS_PER_SECOND};
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::gear;
@@ -49,13 +49,7 @@ pub fn melee_attack(world: &mut World, attacker: Entity, target: Entity) {
         return;
     }
     let holding = gear::mainhand(world, attacker).is_some();
-    // A delayed attack was shown by its flag when it began.
-    let delayed = goal
-        .as_ref()
-        .is_some_and(|goal| matches!(goal.reach, MeleeReach::Delayed { .. }));
-    if !delayed {
-        send_actor_event(world, attacker, EnumsActorEvent::StartAttacking, 0);
-    }
+    send_actor_event(world, attacker, EnumsActorEvent::StartAttacking, 0);
     if holding {
         send_actor_event(world, attacker, EnumsActorEvent::StartAttacking, 0);
     }

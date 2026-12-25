@@ -23,6 +23,7 @@ use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::death::DeathMessageOverride;
 use crate::entity::player_life::hurt_player;
+use crate::entity::projectile::neighbours::Neighbours;
 use crate::registry::collision::Aabb;
 
 /// The server tick before which an area attacker hurts no one.
@@ -31,7 +32,7 @@ pub struct AreaAttackCooldown(pub u64);
 
 /// System (exclusive): every area attacker hurts what touches it.
 #[allow(clippy::type_complexity)]
-pub fn area_attacks(
+pub(crate) fn area_attacks(
     world: &mut World,
     attackers: &mut QueryState<
         (Entity, &AreaAttackConfig, Option<&AreaAttackCooldown>),
@@ -40,6 +41,7 @@ pub fn area_attacks(
     actors: &mut QueryState<(Entity, &Position, Option<&PhysicsBody>, Has<Player>), Without<Dead>>,
     mut due: Local<Vec<(Entity, AreaAttackConfig)>>,
     mut touching: Local<Vec<(Entity, bool)>>,
+    mut around: Local<(Neighbours, Vec<Entity>)>,
 ) {
     let now = world.resource::<TickCounter>().current;
     due.extend(
@@ -47,6 +49,25 @@ pub fn area_attacks(
             .iter(world)
             .filter(|(_, _, cooldown)| cooldown.is_none_or(|c| now >= c.0))
             .map(|(entity, config, _)| (entity, config.clone())),
+    );
+    if due.is_empty() {
+        return;
+    }
+    let (neighbours, near) = &mut *around;
+    let feet_of = |position: &Position, player: bool| {
+        position.0 - glam::DVec3::Y * if player { PLAYER_EYE_HEIGHT } else { 0.0 }
+    };
+    neighbours.gather(
+        actors
+            .iter(world)
+            .filter_map(|(actor, position, body, player)| {
+                let width = if player {
+                    PLAYER_BOX_WIDTH
+                } else {
+                    body?.width
+                };
+                Some((actor, feet_of(position, player), width))
+            }),
     );
     for (attacker, config) in due.drain(..) {
         let (Some(feet), Some(body)) = (
@@ -58,24 +79,20 @@ pub fn area_attacks(
         let reach = Aabb::from_feet(feet, body.width, body.height)
             .inflate(glam::DVec3::splat(config.range));
         touching.clear();
-        touching.extend(
-            actors
-                .iter(world)
-                .filter(|(entity, ..)| *entity != attacker)
-                .filter_map(|(entity, position, body, player)| {
-                    let aabb = if player {
-                        Aabb::from_feet(
-                            position.0 - glam::DVec3::Y * PLAYER_EYE_HEIGHT,
-                            PLAYER_BOX_WIDTH,
-                            PLAYER_BOX_HEIGHT,
-                        )
-                    } else {
-                        let body = body?;
-                        Aabb::from_feet(position.0, body.width, body.height)
-                    };
-                    reach.intersects(&aabb).then_some((entity, player))
-                }),
-        );
+        neighbours.around(&reach, near);
+        // One that died since is touched no more.
+        let met = near.iter().filter(|actor| **actor != attacker);
+        touching.extend(met.filter_map(|&actor| {
+            let (_, position, body, player) = actors.get(world, actor).ok()?;
+            let feet = feet_of(position, player);
+            let aabb = if player {
+                Aabb::from_feet(feet, PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT)
+            } else {
+                let body = body?;
+                Aabb::from_feet(feet, body.width, body.height)
+            };
+            reach.intersects(&aabb).then_some((actor, player))
+        }));
         let mut hurt_any = false;
         for &(target, player) in touching.iter() {
             let accepted = config.filter.evaluate(&MobFacts {

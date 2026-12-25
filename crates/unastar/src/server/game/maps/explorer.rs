@@ -58,6 +58,11 @@ fn icon(icon: MapIcon) -> Icon {
     }
 }
 
+/// Whether [`explorer_map`] can make a map to `destination` in this world.
+pub(crate) fn leads_somewhere(world: &World, destination: &str) -> bool {
+    structure_names::map(destination).is_some() && search::makes(world, destination)
+}
+
 /// A map to the nearest `destination` (an `exploration_map` function's), for a
 /// chest or a trade; `None` in a world whose generator does not make it.
 pub(crate) fn explorer_map(world: &World, destination: &str) -> Option<ItemStack> {

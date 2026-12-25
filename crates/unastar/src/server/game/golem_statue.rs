@@ -176,17 +176,16 @@ pub(crate) fn item(world: &World, pos: IVec3) -> Option<ItemStack> {
     try_with_item_tag(&item, &tag::Compound(kept)).ok()
 }
 
-/// The actor of a statue `player` just placed takes over what its item keeps. A
+/// The actor of a statue just placed from `held` takes over what that item keeps. A
 /// client can make an item up: only a golem is let out of one ([`revive`]), and no
 /// more data is kept than anybody may be sent.
-pub(crate) fn dress(world: &World, player: Entity, block: &BlockEntry, actor: &mut tag::Compound) {
-    let held = super::item_use::held(world, player).map(|(_, held)| held);
+pub(crate) fn dress(held: Option<&ItemStack>, block: &BlockEntry, actor: &mut tag::Compound) {
     let kept = held.filter(|held| {
         entry(block.default_state_id).is_some()
             && held.item_id() == block.string_id
             && held.nbt().is_some_and(|data| fits(data, MAX_SHOWN_BYTES))
     });
-    let Some(kept) = kept.as_ref().and_then(item_tag) else {
+    let Some(kept) = kept.and_then(item_tag) else {
         return;
     };
     actor.0.insert("Pose".into(), int(pose(&kept)));

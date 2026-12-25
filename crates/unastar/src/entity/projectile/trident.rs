@@ -369,6 +369,22 @@ pub fn tick_tridents(world: &mut World) {
     }
 }
 
+/// `trident` can go no farther than `at`: with Loyalty it is on its way back from
+/// there. Whether it is.
+pub(super) fn turn_back(world: &mut World, trident: Entity, at: DVec3) -> bool {
+    let loyal = world
+        .get::<Thrown>(trident)
+        .is_some_and(|thrown| thrown.0.enchantment_level(Enchantment::Loyalty) > 0);
+    let owned = world
+        .get::<ProjectileFlight>(trident)
+        .is_some_and(|flight| flight.owner.is_some());
+    if loyal && owned {
+        let there = (Position(at), Velocity(DVec3::ZERO), Spent);
+        world.entity_mut(trident).insert(there);
+    }
+    loyal && owned
+}
+
 fn come_back(world: &mut World, trident: Entity, level: u8, owner: Entity) {
     let calls = world.get::<Returning>(trident).is_some()
         || world.get::<Spent>(trident).is_some()
