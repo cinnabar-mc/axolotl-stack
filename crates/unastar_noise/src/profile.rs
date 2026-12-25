@@ -237,6 +237,13 @@ pub use enabled::*;
 mod disabled {
     use super::{Counters, Stage};
     pub struct Scope;
+
+    /// Ends like the profiling scope, so that `drop` may end one early.
+    impl Drop for Scope {
+        #[inline(always)]
+        fn drop(&mut self) {}
+    }
+
     #[inline(always)]
     pub fn scope(_: Stage) -> Scope {
         Scope
