@@ -102,20 +102,22 @@ set by a command, alone or in a complete frame, gets no entry.
 
 **The ideal point.** From the Overworld to the Nether the player's x and z are divided by 8 and cut towards zero
 (8.5 to 1, -895.5 to -111, not -112); from the Nether they are multiplied by 8 ((101, 100.5) to (808, 804)). The height stays the
-player's, measured at the eyes (feet + 1.62).
+player's; `ChangeDimension` shows it at the eyes (feet + 1.62).
 
 **An existing portal** is taken when one of its cells lies within 128 blocks of that point on x and on z, in both
 directions: 128 is found, 129 is not, and (127, 127) is found, so the area is a square. The height does not limit it
-(60 below was taken). Of several, the nearest in space wins, measured to the nearest cell of the portal's lowest row;
-at equal distance the one lit first.
+(60 below was taken). Of several, the nearest in space wins, measured to the centre of the nearest cell of the portal's
+lowest row; at equal distance the one lit first. For this the height counts from a point 3.0 to 3.5 blocks above the
+player's feet (two eye heights, 3.24, would fit): a portal 25 above beats one 20 below, one 26 above does not.
 
-| Portals, as offsets from the ideal point (100, 71.62, 100) | Taken |
+| Portals, as offsets from (100, 70, 100), the player's feet at y 70 | Taken |
 |---|---|
 | 128 east / 129 east | it / none, a new one is built |
 | -129 along x (its second cell is at -128) / -130 | it / a new one |
 | 20 east and 20 west, either lit first | west (its nearest cell is 19 away) |
 | 20 east and 20 south | the one lit first |
-| 20 above and 20 below, either lit first | above (18.4 from the eyes, against 21.6) |
+| 20 above and 20 below, either lit first; 21, 22, 23, 24 or 25 above and 20 below | above |
+| 26, 27, 28, 30 or 40 above and 20 below; 40 above and 10 below; 30 above and 5 below | below |
 | 20 east, and 8 east 40 above | 20 east |
 | 30 east, and 20 east 20 south | the diagonal one (28.3) |
 
@@ -150,6 +152,25 @@ Counted in client inputs from the `MovePlayer` that puts the player into the por
   after the usual wait in survival. There is no longer cooldown (out for 100 and 300 ticks: the same).
 - A player that disconnects in the portal goes on waiting there: BDS keeps it for about 10 s, it travels in that time and
   joins again in the Nether.
+
+## Q7: which actors travel (`travellers`)
+
+Each actor summoned into a lit 2 x 3 portal of its own in the Overworld, the Nether side loaded by a ticking area.
+
+- **Without a portal in the Nether nothing travels** (item, armor stand, cow, minecart, 3 s; in earlier runs 45 kinds for
+  20 to 30 s), and none is built: only players make BDS build one.
+- **With one, almost everything goes, 1 to 3 ticks after it appears**, whether a player is online or not: dropped items,
+  armor stands, all minecarts, boats, primed TNT, end crystals, snowballs, fireworks, cow, pig, wolf, cod, squid,
+  chicken, iron golem, creeper, skeleton, zombie, piglin brute, blaze, hoglin, strider, bat, bee, slime, magma cube, shulker,
+  allay, camel, vex, ravager, elder guardian, warden.
+- **Not seen to go:** the wither and the ender dragon (6 s each; the wither had been pushed half a block aside) and an arrow that lay
+  still in the portal (23 s). The ghasts were pushed out of the portal when they appeared, so they say nothing.
+- The **unique id** stays. They come out like a player (Q5): from the middle of one portal to the middle of the other. Two of
+  about 45, a cow and a minecart, came out at the portal's lowest corner itself, (8, 61, 5), and sank into the floor.
+- **No return by themselves:** what stays in the portal is still there after 20 s. A slime that hopped out and in again
+  went back; items dropped in it (by minecarts killed there) came out in the Overworld.
+
+Not measured: health, age, effects, name, velocity, owner and target afterwards, riders, leads, sitting pets.
 
 ## Q7b: ender pearls and their throwers (`pearl`)
 
