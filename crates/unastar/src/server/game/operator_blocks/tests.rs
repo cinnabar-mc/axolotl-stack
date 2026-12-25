@@ -543,11 +543,11 @@ fn saved_blocks_come_back_as_they_were() {
     // The circuit says "powered" about a block that knows it already.
     bench.command_block(HERE, 1);
     bench.send(edit(HERE, IMPULSE, &mark()));
-    super::powered(bench.world(), HERE, true);
-    bench.tick(2);
+    bench.0.set(HERE + IVec3::X, "minecraft:redstone_block");
+    bench.tick(6);
     assert!(bench.marked());
     super::powered(bench.world(), HERE, true);
-    bench.tick(2);
+    bench.tick(6);
     assert!(!bench.marked());
 }
 
