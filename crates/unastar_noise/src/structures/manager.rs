@@ -12,7 +12,7 @@
 use super::context::StructureContext;
 use super::placement::is_structure_chunk;
 use super::rings::RingPositions;
-use super::start::{GenContext, StructureStart};
+use super::start::{GenContext, Placed, StructureStart};
 use super::transform::BoundingBox;
 use crate::features::decorate::StepHook;
 use crate::features::random::{FeatureRandom, LegacyRandom};
@@ -23,9 +23,9 @@ use std::sync::{Arc, Mutex};
 /// Starts that originate in one chunk, in set order.
 pub type ChunkStarts = Arc<Vec<StructureStart>>;
 
-/// The name of the structure of a set that starts in a chunk: seed, name of the
-/// set, chunk x and z.
-pub type PlacementRule = fn(i64, &str, i32, i32) -> Option<&'static str>;
+/// What starts in a chunk of a structure set: seed, name of the set, chunk x and
+/// z.
+pub type PlacementRule = fn(i64, &str, i32, i32) -> Option<Placed>;
 
 /// Structure generation state of one dimension.
 pub struct StructureManager {
@@ -84,11 +84,11 @@ impl StructureManager {
         for &set in &self.possible_sets {
             let def = &super::generated::STRUCTURE_SETS[set];
             if let Some(rule) = self.placement {
-                let start = rule(ctx.seed(), def.name, cx, cz).and_then(|name| {
+                let start = rule(ctx.seed(), def.name, cx, cz).and_then(|placed| {
                     let index = (super::generated::STRUCTURES.iter())
-                        .position(|structure| structure.name == name)
-                        .unwrap_or_else(|| panic!("no structure is named {name}"));
-                    try_generate(ctx, index as u16, cx, cz)
+                        .position(|structure| structure.name == placed.structure)
+                        .unwrap_or_else(|| panic!("no structure is named {}", placed.structure));
+                    try_generate(ctx, index as u16, cx, cz, Some(placed))
                 });
                 out.extend(start);
                 continue;
@@ -98,7 +98,7 @@ impl StructureManager {
             }
             if def.structures.len() == 1 {
                 let structure = def.structures[0].0;
-                if let Some(s) = try_generate(ctx, structure, cx, cz) {
+                if let Some(s) = try_generate(ctx, structure, cx, cz, None) {
                     out.push(s);
                 }
                 continue;
@@ -118,7 +118,7 @@ impl StructureManager {
                     }
                 }
                 let (structure, weight) = entries[k];
-                if let Some(s) = try_generate(ctx, structure, cx, cz) {
+                if let Some(s) = try_generate(ctx, structure, cx, cz, None) {
                     out.push(s);
                     break;
                 }
@@ -200,9 +200,11 @@ fn try_generate(
     structure: u16,
     cx: i32,
     cz: i32,
+    placed: Option<Placed>,
 ) -> Option<StructureStart> {
     let def = &super::generated::STRUCTURES[structure as usize];
     let mut g = GenContext::new(ctx, def, cx, cz);
+    g.placed = placed;
     let stub = super::kinds::find_generation_point(&mut g)?;
     let p = stub.position;
     let biome = ctx.noise_biome(p.x >> 2, p.y >> 2, p.z >> 2);
@@ -531,8 +533,11 @@ mod tests {
             biome: biome_index("minecraft:nether_wastes").unwrap(),
         };
         let manager = StructureManager::new(NETHER_BIOMES).placed_by(|_, set, x, z| {
-            (set == "minecraft:nether_complexes" && (x, z) == (3, -2))
-                .then_some("minecraft:fortress")
+            (set == "minecraft:nether_complexes" && (x, z) == (3, -2)).then(|| Placed {
+                structure: "minecraft:fortress",
+                random: Box::new(LegacyRandom::new(1)),
+                quarter_turns: 0,
+            })
         });
         for cx in -40..40 {
             for cz in -40..40 {

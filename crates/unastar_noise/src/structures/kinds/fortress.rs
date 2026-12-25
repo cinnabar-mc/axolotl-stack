@@ -23,7 +23,7 @@
 
 use crate::features::eval::BlockEntityData;
 use crate::features::java_blocks::{blocks as b, states};
-use crate::features::random::{FeatureRandom, LegacyRandom};
+use crate::features::random::{FeatureRandom, LegacyRandom, PieceRandom};
 use crate::features::{BlockPos, Direction, FeatureWorld, JavaState};
 use crate::structures::context::StructureContext;
 use crate::structures::piece::{PieceBase, StructurePiece};
@@ -171,7 +171,8 @@ pub fn find_generation_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStu
     Some(GenerationStub {
         position,
         build: Box::new(|g: &mut GenContext<'_>| {
-            assemble(&mut g.random, g.chunk_x, g.chunk_z)
+            let (x, z) = (g.chunk_x, g.chunk_z);
+            assemble(g.piece_random(), x, z)
                 .into_iter()
                 .map(|p| Box::new(p) as Box<dyn StructurePiece>)
                 .collect()
@@ -182,7 +183,7 @@ pub fn find_generation_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStu
 /// `NetherFortressStructure.generatePieces`: the start piece, the pending
 /// piece expansion and `moveInsideHeights(random, 48, 70)`. Pieces are in
 /// Java's builder order (start first).
-pub fn assemble(rng: &mut LegacyRandom, chunk_x: i32, chunk_z: i32) -> Vec<FortressPiece> {
+pub fn assemble(rng: &mut dyn PieceRandom, chunk_x: i32, chunk_z: i32) -> Vec<FortressPiece> {
     let dir = Direction::HORIZONTAL[rng.next_int_bounded(4) as usize];
     let (x, z) = (chunk_x * 16 + 2, chunk_z * 16 + 2);
     let mut base = PieceBase::new(0, make_bounding_box(x, MAGIC_START_Y, z, dir, 19, 10, 19));
@@ -215,7 +216,7 @@ pub fn assemble(rng: &mut LegacyRandom, chunk_x: i32, chunk_z: i32) -> Vec<Fortr
 
 /// `StructurePiecesBuilder.moveInsideHeights`.
 fn move_inside_heights(
-    rng: &mut LegacyRandom,
+    rng: &mut dyn PieceRandom,
     pieces: &mut [FortressPiece],
     lowest: i32,
     highest: i32,
@@ -261,7 +262,7 @@ fn is_ok_box(bbox: &BoundingBox) -> bool {
 
 /// Start piece state (`StartPiece` fields) plus the structure piece builder.
 struct Assembly<'r> {
-    rng: &'r mut LegacyRandom,
+    rng: &'r mut dyn PieceRandom,
     pieces: Vec<FortressPiece>,
     /// `pendingChildren` as indices into `pieces`.
     pending: Vec<usize>,

@@ -391,3 +391,62 @@ fn end_cities_stand_on_the_outer_islands() {
         }
     });
 }
+
+/// Blocks of a building that are alike, and those of either side that are not.
+fn compare_building(
+    pipeline: &ChunkPipeline,
+    fixture: &str,
+    belongs: impl Fn(&str) -> bool,
+) -> (u32, u32) {
+    let fixture = DimensionFixture::load(SEED, fixture).unwrap();
+    let (mut alike, mut other) = (0, BTreeMap::new());
+    for reference in &fixture.chunks {
+        let chunk = pipeline.generate(reference.pos).unwrap();
+        for (x, y, z, block) in blocks(&chunk) {
+            let bds = fixture.block(reference, x, y, z);
+            let ours = name(block);
+            if !belongs(bds) && !belongs(ours) {
+                continue;
+            }
+            if is_entry(block, fixture.entry(reference, x, y, z)) {
+                alike += 1;
+            } else {
+                *other.entry((bds, ours)).or_insert(0) += 1;
+            }
+        }
+    }
+    let total: u32 = other.values().sum();
+    let mut other: Vec<_> = other.into_iter().collect();
+    other.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    other.truncate(12);
+    println!("{alike} blocks alike, {total} not (BDS, ours): {other:?}");
+    (alike, total)
+}
+
+#[test]
+fn an_end_city_with_its_ship_is_that_of_bds() {
+    on_a_big_stack(|| {
+        let end = pipeline(SEED, JavaDimension::End);
+        let (alike, other) = compare_building(&end, "end_city", |name| {
+            !["air", "end_stone", "frame"].contains(&name) && !name.starts_with("chorus_")
+        });
+        assert!(alike > 15_000 && other == 0);
+    });
+}
+
+#[test]
+fn a_fortress_and_the_bastions_ratchet_against_bds() {
+    on_a_big_stack(|| {
+        let nether = pipeline(SEED, JavaDimension::Nether);
+        let brick = |name: &str| name.starts_with("nether_brick") || name == "mob_spawner";
+        print!("fortress: ");
+        let (alike, other) = compare_building(&nether, "fortress", brick);
+        assert!(alike > other, "the fortress is another one");
+        for kind in ["housing", "hoglin_stable", "treasure", "bridge"] {
+            print!("{kind}: ");
+            compare_building(&nether, &format!("bastion_{kind}"), |name| {
+                name.contains("polished_blackstone") || ["chest", "gold_block"].contains(&name)
+            });
+        }
+    });
+}

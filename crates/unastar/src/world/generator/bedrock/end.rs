@@ -7,14 +7,12 @@
 //!
 //! The packs have no rule for the End. Small islands and chorus plants come
 //! straight from a chunk's population seed, and are BDS's block for block too
-//! (`..._end_outer.json`). The cities, built from the templates BDS ships, start
-//! where BDS starts them; their pieces and the gateways of the outer islands
-//! follow Java ([`JavaView`]). The end crystals, the exit portal and the arrival
-//! platform belong to the game, not to the terrain: BDS builds them when a
-//! player comes.
+//! (`..._end_outer.json`), and so are the cities ([`placement`]), built from the
+//! templates BDS ships. The gateways of the outer islands follow Java
+//! ([`JavaView`]). The end crystals, the exit portal and the arrival platform
+//! belong to the game, not to the terrain: BDS builds them when a player comes.
 //!
-//! **unmeasured: to confirm by BDS fixture**: the random behind a city's pieces
-//! and the gateways.
+//! **unmeasured: to confirm by BDS fixture**: the random behind the gateways.
 
 use std::ops::Range;
 use std::sync::LazyLock;

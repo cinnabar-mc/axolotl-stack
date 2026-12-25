@@ -88,6 +88,30 @@ pub type FeatureRandom = WorldgenRandom<XoroshiroBits>;
 /// its Gaussian cache. A wrapped legacy source uses `WorldgenRandom<LegacyBits>`.
 pub type LegacyRandom = WorldgenRandom<LegacyBits, false>;
 
+/// The draws a structure's pieces are chosen with, so that another edition can
+/// bring its own random.
+pub trait PieceRandom: Send {
+    /// An integer from 0 up to but not `bound`, which is positive.
+    fn next_int_bounded(&mut self, bound: i32) -> i32;
+    fn next_bool(&mut self) -> bool;
+    /// Any integer.
+    fn next_int(&mut self) -> i32;
+}
+
+impl PieceRandom for LegacyRandom {
+    fn next_int_bounded(&mut self, bound: i32) -> i32 {
+        WorldgenRandom::next_int_bounded(self, bound)
+    }
+
+    fn next_bool(&mut self) -> bool {
+        WorldgenRandom::next_bool(self)
+    }
+
+    fn next_int(&mut self) -> i32 {
+        WorldgenRandom::next_int(self)
+    }
+}
+
 /// Native `WorldGenRegion.getRandom()`, not a `WorldgenRandom` bit wrapper.
 /// The preset selects the source once when the region is constructed.
 #[derive(Debug, Clone)]

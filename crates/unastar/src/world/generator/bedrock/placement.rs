@@ -4,6 +4,9 @@
 //! places `/locate` named at seed 12345 fit
 //! (`tests/fixtures/bds_1_26_51_seed_12345_structures.json`).
 
+use unastar_noise::features::random::PieceRandom;
+use unastar_noise::structures::start::Placed;
+
 use super::rng::BedrockRandom;
 
 struct Grid {
@@ -59,28 +62,58 @@ impl Grid {
     }
 }
 
-/// The structure of Java's set `set` that may start in a chunk.
-pub(super) fn structure(seed: i64, set: &str, x: i32, z: i32) -> Option<&'static str> {
-    match set {
+/// BDS's random behind the pieces of a structure: the one that chose its place,
+/// read on.
+struct Pieces(BedrockRandom);
+
+impl PieceRandom for Pieces {
+    fn next_int_bounded(&mut self, bound: i32) -> i32 {
+        self.0.next_int(bound)
+    }
+
+    fn next_bool(&mut self) -> bool {
+        self.0.next_bool()
+    }
+
+    fn next_int(&mut self) -> i32 {
+        self.0.next_u32() as i32
+    }
+}
+
+/// What starts in a chunk from Java's structure set `set`.
+///
+/// The end city with a ship at (1032, 1400) of seed 12345 is BDS's in every one
+/// of its 39,131 blocks this way. A city's rotation has a random of its own.
+/// Bastions do not use their random yet: how BDS joins their pieces is not known.
+pub(super) fn structure(seed: i64, set: &str, x: i32, z: i32) -> Option<Placed> {
+    let mut quarter_turns = 0;
+    let (structure, random) = match set {
         "minecraft:nether_complexes" => {
             let mut rng = COMPLEXES.starts(seed, x, z)?;
-            Some(if rng.next_int(6) < 2 {
-                "minecraft:fortress"
+            if rng.next_int(6) < 2 {
+                ("minecraft:fortress", rng)
             } else {
-                "minecraft:bastion_remnant"
-            })
+                ("minecraft:bastion_remnant", rng)
+            }
         }
-        "minecraft:ruined_portals" => {
-            PORTALS.starts(seed, x, z)?;
-            Some("minecraft:ruined_portal_nether")
-        }
+        "minecraft:ruined_portals" => (
+            "minecraft:ruined_portal_nether",
+            PORTALS.starts(seed, x, z)?,
+        ),
         "minecraft:end_cities" => {
-            CITIES.starts(seed, x, z)?;
-            Some("minecraft:end_city")
+            let rng = CITIES.starts(seed, x, z)?;
+            let rotation = x.wrapping_add(z.wrapping_mul(10_387_313));
+            quarter_turns = BedrockRandom::new(rotation as u32).next_int(4) as usize;
+            ("minecraft:end_city", rng)
         }
         // The packs place the Nether's fossils.
-        _ => None,
-    }
+        _ => return None,
+    };
+    Some(Placed {
+        structure,
+        random: Box::new(Pieces(random)),
+        quarter_turns,
+    })
 }
 
 #[cfg(test)]
@@ -103,10 +136,12 @@ mod tests {
         ] {
             for place in fixture[key]["found"].as_array().unwrap() {
                 let chunk = |axis: usize| place[axis].as_i64().unwrap() as i32 >> 4;
+                let start = structure(12345, &format!("minecraft:{set}"), chunk(0), chunk(1));
+                let started = start.map(|start| start.structure);
                 assert_eq!(
-                    structure(12345, &format!("minecraft:{set}"), chunk(0), chunk(1)),
+                    started,
                     Some(format!("minecraft:{name}").as_str()),
-                    "{key} at {place}"
+                    "{place}"
                 );
                 places += 1;
             }
