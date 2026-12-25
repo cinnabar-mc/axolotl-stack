@@ -17,14 +17,10 @@
 //! the second to the fifth iteration of chunk (4,-5); predicted copper-vein
 //! centres (triangle y) have native copper within three blocks 400 of 1,056
 //! times, against 123 with the earlier formula. Inverse gaussian (unused by
-//! vanilla data) and the grid formulas are **unmeasured**.
+//! vanilla data) is **unmeasured**; the grids reproduce the behaviour the
+//! Bedrock Wiki documents, not a capture of ours (see [`fixed_grid`]).
 
 use super::rng::BedrockRandom;
-
-#[inline]
-fn ordered(a: i32, b: i32) -> (i32, i32) {
-    if a <= b { (a, b) } else { (b, a) }
-}
 
 /// Uniform integer in `[a, b)`; `a`, without a draw, when `b <= a`.
 #[inline]
@@ -78,19 +74,19 @@ pub fn inverse_gaussian(rng: &mut BedrockRandom, a: i32, b: i32) -> i32 {
     }
 }
 
-/// Number of cells of a grid over `[a, b]` with `step` and `offset`.
+/// Fixed grid: the offset of cell `index` over `[a, b]` (both inclusive), and
+/// how often the grid has wrapped by then, which is the index of the next grid
+/// axis.
+///
+/// The cell is the remainder of `a + offset + step * index` by the number of
+/// blocks in the extent, with the sign of the dividend. So an extent below zero
+/// keeps its negative cells for the first pass only, and an extent that does
+/// not contain zero is moved next to it (`[13, 21]` covers `0..=8`).
 #[inline]
-pub fn grid_cells(a: i32, b: i32, step: i32, offset: i32) -> i32 {
-    let (a, b) = ordered(a, b);
-    let step = step.max(1);
-    ((b - a - offset) / step + 1).max(1)
-}
-
-/// Fixed grid: cell `index` (wrapping) of the grid over `[a, b]`.
-#[inline]
-pub fn fixed_grid(a: i32, b: i32, step: i32, offset: i32, index: i32) -> i32 {
-    let (a, _) = ordered(a, b);
-    a + offset + step.max(1) * index.rem_euclid(grid_cells(a, b, step, offset))
+pub fn fixed_grid(a: i32, b: i32, step: i32, offset: i32, index: i32) -> (i32, i32) {
+    let blocks = (b - a).abs() + 1;
+    let along = offset + step.max(1) * index;
+    ((a.min(b) + along) % blocks, along / blocks)
 }
 
 /// Jittered grid: cell `index` plus a uniform offset inside the cell.
@@ -102,10 +98,9 @@ pub fn jittered_grid(
     step: i32,
     offset: i32,
     index: i32,
-) -> i32 {
-    let (_, hi) = ordered(a, b);
-    let base = fixed_grid(a, b, step, offset, index);
-    (base + rng.next_int(step.max(1))).min(hi)
+) -> (i32, i32) {
+    let (cell, wraps) = fixed_grid(a, b, step, offset, index);
+    (cell + rng.next_int(step.max(1)), wraps)
 }
 
 /// Molang coordinate offset: nearest integer, with half ties away from zero.
@@ -131,13 +126,33 @@ mod tests {
         }
     }
 
+    /// The black-box behaviour the Bedrock Wiki documents for grids
+    /// (<https://wiki.bedrock.dev/world-generation/feature-types>).
     #[test]
-    fn grids_step_and_wrap() {
-        assert_eq!(grid_cells(-1, 1, 1, 0), 3);
-        assert_eq!(grid_cells(-1, 1, 2, 1), 1);
-        let cells: Vec<_> = (0..4).map(|i| fixed_grid(0, 6, 2, 0, i)).collect();
-        assert_eq!(cells, [0, 2, 4, 6]);
-        assert_eq!(fixed_grid(0, 6, 2, 0, 4), 0);
-        assert_eq!(fixed_grid(-1, 1, 2, 1, 0), 0);
+    fn grids_step_wrap_and_carry() {
+        let cells = |a, b, step, offset, n| -> Vec<(i32, i32)> {
+            (0..n).map(|i| fixed_grid(a, b, step, offset, i)).collect()
+        };
+        // 21 iterations over [0, 15]: the 17th starts the next row.
+        let row = cells(0, 15, 1, 0, 21);
+        assert_eq!((row[0], row[15], row[16]), ((0, 0), (15, 0), (0, 1)));
+        assert_eq!(row[20], (4, 1));
+        // An extent away from zero is moved next to it.
+        let range = |a, b| {
+            let first = cells(a, b, 1, 0, b - a + 1);
+            let low = first.iter().map(|c| c.0).min().unwrap();
+            let high = first.iter().map(|c| c.0).max().unwrap();
+            (low, high)
+        };
+        assert_eq!(range(13, 21), (0, 8));
+        assert_eq!(range(-7, -2), (-5, 0));
+        assert!(
+            [(13, 21), (-7, -2)]
+                .iter()
+                .all(|&(a, b)| cells(a, b, 1, 0, 1)[0].1 == 0)
+        );
+        // Negative cells belong to the first pass only.
+        let around_zero: Vec<i32> = cells(-1, 1, 1, 0, 7).iter().map(|c| c.0).collect();
+        assert_eq!(around_zero, [-1, 0, 1, 2, 0, 1, 2]);
     }
 }

@@ -533,7 +533,7 @@ impl FilterContext for MobFacts<'_> {
             // A server runs one dimension, the configured one.
             BuiltinTest::InNether => Fact::Bool(
                 self.world
-                    .get_resource::<ChunkManager>()
+                    .get_resource::<crate::world::ecs::ChunkManager>()
                     .is_some_and(|chunks| chunks.dimension() == NETHER_DIMENSION),
             ),
             // A container block's window: the player's own inventory and the

@@ -9,7 +9,7 @@
 //! 2. **IR** ([`ir`], [`blocks`]): decode documents into typed structs, resolve
 //!    pre-flattening block names and block states to canonical runtime ids.
 //! 3. **Analysis**: compile the Molang subset ([`molang`]), resolve biome
-//!    filters per biome, compute the features reachable from overworld rules.
+//!    filters per biome, resolve every feature reference.
 //! 4. **Emission** ([`emit`]): `quote` + `prettyplease` Rust modules that the
 //!    `unastar` build script writes to `OUT_DIR`.
 

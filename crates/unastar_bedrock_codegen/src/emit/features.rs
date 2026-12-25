@@ -1,4 +1,4 @@
-//! JSON features: one `f_*` function per reachable feature.
+//! JSON features: one `f_*` function per shipped feature.
 //!
 //! Composition types are compiled inline (their children become direct calls):
 //! - `scatter_feature`: an unrolled scatter loop (see [`super::scatter`]);
@@ -9,8 +9,9 @@
 //! - `sequence_feature`: each child receives the last successful child's
 //!   position;
 //! - `weighted_random_feature`: one child picked by weight;
-//! - `search_feature`: sweeps `search_volume` along `search_axis` (outer loop)
-//!   and stops once `required_successes` placements succeeded;
+//! - `search_feature`: sweeps `search_volume` along `search_axis` (outer loop;
+//!   the earliest of the two other axes is the innermost) and stops at the
+//!   first placement;
 //! - `snap_to_surface_feature`: walks from the input through open blocks
 //!   towards the floor/ceiling for up to `vertical_search_range` blocks;
 //! - `surface_relative_threshold_feature`: places only at least
@@ -23,6 +24,16 @@
 //! Block-placing types call `features::<type>::place(ctx, pos, &PARAMS)`
 //! with a `static` parameter literal; `single_block_feature` is compiled
 //! inline (its checks are a handful of compiled block tests).
+//!
+//! # Attachment (`may_attach_to`)
+//! As the Bedrock Wiki documents it
+//! (<https://wiki.bedrock.dev/world-generation/feature-types>): `top` and
+//! `bottom` must always match, and `min_sides_must_attach` counts the four
+//! sides only. Without it every listed side must match: `creaking_heart_feature`
+//! lists six pale oak logs and no minimum, and natural hearts are always
+//! enclosed by logs. `auto_rotate` turns the block towards the side it
+//! attached to and is on unless the feature says `false`, as every shipped
+//! feature that must not turn does.
 
 use super::survival::{Survival, classify};
 use super::{Emitter, feature_fn, scatter};
@@ -37,7 +48,7 @@ pub mod complex;
 
 pub fn emit_all(em: &mut Emitter<'_>) -> Result<TokenStream> {
     let ids: Vec<String> = em
-        .reachable
+        .compiled
         .iter()
         .filter(|id| em.model.features.contains_key(*id))
         .cloned()
@@ -54,13 +65,44 @@ pub fn emit_all(em: &mut Emitter<'_>) -> Result<TokenStream> {
         fns.push(quote! {
             #[doc = #doc]
             #[inline(never)]
-            #[allow(unused_variables)]
             pub fn #name<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos) -> Option<BlockPos> {
-                #body
+                #[inline(always)]
+                #[allow(unused_variables)]
+                fn place<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos) -> Option<BlockPos> {
+                    #body
+                }
+                let output = place(ctx, pos);
+                ctx.report(#id, output)
             }
         });
     }
-    Ok(quote!(#(#fns)*))
+    let index = index(em);
+    Ok(quote!(#(#fns)* #index))
+}
+
+/// `FEATURES` and `place_feature`: the compiled features by identifier.
+fn index(em: &Emitter<'_>) -> TokenStream {
+    let ids: Vec<&String> = em.compiled.iter().collect();
+    let count = ids.len();
+    let arms = ids.iter().map(|id| {
+        let call = em.call(id, quote!(pos));
+        quote!(#id => #call,)
+    });
+    quote! {
+        /// Identifiers of every compiled feature, sorted.
+        pub static FEATURES: [&str; #count] = [#(#ids),*];
+        /// Place the feature `identifier` at `pos`; `None` when it placed nothing.
+        pub fn place_feature<W: BlockWorld>(
+            identifier: &str,
+            ctx: &mut Ctx<'_, W>,
+            pos: BlockPos,
+        ) -> Result<Option<BlockPos>, UnknownIdentifier> {
+            Ok(match identifier {
+                #(#arms)*
+                _ => return Err(UnknownIdentifier),
+            })
+        }
+    }
 }
 
 fn emit_feature(em: &mut Emitter<'_>, f: &Feature) -> Result<TokenStream> {
@@ -129,32 +171,30 @@ fn aggregate(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
     let Some((first, rest)) = calls.split_first() else {
         return Err(Error::data(o.origin, "aggregate_feature without features"));
     };
-    Ok(
-        match o.opt("early_out").and_then(Value::as_str).unwrap_or("none") {
-            "first_failure" if rest.is_empty() => quote!(#first),
-            "first_failure" => quote! {
-                let mut last = #first?;
-                #( if let Some(p) = #rest { last = p; } )*
-                Some(last)
-            },
-            "first_success" => quote! {
-                #( if let Some(p) = #calls { return Some(p); } )*
-                None
-            },
-            // Every child runs; the result is the last successful output.
-            "none" => quote! {
-                let mut last = None;
-                #( if let Some(p) = #calls { last = Some(p); } )*
-                last
-            },
-            other => {
-                return Err(Error::data(
-                    o.origin,
-                    format!("unknown early_out {other:?}"),
-                ));
-            }
+    Ok(match o.str_or("early_out", "none")? {
+        "first_failure" if rest.is_empty() => quote!(#first),
+        "first_failure" => quote! {
+            let mut last = #first?;
+            #( if let Some(p) = #rest { last = p; } )*
+            Some(last)
         },
-    )
+        "first_success" => quote! {
+            #( if let Some(p) = #calls { return Some(p); } )*
+            None
+        },
+        // Every child runs; the result is the last successful output.
+        "none" => quote! {
+            let mut last = None;
+            #( if let Some(p) = #calls { last = Some(p); } )*
+            last
+        },
+        other => {
+            return Err(Error::data(
+                o.origin,
+                format!("unknown early_out {other:?}"),
+            ));
+        }
+    })
 }
 
 /// Like an aggregate without `early_out`, but each child receives the last
@@ -237,7 +277,15 @@ fn search(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
     let min = vec3(o, volume.req("min")?)?;
     let max = vec3(o, volume.req("max")?)?;
     volume.finish()?;
-    let required = o.i32("required_successes")?.max(1);
+    let required = o.i32_or("required_successes", 1)?;
+    if required != 1 {
+        // More successes need a dry run of the whole volume before anything is
+        // placed; every shipped search asks for one.
+        return Err(Error::data(
+            o.origin,
+            format!("required_successes {required} is not supported"),
+        ));
+    }
     let axis = o.str("search_axis")?;
     let (axis_index, positive) = match axis {
         "+x" => (0, true),
@@ -253,17 +301,12 @@ fn search(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
             ));
         }
     };
-    // Loop order: the search axis outermost, then the remaining axes in x, y, z order.
+    // Loop order: the search axis outermost, the earliest other axis innermost.
     let mut order = vec![axis_index];
-    order.extend((0..3).filter(|a| *a != axis_index));
+    order.extend((0..3).rev().filter(|a| *a != axis_index));
     let vars = [quote!(dx), quote!(dy), quote!(dz)];
     let call = em.call(&target, quote!(pos.offset(dx, dy, dz)));
-    let mut body = quote! {
-        if let Some(p) = #call {
-            successes += 1;
-            if successes >= #required { return Some(p); }
-        }
-    };
+    let mut body = quote!(if let Some(p) = #call { return Some(p); });
     for &a in order.iter().rev() {
         let (lo, hi) = (min[a], max[a]);
         let var = &vars[a];
@@ -274,11 +317,7 @@ fn search(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
         };
         body = quote!(for #var in #range { #body });
     }
-    Ok(quote! {
-        let mut successes = 0i32;
-        #body
-        None
-    })
+    Ok(quote!(#body None))
 }
 
 fn snap_to_surface(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
@@ -412,37 +451,23 @@ fn single_block(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
         let test = em.matches(quote!(ctx.get(pos)), set);
         checks.push(quote!(if !#test { return None; }));
     }
-    // Attachment: every listed side whose neighbour matches counts.
+    let mut turns = false;
     if let Some(att) = o.opt("may_attach_to") {
-        let (sides, min, auto_rotate) = attach_sides(em, origin, att)?;
-        // Only unreachable vanilla features (cocoa) use auto_rotate; reaching
-        // one needs the attached-side rotation implemented first.
-        if auto_rotate {
-            return Err(Error::data(
-                origin,
-                "may_attach_to.auto_rotate is not supported",
-            ));
-        }
-        let tests: Vec<TokenStream> = sides
-            .iter()
-            .map(|(offset, set)| {
-                let (dx, dy, dz) = *offset;
-                let t = em.matches(quote!(ctx.get(pos.offset(#dx, #dy, #dz))), set);
-                quote!(attached += i32::from(#t);)
-            })
-            .collect();
-        checks.push(quote! {
-            let mut attached = 0i32;
-            #(#tests)*
-            if attached < #min { return None; }
-        });
+        let att = Attachment::parse(em, origin, att)?;
+        turns = att.auto_rotate;
+        checks.push(att.checks(em));
     }
     if let Some(att) = o.opt("may_not_attach_to") {
-        let (sides, _, _) = attach_sides(em, origin, att)?;
-        for ((dx, dy, dz), set) in &sides {
+        for ((dx, dy, dz), set) in &unwanted_neighbours(em, origin, att)? {
             let t = em.matches(quote!(ctx.get(pos.offset(#dx, #dy, #dz))), set);
             checks.push(quote!(if #t { return None; }));
         }
+    }
+    if turns && randomize {
+        return Err(Error::data(
+            origin,
+            "auto_rotate together with randomize_rotation is not supported",
+        ));
     }
 
     // Choose the block (weighted) and, if requested, a random rotation.
@@ -455,6 +480,8 @@ fn single_block(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
         acc += w;
         let variants = if randomize {
             rotations(palette, *id)
+        } else if turns {
+            facings(palette, origin, *id)?
         } else {
             vec![*id]
         };
@@ -468,7 +495,12 @@ fn single_block(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
                 let k = k as i32;
                 quote!(#k => #c,)
             });
-            quote!(match ctx.rng.next_int(#n) { #(#arms)* _ => unreachable!() })
+            let variant = if turns {
+                quote!(facing)
+            } else {
+                quote!(ctx.rng.next_int(#n))
+            };
+            quote!(match #variant { #(#arms)* _ => unreachable!() })
         };
         let last = i + 1 == candidates.len();
         pick.push(if last {
@@ -507,60 +539,186 @@ fn single_block(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
     } else {
         quote!()
     };
+    // A single block feature fails when the block is already there.
+    let replaces_itself = match &may_replace {
+        Some(set) => candidates.iter().any(|(id, _)| set.contains(*id)),
+        None => true,
+    };
+    let changes = if replaces_itself {
+        quote!(ctx.get(pos) != block &&)
+    } else {
+        quote!()
+    };
     Ok(quote! {
         #(#checks)*
         #draw
         let block = #(#pick)*;
-        if ctx.set(pos, block) { Some(pos) } else { None }
+        if #changes ctx.set(pos, block) { Some(pos) } else { None }
     })
 }
 
-/// `may_attach_to` / `may_not_attach_to`: per-side neighbour sets.
-#[allow(clippy::type_complexity)]
-fn attach_sides(
-    em: &mut Emitter<'_>,
-    origin: &str,
-    v: &Value,
-) -> Result<(Vec<((i32, i32, i32), IdSet)>, i32, bool)> {
-    let o = Obj::new(origin, v)?;
-    let palette = &em.model.palette;
-    let mut sides = Vec::new();
-    let mut add = |key: &'static str, offsets: &[(i32, i32, i32)]| -> Result<()> {
-        if let Some(v) = o.opt(key) {
-            let set = block_set(palette, origin, v)?;
-            for off in offsets {
-                sides.push((*off, set.clone()));
+/// Offsets of the horizontal neighbours in the order of the `direction` state
+/// (0 south, 1 west, 2 north, 3 east).
+const HORIZONTAL: [(&str, (i32, i32, i32)); 4] = [
+    ("south", (0, 0, 1)),
+    ("west", (-1, 0, 0)),
+    ("north", (0, 0, -1)),
+    ("east", (1, 0, 0)),
+];
+
+/// A parsed `may_attach_to`.
+struct Attachment {
+    top: Option<IdSet>,
+    bottom: Option<IdSet>,
+    /// `(index into HORIZONTAL, neighbours that count)`.
+    sides: Vec<(usize, IdSet)>,
+    /// How many of `sides` must match.
+    required: i32,
+    auto_rotate: bool,
+}
+
+impl Attachment {
+    fn parse(em: &Emitter<'_>, origin: &str, v: &Value) -> Result<Self> {
+        let o = Obj::new(origin, v)?;
+        let set = |key| {
+            o.opt(key)
+                .map(|v| block_set(&em.model.palette, origin, v))
+                .transpose()
+        };
+        // The most specific key of a face decides.
+        let all = set("all")?;
+        let any_side = set("sides")?.or_else(|| all.clone());
+        let mut sides = Vec::new();
+        for (i, (key, _)) in HORIZONTAL.iter().enumerate() {
+            if let Some(blocks) = set(*key)?.or_else(|| any_side.clone()) {
+                sides.push((i, blocks));
             }
         }
-        Ok(())
-    };
-    const HORIZONTAL: [(i32, i32, i32); 4] = [(0, 0, 1), (-1, 0, 0), (0, 0, -1), (1, 0, 0)];
-    add("top", &[(0, 1, 0)])?;
-    add("bottom", &[(0, -1, 0)])?;
-    add("north", &[(0, 0, -1)])?;
-    add("south", &[(0, 0, 1)])?;
-    add("east", &[(1, 0, 0)])?;
-    add("west", &[(-1, 0, 0)])?;
-    add("sides", &HORIZONTAL)?;
-    add(
-        "all",
-        &[
-            (0, 1, 0),
-            (0, -1, 0),
-            (0, 0, 1),
-            (-1, 0, 0),
-            (0, 0, -1),
-            (1, 0, 0),
-        ],
-    )?;
-    add(
+        let top = set("top")?.or_else(|| all.clone());
+        let bottom = set("bottom")?.or(all);
+        let listed = sides.len() as i32;
+        let required = o.i32_or("min_sides_must_attach", listed)?.min(listed);
+        // Turning is only known for a block that may lean on any side alike.
+        let alike = listed == 4 && sides.windows(2).all(|w| w[0].1 == w[1].1);
+        let auto_rotate = o.bool_or("auto_rotate", true)? && listed != 0;
+        if auto_rotate && !alike {
+            return Err(Error::data(
+                origin,
+                "auto_rotate with different sides is not supported",
+            ));
+        }
+        o.finish()?;
+        Ok(Self {
+            top,
+            bottom,
+            sides,
+            required,
+            auto_rotate,
+        })
+    }
+
+    /// Statements returning `None` unless the block may attach at `pos`; with
+    /// `auto_rotate` they leave `facing`, the first matching side.
+    fn checks(&self, em: &Emitter<'_>) -> TokenStream {
+        let mut out = TokenStream::new();
+        for (dy, set) in [(1i32, &self.top), (-1, &self.bottom)] {
+            if let Some(set) = set {
+                let t = em.matches(quote!(ctx.get(pos.offset(0, #dy, 0))), set);
+                out.extend(quote!(if !#t { return None; }));
+            }
+        }
+        if self.required <= 0 && !self.auto_rotate {
+            return out;
+        }
+        let tests = self.sides.iter().map(|(i, set)| {
+            let (dx, dy, dz) = HORIZONTAL[*i].1;
+            let t = em.matches(quote!(ctx.get(pos.offset(#dx, #dy, #dz))), set);
+            let face = if self.auto_rotate {
+                let i = *i as i32;
+                quote!(if attached == 0 { facing = #i; })
+            } else {
+                quote!()
+            };
+            quote!(if #t { #face attached += 1; })
+        });
+        let facing = if self.auto_rotate {
+            quote!(let mut facing = 0i32;)
+        } else {
+            quote!()
+        };
+        let required = self.required;
+        out.extend(quote! {
+            let mut attached = 0i32;
+            #facing
+            #(#tests)*
+            if attached < #required { return None; }
+        });
+        out
+    }
+}
+
+/// `may_not_attach_to`: every neighbour that forbids the block, with its offset.
+#[allow(clippy::type_complexity)]
+fn unwanted_neighbours(
+    em: &Emitter<'_>,
+    origin: &str,
+    v: &Value,
+) -> Result<Vec<((i32, i32, i32), IdSet)>> {
+    let o = Obj::new(origin, v)?;
+    let sides = HORIZONTAL.map(|(_, offset)| offset);
+    let mut faces: Vec<(&'static str, Vec<(i32, i32, i32)>)> = HORIZONTAL
+        .iter()
+        .map(|(key, offset)| (*key, vec![*offset]))
+        .collect();
+    faces.push(("top", vec![(0, 1, 0)]));
+    faces.push(("bottom", vec![(0, -1, 0)]));
+    faces.push(("sides", sides.to_vec()));
+    let mut all = sides.to_vec();
+    all.extend([(0, 1, 0), (0, -1, 0)]);
+    faces.push(("all", all));
+    faces.push((
         "diagonal",
-        &[(1, 0, 1), (1, 0, -1), (-1, 0, 1), (-1, 0, -1)],
-    )?;
-    let min = o.i32_or("min_sides_must_attach", 1)?;
-    let auto_rotate = o.bool_or("auto_rotate", false)?;
+        vec![(1, 0, 1), (1, 0, -1), (-1, 0, 1), (-1, 0, -1)],
+    ));
+    let mut out = Vec::new();
+    for (key, offsets) in faces {
+        if let Some(v) = o.opt(key) {
+            let set = block_set(&em.model.palette, origin, v)?;
+            out.extend(offsets.into_iter().map(|offset| (offset, set.clone())));
+        }
+    }
     o.finish()?;
-    Ok((sides, min, auto_rotate))
+    Ok(out)
+}
+
+/// The states of `id` that face each side in [`HORIZONTAL`] order, or `id`
+/// alone when the block has no rotation.
+///
+/// BDS names the side the block hangs on: a cocoa pod placed on the north side
+/// of a log has `direction` 0, the log being south of it
+/// (`crates/unastar/src/server/game/testdata/bds-placements-crops.json`). No
+/// other shipped feature turns a block, so any other rotation state is an error
+/// until it is measured.
+fn facings(palette: &crate::blocks::BlockPalette, origin: &str, id: u32) -> Result<Vec<u32>> {
+    let Some((name, _, state)) = palette.describe(id) else {
+        return Ok(vec![id]);
+    };
+    if !state.contains_key("direction") {
+        return if rotations(palette, id).len() == 1 {
+            Ok(vec![id])
+        } else {
+            Err(Error::data(
+                origin,
+                format!("auto_rotate is not measured for {name}"),
+            ))
+        };
+    }
+    (0..HORIZONTAL.len() as i32)
+        .map(|side| {
+            let side = crate::blocks::StateValue::Int(side);
+            complex::with_state(palette, origin, id, "direction", &side)
+        })
+        .collect()
 }
 
 /// Every horizontal rotation of a state (`direction`, `minecraft:cardinal_direction`,
@@ -633,3 +791,7 @@ pub fn range_tokens(origin: &str, v: &Value) -> Result<TokenStream> {
     let (a, b) = (r.min, r.max);
     Ok(quote!(features::IntRange { min: #a, max: #b }))
 }
+
+#[cfg(test)]
+#[path = "features_tests.rs"]
+mod tests;
