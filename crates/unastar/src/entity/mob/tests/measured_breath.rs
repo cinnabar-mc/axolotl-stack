@@ -110,7 +110,8 @@ fn every_mob_breathes_where_it_does_on_bds() {
                 }
             }
             let top = 70.0;
-            let near = height * 0.01;
+            // A hundredth of a low mob's height is less than the surface is exact to.
+            let near = height * 0.02 + 0.01;
             let [over, under] =
                 [near, -near].map(|by| breath(&mut a, mob, DVec3::new(0.5, top - point + by, 0.5)));
             // A fish breathes under the top, every other over it.
@@ -160,9 +161,13 @@ fn every_mob_breathes_in_the_blocks_it_does_on_bds() {
                 continue;
             };
             let mut a = floor(502, Difficulty::Normal, GameMode::Creative);
-            let mob = still(&mut a, kind);
+            let mut mob = still(&mut a, kind);
             let cell = IVec3::new(0, 70, 0);
             for name in &asked {
+                // The last block killed it.
+                if a.world().get::<Position>(mob).is_none() {
+                    mob = still(&mut a, kind);
+                }
                 let wet = |id: &str| (block(id), water);
                 let (state, kept) = match name.as_str() {
                     "wet slab" => wet("minecraft:smooth_stone_slab"),

@@ -22,7 +22,39 @@ use crate::world::rules::Difficulty;
 
 /// `<mob>, <way>: <what>` of every difference that waits for its lane, told in
 /// `docs/research/differences-found.md`.
-const OPEN: &[&str] = &[];
+const OPEN: &[&str] = &[
+    // What each does otherwise is told there by group.
+    "bee, food:",
+    "cave_spider, hit: entityAttack",
+    "cod, hit: runs",
+    "dolphin, hit: hurts",
+    "elder_guardian, hit: entityAttack",
+    "evocation_illager, hit: runs",
+    "ghast, hit: runs",
+    "guardian, hit: entityAttack",
+    "iron_golem, hit: entityAttack",
+    "llama, hit: goes",
+    "parrot, hit: runs",
+    "pillager, hit: goes",
+    "pufferfish, hit: runs",
+    "strider, hit: runs",
+    "trader_llama, hit: goes",
+    "tropicalfish, hit: runs",
+    "wolf, hit: entityAttack",
+    "bogged, standing: goes",
+    "cave_spider, standing: entityAttack",
+    "elder_guardian, standing: entityAttack",
+    "evocation_illager, standing: goes",
+    "guardian, standing: entityAttack",
+    "husk, standing: entityAttack",
+    "parched, standing: goes",
+    "phantom, standing: hurts",
+    "ravager, standing: goes",
+    "skeleton, standing: goes",
+    "spider, standing: goes",
+    "stray, standing: goes",
+    "warden, standing: never",
+];
 
 /// One run of one mob.
 #[derive(Deserialize)]

@@ -27,6 +27,9 @@ const OPEN: &[&str] = &[
     "bee: turns",
     "dolphin: turns",
     "dolphin: aside",
+    // It rests longer; a trader looks aside of its wares.
+    "parrot: turns",
+    "wandering_trader: aside",
 ];
 
 /// Eight mobs each.

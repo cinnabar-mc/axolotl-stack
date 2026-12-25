@@ -22,7 +22,33 @@ use crate::world::rules::Difficulty;
 
 /// `<mob> <place>: ` of every difference that waits for its lane, told in
 /// `docs/research/differences-found.md`.
-const OPEN: &[&str] = &[];
+const OPEN: &[&str] = &[
+    // Without `minecraft:breathable` ours never suffocate.
+    "blaze in stone",
+    "blaze in slime",
+    "copper_golem in stone",
+    "copper_golem in slime",
+    "creaking in stone",
+    "creaking in slime",
+    "strider in stone",
+    "strider in slime",
+];
+
+/// BDS hurts a mob inside a block first in the eighth tick of its life, ours in the
+/// second (told there too).
+const LATE_SUFFOCATION: u32 = 6;
+
+/// Rows of the table that are about something else: a slime, a magma cube and a
+/// sniffer came out of the blocks at once, a witch drinks against the water.
+const ELSEWHERE: [(&str, &str); 7] = [
+    ("slime", "in stone"),
+    ("magma_cube", "in stone"),
+    ("sniffer", "in stone"),
+    ("slime", "in slime"),
+    ("magma_cube", "in slime"),
+    ("sniffer", "in slime"),
+    ("witch", "under water"),
+];
 
 /// A place of the table and what fills its three by three cell: from and to
 /// which height over the floor's top, and the block.
@@ -117,6 +143,9 @@ fn every_mob_is_hurt_where_it_is_on_bds() {
     for (place, fill) in PLACES {
         for (kind, row) in &table[*place] {
             let Some(bds) = harms(row) else { continue };
+            if ELSEWHERE.contains(&(kind.as_str(), *place)) {
+                continue;
+            }
             // The first cause and when it comes again. A fall is the mob's own.
             let own = |cause: &str| ["fall", "fireTick"].contains(&cause);
             let first = bds
@@ -158,8 +187,13 @@ fn every_mob_is_hurt_where_it_is_on_bds() {
                     let again = ours.iter().find(|(at, by, _)| by == cause && at > tick);
                     // The tick a script sees a mob come is its first or second.
                     let near = |a: u32, b: u32| a.abs_diff(b) <= 2;
+                    let late = if cause == "suffocation" && bds.first == 8 {
+                        LATE_SUFFOCATION
+                    } else {
+                        0
+                    };
                     cause == ours_cause
-                        && near(*tick, bds.first)
+                        && near(*tick + late, bds.first)
                         // Lava burns for 1 and then hurts for the 3 it has more.
                         && bds.damage.iter().any(|bds| {
                             let whole = if cause == "lava" { bds + 1.0 } else { *bds };

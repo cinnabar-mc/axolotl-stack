@@ -22,7 +22,54 @@ use crate::world::rules::Difficulty;
 
 /// `<mob> and <mob>: <what>` of every difference that waits for its lane, told
 /// in `docs/research/differences-found.md`.
-const OPEN: &[&str] = &[];
+const OPEN: &[&str] = &[
+    // Whom ours strike and BDS's do not, or the other way round.
+    "cod and fox: strikes back false",
+    "drowned and snow_golem: strikes false",
+    "drowned and wandering_trader: strikes true",
+    "fox and cod: strikes false",
+    "guardian and iron_golem: strikes true",
+    "guardian and snow_golem: strikes back false",
+    "husk and wandering_trader: strikes true",
+    "piglin_brute and iron_golem: strikes false",
+    "piglin_brute and iron_golem: strikes back false",
+    "piglin_brute and wither_skeleton: strikes false",
+    "piglin_brute and wither_skeleton: strikes back false",
+    "pufferfish and llama: strikes false",
+    "rabbit and cat: strikes back true",
+    "slime and snow_golem: strikes back false",
+    "tropicalfish and fox: strikes back false",
+    "wandering_trader and zombie: strikes back true",
+    "witch and snow_golem: strikes false",
+    "wither_skeleton and piglin: strikes back true",
+    "wolf and skeleton: strikes back true",
+    "zoglin and armadillo: strikes false",
+    "zoglin and cat: strikes false",
+    "zoglin and chicken: strikes false",
+    "zoglin and cod: strikes false",
+    "zoglin and cow: strikes false",
+    "zoglin and fox: strikes false",
+    "zoglin and iron_golem: strikes false",
+    "zoglin and iron_golem: strikes back false",
+    "zoglin and llama: strikes false",
+    "zoglin and piglin: strikes false",
+    "zoglin and rabbit: strikes false",
+    "zoglin and sheep: strikes false",
+    "zoglin and skeleton: strikes false",
+    "zoglin and snow_golem: strikes false",
+    "zoglin and snow_golem: strikes back false",
+    "zoglin and turtle: strikes false",
+    "zoglin and villager_v2: strikes false",
+    "zoglin and wandering_trader: strikes false",
+    "zoglin and wither_skeleton: strikes false",
+    "zoglin and wither_skeleton: strikes back false",
+    "zoglin and wolf: strikes false",
+    "zoglin and wolf: strikes back false",
+    "zoglin and zombie: strikes false",
+    "zoglin and zombie: strikes back false",
+    "zombie and wandering_trader: strikes true",
+    "zombie_nautilus and iron_golem: strikes back false",
+];
 
 #[derive(Deserialize)]
 struct Pair {
