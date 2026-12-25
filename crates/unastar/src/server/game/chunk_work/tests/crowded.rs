@@ -187,8 +187,9 @@ fn lava_told_every_tick_flows_every_tick_as_on_bds() {
         let at = |x: i32, y: i32, z: i32| IVec3::new(x, FLOOR + y, z);
         play(0, 140, |world, tick| {
             if tick == 0 {
+                // With a floor, or it would flow down first.
                 for x in 0..=3 {
-                    for y in 0..=1 {
+                    for y in -1..=1 {
                         for z in 0..=2 {
                             set_block(world, at(x, y, z), state("glass"), false);
                         }

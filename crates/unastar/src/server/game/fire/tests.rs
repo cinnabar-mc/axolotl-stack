@@ -6,6 +6,7 @@ use serde::Deserialize;
 use super::*;
 use crate::command::exec::test_support::Harness;
 use crate::ecs::resources::TickCounter;
+use crate::server::game::chunk_work::queue::PER_TICK;
 use crate::world::chunk::blocks::get_block_id;
 use crate::world::rules::Difficulty;
 use crate::world::weather::{Weather, WeatherState, set_weather};
@@ -186,13 +187,14 @@ fn fires_keep_the_pace_of_the_random_tick_speed_like_bds() {
         })
         .collect();
 
-    // As many at once as a tick runs, so that none waits for another.
+    // As many at once as a chunk runs in a tick, so that none waits for another.
+    const LIT: usize = PER_TICK;
     let (mut first, mut out) = (0, Vec::new());
     for seed in [14, 17] {
         let mut h = field(seed);
         rule(&mut h, "/gamerule randomtickspeed 3");
         let world = h.world();
-        let mut burning: Vec<IVec3> = (0..MAX_TICKS as i32)
+        let mut burning: Vec<IVec3> = (0..LIT as i32)
             .map(|i| IVec3::new(i % 16, FLOOR + 1, i / 16))
             .collect();
         for pos in &burning {
@@ -218,14 +220,14 @@ fn fires_keep_the_pace_of_the_random_tick_speed_like_bds() {
         assert!(aged.iter().all(|now| *now == aged[0]), "{aged:?}");
         first += aged[0];
     }
-    assert_eq!(out.len(), 2 * MAX_TICKS);
+    assert_eq!(out.len(), 2 * LIT);
     let next = runs.iter().flatten().map(|(tick, _)| *tick);
     assert!(next.clone().all(|tick| tick == 1 || tick > 10));
-    let share = first as f64 / 256.0 - bds_first as f64 / 160.0;
+    let share = first as f64 / (2 * LIT) as f64 - bds_first as f64 / 160.0;
     // 3.3 standard deviations of the difference of two such samples.
-    assert!(share.abs() < 0.155, "{first} of 256, {bds_first} of 160");
+    assert!(share.abs() < 0.165, "{first} of 200, {bds_first} of 160");
     let distance = ks_distance(&bds_out, &out);
-    let critical = 1.63 * (416.0f64 / (160.0 * 256.0)).sqrt();
+    let critical = 1.63 * (360.0f64 / (160.0 * 200.0)).sqrt();
     assert!(distance < critical, "{distance} >= {critical}: {out:?}");
 }
 
