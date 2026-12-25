@@ -157,6 +157,13 @@ fn flows_the_generator_left_go_on_like_bds() {
             liquids.step(&mut grid);
         }
     }
+    let _ = std::io::Write::write_fmt(
+        &mut std::io::stderr(),
+        format_args!(
+            "liquids_settling: {} of {asked} steps differ\n",
+            wrong.len()
+        ),
+    );
     assert!(asked > 200, "{asked}");
     // Ways out of the table's cells, and which of two chunks came first, are not in it.
     assert!(

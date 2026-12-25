@@ -151,6 +151,7 @@ mod tests {
     fn costs(generator: crate::world::WorldGenerator) {
         use crate::world::WorldConfig;
         use crate::world::ecs::ChunkManager;
+        use std::io::Write;
         let manager = ChunkManager::new(WorldConfig {
             generator,
             ..WorldConfig::default()
@@ -176,7 +177,9 @@ mod tests {
         }
         let [bubbles, springs, flows] = kinds;
         let chunks = SIDE * SIDE;
-        println!(
+        // Past the harness, which keeps to itself what a test that passes prints.
+        let _ = writeln!(
+            std::io::stderr(),
             "{chunks} new chunks: {still} wait for nothing, {most} at most; \
              {bubbles} columns, {springs} springs, {flows} flows"
         );
