@@ -197,9 +197,8 @@ pub fn apply_movement(
         trusted: guard.allows(Exploit::FalsePosition),
     };
     for (entity, mut input) in queue.0.drain(..) {
-        if let MovementInput::AuthInput(pk) = &mut input {
-            bring_angles_into_range(pk);
-        }
+        let MovementInput::AuthInput(pk) = &mut input;
+        bring_angles_into_range(pk);
         match input {
             MovementInput::AuthInput(pk) if sleepers.contains(entity) => {
                 // A sleeper stays in its bed (`player_life::sleep`): its
@@ -325,9 +324,6 @@ pub fn apply_movement(
                         .0
                         .push((entity, BlockAction::HeldInputActions(actions)));
                 }
-            }
-            MovementInput::PlayerAction(pk) => {
-                process_player_action(entity, &pk, &mut players, &mut events);
             }
         }
     }
@@ -643,49 +639,40 @@ fn auth_input_is_finite(pk: &jolyne::valentine::PlayerAuthInputPacket) -> bool {
     .all(|value| value.is_finite())
 }
 
-/// Process a PlayerAction packet: sprint/sneak state, StartBreak event.
-fn process_player_action(
-    entity: Entity,
-    pk: &jolyne::valentine::PlayerActionPacket,
-    players: &mut MovingPlayers,
-    events: &mut ResMut<MovementEvents>,
-) {
-    trace!(action = ?pk.action, "PlayerAction received");
+/// Whether an action outside an input does anything here: routing drops the others.
+pub(super) fn does_something(action: &EnumsPlayerActionType) -> bool {
+    matches!(
+        action,
+        EnumsPlayerActionType::Startdestroyblock
+            | EnumsPlayerActionType::Startsneaking
+            | EnumsPlayerActionType::Stopsneaking
+    )
+}
 
+/// A `PlayerAction` packet whose turn it is: the sneak state, or a break told to plugins.
+pub(super) fn apply_player_action(
+    world: &mut World,
+    player: Entity,
+    pk: &jolyne::valentine::PlayerActionPacket,
+) {
     match pk.action {
-        EnumsPlayerActionType::Startjump => {
-            trace!("Player jumped");
-        }
         EnumsPlayerActionType::Startdestroyblock => {
-            events.0.push(ServerEvent::PlayerStartBreak {
-                entity,
-                position: (
-                    pk.block_position.x,
-                    pk.block_position.y,
-                    pk.block_position.z,
-                ),
+            let at = &pk.block_position;
+            let event = ServerEvent::PlayerStartBreak {
+                entity: player,
+                position: (at.x, at.y, at.z),
                 face: pk.face as u8,
-            });
-        }
-        EnumsPlayerActionType::Startsneaking => {
-            if let Ok((_, _, mut state, ..)) = players.get_mut(entity) {
-                state.sneaking = true;
+            };
+            if let Some(mut events) = world.get_resource_mut::<MovementEvents>() {
+                events.0.push(event);
             }
         }
-        EnumsPlayerActionType::Stopsneaking => {
-            if let Ok((_, _, mut state, ..)) = players.get_mut(entity) {
-                state.sneaking = false;
+        EnumsPlayerActionType::Startsneaking | EnumsPlayerActionType::Stopsneaking => {
+            if let Some(mut state) = world.get_mut::<PlayerState>(player) {
+                state.sneaking = pk.action == EnumsPlayerActionType::Startsneaking;
             }
         }
-        EnumsPlayerActionType::Changedimensionack => {
-            trace!("Player acknowledged dimension change");
-        }
-        EnumsPlayerActionType::Handledteleport => {
-            trace!("Player handled teleport");
-        }
-        _ => {
-            trace!(action = ?pk.action, "Unhandled player action");
-        }
+        _ => {}
     }
 }
 

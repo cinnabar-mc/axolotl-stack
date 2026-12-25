@@ -231,6 +231,20 @@ impl Arena {
                         }
                     }
                 }
+                McpePacketData::MobEquipmentPacket(hand) => {
+                    let Some(who) = self.label(hand.target_runtime_id.actor_runtime_id) else {
+                        continue;
+                    };
+                    let items = &self.server.ecs.world().resource::<ItemRegistryResource>().0;
+                    let item = items
+                        .get_by_network_id(i32::from(hand.item.id))
+                        .filter(|_| hand.item.id != 0)
+                        .map_or("nothing".to_owned(), |item| {
+                            let name = item.identifier().trim_start_matches("minecraft:");
+                            format!("{name}*{}", hand.item.stacksize)
+                        });
+                    out.push(format!("{:+} holds {who} {item}", pass + 1));
+                }
                 _ => {}
             }
         }
@@ -309,7 +323,9 @@ fn replay(text: &str) -> Vec<String> {
     let race = fixture(text);
     let mut failures = Vec::new();
     for (variant, sent) in &race.sent {
-        let (seen, _) = play(&race, sent);
+        let (mut seen, _) = play(&race, sent);
+        // These captures did not keep what viewers are told of hands.
+        seen.retain(|event| !event.contains(" holds "));
         let bds = race.majority(variant, compared);
         if seen != bds {
             failures.push(format!("{variant}: BDS {bds:?}, ours {seen:?}"));
@@ -431,13 +447,16 @@ fn stack_requests_overtake_attacks_like_on_bds() {
     assert_replays_in_short(include_str!("testdata/pvp-race-switch-stack.jsonl"));
 }
 
-/// The hits and lost health of `seen`, in the words a header's `short` has them in, without
-/// ticks: `B hurt | B loses 1`.
+/// The hits, lost health and hands of `seen`, in the words a header's `short` has them
+/// in, without ticks: `B hurt | B loses 1`.
 fn short(seen: &[String]) -> String {
     let mut health = BTreeMap::from([("cow", 10.0)]);
     let words = seen.iter().filter_map(|event| {
         if let Some((_, who)) = event.split_once(" hurt ") {
             return Some(format!("{who} hurt"));
+        }
+        if let Some((_, hand)) = event.split_once(" holds ") {
+            return Some(hand.replacen(' ', " holds ", 1));
         }
         let (who, now) = event.strip_prefix("health ")?.split_once(' ')?;
         let now: f32 = now.parse().ok()?;
@@ -465,18 +484,34 @@ fn in_short(race: &Fixture, variant: &str, keep: impl Fn(&str) -> bool) -> BTree
         .collect()
 }
 
-/// Replays every variant of a capture whose header says its outcomes in short, and
-/// compares the hits with those of BDS's trials, which all agree.
+/// Replays every variant of a capture whose header says its outcomes in short. What the
+/// bystander saw of the hits, the health and the hands has to be an outcome of BDS's
+/// trials, in its order, and begin in the tick it began in on BDS, give or take one: what
+/// is applied on arrival would come ticks early where the next input lets wait.
 fn assert_replays_in_short(text: &str) {
     let race = fixture(text);
     let mut failures = Vec::new();
     for (variant, sent) in &race.sent {
         let bds = in_short(&race, variant, |event| {
-            event.ends_with(" hurt") || event.contains(" loses ")
+            event.ends_with(" hurt") || event.contains(" loses ") || event.contains(" holds ")
         });
-        let ours = short(&play(&race, sent).0);
-        if bds != BTreeSet::from([ours.clone()]) {
+        let (seen, _) = play(&race, sent);
+        let ours = short(&seen);
+        if !bds.contains(&ours) {
             failures.push(format!("{variant}: BDS {bds:?}, ours {ours:?}"));
+        }
+        let first = seen
+            .iter()
+            .find_map(|event| event.split(' ').next()?.parse::<i64>().ok());
+        let on_time = match (race.first_seen.get(variant), first) {
+            (Some(bds), Some(ours)) => bds.abs_diff(ours) <= 1,
+            (bds, ours) => bds.is_none() && ours.is_none(),
+        };
+        if !on_time {
+            let bds = race.first_seen.get(variant);
+            failures.push(format!(
+                "{variant}: BDS begins at {bds:?}, ours at {first:?}"
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

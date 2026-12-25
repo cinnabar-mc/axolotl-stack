@@ -20,31 +20,6 @@
 - **WHEN** an attack is routed and the tick has not run yet
 - **THEN** it is in its player's queue and its target is unharmed
 
-### Requirement: Inbound packets are bounded per session and per tick
-Each joined session SHALL have its own inbound queue of 512 packets. The tick loop MUST route at most 64 packets per session per tick, in arrival order, and MUST defer the rest to later ticks, never drop them. Sessions MUST be visited latest joiner first on every tick, the order of the player pass. A session whose queue is full MUST stop reading until a tick makes room. A client that has sent over 512 packets more than 64 per 50 ms of real time MUST be sent `Disconnect` (`Kicked`, "Too many packets.").
-
-#### Scenario: Burst over the per-tick budget
-- **WHEN** one session delivers 70 packets before a tick
-- **THEN** the first 64 are routed that tick and the remaining 6 are routed, in order, on the next tick
-
-#### Scenario: Each session has its own budget and queue
-- **WHEN** one session's queue is full and another session sends a packet
-- **THEN** only the full session waits, and the other session's packet is routed
-
-#### Scenario: Rotating first session
-- **WHEN** two sessions both have queued packets on consecutive ticks
-- **THEN** the first session does not rotate: the one that joined last is routed first on each of those ticks
-
-#### Scenario: Flooding client
-- **WHEN** a client sends 700 packets at once
-- **THEN** the server logs `Too many inbound packets; closing noisy connection` and the client receives a `Disconnect` with reason `Kicked` and message "Too many packets."
-
-#### Scenario: Slow server
-- **WHEN** the tick loop stands still for a minute while a client sends 3 packets every 50 ms
-- **THEN** the client is not a flooder: its session stops reading once 512 packets wait, and they are routed in order when the ticks come back
-
-Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `MAX_PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, `InboundGate::receive`, `FloodGauge`), crates/unastar/src/network/inbound/tests.rs (`a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `a_full_queue_holds_back_its_own_session_only`, `a_slow_tick_holds_an_honest_client_back_without_a_flood`, `a_flood_is_judged_by_the_clock`), crates/unastar/src/network/tests.rs (`a_flood_of_packets_is_refused_with_a_reason`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
-
 ### Requirement: Placement uses the server's held stack
 A placement SHALL take the block from the server's stack in the hotbar slot the click names, if the named item is there, else in the selected slot; never from the item named in the packet. It MUST be refused when that slot is empty, over its stack size, not a block, or when the block would intersect the placing player. In survival an accepted placement MUST consume exactly one item. The world and inventory MUST change only after plugin dispatch, with inventory and game mode re-checked at commit.
 
@@ -87,7 +62,28 @@ Each tick the server SHALL empty each player's queue up to its last `PlayerAuthI
 - **WHEN** a client sends attacks ten ticks apart and no input, then one input
 - **THEN** all of them are carried out in that tick and at most one of them hurts, since the hurt window counts from the tick an attack is carried out in
 
+#### Scenario: Viewers see switches and hits in their order
+- **WHEN** a player attacks, selects another slot and sends an input
+- **THEN** its viewers are told of the hit before the new hand; after four switches of one player in a tick they are told only of the hand it ends the tick with
+
 Evidence: crates/unastar/src/server/game/packet_apply.rs, crates/unastar/src/server/game/packet_order_replay.rs, crates/unastar/src/server/game/testdata/pvp-race-*.jsonl
+
+### Requirement: What follows a break or a placement sees it done
+After an accepted placement or a completed survival break, that player's later block actions of the tick SHALL wait for the next one, when the plugins have seen it and it is done or refused. They MUST be carried out in order, before what the player sent since, with the slot that was selected when it was their turn; a click with the slot it names. At most 64 MUST wait; the client of one that is dropped SHALL be sent the blocks it concerns.
+
+#### Scenario: Five blocks in one burst
+- **WHEN** clicks that place five blocks, each on the one before, arrive in one tick with their inputs
+- **THEN** all five are placed within five ticks and five items are used up
+
+#### Scenario: A plugin refuses the first
+- **WHEN** a plugin cancels the first of two such placements
+- **THEN** the second places nothing, no item is used up and the client is sent its inventory
+
+#### Scenario: Another tool after a break
+- **WHEN** a break is followed in the same tick by a switch to a pickaxe, the start of another break, and a switch away
+- **THEN** the second break begins in the next tick, with the pickaxe
+
+Evidence: crates/unastar/src/server/game/blocks.rs (`apply_block_actions`), crates/unastar/src/server/game/packet_apply_tests.rs (`every_block_of_a_burst_is_placed`, `a_burst_ends_with_the_block_a_plugin_refuses`, `what_follows_a_break_keeps_its_slot`)
 
 ### Requirement: A use and a click are done with the slot they name
 A use of an item in the air and a click on a block SHALL be done with the server's stack in the hotbar slot the packet names, if the named item is there. Otherwise a use SHALL be done with the held item, and a click MUST place nothing. An attack that names another slot or item than the held one MUST do nothing.

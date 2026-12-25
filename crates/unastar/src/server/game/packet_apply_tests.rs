@@ -35,6 +35,32 @@ fn input() -> PlayerAuthInputPacket {
     input
 }
 
+/// The input that starts to break the block at `at`.
+fn break_input(at: IVec3) -> PlayerAuthInputPacket {
+    let mut start = input();
+    start.player_block_actions = Some(vec![PlayerBlockActionData {
+        player_action_type: EnumsPlayerActionType::Startdestroyblock,
+        position: BlockPos {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+        },
+        facing: 4,
+    }]);
+    start
+}
+
+fn count(h: &mut Replay, slot: usize) -> u8 {
+    let player = h.player;
+    let main = &h.world().get::<MainInventory>(player).unwrap().0;
+    main.item(slot).unwrap().count
+}
+
+fn is(h: &mut Replay, at: IVec3, name: &str) -> bool {
+    let there = crate::server::game::blocks::block_at(h.world(), (at.x, at.y, at.z));
+    there == BlockRegistry::vanilla().default_state_id_by_name(name)
+}
+
 fn switch(slot: u8) -> MobEquipmentPacket {
     MobEquipmentPacket {
         slot,
@@ -76,6 +102,11 @@ fn tick(h: &mut Replay) {
 /// A click on top of `on` with `item`, 16 of it, in hotbar slot `slot`, as a client says
 /// it.
 fn click(slot: i32, item: &str, on: IVec3) -> InventoryTransactionPacket {
+    click_with(slot, item, 16, on)
+}
+
+/// [`click`] with `count` of the item.
+fn click_with(slot: i32, item: &str, count: u8, on: IVec3) -> InventoryTransactionPacket {
     let mut click = ItemUseInventoryTransaction {
         action_type: Used::Place,
         face: 1,
@@ -83,7 +114,7 @@ fn click(slot: i32, item: &str, on: IVec3) -> InventoryTransactionPacket {
         ..Default::default()
     };
     (click.position.x, click.position.y, click.position.z) = (on.x, on.y, on.z);
-    click.item = wire_item(&stack(item, 16), BlockNetworkIds::Hashed).unwrap();
+    click.item = wire_item(&stack(item, count), BlockNetworkIds::Hashed).unwrap();
     InventoryTransactionPacket {
         transaction: Transaction::ItemUseInventoryTransaction(Box::new(click)),
         ..Default::default()
@@ -298,16 +329,7 @@ fn a_break_is_begun_with_the_tool_switched_to_before_it() {
         let mut h = replay();
         h.set(at, "minecraft:stone");
         h.put(1, stack("minecraft:diamond_pickaxe", 1));
-        let mut start = input();
-        start.player_block_actions = Some(vec![PlayerBlockActionData {
-            player_action_type: EnumsPlayerActionType::Startdestroyblock,
-            position: BlockPos {
-                x: at.x,
-                y: at.y,
-                z: at.z,
-            },
-            facing: 4,
-        }]);
+        let start = break_input(at);
         if switch_first {
             h.route(switch(1).into());
             h.route(start.into());
@@ -354,4 +376,124 @@ fn what_waits_is_small() {
 fn the_latest_joiner_goes_first() {
     let (first, second) = (PlayerPackets::joined(), PlayerPackets::joined());
     assert!(second.turn() < first.turn());
+}
+
+/// Who bridges through a hitch clicks on blocks that are placed only once the plugins have
+/// seen them, and names one item less each time: every click finds the block before it.
+#[test]
+fn every_block_of_a_burst_is_placed() {
+    let on = IVec3::new(2, -61, 0);
+    for blocks in [2, 5] {
+        let mut h = replay();
+        h.put(0, stack("minecraft:cobblestone", 16));
+        for placed in 0..blocks {
+            let on = on + IVec3::Y * i32::from(placed);
+            h.route(click_with(0, "minecraft:cobblestone", 16 - placed, on).into());
+            h.route(input().into());
+        }
+        // Meanwhile another slot is selected.
+        h.route(switch(1).into());
+        h.route(input().into());
+        for _ in 0..blocks {
+            h.tick();
+        }
+        for placed in 0..blocks {
+            let at = on + IVec3::Y * (i32::from(placed) + 1);
+            assert!(
+                is(&mut h, at, "minecraft:cobblestone"),
+                "{placed} of {blocks}"
+            );
+        }
+        assert_eq!(count(&mut h, 0), 16 - blocks);
+        assert_eq!(slot(&mut h), 1);
+    }
+}
+
+/// A plugin refuses the first block of a burst: the second click has nothing to stand on,
+/// its client is told so, and the player builds on with all of its items.
+#[test]
+fn a_burst_ends_with_the_block_a_plugin_refuses() {
+    use crate::ecs::events::{EventBuffer, ServerEvent};
+    let on = IVec3::new(2, -61, 0);
+    let mut h = replay();
+    h.put(0, stack("minecraft:cobblestone", 16));
+    h.route(click(0, "minecraft:cobblestone", on).into());
+    h.route(click_with(0, "minecraft:cobblestone", 15, on + IVec3::Y).into());
+    h.route(input().into());
+    tick(&mut h);
+    let events = h.world().resource_mut::<EventBuffer>().drain();
+    let mut placements = events
+        .into_iter()
+        .filter(|event| matches!(event, ServerEvent::BlockPlace { .. }));
+    let first = placements.next().expect("the first click");
+    assert!(placements.next().is_none(), "the second waits");
+    crate::server::game::reject_block_event(h.world(), &first);
+    h.drain();
+    h.tick();
+    let [_, items, _] = told(&mut h, on + IVec3::Y);
+    assert!(items > 0, "it is told what it has");
+    for up in 1..=2 {
+        assert!(is(&mut h, on + IVec3::Y * up, "minecraft:air"));
+    }
+    assert_eq!(count(&mut h, 0), 16);
+
+    h.route(click(0, "minecraft:cobblestone", on).into());
+    h.route(input().into());
+    h.tick();
+    assert!(is(&mut h, on + IVec3::Y, "minecraft:cobblestone"));
+}
+
+/// What follows a break waits for the next tick, and is then done with the slot that was
+/// selected when it was its turn: a break with its tool, a click with the slot it names.
+#[test]
+fn what_follows_a_break_keeps_its_slot() {
+    let (grass, stone) = (IVec3::new(2, -60, 0), IVec3::new(2, -60, 1));
+    let on = IVec3::new(2, -61, -1);
+    let mut h = replay();
+    h.set(grass, "minecraft:short_grass");
+    h.set(stone, "minecraft:stone");
+    h.put(0, stack("minecraft:cobblestone", 16));
+    h.put(1, stack("minecraft:diamond_pickaxe", 1));
+    h.put(2, stack("minecraft:dirt", 16));
+    h.route(break_input(grass).into());
+    h.route(click(0, "minecraft:cobblestone", on).into());
+    h.route(input().into());
+    h.route(switch(1).into());
+    h.route(break_input(stone).into());
+    h.route(switch(2).into());
+    h.route(input().into());
+    h.tick();
+    assert!(is(&mut h, grass, "minecraft:air"));
+    assert!(
+        is(&mut h, on + IVec3::Y, "minecraft:air"),
+        "the click waits"
+    );
+    assert_eq!(slot(&mut h), 2);
+    h.tick();
+    assert!(is(&mut h, on + IVec3::Y, "minecraft:cobblestone"));
+    assert_eq!([0, 2].map(|slot| count(&mut h, slot)), [15, 16]);
+    h.tick();
+    let player = h.player;
+    let progress = h.world().get::<BreakingState>(player).unwrap().progress;
+    // One input with the pickaxe (8 / 1.5 / 30) and one with dirt in hand.
+    assert!(progress > 0.15, "{progress}");
+}
+
+/// Who is kicked does nothing more, although its connection closes a little later.
+#[test]
+fn the_kicked_do_nothing_more() {
+    let on = IVec3::new(2, -61, 0);
+    let mut h = replay();
+    h.put(0, stack("minecraft:cobblestone", 16));
+    h.route(click(0, "minecraft:cobblestone", on).into());
+    h.route(switch(3).into());
+    h.route(input().into());
+    let player = h.player;
+    h.world()
+        .entity_mut(player)
+        .insert(crate::command::exec::Kicked);
+    h.tick();
+    assert_eq!(waiting(&mut h), 0);
+    assert_eq!(slot(&mut h), 0);
+    assert!(is(&mut h, on + IVec3::Y, "minecraft:air"));
 }

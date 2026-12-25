@@ -30,6 +30,9 @@ alone.
 - [x] 2.8 A use and a click are done with the slot their packet names, if its item is there (`switch-use`, `switch-place`); a placement remembers it until the plugins have seen it
 - [x] 2.9 Commands run before everything the players did, also one sent after an input (`command-after-input`); `CommandOrder` is gone. Stack requests are carried out on arrival (`switch-stack`)
 
+- [x] 2.10 What follows a break or a placement in its tick waits until that is done, with its slot (`blocks::WaitingBlockActions`)
+- [x] 2.11 Viewers are told of a hand when the switch is carried out, four times a tick at most and then at its end
+
 ## 3. The rest
 
 - [x] 3.1 Two sessions of every kind are the fixtures and are replayed (`packet_order_replay.rs`)
@@ -38,7 +41,7 @@ alone.
 
 ## 4. Close the change
 
-- [ ] 4.1 `InboundQueues::drain_tick`: the rotation decides nothing any more; remove it with its test and its scenario
+- [x] 4.1 `InboundQueues::drain_tick` keeps rotating: it decides who comes first among what is applied on arrival (two players' requests at one chest), where BDS's order across players is not measured and a fixed one would always favour the same player
 - [ ] 4.2 `packet_order_bench` in release with 100 players; numbers into design.md
 - [ ] 4.3 `player.combat` and `player.movement` rows; archive into `server-authority`; the command-order solution note stale
 

@@ -18,9 +18,10 @@
 //!   packet for its armour, so it cannot be the one to tell.
 //!
 //! Either way viewers are shown the server's item, never the one a client
-//! names, and at most one packet of each kind a tick, however often a client
-//! scrolls its hotbar or swaps armour. The packets' slots are the ones a client sends for its hotbar and the ones BDS sends
-//! for a mob's off hand (`entity::mob::gear::replicate`); how BDS names them
+//! names, and at most one packet of each kind a tick, however often a client swaps
+//! armour; of its hand they are told at once for the first few switches of a tick
+//! (`server::game::packet_apply`) and then once at its end. The packets' slots are
+//! the ones a client sends for its hotbar and the ones BDS sends for a mob's off hand (`entity::mob::gear::replicate`); how BDS names them
 //! for a player was not measured.
 
 use bevy_ecs::prelude::*;
@@ -201,6 +202,42 @@ impl Default for HandReport {
             ticks_left: 2,
             sent: None,
         }
+    }
+}
+
+/// `player`'s switch of the hand is carried out: its viewers are told now, so that they
+/// see it before the hits that follow and after those that went before, as on BDS 1.26.51
+/// (`pvp-race-switch-attack`).
+pub fn show_hand(world: &mut World, player: Entity) {
+    if world.get::<HandReport>(player).is_none() {
+        return;
+    }
+    let (Some(items), Some(config)) = (
+        world.get_resource::<ItemRegistryResource>(),
+        world.get_resource::<ServerConfigResource>(),
+    ) else {
+        return;
+    };
+    let (Some(slot), Some(main), Some(runtime_id)) = (
+        world.get::<HeldSlot>(player).map(|held| held.0),
+        world.get::<MainInventory>(player),
+        world.get::<RuntimeEntityId>(player).map(|id| id.0),
+    ) else {
+        return;
+    };
+    let item = main.0.item(usize::from(slot));
+    let item = item.map_or_else(WireItem::default, |stack| {
+        shown(stack, &items.0, config.0.block_network_ids)
+    });
+    let packet = hand_packet(runtime_id, &item, slot, 0);
+    for &viewer in crate::entity::player_life::player_viewers(world, player) {
+        if let Some(session) = world.get::<PlayerSession>(viewer) {
+            let _ = session.send(packet.clone());
+        }
+    }
+    // The end of the tick tells them only what has changed since.
+    if let Some(mut report) = world.get_mut::<HandReport>(player) {
+        report.sent = Some((slot, item));
     }
 }
 

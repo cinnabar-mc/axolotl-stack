@@ -115,7 +115,9 @@ impl GameServer {
                     == jolyne::valentine::types::EnumsPlayerActionType::Changedimensionack
                 {
                     exchange::acknowledged(world, entity);
-                } else if !exchange::arriving(world, entity) {
+                } else if super::movement::does_something(&pk.action)
+                    && !exchange::arriving(world, entity)
+                {
                     packet_apply::queue(world, entity, Step::Toggle(pk.into()));
                 }
             }

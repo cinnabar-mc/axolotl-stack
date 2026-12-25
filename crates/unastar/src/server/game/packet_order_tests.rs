@@ -15,11 +15,12 @@ use std::collections::{BTreeMap, HashMap};
 
 use jolyne::valentine::types::{
     EnumsItemUseOnActorInventoryTransactionActionType as OnActorAction,
-    ItemUseInventoryTransaction, ItemUseOnActorInventoryTransaction,
+    EnumsPlayerActionType as PlayerAction, ItemUseInventoryTransaction,
+    ItemUseOnActorInventoryTransaction,
 };
 use jolyne::valentine::{
     AnimatePacket, EnumsPlayerAuthInputPacketPayloadInputData as Flag, InteractPacket,
-    InventoryTransactionPacket,
+    InventoryTransactionPacket, PlayerActionPacket,
 };
 
 use super::*;
@@ -43,6 +44,9 @@ pub(super) struct Fixture {
     pub(super) sent: BTreeMap<String, Vec<Sent>>,
     /// The sounds the bystander heard from the race tick on, by variant.
     pub(super) heard: BTreeMap<String, Vec<McpePacketData>>,
+    /// The first client tick from the race on in which the bystander was told of a hit or
+    /// of a hand, by variant.
+    pub(super) first_seen: BTreeMap<String, i64>,
 }
 
 pub(super) fn fixture(text: &str) -> Fixture {
@@ -50,10 +54,22 @@ pub(super) fn fixture(text: &str) -> Fixture {
     let header: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     let mut sent: BTreeMap<String, Vec<Sent>> = BTreeMap::new();
     let mut heard: BTreeMap<String, Vec<McpePacketData>> = BTreeMap::new();
+    let mut first_seen: BTreeMap<String, i64> = BTreeMap::new();
     for line in lines {
         let row: serde_json::Value = serde_json::from_str(line).unwrap();
         if row["dir"] != "c2s" {
-            let in_race = (0..=16).contains(&row["rel"].as_i64().unwrap());
+            let rel = row["rel"].as_i64().unwrap();
+            let in_race = (0..=16).contains(&rel);
+            if in_race
+                && row["player"] == "C"
+                && ["ActorEventPacket", "MobEquipmentPacket"]
+                    .iter()
+                    .any(|name| row["name"] == *name)
+            {
+                let variant = row["variant"].as_str().unwrap().to_owned();
+                let first = first_seen.entry(variant).or_insert(rel);
+                *first = rel.min(*first);
+            }
             if in_race && row["player"] == "C" && row["name"] == "LevelSoundEventPacket" {
                 heard
                     .entry(row["variant"].as_str().unwrap().to_owned())
@@ -74,6 +90,7 @@ pub(super) fn fixture(text: &str) -> Fixture {
         header,
         sent,
         heard,
+        first_seen,
     }
 }
 
@@ -480,6 +497,12 @@ fn what_a_player_does_waits_and_the_rest_does_not() {
             ..Default::default()
         })
     };
+    let player_action = |action| {
+        McpePacketData::PlayerActionPacket(PlayerActionPacket {
+            action,
+            ..Default::default()
+        })
+    };
     let animate = |action| {
         McpePacketData::AnimatePacket(AnimatePacket {
             action,
@@ -514,6 +537,8 @@ fn what_a_player_does_waits_and_the_rest_does_not() {
                 )),
                 McpePacketData::MobEquipmentPacket(Default::default()),
                 McpePacketData::BlockPickRequestPacket(Default::default()),
+                player_action(PlayerAction::Startsneaking),
+                player_action(PlayerAction::Startdestroyblock),
             ],
         ),
         (
@@ -521,6 +546,8 @@ fn what_a_player_does_waits_and_the_rest_does_not() {
             vec![
                 interact(InteractAction::Interactupdate),
                 animate(AnimateAction::Criticalhit),
+                player_action(PlayerAction::Startjump),
+                player_action(PlayerAction::Respawn),
             ],
         ),
     ] {

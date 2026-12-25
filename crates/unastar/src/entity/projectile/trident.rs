@@ -31,7 +31,7 @@ use super::{LaunchSpec, ProjectileFlight, ProjectileItem, Stuck, launch_with, pi
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    GameMode, Health, OnGround, PhysicsBody, Player, Position, Rotation, Velocity,
+    GameMode, Health, MainInventory, OnGround, PhysicsBody, Player, Position, Rotation, Velocity,
 };
 use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::Hit;
@@ -48,7 +48,7 @@ use crate::item::enchant::durability_damage;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::may_hurt;
 use crate::server::game::durability::{max_durability, wear};
-use crate::server::game::item_use::{give_or_drop, set_slot};
+use crate::server::game::item_use::{ItemUsing, give_or_drop, set_slot};
 use crate::server::game::player_box;
 use crate::world::weather::{lightning, sky};
 
@@ -89,6 +89,7 @@ pub struct Returning;
 #[component(storage = "SparseSet")]
 pub struct RiptideReady {
     until: u64,
+    level: u8,
 }
 
 /// The player spins until this tick.
@@ -156,7 +157,9 @@ fn arm(world: &mut World, player: Entity, level: u8, ticks: u64) {
     let until = now(world) + ticks;
     if let Some(mut motion) = world.get_mut::<PlayerMotion>(player) {
         motion.riptide.arm(level);
-        world.entity_mut(player).insert(RiptideReady { until });
+        world
+            .entity_mut(player)
+            .insert(RiptideReady { until, level });
     }
 }
 
@@ -164,6 +167,36 @@ fn arm(world: &mut World, player: Entity, level: u8, ticks: u64) {
 pub fn disarm(world: &mut World, player: Entity) {
     if let Some(mut motion) = world.get_mut::<PlayerMotion>(player) {
         motion.riptide.disarm();
+    }
+}
+
+/// The trident `player` draws may have been moved or swapped since its copy was armed for
+/// it: without one of that level in its slot the next input starts no spin, or the push
+/// would be free, or paid for with a lesser trident. After a release there is nothing to
+/// look for: it is paid for.
+pub(crate) fn disarm_without_trident(world: &mut World, player: Entity) {
+    let (Some(ready), Some(using)) = (
+        world.get::<RiptideReady>(player).copied(),
+        world.get::<ItemUsing>(player).copied(),
+    ) else {
+        return;
+    };
+    let drawn = world
+        .get::<MainInventory>(player)
+        .and_then(|main| main.0.item(usize::from(using.slot)))
+        .filter(|stack| stack.item_id() == TRIDENT)
+        .map(riptide);
+    if drawn != Some(ready.level) {
+        disarm(world, player);
+    }
+}
+
+/// [`disarm_without_trident`] for everybody who draws one.
+pub(crate) fn disarm_all_without_trident(world: &mut World) {
+    let mut ready = world.query_filtered::<Entity, With<RiptideReady>>();
+    let ready: Vec<Entity> = ready.iter(world).collect();
+    for player in ready {
+        disarm_without_trident(world, player);
     }
 }
 
@@ -317,18 +350,15 @@ pub(super) fn landed(
     }
 }
 
-/// System (exclusive, right after the inputs and before anything else a player asks
-/// for): a spin that an input started lets go of the trident and wears it, if its
-/// release did not come first. Later in the tick the player may have moved the trident
-/// or use something else.
-pub fn pay_for_spins(world: &mut World) {
-    let mut ready = world.query_filtered::<(Entity, &PlayerMotion), With<RiptideReady>>();
-    let launched: Vec<Entity> = ready
-        .iter(world)
-        .filter(|(_, motion)| motion.riptide.has_launched())
-        .map(|(player, _)| player)
-        .collect();
-    for player in launched {
+/// Right after `player`'s inputs and before anything else it asks for: a spin that an
+/// input started lets go of the trident and wears it, if its release did not come first.
+/// Later in the tick the player may have moved the trident or use something else.
+pub fn pay_for_spin(world: &mut World, player: Entity) {
+    let launched = world.get::<RiptideReady>(player).is_some()
+        && world
+            .get::<PlayerMotion>(player)
+            .is_some_and(|motion| motion.riptide.has_launched());
+    if launched {
         crate::server::game::item_use::ranged::let_go_of_trident(world, player);
         take_launched(world, player);
     }

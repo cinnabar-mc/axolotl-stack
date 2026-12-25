@@ -47,6 +47,7 @@ use crate::entity::components::{HeldSlot, MainInventory};
 use crate::entity::mob::interaction::actions::{MobActionQueue, apply_mob_actions};
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::{motion, pvp};
+use crate::entity::projectile::trident;
 
 /// Ticks what a player did waits for its next input: 30 seconds. BDS 1.26.51 kept
 /// attacks for the 440 ticks they were recorded for; the end is ours.
@@ -146,8 +147,14 @@ pub struct PlayerPackets {
     since: u64,
     /// The tick the last input came in.
     heard: u64,
+    /// The tick viewers were last told of its hand in, and how often.
+    hands: (u64, u8),
     owed: Owed,
 }
+
+/// How many switches of one player and tick its viewers are told of as they happen. Who
+/// scrolls faster is shown what it ends with; the limit is ours.
+const SHOWN_HANDS: u8 = 4;
 
 /// What a client has to be told because something it did was dropped: it has shown the
 /// result already, and nothing else would take that back.
@@ -204,6 +211,7 @@ impl PlayerPackets {
             queue: PlayerQueue::default(),
             since: 0,
             heard: 0,
+            hands: (0, 0),
             owed: Owed::default(),
         }
     }
@@ -236,6 +244,14 @@ impl PlayerPackets {
             let nothing = Step::Toggle(PlayerActionPacket::default());
             let _ = self.queue.arrive(Timing::Input, nothing);
         }
+    }
+
+    fn may_show_hand(&mut self, tick: u64) -> bool {
+        if self.hands.0 != tick {
+            self.hands = (tick, 0);
+        }
+        self.hands.1 = self.hands.1.saturating_add(1);
+        self.hands.1 <= SHOWN_HANDS
     }
 
     /// Everything goes: the player is somewhere else now.
@@ -272,6 +288,7 @@ pub fn apply_client_packets(world: &mut World) {
     super::blocks::resume_block_actions(world);
     run(world, super::movement::begin_inputs);
     run(world, super::inventory::apply_inventory);
+    trident::disarm_all_without_trident(world);
 
     let mut players = world.query::<(Entity, &PlayerPackets)>();
     let mut turns: Vec<(Reverse<u64>, Entity)> = players
@@ -284,6 +301,7 @@ pub fn apply_client_packets(world: &mut World) {
         take_turn(world, player);
     }
     apply_moves(world);
+    run(world, motion::settle_moves);
     // What was put into a domain's queue by something else than a player's.
     apply_mob_actions(world);
     apply_uses(world);
@@ -292,6 +310,13 @@ pub fn apply_client_packets(world: &mut World) {
 
 /// Everything `player` sent up to its last input.
 fn take_turn(world: &mut World, player: Entity) {
+    // Who is kicked is gone, although its connection closes a little later.
+    if world.get::<crate::command::exec::Kicked>(player).is_some() {
+        if let Some(mut packets) = world.get_mut::<PlayerPackets>(player) {
+            packets.clear();
+        }
+        return;
+    }
     while let Some(turn) = world
         .get_mut::<PlayerPackets>(player)
         .and_then(|mut packets| packets.queue.next_input())
@@ -320,7 +345,9 @@ fn act(world: &mut World, player: Entity, step: Step) {
         }
         return;
     }
-    if world.get_entity(player).is_err() {
+    if world.get_entity(player).is_err()
+        || world.get::<crate::command::exec::Kicked>(player).is_some()
+    {
         return;
     }
     match step {
@@ -344,26 +371,26 @@ fn act(world: &mut World, player: Entity, step: Step) {
             });
         }
         Step::Click(click) => {
-            let slot = NamedSlot::of_click(&click).and_then(|slot| slot.held_by(world, player));
-            with_slot(world, player, slot, |world| {
-                if let Some(mut queue) = world.get_resource_mut::<BlockPacketQueue>() {
-                    queue.0.push((player, BlockAction::BlockClick(click)));
-                }
-                super::blocks::apply_block_actions(world);
-            });
+            if let Some(mut queue) = world.get_resource_mut::<BlockPacketQueue>() {
+                queue.0.push((player, BlockAction::BlockClick(click)));
+            }
+            super::blocks::apply_block_actions(world);
         }
         Step::Hand(action) => {
             if let Some(mut queue) = world.get_resource_mut::<InventoryPacketQueue>() {
                 queue.0.push((player, action));
             }
             run(world, super::inventory::apply_inventory);
-        }
-        Step::Toggle(action) => {
-            if let Some(mut moves) = world.get_resource_mut::<MovementPacketQueue>() {
-                moves.0.push((player, MovementInput::PlayerAction(action)));
+            trident::disarm_without_trident(world, player);
+            let tick = now(world);
+            let shows = world
+                .get_mut::<PlayerPackets>(player)
+                .is_some_and(|mut packets| packets.may_show_hand(tick));
+            if shows {
+                super::appearance::equipment::show_hand(world, player);
             }
-            apply_moves(world);
         }
+        Step::Toggle(action) => super::movement::apply_player_action(world, player, &action),
     }
 }
 
@@ -382,7 +409,7 @@ impl NamedSlot {
         }
     }
 
-    fn of_click(click: &ItemUseInventoryTransaction) -> Option<Self> {
+    pub(super) fn of_click(click: &ItemUseInventoryTransaction) -> Option<Self> {
         let slot = u8::try_from(click.slot)
             .ok()
             .filter(|slot| *slot < HOTBAR)?;
@@ -396,7 +423,7 @@ impl NamedSlot {
     /// the slot they name, whatever slot is selected (BDS 1.26.51). When something else or
     /// nothing is there, which no capture has, a use is done with what the player holds,
     /// and a click places nothing (`blocks::click_names_held_stack`).
-    fn held_by(self, world: &World, player: Entity) -> Option<u8> {
+    pub(super) fn held_by(self, world: &World, player: Entity) -> Option<u8> {
         let inventory = world.get::<MainInventory>(player)?;
         let there = inventory.0.item(usize::from(self.slot))?.item()?;
         (there.network_id() == i32::from(self.item)).then_some(self.slot)
@@ -430,11 +457,22 @@ pub(super) fn with_slot(
 }
 
 /// The inputs handed over so far, with what each brings along: the state they leave the
-/// player in, the trident a spin takes, the blocks they break.
+/// player in, the trident a spin takes, the blocks they break. Costs as much as there
+/// are players among them, not on the server: a client can ask for it often.
 fn apply_moves(world: &mut World) {
-    run(world, super::movement::apply_movement);
-    run(world, motion::settle_moves);
-    crate::entity::projectile::trident::pay_for_spins(world);
+    let mut moved: Vec<Entity> = world
+        .get_resource::<MovementPacketQueue>()
+        .map(|moves| moves.0.iter().map(|(player, _)| *player).collect())
+        .unwrap_or_default();
+    if !moved.is_empty() {
+        moved.sort_unstable();
+        moved.dedup();
+        run(world, super::movement::apply_movement);
+        for player in moved {
+            motion::settle(world, player);
+            trident::pay_for_spin(world, player);
+        }
+    }
     super::blocks::apply_block_actions(world);
 }
 

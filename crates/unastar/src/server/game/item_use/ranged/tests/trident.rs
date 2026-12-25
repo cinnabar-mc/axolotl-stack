@@ -202,6 +202,38 @@ fn a_spin_is_the_release() {
     assert!(!spin(&mut r));
 }
 
+/// The push is paid for with the trident that was drawn: moved away or swapped for a
+/// lesser one before the input that would start the spin, it gives none.
+#[test]
+fn a_trident_moved_away_gives_no_push() {
+    use crate::entity::projectile::trident::disarm_all_without_trident;
+    let drawn = trident(&[(Enchantment::Riptide, 3)]);
+    for (swapped_for, spins) in [
+        (drawn.clone(), true),
+        (trident(&[(Enchantment::Riptide, 1)]), false),
+        (trident(&[]), false),
+        (ItemStack::empty(), false),
+    ] {
+        let mut r = range(&[]);
+        r.wield(drawn.clone(), 0.0);
+        let player = r.player;
+        let eye = r.world().get::<Position>(player).unwrap().0;
+        r.world()
+            .entity_mut(player)
+            .insert(PlayerMotion::spawned(eye));
+        let water = IVec3::new(4, 64, 2);
+        crate::server::game::blocks::set_block(r.world(), water, *blocks::WATER, false);
+        r.send(UseRequest::UseAir);
+        r.ticks(13);
+        let world = r.world();
+        let mut main = world.get_mut::<MainInventory>(player).unwrap();
+        main.0.set_item(0, swapped_for).unwrap();
+        disarm_all_without_trident(world);
+        let mut motion = world.get_mut::<PlayerMotion>(player).unwrap();
+        assert_eq!(motion.riptide.launch(0.0, 0.0).is_some(), spins);
+    }
+}
+
 #[test]
 fn channeling_calls_lightning_only_in_a_storm() {
     use crate::world::weather::{Weather, WeatherState, set_weather};

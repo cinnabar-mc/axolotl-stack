@@ -786,8 +786,8 @@ impl GameServer {
                 .after(packet_apply::apply_client_packets),
         );
         // Riders that sneak or ask to leave get off, and what the inputs of the others
-        // mean for their mounts. What players tell NPCs, whose commands run before the
-        // players' own.
+        // mean for their mounts. What players tell NPCs, whose commands run after the
+        // players' own: those are carried out on arrival.
         ecs.world_mut()
             .init_resource::<crate::entity::mob::mounts::steer::DriverInputs>();
         ecs.schedule_mut().add_systems(

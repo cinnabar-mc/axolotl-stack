@@ -56,7 +56,8 @@ pub enum Timing {
 /// stack requests (a swap overtakes an attack that waits and changes what it hits with),
 /// inputs, attacks, uses in the air, clicks on blocks and hotbar switches. The other
 /// things a player does with what it holds (letting a bow go, using a mob, picking a
-/// block) wait with them, or they would overtake a switch or a use sent before them.
+/// block, sneaking by an action of its own) wait with them, or they would overtake a
+/// switch or a use sent before them.
 pub fn timing(packet: &McpePacketData) -> Timing {
     match packet {
         McpePacketData::PlayerAuthInputPacket(_) => Timing::Input,
@@ -74,6 +75,11 @@ pub fn timing(packet: &McpePacketData) -> Timing {
         McpePacketData::MobEquipmentPacket(_)
         | McpePacketData::BlockPickRequestPacket(_)
         | McpePacketData::ActorPickRequestPacket(_) => Timing::WithNextInput,
+        McpePacketData::PlayerActionPacket(action)
+            if super::movement::does_something(&action.action) =>
+        {
+            Timing::WithNextInput
+        }
         McpePacketData::InventoryTransactionPacket(packet) => match &packet.transaction {
             Transaction::ItemUseOnActorInventoryTransaction(_) => Timing::WithNextInput,
             Transaction::ItemUseInventoryTransaction(click)

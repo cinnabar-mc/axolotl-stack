@@ -118,7 +118,8 @@ fn queue(world: &mut World, player: Entity, input: NpcInput) {
     }
 }
 
-/// System (exclusive, `PacketApplySet`, before the players' commands).
+/// System (exclusive, `PacketApplySet`, after the players' own commands, which are
+/// carried out on arrival, and before the console's).
 pub fn apply_npc_inputs(world: &mut World) {
     let inputs = std::mem::take(&mut world.get_resource_or_init::<NpcInputs>().0);
     // Opening a dialogue anew does not let a player answer twice in a tick.

@@ -1373,11 +1373,11 @@ Commands follow BDS 1.26.51 (`src/command/`):
   (so `/stop`, `/op`, `/deop`, `/allowlist`, `/permission`, `/save` work there);
   like BDS, each answer is one log record (messages one per line, `ERROR` when
   the command failed), printed in English from the vanilla `en_US.lang`.
-- **Order:** a player's command request that arrives before that player's
-  inputs of the tick runs before them, so a `/setblock` sent just before an
-  input is in place for it, as on BDS
-  (`src/server/game/command_order_tests.rs`). A request that arrives after an
-  input runs after all of the tick's inputs.
+- **Order:** a player's command runs on arrival, before everything the players
+  did that waits for an input, so a `/setblock` is in place for that player's
+  inputs of the tick, also for one sent just before it, as on BDS
+  (`src/server/game/command_order_tests.rs`). The console's lines run after the
+  players' inputs.
 
 Every command BDS advertises is implemented except `/packstack` and `/ride`
 (and the Editor's `/editor-allowlist`); these stay advertised exactly as BDS
@@ -1831,10 +1831,10 @@ of `docs/quirks/bds.md`.
 |---|---|---|
 | Checks: dead attacker, immune victim (creative, spectator), the `pvp` rule, held slot and item, claimed position within 6, reach 6.7 / 12 between positions | done | sweep; no facing or wall check (strict entity interactions off, as BDS's default) |
 | Damage: weapon, Sharpness, Strength and Weakness, crit x 1.5 (falling, off the ground, no Blindness or Slow Falling), no difficulty scaling | done | sweep |
-| Victim: armour with toughness, Protection, Resistance, then the hurt window (arrival ticks, excess hit pushes and restarts it) | done | sweep |
+| Victim: armour with toughness, Protection, Resistance, then the hurt window (counted from the tick an attack is carried out in; an excess hit pushes and restarts it) | done | sweep |
 | Knockback: half the victim's velocity kept, netherite resistance, the sprint and Knockback second push | done | sweep; the victim's velocity is the one its client reported (no server-side player simulation yet) |
 | Feedback: `SetLastHurtBy`, crit and magic-crit `Animate`, the attack sound a tick later to all but the attacker | done | sweep |
-| Order: attacks after their player's input of the tick, and different players' attacks in one tick | not done | needs packets applied in BDS's order (decision 0045); ignored tests |
+| Order: an attack with its player's next input, after what was sent before it; players latest joiner first | done | race captures replayed by `server/game/packet_order_replay.rs` (decisions 0045, 0155) |
 | Shields and totems of undying | partial | BDS shield and totem captures of `/damage` hits (`server/game/item_use/shield_totem_tests.rs`); a player's blocked hit is not measured; open points in the `minecraft:shield` and `minecraft:totem_of_undying` rows of `docs/parity/items.toml` |
 | Mace smash | done | not measured above a jump's fall, which is a plain crit; numbers from the Minecraft Wiki |
 
