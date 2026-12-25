@@ -60,6 +60,8 @@ struct Grid {
     layers: HashMap<IVec3, u32>,
     stone_floor: Option<i32>,
     washed: Vec<(IVec3, u32, LiquidKind)>,
+    /// Where blocks were written while the engine ran, in order.
+    written: Vec<IVec3>,
 }
 
 impl Grid {
@@ -69,6 +71,7 @@ impl Grid {
             layers: HashMap::new(),
             stone_floor,
             washed: Vec::new(),
+            written: Vec::new(),
         }
     }
 
@@ -124,6 +127,7 @@ impl BlockSource for Grid {
 
 impl UpdateTarget for Grid {
     fn write(&mut self, pos: IVec3, state: u32) {
+        self.written.push(pos);
         self.set(pos, state);
     }
 
@@ -630,6 +634,99 @@ fn water_flowing_beside_or_onto_powder_hardens_it() {
         }
         assert_eq!(grid.read(powder).0, "red_concrete", "water from {source}");
     }
+}
+
+/// The corner of the sheets below.
+const CORNER: IVec3 = IVec3::new(0, -60, 0);
+
+/// A square sheet of `block`, `side` blocks wide, under a sheet of still
+/// water: every block set and none updated yet, as `/fill` leaves them before
+/// its block updates.
+fn sheet_under_water(side: i32, block: &str) -> Grid {
+    let (block, water) = (id(block), id("minecraft:water"));
+    let mut grid = Grid::new(None);
+    for x in 0..side {
+        for z in 0..side {
+            let pos = CORNER + IVec3::new(x, 0, z);
+            grid.set(pos, block);
+            grid.set(pos + IVec3::Y, water);
+        }
+    }
+    grid
+}
+
+/// Hardens a whole sheet of `block` from the update of its corner, as
+/// `live::note_change` runs it.
+fn harden_sheet(side: i32, block: &str, hardened: &str) {
+    let mut grid = sheet_under_water(side, block);
+    let mut liquids = engine();
+    if !liquids.soak(&mut grid, CORNER) {
+        liquids.changed(&mut grid, CORNER);
+    }
+    let hardened = id(hardened);
+    for x in 0..side {
+        for z in 0..side {
+            let pos = CORNER + IVec3::new(x, 0, z);
+            assert_eq!(grid.block_at(pos), Some(hardened), "{block} at {pos}");
+        }
+    }
+    let blocks = usize::try_from(side * side).unwrap();
+    assert_eq!(grid.written.len(), blocks, "each block hardens once");
+}
+
+/// Every block that hardens wakes the next one: 16,384 in a row here, up to
+/// 32,761 after one `/fill`. Nested calls overflow the 1 MiB stack, which
+/// aborts the process.
+#[test]
+fn one_update_hardens_a_whole_sheet_without_nesting() {
+    for (block, hardened) in [
+        ("minecraft:red_concrete_powder", "minecraft:red_concrete"),
+        ("minecraft:lava", "minecraft:obsidian"),
+    ] {
+        // Loads the block tables on this thread's stack.
+        harden_sheet(2, block, hardened);
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(move || harden_sheet(128, block, hardened))
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+}
+
+/// What a hardening block causes is done before the next of its neighbours is
+/// woken, and all its neighbours are woken before its block updates run.
+#[test]
+fn hardening_goes_on_from_the_block_that_hardened_last() {
+    let written = |grid: &Grid| -> Vec<(i32, i32)> {
+        let offsets = grid.written.iter().map(|pos| *pos - CORNER);
+        offsets.map(|offset| (offset.x, offset.z)).collect()
+    };
+    let mut grid = sheet_under_water(3, "minecraft:red_concrete_powder");
+    assert!(engine().soak(&mut grid, CORNER));
+    assert_eq!(
+        written(&grid),
+        [
+            (0, 0),
+            (0, 1),
+            (0, 2),
+            (1, 2),
+            (1, 1),
+            (1, 0),
+            (2, 0),
+            (2, 1),
+            (2, 2)
+        ]
+    );
+    // The fence joins the new concrete north of it in a block update.
+    let mut grid = Grid::new(None);
+    for powder in [CORNER, CORNER + IVec3::Z] {
+        grid.set(powder, id("minecraft:red_concrete_powder"));
+        grid.set(powder + IVec3::Y, id("minecraft:water"));
+    }
+    grid.set(CORNER + IVec3::NEG_Z, id("minecraft:oak_fence"));
+    assert!(engine().soak(&mut grid, CORNER));
+    assert_eq!(written(&grid), [(0, 0), (0, 1), (0, -1)]);
 }
 
 /// A running server over a stone floor (its top at y = 64) with a watcher

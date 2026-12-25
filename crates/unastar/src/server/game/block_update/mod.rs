@@ -97,6 +97,69 @@ enum Reaction {
     Pop,
 }
 
+/// The neighbour updates a change at `pos` gives the six blocks around it.
+fn around(pos: IVec3) -> [(IVec3, Update); 6] {
+    NEIGHBOURS.map(|offset| {
+        let from = facing_back(offset);
+        (pos + offset, Update::Neighbour { from })
+    })
+}
+
+/// The block updates of one change, still to run. A caller that reacts to
+/// each block they change (the liquids) runs them change by change.
+pub(crate) struct Pass {
+    /// The change they come from.
+    pos: IVec3,
+    queue: VecDeque<(IVec3, Update)>,
+    /// Positions the pass may still update.
+    budget: usize,
+}
+
+impl Pass {
+    /// The updates of a change at `pos` that placed nothing there.
+    pub(crate) fn of_change(pos: IVec3) -> Self {
+        Self {
+            pos,
+            queue: around(pos).into(),
+            budget: MAX_UPDATES,
+        }
+    }
+
+    /// Run the updates up to the next block they change, and return its
+    /// position; `None` once none is left.
+    pub(crate) fn next_change<T: UpdateTarget>(&mut self, target: &mut T) -> Option<IVec3> {
+        while let Some((at, update)) = self.queue.pop_front() {
+            if self.budget == 0 {
+                let pos = self.pos;
+                tracing::warn!(?pos, "block updates stopped after {MAX_UPDATES} positions");
+                self.queue.clear();
+                break;
+            }
+            self.budget -= 1;
+            let Some(state) = target.block_at(at) else {
+                continue;
+            };
+            match react(target, at, state, update) {
+                Reaction::Keep => continue,
+                // A shape-only change re-shapes the neighbours without
+                // checking them (BDS leaves a torch standing on a wall whose
+                // post changed).
+                Reaction::Become(next) => {
+                    target.write(at, next);
+                    self.queue
+                        .extend(NEIGHBOURS.map(|offset| (at + offset, Update::Shape)));
+                }
+                Reaction::Pop => {
+                    target.pop(at, state);
+                    self.queue.extend(around(at));
+                }
+            }
+            return Some(at);
+        }
+        None
+    }
+}
+
 /// Run the block updates of a change at `pos`. `placed` gives the block now
 /// at `pos` its own neighbour-dependent state first.
 pub(crate) fn changed<T: UpdateTarget>(target: &mut T, pos: IVec3, placed: bool) {
@@ -118,48 +181,13 @@ pub(crate) fn changed<T: UpdateTarget>(target: &mut T, pos: IVec3, placed: bool)
         }
         queue.push_back((pos, Update::Placed));
     }
-    queue.extend(NEIGHBOURS.map(|offset| {
-        (
-            pos + offset,
-            Update::Neighbour {
-                from: facing_back(offset),
-            },
-        )
-    }));
-    let mut budget = MAX_UPDATES;
-    while let Some((at, update)) = queue.pop_front() {
-        if budget == 0 {
-            tracing::warn!(?pos, "block updates stopped after {MAX_UPDATES} positions");
-            break;
-        }
-        budget -= 1;
-        let Some(state) = target.block_at(at) else {
-            continue;
-        };
-        // A shape-only change re-shapes the neighbours without checking
-        // them (BDS leaves a torch standing on a wall whose post changed).
-        let popped = match react(target, at, state, update) {
-            Reaction::Keep => continue,
-            Reaction::Become(next) => {
-                target.write(at, next);
-                false
-            }
-            Reaction::Pop => {
-                target.pop(at, state);
-                true
-            }
-        };
-        queue.extend(NEIGHBOURS.map(|offset| {
-            let update = if popped {
-                Update::Neighbour {
-                    from: facing_back(offset),
-                }
-            } else {
-                Update::Shape
-            };
-            (at + offset, update)
-        }));
-    }
+    queue.extend(around(pos));
+    let mut pass = Pass {
+        pos,
+        queue,
+        budget: MAX_UPDATES,
+    };
+    while pass.next_change(target).is_some() {}
 }
 
 fn react(blocks: &impl BlockSource, pos: IVec3, state: u32, update: Update) -> Reaction {

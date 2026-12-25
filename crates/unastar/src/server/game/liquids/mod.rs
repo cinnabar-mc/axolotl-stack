@@ -46,7 +46,7 @@ use rand::{Rng, SeedableRng};
 use unastar_data::liquids::{Holds, LiquidBlock, Reaction};
 
 use super::block_update::shape::{CORNERABLE_STAIRS, stair_facing};
-use super::block_update::{self, NEIGHBOURS, UpdateTarget};
+use super::block_update::{NEIGHBOURS, Pass, UpdateTarget};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, MissingBlock, StateValue};
 use crate::registry::collision::Side;
@@ -210,6 +210,29 @@ enum Meets {
     Fills,
     /// The liquid stays out.
     Blocked,
+}
+
+/// What a rewritten block still has to do to the blocks around it, kept on a
+/// stack instead of the call stack: in a sheet of powder or lava under water
+/// every block that hardens wakes the next one, 32,761 deep after one `/fill`.
+enum Work {
+    /// Wake the neighbours of `pos` from `NEIGHBOURS[next]` on.
+    Wake { pos: IVec3, next: usize },
+    /// Run block updates; each block they change wakes its neighbours before
+    /// the updates go on.
+    Update(Pass),
+}
+
+impl Work {
+    fn wake(pos: IVec3) -> Self {
+        Self::Wake { pos, next: 0 }
+    }
+
+    /// After the engine rewrote `pos`: wake the liquids beside it, then run
+    /// the block updates of the change (the last one is done first).
+    fn rewrote(pos: IVec3) -> [Self; 2] {
+        [Self::Update(Pass::of_change(pos)), Self::wake(pos)]
+    }
 }
 
 fn chunk_of(pos: IVec3) -> (i32, i32) {
@@ -394,47 +417,71 @@ impl Liquids {
         }
     }
 
-    /// A block next to `pos` changed (or `pos` itself was rewritten): wake
-    /// the liquid there, hardening lava or concrete powder that now touches
-    /// water.
-    pub(crate) fn neighbour_changed<T: LiquidTarget + ?Sized>(
-        &mut self,
-        target: &mut T,
-        pos: IVec3,
-    ) {
-        let Some(fluid) = Self::fluid(target, pos) else {
-            self.soak(target, pos);
-            return;
+    /// Wake what is at `pos`: lava or concrete powder that touches water
+    /// hardens at once, any other liquid ticks after its delay. Whether it
+    /// hardened (its [`Work::rewrote`] is the caller's to do).
+    fn wake<T: LiquidTarget>(&mut self, target: &mut T, pos: IVec3) -> bool {
+        let fluid = Self::fluid(target, pos);
+        let hardened = match fluid {
+            None => self.soaked(target, pos),
+            Some(fluid) if fluid.kind == LiquidKind::Lava => self.hardened(target, pos, fluid),
+            Some(_) => None,
         };
-        if fluid.kind == LiquidKind::Lava && self.harden(target, pos, fluid) {
-            return;
+        if let Some(next) = hardened {
+            target.write(pos, next);
+            return true;
         }
-        let delay = self.delay(fluid.kind);
-        self.schedule(pos, delay);
+        if let Some(fluid) = fluid {
+            let delay = self.delay(fluid.kind);
+            self.schedule(pos, delay);
+        }
+        false
+    }
+
+    /// Do `work`, the last entry first, and all that comes of it: what a
+    /// block causes is done before the rest of what caused it.
+    fn work<T: LiquidTarget>(&mut self, target: &mut T, mut work: Vec<Work>) {
+        while let Some(next) = work.pop() {
+            match next {
+                Work::Wake { pos, next } => {
+                    let Some(offset) = NEIGHBOURS.get(next) else {
+                        continue;
+                    };
+                    work.push(Work::Wake {
+                        pos,
+                        next: next + 1,
+                    });
+                    let beside = pos + *offset;
+                    if self.wake(target, beside) {
+                        work.extend(Work::rewrote(beside));
+                    }
+                }
+                Work::Update(mut pass) => {
+                    if let Some(at) = pass.next_change(target) {
+                        work.extend([Work::Update(pass), Work::wake(at)]);
+                    }
+                }
+            }
+        }
     }
 
     /// A liquid was placed at `pos` (by its own spread or a bucket): lava
     /// touching water hardens at once, else it ticks after its delay.
-    pub(crate) fn placed<T: LiquidTarget + ?Sized>(&mut self, target: &mut T, pos: IVec3) {
-        self.neighbour_changed(target, pos);
+    pub(crate) fn placed<T: LiquidTarget>(&mut self, target: &mut T, pos: IVec3) {
+        if self.wake(target, pos) {
+            self.rewrote(target, pos);
+        }
     }
 
     /// The block at `pos` changed: wake the liquids beside it.
-    pub(crate) fn changed<T: LiquidTarget + ?Sized>(&mut self, target: &mut T, pos: IVec3) {
-        for offset in NEIGHBOURS {
-            self.neighbour_changed(target, pos + offset);
-        }
+    pub(crate) fn changed<T: LiquidTarget>(&mut self, target: &mut T, pos: IVec3) {
+        self.work(target, vec![Work::wake(pos)]);
     }
 
     /// After the engine rewrote `pos`: wake the liquids beside it and run
     /// the block updates of the change for the other blocks around it.
-    fn rewrote<T: LiquidTarget + ?Sized>(&mut self, target: &mut T, pos: IVec3) {
-        self.changed(target, pos);
-        let mut notify = Notify {
-            target,
-            liquids: self,
-        };
-        block_update::changed(&mut notify, pos, false);
+    fn rewrote<T: LiquidTarget>(&mut self, target: &mut T, pos: IVec3) {
+        self.work(target, Work::rewrote(pos).into());
     }
 
     /// Whether water is above or beside `pos`.
@@ -448,55 +495,50 @@ impl Liquids {
 
     /// Concrete powder at `pos` touching water becomes concrete. Whether it
     /// did.
-    pub(crate) fn soak<T: LiquidTarget + ?Sized>(&mut self, target: &mut T, pos: IVec3) -> bool {
-        let Some(next) = target
-            .block_at(pos)
-            .and_then(|state| self.states.hardened(state))
-        else {
+    pub(crate) fn soak<T: LiquidTarget>(&mut self, target: &mut T, pos: IVec3) -> bool {
+        let Some(next) = self.soaked(target, pos) else {
             return false;
         };
-        if !Self::touches_water(target, pos) {
-            return false;
-        }
         target.write(pos, next);
         self.rewrote(target, pos);
         true
     }
 
-    /// Lava at `pos` touching water above or beside becomes obsidian (a
-    /// source) or cobblestone; over soul soil beside blue ice, basalt.
-    fn harden<T: LiquidTarget + ?Sized>(
-        &mut self,
-        target: &mut T,
+    /// What the block at `pos` becomes when it is concrete powder touching
+    /// water.
+    fn soaked<T: LiquidTarget + ?Sized>(&self, target: &T, pos: IVec3) -> Option<u32> {
+        let next = self.states.hardened(target.block_at(pos)?)?;
+        Self::touches_water(target, pos).then_some(next)
+    }
+
+    /// What the lava `fluid` at `pos` becomes: touching water above or
+    /// beside, obsidian (a source) or cobblestone; over soul soil beside
+    /// blue ice, basalt.
+    fn hardened<T: LiquidTarget + ?Sized>(
+        &self,
+        target: &T,
         pos: IVec3,
         fluid: Fluid,
-    ) -> bool {
+    ) -> Option<u32> {
         let states = &self.states;
-        let next = if Self::touches_water(target, pos) {
-            Some(if fluid.depth == 0 {
+        if Self::touches_water(target, pos) {
+            return Some(if fluid.depth == 0 {
                 states.obsidian
             } else {
                 states.cobblestone
-            })
-        } else {
-            let block = |target: &T, at: IVec3| {
-                target
-                    .block_at(at)
-                    .and_then(|state| target.registry().get_by_runtime_id(state))
-                    .map(|entry| entry.id)
-            };
-            (block(target, pos + IVec3::NEG_Y) == Some(states.soul_soil)
-                && SIDES
-                    .iter()
-                    .any(|offset| block(target, pos + *offset) == Some(states.blue_ice)))
-            .then_some(states.basalt)
+            });
+        }
+        let block = |at: IVec3| {
+            target
+                .block_at(at)
+                .and_then(|state| target.registry().get_by_runtime_id(state))
+                .map(|entry| entry.id)
         };
-        let Some(next) = next else {
-            return false;
-        };
-        target.write(pos, next);
-        self.rewrote(target, pos);
-        true
+        (block(pos + IVec3::NEG_Y) == Some(states.soul_soil)
+            && SIDES
+                .iter()
+                .any(|offset| block(pos + *offset) == Some(states.blue_ice)))
+        .then_some(states.basalt)
     }
 
     /// The cheapest way to a drop from `pos` (Beta-era flow cost): the
@@ -553,7 +595,7 @@ impl Liquids {
 
     /// A liquid of `kind` at `depth` flows into `pos` (if it can): it takes
     /// the place of air or a block it breaks, or fills a liquid layer.
-    fn flow_into<T: LiquidTarget + ?Sized>(
+    fn flow_into<T: LiquidTarget>(
         &mut self,
         target: &mut T,
         pos: IVec3,
@@ -575,7 +617,7 @@ impl Liquids {
     }
 
     /// One liquid tick at `pos`.
-    fn tick<T: LiquidTarget + ?Sized>(&mut self, target: &mut T, pos: IVec3) {
+    fn tick<T: LiquidTarget>(&mut self, target: &mut T, pos: IVec3) {
         let Some(fluid) = Self::fluid(target, pos) else {
             return;
         };
@@ -672,7 +714,7 @@ impl Liquids {
 
     /// Run one game tick: every chunk with ticks due, in a random order, its
     /// due ticks in the order they were scheduled.
-    pub(crate) fn step<T: LiquidTarget + ?Sized>(&mut self, target: &mut T) {
+    pub(crate) fn step<T: LiquidTarget>(&mut self, target: &mut T) {
         self.now += 1;
         self.ranks.clear();
         let mut chunks: Vec<(i32, i32)> = self
@@ -707,35 +749,6 @@ impl Liquids {
             entry.remove();
         }
         Some(pos)
-    }
-}
-
-/// A target whose writes and pops (from block updates the engine runs)
-/// wake the liquids beside them.
-struct Notify<'a, T: ?Sized> {
-    target: &'a mut T,
-    liquids: &'a mut Liquids,
-}
-
-impl<T: LiquidTarget + ?Sized> crate::entity::systems::BlockSource for Notify<'_, T> {
-    fn block_at(&self, pos: IVec3) -> Option<u32> {
-        self.target.block_at(pos)
-    }
-
-    fn registry(&self) -> &BlockRegistry {
-        self.target.registry()
-    }
-}
-
-impl<T: LiquidTarget + ?Sized> UpdateTarget for Notify<'_, T> {
-    fn write(&mut self, pos: IVec3, state: u32) {
-        self.target.write(pos, state);
-        self.liquids.changed(self.target, pos);
-    }
-
-    fn pop(&mut self, pos: IVec3, state: u32) {
-        self.target.pop(pos, state);
-        self.liquids.changed(self.target, pos);
     }
 }
 
