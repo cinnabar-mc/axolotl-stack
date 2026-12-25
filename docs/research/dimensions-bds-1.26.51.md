@@ -574,15 +574,18 @@ So nothing about its owner changes. The hanging is odd, and is BDS's own: the pe
 
 ## Q23: structures (`locate`)
 
-`/locate structure` asked at y 64 from 81 points, 250 blocks apart, within 1,000 blocks of (0, 0), seed 12345. It named 11 fortresses, 22 bastion remnants, 36 ruined portals of the Nether
-and 15 end cities, at most 1,575 blocks from where it was asked. Every question with its answer: `crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_structures.json`.
+`/locate structure` asked at y 64, seed 12345, from 137 points: every 250 blocks out to 1,000 and every 500 blocks out to 2,000 from (0, 0). It named **36 fortresses, 51 bastion
+remnants, 92 ruined portals of the Nether and 33 end cities**. Every question with its answer: `crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_structures.json`
+(each answer's own distance checked against its question).
 
 - The answer is a chunk's corner for a fortress ((-480, -864)) and its **middle** for the others ((-1688, -1432) is 8 mod 16 on both axes). The distance is level, cut down to a whole number.
-- **It is not always the nearest one**: for 9, 35, 20 and 44 of the 81 points another of those found was nearer, by up to 247, 890, 218 and 506 blocks. The list is
+- **It is not always the nearest one**: for 16, 62, 22 and 62 of the 137 points another of those found was nearer. The list is
   therefore what the command says, not proof that nothing else stands there.
 - The answer names the place as `is at block -480, (y?), -864 (537 blocks away)`.
 - A structure of another dimension is not looked for: `No valid structure found within a reasonable distance` for a fortress asked for in the Overworld or the End, and
   for a village or a stronghold in the Nether.
+- `/locate biome` wants the full name: `minecraft:warped_forest` works, `warped_forest` is a syntax error. It does give a height ((32, 127, -672) from (0, 0) in the Nether, 672 blocks away). A biome
+  of another dimension: `Could not find a biome of type minecraft:plains within a reasonable distance`.
 
 ## Q23: more generated terrain (for #198)
 
