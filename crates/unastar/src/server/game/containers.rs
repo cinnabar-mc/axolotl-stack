@@ -242,6 +242,21 @@ pub(super) fn load(world: &mut World, pos: IVec3) -> Option<ContainerKind> {
     Some(kind)
 }
 
+/// The actor of the container at `pos` as it is saved, with what is in it now;
+/// a new one's where none is stored. `None` when no container stands there.
+pub(super) fn saved_actor(world: &World, pos: IVec3) -> Option<zuri_nbt::tag::Compound> {
+    let (kind, _) = kind_at(world, pos)?;
+    let live = world
+        .get_resource::<BlockContainers>()
+        .and_then(|containers| containers.live.get(&pos))
+        .filter(|container| container.kind == kind);
+    if let Some(container) = live {
+        return Some(container.encode());
+    }
+    let stored = super::block_actors::read(world, pos);
+    Some(stored.unwrap_or_else(|| BlockContainer::new(kind, pos).encode()))
+}
+
 /// Write the cached actor at `pos` back into its chunk.
 fn save(world: &mut World, pos: IVec3) {
     let Some(compound) = world

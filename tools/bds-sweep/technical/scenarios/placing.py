@@ -9,11 +9,11 @@ REPO = Path(__file__).resolve().parents[4]
 
 
 def items() -> list[str]:
-    """The items whose `block_placer` row is not verified yet, of those /give knows."""
+    """The items with a `block_placer`, of those /give knows; the verified ones are the control."""
     import json
     rows = tomllib.loads((REPO / 'docs/parity/items.toml').read_text(encoding='utf-8'))
     given = json.loads((REPO / 'crates/unastar-data/data/measured/give_items.json').read_text(encoding='utf-8'))['given']
-    return sorted(name for row, value in rows.items() if row.endswith('/block_placer') and value['status'] != 'verified' and (name := row.rsplit('/', 1)[0]) in given)
+    return sorted(name for row, value in rows.items() if row.endswith('/block_placer') and value['status'] != 'not_applicable' and (name := row.rsplit('/', 1)[0]) in given)
 
 
 def extras() -> dict:

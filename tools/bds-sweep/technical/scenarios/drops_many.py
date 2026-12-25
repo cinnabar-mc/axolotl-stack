@@ -2,7 +2,7 @@
 
 import os
 
-LEAVES = ('oak spruce birch jungle acacia dark_oak mangrove cherry pale_oak azalea azalea_flowered poplar').split()
+LEAVES = ('oak spruce birch jungle acacia dark_oak mangrove cherry pale_oak azalea azalea_flowered red_poplar orange_poplar yellow_poplar').split()
 
 
 def extras() -> dict:
