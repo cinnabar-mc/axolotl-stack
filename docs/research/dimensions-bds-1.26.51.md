@@ -8,7 +8,9 @@ the questions of [bds-questions.md](../../openspec/changes/dimensions/bds-questi
 ## Q1: the exchange of a dimension change (`travel`)
 
 `/execute in ... run tp` from the console with the setup of Q1, twice around (Overworld, Nether, End, Overworld), alike
-each time. The client answered at once and, in this run, without `ServerboundLoadingScreen`. Fixture (three clients, first
+each time. The client answered at once with `ServerboundLoadingScreen` start, `PlayerAction` `ChangeDimensionAck` and
+`ServerboundLoadingScreen` end, both naming the id of the `ChangeDimension`; a run without the two screen packets got the very same
+answers. (No vanilla client was recorded; that order is the public description's.) Fixture (three clients, first
 round): `crates/unastar/src/dimension/travel/testdata/bds-travel.jsonl`, cut by `tools/bds-sweep/dimension_fixture.py`.
 
 What the travelling player gets, in this order:
@@ -19,7 +21,7 @@ What the travelling player gets, in this order:
 | T | `ChangeDimension` | the new dimension; the target's **feet** (0.5, 100, 0.5); `respawn` false; loading screen id 1, 2, 3 ... |
 | T | `LevelEventGeneric` 9801 | the sleeping event, with `overworldPlayerCount` as it is now (to everybody on the server) |
 | T | `Text` | the command's `commands.tp.successVictim` |
-| | *client* | `PlayerAction` `ChangeDimensionAck` |
+| | *client* | its loading screen and `ChangeDimensionAck` |
 | T+1 | `NetworkChunkPublisherUpdate` | still the **old** block position; radius 96 (6 chunks) |
 | T+1 | `AddPlayer` ... | the actors at the target |
 | T+1 | `PlayerAction` `ChangeDimensionAck` | from the server, face 0 |
@@ -31,7 +33,7 @@ What the travelling player gets, in this order:
   publisher update, before `AddPlayer`.
 - **Nothing is sent again**: no attributes, effects, abilities, inventory, own actor data, game rules, spawn position,
   time, rain or `PlayStatus`, although the player had a helmet, Speed II, 13 health and a spawn point and it rained. No
-  `MovePlayer` follows a `/tp` either.
+  `MovePlayer` follows a `/tp` either: a client that takes the position for its eyes gets one `CorrectPlayerMovePrediction`.
 - The runtime and the unique id of the player stay the same.
 - The loading screen ids are one counter for the whole server: the onlooker's own trip before took 0.
 - **Who watched at the start** gets `RemoveActor`, `PlayerLocation` (hidden) and `LocatorBar` in tick T+1.
@@ -54,7 +56,11 @@ From the same captures (sub-chunk request mode, `subchunks_count` 0):
 | an empty column | | | 0 |
 | a floor at y 99 | | | 7 |
 
-The payload is those biome sections and one byte 0. A section like the one below it is the single byte `ff` when it holds one
+`SubChunk` answers count from the same y: a Nether column gives eight entries, y index 0 to 7, all `Success`, both height maps
+"all too high" (its roof is the top of the dimension). In the End, entries of air are `SuccessAllAir`; where part of the chunk is
+void every entry has height map data, and the second map is "all copied", as in the Overworld.
+
+The `LevelChunk` payload is those biome sections and one byte 0. A section like the one below it is the single byte `ff` when it holds one
 biome; Nether sections with several biomes are sent in full, all eight.
 
 ## Q5: Nether portal frames (`frames`)
