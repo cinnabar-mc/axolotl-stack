@@ -166,6 +166,11 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          is not implemented",
     ),
     (
+        ActorComponent::Transient,
+        "keeps the actor out of saved worlds, and projectiles, the only \
+         actors with it that spawn, are never saved",
+    ),
+    (
         ActorComponent::GameEventMovementTracking,
         "emits flap/move/swim game events, which only vibration listeners \
          (sculk sensors, wardens, allays) consume; vibrations are not implemented",
@@ -226,6 +231,7 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorStompTurtleEgg>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
+    inert::<bodies::Transient>(builder)?;
     inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
     inert::<bodies::BehaviorMoveTowardsDwellingRestriction>(builder)?;

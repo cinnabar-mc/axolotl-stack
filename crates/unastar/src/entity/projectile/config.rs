@@ -348,8 +348,7 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
     rules.remove_on_hit = on_hit.remove_on_hit.is_some();
     rules.thrown_potion_effect = on_hit.thrown_potion_effect.is_some();
     rules.douse_fire = on_hit.douse_fire.is_some();
-    // Players' bows only shoot plain arrows (tipped arrows are not
-    // implemented as items); mobs shoot the tipped arrows of their
+    // Tipped arrows only: a player's from its inventory, a mob's by its
     // `minecraft:shooter`.
     rules.arrow_effect = on_hit.arrow_effect.is_some();
     rules.stick_in_ground = on_hit

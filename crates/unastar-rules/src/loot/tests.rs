@@ -83,8 +83,7 @@ fn false_function_guard_does_not_overwrite_an_earlier_count() {
             item_id: "addon:ore".into(),
             count: 3,
             data: 0,
-            nbt: None,
-            enchantments: Vec::new(),
+            ..LootDrop::default()
         }]
     );
 }
@@ -164,8 +163,7 @@ fn burning_actor_uses_borrowed_recipe_identity_and_aux_without_replacing_count()
             item_id: "addon:refined".into(),
             count: 5,
             data: 2,
-            nbt: None,
-            enchantments: Vec::new(),
+            ..LootDrop::default()
         }]
     );
     // A false guard must not require a recipe provider at all.
@@ -182,8 +180,7 @@ fn burning_actor_uses_borrowed_recipe_identity_and_aux_without_replacing_count()
             item_id: "addon:ore".into(),
             count: 5,
             data: 7,
-            nbt: None,
-            enchantments: Vec::new(),
+            ..LootDrop::default()
         }]
     );
 }
@@ -237,8 +234,7 @@ fn missing_furnace_context_is_distinct_from_a_recipe_miss() {
             item_id: "addon:ore".into(),
             count: 5,
             data: 7,
-            nbt: None,
-            enchantments: Vec::new(),
+            ..LootDrop::default()
         }]
     );
 }
@@ -746,4 +742,97 @@ fn an_unknown_enchantment_rejects_the_table_naming_it() {
     )
     .unwrap_err();
     assert!(error.message.contains("unknown enchantment"), "{error}");
+}
+
+/// Luck adds an entry's quality to its weight, once per level, down to never.
+#[test]
+fn luck_weighs_entries_by_their_quality() {
+    struct Lucky(f32);
+    impl LootContext for Lucky {
+        fn tool_item(&self) -> Option<&str> {
+            None
+        }
+        fn enchantment_level(&self, _: crate::ids::Enchantment) -> u8 {
+            0
+        }
+        fn block_state_matches(&self, _: &str, _: &LootStateValue) -> bool {
+            false
+        }
+        fn killed_by_player(&self) -> bool {
+            false
+        }
+        fn looting(&self) -> u8 {
+            0
+        }
+        fn luck(&self) -> f32 {
+            self.0
+        }
+    }
+    let table = pool_table(json!({"rolls": 1, "entries": [
+        {"type": "item", "name": "junk", "weight": 6, "quality": -2},
+        {"type": "item", "name": "treasure", "weight": 2, "quality": 2}
+    ]}));
+    let treasure = |luck| {
+        let tables = LootTables::default();
+        (0..4000)
+            .filter(|seed| {
+                let mut rng = StdRng::seed_from_u64(*seed);
+                roll(&tables, &table, &Lucky(luck), &mut rng).unwrap()[0].item_id == "treasure"
+            })
+            .count()
+    };
+    // 2 of 8, 4 of 8, then only treasure.
+    assert!((880..1120).contains(&treasure(0.0)), "{}", treasure(0.0));
+    assert!((1860..2140).contains(&treasure(1.0)), "{}", treasure(1.0));
+    assert_eq!(treasure(3.0), 4000);
+}
+
+/// A refused map leaves the rest of its pool's rolls alone, and the table says
+/// what it refuses, however deep.
+#[test]
+fn a_refused_map_gives_nothing_and_is_listed() {
+    let map = json!({"type": "item", "name": "minecraft:map", "functions": [
+        {"function": "exploration_map", "destination": "mansion"},
+        {"function": "set_count", "count": 3}
+    ]});
+    let table = decode_table(
+        "test",
+        "test",
+        &json!({"pools": [
+            {"rolls": 1, "entries": [map]},
+            {"rolls": 1, "entries": [{"type": "item", "name": "minecraft:stick"}]},
+            {"rolls": 0, "entries": [{"type": "item", "name": "minecraft:stick", "pools": [
+                {"rolls": 1, "conditions": [{"condition": "inverted", "term": {
+                    "condition": "made_up"
+                }}], "entries": []}
+            ]}]}
+        ]}),
+    )
+    .unwrap();
+    let drops = evaluate(
+        &table,
+        &Context {
+            fire: None,
+            furnace: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(drops.len(), 1);
+    assert_eq!(drops[0].item_id, "minecraft:stick");
+    assert_eq!(
+        Vec::from_iter(table.refused()),
+        ["exploration_map", "made_up"]
+    );
+}
+
+#[test]
+fn an_unknown_potion_rejects_the_table_naming_it() {
+    let error = decode_table(
+        "test",
+        "test",
+        &json!({"pools": [{"entries": [{"type": "item", "name": "minecraft:potion",
+            "functions": [{"function": "set_potion", "id": "lemonade"}]}]}]}),
+    )
+    .unwrap_err();
+    assert!(error.message.contains("lemonade"), "{error}");
 }

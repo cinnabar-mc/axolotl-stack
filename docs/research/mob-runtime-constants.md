@@ -125,4 +125,5 @@ sheep compile (`entity/mob/components/mod.rs` `ACCEPTED_WITHOUT_BEHAVIOUR`):
 `game_event_movement_tracking` (only vibration listeners consume its game
 events), and a `transformation` with more than a target, a fixed delay, a sound
 and kept equipment (the pig's and the mooshroom's run). Removed when leads and
-vibrations land. The iron golem adds `behavior.defend_village_target`, `behavior.move_through_village`, `behavior.move_towards_dwelling_restriction`, `behavior.offer_flower` and `dweller` (villages are not implemented) and `preferred_path` (path searches weigh no block costs).
+vibrations land. The iron golem adds `behavior.defend_village_target`, `behavior.move_through_village`, `behavior.move_towards_dwelling_restriction`, `behavior.offer_flower` and `dweller` (villages are not implemented) and `preferred_path` (path searches weigh no block costs). The fishing hook adds
+`transient` (projectiles are never saved).
