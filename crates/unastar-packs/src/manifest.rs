@@ -231,7 +231,8 @@ mod tests {
             let manifest = manifest(version).unwrap();
             assert_eq!(manifest.version.as_str(), "1.20.3");
             assert_eq!(manifest.version.numbers(), [1, 20, 3]);
-            assert_eq!(manifest.min_engine_version.unwrap().numbers(), [1, 21, 0]);
+            let engine = manifest.min_engine_version.as_ref().unwrap();
+            assert_eq!(engine.numbers(), [1, 21, 0]);
             assert_eq!(manifest.id.as_str(), ID.to_lowercase());
             assert!(manifest.has_module("resources") && !manifest.has_module("data"));
             assert!(manifest.ray_traced && manifest.is_addon);
