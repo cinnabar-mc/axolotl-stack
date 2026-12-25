@@ -1,6 +1,8 @@
 //! The spawn rules of the horse family: herds of one coat on the plains by
 //! day, and a zombie horseman in the dark.
 
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -16,6 +18,18 @@ fn first_herd(
     time: i64,
     difficulty: Difficulty,
 ) -> (GameServer, Vec<Entity>) {
+    first_herd_at_light(identifier, biome, time, difficulty, 0)
+}
+
+/// [`first_herd`] where every floor block has the block light `lit`, from a
+/// layer of light blocks three blocks up as in the BDS run (0: none).
+fn first_herd_at_light(
+    identifier: &str,
+    biome: &str,
+    time: i64,
+    difficulty: Difficulty,
+    lit: u8,
+) -> (GameServer, Vec<Entity>) {
     // Animals need more room than monsters: they are drawn less often.
     let radius = if difficulty == Difficulty::Peaceful {
         6
@@ -27,6 +41,20 @@ fn first_herd(
         ..Terrain::plains(radius)
     };
     let (mut server, mut rx) = monster_server_seeded(&terrain, time, difficulty, 31);
+    if lit > 0 {
+        let lamp = format!("minecraft:light_block_{}", lit + 3);
+        let lamp = BlockRegistry::vanilla()
+            .default_state_id_by_name(&lamp)
+            .expect("a light block of each level");
+        let world = server.ecs.world_mut();
+        for mut chunk in world.query::<&mut ChunkData>().iter_mut(world) {
+            for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+                chunk.inner.set_block(x, GROUND_Y + 4, z, lamp);
+            }
+        }
+        let floor = IVec3::new(0, i32::from(GROUND_Y) + 1, 0);
+        assert_eq!(crate::world::light::block_light(world, floor), lit);
+    }
     let mut rules = server.ecs.world_mut().resource_mut::<NaturalSpawnRules>();
     let own: Vec<usize> = (0..rules.entries.len())
         .filter(|&index| &*rules.entries[index].identifier == identifier)
@@ -101,5 +129,37 @@ fn a_zombie_horseman_spawns_in_the_dark() {
     for (time, difficulty) in [(NOON, Difficulty::Easy), (MIDNIGHT, Difficulty::Peaceful)] {
         let (_, horses) = first_herd(HORSE, "minecraft:plains", time, difficulty);
         assert!(horses.is_empty(), "at {time} on {difficulty:?}");
+    }
+}
+
+/// A zombie horse asks for no block light of 0, as other monsters do: BDS
+/// 1.26.51 spawned one with its rider on floors at 1 and at 7. Its spawn rule
+/// ends at 7.
+#[test]
+fn a_zombie_horseman_spawns_in_the_light_bds_spawned_it_in() {
+    let table: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/light/spawns.json"
+    ))
+    .unwrap();
+    let spawned: BTreeSet<u8> = table["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["kinds"].get("zombie on zombie_horse").is_some())
+        .map(|row| row["feet"].as_u64().unwrap() as u8)
+        .collect();
+    assert!(spawned.len() > 1 && spawned.iter().all(|lit| *lit > 0));
+    for lit in spawned.into_iter().chain([8]) {
+        let (server, horses) = first_herd_at_light(
+            "minecraft:zombie_horse",
+            "minecraft:plains",
+            MIDNIGHT,
+            Difficulty::Normal,
+            lit,
+        );
+        assert_eq!(horses.len(), usize::from(lit < 8), "block light {lit}");
+        for horse in horses {
+            assert_eq!(riders_of(server.ecs.world(), horse).len(), 1);
+        }
     }
 }
