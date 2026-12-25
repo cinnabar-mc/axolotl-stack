@@ -78,15 +78,13 @@ fn thickness(
     let is_merged = |state: u32| {
         entry.state_value(state, "dripstone_thickness") == Some(StateValue::Str("merge"))
     };
+    let opposes = |ahead: u32| hangs(entry, ahead) != hanging;
     let name = match ahead {
         None => "tip",
-        Some(ahead) if hangs(entry, ahead) != hanging => {
-            if is_tip(entry, ahead) && (merge || is_merged(ahead)) {
-                "merge"
-            } else {
-                "tip"
-            }
+        Some(ahead) if opposes(ahead) && is_tip(entry, ahead) && (merge || is_merged(ahead)) => {
+            "merge"
         }
+        Some(ahead) if opposes(ahead) => "tip",
         Some(ahead) if is_tip(entry, ahead) => "frustum",
         Some(_) => match spike_at(blocks, pos + behind.offset(), entry) {
             Some(behind) if hangs(entry, behind) == hanging => "middle",
