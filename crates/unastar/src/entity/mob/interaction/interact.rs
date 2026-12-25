@@ -62,6 +62,7 @@ use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::item::ItemStack;
 use crate::protection::Exploit;
 use crate::registry::collision::Aabb;
+use crate::registry::tables::Tables;
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::vibration::{GameEvent, Vibration, by_actor, emit};
@@ -884,7 +885,7 @@ pub(crate) fn roll_interaction_loot(
     table_name: &str,
 ) -> Vec<ItemStack> {
     use rand::SeedableRng;
-    let Some(table) = unastar_data::loot::get(table_name) else {
+    let Some(table) = Tables::of(world).loot_table(table_name) else {
         warn!(table = %table_name, "interaction loot table is not in the loot registry");
         return Vec::new();
     };
@@ -904,7 +905,7 @@ pub(crate) fn roll_interaction_loot(
     };
     let seed = world.resource_mut::<EntityRandom>().0.r#gen::<u64>();
     let drops = match unastar_rules::loot::roll(
-        unastar_data::loot::vanilla(),
+        Tables::of(world).loot,
         table,
         &ctx,
         &mut rand::rngs::StdRng::seed_from_u64(seed),

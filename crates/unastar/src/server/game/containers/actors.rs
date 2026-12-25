@@ -26,6 +26,7 @@ use crate::entity::mob::mounts::screen::{container_slots, store};
 use crate::entity::mob::state::Dead;
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
+use crate::registry::tables::Tables;
 
 /// Ticks between two items an item hopper takes: four times as many as a
 /// hopper block (BDS 1.26.51,
@@ -171,7 +172,9 @@ pub(crate) fn carried_signal(world: &mut World, pos: IVec3) -> Option<u8> {
 /// when it is first opened; this one when the actor loads, which differs only
 /// for a comparator that nobody opened the cart for.
 pub(crate) fn unpack_carried(world: &mut World, actor: Entity, path: &str, seed: i64) -> bool {
-    let known = unastar_data::loot::get(super::loot_name(path)).is_some();
+    let known = Tables::of(world)
+        .loot_table(super::loot_name(path))
+        .is_some();
     let at = world.get::<Position>(actor).map(|position| position.0);
     let (true, Some(at), Some(mut slots)) = (known, at, container_slots(world, actor)) else {
         return false;

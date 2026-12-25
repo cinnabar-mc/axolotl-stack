@@ -343,6 +343,32 @@ impl ItemRegistry {
         info!(item_registry_rows = self.len(), "Loaded item definitions");
     }
 
+    /// The vanilla items with `documents` in place of theirs, and rows of
+    /// packs: in place of a vanilla row of the same name, or new.
+    pub(super) fn load_addons(
+        &mut self,
+        packs: Vec<ItemData>,
+        documents: Vec<PackItem>,
+    ) -> Result<(), String> {
+        let replaced = |name: &str| documents.iter().any(|item| item.identifier == name);
+        let mut pack_items = unastar_data::item_components::decode_vanilla()
+            .expect("embedded vanilla item documents decode");
+        pack_items.retain(|item| !replaced(&item.identifier));
+        pack_items.extend(documents);
+        let mut packs = packs;
+        let mut rows: Vec<Cow<'static, ItemData>> = unastar_data::items::vanilla()
+            .iter()
+            .map(|vanilla| {
+                let own = packs
+                    .iter()
+                    .position(|row| row.identifier == vanilla.identifier);
+                own.map_or(Cow::Borrowed(vanilla), |own| Cow::Owned(packs.remove(own)))
+            })
+            .collect();
+        rows.extend(packs.into_iter().map(Cow::Owned));
+        self.load_rows(rows, pack_items)
+    }
+
     /// Compile an addon-capable item snapshot before it is shared with gameplay.
     pub fn load(&mut self, rows: Vec<ItemData>, pack_items: Vec<PackItem>) -> Result<(), String> {
         self.load_rows(rows.into_iter().map(Cow::Owned).collect(), pack_items)

@@ -1,4 +1,6 @@
-# Resource packs
+# Packs
+
+## Resource packs
 
 A world's resource packs are offered to everybody who joins, as on BDS 1.26.51. The layout is BDS's:
 
@@ -37,4 +39,24 @@ twice, the world's own folder counts first, then `development_resource_packs`.
 Change the version in the manifest and in the list when a pack changes: clients keep what they downloaded by
 its id and version.
 
-Behaviour packs are not loaded, apart from the functions and dialogues in `worlds/<world>/behavior_packs`.
+## Behaviour packs
+
+Behaviour packs lie in `behavior_packs`, `development_behavior_packs` and `worlds/<world>/behavior_packs`, and
+`worlds/<world>/world_behavior_packs.json` lists those the world uses, in the same form. The same rules and limits
+hold. Of two packs with a document of one name the upper one's counts, and replaces the other whole.
+
+| Folder of a pack | What works |
+|---|---|
+| `loot_tables`, `recipes` | replace vanilla ones, add new ones |
+| `trading` | replace and add economy trade tables |
+| `spawn_rules` | replace those of vanilla entities |
+| `entities` | replace vanilla entities; add entities that name a vanilla class as `runtime_identifier` |
+| `items` | replace vanilla items that have a document in the vanilla pack; add items of `format_version` 1.16.100 or later |
+| `functions`, `dialogue` | of every pack in the world's own folder, listed or not |
+
+New items and entities work in `/give` and `/summon`, by their full names. A document that cannot be used is named in
+the log with its path and left out; a vanilla entity whose replacement is broken stays as it was.
+
+Not supported yet: custom blocks, `player.json`, entities without a vanilla class, spawn rules of new entities, new
+items in the creative menu, spawn eggs, camera presets and splines. Scripts are not planned: see [plugins](plugins.md).
+The log says which components of a new item clients are not told about.

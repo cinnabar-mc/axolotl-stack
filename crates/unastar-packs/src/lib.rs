@@ -2,8 +2,8 @@
 //!
 //! One implementation serves every consumer (architecture §2): datagen and
 //! build scripts, the Bedrock-style worldgen codegen and the server, which finds
-//! the resource packs of its world with it. Gameplay data of behaviour packs is
-//! not read at runtime yet: it is the vanilla data embedded at build time.
+//! the packs of its world with it and lays its behaviour packs over the vanilla
+//! data embedded at build time.
 //!
 //! 1. **Containers** ([`brarchive`], [`json`]): BDS `.brarchive` files and
 //!    JSON with `//` / `/* */` comments.

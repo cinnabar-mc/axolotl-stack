@@ -1,6 +1,7 @@
-//! The resource packs the server offers to everybody who joins: those its
-//! world lists, from the folders BDS 1.26.51 keeps packs in
-//! (`unastar_packs::installed`, `docs/guides/packs.md`).
+//! The packs a world lists, from the folders BDS 1.26.51 keeps packs in
+//! (`unastar_packs::installed`, `docs/guides/packs.md`): the resource packs the
+//! server offers to everybody who joins ([`Offer`]), and the behaviour packs it
+//! lays over its own data ([`behaviour`], `crate::registry::addons`).
 //!
 //! They are read once, when the server starts. A pack that cannot be offered
 //! is named in the log and left out; the others and the server go on.
@@ -16,6 +17,7 @@ use unastar_packs::zip::Limits;
 
 use crate::command::exec::{ActivePack, ActivePacks};
 use crate::config::ServerConfigFile;
+use crate::registry::addons::{self, Addons};
 
 /// The most packs a world offers, and the bytes of all of them together. A
 /// client of ours takes 256 packs and 1 GiB.
@@ -23,6 +25,83 @@ const MAX_PACKS: usize = 64;
 const MAX_TOTAL_BYTES: usize = 512 * 1024 * 1024;
 /// How long a client may take for the packs, besides the transfer.
 const PATIENCE: Duration = Duration::from_secs(300);
+
+/// The game's version: a pack for a newer one is left out.
+const GAME: [u32; 3] = [1, 26, 51];
+
+/// The packs of a `kind` ("resource" or "behavior") that `world` lists,
+/// topmost first, all that are installed, and what is wrong.
+fn listed(root: &Path, world: &Path, kind: &str) -> (Vec<Used>, Vec<Installed>, Vec<String>) {
+    let list = world.join(format!("world_{kind}_packs.json"));
+    let used = match installed::used(&list) {
+        Ok(used) => used,
+        Err(error) => return (Vec::new(), Vec::new(), vec![error.to_string()]),
+    };
+    let (mut packs, mut left_out) = (Vec::new(), Vec::new());
+    if used.is_empty() {
+        return (used, packs, left_out);
+    }
+    // Of a pack that is there twice, the one nearest to the world counts.
+    for folder in [
+        world.join(format!("{kind}_packs")),
+        root.join(format!("development_{kind}_packs")),
+        root.join(format!("{kind}_packs")),
+    ] {
+        let (found, problems) = installed::scan(&folder, &Limits::default());
+        packs.extend(found);
+        left_out.extend(problems.iter().map(ToString::to_string));
+    }
+    (used, packs, left_out)
+}
+
+/// The installed pack `used` names, if it has a module of `module` and is for
+/// this game.
+fn usable<'a>(used: &Used, packs: &'a [Installed], module: &str) -> Result<&'a Installed, String> {
+    let found = installed::find(used, packs)?;
+    let refuse = |reason: String| format!("{}: {reason}", found.path.display());
+    if !found.manifest.has_module(module) {
+        return Err(refuse(format!("has no module of type {module:?}")));
+    }
+    if let Some(version) = &found.manifest.min_engine_version
+        && version.numbers() > GAME
+    {
+        return Err(refuse(format!("is for game version {version} and later")));
+    }
+    Ok(found)
+}
+
+/// The data of the behaviour packs `world` lists, and what was left out.
+pub(super) fn behaviour(root: &Path, world: &Path) -> (Addons, Vec<String>) {
+    let (used, installed, mut left_out) = listed(root, world, "behavior");
+    let mut packs: Vec<addons::Pack> = Vec::new();
+    for used in &used {
+        let read = usable(used, &installed, "data").and_then(|found| {
+            let path = found.path.display().to_string();
+            if packs.iter().any(|pack| pack.path == path) {
+                return Err(format!("{path}: the world lists this pack twice"));
+            }
+            if packs.len() == MAX_PACKS {
+                return Err(format!("{path}: more than {MAX_PACKS} packs"));
+            }
+            let (documents, problems) = found
+                .documents(&addons::FOLDERS, &Limits::default())
+                .map_err(|error| error.to_string())?;
+            if found.manifest.has_module("script") {
+                warn!("{path}: scripts are not supported, the rest of the pack is used");
+            }
+            info!(%path, documents = documents.len(), "Behaviour pack");
+            Ok((addons::Pack { path, documents }, problems))
+        });
+        match read {
+            Ok((pack, problems)) => {
+                packs.push(pack);
+                left_out.extend(problems.iter().map(ToString::to_string));
+            }
+            Err(reason) => left_out.push(reason),
+        }
+    }
+    (Addons::read(packs), left_out)
+}
 
 /// What the world offers, topmost first.
 #[derive(Default)]
@@ -36,28 +115,9 @@ impl Offer {
     /// server at `root`. What was left out is in the second part, one line each.
     pub(super) fn read(root: &Path, world: &Path) -> (Self, Vec<String>) {
         let mut offer = Self::default();
-        let used = match installed::used(&world.join("world_resource_packs.json")) {
-            Ok(used) => used,
-            Err(error) => return (offer, vec![error.to_string()]),
-        };
-        if used.is_empty() {
-            return (offer, Vec::new());
-        }
-        let limits = Limits::default();
-        let mut left_out = Vec::new();
-        let mut packs = Vec::new();
-        // Of a pack that is there twice, the one nearest to the world counts.
-        for folder in [
-            world.join("resource_packs"),
-            root.join("development_resource_packs"),
-            root.join("resource_packs"),
-        ] {
-            let (found, problems) = installed::scan(&folder, &limits);
-            packs.extend(found);
-            left_out.extend(problems.iter().map(ToString::to_string));
-        }
+        let (used, packs, mut left_out) = listed(root, world, "resource");
         for used in &used {
-            if let Err(reason) = offer.add(used, &packs, &limits) {
+            if let Err(reason) = offer.add(used, &packs, &Limits::default()) {
                 left_out.push(reason);
             }
         }
@@ -65,12 +125,9 @@ impl Offer {
     }
 
     fn add(&mut self, used: &Used, packs: &[Installed], limits: &Limits) -> Result<(), String> {
-        let found = installed::find(used, packs)?;
+        let found = usable(used, packs, "resources")?;
         let manifest = &found.manifest;
         let refuse = |reason: &str| format!("{}: {reason}", found.path.display());
-        if !manifest.has_module("resources") {
-            return Err(refuse("is not a resource pack"));
-        }
         let uuid = uuid::Uuid::parse_str(manifest.id.as_str())
             .map_err(|error| refuse(&error.to_string()))?;
         if self.packs.iter().any(|pack| pack.uuid == uuid) {
@@ -115,7 +172,7 @@ impl Offer {
 /// Says in the log what is not offered, and why.
 pub(super) fn log_left_out(left_out: &[String]) {
     for reason in left_out {
-        warn!("Resource pack left out: {reason}");
+        warn!("Pack left out: {reason}");
     }
 }
 
@@ -268,7 +325,7 @@ mod tests {
             ("broken", "invalid JSON"),
             ("broken.mcpack", "not a zip archive"),
             ("empty", "manifest.json"),
-            ("data", "not a resource pack"),
+            ("data", "no module"),
             ("newer", "is version 2.0.0"),
             (missing, "not installed"),
             ("good", "twice"),
@@ -286,6 +343,52 @@ mod tests {
         let (offer, left_out) = server.read();
         assert!(offer.packs.is_empty());
         assert!(left_out[0].contains("world_resource_packs.json"));
+    }
+
+    #[test]
+    fn behaviour_packs_are_read_in_the_worlds_order() {
+        let server = Server::new();
+        let trade = |cost: u32| {
+            format!(
+                r#"{{"tiers": [{{"trades": [{{"wants": [{{"item": "minecraft:emerald", "quantity": {cost}}}],
+                    "gives": [{{"item": "minecraft:apple"}}]}}]}}]}}"#
+            )
+        };
+        server.write(
+            "behavior_packs/a/manifest.json",
+            manifest(IDS[0], "[1, 0, 0]", "data"),
+        );
+        server.write("behavior_packs/a/trading/x.json", trade(1));
+        server.write("behavior_packs/a/scripts/main.js", "no JSON");
+        server.write("behavior_packs/a/entities/broken.json", "{");
+        let newer = manifest(IDS[1], "[1, 0, 0]", "data").replacen(
+            "\"uuid\"",
+            "\"min_engine_version\": [1, 27, 0], \"uuid\"",
+            1,
+        );
+        server.write("behavior_packs/newer/manifest.json", newer);
+        let mut other = Builder::default();
+        let third = manifest(IDS[2], "[1, 0, 0]", "data");
+        other.add("manifest.json", third.as_bytes()).unwrap();
+        other.add("trading/x.json", trade(2).as_bytes()).unwrap();
+        server.write("development_behavior_packs/b.mcpack", other.finish());
+        let used: Vec<String> = [IDS[2], IDS[1], IDS[0]]
+            .iter()
+            .map(|id| format!(r#"{{"pack_id": "{id}", "version": [1, 0, 0]}}"#))
+            .collect();
+        server.write(
+            "worlds/w/world_behavior_packs.json",
+            format!("[{}]", used.join(",")),
+        );
+        let (mut addons, left_out) = behaviour(&server.root, &server.world);
+        assert_eq!(left_out.len(), 1, "{left_out:?}");
+        assert!(left_out[0].contains("newer") && left_out[0].contains("1.27.0"));
+        assert_eq!(addons.problems().len(), 1, "{:?}", addons.problems());
+        assert!(addons.problems()[0].contains("broken.json"));
+        // The first of the list is on top.
+        let expected = serde_json::from_str(&trade(2)).unwrap();
+        let expected = unastar_rules::trade::decode_table("trading/x.json", &expected).unwrap();
+        assert_eq!(addons.tables().trades["trading/x.json"], expected);
     }
 
     /// A pack somebody unpacked with a link in it does not send the file the

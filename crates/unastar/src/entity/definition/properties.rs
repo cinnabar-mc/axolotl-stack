@@ -13,7 +13,7 @@ use jolyne::valentine::types::{
     PropertySyncData, PropertySyncDataPropertySyncFloatEntry, PropertySyncDataPropertySyncIntEntry,
 };
 use serde_json::Value;
-use unastar_data::actor_definitions::{Description, PropertyKind};
+use unastar_data::actor_definitions::{ActorDefinition, Description, PropertyKind};
 use unastar_packs::nbt::{Tag, encode_network_fields};
 use unastar_rules::molang::eval::{self, MolangContext};
 use unastar_rules::molang::{self, Expr, QueryContext, QueryRegistry};
@@ -315,6 +315,13 @@ impl ActorPropertyRegistry {
         }
         packets.extend(descriptors.into_values());
         Ok(Self { layouts, packets })
+    }
+
+    /// Whether [`Self::compile`] takes this definition.
+    pub(crate) fn check(definition: &ActorDefinition) -> Result<(), PropertyError> {
+        PropertyLayout::compile(&definition.description)?
+            .sync_packet(definition.identifier())
+            .map(|_| ())
     }
 
     /// Cold lookup for actor/command/event compilation, never a tick lookup.

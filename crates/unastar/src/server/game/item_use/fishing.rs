@@ -73,6 +73,7 @@ use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT, spawn_item_drop};
 use crate::item::ItemStack;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
+use crate::registry::tables::Tables;
 use crate::server::game::client_packets::permissions::may_hurt;
 use crate::server::game::durability::wear_held;
 use crate::server::game::types::ItemRegistryResource;
@@ -467,7 +468,7 @@ fn roll_catch(world: &World, hook: Entity, luck: u8, rng: &mut StdRng) -> Vec<It
     let Some(name) = world.get::<LootConfig>(hook).map(|loot| &loot.table) else {
         return Vec::new();
     };
-    let Some(table) = unastar_data::loot::get(name) else {
+    let Some(table) = Tables::of(world).loot_table(name) else {
         warn!(table = %name, "Fishing table is not in the loot registry");
         return Vec::new();
     };
@@ -478,7 +479,7 @@ fn roll_catch(world: &World, hook: Entity, luck: u8, rng: &mut StdRng) -> Vec<It
             .map(|items| &*items.0),
         ..LootContext::default()
     };
-    match unastar_rules::loot::roll(unastar_data::loot::vanilla(), table, &context, rng) {
+    match unastar_rules::loot::roll(Tables::of(world).loot, table, &context, rng) {
         Ok(drops) => loot_stacks(world, drops),
         Err(error) => {
             warn!(table = %name, %error, "Fishing table cannot be evaluated");

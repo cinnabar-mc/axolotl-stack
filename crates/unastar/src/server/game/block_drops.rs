@@ -32,6 +32,7 @@ use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::StateValue;
+use crate::registry::tables::Tables;
 use crate::world::rules::GameRules;
 use unastar_rules::loot::{LootDrop, roll};
 
@@ -134,7 +135,7 @@ fn resolve_drops(
         .string_id
         .strip_prefix("minecraft:")
         .unwrap_or(&block.string_id);
-    let table = unastar_data::loot::get(&format!("blocks/{name}"));
+    let table = Tables::of(world).loot_table(&format!("blocks/{name}"));
     let upper = block.state_value(block_runtime_id, "upper_block_bit") == Some(StateValue::Byte(1));
     let Some(table) = table else {
         if upper {
@@ -150,8 +151,9 @@ fn resolve_drops(
         ..LootContext::default()
     };
     let rolled = {
+        let tables = Tables::of(world);
         let mut rng = world.get_resource_or_init::<EntityRandom>();
-        roll(unastar_data::loot::vanilla(), table, &ctx, &mut rng.0)
+        roll(tables.loot, table, &ctx, &mut rng.0)
     };
     match rolled {
         Ok(drops) => loot_stacks(world, drops)

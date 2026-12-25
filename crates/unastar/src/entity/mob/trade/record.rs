@@ -38,6 +38,7 @@ use crate::entity::mob::gear::GearItem;
 use crate::entity::mob::gear::persist::{GearDecodeError, item_nbt, read_item};
 use crate::entity::mob::persistence::ActorDecodeError;
 use crate::item::ItemStack;
+use crate::registry::tables::Tables;
 
 const OFFERS: &str = "Offers";
 const KEPT_OFFERS: &str = "persistingOffers";
@@ -267,7 +268,9 @@ pub fn restore(world: &mut World, mob: Entity, fields: &Fields) -> Result<(), Ac
         .collect::<Result<Vec<_>, _>>()?;
     let requirements = match &config {
         Some(config) if config.path == path => requirements(config),
-        _ => unastar_data::trades::get(&path)
+        _ => Tables::of(world)
+            .trades
+            .get(&*path)
             .map(|table| {
                 let tiers = table.tiers.iter();
                 tiers.map(|tier| tier.total_exp_required).collect()

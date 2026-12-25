@@ -66,7 +66,8 @@ Player storage remains configured separately under `[players]`.
 A `server.properties` of BDS in the working directory sets what `unastar.toml` does not
 ([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The resource packs a world lists in its
 `world_resource_packs.json` are read once at the start and offered at the join
-([docs/guides/packs.md](../../docs/guides/packs.md), `src/server/packs.rs`).
+([docs/guides/packs.md](../../docs/guides/packs.md), `src/server/packs.rs`). Its behaviour packs are laid over the vanilla data
+before the registries freeze (`src/registry/addons`).
 
 ### Rules and protection
 
