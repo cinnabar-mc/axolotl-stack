@@ -3,7 +3,8 @@
 // with a plain block that is pushed into the cell.
 export const options = { spacing: 12, columns: 12, y: -40, first: [24, 24], settle: 40 };
 export const scenarios = {};
-const WAYS = { east: [1, 0, 0, 5], north: [0, 0, -1, 2], up: [0, 1, 0, 1], down: [0, -1, 0, 0] };
+// Sideways the state names the side the piston's back is on.
+const WAYS = { east: [1, 0, 0, 4], north: [0, 0, -1, 3], up: [0, 1, 0, 1], down: [0, -1, 0, 0] };
 const round = (n) => Math.round(n * 1000) / 1000;
 const COMPANY = { cow: ['cow'], chicken: ['chicken'], 'cow and item': ['cow', 'item'], item: ['item'], villager: ['villager_v2'] };
 const step = ([x, y, z], [dx, dy, dz], n) => [x + dx * n, y + dy * n, z + dz * n];
@@ -16,12 +17,12 @@ const scene = (way, who, stop, { gap = 1, front } = {}) => {
   scenarios[`${way}, ${who}, ${stop ?? 'nothing'} ${gap} behind${front ? `, ${front} on the head` : ''}`] = {
     ticks: 130,
     build(c) {
-      // A shaft of glass, so that nothing leaves the row: open where the piston, the cell and what is behind it are.
+      // A shaft of obsidian, which slime cannot take along, so that nothing leaves the row: open where the piston, the cell and what is behind it are.
       c.fill([-5, -5, -5], [5, 5, 5], 'air');
       const ends = [step([0, 0, 0], dir, -2), step([0, 0, 0], dir, first + gap + 2)];
       const low = [0, 1, 2].map((i) => Math.min(ends[0][i], ends[1][i]) - (dir[i] ? 0 : 1));
       const high = [0, 1, 2].map((i) => Math.max(ends[0][i], ends[1][i]) + (dir[i] ? 0 : 1) + (i === 1 && !dy ? 1 : 0));
-      c.fill(low, high, 'glass');
+      c.fill(low, high, 'obsidian');
       for (let n = 1; n < first + gap; n++) {
         const at = step([0, 0, 0], dir, n);
         c.set(at, 'air');
