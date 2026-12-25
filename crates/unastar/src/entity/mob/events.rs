@@ -301,29 +301,23 @@ impl MobFacts<'_> {
 /// and the player's breath (`player_life::breath`) test it at the breathing
 /// point.
 pub(crate) fn under_water_at(world: &World, point: DVec3) -> Option<bool> {
-    Some(liquid_over(world, point)? == Some(crate::registry::block::LiquidKind::Water))
+    let state = world.block_at(point.floor().as_ivec3())?;
+    Some(world.registry().liquid_state(state).is_some_and(|liquid| {
+        liquid.kind == crate::registry::block::LiquidKind::Water && under_surface(point, liquid)
+    }))
 }
 
-/// The liquid `point` is under the surface of, by the rule of
-/// [`under_water_at`] (measured for water only). `None` while the block's
-/// chunk is not loaded.
-pub(crate) fn liquid_over(
-    world: &World,
-    point: DVec3,
-) -> Option<Option<crate::registry::block::LiquidKind>> {
-    let block = point.floor().as_ivec3();
-    let state = world.block_at(block)?;
-    let Some(liquid) = world.registry().liquid_state(state) else {
-        return Some(None);
-    };
+/// Whether `point` is below the surface of the `liquid` that fills its
+/// block, by the rule of [`under_water_at`] (measured for water only).
+pub(crate) fn under_surface(point: DVec3, liquid: crate::registry::block::LiquidState) -> bool {
     let level = if liquid.depth < 8 {
         liquid.depth + 1
     } else {
         1
     };
     let surface =
-        f64::from(block.y) + 1.0 - f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS;
-    Some((point.y < surface).then_some(liquid.kind))
+        point.y.floor() + 1.0 - f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS;
+    point.y < surface
 }
 
 impl FilterContext for MobFacts<'_> {

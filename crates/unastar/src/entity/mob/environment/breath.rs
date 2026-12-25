@@ -4,7 +4,9 @@
 //! The rules are the player's, whose definition runs the same component and
 //! whose air BDS 1.26.51 captures cover (`player_life::breath`), read with
 //! the mob's own settings. Every tick a mob's breathing point (the head,
-//! where `is_underwater` tests too) is in one medium ([`Medium`]):
+//! where `is_underwater` tests too) is in one medium ([`Medium`]). Water
+//! that a block keeps counts, as it does for the mob's motion
+//! ([`cell_liquid`]), unlike in the filter:
 //!
 //! - one it breathes in: `BREATHING` is on and the air refills over
 //!   `inhale_time`; air below zero is 0 first, without refilling that tick.
@@ -36,11 +38,12 @@ use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::BreathableConfig;
 use crate::entity::mob::constants::{MOB_EYE_HEIGHT_RATIO, SUFFOCATION_DAMAGE};
-use crate::entity::mob::events::liquid_over;
+use crate::entity::mob::events::under_surface;
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::constants::DROWNING_DAMAGE;
 use crate::entity::systems::BlockSource;
+use crate::entity::systems::physics::cell_liquid;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
 
@@ -69,7 +72,8 @@ fn medium_at(world: &World, point: DVec3) -> Option<(Medium, u32)> {
     ) {
         return Some((Medium::Bubbles, state));
     }
-    let medium = match liquid_over(world, point)? {
+    let liquid = cell_liquid(world, pos).filter(|liquid| under_surface(point, *liquid));
+    let medium = match liquid.map(|liquid| liquid.kind) {
         Some(LiquidKind::Water) => Medium::Water,
         Some(LiquidKind::Lava) => Medium::Lava,
         None if in_solid(world, point, state) => Medium::Solid,

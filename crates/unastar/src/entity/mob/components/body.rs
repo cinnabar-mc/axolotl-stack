@@ -94,7 +94,8 @@ pub fn register_component_kinds(
     )
 }
 
-fn compile_breathable(b: &body::Breathable) -> Result<BreathableConfig, BodyError> {
+/// Compile a `minecraft:breathable` body.
+pub(crate) fn compile_breathable(b: &body::Breathable) -> Result<BreathableConfig, BodyError> {
     if b.can_dehydrate {
         return Err(BodyError::Dehydrate);
     }

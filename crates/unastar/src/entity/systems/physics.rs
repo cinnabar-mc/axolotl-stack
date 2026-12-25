@@ -25,7 +25,7 @@ use self::contact::BlockContact;
 use crate::entity::components::*;
 use crate::entity::effects::{EffectPhysics, LEVITATION_ACCELERATION, SLOW_FALLING_GRAVITY};
 use crate::registry::BlockRegistry;
-use crate::registry::block::{LiquidKind, LiquidState};
+use crate::registry::block::{BlockId, LiquidKind, LiquidState};
 use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
@@ -71,15 +71,27 @@ pub struct WorldBlocks<'w, 's> {
     registry: Res<'w, BlockRegistryResource>,
 }
 
-impl BlockSource for WorldBlocks<'_, '_> {
-    fn block_at(&self, pos: IVec3) -> Option<u32> {
+impl WorldBlocks<'_, '_> {
+    fn layer_at(&self, pos: IVec3, layer: u8) -> Option<u32> {
         let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
         let chunk = self.chunks.get(self.manager.get_by_coords(cx, cz)?).ok()?;
-        Some(chunk_layer(chunk, pos, 0))
+        Some(chunk_layer(chunk, pos, layer))
+    }
+}
+
+impl BlockSource for WorldBlocks<'_, '_> {
+    fn block_at(&self, pos: IVec3) -> Option<u32> {
+        self.layer_at(pos, 0)
     }
 
     fn registry(&self) -> &BlockRegistry {
         &self.registry.0
+    }
+}
+
+impl LayeredBlocks for WorldBlocks<'_, '_> {
+    fn second_layer_at(&self, pos: IVec3) -> Option<u32> {
+        self.layer_at(pos, 1)
     }
 }
 
@@ -416,10 +428,45 @@ fn item_flotation(
         .map(|_| LiquidKind::Lava)
 }
 
+/// Plants that stand only in water. BDS keeps their water in the second
+/// block layer; the Bedrock-style generator (`builtin::aquatic`) writes them
+/// without it, so they count as water themselves.
+const WATER_PLANTS: [BlockId; 2] = [BlockId::KELP, BlockId::SEAGRASS];
+
+/// The liquid that fills the cell at `pos` for a living body: the block
+/// itself, the water it keeps in the second layer (waterlogged blocks, kelp,
+/// seagrass, bubble columns), or the still water of a plant stored without
+/// it. No capture has a mob in a block that keeps water, so counting it is
+/// provisional; the `is_underwater` filter does not (`mob::events`).
+pub fn cell_liquid(blocks: &impl LayeredBlocks, pos: IVec3) -> Option<LiquidState> {
+    let state = blocks.block_at(pos)?;
+    let registry = blocks.registry();
+    if let Some(liquid) = registry.liquid_state(state) {
+        return Some(liquid);
+    }
+    if state == *crate::world::chunk::blocks::AIR {
+        return None;
+    }
+    if let Some(kept) = blocks
+        .second_layer_at(pos)
+        .and_then(|kept| registry.liquid_state(kept))
+    {
+        return Some(kept);
+    }
+    registry
+        .get_by_runtime_id(state)
+        .is_some_and(|entry| WATER_PLANTS.contains(&entry.block_id()))
+        .then_some(LiquidState {
+            kind: LiquidKind::Water,
+            depth: 0,
+        })
+}
+
 /// The liquid a living body is in: any water (else lava) volume overlapping
-/// its box shrunk by 0.001. A liquid block's surface is `1 - depth/9` above
-/// its base; falling liquid fills the block.
-pub fn living_liquid(blocks: &impl BlockSource, aabb: Aabb) -> Option<LiquidKind> {
+/// its box shrunk by 0.001, the water a block keeps included
+/// ([`cell_liquid`]). A liquid block's surface is `1 - depth/9` above its
+/// base; falling liquid fills the block.
+pub fn living_liquid(blocks: &impl LayeredBlocks, aabb: Aabb) -> Option<LiquidKind> {
     let inner = Aabb::new(
         aabb.min + DVec3::splat(0.001),
         aabb.max - DVec3::splat(0.001),
@@ -430,7 +477,7 @@ pub fn living_liquid(blocks: &impl BlockSource, aabb: Aabb) -> Option<LiquidKind
     for y in min.y..=max.y {
         for x in min.x..=max.x {
             for z in min.z..=max.z {
-                let Some(state) = liquid_at(blocks, IVec3::new(x, y, z)) else {
+                let Some(state) = cell_liquid(blocks, IVec3::new(x, y, z)) else {
                     continue;
                 };
                 let surface = if state.depth >= 8 {
@@ -552,7 +599,7 @@ fn apply_living_drag(
 /// Advance one entity by one tick at its current (pre-lifecycle-update) age.
 /// Returns the new feet position.
 pub fn step_body(
-    blocks: &impl BlockSource,
+    blocks: &impl LayeredBlocks,
     body: &PhysicsBody,
     position: DVec3,
     velocity: &mut DVec3,
@@ -565,7 +612,7 @@ pub fn step_body(
 /// [`step_body`], also returning the liquid a living body travelled in
 /// (sensed before the move; `None` for other models).
 pub fn step_body_sensed(
-    blocks: &impl BlockSource,
+    blocks: &impl LayeredBlocks,
     body: &PhysicsBody,
     position: DVec3,
     velocity: &mut DVec3,
@@ -595,7 +642,7 @@ pub fn step_body_sensed(
 /// `(0.2 - 0.08) × 0.98`). Out of liquids only.
 #[allow(clippy::too_many_arguments)]
 pub fn step_body_with_effects(
-    blocks: &impl BlockSource,
+    blocks: &impl LayeredBlocks,
     body: &PhysicsBody,
     position: DVec3,
     velocity: &mut DVec3,
@@ -644,7 +691,7 @@ struct Moved {
 /// move is blocked horizontally there it leaves the move rising at that
 /// speed, with no gravity or drag that tick.
 fn step_living(
-    blocks: &impl BlockSource,
+    blocks: &impl LayeredBlocks,
     body: &PhysicsBody,
     position: DVec3,
     velocity: &mut DVec3,
@@ -935,6 +982,7 @@ pub(crate) mod tests {
     #[derive(Default)]
     pub(crate) struct TestBlocks {
         pub blocks: HashMap<IVec3, u32>,
+        pub second_layer: HashMap<IVec3, u32>,
         pub unloaded_below: Option<i32>,
     }
 
@@ -976,6 +1024,18 @@ pub(crate) mod tests {
 
         fn registry(&self) -> &BlockRegistry {
             BlockRegistry::vanilla()
+        }
+    }
+
+    impl LayeredBlocks for TestBlocks {
+        fn second_layer_at(&self, pos: IVec3) -> Option<u32> {
+            self.block_at(pos)?;
+            Some(
+                self.second_layer
+                    .get(&pos)
+                    .copied()
+                    .unwrap_or(*crate::world::chunk::blocks::AIR),
+            )
         }
     }
 
@@ -1181,6 +1241,40 @@ pub(crate) mod tests {
             "a full block is too high: {pos}"
         );
         assert!((pos.x - (1.0 - 0.3)).abs() < 1e-9);
+    }
+
+    /// The water a block keeps is water to a living body: in the second
+    /// layer up to its own surface, and in kelp and seagrass without one.
+    #[test]
+    fn the_water_a_block_keeps_is_water_to_a_living_body() {
+        let registry = BlockRegistry::vanilla();
+        let water = registry.get_by_name("minecraft:water").unwrap();
+        let shallow = water
+            .with_state_value(
+                water.default_state_id,
+                "liquid_depth",
+                crate::registry::block::StateValue::Int(6),
+            )
+            .unwrap();
+        let cell = IVec3::new(0, 64, 0);
+        let source = water.default_state_id;
+        for (name, kept, low, high) in [
+            ("minecraft:kelp", None, true, true),
+            ("minecraft:seagrass", None, true, true),
+            ("minecraft:ladder", None, false, false),
+            ("minecraft:ladder", Some(source), true, true),
+            ("minecraft:ladder", Some(shallow), true, false),
+        ] {
+            let mut blocks = TestBlocks::default();
+            blocks.set(cell, name);
+            blocks.second_layer.extend(kept.map(|state| (cell, state)));
+            let wet = |y: f64| {
+                let aabb = Aabb::from_feet(DVec3::new(0.5, y, 0.5), 0.6, 0.3);
+                living_liquid(&blocks, aabb) == Some(LiquidKind::Water)
+            };
+            assert_eq!(wet(64.1), low, "{name} keeping {kept:?}, at its foot");
+            assert_eq!(wet(64.6), high, "{name} keeping {kept:?}, higher up");
+        }
     }
 
     #[test]

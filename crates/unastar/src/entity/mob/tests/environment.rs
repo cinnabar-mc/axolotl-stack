@@ -18,7 +18,8 @@ use crate::entity::components::{
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::effects;
 use crate::entity::mob::ai::MobBrain;
-use crate::entity::mob::components::{KnockbackPower, TeleportConfig};
+use crate::entity::mob::components::body::compile_breathable;
+use crate::entity::mob::components::{KnockbackPower, RandomStrollGoal, TeleportConfig};
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::state::{AttackTarget, Dead, LastHurt};
@@ -208,6 +209,123 @@ fn every_mob_breathes_or_drowns_under_water_by_its_definition() {
             let taken = before - health(world, mob);
             assert_eq!(taken, 2.0f32.min(before), "{identifier}");
         }
+    }
+}
+
+/// Set the block at `pos` with `kept` in its second layer: the water a
+/// waterlogged block keeps.
+fn set_layers(a: &mut Arena, pos: IVec3, state: u32, kept: u32) {
+    use crate::world::ecs::{
+        ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords,
+    };
+    let world = a.world();
+    let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
+    let chunk = world
+        .resource::<ChunkManager>()
+        .get_by_coords(cx, cz)
+        .unwrap();
+    let (x, y, z) = world_to_local_coords(pos.x, pos.y, pos.z);
+    world
+        .get_mut::<ChunkData>(chunk)
+        .unwrap()
+        .inner
+        .set_block_layers(x, y, z, state, Some(kept));
+}
+
+/// Water that a block keeps is water to a mob's breath, in the second layer
+/// or, for the kelp and seagrass the Bedrock-style generator stores without
+/// it, the plant itself: a cow holds its breath there and a mob with the
+/// cod's `minecraft:breathable` breathes. In the same slab without water it
+/// is the other way round. (The cod itself cannot spawn yet.)
+#[test]
+fn mobs_breathe_and_drown_in_kelp_and_waterlogged_blocks() {
+    let cod = unastar_data::actor_definitions::get("minecraft:cod").unwrap();
+    let cod = serde_json::from_value(cod.components["minecraft:breathable"].clone()).unwrap();
+    let cod = compile_breathable(&cod).unwrap();
+    assert!(cod.breathes_water && !cod.breathes_air);
+    let (kelp, seagrass) = (block("minecraft:kelp"), block("minecraft:seagrass"));
+    let (air_state, water) = (block("minecraft:air"), block("minecraft:water"));
+    // A cow's head is in the open lower half of a top slab.
+    let slab = BlockRegistry::vanilla()
+        .get_by_name("minecraft:oak_slab")
+        .unwrap();
+    let slab = slab
+        .with_state_value(
+            slab.default_state_id,
+            "minecraft:vertical_half",
+            StateValue::Str("top"),
+        )
+        .unwrap();
+    for (name, state, kept, wet) in [
+        ("generated kelp", kelp, air_state, true),
+        ("kelp", kelp, water, true),
+        ("generated seagrass", seagrass, air_state, true),
+        ("seagrass", seagrass, water, true),
+        ("a waterlogged slab", slab, water, true),
+        ("a dry slab", slab, air_state, false),
+    ] {
+        for fish in [false, true] {
+            let mut a = floor(317, Difficulty::Normal, GameMode::Creative);
+            let mob = still(&mut a, "minecraft:cow", GROUND);
+            if fish {
+                a.world().entity_mut(mob).insert(cod.clone());
+            }
+            set_layers(&mut a, IVec3::new(0, 65, 0), state, kept);
+            hold(&mut a, mob, GROUND, 1);
+            hold(&mut a, mob, GROUND, 6);
+            let breathes = fish == wet;
+            let world = a.world();
+            assert_eq!(
+                air(world, mob),
+                if breathes { 300 } else { 294 },
+                "{name}, a cod's breath: {fish}"
+            );
+            assert_eq!(
+                flag(world, mob, actor_flags::BREATHING),
+                breathes,
+                "{name}, a cod's breath: {fish}"
+            );
+        }
+    }
+}
+
+/// A cow sunk in a kelp forest, or in corals that keep their water in the
+/// second layer, swims up as in open water, and does not drown.
+#[test]
+fn a_cow_swims_up_through_kelp_and_waterlogged_plants() {
+    let stone = block("minecraft:stone");
+    for (name, kept) in [
+        ("minecraft:kelp", "minecraft:air"),
+        ("minecraft:tube_coral", "minecraft:water"),
+    ] {
+        let (plant, kept) = (block(name), block(kept));
+        // A pit 7 blocks wide from y 53 to 63, full of the plant.
+        let mut a = arena(
+            318,
+            Difficulty::Normal,
+            GameMode::Creative,
+            move |pos| match pos.y {
+                52 => Some(stone),
+                53..=63 if pos.x.abs() > 3 || pos.z.abs() > 3 => Some(stone),
+                53..=63 => Some(plant),
+                _ => None,
+            },
+        );
+        for x in -3..=3 {
+            for y in 53..=63 {
+                for z in -3..=3 {
+                    set_layers(&mut a, IVec3::new(x, y, z), plant, kept);
+                }
+            }
+        }
+        let cow = a.adult("minecraft:cow", DVec3::new(0.5, 56.0, 0.5));
+        a.world().entity_mut(cow).remove::<RandomStrollGoal>();
+        let full = health(a.world(), cow);
+        a.ticks(120);
+        let feet = a.feet(cow);
+        assert!(feet.y > 61.5, "{name}: still sunk at {feet}");
+        a.ticks(280);
+        assert_eq!(health(a.world(), cow), full, "{name}: it drowned");
     }
 }
 

@@ -966,6 +966,7 @@ pub const LEAP_CHANCE: u32 = 5;
 pub const LEAP_HORIZONTAL_SPEED: f64 = 0.4;
 /// ... to which the mob's own horizontal velocity is added this many times
 /// (BDS 1.26.51: 1.2 on both axes of the leap `approach-1` made in mid-air).
+/// One leap of one spider: provisional for every other mob that leaps.
 pub const LEAP_KEEPS: f64 = 1.2;
 
 // --- Teleporting (`minecraft:teleport`, `mob::life::teleport`) ---------------------

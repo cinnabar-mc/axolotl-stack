@@ -6,18 +6,11 @@ use glam::{DVec3, IVec3};
 use unastar_rules::movement::{self, Controls};
 
 use super::super::tests::TestBlocks;
-use super::super::{LayeredBlocks, LivingStep, step_living};
+use super::super::{LivingStep, step_living};
 use super::*;
 use crate::entity::components::FallDistance;
 use crate::entity::player_life::authority::{MotionTable, WorldTerrain};
 use crate::registry::BlockRegistry;
-
-impl LayeredBlocks for TestBlocks {
-    fn second_layer_at(&self, pos: IVec3) -> Option<u32> {
-        self.block_at(pos)
-            .map(|_| *crate::world::chunk::blocks::AIR)
-    }
-}
 
 /// A mob as wide and tall as the player, that climbs as the player does.
 fn mob() -> PhysicsBody {
