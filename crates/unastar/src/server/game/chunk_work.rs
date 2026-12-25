@@ -428,7 +428,7 @@ pub(crate) fn tick_chunks(world: &mut World) {
     let chunks = order.order().to_vec();
     let random_ticks = random_ticks::begin(world);
     let hoppers_move = redstone::hopper_tick(world);
-    operator_blocks::begin(world);
+    operator_blocks::begin(world, &chunks);
     let mut containers = containers::ticking_by_chunk(world);
     let mut campfires = campfire::cooking_by_chunk(world);
     liquids::hold(world);
@@ -469,7 +469,10 @@ pub(crate) fn tick_chunks(world: &mut World) {
 /// What a test does to the world in the turn of a chunk, where its commands run.
 #[cfg(test)]
 #[derive(Resource)]
-pub(crate) struct Meddling(pub(crate) Arc<dyn Fn(&mut World, Column) + Send + Sync>);
+pub(crate) struct Meddling(pub(crate) Meddle);
+
+#[cfg(test)]
+type Meddle = Arc<dyn Fn(&mut World, Column) + Send + Sync>;
 
 /// A tick in which every chunk that ticks does nothing but `work` on what is due.
 #[cfg(test)]

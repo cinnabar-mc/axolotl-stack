@@ -184,7 +184,9 @@ pub(super) fn finish(world: &mut World, frog: Entity, work: MealWork) {
         }
         return;
     }
-    let victim = world.get::<MobKind>(prey).map(|kind| kind.0.actor_type);
+    let victim = world
+        .get::<MobKind>(prey)
+        .and_then(|kind| kind.0.actor_type);
     world.despawn(prey);
     let Some(name) = goal.loot else {
         return;

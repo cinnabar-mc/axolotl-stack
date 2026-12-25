@@ -380,15 +380,18 @@ fn column<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
 }
 
 fn near_water(world: &impl BlockSource, pos: IVec3) -> bool {
-    (-4..=4).any(|dx| {
-        (0..=1).any(|dy| {
-            (-4..=4).any(|dz| {
-                matches!(
-                    block_id(world, pos + IVec3::new(dx, dy, dz)),
-                    Some(BlockId::WATER | BlockId::FLOWING_WATER)
-                )
-            })
-        })
+    around_farmland(pos).any(|at| {
+        matches!(
+            block_id(world, at),
+            Some(BlockId::WATER | BlockId::FLOWING_WATER)
+        )
+    })
+}
+
+/// The cells whose water keeps the farmland at `pos` moist.
+fn around_farmland(pos: IVec3) -> impl Iterator<Item = IVec3> {
+    (-4..=4).flat_map(move |dx| {
+        (0..=1).flat_map(move |dy| (-4..=4).map(move |dz| pos + IVec3::new(dx, dy, dz)))
     })
 }
 
@@ -399,6 +402,10 @@ fn farmland<T: LitTarget>(world: &mut T, pos: IVec3, state: u32) {
             let next = with(world, state, "moisturized_amount", StateValue::Int(7));
             set(world, pos, next);
         }
+        return;
+    }
+    // There may be water in a chunk that is not loaded.
+    if around_farmland(pos).any(|at| world.block_at(at).is_none()) {
         return;
     }
     if moisture > 0 {
@@ -485,8 +492,10 @@ fn is_leaves(id: &str) -> bool {
     id.ends_with("_leaves") || id == "minecraft:azalea_leaves_flowered"
 }
 
-/// Whether a log is at most [`LEAF_RANGE`] steps from `pos` through leaves.
-fn near_log(world: &impl BlockSource, pos: IVec3) -> bool {
+/// Whether a log is at most [`LEAF_RANGE`] steps from `pos` through leaves; `None` when
+/// none is found but the way led into a chunk that is not loaded.
+fn near_log(world: &impl BlockSource, pos: IVec3) -> Option<bool> {
+    let mut all_seen = true;
     let mut seen = std::collections::HashSet::from([pos]);
     let mut frontier = vec![pos];
     for _ in 0..LEAF_RANGE {
@@ -498,15 +507,16 @@ fn near_log(world: &impl BlockSource, pos: IVec3) -> bool {
                     continue;
                 }
                 match named(world, to) {
-                    Some(id) if is_log(id) => return true,
+                    Some(id) if is_log(id) => return Some(true),
                     Some(id) if is_leaves(id) => next.push(to),
-                    _ => {}
+                    Some(_) => {}
+                    None => all_seen &= world.block_at(to).is_some(),
                 }
             }
         }
         frontier = next;
     }
-    false
+    all_seen.then_some(false)
 }
 
 fn leaves<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
@@ -515,7 +525,10 @@ fn leaves<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
     {
         return;
     }
-    if near_log(world, pos) {
+    let Some(near) = near_log(world, pos) else {
+        return;
+    };
+    if near {
         let settled = with(world, state, "update_bit", StateValue::Byte(0));
         world.write(pos, settled);
     } else {

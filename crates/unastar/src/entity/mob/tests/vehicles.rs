@@ -839,6 +839,47 @@ fn a_boat_comes_to_rest_on_water() {
     }
 }
 
+/// `buoyant`: flowing water carries a boat down its stream and leaves it against
+/// the bank; one on still water, or with a player in it, stays.
+#[test]
+fn flowing_water_carries_a_boat_nobody_steers() {
+    for identifier in BOATS {
+        for (flows, driven) in [(true, false), (false, false), (true, true)] {
+            let mut a = world_of(26);
+            for x in 1..=8 {
+                for z in 4..=12 {
+                    a.set_block(IVec3::new(x, 62, z), "minecraft:stone");
+                }
+            }
+            for x in 1..=8 {
+                let depth = if flows { x - 1 } else { 0 };
+                let water = state(
+                    "minecraft:water",
+                    &[("liquid_depth", StateValue::Int(depth))],
+                );
+                for z in 4..=12 {
+                    set_layers(&mut a, IVec3::new(x, 63, z), water, block("minecraft:air"));
+                }
+            }
+            let from = DVec3::new(2.5, SURFACE - 0.42, 8.5);
+            let boat = a.adult(identifier, from);
+            if driven {
+                let player = a.player;
+                mount(a.world(), player, boat, Boarding::Placed).unwrap();
+            }
+            a.ticks(120);
+            let gone = a.feet(boat) - from;
+            let what = format!("{identifier}, flows {flows}, driven {driven}: {gone}");
+            assert!(gone.z.abs() < 1e-3, "{what}");
+            if flows && !driven {
+                assert!((3.0..6.5).contains(&gone.x), "{what}");
+            } else {
+                assert!(gone.x.abs() < 1e-3, "{what}");
+            }
+        }
+    }
+}
+
 /// The definition's own events: over a downward column nobody steers the
 /// boat, after 3 seconds it loses its buoyancy and its seats, and sinks.
 #[test]

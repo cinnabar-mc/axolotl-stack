@@ -387,7 +387,9 @@ fn spawn_mob_with(
     if archetype.native.wither {
         boss::wither::born(world, entity, cause == SpawnCause::Loaded);
     }
-    crate::entity::dragon::born(world, entity, archetype.actor_type);
+    if let Some(class) = archetype.actor_type {
+        crate::entity::dragon::born(world, entity, class);
+    }
     derive_entity(world, entity);
     // What the mob spawned with is what `UpdateAttributes` reports as the
     // defaults; its viewers get every attribute once more after the
@@ -486,16 +488,16 @@ fn spawn_unattached(
             .update(actor_flags::ELDER, true)
             .expect("catalogue flag index");
     }
-    let stand = archetype.actor_type == ActorType::ArmorStand;
+    let stand = archetype.actor_type == Some(ActorType::ArmorStand);
     let metadata = if archetype.projectile {
         // Turned invisible once its definition applies
         // (`projectile::derive_projectile`).
         EntityMetadata::actor_base()
-    } else if let Some(class) = archetype.vehicle {
-        class.actor_data(archetype.actor_type)
-    } else if archetype.actor_type == end_crystal::CRYSTAL {
+    } else if let (Some(class), Some(actor)) = (archetype.vehicle, archetype.actor_type) {
+        class.actor_data(actor)
+    } else if archetype.actor_type == Some(end_crystal::CRYSTAL) {
         end_crystal::actor_data()
-    } else if archetype.actor_type == cushion::CUSHION {
+    } else if archetype.actor_type == Some(cushion::CUSHION) {
         cushion::mark(&mut flags);
         EntityMetadata::actor_base()
     } else {
@@ -525,7 +527,7 @@ fn spawn_unattached(
         }
         if matches!(
             archetype.actor_type,
-            ActorType::VillagerV2 | ActorType::WanderingTrader
+            Some(ActorType::VillagerV2 | ActorType::WanderingTrader)
         ) {
             // The trader classes' summons carry it at 0 (no customer).
             metadata.set_long(jolyne::valentine::actor_data_i_ds::TRADE_TARGET, 0);
@@ -547,7 +549,7 @@ fn spawn_unattached(
         if archetype.native.witch.is_some() {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
         }
-        if archetype.actor_type == ActorType::Warden {
+        if archetype.actor_type == Some(ActorType::Warden) {
             // Of the living mobs' summons only the warden's carries it, at 0.
             metadata.set_int(jolyne::valentine::actor_data_i_ds::HURT, 0);
         }
@@ -560,7 +562,7 @@ fn spawn_unattached(
         if archetype.native.wither {
             boss::wither::actor_data(&mut metadata);
         }
-        if archetype.actor_type == ActorType::EnderDragon {
+        if archetype.actor_type == Some(ActorType::EnderDragon) {
             crate::entity::dragon::actor_data(&mut metadata);
         }
         if archetype.native.slime.is_some() {
@@ -625,7 +627,7 @@ fn spawn_unattached(
         }
         if stand {
             entity.insert(armor_stand::ArmorStand::default());
-        } else if archetype.actor_type != ActorType::EnderDragon {
+        } else if archetype.actor_type != Some(ActorType::EnderDragon) {
             // The dragon thinks for itself (`entity::dragon`).
             entity.insert(ai::MobBrain::default());
         }
@@ -650,12 +652,12 @@ fn spawn_unattached(
         if archetype.native.shell {
             entity.insert(life::shulker::Shell::default());
         }
-        if archetype.actor_type == end_crystal::CRYSTAL {
+        if archetype.actor_type == Some(end_crystal::CRYSTAL) {
             // It only stands there.
             entity.insert(end_crystal::EndCrystal);
             entity.remove::<ai::MobBrain>();
         }
-        if archetype.actor_type == cushion::CUSHION {
+        if archetype.actor_type == Some(cushion::CUSHION) {
             entity.insert(cushion::Cushion);
             entity.remove::<ai::MobBrain>();
         }

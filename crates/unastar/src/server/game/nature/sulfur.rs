@@ -1,18 +1,25 @@
-//! Potent sulfur: dry on land, under water it lets out gas that makes players
-//! sick, over magma it erupts now and then and over lava without end.
+//! Potent sulfur: dry on land, under water it lets out gas that makes who swims there
+//! sick, over magma it erupts now and then and over lava without end. What has its
+//! feet in the column of a geyser is lifted ([`lift`]).
 //!
 //! BDS 1.26.51 stores `dry` whatever state one is set with where there is no
 //! water (`block_updates/support.json`). The rest is not measured: the states,
-//! the depth, the gas and the times are what the Minecraft Wiki describes. A
-//! geyser's push is missing: nothing says how fast it lifts.
+//! the depth, the gas, the times and how high a geyser goes are what the Minecraft
+//! Wiki describes. Nothing says how fast it lifts: mobs and items rise here as fast as
+//! in a bubble column, a player is thrown up again and again.
 
-use bevy_ecs::prelude::{Entity, With, Without, World};
+use std::collections::HashMap;
+
+use bevy_ecs::prelude::{Entity, Has, Mut, Resource, With, Without, World};
 use glam::{DVec3, IVec3};
 
 use super::{block, water_depth};
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{ActiveEffect, EffectType, GameMode, Player, Position};
+use crate::entity::components::{
+    ActiveEffect, EffectType, Effects, GameMode, Player, Position, Velocity,
+};
 use crate::entity::mob::state::Dead;
+use crate::entity::player_life::hurt::launch_player;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, LiquidKind, StateValue};
 use crate::server::game::block_update::world_changed;
@@ -26,6 +33,93 @@ const DEEPEST: i32 = 4;
 /// How far the gas spreads over the water, and how long it makes sick.
 const GAS_REACH: f64 = 3.5;
 const SICK_TICKS: u32 = 80;
+/// Blocks a geyser goes up for each block of water over it.
+const HEIGHT: i32 = 5;
+/// How much faster what is no player gets in a tick, and how fast it rises at most.
+const LIFT: f64 = 0.2;
+const RISE: f64 = 0.7;
+/// How often a player in it is thrown up, in ticks, and how fast.
+const THROW_EVERY: u64 = 10;
+const THROW: f64 = 0.9;
+
+/// The geysers that erupt, and how many blocks over the sulfur each reaches.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct Geysers(HashMap<IVec3, i32>);
+
+/// How far a geyser at `pos` under `height` blocks of water gets: up to the first block
+/// that stops a body.
+fn reach(world: &World, pos: IVec3, height: i32) -> i32 {
+    let free = |up: &i32| {
+        world
+            .block_at(pos + IVec3::Y * *up)
+            .and_then(|state| world.registry().get_by_runtime_id(state))
+            .is_some_and(|block| !block.data.blocks_motion)
+    };
+    (1..=HEIGHT * height).take_while(free).count() as i32
+}
+
+/// System (exclusive, after the blocks' work and before the bodies move): the geysers
+/// lift what has its feet in them.
+pub(crate) fn lift(world: &mut World) {
+    let Some(geysers) = world
+        .get_resource::<Geysers>()
+        .filter(|all| !all.0.is_empty())
+    else {
+        return;
+    };
+    let mut columns: HashMap<(i32, i32), Vec<(i32, i32)>> = HashMap::new();
+    let mut gone = Vec::new();
+    for (&pos, &reach) in &geysers.0 {
+        if block(world, pos) == Some(BlockId::POTENT_SULFUR) {
+            let column = columns.entry((pos.x, pos.z)).or_default();
+            column.push((pos.y, pos.y + reach));
+        } else {
+            gone.push(pos);
+        }
+    }
+    for pos in gone {
+        world.resource_mut::<Geysers>().0.remove(&pos);
+    }
+    let throws = world
+        .get_resource::<TickCounter>()
+        .is_some_and(|ticks| ticks.current.is_multiple_of(THROW_EVERY));
+    let inside = |feet: DVec3| {
+        let cell = feet.floor().as_ivec3();
+        columns.get(&(cell.x, cell.z)).is_some_and(|all| {
+            all.iter()
+                .any(|(low, high)| (low + 1..=*high).contains(&cell.y))
+        })
+    };
+    let mut thrown = Vec::new();
+    let mut bodies = world.query_filtered::<(
+        Entity,
+        &Position,
+        Option<&mut Velocity>,
+        Option<&GameMode>,
+        Has<Player>,
+    ), Without<Dead>>();
+    for (body, at, velocity, mode, player) in bodies.iter_mut(world) {
+        if player {
+            let feet = at.0 - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
+            if throws && mode.is_none_or(GameMode::allows_damage) && inside(feet) {
+                thrown.push(body);
+            }
+        } else if let Some(mut velocity) = velocity.filter(|_| inside(at.0)) {
+            rise(&mut velocity);
+        }
+    }
+    for player in thrown {
+        if crate::entity::riding::mount_of(world, player).is_none() {
+            launch_player(world, player, THROW);
+        }
+    }
+}
+
+fn rise(velocity: &mut Mut<Velocity>) {
+    if velocity.0.y < RISE {
+        velocity.0.y = (velocity.0.y + LIFT).min(RISE);
+    }
+}
 
 /// How many sources of water stand on `pos` with air over them; `None` for
 /// flowing water, too much of it, or none.
@@ -79,6 +173,13 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
         write_block(world, pos, next, false);
         world_changed(world, pos, false);
     }
+    let erupts = open.filter(|_| matches!(name, "erupting" | "continuous"));
+    let reach = erupts.map(|height| reach(world, pos, height));
+    let mut geysers = world.get_resource_or_init::<Geysers>();
+    match reach {
+        Some(reach) => geysers.0.insert(pos, reach),
+        None => geysers.0.remove(&pos),
+    };
     if !wet {
         return;
     }
@@ -90,18 +191,26 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
     }
 }
 
-/// Players in the water around the surface over `pos` get sick.
+/// Players and mobs in the water around the surface over `pos` get sick.
 fn make_sick(world: &mut World, pos: IVec3, height: i32) {
     let surface = pos + IVec3::Y * height;
     let middle = surface.as_dvec3() + DVec3::splat(0.5);
-    let mut players = world
-        .query_filtered::<(Entity, &Position, Option<&GameMode>), (With<Player>, Without<Dead>)>();
-    let near: Vec<_> = players
+    let mut swimmers = world.query_filtered::<(
+        Entity,
+        &Position,
+        Option<&GameMode>,
+        Has<Player>,
+    ), (With<Effects>, Without<Dead>)>();
+    let near: Vec<_> = swimmers
         .iter(world)
-        .filter(|(_, _, mode)| mode.is_none_or(GameMode::allows_damage))
-        .map(|(player, eyes, _)| {
-            let feet = eyes.0 - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
-            (player, feet)
+        .filter(|(_, _, mode, _)| mode.is_none_or(GameMode::allows_damage))
+        .map(|(swimmer, at, _, player)| {
+            let eyes = if player {
+                crate::entity::PLAYER_EYE_HEIGHT
+            } else {
+                0.0
+            };
+            (swimmer, at.0 - DVec3::Y * eyes)
         })
         .filter(|(_, feet)| {
             let off = *feet - middle;
@@ -110,7 +219,7 @@ fn make_sick(world: &mut World, pos: IVec3, height: i32) {
                 && (feet.floor().y as i32 - surface.y).abs() <= DEEPEST
         })
         .collect();
-    for (player, feet) in near {
+    for (swimmer, feet) in near {
         if water_depth(world, feet.floor().as_ivec3()).is_none() {
             continue;
         }
@@ -118,6 +227,6 @@ fn make_sick(world: &mut World, pos: IVec3, height: i32) {
             ambient: true,
             ..ActiveEffect::new(0, SICK_TICKS)
         };
-        crate::entity::effects::give(world, player, EffectType::NAUSEA, sick);
+        crate::entity::effects::give(world, swimmer, EffectType::NAUSEA, sick);
     }
 }

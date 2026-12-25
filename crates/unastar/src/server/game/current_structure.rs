@@ -33,22 +33,22 @@ const INTERVAL: u64 = 80;
 #[component(storage = "SparseSet")]
 pub struct NextTold(u64);
 
+/// A player, where it is and who sees it.
+type Told = (
+    Entity,
+    &'static PlayerSession,
+    &'static Position,
+    Option<&'static ActorViewers>,
+    Option<&'static mut NextTold>,
+);
+
 /// System (`NetworkSendSet`): tell the players whose turn it is.
 pub fn tell_players(
     mut commands: Commands,
     ticks: Res<TickCounter>,
     loaded: Res<ChunkManager>,
     chunks: Query<&ChunkData>,
-    mut players: Query<
-        (
-            Entity,
-            &PlayerSession,
-            &Position,
-            Option<&ActorViewers>,
-            Option<&mut NextTold>,
-        ),
-        With<Player>,
-    >,
+    mut players: Query<Told, With<Player>>,
     sessions: Query<&PlayerSession, With<Player>>,
 ) {
     let next = NextTold(ticks.current + INTERVAL);

@@ -234,7 +234,7 @@ stays in these slots, unseen, until the same screen is opened again; then it can
 villager's death, the next villager and the player's own death with `keepInventory` on [`trade_left`]. A client clears the grid itself before it closes. `/clear` empties the
 cursor and not the grids.
 
-Ours does the same, but swaps with empty slots.
+Ours does the same.
 
 ## How high mobs sit (riders)
 
@@ -282,8 +282,7 @@ anything, and slot 3 × strength + 1 is refused. The rider is sent `UpdateEquip`
 of **2 + 3 × strength** with one, the last of which nobody can use. A refused place is answered `Cannotplaceitem`. (The first `UpdateEquip` of a server also has `Aux` 32767 in the
 accepted item, the later ones do not.)
 
-Ours (`entity/mob/mounts/steer.rs`): the share is `0.4 + 0.5 × charge / 90`, counts one input more, and stays full however long the key is held; a key held during the rest charges as well.
-Caravans and what a llama's slots take agree. Ours sends all of a llama's slots in the `InventoryContent`, BDS 2 or 2 + 3 × strength.
+Ours: the same (`entity/mob/mounts/steer.rs`, `screen.rs`), by the ticks the server heard the key in, not by the inputs it was sent.
 
 ## R1. Two pistons, one gap
 
@@ -693,7 +692,7 @@ Ours: the same in waves, times, places, bell, bar and villagers (`mob/raid/`).
 - **A lost raid** (one session): when the last villager is dead the bar reads `%raid.name - %raid.defeat` for 600 ticks and keeps standing at the health the raiders have
   left.
 
-Ours (#204): nobody joins, a raid is not saved, the horn sounds once a wave, and the bar of a lost raid stands at 0 for 200 ticks.
+Ours: the same, but for what makes raiders join, where ours follows the recorded looks (`mob/raid/mod.rs`).
 
 ### Who sees the bar, and who is a hero
 
@@ -763,7 +762,7 @@ Ours: the same (`server/game/power/`).
 - Ice with fewer frosted neighbours goes faster: a block without any cracks at every step, in a field about half of them at the first (the edge, and one in three of
   the others). When a block melts it takes lonely neighbours along, whatever their stage.
 
-Ours (#211): the same rules, but the first step waits 60 to 120 ticks, and the random tick speed is not looked at.
+Ours: the same (`block_update/frosted_ice.rs`).
 
 ### Light from the side
 

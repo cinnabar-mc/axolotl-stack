@@ -832,6 +832,8 @@ fn think(
 
     if let Some(steer) = states.mount.steer.take() {
         let velocity = steer.travel(&body, movement, goal_jump, jump_power, friction, velocity);
+        // Its look control rests while it is steered: a nod would stay.
+        effects.pitch = Some(0.0);
         return Some(Output {
             yaw: steer.yaw,
             head_yaw: steer.yaw,

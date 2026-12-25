@@ -299,6 +299,44 @@ fn a_locked_seat_turns_its_rider() {
     }
 }
 
+/// `rotation_locked_to_vehicle`: a skeleton on a spider, and the zombies on a
+/// skeleton horse, face where their mount faces, though its seat locks nobody.
+#[test]
+fn a_rider_locked_to_its_vehicle_turns_with_it() {
+    for (rider, vehicle) in [
+        ("minecraft:skeleton", SPIDERS[0]),
+        ("minecraft:husk", "minecraft:skeleton_horse"),
+        ("minecraft:drowned", "minecraft:skeleton_horse"),
+        (ZOMBIE, "minecraft:skeleton_horse"),
+    ] {
+        let mut a = floor(11, Difficulty::Normal, GameMode::Creative);
+        let on = a.adult(vehicle, DVec3::new(4.5, SURFACE, 4.5));
+        let mob = if vehicle == SPIDERS[0] {
+            // Its group brings the skeleton and the seat for it.
+            add_group(&mut a, on, "minecraft:spider_jockey");
+            a.ticks(1);
+            riders_of(a.world(), on)[0]
+        } else {
+            let mob = a.adult(rider, DVec3::new(8.5, SURFACE, 4.5));
+            mount(a.world(), mob, on, Boarding::Placed).unwrap();
+            mob
+        };
+        assert_eq!(identifier(&mut a, mob), rider);
+        let config = a.world().get::<RideableConfig>(on).unwrap();
+        assert_eq!(config.seat(0, 1).unwrap().lock_degrees, None, "{vehicle}");
+        for turn in 0..24 {
+            a.world().get_mut::<Rotation>(on).unwrap().yaw = turn as f32 * 15.0 - 180.0;
+            a.ticks(1);
+            let off = (yaw(&mut a, mob) - yaw(&mut a, on)).rem_euclid(360.0);
+            assert!(
+                !(1e-3..=360.0 - 1e-3).contains(&off),
+                "{rider}: {off} degrees off"
+            );
+            assert_eq!(mount_of(a.world(), mob), Some(on), "{rider}");
+        }
+    }
+}
+
 /// A seat configuration every actor may use, `count` seats at height 1.
 fn open_seats(count: usize) -> RideableConfig {
     let seat = Seat {
@@ -849,7 +887,10 @@ fn a_carrot_on_a_stick_steers_a_saddled_pig_by_the_view() {
     assert_eq!(a.feet(pig), start, "an empty hand steers nothing");
     a.hold("minecraft:carrot_on_a_stick", 1);
     let mut before = yaw(&mut a, pig);
+    // It looked down when it was mounted, and does not keep that.
+    a.world().get_mut::<Rotation>(pig).unwrap().pitch = 30.0;
     a.ticks(1);
+    assert_eq!(a.world().get::<Rotation>(pig).unwrap().pitch, 0.0);
     // Half the way to the view, but at most 5 degrees a tick.
     assert_eq!(yaw(&mut a, pig), before + 5.0);
     for _ in 0..60 {

@@ -973,6 +973,59 @@ fn row_json(row: &DataItemEntry) -> serde_json::Value {
     serde_json::json!([row.id, kind, value])
 }
 
+/// A straw bed is slept in once: it sets no respawn point, it is gone when its sleeper
+/// gets up, and nothing drops. One nobody sleeps in stays.
+#[test]
+fn a_straw_bed_is_gone_after_the_sleep() {
+    let fixture = fixture();
+    let click = (fixture.clicks.iter())
+        .find(|c| c.script == "sleeping" && c.line == 692)
+        .unwrap();
+    let halves = [fixture.bed.foot, fixture.bed.head].map(ivec);
+    let direction = Horizontal::from_legacy(fixture.bed.direction).cardinal();
+    let straw = |room: &mut Bedroom| {
+        let registry = room.world().resource::<BlockRegistryResource>().0.clone();
+        let bed = registry.get_by_name("minecraft:straw_bed").unwrap();
+        for (half, at) in halves.into_iter().enumerate() {
+            let state = [
+                ("minecraft:cardinal_direction", StateValue::Str(direction)),
+                (HEAD_PIECE, StateValue::Byte(half as u8)),
+            ]
+            .into_iter()
+            .fold(bed.default_state_id, |state, (name, value)| {
+                bed.with_state_value(state, name, value).unwrap()
+            });
+            write_block(room.world(), at, state, false);
+        }
+    };
+    let stands = |room: &mut Bedroom| halves.map(|at| any_bed_at(room.world(), at).is_some());
+    let mut room = Bedroom::new(&fixture);
+    room.set_up(click);
+    straw(&mut room);
+    let player = room.replay.player;
+    room.world().entity_mut(player).remove::<PlayerSpawnPoint>();
+    room.click(ivec(click.clicked));
+    room.replay.tick();
+    assert!(room.sleeping());
+    assert_eq!(stands(&mut room), [true; 2]);
+    room.leave_bed();
+    room.replay.tick();
+    assert!(!room.sleeping());
+    assert_eq!(stands(&mut room), [false; 2]);
+    assert!(room.world().get::<PlayerSpawnPoint>(player).is_none());
+    let mut dropped =
+        (room.world()).query_filtered::<(), With<crate::entity::components::DroppedItem>>();
+    assert_eq!(dropped.iter(room.world()).count(), 0);
+
+    // By day nobody lies down in it, and it stays.
+    straw(&mut room);
+    room.world().resource_mut::<WorldTime>().ticks = 6_000;
+    room.click(ivec(click.clicked));
+    room.replay.tick();
+    assert!(!room.sleeping());
+    assert_eq!(stands(&mut room), [true; 2]);
+}
+
 #[test]
 fn a_broken_bed_wakes_its_sleeper_and_no_longer_respawns_it() {
     let fixture = fixture();

@@ -311,6 +311,14 @@
 # the other player leaves and comes back during this wait
 !wait 150000
 /scoreboard players list
+# a jukebox that plays beside the player: a hopper puts the disc in
+/setblock ~3 ~ ~ jukebox
+/setblock ~3 ~1 ~ hopper
+/replaceitem block ~3 ~1 ~ slot.container 0 music_disc_13
+!wait 8000
+/setblock ~3 ~1 ~ air
+/setblock ~3 ~ ~ air
+!wait 1500
 # boxes of a structure: beside an outpost, then a trial chamber, by /locate's place of seed 12345
 /gamemode spectator @s
 /tp @s 536 70 100

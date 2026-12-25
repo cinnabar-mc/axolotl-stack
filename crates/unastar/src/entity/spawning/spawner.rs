@@ -15,7 +15,8 @@
 //!
 //! The block actor holds the mob (`EntityIdentifier`) and may hold the values
 //! above. They are Java Edition's defaults and its rules (Minecraft Wiki,
-//! "Monster Spawner"); BDS 1.26.51 was not measured. The countdown is not saved.
+//! "Monster Spawner"); BDS 1.26.51 was not measured. The countdown is in it too
+//! (`Delay`), written every [`SAVE_TICKS`] while it runs and whenever a new one begins.
 //!
 //! The columns around players are looked through for spawners every
 //! [`LOOK_TICKS`], each at its own tick; no block is searched for.
@@ -49,6 +50,8 @@ const LOOK_TICKS: u64 = 20;
 /// Ticks until a spawner with no good place tries again (ours: Java Edition's
 /// tries every tick).
 const RETRY_TICKS: i32 = 10;
+/// How often a countdown that runs is written to the actor.
+const SAVE_TICKS: i32 = 100;
 /// A spawner's first wait when its actor names none.
 const FIRST_DELAY: i32 = 20;
 /// The most a block actor may ask for: mobs at once, how far they come from it
@@ -169,6 +172,9 @@ pub fn tick_spawners(world: &mut World) {
             }
             cage.delay -= 1;
             if cage.delay > 0 {
+                if cage.delay % SAVE_TICKS == 0 {
+                    save(world, cage);
+                }
                 continue;
             }
             let mobs = mobs.get_or_insert_with(|| places(world));
@@ -179,9 +185,23 @@ pub fn tick_spawners(world: &mut World) {
             } else {
                 RETRY_TICKS
             };
+            if cage.delay != RETRY_TICKS {
+                save(world, cage);
+            }
         }
     }
     *world.resource_mut::<Spawners>() = spawners;
+}
+
+/// Write the countdown of `cage` to its actor.
+fn save(world: &mut World, cage: &Cage) {
+    if let Some(mut actor) = block_actors::read(world, cage.pos) {
+        let delay = i16::try_from(cage.delay).unwrap_or(i16::MAX);
+        actor
+            .0
+            .insert("Delay".into(), NBTTag::Short(tag::Short(delay)));
+        block_actors::write(world, cage.pos, actor);
+    }
 }
 
 fn ticks(world: &World, (x, z): (i32, i32)) -> bool {
@@ -231,7 +251,7 @@ fn near_by(world: &mut World, around: f64) -> DVec3 {
 fn places(world: &mut World) -> Vec<(ActorType, DVec3)> {
     let mut mobs = world.query::<(&MobKind, &Position)>();
     mobs.iter(world)
-        .map(|(kind, position)| (kind.0.actor_type, position.0))
+        .filter_map(|(kind, position)| Some((kind.0.actor_type?, position.0)))
         .collect()
 }
 
@@ -270,8 +290,12 @@ pub(crate) fn bring_one(
     put(world, actor, feet).ok().flatten()
 }
 
-/// The spawner at `pos` holds `mob` from now on; whether there is one.
+/// The spawner at `pos` holds `mob` from now on; whether there is one, and `mob` is
+/// one of the game's: a pack's would leave it empty.
 pub(crate) fn hold(world: &mut World, pos: IVec3, mob: &str) -> bool {
+    if ActorType::from_name(mob).is_none() {
+        return false;
+    }
     let block = world
         .block_at(pos)
         .and_then(|state| world.registry().block_id(state));

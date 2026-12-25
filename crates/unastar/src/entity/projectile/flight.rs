@@ -207,12 +207,12 @@ fn step(
     let pierced = enchanted::pierced(world, projectile);
     let hits_shooter = super::homing::hits_shooter(world, projectile);
     let spent = world.get::<super::trident::Spent>(projectile).is_some();
-    let candidate = |entity: Entity, actor: ActorType| {
+    let candidate = |entity: Entity, actor: Option<ActorType>| {
         entity != projectile
             && !spent
             && (Some(entity) != flight.owner || flight.bounced_off.is_some() || hits_shooter)
             && Some(entity) != flight.bounced_off
-            && !rules.ignored.contains(&actor)
+            && !actor.is_some_and(|actor| rules.ignored.contains(&actor))
             && !pierced.contains(&entity)
     };
     let entry = |aabb: Aabb| segment_entry(&aabb.inflate(DVec3::splat(grow)), from, velocity);
@@ -227,7 +227,7 @@ fn step(
         }
         // The boxes of `minecraft:custom_hit_test` count beside the collision
         // box, as for a player's hit. A dragon has parts instead.
-        let met = if kind.0.actor_type == ActorType::EnderDragon {
+        let met = if kind.0.actor_type == Some(ActorType::EnderDragon) {
             crate::entity::dragon::meets(world, entity, from, velocity, grow)
         } else {
             let own = entry(Aabb::from_feet(position.0, body.width, body.height));
@@ -242,7 +242,7 @@ fn step(
         }
     }
     for (entity, eye, mode, health) in players.iter(world) {
-        if !candidate(entity, ActorType::Player)
+        if !candidate(entity, Some(ActorType::Player))
             || mode == Some(&GameMode::Spectator)
             || health.is_some_and(Health::is_dead)
         {
@@ -419,7 +419,7 @@ fn step(
         // `homing::steer` has what acts on it.
         next = velocity;
     }
-    if rules.teleport_owner {
+    if !rules.homing {
         next.y = super::pearl::lift(world, from, velocity.y, next.y);
     }
     let (yaw, pitch) = heading(velocity);

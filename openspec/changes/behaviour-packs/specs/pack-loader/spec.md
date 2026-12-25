@@ -29,7 +29,7 @@ A document of a pack that cannot be used MUST be named in the log with its path 
 - **THEN** the axe and the ingot are used, and only the third is left out
 
 ### Requirement: New items and entities are told to clients
-An item of a pack SHALL be registered with a network number no vanilla item has and sent in the item registry packet with component data in the form BDS 1.26.51 sends. An entity of a pack that names a vanilla class as `runtime_identifier` SHALL be listed in the actor identifiers and can be summoned. One without such a class MUST be left out.
+An item of a pack SHALL be registered with a network number no vanilla item has and sent in the item registry packet with component data in the form BDS 1.26.51 sends. An entity of a pack SHALL be listed in the actor identifiers and can be summoned. One that names a vanilla class as `runtime_identifier` MUST also behave as that class does natively; one that names none MUST have no native behaviour, and one that names an unknown class MUST be left out.
 
 #### Scenario: The form of the item data
 - **WHEN** the component data of the vanilla component-based items is made from their pack documents
@@ -70,8 +70,36 @@ A saved block outside the `minecraft` namespace that no pack defines SHALL NOT k
 - **THEN** the block is there with its old values and the default of the new state
 
 ### Requirement: What is new is in the creative menu
-New items and the items of new blocks SHALL be listed in the creative inventory, in the group their document names. A new entity that is spawnable and names a vanilla class SHALL have a spawn egg there.
+New items and the items of new blocks SHALL be listed in the creative inventory, in the group their document names. A new entity that is spawnable SHALL have a spawn egg there.
 
 #### Scenario: An egg
 - **WHEN** a pack has a spawnable `ours:cow` with the class `minecraft:cow`
 - **THEN** `ours:cow_spawn_egg` is listed and makes an `ours:cow`
+
+### Requirement: A pack's player
+Of a pack's `minecraft:player` the server SHALL follow `attack`, `breathable`, `exhaustion_values`, `experience_reward`, `hurt_on_condition`, `insomnia` and `rideable`. Everything else MUST stay vanilla, and the log MUST name what the pack changes of it. A player definition with one of these that cannot be followed MUST be left out as a whole.
+
+#### Scenario: Stronger hands and more health
+- **WHEN** a pack's player has `attack` 5 and `health` 40
+- **THEN** a bare hand deals 5 and a diamond sword 12, health stays 20, and the log names `minecraft:health`
+
+### Requirement: Rewards are bounded
+A death SHALL give at most 100,000 experience, whatever its definition's expression comes to.
+
+#### Scenario: A pack's huge reward
+- **WHEN** the reward of an entity is 1e30
+- **THEN** its death makes fewer than 60 orbs
+
+### Requirement: Entities have a bounded size
+An entity whose largest box times its largest scale is over 32 blocks SHALL be left out, and a body MUST NOT be larger than that whatever changes box or scale while it lives.
+
+#### Scenario: A box of a million blocks
+- **WHEN** a pack's entity has a `collision_box` 1,000,000 wide
+- **THEN** it is named in the log and left out, and no tick looks at its cells
+
+### Requirement: Eggs hatch or are not offered
+A pack SHALL NOT add entities to the `minecraft` namespace or take the place of a vanilla spawn egg. The egg of an entity that was left out MUST NOT be in the creative menu, and an egg of a pack used on a spawner MUST NOT change the spawner.
+
+#### Scenario: A spawner that holds cows
+- **WHEN** a player uses `ours:cow_spawn_egg` on it
+- **THEN** it still holds cows, and the egg is not used up by it
