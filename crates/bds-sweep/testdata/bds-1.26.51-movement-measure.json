@@ -2240,7 +2240,10 @@
         {"tick":28,"position":{"value":[0.5,101.62001,6.5],"bits":["3f000000","42cb3d72","40d00000"]},"on_ground":true},
         {"tick":29,"position":{"value":[0.5,101.62001,6.5],"bits":["3f000000","42cb3d72","40d00000"]},"on_ground":true},
         {"tick":30,"position":{"value":[0.5,101.62001,6.5],"bits":["3f000000","42cb3d72","40d00000"]},"velocity":{"value":[0.0,-0.0784,0.0],"bits":["00000000","bda0902e","00000000"]},"on_ground":true}
-      ]
+      ],
+      "poses": {
+        "0": {"height":0.6,"sneaking":false,"sprinting":false,"swimming":false,"crawling":true,"gliding":false}
+      }
     },
     "crawl_jump": {
       "ticks": [
@@ -7885,6 +7888,197 @@
         {"tick":59,"position":{"value":[0.5,104.35,2.5],"bits":["3f000000","42d0b333","40200000"]},"on_ground":false},
         {"tick":60,"position":{"value":[0.5,104.255,2.5],"bits":["3f000000","42d0828f","40200000"]},"velocity":{"value":[0.0,-0.08099991,0.0],"bits":["00000000","bda5e348","00000000"]},"on_ground":false}
       ]
+    },
+    "key_left_no_analog": {
+      "ticks": [
+        {"tick":1,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":2,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":3,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":4,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":5,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":6,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"velocity":{"value":[0.0,-0.0784,0.0],"bits":["00000000","bda0902e","00000000"]},"on_ground":true},
+        {"tick":7,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":8,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":9,"position":{"value":[-0.4099146,101.62001,-7.4099145],"bits":["bed1e054","42cb3d72","c0ed1e05"]},"on_ground":true},
+        {"tick":10,"position":{"value":[-0.27064258,101.62001,-7.2706423],"bits":["be8a91aa","42cb3d72","c0e8a91a"]},"on_ground":true},
+        {"tick":11,"position":{"value":[-0.10451462,101.62001,-7.104514],"bits":["bdd60bc3","42cb3d72","c0e3582e"]},"on_ground":true},
+        {"tick":12,"position":{"value":[0.07627665,101.62001,-6.9237227],"bits":["3d9c36ef","42cb3d72","c0dd8f23"]},"velocity":{"value":[0.09871205,-0.0784,0.09871205],"bits":["3dca298b","bda0902e","3dca298b"]},"on_ground":true},
+        {"tick":13,"position":{"value":[0.26507407,101.62001,-6.7349253],"bits":["3e87b7ca","42cb3d72","c0d78482"]},"on_ground":true},
+        {"tick":14,"position":{"value":[0.4582429,101.62001,-6.5417566],"bits":["3eea9ed0","42cb3d72","c0d15612"]},"on_ground":true},
+        {"tick":15,"position":{"value":[0.6537985,101.62001,-6.346201],"bits":["3f275f57","42cb3d72","c0cb1414"]},"on_ground":true},
+        {"tick":16,"position":{"value":[0.8506573,101.62001,-6.149342],"bits":["3f59c4ad","42cb3d72","c0c4c769"]},"on_ground":true},
+        {"tick":17,"position":{"value":[1.0482275,101.62001,-5.9517717],"bits":["3f862c52","42cb3d72","c0be74ea"]},"on_ground":true},
+        {"tick":18,"position":{"value":[1.2461865,101.62001,-5.753813],"bits":["3f9f830a","42cb3d72","c0b81f3c"]},"velocity":{"value":[0.10808551,-0.0784,0.10808551],"bits":["3ddd5bf0","bda0902e","3ddd5bf0"]},"on_ground":true},
+        {"tick":19,"position":{"value":[1.4443574,101.62001,-5.5556417],"bits":["3fb8e0b4","42cb3d72","c0b1c7d1"]},"on_ground":true},
+        {"tick":20,"position":{"value":[1.6426442,101.62001,-5.357355],"bits":["3fd2422a","42cb3d72","c0ab6f74"]},"on_ground":true},
+        {"tick":21,"position":{"value":[1.8409941,101.62001,-5.159005],"bits":["3feba5b2","42cb3d72","c0a51692"]},"on_ground":true},
+        {"tick":22,"position":{"value":[2.0393786,101.62001,-4.960621],"bits":["4002852e","42cb3d72","c09ebd68"]},"on_ground":true},
+        {"tick":23,"position":{"value":[2.237782,101.62001,-4.7622175],"bits":["400f37d2","42cb3d72","c0986416"]},"on_ground":true},
+        {"tick":24,"position":{"value":[2.4361956,101.62001,-4.5638037],"bits":["401beaa1","42cb3d72","c0920aae"]},"velocity":{"value":[0.10833386,-0.0784,0.10833386],"bits":["3dddde25","bda0902e","3dddde25"]},"on_ground":true},
+        {"tick":25,"position":{"value":[2.634615,101.62001,-4.3653846],"bits":["40289d88","42cb3d72","c08bb13b"]},"on_ground":true},
+        {"tick":26,"position":{"value":[2.8330374,101.62001,-4.166962],"bits":["4035507c","42cb3d72","c08557c1"]},"on_ground":true},
+        {"tick":27,"position":{"value":[3.0314615,101.62001,-3.9685383],"bits":["40420377","42cb3d72","c07dfc88"]},"on_ground":true},
+        {"tick":28,"position":{"value":[3.2298863,101.62001,-3.7701132],"bits":["404eb675","42cb3d72","c0714989"]},"on_ground":true}
+      ],
+      "movement_speeds": [
+        {"value":[0.13],"bits":["3e051eb8"]}
+      ],
+      "poses": {
+        "0": {"height":1.8,"sneaking":false,"sprinting":false,"swimming":false,"crawling":false,"gliding":false},
+        "9": {"height":1.8,"sneaking":false,"sprinting":true,"swimming":false,"crawling":false,"gliding":false}
+      }
+    },
+    "key_left_with_analog": {
+      "ticks": [
+        {"tick":1,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":2,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":3,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":4,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":5,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":6,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"velocity":{"value":[0.0,-0.0784,0.0],"bits":["00000000","bda0902e","00000000"]},"on_ground":true},
+        {"tick":7,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":8,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":9,"position":{"value":[-0.5,101.62001,-7.3726],"bits":["bf000000","42cb3d72","c0ebec57"]},"on_ground":true},
+        {"tick":10,"position":{"value":[-0.5,101.62001,-7.1756396],"bits":["bf000000","42cb3d72","c0e59ed7"]},"on_ground":true},
+        {"tick":11,"position":{"value":[-0.5,101.62001,-6.940699],"bits":["bf000000","42cb3d72","c0de1a35"]},"on_ground":true},
+        {"tick":12,"position":{"value":[-0.5,101.62001,-6.6850214],"bits":["bf000000","42cb3d72","c0d5ebb2"]},"velocity":{"value":[0.0,-0.0784,0.1395999],"bits":["00000000","bda0902e","3e0ef347"]},"on_ground":true},
+        {"tick":13,"position":{"value":[-0.5,101.62001,-6.4180217],"bits":["bf000000","42cb3d72","c0cd606f"]},"on_ground":true},
+        {"tick":14,"position":{"value":[-0.5,101.62001,-6.14484],"bits":["bf000000","42cb3d72","c0c4a287"]},"on_ground":true},
+        {"tick":15,"position":{"value":[-0.5,101.62001,-5.8682823],"bits":["bf000000","42cb3d72","c0bbc8f8"]},"on_ground":true},
+        {"tick":16,"position":{"value":[-0.5,101.62001,-5.589882],"bits":["bf000000","42cb3d72","c0b2e050"]},"on_ground":true},
+        {"tick":17,"position":{"value":[-0.5,101.62001,-5.3104753],"bits":["bf000000","42cb3d72","c0a9ef6a"]},"on_ground":true},
+        {"tick":18,"position":{"value":[-0.5,101.62001,-5.0305195],"bits":["bf000000","42cb3d72","c0a0fa04"]},"velocity":{"value":[0.0,-0.0784,0.15285602],"bits":["00000000","bda0902e","3e1c864a"]},"on_ground":true},
+        {"tick":19,"position":{"value":[-0.5,101.62001,-4.750263],"bits":["bf000000","42cb3d72","c0980228"]},"on_ground":true},
+        {"tick":20,"position":{"value":[-0.5,101.62001,-4.4698434],"bits":["bf000000","42cb3d72","c08f08f5"]},"on_ground":true},
+        {"tick":21,"position":{"value":[-0.5,101.62001,-4.189334],"bits":["bf000000","42cb3d72","c0860f06"]},"on_ground":true},
+        {"tick":22,"position":{"value":[-0.5,101.62001,-3.9087758],"bits":["bf000000","42cb3d72","c07a2962"]},"on_ground":true},
+        {"tick":23,"position":{"value":[-0.5,101.62001,-3.6281912],"bits":["bf000000","42cb3d72","c0683449"]},"on_ground":true},
+        {"tick":24,"position":{"value":[-0.5,101.62001,-3.347592],"bits":["bf000000","42cb3d72","c0563ef3"]},"velocity":{"value":[0.0,-0.0784,0.1532072],"bits":["00000000","bda0902e","3e1ce259"]},"on_ground":true},
+        {"tick":25,"position":{"value":[-0.5,101.62001,-3.066985],"bits":["bf000000","42cb3d72","c044497b"]},"on_ground":true},
+        {"tick":26,"position":{"value":[-0.5,101.62001,-2.7863734],"bits":["bf000000","42cb3d72","c03253f1"]},"on_ground":true},
+        {"tick":27,"position":{"value":[-0.5,101.62001,-2.5057595],"bits":["bf000000","42cb3d72","c0205e5d"]},"on_ground":true},
+        {"tick":28,"position":{"value":[-0.5,101.62001,-2.2251441],"bits":["bf000000","42cb3d72","c00e68c3"]},"on_ground":true}
+      ],
+      "movement_speeds": [
+        {"value":[0.13],"bits":["3e051eb8"]}
+      ],
+      "poses": {
+        "0": {"height":1.8,"sneaking":false,"sprinting":false,"swimming":false,"crawling":false,"gliding":false},
+        "9": {"height":1.8,"sneaking":false,"sprinting":true,"swimming":false,"crawling":false,"gliding":false}
+      }
+    },
+    "key_up_down_no_analog": {
+      "ticks": [
+        {"tick":1,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":2,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":3,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":4,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":5,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":6,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"velocity":{"value":[0.0,-0.0784,0.0],"bits":["00000000","bda0902e","00000000"]},"on_ground":true},
+        {"tick":7,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":8,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":9,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":10,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":11,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":12,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"velocity":{"value":[0.0,-0.0784,0.0],"bits":["00000000","bda0902e","00000000"]},"on_ground":true},
+        {"tick":13,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":14,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":15,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":16,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":17,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":18,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"velocity":{"value":[0.0,-0.0784,0.0],"bits":["00000000","bda0902e","00000000"]},"on_ground":true},
+        {"tick":19,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":20,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":21,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":22,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":23,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":24,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"velocity":{"value":[0.0,-0.0784,0.0],"bits":["00000000","bda0902e","00000000"]},"on_ground":true},
+        {"tick":25,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":26,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":27,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":28,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true}
+      ],
+      "movement_speeds": [
+        {"value":[0.1],"bits":["3dcccccd"]}
+      ]
+    },
+    "key_up_left_no_vector": {
+      "ticks": [
+        {"tick":1,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":2,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":3,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":4,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":5,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":6,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"velocity":{"value":[0.0,-0.0784,0.0],"bits":["00000000","bda0902e","00000000"]},"on_ground":true},
+        {"tick":7,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":8,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":9,"position":{"value":[-0.4099146,101.62001,-7.4099145],"bits":["bed1e054","42cb3d72","c0ed1e05"]},"on_ground":true},
+        {"tick":10,"position":{"value":[-0.27064258,101.62001,-7.2706423],"bits":["be8a91aa","42cb3d72","c0e8a91a"]},"on_ground":true},
+        {"tick":11,"position":{"value":[-0.10451462,101.62001,-7.104514],"bits":["bdd60bc3","42cb3d72","c0e3582e"]},"on_ground":true},
+        {"tick":12,"position":{"value":[0.07627665,101.62001,-6.9237227],"bits":["3d9c36ef","42cb3d72","c0dd8f23"]},"velocity":{"value":[0.09871205,-0.0784,0.09871205],"bits":["3dca298b","bda0902e","3dca298b"]},"on_ground":true},
+        {"tick":13,"position":{"value":[0.26507407,101.62001,-6.7349253],"bits":["3e87b7ca","42cb3d72","c0d78482"]},"on_ground":true},
+        {"tick":14,"position":{"value":[0.4582429,101.62001,-6.5417566],"bits":["3eea9ed0","42cb3d72","c0d15612"]},"on_ground":true},
+        {"tick":15,"position":{"value":[0.6537985,101.62001,-6.346201],"bits":["3f275f57","42cb3d72","c0cb1414"]},"on_ground":true},
+        {"tick":16,"position":{"value":[0.8506573,101.62001,-6.149342],"bits":["3f59c4ad","42cb3d72","c0c4c769"]},"on_ground":true},
+        {"tick":17,"position":{"value":[1.0482275,101.62001,-5.9517717],"bits":["3f862c52","42cb3d72","c0be74ea"]},"on_ground":true},
+        {"tick":18,"position":{"value":[1.2461865,101.62001,-5.753813],"bits":["3f9f830a","42cb3d72","c0b81f3c"]},"velocity":{"value":[0.10808551,-0.0784,0.10808551],"bits":["3ddd5bf0","bda0902e","3ddd5bf0"]},"on_ground":true},
+        {"tick":19,"position":{"value":[1.4443574,101.62001,-5.5556417],"bits":["3fb8e0b4","42cb3d72","c0b1c7d1"]},"on_ground":true},
+        {"tick":20,"position":{"value":[1.6426442,101.62001,-5.357355],"bits":["3fd2422a","42cb3d72","c0ab6f74"]},"on_ground":true},
+        {"tick":21,"position":{"value":[1.8409941,101.62001,-5.159005],"bits":["3feba5b2","42cb3d72","c0a51692"]},"on_ground":true},
+        {"tick":22,"position":{"value":[2.0393786,101.62001,-4.960621],"bits":["4002852e","42cb3d72","c09ebd68"]},"on_ground":true},
+        {"tick":23,"position":{"value":[2.237782,101.62001,-4.7622175],"bits":["400f37d2","42cb3d72","c0986416"]},"on_ground":true},
+        {"tick":24,"position":{"value":[2.4361956,101.62001,-4.5638037],"bits":["401beaa1","42cb3d72","c0920aae"]},"velocity":{"value":[0.10833386,-0.0784,0.10833386],"bits":["3dddde25","bda0902e","3dddde25"]},"on_ground":true},
+        {"tick":25,"position":{"value":[2.634615,101.62001,-4.3653846],"bits":["40289d88","42cb3d72","c08bb13b"]},"on_ground":true},
+        {"tick":26,"position":{"value":[2.8330374,101.62001,-4.166962],"bits":["4035507c","42cb3d72","c08557c1"]},"on_ground":true},
+        {"tick":27,"position":{"value":[3.0314615,101.62001,-3.9685383],"bits":["40420377","42cb3d72","c07dfc88"]},"on_ground":true},
+        {"tick":28,"position":{"value":[3.2298863,101.62001,-3.7701132],"bits":["404eb675","42cb3d72","c0714989"]},"on_ground":true}
+      ],
+      "movement_speeds": [
+        {"value":[0.13],"bits":["3e051eb8"]}
+      ],
+      "poses": {
+        "0": {"height":1.8,"sneaking":false,"sprinting":false,"swimming":false,"crawling":false,"gliding":false},
+        "9": {"height":1.8,"sneaking":false,"sprinting":true,"swimming":false,"crawling":false,"gliding":false}
+      }
+    },
+    "key_up_no_vector": {
+      "ticks": [
+        {"tick":1,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":2,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":3,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":4,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":5,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":6,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"velocity":{"value":[0.0,-0.0784,0.0],"bits":["00000000","bda0902e","00000000"]},"on_ground":true},
+        {"tick":7,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":8,"position":{"value":[-0.5,101.62001,-7.5],"bits":["bf000000","42cb3d72","c0f00000"]},"on_ground":true},
+        {"tick":9,"position":{"value":[-0.5,101.62001,-7.3726],"bits":["bf000000","42cb3d72","c0ebec57"]},"on_ground":true},
+        {"tick":10,"position":{"value":[-0.5,101.62001,-7.1756396],"bits":["bf000000","42cb3d72","c0e59ed7"]},"on_ground":true},
+        {"tick":11,"position":{"value":[-0.5,101.62001,-6.940699],"bits":["bf000000","42cb3d72","c0de1a35"]},"on_ground":true},
+        {"tick":12,"position":{"value":[-0.5,101.62001,-6.6850214],"bits":["bf000000","42cb3d72","c0d5ebb2"]},"velocity":{"value":[0.0,-0.0784,0.1395999],"bits":["00000000","bda0902e","3e0ef347"]},"on_ground":true},
+        {"tick":13,"position":{"value":[-0.5,101.62001,-6.4180217],"bits":["bf000000","42cb3d72","c0cd606f"]},"on_ground":true},
+        {"tick":14,"position":{"value":[-0.5,101.62001,-6.14484],"bits":["bf000000","42cb3d72","c0c4a287"]},"on_ground":true},
+        {"tick":15,"position":{"value":[-0.5,101.62001,-5.8682823],"bits":["bf000000","42cb3d72","c0bbc8f8"]},"on_ground":true},
+        {"tick":16,"position":{"value":[-0.5,101.62001,-5.589882],"bits":["bf000000","42cb3d72","c0b2e050"]},"on_ground":true},
+        {"tick":17,"position":{"value":[-0.5,101.62001,-5.3104753],"bits":["bf000000","42cb3d72","c0a9ef6a"]},"on_ground":true},
+        {"tick":18,"position":{"value":[-0.5,101.62001,-5.0305195],"bits":["bf000000","42cb3d72","c0a0fa04"]},"velocity":{"value":[0.0,-0.0784,0.15285602],"bits":["00000000","bda0902e","3e1c864a"]},"on_ground":true},
+        {"tick":19,"position":{"value":[-0.5,101.62001,-4.750263],"bits":["bf000000","42cb3d72","c0980228"]},"on_ground":true},
+        {"tick":20,"position":{"value":[-0.5,101.62001,-4.4698434],"bits":["bf000000","42cb3d72","c08f08f5"]},"on_ground":true},
+        {"tick":21,"position":{"value":[-0.5,101.62001,-4.189334],"bits":["bf000000","42cb3d72","c0860f06"]},"on_ground":true},
+        {"tick":22,"position":{"value":[-0.5,101.62001,-3.9087758],"bits":["bf000000","42cb3d72","c07a2962"]},"on_ground":true},
+        {"tick":23,"position":{"value":[-0.5,101.62001,-3.6281912],"bits":["bf000000","42cb3d72","c0683449"]},"on_ground":true},
+        {"tick":24,"position":{"value":[-0.5,101.62001,-3.347592],"bits":["bf000000","42cb3d72","c0563ef3"]},"velocity":{"value":[0.0,-0.0784,0.1532072],"bits":["00000000","bda0902e","3e1ce259"]},"on_ground":true},
+        {"tick":25,"position":{"value":[-0.5,101.62001,-3.066985],"bits":["bf000000","42cb3d72","c044497b"]},"on_ground":true},
+        {"tick":26,"position":{"value":[-0.5,101.62001,-2.7863734],"bits":["bf000000","42cb3d72","c03253f1"]},"on_ground":true},
+        {"tick":27,"position":{"value":[-0.5,101.62001,-2.5057595],"bits":["bf000000","42cb3d72","c0205e5d"]},"on_ground":true},
+        {"tick":28,"position":{"value":[-0.5,101.62001,-2.2251441],"bits":["bf000000","42cb3d72","c00e68c3"]},"on_ground":true}
+      ],
+      "movement_speeds": [
+        {"value":[0.13],"bits":["3e051eb8"]}
+      ],
+      "poses": {
+        "0": {"height":1.8,"sneaking":false,"sprinting":false,"swimming":false,"crawling":false,"gliding":false},
+        "9": {"height":1.8,"sneaking":false,"sprinting":true,"swimming":false,"crawling":false,"gliding":false}
+      }
     },
     "lava_current_stand": {
       "ticks": [

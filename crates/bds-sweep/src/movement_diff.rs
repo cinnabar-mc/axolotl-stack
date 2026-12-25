@@ -731,6 +731,10 @@ fn extract(corpus: &Corpus, run: &Path) -> Result<(Traces, RunValidation)> {
             .map(|(_, speed)| Exact([*speed]))
             .collect();
         trace.harm = changes(&harms, first, last)?;
+        if trace.harm.len() == 1 {
+            // Only what an earlier scenario left.
+            trace.harm.clear();
+        }
         trace.poses = changes(&poses, first, last)?;
         // BDS takes a reported height, or x and z together, within 0.1 of
         // its copy, however far the rest is off: a copy that came that close

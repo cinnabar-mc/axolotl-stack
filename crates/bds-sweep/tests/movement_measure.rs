@@ -32,8 +32,7 @@ fn every_measurement_has_its_bds_trace() {
     let bds = traces();
     let names: BTreeSet<&str> = corpus.scenarios.iter().map(|s| s.name.as_str()).collect();
     let traced: BTreeSet<&str> = bds.scenarios.keys().map(String::as_str).collect();
-    // The runs of the other scenarios are still being repeated.
-    assert!(traced.is_subset(&names));
+    assert_eq!(names, traced);
     for (name, trace) in &bds.scenarios {
         let scenario = corpus.get(name).unwrap();
         assert_eq!(trace.ticks.len() as u32, scenario.ticks(), "{name}");

@@ -133,11 +133,11 @@
 | falling_water_jump | 50 | differs t6 position.y |
 | falling_water_open | 50 | differs t1 position.y |
 | falling_water_sink | 60 | differs t1 position.y |
-| key_left_no_analog | 28 | n/a |
-| key_left_with_analog | 28 | n/a |
-| key_up_down_no_analog | 28 | n/a |
-| key_up_left_no_vector | 28 | n/a |
-| key_up_no_vector | 28 | n/a |
+| key_left_no_analog | 28 | differs t9 position.x |
+| key_left_with_analog | 28 | equal |
+| key_up_down_no_analog | 28 | differs t9 position.z |
+| key_up_left_no_vector | 28 | differs t9 position.x |
+| key_up_no_vector | 28 | differs t9 position.z |
 | lava_current_stand | 40 | differs t1 position.z |
 | mixed_bed_stonecutter_off | 35 | equal |
 | mixed_bed_stonecutter_on | 35 | equal |
@@ -276,7 +276,7 @@
 | vector_only_raw | 28 | equal |
 | water_jump_held | 50 | equal |
 | water_sneak_held | 50 | equal |
-| **equal** | 271 | 140 |
+| **equal** | 271 | 141 |
 
 ## Divergences
 
@@ -321,6 +321,10 @@
 - `falling_water_jump` unastar vs bds: first tick 6 position.y: 101.655014 vs 101.641014 (diff 0.014, 1835 ULP); 45 of 50 ticks differ; largest tick 50 position.y: 108.79504 vs 105.92505 (diff 2.87, 376175 ULP)
 - `falling_water_open` unastar vs bds: first tick 1 position.y: 111.62001 vs 111.59201 (diff 0.028, 3670 ULP); 50 of 50 ticks differ; largest tick 48 position.y: 110.544975 vs 109.98503 (diff 0.56, 73393 ULP)
 - `falling_water_sink` unastar vs bds: first tick 1 position.y: 109.62001 vs 109.59201 (diff 0.028, 3670 ULP); 60 of 60 ticks differ; largest tick 60 position.y: 108.24496 vs 104.255 (diff 3.99, 522972 ULP)
+- `key_left_no_analog` unastar vs bds: first tick 9 position.x: -0.5 vs -0.4099146 (diff 0.0901, 3022764 ULP); 20 of 28 ticks differ; largest tick 28 position.x: -0.5 vs 3.2298863 (diff 3.73, 2135864949 ULP)
+- `key_up_down_no_analog` unastar vs bds: first tick 9 position.z: -7.3726 vs -7.5 (diff 0.127, 267177 ULP); 20 of 28 ticks differ; largest tick 28 position.z: -2.2251441 vs -7.5 (diff 5.27, 14784317 ULP)
+- `key_up_left_no_vector` unastar vs bds: first tick 9 position.x: -0.5 vs -0.4099146 (diff 0.0901, 3022764 ULP); 20 of 28 ticks differ; largest tick 28 position.z: -7.5 vs -3.7701132 (diff 3.73, 8304247 ULP)
+- `key_up_no_vector` unastar vs bds: first tick 9 position.z: -7.5 vs -7.3726 (diff 0.127, 267177 ULP); 20 of 28 ticks differ; largest tick 28 position.z: -7.5 vs -2.2251441 (diff 5.27, 14784317 ULP)
 - `lava_current_stand` unastar vs bds: first tick 1 position.z: 6.5 vs 6.507 (diff 0.007, 14680 ULP); 40 of 40 ticks differ; largest tick 40 position.z: 6.5 vs 6.779999 (diff 0.28, 587200 ULP)
 - `move_diagonal_no_analog_slant` unastar vs bds: first tick 9 position.x: -0.4750148 vs -0.4099146 (diff 0.0651, 2184400 ULP); 20 of 28 ticks differ; largest tick 28 position.x: 0.53448427 vs 3.2298863 (diff 2.7, 21357183 ULP)
 - `share_jump_keep` unastar vs bds: first tick 39 position.z: 1.1513622 vs 1.15552 (diff 0.00416, 34878 ULP); 58 of 96 ticks differ; largest tick 96 position.z: 11.735842 vs 13.234775 (diff 1.5, 1571745 ULP)
