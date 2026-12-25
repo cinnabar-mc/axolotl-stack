@@ -1,34 +1,41 @@
 //! Border blocks are walls without end.
 //!
-//! Measured on BDS 1.26.51 (two worlds, five tries each, Education features off): a
-//! survival player, a cow, pushed or walking, and a dropped item cross a row of border
-//! blocks neither at its height nor 3 blocks above nor 5 below. They stop at the edge
-//! of the full block, also at its own height, not at the thinner wall it looks like. A
-//! creative operator and an arrow are stopped by that wall alone and cross above and
-//! below it. The paths of mobs do not go around it.
+//! Measured on BDS 1.26.51 (`unastar-data/data/measured/borders.json`, two worlds alike,
+//! Education features off): from 60 blocks below to 100 above, one that stands alone as
+//! well as a row, stops who is not let through at the edge of the full block, also at
+//! its own height, not at the thinner wall it looks like. So does a push by a piston,
+//! slime or a shulker's lid.
+//!
+//! - Stopped: players, mobs that walk, the wither, armor stands, items, orbs, boats,
+//!   minecarts and lit TNT.
+//! - Stopped by its own block alone, and past it above and below: operators in creative
+//!   mode, spectators, arrows, snowballs, potions, wind charges, vexes and the dragon
+//!   (the last two go through every block).
+//!
+//! The paths of mobs do not go around it.
 //!
 //! This is the one place that says where such a wall is: what moves by
 //! [`super::move_aabb`] and players' own movement (`player_life::authority`) ask here.
 //! A chunk knows which of its columns have one ([`crate::world::Chunk::borders`]), so
 //! where there is none this looks at each chunk once and at no block.
 //!
-//! Provisional: that the wall goes on for the whole height; that it is as wide where
-//! one block stands alone; that vehicles, TNT, falling blocks, orbs, bats and the
-//! wither stop like the cow and what is thrown flies on like the arrow; that only an
-//! operator in creative mode and spectators are let through.
+//! Provisional: that everything else thrown flies on like the arrow, and that falling
+//! blocks and bats stop like the cow.
 
 use glam::DVec3;
 
-use super::{BlockSource, clip_sequence};
+use super::clip_sequence;
 use crate::registry::collision::Aabb;
+use crate::world::chunk::Borders;
 
 /// A body that reaches into a column by no more than this only touches it.
 const TOUCH: f64 = 1.0e-3;
 
-/// Give `add` the wall of every column with a border block that `area` reaches into. A
-/// column `body` is in already does not hold it: it can always walk out.
-pub(crate) fn walls(
-    blocks: &impl BlockSource,
+/// Give `add` the wall of every column with a border block that `area` reaches into, by
+/// what `borders` says of each chunk. A column `body` is in already does not hold it: it
+/// can always walk out.
+pub(crate) fn walls<'a>(
+    borders: impl Fn((i32, i32)) -> Option<&'a Borders>,
     body: &Aabb,
     area: &Aabb,
     mut add: impl FnMut(Aabb),
@@ -36,7 +43,7 @@ pub(crate) fn walls(
     let (min, max) = (area.min.floor().as_ivec3(), area.max.floor().as_ivec3());
     for cx in min.x >> 4..=max.x >> 4 {
         for cz in min.z >> 4..=max.z >> 4 {
-            let Some(columns) = blocks.borders((cx, cz)) else {
+            let Some(columns) = borders((cx, cz)) else {
                 continue;
             };
             for z in min.z.max(cz * 16)..=max.z.min(cz * 16 + 15) {
@@ -64,9 +71,13 @@ pub(crate) fn walls(
 }
 
 /// Whether a wall stops `body` on its way `by`, whatever else is there.
-pub(crate) fn stops(blocks: &impl BlockSource, body: Aabb, by: DVec3) -> bool {
+pub(crate) fn stops<'a>(
+    borders: impl Fn((i32, i32)) -> Option<&'a Borders>,
+    body: Aabb,
+    by: DVec3,
+) -> bool {
     let mut boxes = Vec::new();
-    walls(blocks, &body, &body.expand_towards(by), |wall| {
+    walls(borders, &body, &body.expand_towards(by), |wall| {
         boxes.push(wall);
     });
     !boxes.is_empty() && clip_sequence(&boxes, body, by).1.distance(by) > TOUCH
@@ -76,11 +87,10 @@ pub(crate) fn stops(blocks: &impl BlockSource, body: Aabb, by: DVec3) -> bool {
 mod tests {
     use glam::IVec3;
 
-    use super::super::{fly_aabb, move_aabb};
+    use super::super::{BlockSource, fly_aabb, move_aabb};
     use super::*;
     use crate::registry::BlockRegistry;
     use crate::world::Chunk;
-    use crate::world::chunk::Borders;
 
     /// The chunk at the origin; nothing else is loaded.
     struct One(Chunk);
@@ -112,6 +122,21 @@ mod tests {
         One(chunk)
     }
 
+    /// One alone is as wide.
+    #[test]
+    fn a_border_block_alone_is_a_full_block_wide() {
+        let One(mut chunk) = row();
+        for z in [4, 6] {
+            chunk.set_block(6, 20, z, *crate::world::chunk::blocks::AIR);
+        }
+        let world = One(chunk);
+        for (z, passes) in [(4.6, false), (5.5, false), (6.4, false), (6.5, true)] {
+            let cow = Aabb::from_feet(DVec3::new(4.0, 23.0, z), 0.9, 1.3);
+            let moved = move_aabb(&world, cow, EAST, 0.0, false).moved;
+            assert_eq!(moved == EAST, passes, "z {z}");
+        }
+    }
+
     const EAST: DVec3 = DVec3::new(4.0, 0.0, 0.0);
 
     /// As recorded: a cow stops at 5.55 before a block at 6, at the height of the row,
@@ -119,13 +144,13 @@ mod tests {
     #[test]
     fn bodies_stop_at_the_full_block_at_any_height() {
         let world = row();
-        for y in [15.0, 20.0, 23.0, 120.0, -40.0] {
+        for y in [15.0, 20.0, 23.0, 120.0, -39.0] {
             let feet = DVec3::new(4.0, y, 5.5);
             let cow = Aabb::from_feet(feet, 0.9, 1.3);
             let moved = move_aabb(&world, cow, EAST, 0.5625, true);
             let at = moved.aabb.feet().x;
             assert!((at - 5.55).abs() < 1.0e-9, "y {y}: {at}");
-            assert!(stops(&world, cow, EAST));
+            assert!(stops(|chunk| world.borders(chunk), cow, EAST));
             // And from the other side.
             let feet = DVec3::new(9.0, y, 5.5);
             let moved = move_aabb(&world, Aabb::from_feet(feet, 0.9, 1.3), -EAST, 0.0, true);
@@ -135,6 +160,9 @@ mod tests {
             let arrow = Aabb::from_feet(DVec3::new(4.0, y + 0.3, 5.5), 0.1, 0.1);
             let flown = fly_aabb(&world, arrow, EAST);
             assert_eq!(flown.moved != EAST, y == 20.0, "y {y}: {flown:?}");
+            if y == 20.0 {
+                assert!((flown.aabb.max.x - 6.0).abs() < 1.0e-9, "at the edge");
+            }
         }
     }
 
@@ -153,7 +181,7 @@ mod tests {
         assert_eq!(out.moved, EAST);
         let past = cow(4.0, 20.0, 8.5);
         assert_eq!(move_aabb(&world, past, EAST, 0.0, false).moved, EAST);
-        assert!(!stops(&world, past, EAST));
+        assert!(!stops(|chunk| world.borders(chunk), past, EAST));
     }
 
     /// Without a border block a chunk has no walls, and with the last one its wall goes.

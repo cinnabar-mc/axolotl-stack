@@ -52,7 +52,7 @@ use std::sync::Arc;
 use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{self, Flags, Input, Motion};
 use unastar_rules::movement::{
-    Aabb, Block, Body, Controls, Enchantments, NETWORK_OFFSET, Pose, Terrain,
+    Aabb, Among, Block, Body, Controls, Enchantments, NETWORK_OFFSET, Pose, Solid, Terrain,
 };
 
 use crate::entity::PLAYER_EYE_HEIGHT;
@@ -190,27 +190,50 @@ fn simulated(b: collision::Aabb) -> Aabb {
     }
 }
 
+/// A terrain that knows its border blocks.
+pub trait Bordered: Terrain {
+    /// The columns of `chunk` with one ([`BlockSource::borders`]).
+    fn borders(&self, chunk: (i32, i32)) -> Option<&Borders>;
+}
+
+impl<B: LayeredBlocks> Bordered for WorldTerrain<'_, B> {
+    fn borders(&self, chunk: (i32, i32)) -> Option<&Borders> {
+        self.blocks.borders(chunk)
+    }
+}
+
+impl<T: Bordered> Bordered for Among<'_, T> {
+    fn borders(&self, chunk: (i32, i32)) -> Option<&Borders> {
+        self.terrain.borders(chunk)
+    }
+}
+
 /// The world as it is to a player that border blocks stop ([`border`]).
-struct Walled<'a, B: LayeredBlocks> {
-    terrain: &'a WorldTerrain<'a, B>,
+struct Walled<'a, T> {
+    terrain: &'a T,
     /// The player as the input finds it; `None` for one that they let through.
     body: Option<collision::Aabb>,
 }
 
-impl<B: LayeredBlocks> Terrain for Walled<'_, B> {
+impl<T: Bordered> Terrain for Walled<'_, T> {
     fn collisions(&self, area: &Aabb, out: &mut Vec<Aabb>) {
         self.terrain.collisions(area, out);
         if let Some(body) = &self.body {
             let area = collision_box(area);
-            border::walls(self.terrain.blocks, body, &area, |wall| {
-                // A block on every level, as the simulation asks which one a box is
-                // (`Body::pushed_out`).
-                let levels = wall.min.y.floor() as i32..=wall.max.y.floor() as i32;
-                out.extend(levels.map(|level| {
-                    let min = wall.min.with_y(f64::from(level));
-                    simulated(collision::Aabb::new(min, min + DVec3::ONE))
-                }));
-            });
+            border::walls(
+                |chunk| self.terrain.borders(chunk),
+                body,
+                &area,
+                |wall| {
+                    // A block on every level, as the simulation asks which one a box is
+                    // (`Body::pushed_out`).
+                    let levels = wall.min.y.floor() as i32..=wall.max.y.floor() as i32;
+                    out.extend(levels.map(|level| {
+                        let min = wall.min.with_y(f64::from(level));
+                        simulated(collision::Aabb::new(min, min + DVec3::ONE))
+                    }));
+                },
+            );
         }
     }
 
@@ -224,6 +247,10 @@ impl<B: LayeredBlocks> Terrain for Walled<'_, B> {
 
     fn confirmed(&self, pos: [i32; 3]) -> bool {
         self.terrain.confirmed(pos)
+    }
+
+    fn actors(&self, area: &Aabb, out: &mut Vec<Solid>) {
+        self.terrain.actors(area, out);
     }
 }
 
@@ -595,7 +622,7 @@ impl PlayerMotion {
     pub fn input(
         &mut self,
         input: &PlayerAuthInputPacket,
-        terrain: &impl Terrain,
+        terrain: &impl Bordered,
         situation: &Situation,
     ) -> Option<Outcome> {
         let tick = input.client_tick.inputtick;
@@ -611,7 +638,7 @@ impl PlayerMotion {
         let taken = if situation.flight
             && let Some(body) = terrain.body
             && by.length_squared() <= f64::from(MAX_TRUSTED_MOVE * MAX_TRUSTED_MOVE)
-            && border::stops(terrain.terrain.blocks, body, by)
+            && border::stops(|chunk| terrain.terrain.borders(chunk), body, by)
         {
             self.motion.hold(&read)
         } else {

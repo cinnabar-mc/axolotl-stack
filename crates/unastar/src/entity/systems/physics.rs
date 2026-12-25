@@ -300,7 +300,14 @@ fn move_aabb_with(
         .expand_towards(delta)
         .expand_towards(DVec3::new(0.0, step_height, 0.0));
     collect_block_boxes(blocks, swept, &mut boxes);
-    border::walls(blocks, &aabb, &swept, |wall| boxes.push(wall));
+    border::walls(
+        |chunk| blocks.borders(chunk),
+        &aabb,
+        &swept,
+        |wall| {
+            boxes.push(wall);
+        },
+    );
     carry(swept, &mut boxes);
     move_among(&boxes, aabb, delta, step_height, was_on_ground)
 }
