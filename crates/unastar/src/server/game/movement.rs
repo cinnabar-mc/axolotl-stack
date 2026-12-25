@@ -35,6 +35,7 @@ const MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK: f64 = MAX_TRUSTED_MOVE as f64;
 use super::packet_queues::{
     BlockAction, BlockPacketQueue, MovementEvents, MovementInput, MovementPacketQueue,
 };
+use crate::command::Operator;
 use crate::ecs::events::ServerEvent;
 use crate::ecs::resources::RealTime;
 use crate::entity::components::transform::{Position, Rotation};
@@ -50,9 +51,11 @@ use crate::entity::player_life::environment::{FallStep, PlayerFall};
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles};
 use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::Riding;
+use crate::entity::solid::{self, Solids};
 use crate::entity::vehicle::steer::{SteerReport, SteerReports};
 use crate::protection::settling::{Moment, Nearby};
 use crate::protection::{Exploit, Guard};
+use crate::server::game::client_packets::permissions::{Ability, GivenAccess, access};
 use crate::server::game::elytra::worn_elytra;
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ChunkManager;
@@ -60,7 +63,7 @@ use crate::world::ecs::ChunkData;
 use jolyne::valentine::types::{EnumsPlayerActionType, EnumsPlayerAuthInputPacketPayloadInputData};
 use jolyne::valentine::{CorrectPlayerMovePredictionPacket, McpePacket};
 use unastar_rules::movement::pace::{Pace, TICK};
-use unastar_rules::movement::{pitch_in_range, yaw_in_range};
+use unastar_rules::movement::{Among, Solid, pitch_in_range, yaw_in_range};
 
 /// The movement inputs a player may still send ([`Pace`]). Apart from its
 /// [`PlayerMotion`], which starts anew when it gets off a mount.
@@ -94,6 +97,8 @@ pub(crate) struct Condition {
     freezing: Option<&'static Freezing>,
     /// An elytra, movement enchantments, leather boots.
     armour: Option<&'static ArmourInventory>,
+    given: Option<&'static GivenAccess>,
+    operator: Has<Operator>,
 }
 
 /// The player state the movement packets write.
@@ -120,6 +125,8 @@ pub(crate) struct MovementWorld<'a, 'w, 's> {
     table: Option<&'a MotionTable>,
     /// Players that ride: their mount moves them, whatever they report.
     riders: &'a Query<'w, 's, (), With<Riding>>,
+    /// The actors and moving pistons players stand on and run into.
+    solids: &'a [Solid],
     /// Clients say where they are ([`Exploit::FalsePosition`] is open).
     trusted: bool,
 }
@@ -169,12 +176,18 @@ pub fn apply_movement(
     mut starts: Query<&mut InputStart>,
     tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
-    (mut riding, mut pacing): (RidingInputs, Pacing),
+    (mut riding, mut pacing, solids): (RidingInputs, Pacing, Solids),
     mut guard: Guard,
 ) {
     let now = tick.map_or(0, |tick| tick.current);
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
+    let solids = if queue.0.is_empty() {
+        Vec::new()
+    } else {
+        solids.all()
+    };
     let world = MovementWorld {
+        solids: &solids,
         chunks: chunks.as_deref(),
         chunk_data: &chunk_data,
         registry: registry.as_deref(),
@@ -382,7 +395,7 @@ fn process_auth_input(
     events: &mut ResMut<MovementEvents>,
     world: &MovementWorld<'_, '_, '_>,
 ) -> Option<Option<CorrectPlayerMovePredictionPacket>> {
-    let Ok((mut pos, mut rot, mut state, mut input, fall, moves, motion, condition)) =
+    let Ok((mut pos, mut rot, mut state, mut input, fall, moves, mut motion, condition)) =
         players.get_mut(entity)
     else {
         return None;
@@ -426,6 +439,12 @@ fn process_auth_input(
             }
             situation
         });
+    if let (Some(motion), Some(condition)) = (&mut motion, &condition) {
+        let crosses = crosses_borders(condition);
+        if motion.crosses_borders != crosses {
+            motion.crosses_borders = crosses;
+        }
+    }
     let outcome = if riding {
         crate::entity::riding::seats::seated(old_pos)
     } else {
@@ -505,10 +524,7 @@ fn process_auth_input(
         // A slow-falling body counts no fall, as a mob's does not (BDS
         // 1.26.51: a cow slow falling 20 blocks lands unhurt).
         if situation.effects.slow_falling {
-            *fall = PlayerFall {
-                spared: fall.spared,
-                ..PlayerFall::default()
-            };
+            *fall = PlayerFall::default();
         }
         if fall.fall.landed.is_some() {
             fall.landed_from = Some(old_pos - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT);
@@ -595,7 +611,12 @@ fn judge_position(
                 blocks: &blocks,
                 table,
             };
-            motion.input(pk, &terrain, situation)
+            let near = solid::near(world.solids, old_pos);
+            let among = Among {
+                terrain: &terrain,
+                solids: &near,
+            };
+            motion.input(pk, &among, situation)
         }
         _ => (old_pos.distance(reported) <= MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK)
             .then(|| Outcome::reported(pk)),
@@ -620,6 +641,18 @@ fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
         elytra: condition.armour.map_or(Elytra::None, worn_elytra),
         effects: movement_effects_of(condition.effects, condition.freezing),
         gear: movement_gear_of(condition.armour),
+    }
+}
+
+/// Whether border blocks let a player through: an operator in creative mode, as BDS
+/// does, and a spectator, whom no block stops.
+fn crosses_borders(condition: &ConditionItem<'_, '_>) -> bool {
+    match condition.mode {
+        GameMode::Spectator => true,
+        GameMode::Creative => {
+            access(condition.given, condition.operator).has(Ability::OperatorCommands)
+        }
+        _ => false,
     }
 }
 

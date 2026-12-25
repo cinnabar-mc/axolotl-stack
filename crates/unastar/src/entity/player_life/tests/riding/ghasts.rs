@@ -176,10 +176,10 @@ fn four_players_ride_and_get_off_onto_the_top() {
     assert!(shows(&mut h, ghast, actor_flags::BODY_ROTATION_BLOCKED));
 }
 
-/// The server's copy of a player that gets off in the air finds no ground on the
-/// top and falls: that fall does not hurt, the next one does.
+/// A player that gets off in the air stands on the top (BDS 1.26.51, `on_happy_ghast`):
+/// the server's copy and its client agree, and a fall from there hurts like any other.
 #[test]
-fn getting_off_in_the_air_does_not_hurt() {
+fn getting_off_in_the_air_leaves_a_player_on_the_top() {
     let mut h = sky();
     let player = h.player;
     let ghast = harnessed(&mut h, ALOFT);
@@ -188,23 +188,27 @@ fn getting_off_in_the_air_does_not_hurt() {
     interact(&mut h, Interact::Stopriding, 0);
     h.tick();
     assert_eq!(mount_of(h.world(), player), None);
-    assert!(h.feet().y > GROUND + 15.0, "{}", h.feet());
-    let mut landed = false;
-    for _ in 0..200 {
+    h.drain();
+    for _ in 0..40 {
         h.idle();
-        landed = h.feet().y <= GROUND + 1.0e-6;
-        if landed {
+        let top = feet_of(&mut h, ghast).y + 4.0;
+        assert!((h.feet().y - top).abs() < 0.01, "{} on {top}", h.feet());
+    }
+    assert!(corrections(h.drain()).is_empty());
+    assert_eq!(h.health(), 20.0);
+    // The happy ghast is gone, and with it the ground.
+    h.world().despawn(ghast);
+    for _ in 0..100 {
+        h.idle();
+        if h.feet().y <= GROUND + 1.0e-6 {
             break;
         }
     }
-    assert!(landed, "{}", h.feet());
     h.idle();
-    assert_eq!(h.health(), 20.0);
-    h.fall(HOME, 12);
     assert!(h.health() < 15.0, "{}", h.health());
 }
 
-/// Who leaves the game on a happy ghast, or on the way down from it, comes back
+/// Who leaves the game on a happy ghast, in a seat or on its top, comes back
 /// on the ground below, or over lava where it got on, if that is near.
 #[test]
 fn a_player_leaving_in_the_air_is_saved_on_the_ground() {
@@ -245,6 +249,6 @@ fn a_player_leaving_in_the_air_is_saved_on_the_ground() {
     interact(&mut h, Interact::Stopriding, 0);
     h.tick();
     h.idle();
-    let falling = saved(&mut h);
-    assert!((falling.y - GROUND).abs() < 1.0e-3, "{falling}");
+    let standing = saved(&mut h);
+    assert!((standing.y - GROUND).abs() < 1.0e-3, "{standing}");
 }

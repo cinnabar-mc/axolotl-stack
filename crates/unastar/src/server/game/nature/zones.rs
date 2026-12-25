@@ -113,20 +113,11 @@ fn denied(world: &World, pos: IVec3) -> bool {
 /// loaded.
 pub(crate) fn has_border(world: &World, x: i32, z: i32) -> bool {
     let (cx, cz) = world_to_chunk_coords(x, z);
-    let (Some(chunk), Some(registry)) = (
-        world
-            .get_resource::<ChunkManager>()
-            .and_then(|chunks| chunks.get_by_coords(cx, cz))
-            .and_then(|chunk| world.get::<ChunkData>(chunk)),
-        world.get_resource::<BlockRegistryResource>(),
-    ) else {
-        return false;
-    };
-    chunk.inner.block_bounds().any(|y| {
-        let (x, y, z) = world_to_local_coords(x, y, z);
-        let state = chunk.inner.get_block(x, y, z);
-        registry.0.is(state, BlockId::BORDER_BLOCK)
-    })
+    world
+        .get_resource::<ChunkManager>()
+        .and_then(|chunks| chunks.get_by_coords(cx, cz))
+        .and_then(|chunk| world.get::<ChunkData>(chunk)?.inner.borders())
+        .is_some_and(|columns| columns[(z & 15) as usize] & (1 << (x & 15)) != 0)
 }
 
 /// Whether a border block stands in a column that the straight way from the middle of

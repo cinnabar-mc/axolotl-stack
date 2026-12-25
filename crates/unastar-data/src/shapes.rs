@@ -137,6 +137,67 @@ impl ShapeTable {
         })
     }
 
+    /// With doors as thick as they are measured ([`DOOR`]).
+    fn with_measured_doors(mut self) -> Self {
+        let collision = ShapeKind::Collision as usize;
+        let doors = crate::blocks::ALL_BLOCKS
+            .iter()
+            .filter(|block| block.identifier.ends_with("_door"));
+        // Each shape of a door once, and the one that takes its place.
+        let mut measured: Vec<(u16, u16)> = Vec::new();
+        for state in doors.flat_map(|door| door.min_state_id..=door.max_state_id) {
+            let Some(shape) = self.states.get(state as usize).map(|row| row[collision]) else {
+                continue;
+            };
+            let known = measured.iter().find(|(extract, _)| *extract == shape);
+            let new = known.map(|(_, new)| *new).or_else(|| {
+                let (start, len) = self.shapes[usize::from(shape)]?;
+                let boxes = self.boxes[start as usize..(start + len) as usize].to_vec();
+                let new = u16::try_from(self.shapes.len()).ok()?;
+                self.shapes.push(Some((self.boxes.len() as u32, len)));
+                self.boxes.extend(boxes.into_iter().map(|b| {
+                    b.map(|v| match v {
+                        0.1875 => DOOR,
+                        0.8125 => 1.0 - DOOR,
+                        v => v,
+                    })
+                }));
+                measured.push((shape, new));
+                Some(new)
+            });
+            if let Some(new) = new {
+                self.states[state as usize][collision] = new;
+            }
+        }
+        self
+    }
+
+    /// With border blocks a full block wide to what runs into them, not a wall's post and
+    /// arms: BDS 1.26.51 stops an operator in creative mode and an arrow, whom nothing
+    /// holds above it, at the edge of its cell (`data/measured/borders.json`). As high as
+    /// the extract has it.
+    fn with_measured_borders(mut self) -> Self {
+        let collision = ShapeKind::Collision as usize;
+        let Some(border) = crate::blocks::get("minecraft:border_block") else {
+            return self;
+        };
+        let states = border.min_state_id as usize..=border.max_state_id as usize;
+        let top = self.states[states.clone()]
+            .iter()
+            .filter_map(|row| self.shapes[usize::from(row[collision])])
+            .flat_map(|(start, len)| &self.boxes[start as usize..(start + len) as usize])
+            .fold(0.0, |top: f32, b| top.max(b[4]));
+        let Ok(full) = u16::try_from(self.shapes.len()) else {
+            return self;
+        };
+        self.shapes.push(Some((self.boxes.len() as u32, 1)));
+        self.boxes.push([0.0, 0.0, 0.0, 1.0, top, 1.0]);
+        for row in &mut self.states[states] {
+            row[collision] = full;
+        }
+        self
+    }
+
     /// Number of states in the table.
     pub fn state_count(&self) -> usize {
         self.states.len()
@@ -154,12 +215,20 @@ impl ShapeTable {
     }
 }
 
+/// How thick a door is to what runs into it. The extract has 3/16; a player stops this
+/// far from the edge of the cell on BDS 1.26.51 (`walking_at_door` of
+/// `tools/movement-diff/corpus-closing.json`), where trapdoors are as thick. Measured on
+/// one of the four sides a door can be on.
+const DOOR: f32 = 0.1825;
+
 /// The decoded table, decoded from the embedded artifact on first use.
 ///
 /// Dereferencing panics if the embedded artifact is malformed; that is a
 /// build defect caught by this crate's tests.
-pub static TABLE: LazyLock<ShapeTable> =
-    LazyLock::new(|| ShapeTable::decode(ARTIFACT).unwrap_or_else(|e| panic!("{e}")));
+pub static TABLE: LazyLock<ShapeTable> = LazyLock::new(|| match ShapeTable::decode(ARTIFACT) {
+    Ok(table) => table.with_measured_doors().with_measured_borders(),
+    Err(e) => panic!("{e}"),
+});
 
 /// Collision shape of `state_id`; `None` if the state id is outside the palette
 /// and was not added to it ([`crate::added`]).
@@ -219,6 +288,38 @@ mod tests {
         };
         assert_eq!(b[2].to_bits(), (-0.0f32).to_bits());
         assert_eq!(table.get(2, ShapeKind::Collision), None);
+    }
+
+    #[test]
+    fn doors_are_as_thick_as_measured() {
+        let door = crate::blocks::get("minecraft:wooden_door").unwrap();
+        for state in door.min_state_id..=door.max_state_id {
+            let Some(ShapeRef::Available([b])) = collision(state) else {
+                panic!("one box");
+            };
+            let thin = (0..3).map(|axis| b[axis + 3] - b[axis]).fold(1.0, f32::min);
+            assert!((thin - DOOR).abs() < 1.0e-6, "{state}: {b:?}");
+        }
+        // Its outline is what the extract says.
+        let Some(ShapeRef::Available([b])) = outline(door.min_state_id) else {
+            panic!("one box");
+        };
+        assert!(b.contains(&0.1875) || b.contains(&0.8125), "{b:?}");
+    }
+
+    #[test]
+    fn a_border_block_fills_its_cell() {
+        let border = crate::blocks::get("minecraft:border_block").unwrap();
+        for state in border.min_state_id..=border.max_state_id {
+            let Some(ShapeRef::Available([[0.0, 0.0, 0.0, 1.0, top, 1.0]])) = collision(state)
+            else {
+                panic!("{state}: {:?}", collision(state));
+            };
+            assert!((1.0..=1.5).contains(top), "{top}");
+        }
+        let wall = crate::blocks::get("minecraft:cobblestone_wall").unwrap();
+        let wall = collision(wall.min_state_id).and_then(ShapeRef::boxes);
+        assert!(wall.unwrap().iter().all(|b| b[0] > 0.0));
     }
 
     #[test]
