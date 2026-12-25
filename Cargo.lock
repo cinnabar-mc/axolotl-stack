@@ -680,8 +680,6 @@ dependencies = [
 [[package]]
 name = "bleveldb"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8205fb4fa0b85438dc9247543d998403b2621e2e3197424a646e318211b60de"
 dependencies = [
  "bleveldb-sys",
  "libc",

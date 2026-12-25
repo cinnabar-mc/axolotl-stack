@@ -107,6 +107,7 @@ fn fire(world: &mut World, mob: Entity, rule: &SpawnRule) {
             for _ in 0..rule.count {
                 crate::entity::spawn_item_drop(world, feet, stack.clone(), None);
             }
+            crate::entity::mob::persistence::mark_exchanged(world, mob);
         }
         Spawned::Actor(actor) => {
             let yaw = world
