@@ -117,7 +117,13 @@ impl Scene {
         for _ in 0..30 {
             self.tick();
         }
-        if self.0.world().resource::<Redstone>().ticks().is_multiple_of(2) {
+        if self
+            .0
+            .world()
+            .resource::<Redstone>()
+            .ticks()
+            .is_multiple_of(2)
+        {
             self.tick();
         }
     }
