@@ -573,12 +573,6 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 - `changesetting`: the settings are only stored: BDS sends nothing when they change and their effect on the running world is not measured
 - `save`: hold does not pause the world's writes, and query lists unastar's own world files (worlds/default)
 
-### Commands provisional values
-
-Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
-
-- which causes worn armour reduces, apart from entity_attack, and which ones Protection does, apart from melee: `damage`
-
 ## Protocol
 
 One row per 1.26.51 packet: inbound packets are handled, outbound packets are sent when vanilla would send them. Status file: [protocol.toml](protocol.toml).

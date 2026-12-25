@@ -75,11 +75,11 @@ def names(row: dict) -> tuple[str, list]:
     return family, [json.loads(part) for part in parts]
 
 
-def commit(family: str, sweeps: list[Path], files: list[dict], method: str) -> None:
+def commit(family: str, sweeps: list[Path], files: list[dict], method: str, kind: str = 'scenarios') -> None:
     """Adds `files` to the manifest entry of `family` and prints them."""
     old = json.loads((summarize.MEASURED / 'manifest.json').read_text(encoding='utf-8'))['families'].get(family, {})
     kept = [text for text in old.get('method', '').split(' // ') if text and text != method]
-    entry = {**summarize.provenance('scenarios', sweeps), 'files': files, 'method': ' // '.join([*kept, method])}
+    entry = {**summarize.provenance(kind, sweeps), 'files': files, 'method': ' // '.join([*kept, method])}
     summarize.update_manifest(family, summarize.merge_manifest_files(family, entry))
     for f in files:
         print(f['path'], f['rows'], f['sha256'][:12])
@@ -404,7 +404,7 @@ def causes(sweeps: list[Path]) -> None:
     rows = [[cause, dealt] for cause, dealt in sorted(table.items())]
     header = {'method': CAUSES_METHOD, 'row': '[cause, {set: dealt}]'}
     entry = summarize.write_rows('armor_causes.json', header, rows)
-    commit('armor_causes', sweeps, [entry], CAUSES_METHOD)
+    commit('armor_causes', sweeps, [entry], CAUSES_METHOD, 'armor-causes')
 
 
 # ----------------------------------------------------------------- recipes

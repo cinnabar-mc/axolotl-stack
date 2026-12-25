@@ -1,6 +1,69 @@
 {
  "bds_version": "1.26.51",
  "families": {
+  "armor_causes": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "armor_causes.json",
+     "rows": 36,
+     "sha256": "25753a2d116a747ac14952a7659d5e735c07e32c260e8e466ba82aba4b223e21"
+    }
+   ],
+   "harness": "tools/bds-sweep (sweep.py armor-causes, endstone-sweep plugin) at 39ca8542c2e1c8560253c818a589c00953f6a839; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 39ca8542c2e1c8560253c818a589c00953f6a839",
+   "method": "sweep.py armor-causes (tools/bds-sweep/armor.py): the survival player (2000 health, no regeneration, normal difficulty) takes `/damage <player> 40 <cause>` twice per set worn: nothing, four unbreakable diamond pieces, and the same with a level 4 enchantment on each piece (feather falling on the boots only); for some causes also the helmet alone and the set without it. The slots are emptied before each set. `dealt` is the damage of the server's hurt event, the same for both hits and, to a point, the health lost; null: BDS refuses the command for this cause.",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "g-causes-5",
+     "items": 36,
+     "runs": [
+      {
+       "items": 36,
+       "seconds": 86.2,
+       "started": "20261225T035856Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-causes-6",
+     "items": 126,
+     "runs": [
+      {
+       "items": 126,
+       "seconds": 249.8,
+       "started": "20261225T040140Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-causes-7",
+     "items": 126,
+     "runs": [
+      {
+       "items": 126,
+       "seconds": 257.8,
+       "started": "20261225T040551Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-causes-8",
+     "items": 18,
+     "runs": [
+      {
+       "items": 18,
+       "seconds": 51.3,
+       "started": "20261225T041109Z",
+       "status": "done"
+      }
+     ]
+    }
+   ]
+  },
   "armor_slots": {
    "bds_version": "1.26.51",
    "files": [
