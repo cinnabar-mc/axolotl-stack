@@ -57,6 +57,7 @@ use super::components::SelfEvent;
 use super::components::raider::{CanJoinRaid, MoveToVillageGoal};
 use super::events::fire_named;
 use super::net::sound::play_level_sound;
+use super::persistence::{MobUniqueId, mark_exchanged};
 use super::state::Dead;
 use super::village::alarm::{Alarmed, alarm};
 use super::village::census::highest_floor;
@@ -270,6 +271,42 @@ impl Raids {
     }
 }
 
+/// A first wave stands at `feet`, sent against a village that is not loaded.
+#[cfg(test)]
+pub(crate) fn wave_at(world: &mut World, feet: DVec3) {
+    let id = RaidId(0);
+    let middle = feet.floor().as_ivec3();
+    let mut raid = Raid {
+        village: None,
+        patience: FOUND_TICKS,
+        absent: HashSet::from([1]),
+        bounds: Bounds {
+            min: middle - IVec3::splat(8),
+            max: middle + IVec3::splat(8),
+        },
+        waves: 3,
+        wave: 0,
+        phase: Phase::Fighting,
+        began: world.resource::<TickCounter>().current,
+        tries: 0,
+        raiders: Vec::new(),
+        away: (0, 0.0),
+        strength: 0.0,
+        heroes: Vec::new(),
+        beat: 0,
+    };
+    raid.send_wave(world, id, feet);
+    let mut raids = world.get_resource_or_init::<Raids>();
+    raids.raids.insert(id, raid);
+}
+
+/// How many raiders are in the world, and how many are waited for.
+#[cfg(test)]
+pub(crate) fn raiders_here_and_away(raids: &Raids) -> (usize, usize) {
+    let here = raids.raids.values().map(|raid| raid.raiders.len());
+    (here.sum(), raids.away.len())
+}
+
 impl Raid {
     pub fn raiders(&self) -> &[Entity] {
         &self.raiders
@@ -325,8 +362,20 @@ pub fn begin(world: &mut World, feet: IVec3) -> bool {
         beat: 0,
     };
     raids.raids.insert(id, raid);
+    let villagers = villagers_of(world, village);
+    keep(world, &villagers);
     ring_bell(world, village);
     true
+}
+
+/// A saved raid names its raiders and villagers, so storage must have them: those
+/// of `mobs` that were never saved are, in the same tick as the raid.
+fn keep(world: &mut World, mobs: &[Entity]) {
+    for &mob in mobs {
+        if world.get::<MobUniqueId>(mob).is_none() {
+            mark_exchanged(world, mob);
+        }
+    }
 }
 
 /// Ring a bell of the village.
@@ -508,6 +557,7 @@ impl Raid {
             world.entity_mut(mob).insert(Raider(id));
             self.raiders.push(mob);
             self.strength += health_of(world, mob);
+            mark_exchanged(world, mob);
             fire_named(world, mob, &SelfEvent(FOR_RAID.into()), None, "raid");
         }
     }
@@ -523,6 +573,7 @@ impl Raid {
                 match spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned) {
                     Ok(raider) => {
                         world.entity_mut(raider).insert(Raider(id));
+                        mark_exchanged(world, raider);
                         self.raiders.push(raider);
                     }
                     Err(error) => warn!(%identifier, %error, "a raider did not come"),
@@ -551,6 +602,7 @@ impl Raid {
             .collect();
         for rider in riders {
             world.entity_mut(rider).insert(Raider(id));
+            mark_exchanged(world, rider);
             self.raiders.push(rider);
             self.strength += health_of(world, rider);
         }
@@ -674,6 +726,8 @@ fn villagers_of(world: &World, village: VillageId) -> Vec<Entity> {
 /// The villagers of `village` hide.
 fn hide(world: &mut World, village: VillageId) {
     let villagers = villagers_of(world, village);
+    // Also those that were born or came since the raid began.
+    keep(world, &villagers);
     alarm(world, &villagers);
 }
 

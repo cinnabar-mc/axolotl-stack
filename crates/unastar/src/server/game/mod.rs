@@ -1807,7 +1807,8 @@ impl GameServer {
     ///    player, also those who left. An item that moved between the two since
     ///    the last autosave is lost or doubled by a kill in between, so nothing
     ///    else is written there.
-    /// 3. The level data.
+    /// 3. The level data. Whom its raids name is stored by then: who was never
+    ///    saved before is in a chunk of step 2.
     /// 4. The chunks that only changed by themselves, and the others with mobs
     ///    or stored actors: they are older by the mobs' last steps until then.
     /// 5. The generated chunks nobody touched, which can be tens of thousands.

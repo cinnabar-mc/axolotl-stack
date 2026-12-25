@@ -97,6 +97,8 @@ pub struct LevelStorage {
     /// The portals' record as [`copy_closing`] found it, for the next
     /// [`capture`]; the inner `None`: there are no portals.
     portals: Option<Option<Vec<u8>>>,
+    /// Every dimension's raids as [`copy_closing`] found them, likewise.
+    closing_raids: Option<BTreeMap<Dimension, Vec<u8>>>,
     /// The portals, ticking area, structure and raid records unastar loaded or
     /// wrote; one that has nothing left to hold is deleted at the next save (and again, if
     /// that save fails: [`restore_deletes`]).
@@ -138,18 +140,38 @@ impl LevelStorage {
     }
 }
 
-/// Takes over the dragon fight and the portals for the next [`capture`]. For the
-/// tick in which a save copies the last chunks: a record from a later one could
-/// know of a death or a portal that the chunks, whose blocks it changed, do not.
+/// Takes over the dragon fight, the portals and the raids for the next
+/// [`capture`]. For the tick in which a save copies the last chunks: a record from
+/// a later one could know of a death, a portal or a raider that the chunks do not.
 pub fn copy_closing(world: &mut World) {
     let end = dragon::fight::record(world);
     let portals = portals_record(world);
+    let raids = raids_records(world);
     if let Some(mut storage) = world.get_resource_mut::<LevelStorage>() {
         if end.is_some() {
             storage.end = end;
         }
         storage.portals = Some(portals);
+        storage.closing_raids = Some(raids);
     }
+}
+
+/// The records of the raids of every dimension. Every world has its own; a
+/// dimension that has not taken its over keeps the record it has.
+fn raids_records(world: &mut World) -> BTreeMap<Dimension, Vec<u8>> {
+    let mut raids = world
+        .get_resource::<LevelStorage>()
+        .map(|storage| storage.raids.clone())
+        .unwrap_or_default();
+    for dimension in dimension::opened(world) {
+        dimension::within(world, dimension, |world| {
+            if world.contains_resource::<raid::Raids>() {
+                raids.remove(&dimension);
+                raids.extend(raid::record::save(world).map(|record| (dimension, record)));
+            }
+        });
+    }
+    raids
 }
 
 fn portals_record(world: &World) -> Option<Vec<u8>> {
@@ -268,6 +290,7 @@ fn decode(
             clocks: StoredClocks::default(),
             end: None,
             portals: None,
+            closing_raids: None,
             owned: BTreeSet::new(),
             raids: BTreeMap::new(),
             raids_unreadable: BTreeSet::new(),
@@ -572,16 +595,10 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         .get_resource::<Maps>()
         .map(Maps::unsaved)
         .unwrap_or_default();
-    // Every world has its own raids; a dimension that has not taken its over
-    // keeps the record it has.
-    let mut live = Vec::new();
-    for dimension in dimension::opened(world) {
-        dimension::within(world, dimension, |world| {
-            if world.contains_resource::<raid::Raids>() {
-                live.push((dimension, raid::record::save(world)));
-            }
-        });
-    }
+    let closing = world
+        .get_resource_mut::<LevelStorage>()
+        .and_then(|mut storage| storage.closing_raids.take());
+    let mut raids = closing.unwrap_or_else(|| raids_records(world));
     let mut storage = world.get_resource_mut::<LevelStorage>()?;
     let portals = storage.portals.take().unwrap_or(portals);
 
@@ -644,11 +661,6 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         .encode(),
     ));
     let mut owned = BTreeSet::new();
-    let mut raids = storage.raids.clone();
-    for (dimension, record) in live {
-        raids.remove(&dimension);
-        raids.extend(record.map(|record| (dimension, record)));
-    }
     raids.retain(|dimension, _| !storage.raids_unreadable.contains(dimension));
     for (dimension, record) in raids {
         let key = raids_key(dimension).to_vec();
