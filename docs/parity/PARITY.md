@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 2 | 10 | 50 | 71 | 4 | 91.0% | 71 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 51 | 278 | 3224 | 439 | 90 | 91.8% | 439 | 11.0% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 30 | 158 | 3313 | 439 | 142 | 95.2% | 439 | 11.1% |
 | [Blocks](#blocks) | 1477 | 0 | 56 | 798 | 456 | 167 | 95.7% | 456 | 34.8% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 2 | 130 | 1251 | 789 | 175 | 93.9% | 789 | 36.3% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% | 13 | 0.6% |
@@ -135,36 +135,36 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| jump.static | 79 | 0 | 20 | 56 | 2 | 1 | 74.4% | 2 | 2.6% |
-| pushable_by_entity | 109 | 0 | 18 | 90 | 0 | 1 | 83.3% | 0 | 0.0% |
+| pushable_by_entity | 109 | 0 | 16 | 91 | 0 | 2 | 85.0% | 0 | 0.0% |
 | navigation.generic | 14 | 0 | 14 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| follow_range | 27 | 0 | 11 | 16 | 0 | 0 | 59.3% | 0 | 0.0% |
+| jump.static | 79 | 0 | 12 | 63 | 2 | 2 | 84.4% | 2 | 2.6% |
 | spawn_rules | 59 | 3 | 8 | 48 | 0 | 0 | 81.4% | 0 | 0.0% |
-| navigation.walk | 66 | 0 | 10 | 54 | 1 | 1 | 84.6% | 1 | 1.5% |
-| pushable_by_block | 117 | 1 | 9 | 105 | 1 | 1 | 91.4% | 1 | 0.9% |
-| conditional_bandwidth_optimization | 116 | 7 | 1 | 98 | 8 | 2 | 93.0% | 8 | 7.0% |
 | dweller | 8 | 1 | 7 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| behavior.float | 49 | 0 | 7 | 42 | 0 | 0 | 85.7% | 0 | 0.0% |
 | attack | 48 | 0 | 6 | 40 | 1 | 1 | 87.2% | 1 | 2.1% |
-| collision_box | 124 | 0 | 6 | 41 | 75 | 2 | 95.1% | 75 | 61.5% |
+| navigation.walk | 66 | 0 | 6 | 57 | 1 | 2 | 90.6% | 1 | 1.6% |
 | flocking | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| knockback_resistance | 13 | 0 | 5 | 5 | 3 | 0 | 61.5% | 3 | 23.1% |
-| movement.basic | 65 | 0 | 5 | 57 | 2 | 1 | 92.2% | 2 | 3.1% |
-| behavior.celebrate | 5 | 0 | 4 | 1 | 0 | 0 | 20.0% | 0 | 0.0% |
-| can_join_raid | 5 | 0 | 4 | 1 | 0 | 0 | 20.0% | 0 | 0.0% |
-| hurt_on_condition | 87 | 0 | 4 | 81 | 0 | 2 | 95.3% | 0 | 0.0% |
+| behavior.float | 49 | 0 | 4 | 44 | 0 | 1 | 91.7% | 0 | 0.0% |
 | is_collidable | 4 | 0 | 4 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | leashable | 43 | 0 | 4 | 39 | 0 | 0 | 90.7% | 0 | 0.0% |
-| nameable | 93 | 0 | 4 | 88 | 0 | 1 | 95.7% | 0 | 0.0% |
 | rotation_locked_to_vehicle | 4 | 0 | 4 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| annotation.open_door | 5 | 1 | 2 | 2 | 0 | 0 | 40.0% | 0 | 0.0% |
-| behavior.hurt_by_target | 42 | 0 | 3 | 38 | 0 | 1 | 92.7% | 0 | 0.0% |
-| behavior.look_at_player | 69 | 0 | 3 | 65 | 0 | 1 | 95.6% | 0 | 0.0% |
-| behavior.mount_pathing | 26 | 0 | 3 | 22 | 0 | 1 | 88.0% | 0 | 0.0% |
 | behavior.move_to_village | 5 | 0 | 3 | 2 | 0 | 0 | 40.0% | 0 | 0.0% |
 | behavior.swim_idle | 6 | 0 | 3 | 3 | 0 | 0 | 50.0% | 0 | 0.0% |
-| behavior.tempt | 31 | 0 | 3 | 28 | 0 | 0 | 90.3% | 0 | 0.0% |
-| block_climber | 5 | 1 | 2 | 2 | 0 | 0 | 40.0% | 0 | 0.0% |
+| buoyant | 8 | 0 | 3 | 5 | 0 | 0 | 62.5% | 0 | 0.0% |
+| conditional_bandwidth_optimization | 116 | 2 | 1 | 102 | 8 | 3 | 97.3% | 8 | 7.1% |
+| movement.basic | 65 | 0 | 3 | 58 | 2 | 2 | 95.2% | 2 | 3.2% |
+| preferred_path | 3 | 2 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
+| behavior.mount_pathing | 26 | 0 | 2 | 23 | 0 | 1 | 92.0% | 0 | 0.0% |
+| behavior.nearest_attackable_target | 49 | 0 | 2 | 45 | 1 | 1 | 95.8% | 1 | 2.1% |
+| behavior.slime_float | 3 | 0 | 2 | 1 | 0 | 0 | 33.3% | 0 | 0.0% |
+| behavior.tempt | 31 | 0 | 2 | 29 | 0 | 0 | 93.5% | 0 | 0.0% |
+| can_climb | 57 | 0 | 2 | 53 | 0 | 2 | 96.4% | 0 | 0.0% |
+| economy_trade_table | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
+| explode | 10 | 0 | 2 | 8 | 0 | 0 | 80.0% | 0 | 0.0% |
+| hurt_on_condition | 87 | 0 | 2 | 82 | 0 | 3 | 97.6% | 0 | 0.0% |
+| interact | 32 | 0 | 2 | 28 | 1 | 1 | 93.5% | 1 | 3.2% |
+| inventory | 19 | 0 | 2 | 14 | 2 | 1 | 88.9% | 2 | 11.1% |
+| nameable | 93 | 0 | 2 | 89 | 0 | 2 | 97.8% | 0 | 0.0% |
+| offspring | 43 | 0 | 2 | 41 | 0 | 0 | 95.3% | 0 | 0.0% |
 
 ### Entities gaps
 
@@ -308,7 +308,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a mob is outnumbered when the other group is larger, not when it is as large: `minecraft:hoglin/behavior.avoid_mob_type`
 - a mob keeps its name, its tags and that it never despawns when it transforms; no capture has such a mob transform: `minecraft:piglin/transformation`, `minecraft:piglin_brute/transformation`, `minecraft:hoglin/transformation`, `minecraft:pig/transformation`, `minecraft:villager_v2/transformation`
 - a mob that touches it gets in at once, water mobs do not, and not within 60 ticks of getting out: `minecraft:boat/rideable`, `minecraft:chest_boat/rideable`, `minecraft:minecart/rideable`
-- a mob with it that is inside the village's bounds while a wave is fought joins that wave (looked at once a second, 32 raiders at most) and gets minecraft:spawn_for_raid: `minecraft:evocation_illager/can_join_raid`, `minecraft:pillager/can_join_raid`, `minecraft:vindicator/can_join_raid`, `minecraft:witch/can_join_raid`
+- a mob with it that is inside the village's bounds while a wave is fought joins that wave (looked at once a second, 32 raiders at most) and gets minecraft:spawn_for_raid: `minecraft:evocation_illager/can_join_raid`, `minecraft:pillager/can_join_raid`, `minecraft:ravager/can_join_raid`, `minecraft:vindicator/can_join_raid`, `minecraft:witch/can_join_raid`
 - a mount more than half a block and three ticks of its speed from where its driver predicts it is corrected: `minecraft:camel/behavior.player_ride_tamed`, `minecraft:camel/input_ground_controlled`, `minecraft:camel_husk/behavior.player_ride_tamed`, `minecraft:camel_husk/input_ground_controlled`
 - a name does not keep it from leaving: `minecraft:wandering_trader/nameable`
 - a name keeps every character the anvil takes, control and format codes included: `minecraft:armor_stand/nameable`, `minecraft:cow/nameable`
@@ -339,6 +339,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player that is not sent the boss as an actor gets no bar: `minecraft:wither/boss`
 - a player ties the mobs it leads to this one by sneaking and using it, as in Java Edition 1.21: `minecraft:glow_squid/leashable_to`, `minecraft:squid/leashable_to`, `minecraft:zoglin/leashable_to`, `minecraft:boat/leashable_to`, `minecraft:chest_boat/leashable_to`, `minecraft:allay/leashable_to`, `minecraft:armadillo/leashable_to`, `minecraft:axolotl/leashable_to`, `minecraft:bee/leashable_to`, `minecraft:camel/leashable_to`, `minecraft:camel_husk/leashable_to`, `minecraft:cat/leashable_to` and 26 more
 - a player uses an item on the mob from 6 blocks, the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `minecraft:bogged/interact`, `minecraft:drowned/spawn_egg_interaction`, `minecraft:husk/spawn_egg_interaction`, `minecraft:shulker/interact`, `minecraft:zoglin/spawn_egg_interaction`, `minecraft:zombie/spawn_egg_interaction`, `minecraft:zombie_pigman/spawn_egg_interaction`, `minecraft:zombie_villager_v2/spawn_egg_interaction`, `minecraft:chicken/ageable`, `minecraft:chicken/breedable`, `minecraft:chicken/spawn_egg_interaction`, `minecraft:cow/ageable` and 18 more
+- a player who hits it sends it where they look, at the speed it had (Java Edition): `minecraft:wind_charge_projectile/projectile`
 - a player's hit within reach sends it along the player's look at its own speed (Java Edition) and makes it the player's: `minecraft:fireball/projectile`, `minecraft:small_fireball/projectile`
 - a player's hit within reach sends it along the player's look, as other fireballs: `minecraft:dragon_fireball/projectile`
 - a point of the circle is reached when its box passes within `goal_radius`: `minecraft:phantom/behavior.circle_around_anchor`
@@ -559,7 +560,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it lies in the middle of the head of its bed, 0.5625 up, with the bed marked as taken: `minecraft:villager_v2/behavior.sleep`
 - it looks at 80 random blocks a tick; the pack gives no search_count: `minecraft:frog/behavior.lay_egg`, `minecraft:turtle/behavior.lay_egg`
 - it looks at the one it follows: `minecraft:happy_ghast/behavior.follow_mob`, `minecraft:parrot/behavior.follow_mob`
-- it looks at the published search_count of random blocks a tick and takes the nearest that suits: `minecraft:axolotl/behavior.move_to_water`, `minecraft:dolphin/behavior.move_to_water`, `minecraft:frog/behavior.move_to_land`, `minecraft:turtle/behavior.move_to_land`, `minecraft:turtle/behavior.move_to_water`
+- it looks at the published search_count of random blocks a tick and takes the nearest that suits: `minecraft:axolotl/behavior.move_to_water`, `minecraft:dolphin/behavior.move_to_water`, `minecraft:frog/behavior.move_to_land`, `minecraft:frog/behavior.move_to_water`, `minecraft:turtle/behavior.move_to_land`, `minecraft:turtle/behavior.move_to_water`
 - it looks for a block at most once a second, whatever `tick_interval` says: `minecraft:bee/behavior.move_to_block`
 - it looks for a companion once a second and takes any in reach, preferred ones first: `minecraft:happy_ghast/behavior.follow_mob`, `minecraft:parrot/behavior.follow_mob`
 - it looks for a player every 10 ticks: `minecraft:villager_v2/behavior.trade_interest`, `minecraft:wandering_trader/behavior.trade_interest`
@@ -573,7 +574,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it neither hurts nor throws a creative or spectator player: `minecraft:ravager/behavior.knockback_roar`
 - it offers one only to a mob near it that may take one: `minecraft:iron_golem/behavior.offer_flower`
 - it only sniffs with a player in reach and no noise to look for, and it smells players only: `minecraft:warden/behavior.sniff`
-- it opens a door from 1.5 blocks and closes it 1.5 blocks behind it or after 100 ticks (Java Edition): `minecraft:piglin/annotation.open_door`, `minecraft:piglin_brute/annotation.open_door`, `minecraft:villager_v2/annotation.open_door`
+- it opens a door from 1.5 blocks and closes it 1.5 blocks behind it or after 100 ticks (Java Edition): `minecraft:piglin/annotation.open_door`, `minecraft:piglin_brute/annotation.open_door`, `minecraft:copper_golem/annotation.open_door`, `minecraft:villager_v2/annotation.open_door`
 - it opens on use, a boat only sneaking, riding or when its seat is taken, with ContainerOpen naming the actor and the block it is in, and makes no sound: `minecraft:chest_boat/inventory`, `minecraft:chest_minecart/inventory`, `minecraft:hopper_minecart/inventory`
 - it opens through walls, as every actor in reach is used: `minecraft:chest_boat/inventory`, `minecraft:chest_minecart/inventory`, `minecraft:hopper_minecart/inventory`
 - it opens to 30 % one tick in 40 for 20, 40 or 60 ticks, and to 100 % while it has a target; its lid moves 5 % a tick (Java Edition): `minecraft:shulker/peek`
@@ -655,7 +656,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - jump.dynamic picks the fast hop above a goal speed multiplier of 0.8: `minecraft:rabbit/jump.dynamic`, `minecraft:rabbit/movement.skip`
 - jump_to_block is played at the jump: `minecraft:goat/behavior.jump_to_block`
 - knockback_force multiplies the sideways knockback of a common hit: `minecraft:nautilus/behavior.aquatic_charge_attack`, `minecraft:zombie_nautilus/behavior.aquatic_charge_attack`
-- ladders and vines move it by the rules measured on the player, whose definition has the same component: walking into a wall behind one lifts it 0.2 a tick, so it gets out of a pen lined with them: `minecraft:glow_squid/can_climb`, `minecraft:squid/can_climb`, `minecraft:wither/can_climb`, `minecraft:blaze/can_climb`, `minecraft:bogged/can_climb`, `minecraft:breeze/can_climb`, `minecraft:cave_spider/can_climb`, `minecraft:creaking/can_climb`, `minecraft:creeper/can_climb`, `minecraft:drowned/can_climb`, `minecraft:enderman/can_climb`, `minecraft:endermite/can_climb` and 40 more
+- ladders and vines move it by the rules measured on the player, whose definition has the same component: walking into a wall behind one lifts it 0.2 a tick, so it gets out of a pen lined with them: `minecraft:glow_squid/can_climb`, `minecraft:squid/can_climb`, `minecraft:wither/can_climb`, `minecraft:blaze/can_climb`, `minecraft:bogged/can_climb`, `minecraft:breeze/can_climb`, `minecraft:cave_spider/can_climb`, `minecraft:creaking/can_climb`, `minecraft:creeper/can_climb`, `minecraft:drowned/can_climb`, `minecraft:enderman/can_climb`, `minecraft:endermite/can_climb` and 39 more
 - launch angles of 65, 70, 75 or 80 degrees at the slowest speed that lands: `minecraft:goat/behavior.jump_to_block`
 - leap_height is the speed up (0.9 lifts it nearly five blocks; the Minecraft Wiki has about four), leap_dist the most speed forward; a shorter leap goes slower and comes down on the target: `minecraft:fox/behavior.stalk_and_pounce_on_target`
 - loading takes a player's 25 ticks (less with Quick Charge) with its sounds, standing and facing the target, and only with a target: `minecraft:piglin/behavior.charge_held_item`, `minecraft:pillager/behavior.charge_held_item`
@@ -761,7 +762,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - target_distance is measured to a player's eyes (it explains no weakness potion in 18 throws from 3 blocks): `minecraft:witch/shooter`
 - ten random places within 10 blocks sideways and 3 up or down, at most every 20 ticks: the search of behavior.flee_sun: `minecraft:fox/behavior.find_cover`
 - ten ticks of the held key charge a full jump, a tap gives 0.4 of it, and a key held longer keeps it full (Java Edition): `minecraft:donkey/can_power_jump`, `minecraft:horse/can_power_jump`, `minecraft:mule/can_power_jump`, `minecraft:skeleton_horse/can_power_jump`, `minecraft:zombie_horse/can_power_jump`
-- that BDS moves a projectile by the rule it moves mobs, items and armour stands by, instead of breaking it: `minecraft:arrow/pushable_by_block`, `minecraft:egg/pushable_by_block`, `minecraft:ender_pearl/pushable_by_block`, `minecraft:fireball/pushable_by_block`, `minecraft:lingering_potion/pushable_by_block`, `minecraft:llama_spit/pushable_by_block`, `minecraft:small_fireball/pushable_by_block`, `minecraft:snowball/pushable_by_block`, `minecraft:splash_potion/pushable_by_block`, `minecraft:thrown_trident/pushable_by_block`, `minecraft:wind_charge_projectile/pushable_by_block`, `minecraft:xp_bottle/pushable_by_block`
+- that BDS moves a projectile by the rule it moves mobs, items and armour stands by, instead of breaking it: `minecraft:eye_of_ender_signal/pushable_by_block`, `minecraft:fireworks_rocket/pushable_by_block`, `minecraft:arrow/pushable_by_block`, `minecraft:breeze_wind_charge_projectile/pushable_by_block`, `minecraft:dragon_fireball/pushable_by_block`, `minecraft:egg/pushable_by_block`, `minecraft:ender_pearl/pushable_by_block`, `minecraft:fireball/pushable_by_block`, `minecraft:fishing_hook/pushable_by_block`, `minecraft:lingering_potion/pushable_by_block`, `minecraft:llama_spit/pushable_by_block`, `minecraft:small_fireball/pushable_by_block` and 7 more
 - that a player can open the chest under a sitting cat, which then gets up: `minecraft:cat/behavior.ocelot_sit_on_block`
 - that a spawn egg reads the pair a mob has with its own kind, the only use of it for a mob that does not bear young by mating: `minecraft:glow_squid/offspring`, `minecraft:squid/offspring`, `minecraft:dolphin/offspring`, `minecraft:frog/offspring`, `minecraft:mule/offspring`, `minecraft:skeleton_horse/offspring`, `minecraft:sniffer/offspring`, `minecraft:turtle/offspring`, `minecraft:zombie_horse/offspring`
 - that one stuck in a block comes loose when it is pushed and falls, and that one in a wall opposite the piston is pressed an eighth of a block into it: `minecraft:arrow/pushable_by_block`, `minecraft:thrown_trident/pushable_by_block`
