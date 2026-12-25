@@ -283,6 +283,7 @@ mod tests {
     };
     use crate::item::test_support::stack;
     use crate::item::user_data::stored_user_data;
+    use crate::registry::item::test_support::vanilla_row;
     use crate::world::ecs::{ChunkData, ChunkManager};
     use jolyne::valentine::McpePacketData;
 
@@ -578,7 +579,7 @@ mod tests {
                     (i32::from(slot.id), slot.stacksize, lore)
                 });
                 let want = want.map(|pick| {
-                    let item = unastar_data::items::get(&pick.item).unwrap();
+                    let item = vanilla_row(&pick.item);
                     let lore = with_data && pick.with_data.is_some();
                     (item.network_id, 1, lore)
                 });
