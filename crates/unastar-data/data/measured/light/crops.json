@@ -1,4 +1,4 @@
-{"method":"sweep.py scenarios --family light_crops (tools/bds-sweep/light.py) at midnight, `randomtickspeed` 128 for 1200 ticks, every cell sealed in stone (`open`: under the sky), four cells a case (`open`: eight).","row":"[between the light block and the wheat, its level, growth of each wheat at the end (or the block there instead), the block beside the light block at the end]. `nothing`: they touch; `above`: the light block is over the wheat, stone beside it; `water` and `leaves_in_water` stand between two glass blocks","rows":[
+{"method":"sweep.py scenarios --family light_crops (tools/bds-sweep/light.py) at midnight, `randomtickspeed` 128 for 1200 ticks, every cell sealed in stone, four cells a case.","row":"[between the light block and the wheat, its level, growth of each wheat at the end (or the block there instead), the block beside the light block at the end]. `nothing`: they touch; `above`: the light block is over the wheat, stone beside it; `water` and `leaves_in_water` stand between two glass blocks","rows":[
 ["above",8,[0,0,0,0],["light_block_8"]],
 ["above",9,[0,0,0,0],["light_block_9"]],
 ["above",10,[7,7,7,3],["light_block_10"]],

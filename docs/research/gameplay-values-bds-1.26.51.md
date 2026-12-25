@@ -113,9 +113,13 @@ trial: craft an offer, consume the sword, consume lapis or not, take the result.
 | the same with 0 levels / no lapis in the table / lapis not named | refused, status 39 / 40 / 18 | 3 each | 39 / 40 / not compared |
 
 So the level has to reach the offer's cost only; the price is the offer's position in levels, or what the player
-has. What is in the table when its window closes stays in the player's table slots: after a refusal the same
-sword and lapis were there for the rest of a session, over 50 more windows. BDS hands nothing back, a client
-moves its items out before it closes. Ours hands them back. Only the enchanting table was tried.
+has.
+
+**A closed table keeps the sword.** This rests on one refused request in one session (`closed` in the fixture), whose
+client took nothing out before it closed: after that close the player had no sword, and in each of the 54 windows
+after it BDS refused to put a new one in the taken slot, although `/clear` ran before every window. Whether the lapis
+stayed too was not seen, as the sword's refusal hides it. Ours hands both back when the window closes. Not measured: what
+becomes of them when the player leaves, dies or is saved, and any other station.
 
 ## Block light
 
@@ -142,7 +146,7 @@ BDS sends no light levels; wheat, grass and monsters are the sensors. Data:
 - **Monsters need a block light of 0 at their feet.** At midnight, 800 ticks per level (`spawns.json`):
   under a stone roof 107 and 83 monsters spawned on the dark floor and none on a floor at 1, 2, 4, 7 or
   8, except slimes (5), which ignore light, and two endermen, which teleport in their spawn tick and
-  may have come down from the roof. The unlit top of the roof made 65 to 87 each time. In the open 86 and 72 on
+  may have come down from the roof. The unlit top of the roof made 65 to 87 each time (`on_roof` in the table, not among its `monsters`). In the open 86 and 72 on
   dark ground; on lit ground (1, 4 and 7, twice each) only slimes and, four times, a zombie 0.6 up (in
   the two that recorded it, on a zombie horse), whose own spawn rule takes light up to 7 and brings the rider. Same rule as ours, slimes included; our
   zombie horse does not spawn yet, and must not ask for block light 0 when it does.

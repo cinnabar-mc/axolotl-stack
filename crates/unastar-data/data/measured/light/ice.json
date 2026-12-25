@@ -1,4 +1,4 @@
-{"method":"sweep.py scenarios --family light_ice (tools/bds-sweep/light.py) at midnight, `randomtickspeed` 128 for 1200 ticks, every cell sealed in stone (`open`: under the sky), four cells a case (`open`: eight).","row":"[the cell between the light block and the cell over the dirt, the light block's level, the dirt block at the end in each cell, the cell between at the end]","rows":[
+{"method":"sweep.py scenarios --family light_ice (tools/bds-sweep/light.py) at midnight, `randomtickspeed` 128 for 1200 ticks, every cell sealed in stone, four cells a case.","row":"[the cell between the light block and the cell over the dirt, the light block's level, the dirt block at the end in each cell, the cell between at the end]","rows":[
 ["air",4,["grass_block","grass_block","grass_block","grass_block"],["air"]],
 ["air",5,["grass_block","grass_block","grass_block","grass_block"],["air"]],
 ["air",6,["grass_block","grass_block","grass_block","grass_block"],["air"]],

@@ -1,4 +1,4 @@
-{"method":"sweep.py scenarios --family light_open (tools/bds-sweep/light.py) at midnight, `randomtickspeed` 128 for 1200 ticks, every cell sealed in stone (`open`: under the sky), four cells a case (`open`: eight).","row":"[time of day, a light block of 15 near or not, growth of each wheat at the end, how many of the three dirt blocks beside a grass block turned to grass]","rows":[
+{"method":"sweep.py scenarios --family light_open (tools/bds-sweep/light.py): `randomtickspeed` 128 for 1200 ticks under the open sky with the time of day held at the one each row names, eight cells a case.","row":"[time of day, a light block of 15 near or not, growth of each wheat at the end, how many of the three dirt blocks beside a grass block turned to grass]","rows":[
 [6000,"dark",[6,5,7,4,4,3,3,7],[3,3,3,3,3,3,3,3]],
 [6000,"lit",[7,7,4,7,5,7,7,7],[3,3,3,3,3,3,3,3]],
 [12950,"dark",[6,4,7,7,3,7,7,7],[3,3,3,3,3,3,3,3]],
