@@ -55,7 +55,7 @@ beside a fire in the tick a piston starts to carry it off]: it burned before the
 the rate of the ticks before would give 182 ± 12, by chance 91 ± 9.
 
 - **A fire's first turn is in the tick it is lit**, the next ones every **(30 to 39) / `randomTickSpeed` ticks, rounded up** [`fire_ages_3`: 10, 11, 12 and 13 ticks,
-  13, 48, 54 and 57 times]. At speed 100 it acts every tick, **at speed 0 never**, whatever `doFireTick` says (one session each).
+  13, 48, 54 and 57 times]. At speed 10 every 3 or 4 ticks, at 100 every tick, **at speed 0 never**, though `doFireTick` is on (two sessions at 0 and 1).
 - In a turn it ages by one with a chance of one in three (the first turn: 105 of 320). On grass and stone it goes out with the step after age 3, on netherrack it
   never ages.
 
