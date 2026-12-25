@@ -78,7 +78,7 @@ pub(crate) use join::{resend_inventory_contents, send_inventory_contents};
 use jolyne::WorldTemplate;
 use jolyne::valentine::EnumsGameType;
 use jolyne::valentine::types::{BlockPos, Vec3};
-pub(crate) use loot::{LootContext, LootLevel};
+pub(crate) use loot::{LootContext, LootLevel, biome_tags_at};
 pub(crate) use packet_queues::MovementEvents;
 use std::sync::Arc;
 use tracing::{error, info, warn};
@@ -696,6 +696,12 @@ impl GameServer {
                 crate::entity::projectile::eye::tick_eyes,
             )
                 .chain()
+                .in_set(PhysicsSet)
+                .after(crate::entity::projectile::tick_projectiles),
+        );
+        // Fishing hooks fly and bob by their own rules, after the rest moved.
+        ecs.schedule_mut().add_systems(
+            item_use::fishing::tick_fishing_hooks
                 .in_set(PhysicsSet)
                 .after(crate::entity::projectile::tick_projectiles),
         );

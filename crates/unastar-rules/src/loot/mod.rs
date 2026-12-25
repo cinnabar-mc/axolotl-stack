@@ -5,12 +5,14 @@
 //! this engine; native RNG/draw-order calibration remains separate work.
 
 mod decode;
+mod enchant;
 mod evaluate;
+mod potion;
 
 use crate::ids::Enchantment;
 pub use decode::decode_table;
 pub use evaluate::{LootContext, LootDrop, LootError, roll};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Level difficulty as loot conditions read it (`random_difficulty_chance`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,12 +50,20 @@ pub struct EnchantmentRequirement {
     pub max_level: u8,
 }
 
-/// One enchantment of `specific_enchants`, at a level in `min..=max`.
+/// One enchantment of `specific_enchants` or `enchant_book_for_trading`, at a
+/// level in `min..=max`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpecificEnchant {
     pub enchantment: Enchantment,
     pub min_level: u8,
     pub max_level: u8,
+}
+
+/// An armour trim (`set_armor_trim`): bare material and pattern ids.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArmorTrim {
+    pub material: String,
+    pub pattern: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -107,10 +117,30 @@ pub enum LootCondition {
     KilledByEntity {
         entity_type: String,
     },
-    /// The actor that dealt the last hit itself is of this identifier
-    /// (namespaced): the projectile of a projectile kill, not its shooter.
+    /// The actor that dealt THIS its last damage itself has this identifier
+    /// (namespaced): the projectile, not its shooter.
     DamagedByEntity {
         entity_type: String,
+    },
+    /// The actor THIS killed has this identifier (namespaced); without a
+    /// killed actor it does not match.
+    EntityKilled {
+        entity_type: String,
+    },
+    /// The THIS actor's variant is `value`; an absent actor does not match.
+    HasVariant {
+        value: i32,
+    },
+    /// The THIS actor's boolean property holds `value`; an actor without the
+    /// property does not match.
+    BoolProperty {
+        property: String,
+        value: bool,
+    },
+    /// The biome at the roll has the tag (`present`), or lacks it.
+    BiomeHasTag {
+        tag: String,
+        present: bool,
     },
     /// The THIS actor rides an actor of this identifier (namespaced).
     PassengerOfEntity {
@@ -145,8 +175,49 @@ pub enum LootFunctionKind {
         count: LootNumber,
         add: bool,
     },
+    /// The item's data value: `set_data`, `random_aux_value`, and
+    /// `set_ominous_bottle_amplifier` (an ominous bottle's data value is its
+    /// amplifier).
     SetData {
         data: LootNumber,
+    },
+    /// `set_stew_effect`: one of these data values, all equally likely.
+    SetStewEffect {
+        effects: Vec<i16>,
+    },
+    /// `set_potion`: the potion's data value (a tipped arrow's is one more).
+    SetPotion {
+        potion: i16,
+    },
+    /// `set_damage`: the part of its durability a wearing item has left, 1
+    /// unworn. Items that do not wear stay as they are.
+    SetDamage {
+        remaining: LootNumber,
+    },
+    SetArmorTrim(ArmorTrim),
+    /// `set_banner_details`: the banner's type (1: the illager banner).
+    SetBannerType {
+        kind: i32,
+    },
+    /// One enchantment the item takes, each equally likely, at any of its
+    /// levels; treasure enchantments only when `treasure`.
+    EnchantRandomly {
+        treasure: bool,
+    },
+    /// The enchantments of an enchanting level, as the enchanting table draws
+    /// them; treasure enchantments only when `treasure`.
+    EnchantWithLevels {
+        levels: LootNumber,
+        treasure: bool,
+    },
+    /// One of these enchantments, all equally likely.
+    EnchantBookForTrading {
+        enchantments: Vec<SpecificEnchant>,
+    },
+    /// `exploration_map`: refused. The server neither locates structures nor
+    /// draws maps, so the entry gives no item (see [`LootTable::refused`]).
+    ExplorationMap {
+        destination: String,
     },
     LootingEnchant {
         count: LootNumber,
@@ -170,9 +241,8 @@ pub enum LootFunctionKind {
     EnchantRandomGear {
         chance: f32,
     },
-    /// Put these enchantments on the item. Decoded so that every
-    /// enchantment name is checked at load; rolling it is not implemented
-    /// yet and fails as an unsupported feature.
+    /// Put all of these enchantments on the item. They are not checked
+    /// against each other: vanilla lists several protections for one piece.
     SpecificEnchants {
         enchants: Vec<SpecificEnchant>,
     },
@@ -230,6 +300,50 @@ pub struct LootTable {
     pub pools: Vec<LootPool>,
     /// Complete source table, retained for features not projected yet.
     pub canonical: serde_json::Value,
+}
+
+impl LootTable {
+    /// The functions and conditions of this table that a roll refuses:
+    /// `exploration_map` gives no item, anything else unknown fails the roll.
+    /// Tables it references are not followed.
+    pub fn refused(&self) -> BTreeSet<&str> {
+        fn conditions<'a>(conditions: &'a [LootCondition], refused: &mut BTreeSet<&'a str>) {
+            for mut condition in conditions {
+                while let LootCondition::Inverted(inner) = condition {
+                    condition = inner;
+                }
+                if let LootCondition::Other { name, .. } = condition {
+                    refused.insert(name);
+                }
+            }
+        }
+        let mut refused = BTreeSet::new();
+        let mut pools: Vec<&LootPool> = self.pools.iter().collect();
+        while let Some(pool) = pools.pop() {
+            conditions(&pool.conditions, &mut refused);
+            let mut entries: Vec<&LootEntry> = pool.entries.iter().collect();
+            while let Some(entry) = entries.pop() {
+                conditions(&entry.conditions, &mut refused);
+                for function in &entry.functions {
+                    conditions(&function.conditions, &mut refused);
+                    match &function.kind {
+                        LootFunctionKind::ExplorationMap { .. } => {
+                            refused.insert("exploration_map");
+                        }
+                        LootFunctionKind::Other { name, .. } => {
+                            refused.insert(name);
+                        }
+                        _ => {}
+                    }
+                }
+                pools.extend(&entry.nested_pools);
+                if let LootEntryKind::Alternatives(children) = &entry.kind {
+                    entries.extend(children);
+                }
+            }
+        }
+        refused
+    }
 }
 
 /// Identifier-keyed builder/registry. Load vanilla, apply addon rows, then

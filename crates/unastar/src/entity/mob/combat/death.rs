@@ -25,6 +25,8 @@ use unastar_rules::ids::Enchantment;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{Health, OnGround, Player, Position};
 use crate::entity::definition::flags::ActorFlags;
+use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::combat::send_actor_event;
 use crate::entity::mob::components::{ExperienceRewardConfig, LootConfig};
 use crate::entity::mob::events::{held_item, is_family};
@@ -157,10 +159,19 @@ fn drop_loot(world: &mut World, mob: Entity) {
         // Burnt to death after a player's hit, the mob has no last attacker.
         killer: killer_type(world, mob).or_else(|| killed_by_player.then_some(ActorType::Player)),
         damager: damager_type(world, mob),
+        variant: world.get::<EntityMetadata>(mob).and_then(|metadata| {
+            crate::entity::mob::components::variant::appearance_id(
+                metadata,
+                jolyne::valentine::actor_data_i_ds::VARIANT,
+            )
+        }),
+        properties: world.get::<ActorProperties>(mob),
         level: LootLevel::of(world),
         items: world
             .get_resource::<ItemRegistryResource>()
             .map(|items| &*items.0),
+        // No victim of its own, biome or luck: no mob's table asks for them.
+        ..LootContext::default()
     };
     let drops = match unastar_rules::loot::roll(
         unastar_data::loot::vanilla(),

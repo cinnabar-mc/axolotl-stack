@@ -33,8 +33,16 @@ use crate::item::ItemStack;
 use crate::item::enchant::{durability_damage, is_unbreakable, with_durability_damage};
 use crate::registry::item::ItemEntry;
 
+/// The fishing rod wears (BDS 1.26.51: 1 per catch, 2 off the ground, 3 for a
+/// mob), but the native item data declares no durability for it. Provisional:
+/// the Minecraft Wiki's value for Bedrock Edition.
+const FISHING_ROD: (&str, i32) = ("minecraft:fishing_rod", 384);
+
 /// The durability of `entry`, 0 when it does not wear.
 pub fn max_durability(entry: &ItemEntry) -> i32 {
+    if entry.identifier() == FISHING_ROD.0 {
+        return FISHING_ROD.1;
+    }
     entry
         .components()
         .durability

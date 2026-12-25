@@ -199,6 +199,10 @@ fn roll(
         tool: tool.as_ref(),
         level: LootLevel::of(ctx.world),
         items: items.as_deref(),
+        biome_tags: crate::server::game::biome_tags_at(
+            ctx.world,
+            ctx.position(None).floor().as_ivec3(),
+        ),
         ..LootContext::default()
     };
     let drops = unastar_rules::loot::roll(
@@ -207,7 +211,10 @@ fn roll(
         &loot_ctx,
         &mut rand::rngs::StdRng::seed_from_u64(seed),
     )
-    .unwrap_or_default();
+    .unwrap_or_else(|error| {
+        tracing::warn!(table = %table_name, %error, "Loot table cannot be evaluated");
+        Vec::new()
+    });
     Ok(crate::server::game::loot_stacks(ctx.world, drops))
 }
 

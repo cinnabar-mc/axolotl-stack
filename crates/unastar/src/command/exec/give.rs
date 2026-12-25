@@ -211,7 +211,8 @@ fn with_given_user_data(stack: ItemStack, durable: bool) -> ItemStack {
 }
 
 /// Items BDS gives with `Damage` 0 though the native item data declares no
-/// durability for them (the `/give` sweep); this server does not wear them.
+/// durability for them (the `/give` sweep). Fishing wears the rod
+/// (`server::game::durability`); nothing wears the other two on this server.
 const UNDECLARED_DURABLE: [&str; 3] = [
     "minecraft:fishing_rod",
     "minecraft:warped_fungus_on_a_stick",

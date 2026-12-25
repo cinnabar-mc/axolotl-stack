@@ -89,12 +89,12 @@ pub use config::{
     Anchor, ImpactDamage, OnSpawn, ParticleOnHit, ProjectileConfig, ProjectileError,
     ProjectileRules, SpawnChance, register_component_kinds,
 };
-pub(crate) use flight::set_invisible as set_actor_invisible;
 pub use flight::tick_projectiles;
+pub(crate) use flight::{segment_entry, set_invisible as set_actor_invisible};
 #[cfg(test)]
 pub(crate) use hit::spawn_count;
 pub use launch::{LaunchError, LaunchSpec, apply_throws, heading, launch, launch_with, thrown_by};
-pub(crate) use launch::{derive_projectile, gaussian, launch_dispensed};
+pub(crate) use launch::{derive_projectile, gaussian, launch_dispensed, view_direction};
 pub use pickup::pick_up_stuck_projectiles;
 
 /// A cloud, rocket or eye without the state its item gives it.

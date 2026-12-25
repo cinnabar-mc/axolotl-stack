@@ -7,11 +7,14 @@ use std::path::{Path, PathBuf};
 
 #[path = "build/enchantments.rs"]
 mod enchantments;
+#[path = "build/potions.rs"]
+mod potions;
 
 fn main() {
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     write_filter_subject(&out_dir);
     enchantments::write(&out_dir);
+    potions::write(&out_dir);
     write_sine_exceptions(&out_dir);
 }
 

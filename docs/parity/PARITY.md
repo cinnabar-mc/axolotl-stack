@@ -12,15 +12,15 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 74 | 7 | 14 | 38 | 4 | 39.1% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 788 | 2093 | 952 | 203 | 46 | 28.6% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 73 | 7 | 15 | 38 | 4 | 39.8% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 787 | 2086 | 958 | 205 | 46 | 28.8% |
 | [Blocks](#blocks) | 1477 | 0 | 255 | 623 | 432 | 167 | 80.5% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 63 | 218 | 1102 | 789 | 175 | 87.1% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
 | [Protocol](#protocol) | 231 | 87 | 40 | 45 | 43 | 16 | 40.9% |
 | [World generation](#world-generation) | 1275 | 87 | 406 | 666 | 9 | 107 | 57.8% |
-| [Gameplay systems](#gameplay-systems) | 72 | 15 | 47 | 9 | 1 | 0 | 13.9% |
+| [Gameplay systems](#gameplay-systems) | 72 | 14 | 48 | 9 | 1 | 0 | 13.9% |
 
 ## Where to help
 
@@ -30,13 +30,13 @@ Open rows are missing or partial headline rows (the first summary line of each d
 
 Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for the area: `area`, `owner` (your `@github-handle`), `since` (the date), `domain`, and the `families`, `ids` or id `prefixes` you are taking, and `change` (the OpenSpec change doing the work, if any); remove it when you stop or when the change is archived. `parity check` rejects unknown families or ids and claims that overlap, so talk to the owner of a claimed area before working inside it. The rest of the workflow is in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-**Entities**: 45 open rows free, 36 claimed.
+**Entities**: 44 open rows free, 36 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | passive (part claimed) | 15 | 15 | 0 |
 | object | 14 | 11 | 3 |
-| projectile | 7 | 3 | 4 |
+| projectile | 6 | 2 | 4 |
 | built_in | 4 | 4 | 0 |
 | village | 3 | 3 | 0 |
 | boss | 2 | 2 | 0 |
@@ -98,7 +98,7 @@ Nothing in this domain is claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| player (part claimed) | 12 | 3 | 9 |
+| player (part claimed) | 12 | 2 | 10 |
 | mobs | 10 | 8 | 2 |
 | world (part claimed) | 10 | 3 | 7 |
 | interface | 6 | 0 | 6 |
@@ -128,7 +128,7 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 | object | 18 | 11 | 3 | 2 | 1 | 1 | 17.6% |
 | passive | 39 | 28 | 0 | 1 | 10 | 0 | 28.2% |
 | player | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
-| projectile | 18 | 3 | 4 | 7 | 4 | 0 | 61.1% |
+| projectile | 18 | 2 | 4 | 8 | 4 | 0 | 66.7% |
 | village | 4 | 3 | 0 | 1 | 0 | 0 | 25.0% |
 
 Sub-rows by facet, most incomplete first (30 of 371):
@@ -139,9 +139,9 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | pushable_by_block | 117 | 2 | 88 | 26 | 1 | 0 | 23.1% |
 | pushable_by_entity | 109 | 0 | 79 | 30 | 0 | 0 | 27.5% |
 | conditional_bandwidth_optimization | 116 | 75 | 0 | 34 | 6 | 1 | 34.8% |
-| collision_box | 124 | 0 | 73 | 27 | 23 | 1 | 40.7% |
-| physics | 125 | 0 | 70 | 40 | 14 | 1 | 43.5% |
-| type_family | 124 | 1 | 69 | 53 | 0 | 1 | 43.1% |
+| collision_box | 124 | 0 | 72 | 28 | 23 | 1 | 41.5% |
+| physics | 125 | 0 | 69 | 40 | 15 | 1 | 44.4% |
+| type_family | 124 | 1 | 68 | 54 | 0 | 1 | 43.9% |
 | health | 94 | 1 | 62 | 15 | 15 | 1 | 32.3% |
 | breathable | 84 | 1 | 57 | 26 | 0 | 0 | 31.0% |
 | is_hidden_when_invisible | 92 | 1 | 57 | 0 | 34 | 0 | 37.0% |
@@ -149,9 +149,9 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | hurt_on_condition | 87 | 0 | 57 | 29 | 0 | 1 | 33.7% |
 | jump.static | 79 | 0 | 57 | 20 | 2 | 0 | 27.8% |
 | spawn_rules | 59 | 5 | 47 | 7 | 0 | 0 | 11.9% |
-| loot | 78 | 0 | 49 | 28 | 0 | 1 | 36.4% |
 | experience_reward | 80 | 0 | 48 | 32 | 0 | 0 | 40.0% |
 | behavior.look_at_player | 69 | 0 | 46 | 23 | 0 | 0 | 33.3% |
+| loot | 78 | 0 | 45 | 32 | 0 | 1 | 41.6% |
 | despawn | 76 | 0 | 44 | 32 | 0 | 0 | 42.1% |
 | leashable | 43 | 35 | 8 | 0 | 0 | 0 | 0.0% |
 | leashable_to | 42 | 34 | 8 | 0 | 0 | 0 | 0.0% |
@@ -203,7 +203,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 - `minecraft:llama_spit`: spawns and flies as a projectile, but nothing shoots it (llamas cannot spawn), and its damage is untested; no BDS capture of it exists
 - `minecraft:wind_charge_projectile`: one that bursts in the tick it is thrown is never announced, where BDS announces it
 - `minecraft:xp_bottle`: AddActor/RemoveActor timing differs from BDS by a tick (see notes)
-- missing: `minecraft:dragon_fireball`, `minecraft:fishing_hook`, `minecraft:shulker_bullet`
+- missing: `minecraft:dragon_fireball`, `minecraft:shulker_bullet`
 
 **village**
 
@@ -698,6 +698,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- 384 durability (public reference; the native item data declares none, though BDS wears the rod): `minecraft:fishing_rod`
 - a bow shoots the first arrow of any kind, the off hand before the inventory, and Infinity spares plain arrows only (Minecraft Wiki): `minecraft:bow/shooter`
 - a creative client makes boxes of up to 64 KiB (decision 0089): `minecraft:black_shulker_box/block_placer`, `minecraft:blue_shulker_box/block_placer`, `minecraft:brown_shulker_box/block_placer`, `minecraft:cyan_shulker_box/block_placer`, `minecraft:gray_shulker_box/block_placer`, `minecraft:green_shulker_box/block_placer`, `minecraft:light_blue_shulker_box/block_placer`, `minecraft:light_gray_shulker_box/block_placer`, `minecraft:lime_shulker_box/block_placer`, `minecraft:magenta_shulker_box/block_placer`, `minecraft:orange_shulker_box/block_placer`, `minecraft:pink_shulker_box/block_placer` and 5 more
 - a player's tipped arrow gives its potion's effect for an eighth of its time, as measured on a mob's: `minecraft:arrow/throwable`
@@ -935,7 +936,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 | mobs | 10 | 8 | 2 | 0 | 0 | 0 | 0.0% |
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
 | platform | 6 | 0 | 3 | 3 | 0 | 0 | 50.0% |
-| player | 17 | 3 | 12 | 2 | 0 | 0 | 11.8% |
+| player | 17 | 2 | 13 | 2 | 0 | 0 | 11.8% |
 | world | 19 | 3 | 16 | 0 | 0 | 0 | 0.0% |
 
 ### Gameplay systems gaps
@@ -944,8 +945,8 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 - `crafting.anvil`: leather, chainmail and turtle armour, elytra, mace, shield and other items without a tier are not repaired by a material, because no pack or capture names it; shears, shields, flint and steel and other items without measured enchantment slots take no enchantments from books
 - `crafting.crafting_grid`: shaped and shapeless 2x2/3x3 recipes work; recipe-book auto-craft, ingredient remainders (buckets, bottles) and special/multi recipes (repair, dyeing, fireworks) are rejected
-- `crafting.enchantments`: efficiency, unbreaking, respiration, sharpness, knockback, protection against melee and feather falling follow BDS captures; aqua affinity, silk touch, fortune and looting act; depth strider, soul speed and swift sneak move the player as its client reports: the server trusts the client where they act and simulates none of them; smite, bane of arthropods, fire aspect, impaling (melee), breach, density, wind burst, thorns, the other protection enchantments, power, punch, flame, infinity, multishot, piercing, quick charge, mending, vanishing and binding act with the provisional numbers below, for players and for mobs' melee weapons and armour; missing: frost walker (frosted ice does not melt), lunge, riptide, loyalty and channeling (no thrown trident), luck of the sea and lure; a mob's enchanted bow shoots plain arrows and a mob's armour does not wear from thorns; fire protection does not shorten burning, blast protection does not lessen an explosion's push, a smash does not push the mobs around the target, a killing fire aspect hit does not cook the drop and flame lights no TNT, campfire or candle
-- `crafting.loot_tables`: block, mob and generated-chest tables roll; missing functions enchant_randomly, enchant_with_levels, enchant_book_for_trading, exploration_map, random_aux_value, set_armor_trim, set_banner_details, set_damage, set_ominous_bottle_amplifier, set_potion, set_stew_effect, specific_enchants and conditions biome_has_tag, bool_property, entity_killed, entity_properties, has_mark_variant, has_variant fail the roll; no fishing loot
+- `crafting.enchantments`: efficiency, unbreaking, respiration, sharpness, knockback, protection against melee and feather falling follow BDS captures; aqua affinity, silk touch, fortune and looting act; depth strider, soul speed and swift sneak move the player as its client reports: the server trusts the client where they act and simulates none of them; smite, bane of arthropods, fire aspect, impaling (melee), breach, density, wind burst, thorns, the other protection enchantments, power, punch, flame, infinity, multishot, piercing, quick charge, mending, vanishing and binding act with the provisional numbers below, for players and for mobs' melee weapons and armour; missing: frost walker (frosted ice does not melt), lunge, riptide, loyalty and channeling (no thrown trident); a mob's enchanted bow shoots plain arrows and a mob's armour does not wear from thorns; fire protection does not shorten burning, blast protection does not lessen an explosion's push, a smash does not push the mobs around the target, a killing fire aspect hit does not cook the drop and flame lights no TNT, campfire or candle
+- `crafting.loot_tables`: every table the pack ships rolls, with every function and condition but one: exploration_map is refused (five chest tables), so its entry gives no item, because the server neither locates structures nor draws maps; a seeded container does not get BDS's contents (its draw order and slot scatter are not reproduced)
 - `crafting.recipe_book`: recipe-book auto-craft requests are rejected; the used_contexts number of BDS's player record is not kept, and players are not saved as BDS records yet (the recipe list itself has the same content)
 - 1 more partial rows with other gaps (see [systems.toml](systems.toml))
 - missing: `crafting.trading`
@@ -983,8 +984,8 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `player.block_placing`: how each block is placed, connects and is supported is in its own row (blocks) and its item's block_placer row (items), which list what is missing; bone meal follows public references
 - `player.combat`: melee against mobs (damage, critical hits, strength and the sprint and knockback pushes worked out as against players) and mob attacks on players with hurt timer, armour and knockback; bows, crossbows and snowballs; hits wear the weapon. Player-versus-player melee matches the BDS PvP sweep (710 trials, three lockstep clients) when the hits are applied in BDS's order: reach 6.7 / 12 between positions, the claimed position within 6, the held item, the pvp rule, immune modes and dead attackers, weapon damage with Sharpness, Strength and Weakness, critical hits (no Blindness or Slow Falling), armour, Protection and Resistance before the hurt window, the excess hit's push and hurt event, the window counted from packet arrival, the sprint and Knockback second push, knockback resistance, the hit particles, last-hurt-by and sound. unastar applies every input of a tick before every attack, with the attacker's state from before its first input, and attacks in arrival order: an attack sent after its own input, different players' attacks in one tick, and the victim moving between two hits of a tick follow BDS only once packets are applied in BDS's order (decision 0045; ignored tests). The victim's velocity is the one its client reported. Shields and totems have rows of their own (items shield/shield, totem_of_undying). A mace smashes after a fall of more than 1.5 blocks (minecraft:mace/weapon). No thrown tridents, strict entity-interaction facing check or crits on climbables, in water or riding (unmeasured)
 - `player.damage_sources`: falls are measured on the server's own copy of the player, so a client claiming the ground through a fall or descending slowly takes BDS's damage (BDS authority capture); falls (3 to 12.5 blocks, into water, onto hay, slime, a bed, into powder snow, a glide that slowed down and Feather Falling boots), a fire block and the burning after it (a 1-point burn 20, 40, ... ticks before the fire runs out) match the BDS movement capture; lava, void, mob attacks and drowning (air supply, BREATHING flag, a 2-damage hit every 20 ticks without air, the refill, Respiration, bubble columns and the air saved across a rejoin) match the BDS breath and player-data captures; a killing hit sends only the death event and other hits knock back before the hurt event; a hit inside the hurt window that exceeds it knocks back, shows the hurt and restarts the window (BDS PvP sweep); the damage game rules gate their causes from every source; explosions hurt as world.explosions says; starvation, and the magic and wither damage of effects, hurt but were not compared with BDS here; no suffocation, freezing, cactus or lightning damage; of the protection enchantments only Feather Falling and, against melee, Protection are measured (the others: crafting.enchantments); in a fire block BDS's hurts alternate between fire (6) and fire_tick (7) with its input timing where unastar's are fire; how long lava sets a player alight (15 s) and the descent under which a glide restarts the fall (0.5 a tick) are unmeasured; block identities resolved by name string for fall damage
-- 7 more partial rows with other gaps (see [systems.toml](systems.toml))
-- missing: `player.achievements`, `player.fishing`, `player.maps`
+- 8 more partial rows with other gaps (see [systems.toml](systems.toml))
+- missing: `player.achievements`, `player.maps`
 
 **world**
 
@@ -1001,6 +1002,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - /weather without a duration lasts 6000 to 18000 ticks: `world.weather`
+- a bite lasts 20 to 40 ticks: `player.fishing`
 - a block and the liquid in its cell give off and dampen light by the larger of their two values: `world.lighting`
 - a block that is blown up, pops off or is destroyed by a command drops no experience: `player.experience`
 - a brew ends without a result when its ingredient is taken out or replaced: `crafting.brewing`
@@ -1012,12 +1014,14 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a current next to a cell without water that would not stop a body follows the water under that cell: no BDS run shows it for a player, and it is judged: `player.movement`
 - a fire's tick comes 30 to 39 ticks after the last, the first one too (Minecraft Wiki; eight recorded lifetimes agree): `world.fire`
 - a hit that absorption takes whole hurt all the same: its sound, its enchantments and the wear of weapon and armour follow, and it costs the victim food, and an arrow is used up instead of bouncing: `player.combat`
+- a hook that gets into deeper water than the capture's three blocks, or is cast under water, comes up to the surface at once, 16 blocks at most: `player.fishing`
 - a level above the highest vanilla one counts as that one: `crafting.enchantments`
 - a look fills a cauldron by one of its six levels with chance 0.05 in rain and 0.1 in snow: `world.weather`
 - a mob's enchanted weapon adds what it adds in a player's hand: `crafting.enchantments`
 - a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
 - a photo name over 256 characters and a player id over 64 are refused; BDS's limits are not measured: `player.books`
 - a player joining a thunder without rain is sent 3002, as one joining a thunderstorm is, though nobody online was told of it: `world.weather`
+- a pulled actor gets a tenth of the way to its owner and a lift fitted to one captured cow: `player.fishing`
 - a recipe taken with /recipe returns when the main inventory gets more of its item, not while the item is only held or moves between the slots, the cursor, the crafting grid, the armour and the off hand; the chest recipe also returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
@@ -1026,14 +1030,18 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a swimmer holding the jump key steers and rises 0.04 more: no BDS run has one, so the copy follows its client with or without the steering: `player.movement`
 - a ticking chunk has one column looked at every 16 ticks on average: water freezes and snow settles in block light under 10; ice and snow melt above 11: `world.weather`
 - a ticking chunk is struck once in 100000 ticks at a lightning level over 0.9, only where it rains: `world.weather`
+- a wait of 100 to 600 ticks before Lure (the four captured waits with Lure III, 80 and three times 20 ticks, fit it better than 100 to 900): `player.fishing`
 - an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
+- an armour trim is stored as Trim with bare Material and Pattern ids (public format): `crafting.loot_tables`
 - an emitter that lets no light in (glowstone, lava) is as bright inside as it emits: `world.lighting`
 - an enchanted book becomes a plain book that keeps its name: `crafting.grindstone`
 - an enchanted book in the hand hits like the empty hand, whatever it stores (Minecraft Wiki, which names two exceptions on Bedrock: Fortune, which acts on blocks here as Silk Touch does, and Fire Aspect on TNT, which is not done): `crafting.enchantments`
 - an enchantment of selection weight 1 costs 8 levels a level, and books of weights 2 and 1 half their price: `crafting.anvil`
+- an illager banner from set_banner_details has data value 15, as in the creative inventory: `crafting.loot_tables`
 - an item with a curse is refused: `crafting.grindstone`
 - an offer that costs less than its position is refused below its position in levels: `crafting.enchanting`
 - an offer without enchantments is refused: `crafting.enchanting`
+- another rod in the hand keeps the hook out: `player.fishing`
 - at most 128 fires tick in one server tick (our safety limit): `world.fire`
 - bane of arthropods slows for 20 ticks and a draw below 10 more a level, with slowness IV (Minecraft Wiki): `crafting.enchantments`
 - banner patterns, their items and dye colours follow minecraft.wiki: `crafting.stonecutter_loom_cartography`
@@ -1049,6 +1057,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - crops grow at a light of 9 at their block and grass spreads at 9 above it, both counting the undarkened sky (BDS's fields were measured under the open sky only): `world.random_ticks`
 - doLimitedCrafting also refuses locked stonecutter and cartography table recipes; smithing recipes have no unlock condition: `crafting.recipe_book`
 - doLimitedCrafting applies in every game mode, and recipes without an unlock condition stay craftable under it: `crafting.recipe_book`
+- enchant_book_for_trading and set_stew_effect take each listed choice as equally likely: `crafting.loot_tables`
+- enchant_randomly takes every enchantment the item can have as equally likely, at any of its levels, and treasure only when the table says so: `crafting.loot_tables`
 - everything about lecterns (minecraft:lectern in blocks.toml): `player.books`
 - experience is half the removed enchantments' lowest enchanting costs plus a draw below that half; two captured grinds of Sharpness III paid 16 and 18: `crafting.grindstone`
 - fire aspect burns 80 ticks a level, flame 100 (Minecraft Wiki): `crafting.enchantments`
@@ -1056,6 +1066,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - fire, blast and projectile protection take 8 % a level, all protection together at most 80 %, and protection counts against every cause but hunger, the void, a sonic boom and /kill (Minecraft Wiki): `crafting.enchantments`
 - hoppers put ingredients in from above and blaze powder and potions in from a side, and take bottles brewed or not from below: `crafting.brewing`
 - in creative an enchant needs neither levels nor lapis, and lapis a request pays anyway is taken: `crafting.enchanting`
+- items and other players can be hooked, players only with pvp on; both cost the rod 3 like a mob: `player.fishing`
 - items that arrive while recipesUnlock is off unlock nothing when it is turned on; at the next join everything held counts as arriving: `crafting.recipe_book`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `world.fire`
 - light entering a cell loses the cell's dampening, at least 1: `world.lighting`
@@ -1069,16 +1080,23 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - rain and thunder darken the sky for every daylight check as they do for beds, the only ones measured: `world.lighting`
 - rain and thunder end with a night slept through while doWeatherCycle is on: `world.weather`
 - rain fading out is saved with rainLevel 0 and rain that just began with 0.01, so a restart keeps the weather that was set; what BDS saves mid-fade is not measured: `world.weather`
+- rain hurries the fish on a quarter of the ticks and a covered sky delays it on half of them: `player.fishing`
 - rain puts fire out with a chance of 0.2 + 0.03 per age at each of its ticks (Java Edition): `world.fire`
 - rain stops at a block with the native blocksPrecipitation flag, snow falls instead below a temperature of 0.15, which drops by 0.00125 a block above y 80: `world.weather`
 - rain that starts by itself sends 3001 and thunder that starts in rain 3002, both with data 65535, thunder that ends 3004 with 0; /weather rain in a thunderstorm also sends 3004: `world.weather`
 - recipes of several items that arrive in one tick are sorted together in the /recipe syntax order; only lists from one item are captured: `crafting.recipe_book`
+- set_damage leaves the given part of the durability, rounded in favour of the item: `crafting.loot_tables`
 - smite, bane of arthropods and impaling add 2.5 a level rounded down, impaling to any target in water or rain (Minecraft Wiki): `crafting.enchantments`
 - someone under the open sky within 3 blocks draws a strike: `world.weather`
+- specific_enchants puts every listed enchantment on, also ones that exclude each other: `crafting.loot_tables`
 - survival work costing 40 levels or more is refused: BDS did work costing 35, where it stops is not captured: `crafting.anvil`
 - the boat and raft recipes (their data names only being in water) unlock when the player gets into water, that is when a block its 0.6 x 1.8 box touches holds water, listed before the recipes of that tick's items; one taken with /recipe returns with the next time in; no capture has a player unlock them: `crafting.recipe_book`
+- the hook is removed more than 32 blocks from its owner and 1,200 ticks after it stuck in a block: `player.fishing`
+- the hook stays out while its owner sleeps: `player.fishing`
+- the lift of a catch is measured at one distance (3.4 blocks): `player.fishing`
 - the odds of a neighbour burning (its burn odds in 300 sideways, 250 up and down), of leaving fire, and of spreading are the wiki's formulas over BDS's measured odds: `world.fire`
 - the payment slot takes only lapis lazuli: `crafting.enchanting`
+- the rod breaks after 384 wear: `player.fishing`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
 - thorns answers a melee or projectile hit with 15 % a level for each piece, the strongest of draws of 1 to 5, pushes the attacker and wears a player's piece by 2 (Minecraft Wiki): `crafting.enchantments`
 - what a client sends to copy a banner in the grid: the original is not consumed: `crafting.stonecutter_loom_cartography`

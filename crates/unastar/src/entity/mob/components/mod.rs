@@ -188,6 +188,11 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          is not implemented",
     ),
     (
+        ActorComponent::Transient,
+        "keeps the actor out of saved worlds, and projectiles, the only \
+         actors with it that spawn, are never saved",
+    ),
+    (
         ActorComponent::Addrider,
         "riding is not implemented: a spider jockey (one spider in a hundred, \
          at night or underground) spawns without its skeleton rider",
@@ -259,6 +264,7 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorFindMount>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
+    inert::<bodies::Transient>(builder)?;
     inert::<bodies::Addrider>(builder)?;
     inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;

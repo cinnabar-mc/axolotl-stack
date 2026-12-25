@@ -543,8 +543,8 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
     }
 }
 
-/// `experience_reward` of the skeletons whose player-kill loot needs
-/// `set_potion`: 5 without equipment.
+/// `experience_reward` of the skeletons that drop tipped arrows: 5 without
+/// equipment.
 #[test]
 fn skeleton_kin_give_five_experience() {
     for identifier in [STRAY, BOGGED, PARCHED] {
@@ -558,8 +558,8 @@ fn skeleton_kin_give_five_experience() {
 }
 
 /// `loot` of the same skeletons when no player killed them: arrows and bones
-/// only. (A player's kill also rolls a tipped arrow, whose `set_potion` loot
-/// does not implement: see the rows' gaps.)
+/// only. (A player's kill also rolls a tipped arrow:
+/// `server/game/loot/tests.rs::skeleton_kinds_drop_their_tipped_arrows_to_players`.)
 #[test]
 fn skeleton_kin_drop_arrows_and_bones_when_no_player_killed_them() {
     for identifier in [STRAY, BOGGED, PARCHED] {

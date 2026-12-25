@@ -365,8 +365,7 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
         .transpose()?;
     rules.teleport_owner = on_hit.teleport_owner.is_some();
     rules.wind_burst = on_hit.wind_burst_on_hit.is_some();
-    // Players' bows only shoot plain arrows (tipped arrows are not
-    // implemented as items); mobs shoot the tipped arrows of their
+    // Tipped arrows only: a player's from its inventory, a mob's by its
     // `minecraft:shooter`.
     rules.arrow_effect = on_hit.arrow_effect.is_some();
     rules.stick_in_ground = on_hit

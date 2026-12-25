@@ -127,11 +127,6 @@ events), and for the pig `boostable`, `item_controllable`,
 `behavior.controlled_by_player` (all need riding) and `transformation` (the
 pig's is only gained from a lightning strike; only a transformation naming
 nothing but its target, the mooshroom's, runs). Removed when leads, riding, vibrations and
-lightning land. The endermite adds `block_climber` (scaffolding climbing is
-not implemented) and `can_stand_on_powder_snow` (powder snow has no sinking
-or freezing behaviour on the server); the skeleton and stray add
-`freezing_immune` (nothing freezes on the server), and the magma cube
-`freezing_vulnerable` (for the same reason); the spider and cave spider add `addrider` (riding is not implemented: the one-in-a-hundred jockey spawns without its rider) and `block_movement_slowdown_immunity` (no block slows a mob on the server); the iron golem adds `behavior.defend_village_target`, `behavior.move_through_village`, `behavior.move_towards_dwelling_restriction`, `behavior.offer_flower` and `dweller` (villages are not implemented) and `preferred_path` (path searches weigh no block costs).
-lightning land. The spider
-and cave spider add `addrider` (riding is not implemented: the one-in-a-hundred jockey
-spawns without its rider).
+lightning land. The spider and cave spider add `addrider` (riding is not implemented: the
+one-in-a-hundred jockey spawns without its rider); the iron golem adds `behavior.defend_village_target`, `behavior.move_through_village`, `behavior.move_towards_dwelling_restriction`, `behavior.offer_flower` and `dweller` (villages are not implemented) and `preferred_path` (path searches weigh no block costs). The fishing hook adds
+`transient` (projectiles are never saved).

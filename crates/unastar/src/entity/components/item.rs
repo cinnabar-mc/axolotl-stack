@@ -8,6 +8,10 @@ use crate::item::ItemStack;
 #[derive(Component, Debug)]
 pub struct DroppedItem;
 
+/// An item a fishing hook caught (`AddItemActor` tells clients).
+#[derive(Component, Debug, Clone, Copy)]
+pub struct Caught;
+
 /// The stack an item entity carries.
 #[derive(Component, Debug, Clone, PartialEq)]
 #[require(ItemOwner)]

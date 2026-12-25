@@ -280,8 +280,8 @@ pub fn broadcast_block_updates(
 // =============================================================================
 
 use crate::entity::components::{
-    ActorViewers, FallingBlock, ItemEntityStack, ItemOwner, OnGround, PhysicsBody, RuntimeId,
-    Velocity,
+    ActorViewers, Caught, FallingBlock, ItemEntityStack, ItemOwner, OnGround, PhysicsBody,
+    RuntimeId, Velocity,
 };
 use crate::server::game::types::ItemRegistryResource;
 use jolyne::valentine::types::{EnumsActorEvent, MoveActorAbsoluteData};
@@ -314,7 +314,7 @@ fn actor_spawn_packet(
     runtime_id: i64,
     wire_position: glam::DVec3,
     velocity: glam::DVec3,
-    item: Option<(&ItemEntityStack, &ItemOwner)>,
+    item: Option<(&ItemEntityStack, &ItemOwner, bool)>,
     falling: Option<&FallingBlock>,
     body: &PhysicsBody,
     items: &crate::registry::ItemRegistry,
@@ -359,7 +359,7 @@ fn actor_spawn_packet(
             ..Default::default()
         }));
     }
-    let (stack, owner) = item?;
+    let (stack, owner, is_from_fishing) = item?;
     let item = crate::server::game::item_descriptor(&stack.0, items, block_ids)?;
     Some(McpePacket::from(AddItemActorPacket {
         target_actor_id: ActorUniqueId {
@@ -380,7 +380,7 @@ fn actor_spawn_packet(
                 }),
             }],
         },
-        is_from_fishing: false,
+        is_from_fishing,
     }))
 }
 
@@ -410,7 +410,7 @@ pub fn sync_actor_viewers(
             &PhysicsBody,
             &mut ActorViewers,
             Option<&ItemEntityStack>,
-            Option<&ItemOwner>,
+            (Option<&ItemOwner>, Has<Caught>),
             Option<&FallingBlock>,
             Option<(
                 &crate::entity::xp_orb::XpOrb,
@@ -449,7 +449,7 @@ pub fn sync_actor_viewers(
         body,
         mut viewers,
         stack,
-        owner,
+        (owner, caught),
         falling,
         orb,
     ) in actors.iter_mut()
@@ -560,7 +560,9 @@ pub fn sync_actor_viewers(
                 runtime_id.0,
                 wire_position,
                 velocity.0,
-                stack.zip(owner),
+                stack
+                    .zip(owner)
+                    .map(|(stack, owner)| (stack, owner, caught)),
                 falling,
                 body,
                 &items.0,

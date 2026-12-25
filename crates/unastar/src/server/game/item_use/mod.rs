@@ -1,4 +1,4 @@
-//! Using the held item in the air: eating, drinking, throwing, bows,
+//! Using the held item in the air: eating, drinking, throwing, fishing, bows,
 //! crossbows, tridents and opening a book and quill for writing.
 //!
 //! The client starts using an item with an `ItemUse` transaction of action
@@ -10,6 +10,7 @@
 //! has in the selected hotbar slot; the client's item description is not
 //! trusted.
 
+pub mod fishing;
 pub mod food;
 pub mod on_block;
 pub mod ranged;
@@ -78,6 +79,8 @@ pub enum UseKind {
     Rocket,
     /// An eye of ender: `entity::projectile::eye`.
     EnderEye,
+    /// The fishing rod: cast the hook, or reel it in ([`fishing::use_rod`]).
+    Fish,
 }
 
 /// How an item is used in the air, from its data.
@@ -99,6 +102,9 @@ pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<Us
         "minecraft:firework_rocket" => return Some(UseKind::Rocket),
         "minecraft:ender_eye" => return Some(UseKind::EnderEye),
         _ => {}
+    }
+    if fishing::is_rod(stack) {
+        return Some(UseKind::Fish);
     }
     // The native use animation: 10 looks through a spyglass, 11 plays an
     // instrument.
@@ -321,6 +327,7 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
             ranged::release_drawn(world, player, slot, &stack, drawn, using)
         }
         (Some(UseKind::Throw), UseRequest::UseAir, _) => ranged::throw(world, player),
+        (Some(UseKind::Fish), UseRequest::UseAir, _) => fishing::use_rod(world, player, &stack),
         (Some(UseKind::OpenBook), UseRequest::UseAir, _) => {
             super::books::open(world, player, slot, &stack)
         }
