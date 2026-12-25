@@ -663,7 +663,7 @@ impl GatheredDrops {
 /// Whether fire can stand on the block under `pos`: its collision covers
 /// the whole top face (BDS 1.26.51 `tnt_anchor.json`: explosion fire shows
 /// on dirt and grass, never over air).
-pub(crate) fn fire_can_stand(world: &World, pos: IVec3) -> bool {
+fn fire_can_stand(world: &World, pos: IVec3) -> bool {
     let Some(below) = world.block_at(pos - IVec3::Y) else {
         return false;
     };

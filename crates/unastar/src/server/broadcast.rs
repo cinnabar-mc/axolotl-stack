@@ -129,7 +129,7 @@ pub(crate) fn build_add_player_packet(
 }
 
 /// Builds a RemoveActor packet for despawn broadcasting.
-fn build_remove_actor_packet(runtime_id: i64) -> RemoveActorPacket {
+pub(crate) fn build_remove_actor_packet(runtime_id: i64) -> RemoveActorPacket {
     RemoveActorPacket {
         target_actor_id: ActorUniqueId {
             actor_unique_id: runtime_id,

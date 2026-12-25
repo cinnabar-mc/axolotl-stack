@@ -18,6 +18,7 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use thiserror::Error;
 use unastar_data::actor_components::body::{self, TransformationDelay};
+use unastar_data::actor_identifiers::ActorType;
 
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::{ActorReference, ActorReferenceError};
@@ -29,6 +30,10 @@ pub struct TransformationError(#[from] ActorReferenceError);
 
 impl ComponentError for TransformationError {}
 use crate::entity::mob::constants::TICKS_PER_SECOND;
+
+/// The zombified piglin's old identifier: the vanilla pig transforms into it,
+/// and no vanilla definition has it any more.
+const OLD_ZOMBIE_PIGMAN: &str = "minecraft:pig_zombie";
 
 /// A transformation that runs: the mob becomes `into` `delay_ticks` after
 /// it gained the transformation.
@@ -81,7 +86,10 @@ fn delay_seconds(delay: &Option<TransformationDelay>) -> Option<f32> {
 /// The transformation that runs, or `None` for one accepted without
 /// behaviour; a malformed target fails.
 fn compile(b: &body::Transformation) -> Result<Option<TransformationConfig>, TransformationError> {
-    let into = b.into.parse::<ActorReference>()?;
+    let mut into = b.into.parse::<ActorReference>()?;
+    if &*into.identifier == OLD_ZOMBIE_PIGMAN {
+        into.identifier = Arc::from(ActorType::ZombiePigman.name());
+    }
     let plain = b.add.is_none()
         && b.begin_transform_sound.is_none()
         && !(b.drop_equipment || b.drop_inventory || b.keep_level || b.keep_owner);

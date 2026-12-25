@@ -28,7 +28,7 @@
 //!   Only water and powder snow are measured.
 //!
 //! In survival and adventure:
-//! - water puts out [`Burning`];
+//! - water puts out [`Burning`]; rain on its head puts it out too;
 //! - each hurt condition whose filter holds deals its damage per tick
 //!   (under the hurt timer, so lava's 4 lands every 10 ticks);
 //! - lava sets the player alight for [`LAVA_IGNITE_TICKS`] and fire blocks
@@ -368,7 +368,12 @@ pub fn hurt_players_by_environment(
             continue;
         }
         let now = world.resource::<TickCounter>().current;
-        if overlap.water {
+        // Rain on its head puts a burning player out as water does.
+        let head = (feet + DVec3::Y * rules.height).floor().as_ivec3();
+        if overlap.water
+            || (world.get::<Burning>(player).is_some()
+                && crate::world::weather::sky::rains_on(world, head))
+        {
             world.entity_mut(player).remove::<Burning>();
         }
         let facts = PlayerFacts { overlap };

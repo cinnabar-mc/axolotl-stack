@@ -81,6 +81,20 @@ pub(crate) fn popped_drops(world: &mut World, block_runtime_id: u32) -> Vec<Item
     resolve_drops(world, block_runtime_id, None, false)
 }
 
+/// What a block that water breaks drops: what it drops when it pops, but for
+/// a snow layer, of which BDS 1.26.51 leaves nothing
+/// (`measured/liquids/blocks.json`; a piston breaking one gives its snowball,
+/// `measured/pistons/pistons_blocks.json`).
+pub(crate) fn washed_drops(world: &mut World, block_runtime_id: u32) -> Vec<ItemStack> {
+    let block = world
+        .get_resource::<BlockRegistryResource>()
+        .and_then(|registry| registry.0.block_id(block_runtime_id));
+    if block == Some(BlockId::SNOW_LAYER) {
+        return Vec::new();
+    }
+    popped_drops(world, block_runtime_id)
+}
+
 fn resolve_drops(
     world: &mut World,
     block_runtime_id: u32,
@@ -559,10 +573,9 @@ mod tests {
         use unastar_data::liquids::Reaction;
         // Gaps of their parity rows: nothing on BDS and their item here, but
         // for the large fern, whose one half gave two seeds.
-        const GAPS: [&str; 4] = [
+        const GAPS: [&str; 3] = [
             "minecraft:chorus_flower",
             "minecraft:large_fern",
-            "minecraft:snow_layer",
             "minecraft:straw_bed",
         ];
         let mut world = world();
@@ -578,7 +591,7 @@ mod tests {
         for (name, bds) in broken {
             let block = BlockRegistry::vanilla().get_by_name(name).unwrap();
             let like_bds = (0..2000).any(|_| {
-                popped_drops(&mut world, block.default_state_id)
+                washed_drops(&mut world, block.default_state_id)
                     .iter()
                     .map(|stack| stack.item_id().trim_start_matches("minecraft:"))
                     .eq(bds)

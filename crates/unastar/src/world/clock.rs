@@ -7,10 +7,9 @@
 //! and the clock state every [`CLOCK_SYNC_INTERVAL_TICKS`] ticks to every
 //! player, plus immediately after a command changes the time.
 //!
-//! Sky darkening follows the time of day ([`sky_darken`]); only beds ask
-//! for the darkening with rain and lightning added ([`weather_sky_darken`]),
-//! the other daylight checks (spawning, burning, fleeing the sun) still
-//! ignore the weather.
+//! Sky darkening ([`sky_darken`]) follows the time of day and the weather.
+//! Measured for beds (`player_life::sleep`); that the other daylight checks
+//! (spawning, burning, fleeing the sun) see the same sky is provisional.
 //!
 //! Sky light is not stored: the sky light at a block is derived from its
 //! chunk column. At or above the column's heightmap (the first air block
@@ -37,7 +36,6 @@ use super::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use super::ecs::systems::{world_to_chunk_coords, world_to_local_coords};
 use super::ecs::{ChunkData, ChunkManager};
 use super::rules::{Difficulty, GameRules, StartGameWorldState, WorldTime};
-use super::weather::WeatherLevels;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::PlayerSession;
 
@@ -179,20 +177,6 @@ pub fn clock_registry_packet(time: WorldTime) -> SyncWorldClocksPacket {
     }
 }
 
-/// How far the time of day darkens the sky now (0 at noon, 11 at
-/// midnight).
-pub fn sky_darken(world: &World) -> u8 {
-    sky_darken_at(
-        *world.resource::<WorldTime>(),
-        world.resource::<GameRules>().do_daylight_cycle,
-    )
-}
-
-/// Whether it is day: the sky is darkened by less than 4.
-pub fn is_daytime(world: &World) -> bool {
-    sky_darken(world) < DAYTIME_DARKEN_LIMIT
-}
-
 /// How much of the daylight rain and lightning take away at full level:
 /// the daylight is scaled by `1 - level * 5/16` for each.
 ///
@@ -202,21 +186,24 @@ pub fn is_daytime(world: &World) -> bool {
 /// at 1.0 and lightning at 0.86.
 const WEATHER_DAYLIGHT_LOSS: f32 = 5.0 / 16.0;
 
-/// [`sky_darken`] with rain and lightning darkening the sky too, at their
-/// levels now ([`WeatherLevels`]). Beds ask this one (see
-/// `player_life::sleep`).
-pub fn weather_sky_darken(world: &World) -> u8 {
-    let (rain, lightning) = world
-        .get_resource::<WeatherLevels>()
-        .map_or((0.0, 0.0), |levels| {
-            levels.at(world.resource::<TickCounter>().current)
-        });
+/// How far the sky is darkened now: by the time of day (0 at noon, 11 at
+/// midnight) and by rain and lightning at their levels
+/// ([`WeatherLevels`](super::weather::WeatherLevels)).
+pub fn sky_darken(world: &World) -> u8 {
+    let (levels, now) = super::weather::levels(world);
+    let (rain, lightning) = levels.at(now);
     let daylight = daylight_at(
         *world.resource::<WorldTime>(),
         world.resource::<GameRules>().do_daylight_cycle,
     ) * (1.0 - rain * WEATHER_DAYLIGHT_LOSS)
         * (1.0 - lightning * WEATHER_DAYLIGHT_LOSS);
+    // Truncation, as the float-to-int conversion does.
     ((1.0 - daylight) * SKY_DARKEN_MAX) as u8
+}
+
+/// Whether it is day: the sky is darkened by less than 4.
+pub fn is_daytime(world: &World) -> bool {
+    sky_darken(world) < DAYTIME_DARKEN_LIMIT
 }
 
 /// Sky light at `pos` after the time of day darkened it, without block light
@@ -257,16 +244,9 @@ pub fn sky_brightness_with_darken(world: &World, pos: IVec3, darken: u8) -> u8 {
     sky.saturating_sub(darken)
 }
 
-/// The darkening for a clock value. `cycle` is `doDaylightCycle`: while it
-/// runs, the time of day is taken one tick ahead (the partial tick BDS
-/// passes is 1 then, 0 otherwise).
-fn sky_darken_at(time: WorldTime, cycle: bool) -> u8 {
-    // Truncation, as the float-to-int conversion does.
-    ((1.0 - daylight_at(time, cycle)) * SKY_DARKEN_MAX) as u8
-}
-
-/// The daylight of a clear sky for a clock value, `0..=1` (see
-/// [`sky_darken_at`] for `cycle`).
+/// The daylight of a clear sky for a clock value, `0..=1`. `cycle` is
+/// `doDaylightCycle`: while it runs, the time of day is taken one tick ahead
+/// (the partial tick BDS passes is 1 then, 0 otherwise).
 fn daylight_at(time: WorldTime, cycle: bool) -> f32 {
     let partial = if cycle { 1.0 } else { 0.0 };
     let day = time_of_day(time, partial);

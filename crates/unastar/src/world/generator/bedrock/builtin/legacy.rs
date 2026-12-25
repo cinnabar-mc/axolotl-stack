@@ -24,6 +24,7 @@ use crate::world::generator::bedrock::generated::{self, bb, props};
 use crate::world::generator::bedrock::rng::BedrockRandom;
 use crate::world::generator::bedrock::surface::{BiomeData, Builder};
 use crate::world::generator::bedrock::world::{BlockPos, BlockWorld, Ctx, Direction};
+use crate::world::weather::sky::{COOLING_START_Y, FREEZE_TEMPERATURE};
 
 /// Minimum x/z corner of the chunk containing `pos` (rules pass the chunk
 /// origin already; masking keeps the built-ins correct for any input).
@@ -859,11 +860,6 @@ fn spring<W: BlockWorld>(
 // ---------------------------------------------------------------------------
 // Ice
 // ---------------------------------------------------------------------------
-
-/// Temperature below which water freezes and snow settles.
-const FREEZE_TEMPERATURE: f32 = 0.15;
-/// Height above which temperature drops with altitude.
-const COOLING_START_Y: i32 = 80;
 
 /// Frozen ocean surface: for every column of the chunk, freeze the top water
 /// source to ice and lay one snow layer on an exposed top that can hold snow,

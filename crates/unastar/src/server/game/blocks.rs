@@ -320,6 +320,7 @@ fn start_breaking(world: &mut World, player: Entity, position: (i32, i32, i32), 
     if let Some(mut breaking) = world.get_mut::<BreakingState>(player) {
         breaking.start(position, block, face, speed);
     }
+    super::fire::punch(world, IVec3::from(position), face);
 }
 
 /// `ContinueDestroyBlock` (or `CrackBlock`): the crack restarts (stop, then
@@ -1755,12 +1756,27 @@ pub(crate) fn layer_at(world: &World, pos: IVec3) -> Option<u32> {
 /// requirement (a popped grindstone drops itself), plus any container
 /// contents.
 pub(crate) fn pop_block(world: &mut World, pos: IVec3, state: u32) {
+    break_loose(world, pos, state, super::block_drops::popped_drops);
+}
+
+/// [`pop_block`] for a block that water breaks
+/// ([`super::block_drops::washed_drops`]).
+pub(crate) fn wash_block(world: &mut World, pos: IVec3, state: u32) {
+    break_loose(world, pos, state, super::block_drops::washed_drops);
+}
+
+fn break_loose(
+    world: &mut World,
+    pos: IVec3,
+    state: u32,
+    drops: fn(&mut World, u32) -> Vec<crate::item::ItemStack>,
+) {
     break_particles(world, pos, state);
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
     write_block(world, pos, *blocks::AIR, false);
     if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
-        for stack in super::block_drops::popped_drops(world, state) {
+        for stack in drops(world, state) {
             let stack = super::block_drops::as_own(stack, held.own.as_ref());
             super::block_drops::pop_resource(world, pos, stack);
         }

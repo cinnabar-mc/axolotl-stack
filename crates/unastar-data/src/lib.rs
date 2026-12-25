@@ -20,6 +20,7 @@ pub mod commands;
 pub mod creative;
 pub mod enchantable;
 pub mod equipment;
+pub mod fire;
 pub mod fuel;
 pub mod game_rules;
 pub mod give;

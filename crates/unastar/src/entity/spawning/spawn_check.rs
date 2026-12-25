@@ -16,9 +16,8 @@
 //! `SLIME_CHUNK_MAX_FEET_Y`; its swamp-surface spawning is not modelled.
 //!
 //! Raw brightness is [`crate::world::light::brightness`]: the brighter of the
-//! darkened sky light and the block light. The server has no weather (see
-//! `world::clock`), so the monster's rain recompute (the sky darkened by 10
-//! while it rains) never applies. The
+//! darkened sky light and the block light; while it rains a monster judges it
+//! under a sky darkened by [`RAIN_DARKEN`]. The
 //! spawn check refuses magma ground before it reads the walk-target value,
 //! so only [`walk_target_value`] (goals ranking blocks, such as
 //! `behavior.flee_sun`) reaches the class rules' magma value (-0.5 above
@@ -39,7 +38,17 @@ use crate::entity::mob::constants::{
 use crate::entity::mob::native::SpawnClass;
 use crate::entity::systems::physics::BlockSource;
 use crate::registry::BlockRegistry;
-use crate::world::light::{block_light, brightness};
+use crate::world::light::{block_light, brightness, brightness_with_darken};
+
+/// How far the sky counts as darkened while it rains, for monsters and for
+/// spawn rules with `adjust_for_weather`: monsters spawn in the rain by day.
+pub(super) const RAIN_DARKEN: u8 = 10;
+
+/// Whether it rains, for the spawn checks.
+pub(super) fn raining(world: &World) -> bool {
+    let (levels, now) = crate::world::weather::levels(world);
+    levels.rain_falls(now)
+}
 
 /// The blocks the native spawn checks test, resolved against the block
 /// registry once.
@@ -87,7 +96,11 @@ impl NativeSpawnBlocks {
         {
             return false;
         }
-        let raw = brightness(world, feet);
+        let raw = if class == SpawnClass::Monster && raining(world) {
+            brightness_with_darken(world, feet, RAIN_DARKEN)
+        } else {
+            brightness(world, feet)
+        };
         if class == SpawnClass::Monster
             && (raw >= MONSTER_SPAWN_BRIGHTNESS_LIMIT || block_light(world, feet) > 0)
         {

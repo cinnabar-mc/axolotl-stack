@@ -87,7 +87,7 @@ pub(crate) enum Kind {
     },
     /// A redstone block: 15 to every neighbour, powering no block.
     RedstoneBlock,
-    /// Levers and buttons: 15 to every neighbour while on, strong power into
+    /// Levers, buttons and lightning rods: 15 to every neighbour while on, strong power into
     /// the block they are attached to.
     Switch {
         attached: Face,
@@ -444,6 +444,16 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
         return attached.map_or(Kind::None, |attached| Kind::Switch {
             attached,
             on: byte(entry, state, "button_pressed_bit") == Some(true),
+        });
+    }
+    if id.ends_with("lightning_rod") {
+        // Struck, it powers like a button on the block it stands on.
+        let attached = int(entry, state, "facing_direction")
+            .and_then(facing_ordinal)
+            .map(Face::opposite);
+        return attached.map_or(Kind::None, |attached| Kind::Switch {
+            attached,
+            on: byte(entry, state, "powered_bit") == Some(true),
         });
     }
     if let Some(plate) = super::plates::PlateKind::of(id).filter(|kind| kind.is_plate()) {

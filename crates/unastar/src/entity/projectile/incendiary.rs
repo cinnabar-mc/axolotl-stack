@@ -19,9 +19,6 @@ use crate::entity::mob::combat::{explode, fire};
 use crate::entity::mob::components::explode::Fuse;
 use crate::entity::mob::events::{MobFacts, fire_event};
 use crate::entity::player_life::environment::ignite_player;
-use crate::entity::systems::BlockSource;
-use crate::server::game::blocks::set_block;
-use crate::server::game::explosion::fire_can_stand;
 use crate::world::rules::{Difficulty, GameRules};
 
 /// How far back along its flight a projectile looks for the cell in front of
@@ -57,16 +54,7 @@ pub(super) fn light_block(
     let cell = (at - flight.normalize_or_zero() * BEFORE_FACE)
         .floor()
         .as_ivec3();
-    let registry = world.registry();
-    let (Some(air), Some(fire)) = (
-        registry.default_state_id_by_name("minecraft:air"),
-        registry.default_state_id_by_name("minecraft:fire"),
-    ) else {
-        return;
-    };
-    if world.block_at(cell) == Some(air) && fire_can_stand(world, cell) {
-        set_block(world, cell, fire, false);
-    }
+    crate::server::game::fire::light(world, cell);
 }
 
 /// `mob_effect`: give the hit actor each effect for the difficulty's

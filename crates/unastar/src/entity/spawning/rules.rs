@@ -237,6 +237,8 @@ pub struct SpawnEntry {
     pub underwater: bool,
     pub lava: bool,
     pub brightness: (i32, i32),
+    /// `adjust_for_weather`: the brightness is judged under a rainy sky.
+    pub adjust_for_weather: bool,
     pub height: (i32, i32),
     pub difficulty: (Difficulty, Difficulty),
     pub distance: (i32, i32),
@@ -483,6 +485,10 @@ fn compile_entry(
             .brightness_filter
             .as_ref()
             .map_or((0, 15), |b| (b.min, b.max)),
+        adjust_for_weather: condition
+            .brightness_filter
+            .as_ref()
+            .is_some_and(|b| b.adjust_for_weather),
         height: condition
             .height_filter
             .as_ref()

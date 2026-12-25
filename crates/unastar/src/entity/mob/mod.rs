@@ -137,8 +137,33 @@ pub fn spawn_mob_as(
     yaw: f32,
     cause: SpawnCause,
 ) -> Result<Entity, MobSpawnError> {
+    spawn_mob_as_with(world, reference, position, yaw, cause, None)
+}
+
+/// Spawn `reference` as what the mob `from` transforms into: its event sees
+/// `from` as its `other` subject (a baby pig becomes a baby zombified
+/// piglin).
+pub fn spawn_transformed(
+    world: &mut World,
+    reference: &ActorReference,
+    position: DVec3,
+    yaw: f32,
+    from: Entity,
+) -> Result<Entity, MobSpawnError> {
+    let cause = SpawnCause::Transformed;
+    spawn_mob_as_with(world, reference, position, yaw, cause, Some(from))
+}
+
+fn spawn_mob_as_with(
+    world: &mut World,
+    reference: &ActorReference,
+    position: DVec3,
+    yaw: f32,
+    cause: SpawnCause,
+    other: Option<Entity>,
+) -> Result<Entity, MobSpawnError> {
     let Some(name) = &reference.event else {
-        return spawn_mob(world, &reference.identifier, position, yaw, cause);
+        return spawn_mob_with(world, &reference.identifier, position, yaw, cause, other);
     };
     let event = archetype_of(world, &reference.identifier)?
         .events
@@ -154,7 +179,7 @@ pub fn spawn_mob_as(
         yaw,
         SpawnCause::Event,
     )?;
-    if let Err(error) = events::fire_event(world, entity, &event, None) {
+    if let Err(error) = events::fire_event(world, entity, &event, other) {
         world.despawn(entity);
         return Err(error.into());
     }

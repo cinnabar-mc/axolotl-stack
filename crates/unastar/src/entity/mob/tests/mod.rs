@@ -12,7 +12,7 @@
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
 //! the golems ([`golems`]), the blaze, the ghast and their fireballs
-//! ([`shooters`]),
+//! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`]).
@@ -40,5 +40,6 @@ mod slime;
 mod spawn;
 mod spawnable_facets;
 mod spider;
+mod storm;
 mod vex;
 mod zombie;

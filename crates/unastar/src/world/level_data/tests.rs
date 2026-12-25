@@ -16,6 +16,7 @@ use crate::storage::LevelDBWorldProvider;
 use crate::storage::level::LevelFiles;
 use crate::storage::level::dat::LevelDat;
 use crate::world::scoreboard::ScoreHolder;
+use crate::world::weather::WeatherState;
 
 /// The BDS level-data capture.
 pub(crate) fn bds() -> &'static serde_json::Value {
@@ -202,6 +203,9 @@ async fn level_data_survives_a_restart() {
     );
     // Difficulty comes from the configuration at every start, as on BDS.
     assert_eq!(*h.world().resource::<Difficulty>(), Difficulty::Easy);
+    // The session set thunder for 12345 ticks with the weather cycle off.
+    let storm = Weather::lasting(WeatherState::Thunder, 12_345);
+    assert_eq!(*h.world().resource::<Weather>(), storm);
     let after = run_queries(&mut h);
     for ((command, before), (_, after)) in before.iter().zip(&after) {
         match command.as_str() {
@@ -219,6 +223,33 @@ async fn level_data_survives_a_restart() {
             }
             _ => assert_eq!(before, after, "{command}"),
         }
+    }
+}
+
+/// A server saved while rain fades out, or in the tick rain began, starts
+/// again with the weather that was set, not with what the levels still show.
+#[tokio::test]
+async fn weather_saved_mid_fade_comes_back_as_it_was_set() {
+    for (commands, rains) in [
+        (&["weather rain 5000", "weather clear 7000"][..], false),
+        (&["weather rain 7000"][..], true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let set = {
+            let (mut h, _provider) = harness_in(dir.path()).await;
+            for command in commands {
+                h.world().resource_mut::<TickCounter>().current += 100;
+                console(&mut h, command);
+            }
+            save(&mut h).await;
+            *h.world().resource::<Weather>()
+        };
+        assert_eq!((set.raining, set.rain_time), (rains, 7000));
+        let (mut h, _provider) = harness_in(dir.path()).await;
+        assert_eq!(*h.world().resource::<Weather>(), set, "{commands:?}");
+        h.world().resource_mut::<TickCounter>().current += 100;
+        let (levels, now) = crate::world::weather::levels(h.world());
+        assert_eq!(levels.rain_falls(now), rains, "{commands:?}");
     }
 }
 

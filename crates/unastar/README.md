@@ -1006,7 +1006,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/give`, `/clear`, `/setblock`, `/fill`, `/clone` | Legacy names with old block states map only for the colour families (and `/give`'s data values also for log, log2 and planks); other legacy names fail with "not implemented" | No full legacy item/block upgrade table yet |
 | `/give` | `PlayerHotbar` sent with `shouldselectslot=true` | Shared inventory resync |
 | `/gamemode` | `default` puts the player in the configured mode instead of keeping it on `default` | No `default` player mode |
-| `/weather`, `/toggledownfall` | State, client events and the fading levels `/weather query` reports; no natural cycle, durations do not count down, no gameplay effect | Weather is not simulated |
+| `/weather` without a duration | Lasts 6000 to 18000 ticks | Not measured |
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
 | `/scoreboard` | `belowname` sends no score actor data | Not built |
 | `/tickingarea` | Areas do not keep their chunks loaded or ticking | Chunk loading follows players only |
@@ -1185,8 +1185,8 @@ layer or stays out (`unastar_data::liquids`). Concrete powder with water above o
 hardens (measured for a source beside it, lava does nothing). A block that holds water keeps the water it is set
 into, and air set over it leaves the water as a source. Ticks crossing into another chunk land
 early by BDS's random chunk order; changes are sent once per tick, batched per subchunk. Not
-modelled: BDS's order for ticks due in the same game tick, lava fire spread, nether water
-evaporation, bubble columns and sponges.
+modelled: BDS's order for ticks due in the same game tick, nether water evaporation, bubble
+columns and sponges.
 
 Random block ticks (`server/game/random_ticks.rs`) follow BDS 1.26.51 by distribution
 (`random_ticks/tests.rs` compares measured fields of
@@ -1196,16 +1196,30 @@ chunk gets `2 x randomtickspeed` random positions per game tick (a block is tick
 farmland around them, sugar cane ages and grows to three blocks, farmland dries away from
 water and turns to dirt, grass spreads to dirt, leaves with no log within four steps through
 leaves decay, and copper oxidises (a door's halves together), held back by younger copper
-near it. Crops grow and grass spreads only in light; the levels are ours, not measured. Not
-modelled: cactus flowers, saplings, bamboo, kelp, vines, ice and snow, fire and the other
-random-tick blocks.
+near it. Crops grow and grass spreads only in light; the levels are ours, not measured. Ice
+and snow layers melt by block light, and lava lights what it ignites. Not modelled: cactus
+flowers, saplings, bamboo, kelp, vines and the other random-tick blocks.
+
+Weather (`world/weather/`): rain and thunder each have a countdown that flips them while
+`doWeatherCycle` is on; `/weather` sets both, `level.dat` keeps both. `weather::sky` answers
+what falls on a position (rain level, blocks that stop rain, the biome's rain and its
+temperature by height) for mobs, players, fire, farmland, cauldrons and lightning. Every tick a
+sixteenth of the ticking chunks have one column looked at, where water freezes, snow settles up
+to the biome's `snow_accumulation` and cauldrons fill. A thunderstorm strikes each ticking chunk
+once in 100000 ticks on average: `weather::lightning` finds a rod or someone near, pulses the
+rod, cleans copper, starts fires and hurts what stands around with the bolt as the attacker.
+
+Fire blocks (`server/game/fire/`) tick every 30 to 39 ticks, at most 128 of them in one server
+tick; the rest wait for the next, and fire outside the simulation distance sleeps until its
+chunk ticks again. How readily each block catches fire and burns away is measured
+(`unastar_data::fire`), and `fire/tests.rs` compares how long fire lasts with a BDS recording.
 
 Gameplay reads the light at a position with `world::light::brightness` (the brighter of the
 darkened sky light and the block light) or `block_light`. Block light is worked out by the read:
 it lights the sub-chunks around the position the first time, and follows the writes chunks logged
 since. Writes, loads and idle ticks cost nothing, and nothing is sent to clients, which light
-their own world (decision 0076). `examples/light_bench.rs` times it. Not modelled: sky light
-spreading sideways, rain darkening it (only beds count the weather). The `is_brightness` filter
+their own world (decision 0076). `examples/light_bench.rs` times it. Rain and thunder darken
+the sky for every daylight check. Not modelled: sky light spreading sideways. The `is_brightness` filter
 and the enderman's teleport still read the sky light alone.
 
 Using a crafting table (unless sneaking with an item in hand) opens BDS's
@@ -1397,7 +1411,7 @@ rows of `docs/quirks/bds.md`.
 | Lying down and waking: event, actor data, the stand-up search; waking when asked, at day and on damage | done | 17 stand-ups, 2 wakes by a command, actor data of the first sleep and wake |
 | Waking by a teleport, a broken bed or leaving (the bed freed, the player saved standing); a stopping server wakes everyone before it saves, and a click frees a bed a crash left occupied | done | not measured on BDS |
 | Lying down ends a sprint, sneak, swim or glide; the inputs from the bed still move the player's input tick on | done | not measured on BDS |
-| Night skip: as many sleepers as needed with 100 ticks each, `playersSleepingPercentage`, the clock to the next sunrise, the weather kept | done | 7 nights with one and two players; not measured: the weather with `doWeatherCycle` on, how the sleepers needed round (up here), and adventure and spectator players (not counted here) |
+| Night skip: as many sleepers as needed with 100 ticks each, `playersSleepingPercentage`, the clock to the next sunrise, the weather kept with `doWeatherCycle` off and ended with it on | done | 7 nights with one and two players; not measured: the weather with `doWeatherCycle` on, how the sleepers needed round (up here), and adventure and spectator players (not counted here) |
 | Respawn at a bed's point; `tile.bed.notValid` once the bed is gone, looked up after its column is loaded | done | death after a bed click |
 | Respawn screen (`entity/player_life/respawn.rs`): searching at the death position, then one answer to the client's request (searching at the point's block or `(0, 32767, 0)`, ready-to-spawn) with the respawn, also with `doImmediateRespawn` | done | six deaths (`scripts/respawn.txt`, `testdata/bds-1.26.51-respawn.json`, `player_life/tests/respawn_screen.rs`); BDS's second search for a dead bed's point and its spread around the world spawn are not copied |
 | A blocked respawn point moves the player up to the first free block, looked up after its column is loaded | done | one death, with two full stone blocks in a `/spawnpoint` point; slabs, liquids and bed points not measured |
