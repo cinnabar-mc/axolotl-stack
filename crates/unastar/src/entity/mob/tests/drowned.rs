@@ -6,13 +6,14 @@
 //! equipment (by distribution) and the zombie and husk conversions.
 
 use bevy_ecs::prelude::*;
-use glam::{DVec3, IVec3};
+use glam::{DVec2, DVec3, IVec3};
 use serde::Deserialize;
 
 use super::facets::{Arena, arena, block};
 use super::hostile::{assert_add_actor_matches, native};
 use crate::entity::components::{GameMode, Health, OnGround, Position};
 use crate::entity::definition::apply_pending_definitions;
+use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::gear::GearSlot;
 use crate::entity::mob::*;
 use crate::world::rules::Difficulty;
@@ -501,4 +502,23 @@ fn zombies_and_husks_under_water_convert_when_bds_converts_them() {
             }
         }
     }
+}
+
+/// `apply_knockback_rules`: what BDS 1.26.51 sent a player who stood in water when a
+/// drowned beside it hit, (-0.6, -0.7225, 0): it sank at 0.005 a tick before. On
+/// land the hit is any other mob's.
+#[test]
+fn a_drowned_drags_a_target_in_water_down() {
+    let mut a = pool(5, GameMode::Creative, false);
+    let mob = summon(&mut a, DROWNED, "minecraft:as_adult", HUNT_FROM, 90.0);
+    let wet = a.adult("minecraft:cow", HUNT_FROM - DVec3::X);
+    let dry = a.adult("minecraft:cow", DVec3::new(-6.5, 64.0, 0.5));
+    let world = a.world();
+    let power = combat::knockback_power_of(world, mob, wet);
+    let sinking = DVec3::new(0.0, -0.005, 0.0);
+    let thrown = combat::knockback_velocity(sinking, DVec2::NEG_X, power);
+    let bds = DVec3::new(-0.6, -0.7225, 0.0);
+    assert!((thrown - bds).length() < 1.0e-6, "{thrown}");
+    let ordinary = combat::knockback_power_of(world, mob, dry);
+    assert_eq!(ordinary, KnockbackPower::DEFAULT);
 }

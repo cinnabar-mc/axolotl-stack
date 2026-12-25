@@ -394,6 +394,8 @@ fn hurt_mob_with(
     // Resistance takes its share, then absorption what it can.
     let to_health = if manner == Manner::Whole {
         applied
+    } else if crate::entity::mob::gear::wolf_armour::takes(world, target, applied, hit.cause) {
+        0.0
     } else {
         let resisted = crate::entity::effects::resisted(world, target, applied)
             * native_share(world, target, hit.cause);

@@ -136,6 +136,9 @@ pub struct AvoidMobTypeGoal {
     pub avoid_target_xz: i32,
     pub avoid_target_y: i32,
     pub ignore_visibility: bool,
+    /// `probability_per_strength`: how likely each point of the other's
+    /// strength makes it stay. (Java Edition's wolves mind strong llamas more.)
+    pub boldness: f32,
     /// The mob drops its attack target when it flees.
     pub remove_target: bool,
     pub sound: FleeSound,
@@ -264,9 +267,6 @@ const DEFAULT_GOAL_MAX_DIST: f32 = 3.0;
 const DEFAULT_ENTRY_MAX_DIST: f32 = 16.0;
 
 fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeGoal, RangedError> {
-    // `probability_per_strength` is accepted without behaviour: the wolf runs
-    // from every llama. The published text lets a strong one scare it less,
-    // Java Edition's more.
     let list: &[MobDescriptor] = match &b.entity_types {
         EntityTypes::List(list) => list,
         EntityTypes::MobDescriptor(one) => std::slice::from_ref(one),
@@ -313,6 +313,7 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
         avoid_target_xz: b.avoid_target_xz,
         avoid_target_y: b.avoid_target_y,
         ignore_visibility: b.ignore_visibility,
+        boldness: b.probability_per_strength,
         remove_target: b.remove_target,
         sound: FleeSound::compile(b.avoid_mob_sound, &b.sound_interval)?,
         on_escape: self_events(std::slice::from_ref(&b.on_escape_event))?,

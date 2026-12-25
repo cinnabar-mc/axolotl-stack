@@ -19,6 +19,7 @@ use super::mounts::{
     Buoyant, Equippable, FreeCameraControlled, HorseJumpStrength, VerticalMovementAction,
 };
 use super::provisional as p;
+use super::range::SoundTicks;
 use super::taming::{Healable, Sittable, Tameable, Trusting};
 use super::{ActorComponent, ComponentBody, FilterJson, decode};
 
@@ -204,7 +205,7 @@ defaults! {
     tempt_can_get_scared -> bool = p::BEHAVIOR_TEMPT_CAN_GET_SCARED;
     tempt_can_tempt_vertically -> bool = p::BEHAVIOR_TEMPT_CAN_TEMPT_VERTICALLY;
     tempt_can_tempt_while_ridden -> bool = p::BEHAVIOR_TEMPT_CAN_TEMPT_WHILE_RIDDEN;
-    tempt_sound_interval -> FloatRange = p::BEHAVIOR_TEMPT_SOUND_INTERVAL;
+    tempt_sound_interval -> SoundTicks = p::BEHAVIOR_TEMPT_SOUND_INTERVAL;
     tempt_speed_multiplier -> f32 = p::BEHAVIOR_TEMPT_SPEED_MULTIPLIER;
     tempt_stop_distance -> f32 = p::BEHAVIOR_TEMPT_STOP_DISTANCE;
     tempt_sound -> LevelSoundEvent = p::BEHAVIOR_TEMPT_TEMPT_SOUND;
@@ -500,7 +501,7 @@ pub struct BehaviorTempt {
     pub priority: i32,
     /// Ticks between tempt sounds.
     #[serde(default = "tempt_sound_interval")]
-    pub sound_interval: FloatRange,
+    pub sound_interval: SoundTicks,
     #[serde(default = "tempt_speed_multiplier")]
     pub speed_multiplier: f32,
     /// Distance at which the mob stops following.

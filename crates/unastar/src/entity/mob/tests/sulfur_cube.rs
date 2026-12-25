@@ -17,10 +17,13 @@ use crate::entity::components::{
     GameMode, Health, MainInventory, PhysicsBody, PlayerInput, Position, Rotation, Velocity,
 };
 use crate::entity::definition::properties::ActorProperties;
+use crate::entity::mob::components::ball::BallPresets;
+use crate::entity::mob::components::body::SteadyUnderway;
 use crate::entity::mob::components::explode::{Explode, Fuse};
 use crate::entity::mob::components::{HopMovementConfig, KnockbackPower};
 use crate::entity::mob::gear::{GearSlot, mainhand, put_in_slot};
 use crate::entity::mob::interaction::naming::name_mob;
+use crate::entity::mob::mounts::steer::Driven;
 use crate::entity::mob::*;
 use crate::entity::spawn_item_drop;
 use crate::server::game::item_use::fish_bucket;
@@ -648,4 +651,33 @@ fn a_shorn_cube_waits_before_it_takes_a_block_again() {
     a.ticks(90);
     assert!(!seeks(&mut a), "too early");
     wait(&mut a, 15, "it looks for blocks", seeks);
+}
+
+/// The `none` preset of the mounts: a cube with a block in it does not push a
+/// horse a player drives, and does one nobody does.
+#[test]
+fn a_filled_cube_does_not_push_a_driven_mount() {
+    for identifier in ["minecraft:horse", "minecraft:happy_ghast"] {
+        let shove = |driven: bool| {
+            let mut a = quiet(31, GameMode::Creative, |_| None);
+            let at = DVec3::new(0.5, SURFACE, 0.5);
+            let mount = a.adult(identifier, at);
+            let cube = filled(&mut a, at + DVec3::X * 0.3, "minecraft:stone");
+            assert!(a.world().get::<BallPresets>(cube).is_some());
+            let steady = a.world().get::<SteadyUnderway>(mount).is_some();
+            assert!(steady, "{identifier}");
+            if driven {
+                a.world()
+                    .entity_mut(mount)
+                    .insert(Driven { by_view: false });
+            }
+            for mob in [mount, cube] {
+                a.world().get_mut::<Velocity>(mob).unwrap().0 = DVec3::ZERO;
+            }
+            a.world().run_system_cached(ai::push_mobs).unwrap();
+            a.world().get::<Velocity>(mount).unwrap().0.x
+        };
+        assert!(shove(false) < 0.0, "{identifier} stands like a rock");
+        assert_eq!(shove(true), 0.0, "{identifier}");
+    }
 }

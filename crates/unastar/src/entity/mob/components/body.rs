@@ -91,6 +91,12 @@ pub struct Pushable {
     pub by_block: bool,
 }
 
+/// The `none` preset of a mount's `minecraft:pushable_by_entity`: a sulfur cube with
+/// a block in it does not push it while a player drives it. Every such preset of the
+/// packs asks for that, so its filter is not kept.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SteadyUnderway;
+
 /// `minecraft:cannot_be_attacked`: no mob takes the actor as its target (the
 /// ghast). Players still hit it. The component that lifts it,
 /// `minecraft:ignore_cannot_be_attacked`, is in no vanilla definition.
@@ -125,9 +131,13 @@ pub fn register_component_kinds(
     builder.register(
         |b: body::PushableByEntity| {
             let balls = ball::presets(&b).map_err(BodyError::from)?;
-            Ok((vehicle::push_presets(b)?, balls))
+            let steady = b
+                .presets
+                .iter()
+                .any(|preset| preset.push_mode == body::PushMode::None);
+            Ok((vehicle::push_presets(b)?, balls, steady))
         },
-        |(vehicles, balls): &(PushPresets, Option<BallPresets>), entity| {
+        |(vehicles, balls, steady): &(PushPresets, Option<BallPresets>, bool), entity| {
             set_pushable(entity, |p| p.by_entity = true);
             if !vehicles.0.is_empty() {
                 entity.insert(vehicles.clone());
@@ -135,10 +145,13 @@ pub fn register_component_kinds(
             if let Some(balls) = balls {
                 entity.insert(balls.clone());
             }
+            if *steady {
+                entity.insert(SteadyUnderway);
+            }
         },
         |entity| {
             set_pushable(entity, |p| p.by_entity = false);
-            entity.remove::<(PushPresets, BallPresets)>();
+            entity.remove::<(PushPresets, BallPresets, SteadyUnderway)>();
         },
     )?;
     builder.register(

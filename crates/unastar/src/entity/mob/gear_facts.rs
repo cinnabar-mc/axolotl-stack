@@ -6,8 +6,11 @@ use bevy_ecs::prelude::*;
 use unastar_rules::filter::{BuiltinTest, Fact, FilterTest, Subject};
 use unastar_rules::ids::Enchantment;
 
+use super::components::ItemMatcher;
+use super::gear::body::BodyGear;
 use super::gear::{GearSlot, domain_slots, worn};
 use crate::entity::components::{Position, Rotation};
+use crate::item::enchant::durability_damage;
 
 /// The slot `actor_has_item_with_enchantment_in_slot` numbers 7. Provisional:
 /// the packs only ask it for Frost Walker, which goes on boots.
@@ -21,6 +24,9 @@ pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
             matches!(subject, Subject::Self_ | Subject::Other | Subject::Player)
         }
         BuiltinTest::ActorHasItemWithEnchantmentInSlot => {
+            matches!(subject, Subject::Self_ | Subject::Other)
+        }
+        BuiltinTest::HasDamagedEquipment => {
             matches!(subject, Subject::Self_ | Subject::Other)
         }
         BuiltinTest::HasSameEquipmentInSlotAs => subject == Subject::Other,
@@ -46,6 +52,23 @@ pub(super) fn fact(world: &World, mob: Entity, entity: Entity, test: &FilterTest
                     .iter()
                     .filter_map(|slot| worn(world, entity, *slot)?.item())
                     .any(|item| item.has_tag(tag)),
+            )
+        }
+        BuiltinTest::HasDamagedEquipment => {
+            let want = ItemMatcher::parse(test.value.as_str()?).ok()?;
+            let domain = test.domain_str().unwrap_or("any");
+            let on_body = world
+                .get::<BodyGear>(entity)
+                .filter(|_| matches!(domain, "armor" | "any"))
+                .map(|gear| &gear.0);
+            Fact::Matches(
+                domain_slots(domain)?
+                    .iter()
+                    .filter_map(|slot| worn(world, entity, *slot))
+                    .chain(on_body)
+                    .any(|item| {
+                        want.matches(item.item_id(), item.damage) && durability_damage(item) > 0
+                    }),
             )
         }
         BuiltinTest::HasSameEquipmentInSlotAs => {

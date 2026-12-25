@@ -4,8 +4,9 @@
 //! set (the client's piglin dances on `query.is_celebrating`) and the
 //! celebration sound repeats after every interval.
 //!
-//! Not measured: which piglins BDS makes dance with `CELEBRATING_SPECIAL`
-//! instead (none do here), and whether a celebrating mob stops fighting.
+//! One in ten dances instead (`CELEBRATING_SPECIAL`, for which the client's
+//! piglin has its other animation). Which ones BDS picks is not measured, nor
+//! whether a celebrating mob stops fighting: the chance is Java Edition's.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_flags;
@@ -22,6 +23,9 @@ use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::life::anger::head;
 use crate::entity::mob::net::sound::queue_synced_sound;
 use crate::entity::mob::state::{Dead, LastHurt};
+
+/// How often a hunter dances.
+const DANCE_CHANCE: f64 = 0.1;
 
 /// The mob celebrates a hunt.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,12 +76,17 @@ pub fn hunted(world: &mut World, prey: Entity) {
         let ticks = world
             .get::<CelebrateHuntConfig>(mob)
             .map_or(0, |config| config.ticks);
+        let dances = world
+            .resource_mut::<EntityRandom>()
+            .0
+            .gen_bool(DANCE_CHANCE);
         let mut entity = world.entity_mut(mob);
         entity.insert(Celebrating {
             until_tick: now + ticks,
             next_sound_tick: now,
         });
-        set_flag(&mut entity, actor_flags::CELEBRATING, true);
+        set_flag(&mut entity, actor_flags::CELEBRATING, !dances);
+        set_flag(&mut entity, actor_flags::CELEBRATING_SPECIAL, dances);
     }
 }
 
@@ -102,6 +111,7 @@ pub fn tick_celebrations(
             let mut entity = world.entity_mut(mob);
             entity.remove::<Celebrating>();
             set_flag(&mut entity, actor_flags::CELEBRATING, false);
+            set_flag(&mut entity, actor_flags::CELEBRATING_SPECIAL, false);
             continue;
         };
         if let Some(sound) = &config.sound

@@ -1192,6 +1192,8 @@ struct TemptState {
     repath: u32,
     /// Player feet, yaw and pitch last tick (`can_get_scared`).
     last_seen: Option<(DVec3, f32, f32)>,
+    /// The tick of its next `tempt_sound`.
+    cry_at: u64,
 }
 
 #[derive(Debug, Default)]
@@ -1311,7 +1313,7 @@ pub struct GoalContext<'a> {
     pub archetype: &'a Arc<MobArchetype>,
     pub body: Body,
     pub physics: &'a PhysicsBody,
-    pub policy: WalkPolicy,
+    pub policy: WalkPolicy<'a>,
     /// The mob's velocity after its last move.
     pub velocity: DVec3,
     pub yaw: f32,
@@ -2283,6 +2285,11 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.effects.persistent = true;
                 self.effects.tempted = Some(true);
                 self.states.tempt.repath = 0;
+                self.states.tempt.cry_at = 0;
+                if let Some(cry) = self.tempt_goal().and_then(|goal| goal.cry.as_ref()) {
+                    let wait = view_range(cry.ticks, self.rng);
+                    self.states.tempt.cry_at = self.tick + u64::from(wait.unsigned_abs());
+                }
                 let event = self.config::<TemptGoal>().and_then(|g| g.on_start.clone());
                 self.effects.events.extend(event);
             }
@@ -2827,6 +2834,13 @@ impl GoalCallbacks for GoalContext<'_> {
                 let Some(player) = self.player(self.states.tempt.player) else {
                     return;
                 };
+                if let Some(cry) = &goal.cry
+                    && self.tick >= self.states.tempt.cry_at
+                {
+                    self.effects.sounds.push(cry.sound.clone());
+                    let wait = view_range(cry.ticks, self.rng).max(1);
+                    self.states.tempt.cry_at = self.tick + u64::from(wait.unsigned_abs());
+                }
                 let (speed, vertical) = (goal.base.speed_multiplier, goal.can_tempt_vertically);
                 let stop = if goal.stop_distance < 0.0 {
                     TEMPT_DEFAULT_STOP_DISTANCE
@@ -2875,7 +2889,7 @@ impl GoalCallbacks for GoalContext<'_> {
             }
             Goal::LookAtEntity => {
                 if let Some(mob) = self.mob(self.states.look_mob) {
-                    self.look.look_at(mob_eye(&mob), LOOK_AT_PLAYER_HEAD_TURN);
+                    self.look.glance_at(mob_eye(&mob), LOOK_AT_PLAYER_HEAD_TURN);
                 }
                 self.states.look_ticks -= 1;
             }

@@ -451,3 +451,89 @@ fn every_vanilla_spawn_rule_is_understood() {
         .collect();
     assert!(left.is_empty(), "{left:?}");
 }
+
+/// The drowned's rules for a river, where they come alone, and for the water of a
+/// dripstone cave.
+#[test]
+fn drowned_spawn_in_rivers_and_dripstone_caves() {
+    let (mut server, mut rx) = sea("minecraft:river", 6, 6, 41);
+    let world = server.ecs.world_mut();
+    *world.resource_mut::<Difficulty>() = Difficulty::Easy;
+    world.resource_mut::<WorldTime>().ticks = MIDNIGHT;
+    let alone = herds_of(&mut server, &mut rx, "minecraft:drowned", 5, 12_000);
+    assert!(!alone.is_empty(), "none in the river");
+    for herd in &alone {
+        assert_eq!(herd.looks.len(), 1);
+        assert!(herd.surface);
+    }
+
+    let (mut server, mut rx) = sea("minecraft:dripstone_caves", 6, 0, 42);
+    let world = server.ecs.world_mut();
+    *world.resource_mut::<Difficulty>() = Difficulty::Easy;
+    fill(world, 10..=10, *blocks::STONE);
+    fill(world, 11..=14, *blocks::WATER);
+    fill(world, 15..=15, *blocks::STONE);
+    let deep = herds_of(&mut server, &mut rx, "minecraft:drowned", 3, 6_000);
+    assert!(!deep.is_empty(), "none in the cave");
+    for herd in &deep {
+        assert_eq!((herd.feet.y, herd.surface), (11.0, false));
+        assert!(herd.looks.len() <= 4);
+    }
+}
+
+/// The ocean's rare rule (5 against 100): the first drowned of its group rides a
+/// zombie nautilus.
+#[test]
+fn a_rare_group_of_drowned_brings_a_zombie_nautilus() {
+    let (mut server, mut rx) = sea("minecraft:ocean", 4, 6, 43);
+    let world = server.ecs.world_mut();
+    *world.resource_mut::<Difficulty>() = Difficulty::Easy;
+    world.resource_mut::<WorldTime>().ticks = MIDNIGHT;
+    let mut plain = 0;
+    let rode = (0..20_000).any(|_| {
+        tick(&mut server, &mut rx, 1);
+        let fresh = mobs(&mut server);
+        let world = server.ecs.world_mut();
+        // Who rides is not among them.
+        let rides = fresh.iter().any(|(mob, identifier, ..)| {
+            let riders = crate::entity::riding::riders_of(world, *mob);
+            identifier == "minecraft:zombie_nautilus"
+                && riders.iter().any(|rider| {
+                    let kind = world.get::<MobKind>(*rider);
+                    kind.is_some_and(|kind| &*kind.0.identifier == "minecraft:drowned")
+                })
+        });
+        let drowned = |(_, identifier, ..): &&(Entity, String, DVec3, bool)| {
+            identifier == "minecraft:drowned"
+        };
+        plain += fresh.iter().filter(drowned).count();
+        for (mob, ..) in fresh {
+            world.despawn(mob);
+        }
+        rides
+    });
+    assert!(rode, "none of {plain} drowned rode");
+}
+
+/// Slimes on the surface of a swamp by night while the moon is up, and none at new
+/// moon; no slime chunk is needed, nor one enough as high as this.
+#[test]
+fn slimes_spawn_in_swamps_by_the_moon() {
+    for (biome, day, spawns) in [
+        ("minecraft:swampland", 0, true),
+        ("minecraft:mangrove_swamp", 0, true),
+        ("minecraft:swampland", 4, false),
+        ("minecraft:plains", 0, false),
+    ] {
+        let terrain = Terrain {
+            biome: biome_id(biome),
+            ..Terrain::plains(4)
+        };
+        let (mut server, mut rx) = build_server(&terrain, 44);
+        let world = server.ecs.world_mut();
+        *world.resource_mut::<Difficulty>() = Difficulty::Normal;
+        world.resource_mut::<WorldTime>().ticks = day * 24_000 + MIDNIGHT;
+        let found = herds_of(&mut server, &mut rx, "minecraft:slime", 1, 3_000);
+        assert_eq!(!found.is_empty(), spawns, "{biome}, day {day}");
+    }
+}

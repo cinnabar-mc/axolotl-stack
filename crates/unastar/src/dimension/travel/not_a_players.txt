@@ -154,6 +154,7 @@ EquipmentConfig
 EquippableConfig
 EventBlock
 EvocationFang
+GuardianGhost
 Exchanged
 ExperienceRewardConfig
 Explode
@@ -407,6 +408,7 @@ ShareablesConfig
 Shell
 Shielded
 ShooterConfig
+ShunnedBlocks
 SitOnBlockGoal
 SittableConfig
 Sitting
@@ -430,6 +432,7 @@ StatRanges
 StayNearNoteBlockGoal
 StayWhileSittingGoal
 StaysInDimension
+SteadyUnderway
 SteeringItems
 StompTurtleEggGoal
 StoredWaits

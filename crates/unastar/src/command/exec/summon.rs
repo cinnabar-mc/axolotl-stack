@@ -10,6 +10,7 @@ use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::leash::knot;
 use crate::entity::mob::{MobRegistry, MobSpawnError, SpawnCause, spawn_mob};
 use crate::entity::vehicle;
+use crate::entity::{evocation_fang, guardian_ghost};
 use crate::world::weather::lightning;
 
 overloads! {
@@ -129,6 +130,14 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
     }
     if identifier == knot::IDENTIFIER {
         knot::spawn(ctx.world, position);
+        return success!("commands.summon.success");
+    }
+    if identifier == guardian_ghost::IDENTIFIER {
+        guardian_ghost::spawn(ctx.world, position, yaw);
+        return success!("commands.summon.success");
+    }
+    if identifier == evocation_fang::IDENTIFIER {
+        evocation_fang::summon(ctx.world, position, yaw);
         return success!("commands.summon.success");
     }
     // The fireballs and other actors their definition does not let be

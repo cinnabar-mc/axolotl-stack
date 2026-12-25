@@ -95,6 +95,8 @@ pub struct TemptGoal {
     pub stop_distance: f32,
     pub on_start: Option<SelfEvent>,
     pub on_end: Option<SelfEvent>,
+    /// `tempt_sound`, made as it follows.
+    pub cry: Option<Cry>,
 }
 
 /// `minecraft:behavior.follow_parent`.
@@ -301,6 +303,10 @@ pub(super) fn compile_tempt(
         } else {
             b.stop_distance
         },
+        cry: b.tempt_sound.sound_name().map(|sound| Cry {
+            sound: Arc::from(sound),
+            ticks: (b.sound_interval.min as i32, b.sound_interval.max as i32),
+        }),
     })
 }
 

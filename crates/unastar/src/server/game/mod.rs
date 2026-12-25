@@ -1140,7 +1140,11 @@ impl GameServer {
         // the sculk blocks change (exclusive: edits chunks), before the
         // circuit sees what the sensors power.
         ecs.schedule_mut().add_systems(
-            (vibration::emit_movement, vibration::tick)
+            (
+                vibration::emit_movement,
+                vibration::emit_worn,
+                vibration::tick,
+            )
                 .chain()
                 .in_set(EntityLogicSet)
                 .after(utility::end_tick)
@@ -1214,9 +1218,13 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
-        // Evocation fangs bite, then sink away.
+        // Evocation fangs bite, then sink away; ghosts rise out of the world.
         ecs.schedule_mut().add_systems(
-            crate::entity::evocation_fang::tick_fangs
+            (
+                crate::entity::evocation_fang::tick_fangs,
+                crate::entity::guardian_ghost::tick_ghosts,
+            )
+                .chain()
                 .in_set(EntityLogicSet)
                 .after(crate::entity::mob::combat::death::tick_dying)
                 .before(tick_block_breaking),

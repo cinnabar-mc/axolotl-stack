@@ -104,7 +104,13 @@ fn compile_knockback_rules(
         },
         |preset| KnockbackRules {
             power: KnockbackPower {
-                horizontal: f64::from(preset.horizontal_power),
+                // BDS 1.26.51 threw a player in water by the drowned's 0.6
+                // itself, not by 0.6 of an ordinary hit.
+                horizontal: if preset.check_if_target_is_immersed_in_water {
+                    f64::from(preset.horizontal_power) / constants::KNOCKBACK_HORIZONTAL
+                } else {
+                    f64::from(preset.horizontal_power)
+                },
                 vertical: f64::from(preset.vertical_power),
                 vertical_cap: f64::from(preset.vertical_velocity_cap),
                 retain: f64::from(preset.slowdown_scale),

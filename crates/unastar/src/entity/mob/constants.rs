@@ -4,6 +4,8 @@
 //! `docs/research/mob-runtime-constants.md` lists each one with its status ("confirmed
 //! against BDS" or "provisional" with a public source). Keep the two in sync.
 
+use crate::registry::block::BlockId;
+
 // --- Move control -----------------------------------------------------------
 
 /// Current speed rises by this fraction of the target speed per tick (a lower
@@ -80,17 +82,17 @@ pub const PATH_STUCK_DISTANCE_FACTOR: f32 = 0.25;
 /// Blocks a walk path avoids when `avoid_damage_blocks` is set; provisional:
 /// Java Edition walk-node danger classes (fire, lava, magma, cactus, berry
 /// bush, wither rose, lit campfires).
-pub const PATH_DAMAGING_BLOCKS: &[&str] = &[
-    "minecraft:fire",
-    "minecraft:soul_fire",
-    "minecraft:lava",
-    "minecraft:flowing_lava",
-    "minecraft:magma",
-    "minecraft:cactus",
-    "minecraft:sweet_berry_bush",
-    "minecraft:wither_rose",
-    "minecraft:campfire",
-    "minecraft:soul_campfire",
+pub const PATH_DAMAGING_BLOCKS: &[BlockId] = &[
+    BlockId::FIRE,
+    BlockId::SOUL_FIRE,
+    BlockId::LAVA,
+    BlockId::FLOWING_LAVA,
+    BlockId::MAGMA,
+    BlockId::CACTUS,
+    BlockId::SWEET_BERRY_BUSH,
+    BlockId::WITHER_ROSE,
+    BlockId::CAMPFIRE,
+    BlockId::SOUL_CAMPFIRE,
 ];
 /// Walk-target score of a stroll candidate standing on grass (others score
 /// 0, so the first candidate on grass wins); provisional: Java Edition
@@ -190,6 +192,20 @@ pub const HURT_BY_TARGET_MEMORY_TICKS: u64 = 60;
 /// Each melee tick the path to the target is recalculated early with this
 /// probability (confirmed).
 pub const MELEE_REPATH_CHANCE: f32 = 0.05;
+/// A mob's pitch turns to what it looks at by this much a tick, and back to
+/// level by [`LOOK_IDLE_PITCH_TURN`] when it looks at nothing (BDS 1.26.51's
+/// vex and polar bear, `mob/ai/testdata`).
+pub const LOOK_PITCH_TURN: f32 = 40.0;
+pub const LOOK_IDLE_PITCH_TURN: f32 = 10.0;
+/// The same for a mob that looks at another one (the idle vexes).
+pub const LOOK_ENTITY_PITCH_TURN: f32 = 20.0;
+/// Where the vex looks from, in its height (its recording, to a thousandth; its
+/// eyes are at [`MOB_EYE_HEIGHT_RATIO`] otherwise).
+pub const VEX_LOOK_HEIGHT_RATIO: f64 = 0.9;
+/// It looks this far under a player's eyes (the same recordings: 1.52 above the
+/// feet, from its own eyes at [`MOB_EYE_HEIGHT_RATIO`]). That it does so with
+/// anything else it looks at is provisional.
+pub const LOOK_AIM_DROP: f64 = 0.1;
 /// A mob's eye sits at this fraction of its box height, for line-of-sight
 /// checks; provisional: Java Edition default eye height. It explains every
 /// hit BDS 1.26.51's zombie, wither skeleton and spider landed or not past
@@ -687,9 +703,6 @@ pub const DOOR_HINGE_STATE: &str = "door_hinge_bit";
 pub const DOOR_OPEN_STATE: &str = "open_bit";
 /// The door state property set on the upper half.
 pub const DOOR_UPPER_STATE: &str = "upper_block_bit";
-/// The only door a door-breaking mob never breaks (confirmed: every other
-/// door block qualifies).
-pub const IRON_DOOR_BLOCK: &str = "minecraft:iron_door";
 /// While remembering a door it is not breaking, a breaker restarts with
 /// probability 1 in this per tick (confirmed).
 pub const BREAK_DOOR_RESTART_ROLL: u32 = 7;

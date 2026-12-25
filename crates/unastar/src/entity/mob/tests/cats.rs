@@ -4,7 +4,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::actor_flags;
+use jolyne::valentine::{McpePacketData, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::drowned::summon;
@@ -112,9 +112,17 @@ fn fish_tempts_wild_cats_and_ocelots() {
         let player = GROUND + DVec3::X * 8.0;
         a.hold(COD, 1);
         a.move_player(player);
+        a.packets();
         wait(&mut a, 600, "it comes for the fish", |a| {
             a.feet(shy).distance(player) < 3.0
         });
+        // `tempt_sound`, after up to 100 ticks each time: the wild cat's alone.
+        a.ticks(110);
+        let calls = a.packets().iter().any(|packet| {
+            matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+                if &*sound.sound_event == "tempt")
+        });
+        assert_eq!(calls, identifier == CAT, "{identifier}");
     }
 }
 

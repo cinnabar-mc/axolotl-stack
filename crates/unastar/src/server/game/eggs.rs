@@ -24,6 +24,7 @@ use rand::Rng;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::blocks::set_block;
+use super::vibration::{GameEvent, at_block, to_block};
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Health, OnGround, Player, PlayerState, Position};
 use crate::entity::mob::ai::shore::{EggWork, clutch_at, takes_egg};
@@ -101,6 +102,7 @@ pub(super) fn random_tick(world: &mut World, pos: IVec3, state: u32, rng: &mut i
     };
     if let Some(cracked) = with(world, state, CRACKS, next) {
         set_block(world, pos, cracked, false);
+        at_block(world, pos, GameEvent::BlockChange, None);
         play(world, pos, "block.turtle_egg.crack");
     }
 }
@@ -122,6 +124,7 @@ fn on_sand(world: &World, pos: IVec3) -> bool {
 
 fn hatch_clutch(world: &mut World, pos: IVec3, eggs: usize, rng: &mut impl Rng) {
     set_block(world, pos, *AIR, false);
+    at_block(world, pos, GameEvent::BlockDestroy, None);
     play(world, pos, "block.turtle_egg.hatch");
     for k in 0..eggs {
         let offset = DVec3::new(0.3 + k as f64 * 0.2, 0.0, 0.3);
@@ -154,6 +157,7 @@ pub(crate) fn finish(world: &mut World, mob: Entity, work: EggWork) {
             // Another zombie may have been faster.
             if clutch_at(world, pos) {
                 set_block(world, pos, *AIR, false);
+                at_block(world, pos, GameEvent::BlockDestroy, Some(mob));
                 play(world, pos, "block.turtle_egg.break");
             }
         }
@@ -179,6 +183,7 @@ fn lay(world: &mut World, mob: Entity, on: IVec3) {
     }
     let nest = on + IVec3::Y;
     set_block(world, nest, egg, false);
+    to_block(world, nest, egg, GameEvent::BlockPlace, Some(mob));
     if let Some(sound) = &goal.sound {
         play(world, nest, sound);
     }

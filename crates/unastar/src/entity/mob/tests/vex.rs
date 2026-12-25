@@ -13,14 +13,19 @@ use super::facets::{Arena, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use crate::entity::components::{GameMode, Health, Position, Rotation, Velocity};
 use crate::entity::definition::apply_pending_definitions;
+use crate::entity::definition::components::MovementConfig;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::MobBrain;
+use crate::entity::mob::ai::control::LookControl;
 use crate::entity::mob::ai::fly::Course;
 use crate::entity::mob::ai::vex::arrival_distance;
+use crate::entity::mob::components::LookAtPlayerGoal;
 use crate::entity::mob::constants::{
-    VEX_ARRIVAL_SLOWDOWN, VEX_CHARGE_AIM_DROP, VEX_PUSH_SCALE, VEX_WANDER_SPEED,
+    VEX_ARRIVAL_SLOWDOWN, VEX_CHARGE_AIM_DROP, VEX_LOOK_HEIGHT_RATIO, VEX_PUSH_SCALE,
+    VEX_WANDER_SPEED,
 };
+use crate::entity::mob::derive_entity;
 use crate::world::rules::Difficulty;
 
 const VEX: &str = "minecraft:vex";
@@ -502,6 +507,87 @@ fn bds_charge_hits_come_on_the_move_that_touches() {
         }
     }
     assert!(hits >= 10, "{hits}");
+}
+
+/// How many of BDS's `turns` (feet, the player's feet, the pitch before and
+/// after) our head turns as it did, looking at the player or at nothing.
+pub(super) fn nods_like_bds(eyes: f64, turns: &[(DVec3, DVec3, f32, f32)]) -> usize {
+    let after = |feet, player: Option<DVec3>, pitch| {
+        let mut look = LookControl::default();
+        if let Some(player) = player {
+            look.look_at(player + DVec3::Y * PLAYER_EYES, 10.0);
+        }
+        look.tick(feet, eyes, 0.0, &mut 0.0, pitch)
+    };
+    turns
+        .iter()
+        .filter(|&&(feet, player, before, pitch)| {
+            [Some(player), None]
+                .into_iter()
+                .any(|player| (after(feet, player, before) - pitch).abs() < 0.1)
+        })
+        .count()
+}
+
+/// The pitch of BDS's charging vexes, which look at the player as they go: up to
+/// 40 degrees a tick toward it, 10 back to level.
+#[test]
+fn a_vex_nods_at_the_player_like_bds() {
+    let fixture = fixture();
+    let mut turns = Vec::new();
+    for item in fixture.items("charge") {
+        let vex = item.vex();
+        for (i, pair) in vex.ticks.windows(2).enumerate() {
+            let (before, after) = (pair[0][5] as f32, pair[1][5] as f32);
+            if before != 0.0 || after != 0.0 {
+                turns.push((vex.feet(i), item.player(pair[0][0] as u32), before, after));
+            }
+        }
+    }
+    assert!(turns.len() > 400, "{}", turns.len());
+    let alike = nods_like_bds(HEIGHT * VEX_LOOK_HEIGHT_RATIO, &turns);
+    assert!(
+        alike * 100 >= turns.len() * 98,
+        "{alike} of {}",
+        turns.len()
+    );
+}
+
+/// `behavior.look_at_player`: a vex in the game turns its head and pitch to a
+/// player beside it, whatever way it flies.
+#[test]
+fn a_vex_looks_at_a_player() {
+    let mut a = floor(9, Difficulty::Normal, GameMode::Creative);
+    a.move_player(DVec3::new(0.5, 64.0, 0.5));
+    let vex = vex_at(&mut a, DVec3::new(0.5, 67.0, 3.5));
+    let player = a.player;
+    let mut goal = a.world().get_mut::<LookAtPlayerGoal>(vex).unwrap();
+    goal.probability = 1.0;
+    let nodded = (0..200).any(|_| {
+        a.ticks(1);
+        let eye = a.world().get::<Position>(player).unwrap().0;
+        let feet = a.feet(vex);
+        let down = feet.y + HEIGHT - eye.y;
+        let rotation = *a.world().get::<Rotation>(vex).unwrap();
+        let wanted = down.atan2((eye - feet).with_y(0.0).length()).to_degrees() as f32;
+        rotation.pitch > 10.0 && (rotation.pitch - wanted).abs() < 5.0
+    });
+    assert!(nodded);
+}
+
+/// `behavior.float`: a vex sunk in water is pushed up while it is in it.
+#[test]
+fn a_vex_rises_in_water() {
+    let mut a = super::drowned::pool(10, GameMode::Creative, false);
+    a.move_player(DVec3::new(-4.5, 64.0, 12.5));
+    let vex = vex_at(&mut a, DVec3::new(11.5, 65.0, 0.5));
+    let mut entity = a.world().entity_mut(vex);
+    // Without speed its wander moves it nowhere.
+    entity.get_mut::<MovementConfig>().unwrap().value = 0.0;
+    derive_entity(a.world(), vex);
+    a.ticks(80);
+    let feet = a.feet(vex);
+    assert!(feet.y > 69.5, "{feet}");
 }
 
 /// The decay: once `minecraft:add_periodic_damage` adds the periodic damage

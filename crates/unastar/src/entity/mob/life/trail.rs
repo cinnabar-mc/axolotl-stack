@@ -21,6 +21,7 @@ use crate::entity::mob::state::Dead;
 use crate::entity::systems::BlockSource;
 use crate::server::game::block_update::support;
 use crate::server::game::blocks::set_block;
+use crate::server::game::vibration::{GameEvent, to_block};
 use crate::world::chunk::blocks::AIR;
 use crate::world::rules::GameRules;
 
@@ -79,6 +80,7 @@ pub fn tick_trails(
                 });
         if passes && fits {
             set_block(world, pos, state, false);
+            to_block(world, pos, state, GameEvent::BlockPlace, Some(mob));
         }
     }
 }
