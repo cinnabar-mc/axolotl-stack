@@ -1059,10 +1059,20 @@ fn start_of(index: usize) -> (i64, u16, Vec<Piece>) {
         .find(|set| set.structures.iter().any(|&(i, _)| usize::from(i) == index))
         .expect("a set of every structure");
     let biomes: Vec<u16> = (0..256).filter(|&id| (structure.biome)(id)).collect();
-    (0..40_000)
+    // No other start whose pieces could reach the chunk.
+    let alone = |seed: i64| {
+        let sets = generated::STRUCTURE_SETS.iter();
+        let regions = sets.flat_map(|set| (0..9).map(move |i| (set, i % 3 - 1, i / 3 - 1)));
+        let near = regions.filter(|(set, x, z)| {
+            let (x, z, _) = set.start_chunk(seed, *x, *z);
+            x.abs().max(z.abs()) <= 8
+        });
+        near.count() == 1
+    };
+    (0..200_000)
         .filter(|&seed| {
             let (x, z, _) = set.start_chunk(seed, 0, 0);
-            (x, z) == (0, 0)
+            (x, z) == (0, 0) && alone(seed)
         })
         .find_map(|seed| {
             biomes.iter().find_map(|&biome| {
