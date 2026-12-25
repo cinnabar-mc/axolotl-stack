@@ -38,6 +38,8 @@ KEEP_S2C = {
 ORDERED = {'switch-attack', 'switch-attack-cow', 'switch-use', 'switch-place', 'switch-break', 'switch-stack', 'command-after-input', 'silent', 'step', 'step-cow'}
 KEEP_ORDERED = KEEP_S2C | {'MobEquipmentPacket', 'UpdateBlockPacket', 'AddItemActorPacket', 'ItemStackResponsePacket', 'InventorySlotPacket'}
 WINDOW = (-3, 15)
+# The last tick kept where everything is over sooner, the silent variants included.
+LAST = {'switch-attack': 9, 'switch-attack-cow': 5, 'switch-place': 9, 'switch-stack': 9, 'command-after-input': 5}
 # Cases kept as their header only (outcome distributions): no replay needs the packets.
 HEADER_ONLY = {'reach-sweep'}
 # Variants whose race began before the lead-in.
@@ -121,7 +123,7 @@ def cut(case: str, captures: list[Path], out: Path) -> int:
         if 'mark' in record or case in HEADER_ONLY:
             continue
         owner = next(((race, variant, trial) for race, variant, trial in races
-                      if -lead <= record['tick'] - race <= WINDOW[1]), None)
+                      if -lead <= record['tick'] - race <= LAST.get(case, WINDOW[1])), None)
         if owner is None:
             continue
         race, variant, trial = owner
