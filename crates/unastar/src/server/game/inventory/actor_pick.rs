@@ -157,7 +157,10 @@ pub(super) fn picked_item(
         return None;
     }
     let row = world.get_resource::<ActorPickItems>()?.get(actor)?;
-    let mut stack = ItemStack::new(row.item.clone(), 1).with_damage(row.aux);
+    let bare = ItemStack::new(row.item.clone(), 1);
+    // TNT names its block.
+    let stack = crate::server::game::world_stack(world, bare.item_id(), 1);
+    let mut stack = stack.unwrap_or(bare).with_damage(row.aux);
     if pk.with_data && row.data_differs {
         let contents = gear::persist::save_inventory(world, picked)
             .into_iter()

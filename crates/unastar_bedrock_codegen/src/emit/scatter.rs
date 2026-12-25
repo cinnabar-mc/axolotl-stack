@@ -234,7 +234,24 @@ pub fn emit(
         }
         None => {
             let e = molang::emit(origin_doc, &s.iterations, &env)?;
-            quote!((#e).floor() as i32)
+            if s.iterations.uses_random() {
+                // A drawn count does not shift the positions: BDS's basalt
+                // pillars and glow lichens lie where they start at the first
+                // draw. **unmeasured**: the random the count comes from.
+                // In parentheses: `0..{ }` would take the block for the loop's body.
+                quote!(({
+                    let mut other = BedrockRandom::new(!ctx.rng.clone().next_u32());
+                    let ctx = &mut Ctx {
+                        world: &mut *ctx.world,
+                        rng: &mut other,
+                        noise: ctx.noise,
+                        seed: ctx.seed,
+                    };
+                    (#e).floor() as i32
+                }))
+            } else {
+                quote!((#e).floor() as i32)
+            }
         }
     };
     let (loop_var, grid_start) = match grids {

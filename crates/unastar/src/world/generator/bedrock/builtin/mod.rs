@@ -1,6 +1,6 @@
 //! BDS built-in features: identifiers that `places_feature` names without a
 //! JSON definition. Each is a Rust function registered under its identifier
-//! (`unastar_bedrock_codegen::builtin::BUILTIN_FEATURES`): the compiled rules
+//! (`unastar_bedrock_codegen::builtin`): the compiled rules
 //! call `builtin::<name>(ctx, pos)` where `<name>` is the identifier without
 //! `minecraft:` and with `:` replaced by `_`.
 //!
@@ -15,7 +15,9 @@
 
 mod aquatic;
 mod legacy;
+mod nether;
 mod plants;
+mod sulfur;
 mod terrain;
 
 pub use aquatic::{
@@ -37,6 +39,11 @@ pub use legacy::{
     legacy_savanna_tree_feature, legacy_springs_feature, legacy_swamp_flower_feature,
     legacy_swamp_foliage_feature, legacy_taiga_tree_feature,
 };
+pub use nether::{
+    _basalt_pillar_feature, _huge_crimson_fungus_feature, _huge_warped_fungus_feature,
+    _twisting_vines_cluster_feature, _weeping_vines_cluster_feature, basalt_columns_feature,
+    delta_feature, nether_fossil_feature,
+};
 pub use plants::{
     azalea_root_system_feature, bamboo_feature, brown_mushroom_feature, cactus_feature,
     dead_bush_feature, dripleaf_feature, eyeblossom_feature, firefly_bush_cluster_feature,
@@ -45,8 +52,9 @@ pub use plants::{
     podzol_area_feature, pumpkin_feature, red_mushroom_feature, reeds_feature,
     sweet_berry_bush_feature, vines_feature, vines_single_face_feature, wildflowers_feature,
 };
+pub use sulfur::{sulfur_pool, sulfur_spring_trail_to_surface_feature};
 pub use terrain::{
     desert_well_feature, dripstone_cluster_feature, huge_mushroom_feature, ice_patch_feature,
-    ice_spike_feature, large_dripstone_feature, pointed_dripstone_feature, sulfur_pool,
-    sulfur_spike_cluster_feature, sulfur_spike_feature, sulfur_spring_trail_to_surface_feature,
+    ice_spike_feature, large_dripstone_feature, pointed_dripstone_feature,
+    sulfur_spike_cluster_feature, sulfur_spike_feature,
 };

@@ -5,7 +5,7 @@
 use super::context::StructureContext;
 use super::piece::StructurePiece;
 use super::transform::BoundingBox;
-use crate::features::random::LegacyRandom;
+use crate::features::random::{LegacyRandom, PieceRandom};
 use crate::features::{BlockPos, Heightmap};
 
 /// `TerrainAdjustment`: how terrain noise adapts around a structure.
@@ -116,11 +116,24 @@ pub struct StructureDef {
     pub kind: StructureKind,
 }
 
+/// A start another edition placed.
+pub struct Placed {
+    pub structure: &'static str,
+    /// Chooses the pieces of fortresses and end cities.
+    pub random: Box<dyn PieceRandom>,
+    /// The rotation of an end city or a jigsaw structure.
+    pub quarter_turns: usize,
+    /// Which element of its start pool a jigsaw structure begins with.
+    pub first: usize,
+}
+
 /// Inputs of `Structure.findGenerationPoint` (`Structure.GenerationContext`).
 pub struct GenContext<'a> {
     pub ctx: &'a dyn StructureContext,
     /// `WorldgenRandom(LegacyRandomSource)` with `setLargeFeatureSeed(seed, chunkX, chunkZ)`.
     pub random: LegacyRandom,
+    /// What another edition's placement brings along.
+    pub placed: Option<Placed>,
     pub chunk_x: i32,
     pub chunk_z: i32,
     pub def: &'static StructureDef,
@@ -138,9 +151,18 @@ impl<'a> GenContext<'a> {
         Self {
             ctx,
             random,
+            placed: None,
             chunk_x,
             chunk_z,
             def,
+        }
+    }
+
+    /// The random that chooses the pieces.
+    pub fn piece_random(&mut self) -> &mut dyn PieceRandom {
+        match &mut self.placed {
+            Some(placed) => &mut *placed.random,
+            None => &mut self.random,
         }
     }
 

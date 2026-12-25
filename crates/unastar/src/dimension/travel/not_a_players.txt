@@ -236,6 +236,7 @@ InvestigateGoal
 ItemEntityStack
 ItemHopper
 ItemOwner
+ItemSpawner
 Joins
 JumpAroundTargetGoal
 JumpConfig

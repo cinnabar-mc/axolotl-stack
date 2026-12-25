@@ -239,6 +239,8 @@ fn server_records(world: &World) -> Vec<RawRecord> {
     let visits = world
         .get_resource::<TraderVisits>()
         .filter(|_| Dimension::of(world) == Dimension::Overworld)
+        // BDS has no record before its first look (`bds_1_26_51_level_data.json`).
+        .filter(|visits| **visits != TraderVisits::default())
         .map(|visits| (records::TRADER_KEY.to_vec(), visits.to_record()));
     let ours = schedule.into_iter().chain(lodestones);
     ours.chain(visits).collect()

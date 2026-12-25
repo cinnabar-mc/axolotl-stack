@@ -36,8 +36,9 @@ use crate::entity::player_life::hurt_player;
 use crate::registry::collision::Aabb;
 
 pub const IDENTIFIER: &str = "minecraft:evocation_fang";
-/// The tick a summoned fang leaves on: it stands for ten.
-const SUMMONED_LIFE: u64 = 11;
+/// The age a summoned fang leaves at: it stands for ten ticks, the one it came in
+/// (age 0) among them.
+const SUMMONED_LIFE: u64 = 10;
 /// Ticks from a fang's appearance to its bite.
 pub const FANG_BITE_TICK: u64 = 8;
 pub const FANG_DAMAGE: f32 = 6.0;

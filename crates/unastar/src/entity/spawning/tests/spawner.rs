@@ -122,15 +122,25 @@ fn a_blaze_spawner_brings_blazes_to_a_player_near() {
     }
 }
 
-/// The clients near hear of the cage each time mobs came out of it, and of
-/// nothing while none come.
+/// The clients near hear of the cage each time mobs came out of it, with flames at its
+/// corner for each mob, and of nothing while none come.
 #[test]
 fn a_spawner_that_brought_mobs_says_so() {
     let (mut server, mut rx) = caged(Dimension::Nether, &holding(BLAZE), 82);
     let (mut told, mut brought) = (0, 0);
     for _ in 0..2000 {
         server.tick();
-        let events = std::iter::from_fn(|| rx.try_recv().ok())
+        let packets: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        let flames = packets.iter().filter(|packet| {
+            matches!(&packet.data, McpePacketData::LevelEventPacket(event)
+                if (event.event_id, event.data) == (2004, 513)
+                    && event.position.x == CAGE.x as f32
+                    && event.position.y == CAGE.y as f32
+                    && event.position.z == CAGE.z as f32)
+        });
+        let flames = flames.count();
+        let events = packets
+            .iter()
             .filter(|packet| {
                 matches!(&packet.data, McpePacketData::BlockEventPacket(event)
                     if (event.event_type, event.event_value) == (1, 0)
@@ -144,6 +154,7 @@ fn a_spawner_that_brought_mobs_says_so() {
             server.ecs.world_mut().despawn(*mob);
         }
         assert_eq!(events, usize::from(!came.is_empty()));
+        assert_eq!(flames, came.len());
         told += events;
         brought += came.len();
     }

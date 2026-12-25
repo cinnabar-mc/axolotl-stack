@@ -20,7 +20,8 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::combat;
 use crate::entity::mob::components::doors::BreakDoorConfig;
 use crate::entity::mob::components::{
-    FloatGoal, MeleeAttackGoal, OnHurt, OnHurtByPlayer, RangedAttackGoal,
+    FloatGoal, MeleeAttackGoal, NearestAttackableTargetGoal, OnHurt, OnHurtByPlayer,
+    RangedAttackGoal,
 };
 use crate::entity::mob::gear::spawn::table_slot;
 use crate::entity::mob::gear::{GearSlot, MobEquipment, mainhand};
@@ -33,7 +34,7 @@ use crate::item::enchant::with_enchantments;
 use crate::server::game::blocks::set_block;
 use crate::server::game::item_use::ranged::{CROSSBOW_LOAD_TICKS, charged};
 use crate::server::game::world_stack;
-use crate::world::rules::Difficulty;
+use crate::world::rules::{Difficulty, GameRules};
 
 fn flag(a: &mut Arena, mob: Entity, index: u32) -> bool {
     a.world()
@@ -74,11 +75,13 @@ fn a_vindicator_attacks_with_its_axe_while_angry() {
     assert!(calmed, "still angry without a target");
 }
 
-/// `must_see_forget_duration`: a vindicator forgets whom it has not seen for two
+/// `must_see_forget_duration`: a vindicator forgets whom it has not seen for its 40
 /// seconds, although its target made it angry and so rebuilt its goals.
 #[test]
 fn an_angry_vindicator_forgets_whom_it_cannot_see() {
     let mut a = floor(342, Difficulty::Normal, GameMode::Survival);
+    // Nobody else comes and hurts it in that time.
+    a.world().resource_mut::<GameRules>().do_mob_spawning = false;
     tough_player(&mut a);
     let mob = a.adult(VINDICATOR, GROUND);
     freeze(&mut a, mob);
@@ -96,15 +99,15 @@ fn an_angry_vindicator_forgets_whom_it_cannot_see() {
             );
         }
     }
-    a.ticks(30);
+    a.ticks(780);
     assert!(
         target(&mut a, mob).is_some(),
         "it still knows of the player"
     );
-    a.ticks(20);
+    a.ticks(40);
     assert!(
         target(&mut a, mob).is_none(),
-        "it saw nobody for two seconds"
+        "it saw nobody for 40 seconds"
     );
 }
 
@@ -485,4 +488,27 @@ fn a_captains_banner_goes_beside_its_weapon() {
         let stack = world_stack(a.world(), item, 1).unwrap();
         assert_eq!(table_slot(&stack), slot, "{item}");
     }
+}
+
+/// A mob whose target goal has fewer entries than the one its target matched, as after an
+/// event that gave it another goal, goes on with its target.
+#[test]
+fn a_target_whose_entry_is_gone_is_kept() {
+    let mut a = floor(343, Difficulty::Normal, GameMode::Creative);
+    let zombie = a.adult("minecraft:zombie", GROUND);
+    freeze(&mut a, zombie);
+    let villager = still(&mut a, "minecraft:villager_v2", GROUND + DVec3::X * 4.0);
+    let hunts = (0..400).any(|_| {
+        a.ticks(1);
+        target(&mut a, zombie) == Some(villager)
+    });
+    assert!(hunts, "it never saw the villager");
+    let mut mob = a.world().entity_mut(zombie);
+    let mut goal = mob.get_mut::<NearestAttackableTargetGoal>().unwrap();
+    assert!(goal.base.entries.len() > 1, "the villager is not its first");
+    let first: Vec<_> = goal.base.entries.iter().take(1).cloned().collect();
+    goal.base.entries = first.into();
+    goal.reselect_targets = false;
+    a.ticks(5);
+    assert_eq!(target(&mut a, zombie), Some(villager));
 }

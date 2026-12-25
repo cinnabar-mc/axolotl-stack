@@ -760,10 +760,10 @@ const PISTON_BLOCK_SKIPS: &[(&str, &str)] = &[
 /// watched block at z 15 or -33), and the reads that first show a change made in the
 /// turn of a chunk before the observer's. Its chunk is a tick behind then, and BDS pulses
 /// it one tick after the change instead of three. The order of the chunks is drawn anew
-/// every 20 ticks, so only a dispenser's second change was one of these as well. The same
-/// rows of the other family lay in one chunk and pulse on time.
+/// every 20 ticks, so of the second changes only the lamp's and the dispenser's were such
+/// ones as well. The same rows of the other family lay in one chunk and pulse on time.
 const ACROSS_CHUNKS: &[(&str, &str, &[u64])] = &[
-    ("redstone_observers", r#"["lamp",4]"#, &[6]),
+    ("redstone_observers", r#"["lamp",4]"#, &[6, 34]),
     ("redstone_observers", r#"["repeater",4]"#, &[6]),
     ("redstone_observer_timing", r#"["golden_rail",4]"#, &[6]),
     ("redstone_observer_timing", r#"["dispenser",4]"#, &[6, 30]),

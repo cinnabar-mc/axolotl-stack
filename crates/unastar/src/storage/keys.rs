@@ -11,6 +11,20 @@ pub const KEY_3D_DATA: u8 = b'+'; // 0x2b (biomes)
 pub const KEY_BLOCK_ENTITIES: u8 = b'1'; // 0x31
 pub const KEY_FINALISATION: u8 = b'6'; // 0x36
 
+// What older versions of BDS kept elsewhere (minecraft.wiki, "Bedrock Edition level
+// format"). BDS moves it when it saves the chunk again, so a world has it where nobody
+// was since.
+/// The version of a chunk last saved before 1.16.100.
+pub const KEY_OLD_VERSION: u8 = b'v'; // 0x76
+/// Heights and biomes from before 1.18: one biome a column.
+pub const KEY_2D_DATA: u8 = b'-'; // 0x2d
+/// The same from before 1.0, with a colour beside each biome.
+pub const KEY_OLD_2D_DATA: u8 = b'.'; // 0x2e
+/// The blocks of a whole chunk, from before 1.0.
+pub const KEY_OLD_TERRAIN: u8 = b'0'; // 0x30
+/// The actors of a chunk one after the other, from before 1.18.30.
+pub const KEY_OLD_ACTORS: u8 = b'2'; // 0x32
+
 // Entity keys.
 pub const KEY_ENTITY_IDS: &[u8] = b"digp";
 pub const KEY_ENTITY_DATA: &[u8] = b"actorprefix";

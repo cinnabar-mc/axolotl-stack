@@ -1,11 +1,90 @@
 //! Emits a preset's multi-noise parameter R-tree as static arrays plus Java's
 //! history-sensitive nearest-point search over it.
 
-use proc_macro2::{Ident, Literal, Span, TokenStream};
+use proc_macro2::{Ident, Literal, TokenStream};
 use quote::quote;
+use std::collections::BTreeMap;
 
-use crate::codegen::data::biome_parameters::{BiomeParameters, DIMS, Node, Point, build};
+use crate::codegen::data::biome_parameters::{BiomeParameters, DIMS, Node, Point, Span, build};
 use crate::codegen::parser::biome::to_pascal_case;
+
+/// What Bedrock has in place of Java's biomes.
+pub struct Bedrock<'a> {
+    /// Points with another biome than in Java's list, and points beyond it.
+    pub points: &'a BiomeParameters,
+    /// Namespaced Java biome -> Bedrock id.
+    pub ids: &'a BTreeMap<String, u32>,
+}
+
+impl Bedrock<'_> {
+    fn id(&self, biome: &str) -> Result<Literal, String> {
+        let id = self.ids.get(biome).copied();
+        id.and_then(|id| u16::try_from(id).ok())
+            .map(Literal::u16_suffixed)
+            .ok_or_else(|| format!("{biome} has no 16-bit Bedrock id"))
+    }
+
+    /// The Bedrock ids of the tree's nodes (0 where there is no leaf), the points
+    /// that are not in it, and the search over both.
+    fn emit(&self, leaves: &[Option<(&str, [Span; DIMS])>]) -> Result<TokenStream, String> {
+        let points = &self.points.points;
+        let name = |point: &Point| self.points.biomes[point.biome].as_str();
+        let ids = leaves
+            .iter()
+            .map(|leaf| match leaf {
+                None => Ok(Literal::u16_suffixed(0)),
+                Some((biome, space)) => {
+                    let renamed = points.iter().find(|point| point.space == *space);
+                    self.id(renamed.map_or(*biome, name))
+                }
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let added = points
+            .iter()
+            .filter(|point| {
+                leaves
+                    .iter()
+                    .flatten()
+                    .all(|(_, space)| *space != point.space)
+            })
+            .map(|point| {
+                let id = self.id(name(point))?;
+                let spans = spans(&point.space);
+                Ok(quote! { (#spans, #id) })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let (count, more, dims) = (ids.len(), added.len(), DIMS);
+        Ok(quote! {
+            /// Bedrock id of the biome each leaf has in Bedrock.
+            static BEDROCK_BIOME: [u16; #count] = [#(#ids),*];
+            /// Points of Bedrock that Java's list does not have, and their biomes.
+            static BEDROCK_POINTS: [([[i64; 2]; #dims], u16); #more] = [#(#added),*];
+
+            /// Bedrock id of the biome at `target` in a Bedrock world: a pure
+            /// function, so of equally near points always the same wins.
+            pub fn find_bedrock(target: &[i64; #dims]) -> u16 {
+                let leaf = search(0, target, None).expect("biome R-tree has leaves");
+                let mut nearest = (distance(leaf, target), BEDROCK_BIOME[leaf]);
+                for (space, biome) in &BEDROCK_POINTS {
+                    let away = distance_to(space, target);
+                    if away < nearest.0 {
+                        nearest = (away, *biome);
+                    }
+                }
+                nearest.1
+            }
+        })
+    }
+}
+
+/// `[[min, max], ...]` of a point.
+fn spans(space: &[Span; DIMS]) -> TokenStream {
+    let rows = space.iter().map(|(min, max)| {
+        let (min, max) = (Literal::i64_suffixed(*min), Literal::i64_suffixed(*max));
+        quote! { [#min, #max] }
+    });
+    quote! { [#(#rows),*] }
+}
 
 struct Flat {
     spaces: Vec<TokenStream>,
@@ -14,7 +93,11 @@ struct Flat {
     biome: Vec<TokenStream>,
 }
 
-pub fn emit(preset: &str, params: &BiomeParameters) -> Result<TokenStream, String> {
+pub fn emit(
+    preset: &str,
+    params: &BiomeParameters,
+    bedrock: Option<Bedrock<'_>>,
+) -> Result<TokenStream, String> {
     if params.biomes.is_empty() || params.points.is_empty() {
         return Err(format!(
             "{preset} multi-noise biome parameter list is empty"
@@ -29,7 +112,10 @@ pub fn emit(preset: &str, params: &BiomeParameters) -> Result<TokenStream, Strin
             let short = name
                 .strip_prefix("minecraft:")
                 .ok_or_else(|| format!("biome {name} is not namespaced"))?;
-            Ok(Ident::new(&to_pascal_case(short), Span::call_site()))
+            Ok(Ident::new(
+                &to_pascal_case(short),
+                proc_macro2::Span::call_site(),
+            ))
         })
         .collect::<Result<_, String>>()?;
 
@@ -43,17 +129,15 @@ pub fn emit(preset: &str, params: &BiomeParameters) -> Result<TokenStream, Strin
         child_count: Vec::new(),
         biome: Vec::new(),
     };
+    let mut leaves = Vec::new();
     let mut queue = std::collections::VecDeque::from([root]);
     let mut next_index = 1u32;
     while let Some(node) = queue.pop_front() {
-        let space = node.space();
-        let rows = space.iter().map(|(min, max)| {
-            let (min, max) = (Literal::i64_suffixed(*min), Literal::i64_suffixed(*max));
-            quote! { [#min, #max] }
-        });
-        flat.spaces.push(quote! { [#(#rows),*] });
+        let space = *node.space();
+        flat.spaces.push(spans(&space));
         match node {
             Node::Leaf(Point { biome, .. }) => {
+                leaves.push(Some((params.biomes[biome].as_str(), space)));
                 let ident = &biome_idents[biome];
                 flat.first_child.push(0);
                 flat.child_count.push(0);
@@ -62,6 +146,7 @@ pub fn emit(preset: &str, params: &BiomeParameters) -> Result<TokenStream, Strin
             Node::Sub { children, .. } => {
                 flat.first_child.push(next_index);
                 flat.child_count.push(children.len() as u8);
+                leaves.push(None);
                 // Sub-trees carry a placeholder biome that the search never reads.
                 let placeholder = &biome_idents[0];
                 flat.biome.push(quote! { JavaBiome::#placeholder });
@@ -83,6 +168,7 @@ pub fn emit(preset: &str, params: &BiomeParameters) -> Result<TokenStream, Strin
         biome,
     } = flat;
     let dims = DIMS;
+    let bedrock = bedrock.map(|bedrock| bedrock.emit(&leaves)).transpose()?;
 
     Ok(quote! {
         #![doc = #module_doc]
@@ -111,8 +197,13 @@ pub fn emit(preset: &str, params: &BiomeParameters) -> Result<TokenStream, Strin
 
         #[inline]
         fn distance(node: usize, target: &[i64; #dims]) -> i64 {
+            distance_to(&SPACE[node], target)
+        }
+
+        #[inline]
+        fn distance_to(space: &[[i64; 2]; #dims], target: &[i64; #dims]) -> i64 {
             let mut sum = 0i64;
-            for (span, &value) in SPACE[node].iter().zip(target) {
+            for (span, &value) in space.iter().zip(target) {
                 let above = value - span[1];
                 let below = span[0] - value;
                 let d = if above > 0 { above } else { below.max(0) };
@@ -171,6 +262,8 @@ pub fn emit(preset: &str, params: &BiomeParameters) -> Result<TokenStream, Strin
                 BIOME[leaf]
             }
         }
+
+        #bedrock
 
         std::thread_local! {
             static SEARCH: std::cell::Cell<Search> =

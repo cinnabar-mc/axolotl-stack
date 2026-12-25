@@ -4,7 +4,7 @@
 
 use unastar_noise::structures::locate::{Candidate, Nearest};
 
-use super::super::generated::{JIGSAW_STRUCTURE_NAMES, JIGSAW_STRUCTURES, STRUCTURE_SETS};
+use super::super::generated::{JIGSAW_STRUCTURES, STRUCTURE_SETS};
 use super::super::structures::{StructureSet, Tables, generate_start};
 use super::BedrockGenerator;
 use crate::world::ChunkPos;
@@ -20,9 +20,9 @@ const STARTS: usize = 2_000;
 /// The index of the jigsaw structure `name` in the generated tables.
 fn structure(name: &str) -> Option<u16> {
     let name = name.strip_prefix("minecraft:").unwrap_or(name);
-    let at = JIGSAW_STRUCTURE_NAMES
+    let at = JIGSAW_STRUCTURES
         .iter()
-        .position(|known| known.strip_prefix("minecraft:") == Some(name))?;
+        .position(|known| known.identifier.strip_prefix("minecraft:") == Some(name))?;
     u16::try_from(at).ok()
 }
 
@@ -49,20 +49,18 @@ impl Finder for BedrockGenerator {
         let mut nearest = Nearest::new(from, STARTS);
         for set in sets_with(wanted) {
             let region = |x: i32, z: i32| {
-                let (x, z, _) = set.start_chunk(seed, x, z);
+                let (x, z) = set.start_chunk(seed, x, z);
                 Some(Candidate {
                     block: (x * 16, z * 16),
                     chunk: (x, z),
                 })
             };
             let mut start = |(x, z): (i32, i32)| {
-                let region = |chunk: i32| chunk.div_euclid(set.spacing);
-                let (_, _, mut rng) = set.start_chunk(seed, region(x), region(z));
                 let (index, pieces) = generate_start(
                     Tables::vanilla(),
                     &JIGSAW_STRUCTURES,
                     set,
-                    &mut rng,
+                    seed,
                     x,
                     z,
                     &|x, z| self.surface_height(x, z),
@@ -75,7 +73,7 @@ impl Finder for BedrockGenerator {
                 // was asked for (`bds_1_26_51_seed_*_camps.json`).
                 let first = pieces.first()?;
                 (index == usize::from(wanted) && accept(ChunkPos::new(x, z)))
-                    .then(|| first.bbox.center_xz())
+                    .then(|| first.bbox.jigsaw_center_xz())
             };
             if !nearest.regions((set.spacing, RINGS), &region, &mut start, go_on) {
                 break;

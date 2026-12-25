@@ -12,8 +12,9 @@
 //! Provisional: a soul campfire crackles as a campfire. Whether a blast furnace and a
 //! smoker sound by themselves is not recorded; they are silent.
 //!
-//! The fires of a chunk are looked for once a second, so that a tick costs no more
-//! than the fires there are.
+//! The fires of a chunk are looked for once a second, among its blocks: one that a
+//! command or a structure set has no block actor here. A tick costs no more than the
+//! fires there are, [`MOST`] in a chunk.
 
 use std::collections::HashMap;
 
@@ -25,6 +26,7 @@ use rand::{Rng, SeedableRng};
 use crate::ecs::TickCounter;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::systems::BlockSource;
+use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkStateFlags, ChunkViewers};
 
@@ -34,6 +36,9 @@ const LOOK_TICKS: u64 = 20;
 const CAMPFIRE_ONE_IN: u32 = 50;
 /// The ticks between two crackles of a furnace.
 const FURNACE_WAIT: std::ops::RangeInclusive<u64> = 20..=100;
+
+/// The most fires of a chunk that are heard: a limit of ours.
+const MOST: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fire {
@@ -61,8 +66,12 @@ impl Default for Fires {
 
 /// The fire at `pos`, if one burns there.
 fn fire_at(world: &World, pos: IVec3) -> Option<Fire> {
-    let state = world.block_at(pos)?;
-    let block = world.registry().get_by_runtime_id(state)?;
+    fire_of(world.registry(), world.block_at(pos)?)
+}
+
+/// The fire a block of `state` is.
+fn fire_of(registry: &BlockRegistry, state: u32) -> Option<Fire> {
+    let block = registry.get_by_runtime_id(state)?;
     match block.string_id.as_str() {
         "minecraft:lit_furnace" => Some(Fire::Furnace(0)),
         "minecraft:campfire" | "minecraft:soul_campfire" => {
@@ -82,6 +91,7 @@ pub(super) fn crackle(world: &mut World) {
 fn burn(world: &World, fires: &mut Fires) {
     let now = world.resource::<TickCounter>().current;
     let chunks = world.resource::<ChunkManager>();
+    let registry = world.registry();
     fires
         .burning
         .retain(|(x, z), _| chunks.contains_coords(*x, *z));
@@ -99,13 +109,9 @@ fn burn(world: &World, fires: &mut Fires) {
         let data = world.get::<ChunkData>(chunk).filter(|_| ticks && seen);
         let known = fires.burning.remove(&(x, z)).unwrap_or_default();
         let mut found = Vec::new();
-        for actor in data
-            .into_iter()
-            .flat_map(|data| data.inner.block_entities())
-        {
-            let pos = IVec3::from_array(actor.position());
-            let Some(fire) = fire_at(world, pos) else {
-                continue;
+        let mut take = |pos: IVec3, state: u32| {
+            let Some(fire) = fire_of(registry, state).filter(|_| found.len() < MOST) else {
+                return;
             };
             // One that burned already keeps its wait.
             let old = known.iter().find(|(at, _)| *at == pos).map(|(_, old)| *old);
@@ -119,6 +125,10 @@ fn burn(world: &World, fires: &mut Fires) {
                     }
                 },
             ));
+        };
+        if let Some(data) = data {
+            data.inner
+                .for_each_block(|state| fire_of(registry, state).is_some(), &mut take);
         }
         if !found.is_empty() {
             fires.burning.insert((x, z), found);
@@ -172,28 +182,30 @@ mod tests {
 
     #[test]
     fn a_lit_campfire_crackles_at_random_and_one_put_out_does_not() {
-        let mut h = Replay::new();
-        h.world().insert_resource(Fires {
-            random: StdRng::seed_from_u64(5),
-            burning: HashMap::new(),
-        });
-        let at = IVec3::new(4, -60, 0);
-        h.set(at, "minecraft:campfire");
-        let sound = "block.campfire.crackle";
-        let place = [4.5, -59.8, 0.5];
-        let lit = heard(&mut h, 2_000, sound, place).len();
-        assert!((20..=65).contains(&lit), "{lit} crackles");
-        let campfire = h.world().registry().get_by_name("minecraft:campfire");
-        let campfire = campfire.unwrap();
-        let out = campfire
-            .with_state_value(
-                campfire.default_state_id,
-                "extinguished",
-                StateValue::Byte(1),
-            )
-            .unwrap();
-        crate::server::game::blocks::set_block(h.world(), at, out, false);
-        assert!(heard(&mut h, 400, sound, place).is_empty());
+        for block in ["minecraft:campfire", "minecraft:soul_campfire"] {
+            let mut h = Replay::new();
+            h.world().insert_resource(Fires {
+                random: StdRng::seed_from_u64(5),
+                burning: HashMap::new(),
+            });
+            let at = IVec3::new(4, -60, 0);
+            h.set(at, block);
+            let sound = "block.campfire.crackle";
+            let place = [4.5, -59.8, 0.5];
+            let lit = heard(&mut h, 2_000, sound, place).len();
+            assert!((20..=65).contains(&lit), "{block}: {lit} crackles");
+            let campfire = h.world().registry().get_by_name(block);
+            let campfire = campfire.unwrap();
+            let out = campfire
+                .with_state_value(
+                    campfire.default_state_id,
+                    "extinguished",
+                    StateValue::Byte(1),
+                )
+                .unwrap();
+            crate::server::game::blocks::set_block(h.world(), at, out, false);
+            assert!(heard(&mut h, 400, sound, place).is_empty());
+        }
     }
 
     #[test]

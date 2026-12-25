@@ -718,6 +718,8 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<dimension::portal::gateway::Gateways>();
         ecs.world_mut()
+            .add_observer(dimension::portal::gateway::note_loaded);
+        ecs.world_mut()
             .add_observer(dimension::portal::end::note_frame);
         ecs.world_mut().add_observer(fire::note_fire);
         ecs.world_mut()
@@ -763,12 +765,12 @@ impl GameServer {
                 .before(inventory::apply_inventory)
                 .before(blocks::apply_block_actions),
         );
-        // Gliding needs a usable elytra and wears it, right after the input
-        // that started or continued the glide.
+        // Gliding needs a usable elytra and wears it, before the tick's input moves
+        // the player: the one whose wear ends the glide already falls.
         ecs.schedule_mut().add_systems(
             elytra::tick_gliding
                 .in_set(PacketApplySet)
-                .after(movement::apply_movement),
+                .before(movement::apply_movement),
         );
         // The sneak a shield needs counts this tick's input before any hit
         // of the tick: players' attacks and `/damage` (`run_commands`, after

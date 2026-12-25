@@ -10,8 +10,7 @@ use zuri_nbt::{NBTTag, tag};
 use super::ItemStack;
 use super::enchant::{item_tag, with_item_tag};
 use crate::crafting::special::Made;
-use crate::registry::ItemRegistry;
-use crate::registry::item::ItemType;
+use crate::registry::{BlockRegistry, ItemRegistry};
 
 pub const POT: &str = "minecraft:decorated_pot";
 /// The side without a picture.
@@ -67,12 +66,14 @@ pub fn with_sherds(pot: &ItemStack, names: &[String]) -> ItemStack {
 /// The multi recipe of a pot with pictures.
 #[derive(Debug)]
 pub struct Pottery {
-    pot: ItemType,
+    /// One pot, with the block it names.
+    pot: ItemStack,
 }
 
 impl Pottery {
     pub fn of(items: &ItemRegistry) -> Option<Self> {
-        items.item_type(POT).map(|pot| Self { pot })
+        let pot = items.stack_with_block(POT, 1, BlockRegistry::vanilla())?;
+        Some(Self { pot })
     }
 
     /// What `crafts` crafts make of `grid`; `None` when it does not hold the four
@@ -88,10 +89,10 @@ impl Pottery {
                 stack.is_empty()
             }
         });
-        let pot = ItemStack::new(self.pot.clone(), crafts);
-        if !fits || crafts > pot.max_stack_size() {
+        if !fits || crafts > self.pot.max_stack_size() {
             return None;
         }
+        let pot = self.pot.clone().with_count(crafts);
         let names: Vec<String> = CELLS
             .iter()
             .map(|cell| grid[*cell].item_id().to_owned())
@@ -122,7 +123,10 @@ mod tests {
         for cell in CELLS {
             grid[cell] = &brick;
         }
-        assert!(pottery.make(&grid, 3).unwrap().output.nbt().is_none());
+        let plain = pottery.make(&grid, 3).unwrap().output;
+        assert!(plain.nbt().is_none());
+        let block = BlockRegistry::vanilla().get_by_name(POT).unwrap();
+        assert_eq!(plain.runtime_id as u32, block.default_state_id);
         grid[3] = &sherd;
         let made = pottery.make(&grid, 2).unwrap();
         assert_eq!((made.output.count, &made.used[..]), (2, &CELLS[..]));
