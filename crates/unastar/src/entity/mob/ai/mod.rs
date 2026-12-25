@@ -564,6 +564,7 @@ fn think(
     ctx.check_unheld_target();
     ctx.count_group();
     selector.tick(&mut ctx);
+    ctx.sit_or_stand_up();
     if let Some(class) = &vex {
         ctx.vex_wander(class);
     }

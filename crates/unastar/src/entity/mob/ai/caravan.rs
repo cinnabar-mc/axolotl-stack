@@ -93,6 +93,15 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
     }));
 }
 
+/// Whether any mob of the world is on a lead; without one no row can form.
+/// Leads are stored apart from the mobs, so this counts nothing.
+fn any_led(world: &World) -> bool {
+    world
+        .component_id::<Leashed>()
+        .and_then(|id| world.storages().sparse_sets.get(id))
+        .is_some_and(|leads| !leads.is_empty())
+}
+
 impl GoalContext<'_> {
     /// The nearest end of a row with room for one more.
     fn nearest_row(&self, goal: &FollowCaravanGoal) -> Option<Entity> {
@@ -134,6 +143,7 @@ impl GoalContext<'_> {
         if self.tick < self.states.caravan.next
             || self.config::<Leashed>().is_some()
             || self.config::<CaravanHead>().is_some()
+            || !any_led(self.world)
         {
             return false;
         }
