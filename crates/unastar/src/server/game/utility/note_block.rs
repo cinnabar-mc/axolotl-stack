@@ -15,7 +15,7 @@ use zuri_nbt::{NBTTag, tag};
 use super::{Click, at, sound};
 use crate::entity::systems::BlockSource;
 use crate::server::game::block_actors;
-use crate::server::game::vibration::{GameEvent, Vibration, emit};
+use crate::server::game::vibration::{GameEvent, at_block};
 use crate::world::chunk::blocks;
 
 const ACTOR: &str = "Music";
@@ -62,10 +62,5 @@ pub(crate) fn play(world: &mut World, pos: IVec3) {
     block_actors::broadcast(world, pos, &event, None);
     let data = (i32::from(instrument) << 8) | i32::from(note);
     sound(world, pos.as_dvec3(), "note", data);
-    let heard = Vibration {
-        event: GameEvent::NoteBlockPlay,
-        at: super::centre(pos),
-        source: None,
-    };
-    emit(world, heard, None);
+    at_block(world, pos, GameEvent::NoteBlockPlay, None);
 }

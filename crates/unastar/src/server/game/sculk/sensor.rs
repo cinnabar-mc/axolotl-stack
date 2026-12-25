@@ -2,7 +2,8 @@
 //!
 //! A sensor at rest takes a vibration, is active for 30 ticks (a calibrated
 //! one for 10), cools down for 10 and rests again. Measured on BDS 1.26.51: the
-//! sensors that went off in the redstone and piston sweeps (`tests.rs`).
+//! sensors that went off in the redstone and piston sweeps
+//! (`mob/tests/sculk.rs`).
 //!
 //! Active it powers what is around it, the more the nearer the vibration
 //! began, and a comparator reads what it was. A calibrated sensor has an input

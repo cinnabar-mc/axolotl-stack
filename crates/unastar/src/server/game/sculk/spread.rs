@@ -212,9 +212,7 @@ impl Patch<'_> {
     }
 
     fn block(&self, pos: IVec3) -> Option<BlockId> {
-        self.world
-            .registry()
-            .block_id(self.world.block_at(pos)?)
+        self.world.registry().block_id(self.world.block_at(pos)?)
     }
 
     fn ground(&self, pos: IVec3) -> Ground {
@@ -438,9 +436,9 @@ impl Patch<'_> {
     fn turn_to_sculk(&mut self, pos: IVec3, faces: i32) -> bool {
         let mut sides = FACES;
         sides.shuffle(&mut self.rng);
-        let ground = sides.into_iter().find(|&face| {
-            faces & self.bit(face) != 0 && self.is_replaceable(pos + face.offset())
-        });
+        let ground = sides
+            .into_iter()
+            .find(|&face| faces & self.bit(face) != 0 && self.is_replaceable(pos + face.offset()));
         let Some(face) = ground else {
             return false;
         };

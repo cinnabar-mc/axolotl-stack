@@ -70,9 +70,7 @@ pub(crate) fn hears(world: &mut World, mob: Entity, heard: Heard) {
     if listens_for(world, mob).is_some() {
         let block = heard.vibration.at.floor().as_ivec3();
         let tick = world.resource::<TickCounter>().current;
-        world
-            .entity_mut(mob)
-            .insert(HeardNoteBlock { block, tick });
+        world.entity_mut(mob).insert(HeardNoteBlock { block, tick });
     } else {
         suspicion::heard(world, mob, heard);
     }

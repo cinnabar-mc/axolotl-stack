@@ -66,7 +66,7 @@ use crate::world::ecs::{
 };
 
 use super::types::{BlockRegistryResource, ItemRegistryResource, RecipeRegistryResource};
-use super::vibration::{GameEvent, Vibration, emit};
+use super::vibration::{GameEvent, at_block};
 
 mod brewing;
 mod copper;
@@ -714,19 +714,12 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
         viewers.len() == 1
     };
     if first {
-        lid_heard(world, player, clicked, GameEvent::ContainerOpen);
+        at_block(world, clicked, GameEvent::ContainerOpen, Some(player));
     }
     if first && kind.viewer_sounds().is_some() {
         set_lid(world, kind, lid, true);
     }
     true
-}
-
-/// `player` is the first to look into the container at `pos`, or the last.
-fn lid_heard(world: &mut World, player: Entity, pos: IVec3, event: GameEvent) {
-    let at = pos.as_dvec3() + glam::DVec3::splat(0.5);
-    let source = Some(player);
-    emit(world, Vibration { event, at, source }, None);
 }
 
 /// The player closed (or lost) a block window.
@@ -748,7 +741,7 @@ pub(super) fn stop_viewing(world: &mut World, player: Entity, screen: BlockScree
         last
     };
     if last {
-        lid_heard(world, player, screen.at, GameEvent::ContainerClose);
+        at_block(world, screen.at, GameEvent::ContainerClose, Some(player));
     }
     if last && screen.kind.viewer_sounds().is_some() {
         set_lid(world, screen.kind, lid, false);

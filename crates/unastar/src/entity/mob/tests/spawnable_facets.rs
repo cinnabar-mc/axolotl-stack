@@ -30,6 +30,7 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::fire;
 use crate::entity::mob::components::doors::BreakDoorConfig;
+use crate::entity::mob::components::warden::DigGoal;
 use crate::entity::mob::components::{
     AgeableConfig, AvoidMobTypeGoal, FleeSunGoal, HopMovementConfig, HurtByTargetGoal,
     KnockbackPower, MeleeAttackGoal, Pushable, RandomFlyGoal, RandomHoverGoal,
@@ -65,6 +66,7 @@ const VEX: &str = "minecraft:vex";
 const BAT: &str = "minecraft:bat";
 const BEE: &str = "minecraft:bee";
 const ALLAY: &str = "minecraft:allay";
+const WARDEN: &str = "minecraft:warden";
 const PHANTOM: &str = "minecraft:phantom";
 const SILVERFISH: &str = "minecraft:silverfish";
 const COW: &str = "minecraft:cow";
@@ -278,6 +280,7 @@ fn mobs_die_of_exactly_their_authored_health() {
         (GHAST, 10.0),
         (BEE, 10.0),
         (ALLAY, 20.0),
+        (WARDEN, 500.0),
         (PHANTOM, 20.0),
         (WOLF, 8.0),
         (CAT, 10.0),
@@ -331,7 +334,7 @@ fn mobs_kept_in_lava_die_of_it() {
 /// BDS's fire-immune mobs ignore, and never catch fire.
 #[test]
 fn fire_immune_mobs_ignore_fire_and_never_burn() {
-    for identifier in [VEX, MAGMA_CUBE, BLAZE, GHAST] {
+    for identifier in [VEX, MAGMA_CUBE, BLAZE, GHAST, WARDEN] {
         let mut a = floor(103, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         let world = a.world();
@@ -515,6 +518,7 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
         (OCELOT, None, &[], 1..=3),
         (BEE, None, &[], 1..=3),
         (PHANTOM, None, &["minecraft:phantom_membrane"], 5..=5),
+        (WARDEN, None, &["minecraft:sculk_catalyst"], 5..=5),
     ];
     for (event, variant) in SIZES {
         // Only the smallest slime and the two larger magma cubes have loot.
@@ -957,14 +961,16 @@ fn slimes_hop_faster_while_they_have_a_target() {
 #[test]
 fn mobs_stroll_within_their_range_around_obstacles() {
     let stone = block("minecraft:stone");
-    for identifier in [DROWNED, POLAR_BEAR, BLAZE, WOLF, CAT, OCELOT] {
+    for identifier in [DROWNED, POLAR_BEAR, BLAZE, WOLF, CAT, OCELOT, WARDEN] {
         let mut a = arena(121, Difficulty::Normal, GameMode::Creative, move |pos| {
             let pillar = matches!((pos.x, pos.z), (3, 1) | (-2, 4) | (1, -3));
             (pillar && (64..=66).contains(&pos.y)).then_some(stone)
         });
         let mob = a.adult(identifier, GROUND);
-        // A cat that strolls near the player would flee.
+        // A cat that strolls near the player would flee, and a warden left
+        // alone digs itself in.
         without::<AvoidMobTypeGoal>(&mut a, mob);
+        without::<DigGoal>(&mut a, mob);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
         let range = f64::from(a.world().get::<RandomStrollGoal>(mob).unwrap().xz_dist);
         let mut start = None;
@@ -1053,12 +1059,13 @@ fn mobs_turn_their_heads_toward_a_nearby_player() {
 /// goal's angle range of its body without moving.
 #[test]
 fn idle_mobs_look_around_within_the_angle_range() {
-    for identifier in [DROWNED, POLAR_BEAR, BLAZE, ALLAY] {
+    for identifier in [DROWNED, POLAR_BEAR, BLAZE, ALLAY, WARDEN] {
         let mut a = floor(124, Difficulty::Normal, GameMode::Creative);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
         let mob = a.adult(identifier, GROUND);
         without::<RandomStrollGoal>(&mut a, mob);
         without::<RandomHoverGoal>(&mut a, mob);
+        without::<DigGoal>(&mut a, mob);
         let goal = a.world().get::<RandomLookAroundGoal>(mob).cloned();
         let (min, max) = goal.expect(identifier).angle_range;
         a.ticks(5);
@@ -1122,7 +1129,7 @@ fn a_silverfish_jumps_out_of_a_pit_at_a_player() {
 #[test]
 fn mobs_float_up_in_water() {
     let (glass, water) = (block("minecraft:glass"), block("minecraft:water"));
-    for identifier in [POLAR_BEAR, SILVERFISH, BLAZE, WOLF, CAT, OCELOT] {
+    for identifier in [POLAR_BEAR, SILVERFISH, BLAZE, WOLF, CAT, OCELOT, WARDEN] {
         let mut a = arena(
             127,
             Difficulty::Normal,
@@ -1204,6 +1211,7 @@ fn overlapping_mobs_push_each_other_apart() {
         (CAT, ""),
         (BEE, ""),
         (ALLAY, ""),
+        (WARDEN, ""),
         (PHANTOM, ""),
         // A kitten: an adult may bring kittens of its own.
         (OCELOT, "minecraft:entity_born"),
@@ -1260,7 +1268,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 21] = [
+    let cases: [(&str, &[&str], &str); 22] = [
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1270,6 +1278,7 @@ fn actors_belong_to_their_authored_families() {
         (BAT, &["bat", "mob"], "monster"),
         (BEE, &["bee", "mob", "arthropod"], "pacified"),
         (ALLAY, &["allay", "mob"], "monster"),
+        (WARDEN, &["warden", "monster", "mob"], "undead"),
         (PHANTOM, &["phantom", "undead", "monster", "mob"], "bat"),
         (POLAR_BEAR, &["polarbear", "mob"], "monster"),
         (WOLF, &["wolf", "mob"], "monster"),
@@ -1782,6 +1791,7 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         BEE,
         PHANTOM,
         ALLAY,
+        WARDEN,
         TNT,
     ] {
         let mut a = floor(142, Difficulty::Normal, GameMode::Creative);
@@ -2027,6 +2037,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "stray",
         "vex",
         "vindicator",
+        "warden",
         "witch",
         "wither_skeleton",
         "wolf",

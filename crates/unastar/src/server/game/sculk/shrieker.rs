@@ -147,8 +147,7 @@ fn players_near(world: &mut World, at: DVec3, range: f64) -> Vec<Entity> {
     players
         .iter(world)
         .filter(|(_, position, mode)| {
-            position.0.distance_squared(at) <= range * range
-                && *mode != Some(&GameMode::Spectator)
+            position.0.distance_squared(at) <= range * range && *mode != Some(&GameMode::Spectator)
         })
         .map(|(player, ..)| player)
         .collect()
@@ -210,9 +209,8 @@ pub(super) fn answer_broken(world: &mut World) {
         .map(|(pos, warning)| (*pos, *warning))
         .collect();
     for (pos, warning) in shrieking {
-        let stands = Block::at(world, pos).is_some_and(|block| {
-            block.kind == SculkKind::Shrieker && block.bit(SHRIEKING)
-        });
+        let stands = Block::at(world, pos)
+            .is_some_and(|block| block.kind == SculkKind::Shrieker && block.bit(SHRIEKING));
         if stands {
             continue;
         }

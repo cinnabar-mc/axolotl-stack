@@ -18,10 +18,9 @@ const REACH: i32 = 8;
 
 /// The catalyst that takes the experience of somebody who dies at `at`.
 pub(crate) fn near(world: &World, at: DVec3) -> Option<IVec3> {
-    let catalysts =
-        world
-            .get_resource::<Vibrations>()?
-            .blocks_near(at, REACH, SculkKind::Catalyst);
+    let catalysts = world
+        .get_resource::<Vibrations>()?
+        .blocks_near(at, REACH, SculkKind::Catalyst);
     catalysts.first().copied()
 }
 

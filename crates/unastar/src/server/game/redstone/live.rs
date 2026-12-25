@@ -90,7 +90,7 @@ impl Circuit for Live<'_> {
     }
 
     fn sound(&mut self, sound: &str, pos: Vec3) {
-        use crate::server::game::vibration::{GameEvent, Vibration, emit};
+        use crate::server::game::vibration::{GameEvent, at_block};
         use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
         // Only pistons sound here.
         let event = if sound == "piston.out" {
@@ -98,9 +98,7 @@ impl Circuit for Live<'_> {
         } else {
             GameEvent::BlockDeactivate
         };
-        let at = pos.as_dvec3().floor() + glam::DVec3::splat(0.5);
-        let source = None;
-        emit(self.0, Vibration { event, at, source }, None);
+        at_block(self.0, pos.floor().as_ivec3(), event, None);
         let packet = McpePacket::from(LevelSoundEventPacket {
             sound_event: sound.into(),
             position: jolyne::valentine::Vec3 {

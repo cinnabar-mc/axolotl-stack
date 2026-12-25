@@ -2,7 +2,7 @@
 //! shriekers, wardens and allays hear.
 //!
 //! **Emitting** is one line where something happens: [`by_actor`] for what an
-//! actor does where it stands, [`at_block`] for what happens to a block, both
+//! actor does where it stands, [`at_block`] for what happens at a block, both
 //! with somebody to blame when there is one ([`caused_by`]). Doors, gates,
 //! switches and plates need no line: [`watch_blocks`] hears them from the
 //! block change, and [`movement`] watches steps, strokes, wing beats and
@@ -23,8 +23,8 @@
 //!
 //! The travel time is measured: in three circuits of the BDS 1.26.51 sweeps a
 //! block that broke 6 blocks from a sensor set it off 6 ticks later, and
-//! repeaters, lamps, dust and blocks set by a plugin beside one never did
-//! (`tests.rs`). The rest is Java Edition's.
+//! a repeater, a lamp and blocks set by a plugin beside one did not
+//! (`mob/tests/sculk.rs`). The rest is Java Edition's.
 
 mod event;
 mod movement;
@@ -49,6 +49,7 @@ use crate::entity::mob::components::deliver::VibrationListener;
 use crate::entity::mob::components::warden::VibrationDamper;
 use crate::entity::mob::life::hearing;
 use crate::entity::mob::state::Dead;
+use crate::entity::projectile::ProjectileFlight;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::{BlockChanged, ChunkData, world_to_chunk_coords};
@@ -78,8 +79,18 @@ pub(crate) struct Vibration {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Heard {
     pub vibration: Vibration,
+    /// Who shot the projectile that made it. It may be gone by now.
+    pub shooter: Option<Entity>,
     /// How far it came, in blocks.
     pub distance: f64,
+}
+
+/// A vibration nobody has listened to yet.
+#[derive(Debug, Clone, Copy)]
+struct Emitted {
+    tick: u64,
+    vibration: Vibration,
+    shooter: Option<Entity>,
 }
 
 /// Who listens. Ordered, so that a tick has one order of events.
@@ -122,7 +133,7 @@ pub(crate) struct Vibrations {
     blocks: HashMap<Column, HashMap<IVec3, SculkKind>>,
     /// As of the last [`tick`].
     mobs: HashMap<Column, Vec<(Entity, DVec3)>>,
-    emitted: Vec<(u64, Vibration)>,
+    emitted: Vec<Emitted>,
     /// Said once a tick is enough.
     said: HashSet<(GameEvent, IVec3, Option<Entity>)>,
     travelling: BTreeMap<Ear, Travelling>,
@@ -142,17 +153,17 @@ impl Vibrations {
     /// Whether nobody listens in the chunk columns around `at`.
     fn is_silent(&self, at: DVec3) -> bool {
         (self.blocks.is_empty() && self.mobs.is_empty())
-            || !columns(at, FARTHEST).any(|column| {
-                self.blocks.contains_key(&column) || self.mobs.contains_key(&column)
-            })
+            || !columns(at, FARTHEST)
+                .any(|column| self.blocks.contains_key(&column) || self.mobs.contains_key(&column))
     }
 
-    fn push(&mut self, tick: u64, vibration: Vibration) {
+    fn push(&mut self, emitted: Emitted) {
+        let vibration = emitted.vibration;
         let at = vibration.at.floor().as_ivec3();
         if self.emitted.len() < MOST_EVENTS
             && self.said.insert((vibration.event, at, vibration.source))
         {
-            self.emitted.push((tick, vibration));
+            self.emitted.push(emitted);
         }
     }
 
@@ -212,15 +223,19 @@ pub(crate) fn emit(world: &mut World, vibration: Vibration, block: Option<u32>) 
     if source.is_some_and(|source| goes_unheard(world, source, vibration.event)) {
         return;
     }
-    let tick = now(world);
+    let shooter = source
+        .and_then(|source| world.get::<ProjectileFlight>(source))
+        .and_then(|flight| flight.owner);
+    let emitted = Emitted {
+        tick: now(world),
+        vibration: Vibration {
+            source,
+            ..vibration
+        },
+        shooter,
+    };
     if let Some(mut ears) = world.get_resource_mut::<Vibrations>() {
-        ears.push(
-            tick,
-            Vibration {
-                source,
-                ..vibration
-            },
-        );
+        ears.push(emitted);
     }
 }
 
@@ -238,8 +253,14 @@ pub(crate) fn by_actor(world: &mut World, actor: Entity, event: GameEvent) {
     emit(world, Vibration { event, at, source }, None);
 }
 
-/// `event` happens to the block `state` at `pos`; `source` did it, if anybody.
-pub(crate) fn at_block(
+/// `event` happens at the block `pos`; `source` did it, if anybody.
+pub(crate) fn at_block(world: &mut World, pos: IVec3, event: GameEvent, source: Option<Entity>) {
+    let at = centre(pos);
+    emit(world, Vibration { event, at, source }, None);
+}
+
+/// The block `state` at `pos` is placed or broken: wool makes no noise.
+pub(crate) fn to_block(
     world: &mut World,
     pos: IVec3,
     state: u32,
@@ -286,7 +307,11 @@ fn turned(block: &BlockEntry, old: u32, new: u32) -> Option<GameEvent> {
     };
     let id = block.string_id.as_str();
     let (property, begins, ends) = if block.block_id() == BlockId::LEVER {
-        ("open_bit", GameEvent::BlockActivate, GameEvent::BlockDeactivate)
+        (
+            "open_bit",
+            GameEvent::BlockActivate,
+            GameEvent::BlockDeactivate,
+        )
     } else if block.state_value(new, "open_bit").is_some() {
         // A barrel's lid is its container's to tell.
         if block.block_id() == BlockId::BARREL {
@@ -303,7 +328,11 @@ fn turned(block: &BlockEntry, old: u32, new: u32) -> Option<GameEvent> {
         } else {
             return None;
         };
-        (property, GameEvent::BlockActivate, GameEvent::BlockDeactivate)
+        (
+            property,
+            GameEvent::BlockActivate,
+            GameEvent::BlockDeactivate,
+        )
     };
     match (on(old, property)?, on(new, property)?) {
         (false, true) => Some(begins),
@@ -347,7 +376,11 @@ fn watch_blocks(
     {
         let source = ears.doer;
         let tick = tick.map_or(0, |tick| tick.current);
-        ears.push(tick, Vibration { event, at, source });
+        ears.push(Emitted {
+            tick,
+            vibration: Vibration { event, at, source },
+            shooter: None,
+        });
     }
 }
 
@@ -400,8 +433,7 @@ type ListeningMobs = (With<VibrationListener>, Without<Dead>);
 /// One event a listener may take.
 struct Candidate {
     distance: f64,
-    tick: u64,
-    vibration: Vibration,
+    emitted: Emitted,
 }
 
 /// System (exclusive: edits chunks), before the circuit steps: the events of
@@ -429,7 +461,7 @@ pub(crate) fn tick(
         ears.said.clear();
         let emitted = std::mem::take(&mut ears.emitted);
         let (events, early): (Vec<_>, Vec<_>) =
-            emitted.into_iter().partition(|(tick, _)| *tick < now);
+            emitted.into_iter().partition(|emitted| emitted.tick < now);
         ears.emitted = early;
         events
     };
@@ -455,12 +487,13 @@ pub(crate) fn tick(
 }
 
 /// Every free listener takes the event it wants most of `events`.
-fn send_off(world: &mut World, events: &[(u64, Vibration)]) {
+fn send_off(world: &mut World, events: &[Emitted]) {
     // Who could hear what, before anybody is asked.
     let mut reached: BTreeMap<Ear, (DVec3, Vec<Candidate>)> = BTreeMap::new();
     {
         let ears = world.resource::<Vibrations>();
-        for &(tick, vibration) in events {
+        for &emitted in events {
+            let vibration = emitted.vibration;
             let from = vibration.at.floor().as_ivec3();
             let mut reach = |ear: Ear, at: DVec3, range: i32| {
                 let apart = at.floor().as_ivec3() - from;
@@ -470,8 +503,7 @@ fn send_off(world: &mut World, events: &[(u64, Vibration)]) {
                 let (_, candidates) = reached.entry(ear).or_insert_with(|| (at, Vec::new()));
                 candidates.push(Candidate {
                     distance: vibration.at.distance(at),
-                    tick,
-                    vibration,
+                    emitted,
                 });
             };
             for column in columns(vibration.at, FARTHEST) {
@@ -489,42 +521,36 @@ fn send_off(world: &mut World, events: &[(u64, Vibration)]) {
     let mut lines = 0;
     for (ear, (at, mut candidates)) in reached {
         candidates.sort_by(|a, b| {
-            let frequency = |candidate: &Candidate| candidate.vibration.event.frequency();
+            let frequency = |candidate: &Candidate| candidate.emitted.vibration.event.frequency();
             a.distance
                 .total_cmp(&b.distance)
                 .then_with(|| frequency(b).cmp(&frequency(a)))
         });
         let mut tried = 0;
         let taken = candidates.into_iter().find(|candidate| {
-            if tried == MOST_TRIED
-                || lines == MOST_LINES
-                || !ear.wants(world, &candidate.vibration)
-            {
+            let vibration = &candidate.emitted.vibration;
+            if tried == MOST_TRIED || lines == MOST_LINES || !ear.wants(world, vibration) {
                 return false;
             }
             tried += 1;
             lines += 1;
-            !muffle::muffled(world, candidate.vibration.at, at)
+            !muffle::muffled(world, vibration.at, at)
         });
-        let Some(Candidate {
-            distance,
-            tick,
-            vibration,
-        }) = taken
-        else {
+        let Some(Candidate { distance, emitted }) = taken else {
             continue;
         };
         let ticks = (distance.floor() as u64).max(1);
-        show(world, vibration.at, at, ticks);
-        let heard = Heard {
-            vibration,
-            distance,
+        show(world, emitted.vibration.at, at, ticks);
+        let travelling = Travelling {
+            due: emitted.tick + ticks,
+            heard: Heard {
+                vibration: emitted.vibration,
+                shooter: emitted.shooter,
+                distance,
+            },
         };
-        let due = tick + ticks;
-        world
-            .resource_mut::<Vibrations>()
-            .travelling
-            .insert(ear, Travelling { due, heard });
+        let mut ears = world.resource_mut::<Vibrations>();
+        ears.travelling.insert(ear, travelling);
     }
 }
 

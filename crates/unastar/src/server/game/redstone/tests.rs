@@ -608,7 +608,7 @@ fn skip_reason(name: &Value) -> Option<&'static str> {
         return Some("daylight detectors do not measure daylight yet");
     }
     if has("calibrated_sculk_sensor") || has("\"sculk_sensor\"") {
-        return Some("sculk sensors do not react to power or vibrations yet");
+        return Some("the sensor hears the neighbouring cells (`mob/tests/sculk.rs` replays them)");
     }
     if has("\"composter\"") && has("\"composter_fill_level\":7") {
         return Some("a composter at level 7 turning ready (8) is not modelled");

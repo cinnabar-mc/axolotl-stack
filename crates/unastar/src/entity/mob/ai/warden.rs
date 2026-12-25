@@ -29,8 +29,8 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use super::goals::{Goal, GoalContext};
 use super::targeting::Candidate;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
-use crate::entity::mob::combat::enchant::{self, WeaponHit};
 use crate::entity::mob::combat::Hit;
+use crate::entity::mob::combat::enchant::{self, WeaponHit};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::components::warden::{
     AngerConfig, DigGoal, EmergeGoal, InvestigateGoal, RoarGoal, SniffGoal, SonicBoomGoal,
@@ -75,7 +75,10 @@ pub enum WardenWork {
     /// It roars at somebody, which makes it angrier.
     Roared(Entity),
     /// It smelled a player, `near` or not.
-    Smelled { player: Entity, near: bool },
+    Smelled {
+        player: Entity,
+        near: bool,
+    },
     /// It looked where the noise was.
     Looked,
     Boom(Entity),
@@ -260,8 +263,8 @@ impl GoalContext<'_> {
             .is_some_and(|goal| self.warden_clock() >= goal.ticks);
         let enemy = self.states.warden.roars_at.take();
         if whole
-            && let Some(enemy) = enemy
-                .filter(|&enemy| suspicion::can_suspect(self.world, self.entity, enemy))
+            && let Some(enemy) =
+                enemy.filter(|&enemy| suspicion::can_suspect(self.world, self.entity, enemy))
         {
             self.set_target(Some(enemy));
         }

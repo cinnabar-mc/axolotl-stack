@@ -127,8 +127,16 @@ fn ambient(a: &mut Arena, mob: Entity) -> String {
     }
 }
 
+/// Play a note in the tick after the last one a listener was known, and wait
+/// until it has reached whoever hears it.
 fn play_note(a: &mut Arena, block: IVec3) {
+    a.ticks(1);
+    play_note_now(a, block);
+}
+
+fn play_note_now(a: &mut Arena, block: IVec3) {
     utility::play_note_block(a.world(), block);
+    a.ticks(18);
 }
 
 /// Every flag, attribute and actor data entry of the summon is BDS's: it does
@@ -324,7 +332,6 @@ fn an_allay_serves_the_note_block_it_heard() {
     a.interact(allay);
     // It hears the note before it has anything to bring its owner.
     play_note(&mut a, near);
-    a.ticks(1);
     let carried = stack(&mut a, COBBLE, 4);
     let mut inventory = a.world().get_mut::<MobInventory>(allay).unwrap();
     assert!(inventory.add(carried).is_empty());
@@ -373,13 +380,11 @@ fn wool_and_distance_hide_a_note() {
     a.set_block(IVec3::new(-3, 65, 0), "minecraft:white_wool");
     for silent in [walled, far] {
         play_note(&mut a, silent);
-        a.ticks(1);
         assert!(a.world().get::<HeardNoteBlock>(allay).is_none(), "{silent}");
     }
     // Both in one tick: the nearer one is muffled, the other is heard.
-    play_note(&mut a, walled);
-    play_note(&mut a, open);
-    a.ticks(1);
+    utility::play_note_block(a.world(), walled);
+    play_note_now(&mut a, open);
     let heard = a.world().get::<HeardNoteBlock>(allay).unwrap();
     assert_eq!(heard.block, open);
 }

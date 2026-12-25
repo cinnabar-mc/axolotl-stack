@@ -23,7 +23,8 @@
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), the bee and the phantom
-//! ([`flyers`]), the allay ([`allay`]), and
+//! ([`flyers`]), the allay ([`allay`]), the sculk blocks ([`sculk`]) and the
+//! warden ([`warden`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
@@ -58,6 +59,7 @@ mod projectiles;
 mod rabbit;
 mod raiders;
 mod riding;
+mod sculk;
 mod sensors;
 mod shooters;
 mod silverfish;
@@ -67,6 +69,7 @@ mod spawnable_facets;
 mod spider;
 mod storm;
 mod vex;
+mod warden;
 mod wild_facets;
 mod witch;
 mod zombie;

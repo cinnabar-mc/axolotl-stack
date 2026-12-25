@@ -48,7 +48,6 @@ use crate::entity::mob::life::anger::head;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::persistence::ActorDecodeError;
 use crate::entity::mob::state::{AttackTarget, Dead};
-use crate::entity::projectile::ProjectileFlight;
 use crate::server::game::vibration::Heard;
 use crate::world::scoreboard::PlayerUniqueId;
 
@@ -297,9 +296,8 @@ pub(crate) fn heard(world: &mut World, mob: Entity, heard: Heard) {
     send_actor_event(world, mob, EnumsActorEvent::VibrationDetected, 0);
     let source = heard.vibration.source;
     let mut place = heard.vibration.at;
-    let flight = source.and_then(|source| world.get::<ProjectileFlight>(source).copied());
-    let shot = flight.is_some();
-    if let Some(shooter) = flight.and_then(|flight| flight.owner) {
+    let shot = heard.shooter.is_some();
+    if let Some(shooter) = heard.shooter {
         let near = feet(world, mob)
             .zip(feet(world, shooter))
             .filter(|(own, other)| own.distance(*other) <= SHOOTER_RANGE);
@@ -314,7 +312,7 @@ pub(crate) fn heard(world: &mut World, mob: Entity, heard: Heard) {
             };
             provoke(world, mob, shooter, amount, true);
         }
-    } else if let Some(source) = source.filter(|_| !shot) {
+    } else if let Some(source) = source {
         provoke(world, mob, source, config.annoyingness, true);
     }
     if shot && let Some(mut suspicion) = world.get_mut::<Suspicion>(mob) {
@@ -444,9 +442,7 @@ fn touch(
     let touching = present
         .iter()
         .filter_map(|(player, _)| Candidate::of(world, *player))
-        .find(|other| {
-            own.aabb.intersects(&other.aabb) && can_suspect(world, mob, other.entity)
-        });
+        .find(|other| own.aabb.intersects(&other.aabb) && can_suspect(world, mob, other.entity));
     let Some(other) = touching else {
         return;
     };

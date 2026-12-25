@@ -12,8 +12,6 @@ pub(crate) mod catalyst;
 mod sensor;
 mod shrieker;
 mod spread;
-#[cfg(test)]
-mod tests;
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -27,8 +25,8 @@ use crate::entity::player_life;
 use crate::entity::projectile::ProjectileFlight;
 use crate::entity::riding;
 use crate::entity::systems::BlockSource;
-use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::registry::BlockRegistry;
+use crate::registry::block::{BlockEntry, BlockId, StateValue};
 
 pub(crate) use sensor::{comparator_signal, power};
 
@@ -164,7 +162,7 @@ pub(super) fn hears(world: &mut World, pos: IVec3, heard: Heard) {
     let Some(block) = Block::at(world, pos) else {
         return;
     };
-    let source = heard.vibration.source;
+    let source = heard.shooter.or(heard.vibration.source);
     match block.kind {
         SculkKind::Sensor | SculkKind::Calibrated => sensor::activate(
             world,

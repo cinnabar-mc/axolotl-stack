@@ -10,7 +10,7 @@ use tracing::{debug, trace};
 
 use super::client_packets::permissions::{Ability, may};
 use super::packet_queues::{BlockAction, BlockPacketQueue};
-use super::vibration::{GameEvent, at_block, caused_by};
+use super::vibration::{GameEvent, caused_by, to_block};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{BreakingState, PlayerSession, PlayerUuid};
 use crate::registry::block::BlockId;
@@ -759,7 +759,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
                 });
             let held_item = held_item(world, *entity).map(|stack| stack.item_id().to_owned());
             set_block(world, pos, *block_id, false);
-            at_block(world, pos, *block_id, GameEvent::BlockPlace, Some(*entity));
+            to_block(world, pos, *block_id, GameEvent::BlockPlace, Some(*entity));
             if let Some((above, upper_state)) = upper {
                 set_block(world, above, upper_state, false);
             }
@@ -1077,7 +1077,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     }
 
     super::falling::schedule_gravity_checks(world, IVec3::new(x, y, z));
-    at_block(
+    to_block(
         world,
         IVec3::new(x, y, z),
         original_block_id,
@@ -1868,7 +1868,7 @@ fn break_loose(
     drops: fn(&mut World, u32) -> Vec<crate::item::ItemStack>,
 ) {
     break_particles(world, pos, state);
-    at_block(world, pos, state, GameEvent::BlockDestroy, None);
+    to_block(world, pos, state, GameEvent::BlockDestroy, None);
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
     write_block(world, pos, *blocks::AIR, false);
@@ -1933,7 +1933,7 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
         return;
     }
     break_particles(world, pos, original);
-    at_block(world, pos, original, GameEvent::BlockDestroy, None);
+    to_block(world, pos, original, GameEvent::BlockDestroy, None);
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
     write_block(world, pos, *blocks::AIR, false);

@@ -703,7 +703,7 @@ fn fill_bucket(world: &mut World, ctx: &Use) -> bool {
         set_block(world, ctx.clicked, air, false);
     }
     sound(world, ctx.player, feet(world, ctx.player), filled.1, -1);
-    at_block(world, ctx.clicked, ctx.state, GameEvent::FluidPickup, Some(ctx.player));
+    at_block(world, ctx.clicked, GameEvent::FluidPickup, Some(ctx.player));
     if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
         let rest = ctx.stack.grow(-1);
         if rest.is_empty() {
@@ -736,7 +736,7 @@ fn empty_bucket(world: &mut World, ctx: &Use) -> bool {
             return false;
         }
         sound(world, ctx.player, feet(world, ctx.player), sound_name, -1);
-        at_block(world, ctx.target(), ctx.state, GameEvent::FluidPlace, Some(ctx.player));
+        at_block(world, ctx.target(), GameEvent::FluidPlace, Some(ctx.player));
         if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
             set_slot(world, ctx.player, ctx.slot, empty);
         }

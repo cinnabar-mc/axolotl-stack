@@ -233,7 +233,7 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> O
     };
     if used.is_some() && matches!(kind, Kind::Campfire | Kind::Composter | Kind::Cauldron) {
         use super::vibration::{GameEvent, at_block};
-        at_block(world, pos, state, GameEvent::BlockChange, Some(player));
+        at_block(world, pos, GameEvent::BlockChange, Some(player));
     }
     used
 }
