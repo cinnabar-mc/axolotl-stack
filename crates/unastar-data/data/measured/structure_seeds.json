@@ -1,0 +1,14 @@
+{
+ "source": "BDS 1.26.51, tools/bds-sweep/structure_seeds.py: chunks of seed 12345 opened under seed 987654321",
+ "places": {
+  "overworld/monument": {"at": [-1784, -1960], "after 1": {"nothing": {"as given": 24}, "inside out": {"as given": 25}}, "after 2": {"nothing": {"as given": 24}, "inside out": {"as given": 25}}},
+  "overworld/pillager_outpost": {"at": [536, 552], "after 1": {"nothing": {"as given": 24}, "inside out": {"as given": 25}}, "after 2": {"nothing": {"as given": 24}, "inside out": {"as given": 25}}},
+  "overworld/trail_ruins": {"at": [-307, 307], "after 1": {"nothing": {"as given": 24}, "inside out": {"as given": 25}}, "after 2": {"nothing": {"as given": 24}, "inside out": {"as given": 25}}},
+  "overworld/trial_chambers": {"at": [105, 103], "after 1": {"nothing": {"minecraft:trial_chambers": 6, "as given": 19}, "inside out": {"as given": 24}}, "after 2": {"nothing": {"minecraft:trial_chambers": 6, "as given": 19}, "inside out": {"as given": 24}}},
+  "overworld/swamp_hut": {"at": [1800, -5256], "after 1": {"nothing": {"as given": 24}, "inside out": {"as given": 25}}, "after 2": {"nothing": {"as given": 24}, "inside out": {"as given": 25}}},
+  "overworld/abandoned_camp_savanna": {"at": [996, -867], "after 1": {"nothing": {"as given": 24}, "inside out": {"as given": 25}}, "after 2": {"nothing": {"as given": 24}, "inside out": {"as given": 25}}},
+  "overworld/abandoned_camp_forest": {"at": [253, 941], "after 1": {"nothing": {"as given": 14}, "inside out": {"as given": 15}}, "after 2": {"nothing": {"as given": 14}, "inside out": {"as given": 15}}},
+  "overworld/abandoned_camp_taiga": {"at": [2221, 1853], "after 1": {"nothing": {"as given": 24}, "inside out": {"as given": 25}}, "after 2": {"nothing": {"as given": 24}, "inside out": {"as given": 25}}},
+  "nether/fortress": {"at": [-400, 240], "after 1": {"nothing": {"as given": 21, "minecraft:fortress": 4}, "inside out": {"as given": 24}}, "after 2": {"nothing": {"as given": 21, "minecraft:fortress": 4}, "inside out": {"as given": 24}}}
+ }
+}

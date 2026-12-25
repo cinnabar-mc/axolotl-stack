@@ -557,7 +557,10 @@ the quarters runs back each other up; the records that keep BDS out were played 
 | **a name with one box that is inside out** (11) | all 11 as given, twice | all 11 as given, twice |
 
   The last one, for any chunk: `0100000001000000 00000000 1200 "minecraft:fortress" 01000000 00000000 010000000100000001000000 000000000000000000000000 00000000 01000000 00000000000000000000000001000000`. BDS has records with such
-  boxes of its own. Not tried: whether it also holds back the structures of the Overworld, and whether a name BDS does not know does the same.
+  boxes of its own.
+- **In the Overworld** [`structure_seeds.json`: chunks of one seed where another seed has a structure, played two sessions under that one] BDS added its own **trial chambers** (6 of 25 chunks without a record; 4 of 25 for a
+  fortress in the same run) and none in the 24 with the box inside out. It added nothing for a monument, an outpost, trail ruins, a swamp hut and three abandoned camps, at one place each and 14 to 25 chunks without a record: why not is
+  not known (the biome of the chunk as it is saved may count).
 - **Which kinds have one** [`structure_records.json`: raw records of each, seed 12345; for every kind without one the blocks that show it stands in the saved chunks]:
 
 | Kind | List | Its boxes |

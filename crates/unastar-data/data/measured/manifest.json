@@ -7905,6 +7905,25 @@
     }
    ]
   },
+  "structure_seeds": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "structure_seeds.json",
+     "rows": 9,
+     "sha256": "3e40206d63817934a460973bf73fd7edfd439d7cff13a578492240281e75c350"
+    }
+   ],
+   "harness": "tools/bds-sweep (structure_seeds.py) at 67f4afcb70bebac56f74963b173db2cfd3d9a5d2",
+   "method": "chunks made under seed 12345 where seed 987654321 has a structure, every second one with a record whose only box is inside out; the record of each after one and two sessions under the other seed",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "structure-seeds-20261225T092925",
+     "items": 9
+    }
+   ]
+  },
   "technical": {
    "bds_version": "1.26.51",
    "files": [
