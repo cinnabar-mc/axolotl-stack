@@ -525,6 +525,10 @@ Before decoding a client packet the server SHALL charge its session the most mem
 - **WHEN** a connection ends and no tick has run since
 - **THEN** it still counts against the player limit, until the tick loop has saved and despawned its player
 
+#### Scenario: Skins that wait to be checked
+- **WHEN** players change their skin and leave, again and again, while another skin is being checked
+- **THEN** at most one skin waits for each player online, none for a player that is gone, and the checking thread has one at a time
+
 #### Scenario: Large honest packets
 - **WHEN** a client sends a skin change with a 512x512 image and 300 KiB of other skin data, or one request for every sub-chunk at render distance 32
 - **THEN** the packet fits in a batch and in the session's budget
@@ -533,7 +537,7 @@ Before decoding a client packet the server SHALL charge its session the most mem
 - **WHEN** a client sends a packet whose charge is over 96 MiB and 2 KiB
 - **THEN** it is not decoded, and the client receives a `Disconnect` with reason `Badpacket` and message "Packet too large."
 
-Evidence: crates/unastar/src/network/inbound.rs (`packet_cost`, `SessionBudget`, `InboundGate`, `InboundQueues::release_routed`, `connection_options`, `raknet_config`), crates/unastar/src/network/inbound/tests.rs (`floods_stay_within_the_budget_and_other_sessions_are_routed_each_tick`, `a_session_that_ends_gives_back_its_room`, `honest_large_packets_fit`), crates/unastar/src/network/tests.rs (`a_stalled_tick_stops_reads_and_keeps_the_connection`, `packets_that_can_never_fit_are_refused_with_a_reason`), crates/unastar/src/server/runtime.rs (`a_leaving_session_keeps_its_place_until_it_is_despawned`), crates/unastar/tests/inbound_packet_cost.rs (`the_charge_covers_the_memory_of_every_kind_of_packet`), [decision 0078](../../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)
+Evidence: crates/unastar/src/network/inbound.rs (`packet_cost`, `SessionBudget`, `InboundGate`, `InboundQueues::release_routed`, `connection_options`, `raknet_config`), crates/unastar/src/network/inbound/tests.rs (`floods_stay_within_the_budget_and_other_sessions_are_routed_each_tick`, `a_session_that_ends_gives_back_its_room`, `honest_large_packets_fit`), crates/unastar/src/network/tests.rs (`a_stalled_tick_stops_reads_and_keeps_the_connection`, `packets_that_can_never_fit_are_refused_with_a_reason`), crates/unastar/src/server/runtime.rs (`a_leaving_session_keeps_its_place_until_it_is_despawned`), crates/unastar/src/entity/player_life/tests/appearance.rs (`players_who_left_leave_no_skins_waiting`), crates/unastar/tests/inbound_packet_cost.rs (`the_charge_covers_the_memory_of_every_kind_of_packet`), [decision 0078](../../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)
 
 ### Requirement: Batches and packets are bounded in size
 A server connection SHALL accept batches of at most 3.5 MiB decompressed, before and after the login is answered. A packet over 2 MiB MUST end the session, except a `SubClientLogin`: a split-screen guest's login is as large as its host's and holds nothing that grows when decoded, so it is charged four bytes per byte.

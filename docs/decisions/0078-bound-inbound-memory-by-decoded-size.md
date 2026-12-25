@@ -62,7 +62,8 @@ those of the login in `crates/jolyne/src/auth`.
 | The login's client data, kept while the player is connected | 2.7 MiB | |
 | The player's own list entry as it joins (`MAX_SKIN_BYTES`) | 2 MiB | |
 | Sending that entry to the player itself: its packet, encoded, then compressed, 2 each | 6 MiB | |
-| A skin changed in play (decision 0096): its images, and the packet its texts are slices of, 2 each. One is kept in the list entry, the newest waits for its turn (`WaitingSkin`), one is in the queue of the checking thread. Their charge is given back after the tick that took them | 3 × 4 MiB | |
+| A skin changed in play (decision 0096): its images, and the packet its texts are slices of, 2 each. One is kept in the list entry, the newest waits on the player for its turn (`WaitingSkin`) and goes with it. Their charge is given back after the tick that took them | 2 × 4 MiB | |
+| The skin being checked: the thread has one at a time, which may outlive its player | | 4 MiB |
 | Writing a skin's geometry again: 65,536 values × 272 bytes = 17 MiB, and its texts | | 50 MiB: 25 for one join at a time, 25 for the checking thread |
 | Decoded packets: a session's own reserve | 4 MiB | |
 | Decoded packets: from the shared pool | 96 MiB + 2 KiB | 256 MiB |
@@ -74,10 +75,10 @@ What one connection holds at once, in MiB:
 - **While it joins: 13.9** (2 + 1.2 + client data 2.7 + list entry 2 + sending it 6), and nothing is
   read meanwhile. Afterwards, waiting for the client, 16.9 (2 + 7 + 1.2 + 2.7 + entry 2 + the sent
   packet 2).
-- **Joined: 123.7** (2 + 7 + reserve 4 + pool 96 + client data 2.7 + three skins 12).
+- **Joined: 119.7** (2 + 7 + reserve 4 + pool 96 + client data 2.7 + two skins 8).
 
-**All sessions: `max_players` × 26 MiB + 434 MiB**, so 954 MiB with the default 20 players. 26 is the
-most a connection holds outside the shared limits (7 + 4 + 2.7 + 12 = 25.7), 434 is 128 + 256 + 50,
+**All sessions: `max_players` × 22 MiB + 438 MiB**, so 878 MiB with the default 20 players. 22 is the
+most a connection holds outside the shared limits (7 + 4 + 2.7 + 8 = 21.7), 438 is 128 + 256 + 50 + 4,
 and the connection gate admits `max_players` connections, joining ones included. A connection that
 ended keeps its place until the tick loop has despawned its player, so the sum also holds while ticks
 stall and clients leave and return. The tick thread adds one packet at a time while it converts it (at
@@ -118,8 +119,6 @@ messages (it was 128), about 50 seconds of an honest client.
 - **NetherNet** (axelerator): the transport's own buffers have no byte limit. jolyne's limits on a
   login hold there too; after it, jolyne's default of 16 MiB per batch.
 - **Packet handlers**: what one allocates while it applies a packet, and what it stores, except skins.
-- A skin still in the checking thread's queue when its player leaves: it stays until its turn, at most
-  a tenth of a second for each skin before it, and a new connection may take the player's place by then.
 - **Outbound queues**: 1,024 packets per player, by count, and the buffer the last batch was
   compressed from, if it is no larger than 1 MiB. What a client can make others receive is
   capped per packet instead: 64 emotes in a list, 256 bytes of text in an emote, 64 in an arm swing.

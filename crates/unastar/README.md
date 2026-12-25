@@ -79,8 +79,8 @@ Queued packets are also bounded in bytes (`network/inbound.rs`,
 packet is decoded, its session is charged the most memory it can decode to (48 bytes per
 wire byte), and the charge is held until the game tick that applied it is over. A session
 has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. With RakNet's
-and jolyne's limits and what is kept of the login and of changed skins, that is at most about 124 MiB for a joined
-session, 17 MiB before its login is answered, and `max_players × 26 MiB + 434 MiB` for the
+and jolyne's limits and what is kept of the login and of changed skins, that is at most about 120 MiB for a joined
+session, 17 MiB before its login is answered, and `max_players × 22 MiB + 438 MiB` for the
 server. Outbound queues and what a handler allocates are not counted. The limits are constants,
 not settings.
 

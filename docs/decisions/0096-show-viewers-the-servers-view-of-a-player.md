@@ -65,7 +65,7 @@ for the whole server, at 1 MiB a tick. A receiver whose connection has no room w
 | | At most |
 | --- | --- |
 | The game loop | 1 MiB and one skin copied a tick, about 4 ms with the largest |
-| The checking thread | one skin per player and turn; the newest waits, older ones are dropped |
+| The checking thread | one skin per player and turn, and one at a time: who has waited longest is next. The newest waits on its player, older ones are dropped, and what waits is gone when the player leaves |
 | One player's changes | a turn is 10 seconds for every 64 KiB of the skin (320 for 2 MiB), 52 kbit/s to each other player |
 | All changes | 20 MiB a second over all players |
 | A join | player lists without skins over 128 KiB, which are plain there and follow from the queue: 12.5 MiB in one tick with 100 players |
