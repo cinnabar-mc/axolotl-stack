@@ -370,8 +370,8 @@ fn a_cartography_table_copies_zooms_out_marks_and_locks_a_map() {
         assert!(copy.pixels() == drawn.pixels());
         assert_eq!(maps.count(), 3);
 
-        // A locked map is only copied, one no server drew makes nothing, and
-        // neither does a map that is as far out as they go.
+        // A locked map is only copied; a map that is not there and one that is
+        // furthest out make nothing.
         let made = |h: &mut Harness, map: &ItemStack, material| {
             let (results, taken) = work_map(h, map, (material, 1), 2);
             (results == ok, taken.count)

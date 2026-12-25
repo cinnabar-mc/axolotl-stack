@@ -8,7 +8,8 @@
 //! client wants it and which inputs it takes.
 //!
 //! - [`anvil`], [`grindstone`], [`smithing`], [`loom`], [`crate::item::enchanting`]
-//!   and [`crate::server::game::maps::items`] say what the inputs make: functions of stacks, without the world.
+//!   and [`crate::server::game::maps::items`] say what the inputs make: functions
+//!   of stacks, without the world.
 //! - [`repair`] holds what repairs what, [`smithing::Trims`] the armour trims;
 //!   both are compiled once into [`StationRules`].
 //! - [`enchanting`] keeps a player's seed and the offers it was shown.

@@ -92,5 +92,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0110](0110-parity-first-then-speed-then-java-rules.md) | Reach BDS parity first, then optimise without changing behaviour, then add Java rules behind flags | 2026-12-24 | accepted | |
 | [0111](0111-switch-exploits-off-by-default-never-allow-force-op.md) | Put each BDS exploit behind a switch that is off by default, and never offer one that gives permissions | 2026-12-24 | accepted | |
 | [0114](0114-choose-rules-and-protection-not-single-switches.md) | Let a server choose its rules and its protection tier, not one switch per glitch | 2026-12-24 | accepted | |
+| [0123](0123-draw-maps-on-the-server-from-native-colours.md) | Draw maps on the server, from the native colours of blocks | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

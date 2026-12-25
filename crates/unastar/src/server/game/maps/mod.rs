@@ -46,7 +46,7 @@ use crate::world::ecs::ChunkManager;
 use data::MapData;
 use draw::Terrain;
 use frames::FramedMaps;
-use items::{MapItems, Shown, shown};
+use items::{Shown, shown};
 use views::{MapViews, Marker};
 
 /// Blocks looked at in a tick for all maps held; further holders wait for the

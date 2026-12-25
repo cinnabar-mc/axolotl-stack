@@ -18,8 +18,10 @@ pub const PIXELS: usize = SIDE * SIDE;
 pub const MAX_SCALE: u8 = 4;
 /// What a map at the closest scale shows before its middle.
 const HALF: i32 = SIDE as i32 / 2;
-/// How far from the origin a map may lie.
+/// How far from the origin a map may start.
 const WORLD_EDGE: i32 = 30_000_000;
+/// How far from the origin the middle of one can be: at the edge, further out.
+pub(super) const FURTHEST: i32 = WORLD_EDGE + ((SIDE as i32) << MAX_SCALE);
 
 /// The colours of one column of pixels; `None` leaves a pixel as it is.
 pub type Column = [Option<u32>; SIDE];
@@ -36,8 +38,9 @@ pub struct MapData {
     pub locked: bool,
     /// The map this one was zoomed out or locked from.
     pub parent: Option<i64>,
-    /// Row by row, as they go to the client and to disk ([`pixel`]). Shared
-    /// with a save that is still being written.
+    /// Row by row, as they go to the client and to disk ([`pixel`]); none as
+    /// long as nothing was drawn. Shared with a save that is still being
+    /// written.
     pixels: Arc<Vec<u32>>,
     /// The revision each column last changed in.
     columns: [u64; SIDE],
@@ -46,6 +49,9 @@ pub struct MapData {
     /// Fields of its record this server does not use.
     pub(super) extra: Compound,
 }
+
+/// A map nothing was drawn on.
+static BLANK: [u32; PIXELS] = [0; PIXELS];
 
 /// A colour (`0xRRGGBB`) as a map's pixel: red in the lowest byte, opaque.
 pub const fn pixel(rgb: u32) -> u32 {
@@ -62,7 +68,7 @@ impl MapData {
             let at = at.clamp(-WORLD_EDGE, WORLD_EDGE) + HALF;
             at.div_euclid(side) * side + side / 2 - HALF
         };
-        Self::with_pixels([middle(x), middle(z)], scale, dimension, vec![0; PIXELS])
+        Self::with_pixels([middle(x), middle(z)], scale, dimension, Vec::new())
     }
 
     pub(super) fn with_pixels(
@@ -71,7 +77,7 @@ impl MapData {
         dimension: i32,
         pixels: Vec<u32>,
     ) -> Self {
-        debug_assert_eq!(pixels.len(), PIXELS);
+        debug_assert!(pixels.is_empty() || pixels.len() == PIXELS);
         Self {
             dimension,
             center,
@@ -106,7 +112,7 @@ impl MapData {
     }
 
     pub fn pixels(&self) -> &[u32] {
-        &self.pixels
+        pixels_or_blank(&self.pixels)
     }
 
     pub(super) fn shared_pixels(&self) -> Arc<Vec<u32>> {
@@ -141,7 +147,7 @@ impl MapData {
     /// unchanged: nothing is sent or saved for it.
     pub fn draw(&mut self, x: usize, colors: &Column) {
         let differs = |y: usize, color: Option<u32>| {
-            color.is_some_and(|color| self.pixels[y * SIDE + x] != color)
+            color.is_some_and(|color| self.pixels()[y * SIDE + x] != color)
         };
         if self.locked
             || !colors
@@ -152,6 +158,7 @@ impl MapData {
             return;
         }
         let pixels = Arc::make_mut(&mut self.pixels);
+        pixels.resize(PIXELS, 0);
         for (y, color) in colors.iter().enumerate() {
             if let Some(color) = color {
                 pixels[y * SIDE + x] = *color;
@@ -162,13 +169,18 @@ impl MapData {
     }
 }
 
+/// All pixels of a map that keeps none while it is blank.
+pub(super) fn pixels_or_blank(pixels: &[u32]) -> &[u32] {
+    if pixels.is_empty() { &BLANK } else { pixels }
+}
+
 /// The revision each map was last written in.
 type Written = Arc<Mutex<HashMap<i64, u64>>>;
 
 /// Every map of the world, by its id.
 ///
-/// All of them stay in memory, 64 KB each: the level records they are saved
-/// with are read together when the world opens.
+/// All of them stay in memory, 64 KB each once drawn on: the level records they
+/// are saved with are read together when the world opens.
 #[derive(Resource, Debug, Default)]
 pub struct Maps {
     by_id: HashMap<i64, MapData>,

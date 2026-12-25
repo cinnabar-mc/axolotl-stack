@@ -270,7 +270,7 @@ pub fn columns(
     let across = around(holder_x, reach);
     let mut drawn = Vec::new();
     for _ in 0..COLUMNS_PER_TICK.min(across.len()) {
-        if !across.contains(next) {
+        if !across.contains(&*next) {
             *next = across.start;
         }
         let off = *next - holder_x;

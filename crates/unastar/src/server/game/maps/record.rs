@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use super::data::{MAX_SCALE, MapData, PIXELS, SIDE};
+use super::data::{FURTHEST, MAX_SCALE, MapData, PIXELS, SIDE, pixels_or_blank};
 use crate::storage::level::RawRecord;
 use crate::storage::level::nbt::{self, Compound, CompoundExt, Tag};
 use crate::storage::level::records::{MAP_PREFIX, RecordError};
@@ -59,8 +59,7 @@ impl StoredMap {
     }
 
     pub fn encode(&self) -> RawRecord {
-        let colors = self
-            .pixels
+        let colors = pixels_or_blank(&self.pixels)
             .iter()
             .flat_map(|pixel| pixel.to_le_bytes().map(|byte| byte as i8))
             .collect();
@@ -96,6 +95,9 @@ impl StoredMap {
             return Err(wrong(format!("scale is {scale}")));
         };
         let center = [root.int("xCenter")?, root.int("zCenter")?];
+        if center.iter().any(|at| !(-FURTHEST..=FURTHEST).contains(at)) {
+            return Err(wrong(format!("its middle {center:?} is outside the world")));
+        }
         let dimension = i32::from(root.byte("dimension")?);
         let locked = root.byte("mapLocked")? != 0;
         let parent = root.long("parentMapId")?;
@@ -103,8 +105,10 @@ impl StoredMap {
             Some(Tag::ByteArray(colors)) if colors.len() == PIXELS * 4 => colors,
             _ => return Err(wrong(format!("colors are not {PIXELS} pixels"))),
         };
+        let blank = colors.iter().all(|byte| *byte == 0);
         let pixels = colors
             .chunks_exact(4)
+            .filter(|_| !blank)
             .map(|bytes| u32::from_le_bytes([0, 1, 2, 3].map(|at| bytes[at] as u8)))
             .collect();
         let mut map = MapData::with_pixels(center, scale, dimension, pixels);
@@ -161,6 +165,7 @@ mod tests {
             ("scale", Tag::Byte(5)),
             ("scale", Tag::Byte(-1)),
             ("width", Tag::Short(64)),
+            ("xCenter", Tag::Int(i32::MAX)),
             ("colors", Tag::ByteArray(vec![0; 16])),
         ] {
             let mut root = nbt::read_record(&good).unwrap();
