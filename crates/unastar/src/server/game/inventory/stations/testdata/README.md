@@ -22,7 +22,6 @@ came from, with their steps, are in this repository's history at `8fa4416b6`
 | `bds-enchanting-bookshelves.json` | `enchanting` | where that scenario set its bookshelves, and how many counted |
 | `bds-stations.jsonl` | `stations-2` | stonecutter, loom and cartography-table crafts |
 | `bds-enchanting-requests.json` | `enchanting` of `tools/bds-sweep` (`enchanting.py`) | per case the levels, lapis and offer costs, the status BDS answered and what was left: creative with and without lapis, a third offer that costs less than its position; `closed`: one session that left a sword in the table when the window closed; for later work, no test reads it yet |
-| `bds-stations.jsonl` | `stations-2` | stonecutter, loom and cartography-table crafts (we do not replay the loom) |
 | `bds-cartography.jsonl` | `cartography` | the map recipes as that client asked for them, all refused |
 | `bds-grid-repair.jsonl` | `grid-repair` (`874ff389…`) | two pickaxes repaired in the crafting grid: the bonus combining adds |
 
