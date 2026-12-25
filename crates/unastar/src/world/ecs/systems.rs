@@ -1058,9 +1058,12 @@ pub fn restore_loaded_chunk_actors(world: &mut World) {
 
 /// System: Flush pending viewers from ChunkManager to ECS components.
 /// Ensures that even if a chunk was just spawned, its viewers are eventually synchronized.
+/// That is a tick after the chunk was sent: who left, or flew past it, meanwhile is no
+/// viewer, and nothing would ever take it off the chunk, which stayed loaded for good.
 pub fn flush_pending_viewers(
     mut chunk_manager: ResMut<ChunkManager>,
     mut chunks: Query<&mut ChunkViewers>,
+    loaders: Query<&ChunkLoader>,
 ) {
     if chunk_manager.is_empty() {
         return;
@@ -1076,7 +1079,10 @@ pub fn flush_pending_viewers(
         if let Some(chunk_entity) = chunk_manager.get_by_coords(pos.0, pos.1) {
             if let Ok(mut viewers_comp) = chunks.get_mut(chunk_entity) {
                 for viewer in viewers {
-                    viewers_comp.insert(viewer);
+                    let views = loaders.get(viewer);
+                    if views.is_ok_and(|loader| loader.is_loaded(pos.0, pos.1)) {
+                        viewers_comp.insert(viewer);
+                    }
                 }
             } else {
                 // Entity exists in manager but component not ready yet (likely spawned this tick)
@@ -1286,6 +1292,28 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_left_before_the_flush_views_nothing() {
+        use bevy_ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let chunk = world.spawn(ChunkViewers::default()).id();
+        let mut loader = ChunkLoader::new(2);
+        loader.mark_loaded(0, 0);
+        let stays = world.spawn(loader).id();
+        let flew_past = world.spawn(ChunkLoader::new(2)).id();
+        let left = world.spawn_empty().id();
+        world.despawn(left);
+        let config = crate::world::WorldConfig::void_spawn_platform(1);
+        let mut manager = ChunkManager::new(config);
+        manager.insert(ChunkPosition::new(0, 0), chunk);
+        let sent = vec![left, flew_past, stays];
+        manager.pending_viewers.insert((0, 0), sent);
+        world.insert_resource(manager);
+        world.run_system_once(flush_pending_viewers).unwrap();
+        let viewers = world.get::<ChunkViewers>(chunk).unwrap();
+        assert!(viewers.iter().eq([stays]));
+    }
 
     #[test]
     fn a_wish_reads_new_columns_and_generates_misses_within_the_budget() {
