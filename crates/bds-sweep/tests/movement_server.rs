@@ -187,8 +187,8 @@ fn corrections(scenario: &Scenario, world: &Scene, client: Client) -> Vec<usize>
 /// as often as here, and not at all when it hears of everything at once and does
 /// what the copy simulates, whatever it wears. The second number is what it was while a
 /// trusted client's velocity and place were taken as reported, where that was measured
-/// with these inputs: only one that hears of a hit late is corrected again a few times
-/// more, after it was once.
+/// with these inputs: only one that hears of a hit half a second late is corrected a few
+/// times more, as BDS takes nothing of a place it is less than 0.05 off.
 #[test]
 fn honest_players_in_random_worlds_are_corrected_no_more_than_before() {
     let plain = Client::default();
@@ -227,13 +227,13 @@ fn honest_players_in_random_worlds_are_corrected_no_more_than_before() {
         ("eating", eats(plain), 0, Some(0)),
         ("hungry", hungry(plain), 0, Some(0)),
         ("hit", hit, 0, Some(0)),
-        ("hit while eating", eats(hit), 90, Some(199)),
+        ("hit while eating", eats(hit), 1, Some(199)),
         ("hit while hungry", hungry(hit), 0, Some(0)),
-        ("hit, 4 late", late(hit, 4), 511, Some(510)),
-        ("hit, 10 late", late(hit, 10), 883, Some(879)),
+        ("hit, 4 late", late(hit, 4), 508, Some(510)),
+        ("hit, 10 late", late(hit, 10), 890, Some(879)),
         ("effects", effects, 0, Some(0)),
-        ("effects, 4 late", late(effects, 4), 3, Some(3)),
-        ("effects, 10 late", late(effects, 10), 9, Some(9)),
+        ("effects, 4 late", late(effects, 4), 0, Some(3)),
+        ("effects, 10 late", late(effects, 10), 0, Some(9)),
         (
             "effects while eating, 4 late",
             late(eats(effects), 4),
@@ -243,21 +243,21 @@ fn honest_players_in_random_worlds_are_corrected_no_more_than_before() {
         (
             "hit while eating, 4 late",
             late(eats(hit), 4),
-            599,
+            575,
             Some(601),
         ),
         ("geared", gear, 0, None),
         ("geared, wading", wades(gear), 0, None),
         ("wading", wades(plain), 0, None),
         ("gliding", glides, 0, None),
-        ("geared, hit, 4 late", late(hits(gear), 4), 513, None),
+        ("geared, hit, 4 late", late(hits(gear), 4), 505, None),
         (
             "geared, wading, hit, 4 late",
             late(hits(wades(gear)), 4),
-            528,
+            524,
             None,
         ),
-        ("gliding, hit, 4 late", late(hits(glides), 4), 543, None),
+        ("gliding, hit, 4 late", late(hits(glides), 4), 542, None),
     ];
     // Per scenario and client, on every thread there is.
     let seeds: Vec<u64> = (1..=100).collect();

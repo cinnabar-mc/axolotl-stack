@@ -223,7 +223,7 @@ fn assert_corrections_like_bds(
             continue;
         }
         assert!(
-            within(trusted, *tick) || BDS_KEPT_ITS_COPY.contains(&(phase, *tick)),
+            within(trusted, *tick),
             "{phase}: BDS corrected input {tick} where the copy judged and did not"
         );
         missed.push(*tick);
@@ -247,19 +247,6 @@ fn assert_corrections_like_bds(
 /// Inputs a trusted client's state carries on in the server's copy (a
 /// bounce's velocity, say) before its own simulation would differ.
 const TRUST_CARRIES: u64 = 20;
-
-/// Corrections BDS sent a recording client this server's copy does not:
-/// the copy takes a position within a tenth of a block where BDS kept its
-/// own (`docs/quirks/bds.md`, Entities / player movement pull: the rule is
-/// not known). In `slime_10` the round-3 client bounced off slime a little
-/// higher than BDS (its slime physics was fixed since); the copy, which
-/// bounces as BDS does, took each of its positions, BDS kept its copy and
-/// corrected the eleventh disagreement. The same in `bed_10`: from the second
-/// landing (input 821) on the client falls 0.07 an input behind BDS's copy,
-/// and BDS corrects the eleventh, input 832. The bounce itself is BDS's there:
-/// from the state it corrected input 807 to, pulled as BDS pulls, it reaches
-/// the corrected state of 832 within 0.0001.
-const BDS_KEPT_ITS_COPY: [(&str, u64); 2] = [("slime_10", 713), ("bed_10", 832)];
 
 /// [`replay`], calling `after` with each input's tick once the server has
 /// ticked with it. Asserts the corrections match BDS's
@@ -911,17 +898,9 @@ fn steps(series: &[(u64, f32)], base: f32) -> Vec<(u64, f32)> {
         .collect()
 }
 
-/// Ticks of the exhaustion phases the replay cannot charge as BDS did:
-/// - after the sprint-swim stop the client kept the sprint's water drag a
-///   tick longer than BDS's copy (608 to the swim's end at 619, up to 0.016
-///   apart); the server's copy takes the client's position that close where
-///   BDS kept its own, so it charges the client's moves;
-/// - the water walk's window starts mid-walk (619), where the replay's copy
-///   starts at rest.
-const BDS_OWN_MOVES: [(&str, std::ops::RangeInclusive<u64>); 2] = [
-    ("swim_exhaustion", 608..=619),
-    ("water_walk_exhaustion", 619..=619),
-];
+/// The tick of an exhaustion phase the replay cannot charge as BDS did: the water walk's
+/// window starts mid-walk, where the replay's copy starts at rest.
+const MID_WALK: (&str, u64) = ("water_walk_exhaustion", 619);
 
 /// Exhaustion of each kind of move, tick by tick: none walking or
 /// sneak-walking, 0.1 per horizontal block sprinting on the ground, 0.05 a
@@ -948,11 +927,7 @@ fn exhaustion_matches_bds_tick_by_tick() {
         let compared = |series: &[(u64, f32)]| -> Vec<(u64, f32)> {
             steps(series, base)
                 .into_iter()
-                .filter(|(tick, _)| {
-                    !BDS_OWN_MOVES
-                        .iter()
-                        .any(|(name, ticks)| *name == phase && ticks.contains(tick))
-                })
+                .filter(|(tick, _)| (phase, *tick) != MID_WALK)
                 .collect()
         };
         let expected = compared(&exhaustion(&bds, BDS_SUBJECT));
@@ -1002,13 +977,9 @@ fn a_pushed_player_is_moving() {
     );
     // The server's copy flies, lands and is pulled towards the client (a
     // tick late with each push) exactly as BDS's, and corrects it at 1301
-    // and 1341 as BDS did (the replay checks the corrections). On the input
-    // after the second correction BDS kept its own copy where this server
-    // takes the client's position (inside a tenth of a block), so the
-    // copy's slide stops a tick later.
+    // and 1341 as BDS did (the replay checks the corrections).
     let ours = moving_edges(&updates(&seen, SESSION, &keys));
-    assert_eq!(ours[..3], theirs[..3]);
-    assert_eq!(ours[3], (1345, false));
+    assert_eq!(ours, theirs);
 }
 
 /// Each hurt about `runtime_id`: the tick of the health update that

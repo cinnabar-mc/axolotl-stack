@@ -517,9 +517,10 @@ fn a_rocket_drives_the_glide_the_server_counts() {
     let (in_step, corrections, far) = play(20);
     assert_eq!((in_step, corrections), (40, 0));
     assert!(far > 30.0, "{far}");
-    let (in_step, corrections, _) = play(30);
+    let (in_step, corrections, driven) = play(40);
     assert_eq!(in_step, 20);
     assert!(corrections > 0);
+    assert!(driven < far, "{driven}, {far}");
 }
 
 /// A client that sends 60 or 400 inputs a second gets as far as one that sends 20,
@@ -569,8 +570,9 @@ fn sending_more_inputs_moves_nobody_faster() {
     let (honest, corrections) = run(1, 0.0, false);
     assert_eq!(corrections, 0);
     let (hit, _) = run(1, 0.0, true);
-    // What the judgement takes of anyone: a tenth of a block every other input.
-    let taken = 0.1 * 200.0 / 2.0 + 1.0;
+    // More than the judgement takes of anyone at once and in 200 inputs, 7.5, and less
+    // than that and all it pulls.
+    let taken = 11.0;
     for sent in [2, 3, 20] {
         for ahead in [0.0, 0.09, 0.6] {
             let (far, corrections) = run(sent, ahead, false);
@@ -965,6 +967,133 @@ fn a_client_may_follow_a_push_late() {
     }
     assert!(motion.corrections > 0, "it never went");
     assert!((motion.body.feet[0] - 1.3).abs() < 0.01);
+}
+
+/// A player teleported 1.5 up into the air that says it hangs there: BDS 1.26.51 corrects
+/// the input still on its way from the old place, takes none of the next claims, though
+/// the first is only 0.0784 over its copy, and corrects again six inputs later, 1.1451
+/// down at 0.4475 a tick (`pvp-race-crit`, ticks 305 and 311).
+#[test]
+fn a_copy_falls_after_a_teleport_whatever_the_client_says() {
+    let mut motion = at_rest([0.5, 0.0, 0.5]);
+    motion.teleported([0.5, 1.5, 0.5]);
+    let falls = [0.0, 0.0, 0.0784, 0.2336, 0.4641, 0.7685, 1.1451];
+    for (input, fell) in falls.into_iter().enumerate() {
+        let says = Input {
+            feet: [0.5, if input == 0 { 0.0 } else { 1.5 }, 0.5],
+            ..Input::default()
+        };
+        let outcome = motion.input(&says, &FLOOR, &Situation::default());
+        let height = motion.body.feet[1];
+        assert!(
+            (1.5 - height - fell).abs() < 1.0e-3,
+            "input {input}: {height}"
+        );
+        let expected = [0, 6].contains(&input);
+        assert_eq!(outcome.correction.is_some(), expected, "input {input}");
+    }
+    assert!((motion.body.velocity[1] + 0.4475).abs() < 1.0e-3);
+}
+
+/// An honest player that is teleported into the air and hears of everything late, going
+/// back to the input a correction names and playing the ones since anew: one correction
+/// brings it onto the fall, and only as many more as were on their way by then.
+#[test]
+fn a_late_player_teleported_into_the_air_is_not_corrected_again_and_again() {
+    for late in [0, 1, 3, 6, 10] {
+        let mut motion = at_rest([0.5, 0.0, 0.5]);
+        let mut client = motion.body;
+        let mut on_its_way: Vec<(usize, usize, Body)> = Vec::new();
+        let (mut corrected, mut last) = (0, 0);
+        for input in 0..90 {
+            if input == 5 {
+                motion.teleported([0.5, 30.0, 0.5]);
+            }
+            step(&mut client, &Controls::default(), &FLOOR);
+            let says = Input {
+                feet: client.feet,
+                velocity: client.velocity,
+                ..Input::default()
+            };
+            let outcome = motion.input(&says, &FLOOR, &Situation::default());
+            if outcome.correction.is_some() {
+                corrected += 1;
+                last = input;
+                on_its_way.push((input + late, input, motion.body));
+            }
+            on_its_way.retain(|(heard, sent, body)| {
+                if *heard > input {
+                    return true;
+                }
+                client = *body;
+                for _ in *sent..input {
+                    step(&mut client, &Controls::default(), &FLOOR);
+                }
+                false
+            });
+        }
+        assert!(
+            corrected <= 1 + late / 6 + usize::from(late == 6),
+            "{late} late: {corrected}"
+        );
+        assert!(
+            last <= 5 + late + 1,
+            "{late} late: still corrected at {last}"
+        );
+        assert!(
+            distance(motion.body.feet, client.feet) < TINY,
+            "{late} late"
+        );
+    }
+}
+
+/// What a client gains by its word is an allowance: half a block at once and 0.7 blocks a
+/// second after that, however it goes about it, and no fall ends by it.
+#[test]
+fn a_word_moves_the_copy_no_farther_than_its_allowance() {
+    let play = |claim: &dyn Fn(&Body) -> [f32; 3], from: [f32; 3], inputs: usize| {
+        let mut motion = at_rest(from);
+        for _ in 0..inputs {
+            let says = Input {
+                feet: claim(&motion.body),
+                flags: Flags {
+                    vertical_collision: true,
+                    ..Flags::default()
+                },
+                ..Input::default()
+            };
+            motion.input(&says, &FLOOR, &Situation::default());
+        }
+        motion.body
+    };
+    for ahead in [0.051, 0.07, 0.099] {
+        let body = play(
+            &|copy| [copy.feet[0] + ahead, copy.feet[1], copy.feet[2]],
+            [0.5, 0.0, 0.5],
+            200,
+        );
+        let went = body.feet[0] - 0.5;
+        // And 0.005 a tick of pull, twice that with the ground's friction.
+        assert!(
+            went <= 0.5 + 200.0 * (0.035 + 0.011),
+            "{ahead} ahead: {went}"
+        );
+    }
+    // Falling from 12 up it says it stands a little over where the copy is.
+    let honest = play(&|copy| copy.feet, [0.5, 12.0, 0.5], 16);
+    for over in [0.06, 0.3, 0.6] {
+        let body = play(
+            &|copy| [copy.feet[0], copy.feet[1] - 0.0784 + over, copy.feet[2]],
+            [0.5, 12.0, 0.5],
+            16,
+        );
+        assert!(
+            body.velocity[1] < honest.velocity[1] * 0.8,
+            "{over} over: {} against {}",
+            body.velocity[1],
+            honest.velocity[1]
+        );
+    }
 }
 
 /// A sticky piston on a clock pushes and pulls a player before its client saw either: it

@@ -465,10 +465,8 @@ fn judge_standing(claims: &[f32]) -> Vec<(f32, Verdict)> {
             for (velocity, pull) in copy.velocity.iter_mut().zip(pull) {
                 *velocity += pull;
             }
-            let before = copy.feet;
             step(&mut copy, &Controls::default(), &terrain);
-            let moved = (copy.feet[0] - before[0]).abs() + (copy.feet[2] - before[2]).abs() > 0.0;
-            let verdict = authority.judge(&mut copy, [0.5, 0.0, z], moved, |_| true);
+            let verdict = authority.judge(&mut copy, [0.5, 0.0, z], true, |_| true);
             (copy.feet[2], verdict)
         })
         .collect()
@@ -745,17 +743,15 @@ fn serve(
     for (velocity, pull) in copy.velocity.iter_mut().zip(authority.take_pull()) {
         *velocity += pull;
     }
-    let start = copy.feet;
     let reported = Reported {
         height: claim[1],
         rise,
         swimming,
     };
     authority::follow(copy, controls, &reported, terrain);
-    let moved = copy.feet[0] != start[0] || copy.feet[2] != start[2];
     let height = copy.pose().height();
     let free = |feet| !authority::inside_blocks(terrain, feet, height);
-    authority.judge(copy, claim, moved, free)
+    authority.judge(copy, claim, true, free)
 }
 
 /// BDS lifts a swimmer holding the jump key by another rule than this does, so
@@ -926,8 +922,8 @@ fn a_dishonest_swimmer_gains_nothing_by_repeating() {
 }
 
 /// The same in bubble columns, one or two side by side, up or down: a lying
-/// rider gets higher than an honest one only by the tenth of a block an input
-/// that the judge accepts of anyone, while it is in the air and for the few
+/// rider gets higher than an honest one only by what the judge takes of anyone,
+/// half a block and 0.035 an input, while it is in the air and for the few
 /// inputs until a column pulls faster than that, and is not in the air for
 /// longer than a fall takes. Sideways it gets only what the pulls of a
 /// client half a block off add up to. All of that as on BDS.
@@ -952,7 +948,8 @@ fn a_dishonest_rider_gains_nothing_by_repeating() {
                         "{name}, columns {x:?}, down {down}, jump {jump}: {gain:?}, {honest:?}"
                     );
                     println!("{case}");
-                    let accepted = authority::ACCEPT * (gain.longest_dry + 5) as f32;
+                    let accepted =
+                        authority::MOST + authority::GROWS * (gain.longest_dry + 5) as f32;
                     let highest = honest.highest.max(20.0) + accepted;
                     assert!(gain.highest < highest, "{case}");
                     // From 5 over the top to the floor outside takes 52.
