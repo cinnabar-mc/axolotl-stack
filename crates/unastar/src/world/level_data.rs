@@ -17,6 +17,7 @@
 //! | `tickingarea_<uuid>` | [`TickingAreas`] | restored, in key order |
 //! | `unastar_raids` (ours) | [`Raids`](crate::entity::mob::raid::Raids) | restored; each waits until its village is loaded |
 //! | `VILLAGE_<dimension>_<id>_<part>` | [`SavedVillages`] | restored; each is its village again with the first of its villagers that is loaded |
+//! | `schedulerWT` | [`TraderVisits`] | restored |
 //! | `unastar_schedule` (ours) | [`FunctionSchedule`]: what no player scheduled | restored |
 //! | `unastar_lodestones` (ours) | [`Lodestones`] | restored |
 //! | `structuretemplate_<name>` | [`Structures`] (`disk` saves) | restored |
@@ -30,7 +31,7 @@
 //!
 //! Corrupt data is never replaced: an unreadable `level.dat`, `scoreboard`,
 //! `mobevents`, `portals`, `WorldClocks` or `TheEnd` stops the server before it runs, and an
-//! unreadable ticking area, structure, village, raid, schedule or lodestone record is skipped with a warning
+//! unreadable ticking area, trader, structure, village, raid, schedule or lodestone record is skipped with a warning
 //! and left on disk (unastar writes and deletes only records it loaded or
 //! made).
 
@@ -52,6 +53,7 @@ use crate::ecs::resources::TickCounter;
 use crate::entity::dragon;
 use crate::entity::mob::raid;
 use crate::entity::mob::village::saved::{self, SavedVillages};
+use crate::entity::spawning::wanderer::TraderVisits;
 use crate::registry::BlockRegistry;
 use crate::server::game::lodestone::Lodestones;
 use crate::server::game::maps::{Maps, UnsavedMaps};
@@ -223,8 +225,8 @@ fn village_records(world: &mut World) -> Vec<RawRecord> {
     out
 }
 
-/// The records of ours the server has one of: what is scheduled, and where the
-/// lodestones are.
+/// The records the server has one of: what is scheduled, where the lodestones are, and
+/// when the overworld's next trader may come.
 fn server_records(world: &World) -> Vec<RawRecord> {
     let schedule = world
         .get_resource::<FunctionSchedule>()
@@ -234,7 +236,12 @@ fn server_records(world: &World) -> Vec<RawRecord> {
         .get_resource::<Lodestones>()
         .and_then(Lodestones::to_record)
         .map(|record| (records::LODESTONES_KEY.to_vec(), record));
-    schedule.into_iter().chain(lodestones).collect()
+    let visits = world
+        .get_resource::<TraderVisits>()
+        .filter(|_| Dimension::of(world) == Dimension::Overworld)
+        .map(|visits| (records::TRADER_KEY.to_vec(), visits.to_record()));
+    let ours = schedule.into_iter().chain(lodestones);
+    ours.chain(visits).collect()
 }
 
 fn portals_record(world: &World) -> Option<Vec<u8>> {
@@ -263,6 +270,7 @@ pub struct LoadedLevel {
     portals: PortalRecords,
     schedule: FunctionSchedule,
     lodestones: Lodestones,
+    visits: Option<TraderVisits>,
     areas: Vec<(String, StoredTickingArea)>,
     structures: Vec<(String, StoredStructure)>,
 }
@@ -376,6 +384,7 @@ fn decode(
         portals: PortalRecords::default(),
         schedule: FunctionSchedule::default(),
         lodestones: Lodestones::default(),
+        visits: None,
         areas: Vec::new(),
         structures: Vec::new(),
     };
@@ -421,6 +430,13 @@ fn decode(
             records::SCHEDULE_KEY => match FunctionSchedule::from_record(&value) {
                 Some(schedule) => {
                     loaded.schedule = schedule;
+                    loaded.storage.owned.insert(key);
+                }
+                None => loaded.storage.leave_unreadable(key),
+            },
+            records::TRADER_KEY => match TraderVisits::from_record(&value) {
+                Some(visits) => {
+                    loaded.visits = Some(visits);
                     loaded.storage.owned.insert(key);
                 }
                 None => loaded.storage.leave_unreadable(key),
@@ -588,6 +604,9 @@ impl LoadedLevel {
         world.insert_resource(self.portals);
         world.insert_resource(self.schedule);
         world.insert_resource(self.lodestones);
+        if let Some(visits) = self.visits {
+            world.insert_resource(visits);
+        }
         world.insert_resource(TickingAreas::from_stored(
             self.areas
                 .iter()

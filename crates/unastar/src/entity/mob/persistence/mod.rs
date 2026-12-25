@@ -47,6 +47,7 @@
 //! | `ShowBottom` | Byte | the foot of an end crystal shows |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //! | `Offers`, `TradeTier`, `TradeExperience`, ... | | a trader's offers and level ([`crate::entity::mob::trade::record`]) |
+//! | `UnastarSummoner` | Long | the `UniqueID` of the evoker that summoned a vex ([`crate::entity::mob::ai::spell`]) |
 //! | `UnastarBed`, `UnastarJobSite`, `UnastarBell` | List of Int | a villager's claims ([`crate::entity::mob::village::record`]) |
 //! | `PortalCooldown` | Int | ticks until a portal takes it again, for one that came through |
 //! | `DimensionId` | Int | the dimension it is in. Our name: a chunk of the one it left may still list it after a crash, and then leaves it alone |

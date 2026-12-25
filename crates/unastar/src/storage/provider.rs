@@ -198,9 +198,9 @@ pub struct PlayerData {
     /// on records saved before enchanting: a new one.
     #[serde(default)]
     pub enchanting_seed: Option<u32>,
-    /// Ticks in the world since the player last slept or died (insomnia). Our
-    /// name: no committed BDS player record shows its own. Missing on records
-    /// saved before it: a rested player.
+    /// Ticks in the world since the player last slept or died (insomnia): the
+    /// `TimeSinceRest` (Int) of the player records of BDS 1.26.51. Missing on
+    /// records saved before it: a rested player.
     #[serde(default)]
     pub time_since_rest: u32,
     /// How the player left its inventory and furnace screens. Missing on

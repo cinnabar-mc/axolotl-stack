@@ -98,7 +98,7 @@ pub struct NextLook(pub u64);
 pub struct Settled;
 
 /// Whether `mob` is a child.
-fn is_child(world: &World, mob: Entity) -> bool {
+pub(in crate::entity::mob) fn is_child(world: &World, mob: Entity) -> bool {
     world
         .get::<ActorFlags>(mob)
         .is_some_and(|flags| flags.get(actor_flags::BABY).unwrap_or(false))

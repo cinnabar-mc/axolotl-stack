@@ -1386,6 +1386,7 @@ impl GameServer {
                 crate::entity::mob::life::suspicion::tick_suspicion,
                 crate::entity::mob::life::teleport::tick_random_teleports,
                 crate::entity::mob::life::pets::refresh_owners,
+                crate::entity::mob::ai::spell::find_summoners,
             )
                 .chain()
                 .in_set(EntityLogicSet)

@@ -6,7 +6,8 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::actor_flags;
+use jolyne::valentine::types::EnumsActorEvent;
+use jolyne::valentine::{McpePacketData, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::game_rules::GameRuleValue;
 use uuid::Uuid;
@@ -22,7 +23,7 @@ use super::villager::{
 use crate::dimension::Dimension;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
-    DroppedItem, GameMode, Health, ItemEntityStack, PlayerUuid, Position,
+    DroppedItem, GameMode, Health, ItemEntityStack, PlayerUuid, Position, RuntimeId,
 };
 use crate::entity::mob::ai::flower::Offers;
 use crate::entity::mob::combat::hurt_mob;
@@ -30,7 +31,7 @@ use crate::entity::mob::components::RandomStrollGoal;
 use crate::entity::mob::components::copper_golem::{OfferFlowerGoal, TakeFlowerGoal};
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::persistence::{MobUniqueId, encode_for_tests, restore_mob};
-use crate::entity::mob::state::{BreedCooldown, Dead};
+use crate::entity::mob::state::Dead;
 use crate::entity::mob::village::NextLook;
 use crate::entity::mob::village::census::{LastWorked, tick_villages};
 use crate::entity::mob::village::poi::Claims;
@@ -430,12 +431,27 @@ fn a_child_goes_to_the_golems_poppy() {
     a.ticks(1);
     a.world().get_mut::<OfferFlowerGoal>(golem).unwrap().chance = 1.0;
     a.world().get_mut::<TakeFlowerGoal>(child).unwrap().wait = (5, 10);
+    let shown = |a: &mut Arena, event: EnumsActorEvent| {
+        let id = a.world().get::<RuntimeId>(golem).unwrap().0;
+        let packets = a.packets();
+        packets.iter().any(|packet| {
+            matches!(packet, McpePacketData::ActorEventPacket(sent)
+                if sent.event_id == event && sent.target_runtime_id.actor_runtime_id == id as u64)
+        })
+    };
+    a.packets();
     wait(&mut a, 40, "it offers the child one", |a| {
         a.world().get::<Offers>(golem) == Some(&Offers(child))
     });
+    assert!(shown(&mut a, EnumsActorEvent::StartOfferFlower));
+    a.world().get_mut::<OfferFlowerGoal>(golem).unwrap().chance = 0.0;
     wait(&mut a, 600, "the child is there", |a| {
         a.feet(child).distance(a.feet(golem)) < 3.0
     });
+    wait(&mut a, 600, "it takes the flower", |a| {
+        a.world().get::<Offers>(golem).is_none()
+    });
+    assert!(shown(&mut a, EnumsActorEvent::StopOfferFlower));
 }
 
 /// A golem whose chunk is unloaded still counts for its village, and belongs to
@@ -534,46 +550,67 @@ fn a_working_village_makes_one_golem() {
     assert_eq!(count_of(&mut a, GOLEM), 1);
 }
 
-/// `behavior.make_love`, `behavior.receive_love`: two fed villagers eat and
-/// have a child when the village has a bed for it, and rest then. Without a
-/// bed for it they keep their food.
+/// Two villagers have as many children as there are free beds and bread for, a few
+/// hundred ticks apart, and each child costs both three loaves: as many as on BDS
+/// 1.26.51 with the same beds and bread, in every session.
 #[test]
-fn villagers_have_a_child_when_there_is_a_bed_for_it() {
+fn villagers_have_the_children_they_have_on_bds() {
+    #[derive(serde::Deserialize)]
+    struct Recording {
+        scenes: std::collections::BTreeMap<String, Vec<Session>>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Session {
+        #[serde(rename = "children at")]
+        children: Vec<u64>,
+        #[serde(rename = "loaves left")]
+        loaves: Vec<u32>,
+    }
     const BREAD: &str = "minecraft:bread";
-    for beds in [3, 2] {
+    let recording: Recording = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_children.json"
+    ))
+    .unwrap();
+    assert_eq!(recording.scenes.len(), 4);
+    for (scene, sessions) in recording.scenes {
+        let (_, beds) = scene.split_once(", ").unwrap();
+        let beds: i32 = beds.split_once(' ').unwrap().0.parse().unwrap();
         let mut a = village(45, WORK);
         for index in 0..beds {
             put_bed(&mut a, BED - IVec3::X * index * 2);
         }
         let pair = [0.0, 2.0].map(|x| villager(&mut a, UNSKILLED, GROUND + DVec3::X * x));
         for mob in pair {
-            give(&mut a, mob, BREAD, 4);
+            if !scene.ends_with("no bread") {
+                give(&mut a, mob, BREAD, 12);
+            }
             look(&mut a, mob);
         }
-        let born = |a: &mut Arena| count_of(a, VILLAGER) > 2;
-        if beds == 2 {
-            a.ticks(3000);
-            assert!(!born(&mut a), "there is no bed for a child");
-            for mob in pair {
-                assert_eq!(has(&mut a, mob, BREAD), 4, "nobody ate");
-            }
-            continue;
+        let children = sessions[0].children.len();
+        if children > 0 {
+            wait(&mut a, 6000, "the children", |a| {
+                count_of(a, VILLAGER) == 2 + children
+            });
         }
-        wait(&mut a, 4500, "a child", born);
+        // There is no bed for another one.
+        a.ticks(1500);
+        assert_eq!(count_of(&mut a, VILLAGER), 2 + children, "{scene}");
+        let left = pair.map(|mob| has(&mut a, mob, BREAD));
+        for session in &sessions {
+            assert_eq!(session.children.len(), children, "{scene}");
+            // The children were born with nothing.
+            let theirs = session.loaves.iter().sum::<u32>() + dropped(&mut a, BREAD);
+            assert_eq!(left.iter().sum::<u32>(), theirs, "{scene}");
+        }
         let world = a.world();
         let mut mobs = world.query_filtered::<Entity, With<MobKind>>();
-        let child = mobs.iter(world).find(|mob| !pair.contains(mob)).unwrap();
-        a.ticks(1);
-        assert!(flag(&mut a, child, actor_flags::BABY));
-        assert!(family(&mut a, child, "villager"));
-        assert_eq!(village_of(&mut a, child), village_of(&mut a, pair[0]));
-        for mob in pair {
-            assert_eq!(has(&mut a, mob, BREAD), 1, "three loaves each");
-            assert!(a.world().get::<BreedCooldown>(mob).is_some());
+        let born: Vec<Entity> = mobs.iter(world).filter(|mob| !pair.contains(mob)).collect();
+        for child in born {
+            assert!(flag(&mut a, child, actor_flags::BABY));
+            assert!(family(&mut a, child, "villager"));
+            assert_eq!(village_of(&mut a, child), village_of(&mut a, pair[0]));
+            assert_eq!(has(&mut a, child, BREAD), 0);
         }
-        // The village is full, and they rest.
-        a.ticks(1500);
-        assert_eq!(count_of(&mut a, VILLAGER), 3);
     }
 }
 

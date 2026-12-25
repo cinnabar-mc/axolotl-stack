@@ -376,8 +376,9 @@ fn a_trader_visits_unless_it_is_turned_off() {
             let way = (feet - GROUND).abs();
             assert!(way.x <= 49.0 && way.z <= 49.0, "at {feet}");
             assert_eq!(feet.y, SURFACE, "on the ground");
+            let now = a.world().resource::<TickCounter>().current;
             let next = a.world().resource::<TraderVisits>().next;
-            assert_eq!(next, 24_000, "the next day");
+            assert_eq!(next, now + 24_000, "the next day");
         }
         // No second one while the first is here.
         let more = if comes { 300 } else { 0 };
@@ -387,6 +388,32 @@ fn a_trader_visits_unless_it_is_turned_off() {
         }
         assert_eq!(traders(&mut a).len(), usize::from(comes));
     }
+}
+
+/// A new world looks at its first tick, though nobody is there, and saves the same as
+/// BDS 1.26.51 then does: one day, and the next look 24,000 ticks later. What is saved
+/// is read back, and nonsense is not.
+#[test]
+fn a_new_world_counts_its_first_day_as_bds_does() {
+    let mut a = plain(10, GameMode::Creative, DAY);
+    a.world().insert_resource(TraderVisits::default());
+    a.world().resource_mut::<TickCounter>().current = 1;
+    let player = a.player;
+    a.world().despawn(player);
+    a.world().run_system_once(send_traders).unwrap();
+    let visits = *a.world().resource::<TraderVisits>();
+    let record = visits.to_record();
+    let bds = [
+        &b"\x0a\0\0\x03\x14\0daysSinceLastWTSpawn\x01\0\0\0"[..],
+        b"\x01\x0c\0isSpawningWT\0",
+        b"\x04\x14\0nextWTSpawnCheckTick\xc1\x5d\0\0\0\0\0\0\0",
+    ];
+    assert_eq!(record, bds.concat());
+    assert_eq!(TraderVisits::from_record(&record), Some(visits));
+    assert_eq!(TraderVisits::from_record(&record[1..]), None);
+    a.world().resource_mut::<TickCounter>().current = 24_000;
+    a.world().run_system_once(send_traders).unwrap();
+    assert_eq!(*a.world().resource::<TraderVisits>(), visits, "not yet");
 }
 
 /// `timer` with its `random_time_choices`: a trader stays for 40 or 60 minutes and

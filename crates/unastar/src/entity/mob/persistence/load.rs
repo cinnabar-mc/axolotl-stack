@@ -649,6 +649,7 @@ fn restore_state(
     crate::entity::mob::village::record::restore(world, mob, fields.0)?;
     crate::entity::mob::life::shore_records::restore(world, mob, fields.0)?;
     crate::entity::mob::life::shulker::restore(world, mob, fields.0)?;
+    crate::entity::mob::ai::spell::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
     // A projectile's owner is who threw it.
     let projectile = world.get::<Projectile>(mob).is_some();

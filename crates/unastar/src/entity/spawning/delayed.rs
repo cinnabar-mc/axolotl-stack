@@ -10,8 +10,11 @@
 //! `mob_event_filter` names the `/mobevent` switch that must be on. A player in
 //! or near a village (`player_in_village_filter`) keeps the entry farther away.
 //!
+//! The clocks are not saved: no record of the 34 worlds of BDS 1.26.51 looked through is
+//! one for them.
+//!
 //! Provisional, no capture has a patrol: the clocks run only while somebody
-//! plays and are not saved, and how the place is found. That a village pushes
+//! plays, and how the place is found. That a village pushes
 //! the ring outwards by as much as it asks for is the Minecraft Wiki's account
 //! ("more than 48 blocks away if the player is in a village"), and so is that
 //! no patrol comes on Peaceful, which the rule for easy worlds does not say.
