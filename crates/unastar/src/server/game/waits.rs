@@ -237,9 +237,12 @@ fn encode_rest(events: &ChunkEvents, now: u64) -> Vec<u8> {
     out
 }
 
+/// What the numbers of the waits mean, and the bytes of the two lists.
+type StoredRest<'a> = (Vec<(Kind, u32)>, [&'a [u8]; 2]);
+
 /// The names and the two lists of [`encode_rest`]. A block nobody knows any more has a
 /// name of its own, and only takes places.
-fn read_rest(mut bytes: &[u8]) -> Option<(Vec<(Kind, u32)>, [&[u8]; 2])> {
+fn read_rest(mut bytes: &[u8]) -> Option<StoredRest<'_>> {
     let registry = BlockRegistry::vanilla();
     let (version, rest) = bytes.split_first()?;
     if *version != REST_VERSION {

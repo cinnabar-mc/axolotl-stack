@@ -157,6 +157,7 @@ impl Queue {
     }
 
     /// The bytes of the packed waits.
+    #[cfg(test)]
     pub(crate) fn packed_bytes(&self) -> usize {
         self.bytes
     }
