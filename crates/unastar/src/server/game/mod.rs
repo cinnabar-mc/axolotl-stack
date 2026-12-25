@@ -83,6 +83,7 @@ pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
 pub(crate) mod scheduled;
 pub(crate) mod sculk;
+pub mod shown;
 pub(crate) mod signs;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -90,6 +91,7 @@ pub(crate) mod trading;
 pub mod types;
 pub(crate) mod utility;
 pub(crate) mod vibration;
+pub(crate) mod waits;
 mod wither;
 
 use bevy_ecs::prelude::*;
@@ -555,10 +557,10 @@ impl GameServer {
             .insert_resource(types::ServerWorldTemplate(world_template.clone()));
         ecs.world_mut()
             .insert_resource(ServerConfigResource(config.clone()));
-        ecs.world_mut()
-            .insert_resource(crate::command::exec::OperatorList::new(
-                config.operators.clone(),
-            ));
+        ecs.world_mut().insert_resource(
+            crate::command::exec::OperatorList::new(config.operators.clone())
+                .with_newcomers(config.default_player_permission_level),
+        );
         ecs.world_mut().insert_resource(difficulty);
         ecs.world_mut().insert_resource(game_rules);
         ecs.world_mut().insert_resource(world_time);
@@ -716,7 +718,12 @@ impl GameServer {
         maps::install_dimension(ecs.world_mut());
         power::install(ecs.world_mut());
         redstone::install(ecs.world_mut());
-        ecs.world_mut().add_observer(scheduled::wake_chunk);
+        scheduled::install(ecs.world_mut());
+        ecs.world_mut().add_observer(waits::take_up);
+        ecs.world_mut()
+            .init_resource::<crate::world::weather::lightning::RodPulses>();
+        ecs.world_mut()
+            .add_observer(crate::world::weather::lightning::rods_loaded);
         ecs.world_mut()
             .init_resource::<crate::entity::mob::ai::FlightBudget>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
@@ -1661,6 +1668,7 @@ impl GameServer {
             Unsaved::Exchanged,
             Unsaved::Edited,
             Unsaved::Actors,
+            Unsaved::Waiting,
             Unsaved::Untouched,
         ] {
             self.save_chunks(&mut chunks, why).await;
@@ -1845,6 +1853,7 @@ impl GameServer {
         }
         self.save_chunks(&mut chunks, Unsaved::Edited).await;
         self.save_chunks(&mut chunks, Unsaved::Actors).await;
+        self.save_chunks(&mut chunks, Unsaved::Waiting).await;
         self.checkpoint_chunks().await;
         self.save_chunks(&mut chunks, Unsaved::Untouched).await;
         let mut closed = true;
@@ -2329,8 +2338,7 @@ impl GameServer {
     ) -> jolyne::valentine::CreativeContentPacket {
         use crate::registry::CreativeInventoryData;
         use jolyne::valentine::{
-            CerealizerNetworkItemInstanceDescriptorSerializedData, CreativeContentPacket,
-            CreativeGroupInfoPayload, CreativeItemEntryPayload,
+            CreativeContentPacket, CreativeGroupInfoPayload, CreativeItemEntryPayload,
             EnumsSharedTypesCreativeItemCategory, TypedServerNetIdstructCreativeItemNetIdTag,
         };
 
@@ -2354,50 +2362,23 @@ impl GameServer {
                 protocol_groups.push(CreativeGroupInfoPayload {
                     creative_category: category,
                     name: group.group_name.into(),
-                    group_icon_item: CerealizerNetworkItemInstanceDescriptorSerializedData::default(
-                    ),
+                    group_icon_item: group
+                        .group_icon
+                        .as_ref()
+                        .and_then(|icon| creative_instance(items, blocks, block_ids, icon))
+                        .unwrap_or_default(),
                 });
 
-                for creative_item in group.items {
-                    let Some(item_entry) = items.get_by_name(creative_item.item_id()) else {
-                        // Skip items not in the registry (internal state blocks, etc.)
+                for entry in group.items {
+                    let Some(item_instance) = creative_instance(items, blocks, block_ids, entry)
+                    else {
                         continue;
                     };
-                    let item_network_id = item_entry.network_id();
-
-                    // The entry's own state where it names one (a creative
-                    // piston faces up, a given one down), else the item's.
-                    let block = match creative_item
-                        .block_states()
-                        .and_then(unastar_data::item_blocks::creative_block_states)
-                    {
-                        Some(states) => crate::registry::item::block_state_with(
-                            blocks,
-                            creative_item.item_id(),
-                            states,
-                        ),
-                        None => {
-                            crate::registry::item::item_block_state(blocks, creative_item.item_id())
-                        }
-                    };
-                    let block_runtime_id = block.map_or(0, |state| {
-                        block_ids.item_block_to_wire(item_network_id, state) as i32
-                    });
-
                     items_list.push(CreativeItemEntryPayload {
                         creative_net_id: TypedServerNetIdstructCreativeItemNetIdTag {
                             id: entry_id_counter,
                         },
-                        item_instance: CerealizerNetworkItemInstanceDescriptorSerializedData {
-                            id: item_network_id,
-                            stacksize: 1,
-                            auxvalue: creative_item.damage() as u32,
-                            block_runtime_id,
-                            user_data_buffer: crate::item::user_data::network_user_data(
-                                creative_item.item_id(),
-                                None,
-                            ),
-                        },
+                        item_instance,
                         group_index: global_group_index,
                     });
                     entry_id_counter += 1;
@@ -2410,6 +2391,59 @@ impl GameServer {
             entries: items_list,
         }
     }
+}
+
+/// An entry or group icon of the creative inventory as it is sent: the item, the
+/// block it describes and its user data. `None`, with a warning, for one the
+/// registries do not know.
+fn creative_instance(
+    items: &ItemRegistry,
+    blocks: &BlockRegistry,
+    block_ids: crate::registry::block::BlockNetworkIds,
+    entry: &'static crate::registry::creative::CreativeItemEntry,
+) -> Option<jolyne::valentine::CerealizerNetworkItemInstanceDescriptorSerializedData> {
+    use base64::Engine as _;
+    let instance = || {
+        let id = items.get_by_name(entry.item_id())?.network_id();
+        // The entry's own state (a creative piston faces up, a given one down).
+        let block_runtime_id = match entry.block_states() {
+            Some(encoded) => {
+                let states = unastar_data::item_blocks::creative_block_states(encoded)?;
+                let state =
+                    crate::registry::item::block_state_with(blocks, entry.item_id(), states)?;
+                block_ids.item_block_to_wire(id, state) as i32
+            }
+            None => 0,
+        };
+        let user_data = match entry.user_data() {
+            Some(encoded) => Some(
+                base64::engine::general_purpose::STANDARD
+                    .decode(encoded)
+                    .ok()?,
+            ),
+            None => None,
+        };
+        Some(
+            jolyne::valentine::CerealizerNetworkItemInstanceDescriptorSerializedData {
+                id,
+                stacksize: 1,
+                auxvalue: u32::try_from(entry.damage()).ok()?,
+                block_runtime_id,
+                user_data_buffer: crate::item::user_data::network_user_data(
+                    entry.item_id(),
+                    user_data.as_deref(),
+                ),
+            },
+        )
+    };
+    let instance = instance();
+    if instance.is_none() {
+        tracing::warn!(
+            item = entry.item_id(),
+            "creative item left out: not in the registries"
+        );
+    }
+    instance
 }
 
 impl Default for GameServer {
@@ -3017,50 +3051,18 @@ mod tests {
         );
     }
 
-    /// The real 26.52 client disconnected with `BadPacket`
-    /// (`InitialConnection-90`) right after spawning while every creative
-    /// item carried an empty user-data buffer; BDS 1.26.51 sends ten zero
-    /// bytes (eighteen for the shield) for every non-air item.
+    /// The creative inventory is the one BDS 1.26.51 sends: every group with its
+    /// icon and every item in order, with network id, data value, block and user
+    /// data (the join capture; `creative_inventory.json` is the same list).
     #[test]
-    fn creative_items_carry_bds_shaped_user_data() {
-        let mut items = ItemRegistry::new();
-        items.load_vanilla();
-        let mut blocks = BlockRegistry::new();
-        blocks.load_vanilla();
-        let shield = items
-            .get_by_name("minecraft:shield")
-            .expect("vanilla shield")
-            .network_id();
-        let content = GameServer::build_creative_content(
-            &items,
-            &blocks,
-            crate::registry::block::BlockNetworkIds::Hashed,
-        );
-        assert!(content.entries.len() > 1000);
-        for entry in &content.entries {
-            let item = &entry.item_instance;
-            let expected: &[u8] = if item.id == shield {
-                &[0; 18]
-            } else {
-                &[0; 10]
-            };
-            assert_eq!(item.user_data_buffer[..], *expected, "item {}", item.id);
-        }
-    }
-
-    /// Every item unastar's creative inventory shares with the BDS 1.26.51
-    /// join capture describes the block BDS shows for it (the creative
-    /// entries' own states: a creative piston faces up, a given one down).
-    /// The lists themselves differ (order, a few entries); that is not
-    /// compared here.
-    #[test]
-    fn creative_items_describe_the_blocks_bds_shows() {
+    fn the_creative_inventory_is_the_one_bds_sends() {
         use jolyne::valentine::bedrock::codec::{BedrockCodec, VarUInt};
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../bds-extractor/captures/1.26.51/member/join/00047-CreativeContentPacket.bin");
         let bytes = std::fs::read(path).unwrap();
         let mut input = bytes.as_slice();
         let _header = VarUInt::decode(&mut input, ()).unwrap();
+        let payload = input;
         let bds = jolyne::valentine::CreativeContentPacket::decode(&mut input, ()).unwrap();
         let mut items = ItemRegistry::new();
         items.load_vanilla();
@@ -3071,28 +3073,16 @@ mod tests {
             &blocks,
             crate::registry::block::BlockNetworkIds::Hashed,
         );
-        let mut shown = std::collections::HashMap::<_, Vec<i32>>::new();
-        for entry in &bds.entries {
-            let item = &entry.item_instance;
-            shown
-                .entry((item.id, item.auxvalue))
-                .or_default()
-                .push(item.block_runtime_id);
+        assert_eq!((bds.groups.len(), bds.entries.len()), (124, 1980));
+        for (index, (ours, bds)) in ours.groups.iter().zip(&bds.groups).enumerate() {
+            assert_eq!(ours, bds, "group {index}");
         }
-        let mut compared = 0;
-        let mut wrong = Vec::new();
-        for entry in &ours.entries {
-            let item = &entry.item_instance;
-            let Some(blocks) = shown.get(&(item.id, item.auxvalue)) else {
-                continue;
-            };
-            compared += 1;
-            if !blocks.contains(&item.block_runtime_id) {
-                wrong.push((item.id, item.block_runtime_id, blocks.clone()));
-            }
+        for (index, (ours, bds)) in ours.entries.iter().zip(&bds.entries).enumerate() {
+            assert_eq!(ours, bds, "entry {index}");
         }
-        assert!(wrong.is_empty(), "{} items differ: {wrong:?}", wrong.len());
-        assert!(compared >= 1800, "{compared} items compared");
+        let mut sent = Vec::new();
+        ours.encode(&mut sent).unwrap();
+        assert!(sent == payload, "the packets differ");
     }
 
     #[test]

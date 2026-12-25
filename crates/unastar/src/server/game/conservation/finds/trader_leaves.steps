@@ -1,0 +1,24 @@
+# A trader leaves once every player is more than 24 blocks away and takes along the
+# llamas it leads. One that was tamed and got a chest is let go with what is in it.
+format 1
+seed 1
+players Player1
+0 server /give Player1 chest 1
+0 server /give Player1 bread 8
+0 server /give Player1 stick 1
+0 server /summon wandering_trader 7.5 64 7.5 0 0 minecraft:scheduled wanderer
+5 server /event entity @e[type=trader_llama] minecraft:on_tame
+6 Player1 run /tp Player1 @e[type=trader_llama,c=1]
+6 Player1 select 0
+7 Player1 use-on led:wanderer
+9 Player1 select 5
+10 Player1 use-on led:wanderer
+12 Player1 open
+13 Player1 request take all first:minecraft:bread chest:1
+14 Player1 request drop all first:minecraft:stick
+15 Player1 close
+16 Player1 run /ride Player1 stop_riding
+18 Player1 run /event entity @e[type=wandering_trader] minecraft:start_despawn
+19 Player1 run /tp Player1 7.5 110 7.5
+24 Player1 run /tp Player1 7.5 64 7.5
+60 server settle

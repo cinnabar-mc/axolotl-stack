@@ -460,6 +460,9 @@ fn hurt_mob_with(
         }
     }
     super::beam::spikes(world, target, &hit);
+    if applied > 0.0 {
+        crate::entity::effects::parting::hurt(world, target);
+    }
     let rises = dead
         && sensor_trigger.is_some()
         && crate::entity::mob::life::transformation::rises(world, target);

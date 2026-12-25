@@ -19,6 +19,7 @@
 //! | `Item` | item Compound | arrow, eye | what is picked up, when a plain or tipped arrow does not say it; what the eye drops |
 //! | `EyeGoal` | Float | eye | the height it rises to |
 //! | `Fireworks` | Compound | rocket | its stars, as its item has them |
+//! | `ShotAtAngle` | Byte | rocket | a crossbow shot it: it flies straight on |
 //! | `ThrownInRun` | Long | pearl | the server run it was thrown in |
 //!
 //! Arrows and pearls: records BDS 1.26.51 saved
@@ -75,6 +76,7 @@ const POTION: &str = "PotionId";
 const LIFE: &str = "Life";
 const LIFE_TIME: &str = "LifeTime";
 const FIREWORKS: &str = "Fireworks";
+const SHOT_AT_ANGLE: &str = "ShotAtAngle";
 const FLIGHT_TICKS: &str = "FlightTicks";
 const STUCK_TICKS: &str = "StuckTicks";
 const CRITICAL: &str = "Critical";
@@ -198,6 +200,10 @@ pub(in crate::entity::mob::persistence) fn save(
                 out.push((LIFE, int(flown)));
                 out.push((LIFE_TIME, int(life)));
                 out.push((FIREWORKS, fireworks));
+                let shot = world
+                    .get::<firework::Rocket>(projectile)
+                    .is_some_and(firework::Rocket::is_shot);
+                out.push((SHOT_AT_ANGLE, byte(u8::from(shot))));
             }
         }
         ActorType::EyeOfEnderSignal => {
@@ -304,6 +310,7 @@ enum State {
     Rocket {
         life: Option<u64>,
         fireworks: Option<tag::Compound>,
+        shot: bool,
     },
     Eye(Option<(f64, Option<ItemStack>)>),
     Plain,
@@ -352,6 +359,7 @@ impl State {
                     .int(LIFE_TIME)?
                     .and_then(|life| u64::try_from(life).ok()),
                 fireworks: fields.compound(FIREWORKS)?.cloned(),
+                shot: fields.flag(SHOT_AT_ANGLE)?,
             },
             ActorType::EyeOfEnderSignal => {
                 let drops = read_item(world, fields, ITEM)?;
@@ -406,8 +414,12 @@ impl State {
                     mark_lingering(world, projectile);
                 }
             }
-            Self::Rocket { life, fireworks } => {
-                firework::restore(world, projectile, life, fireworks.as_ref());
+            Self::Rocket {
+                life,
+                fireworks,
+                shot,
+            } => {
+                firework::restore(world, projectile, life, fireworks.as_ref(), shot);
             }
             Self::Eye(eye) => {
                 if let Some((goal, drops)) = eye {

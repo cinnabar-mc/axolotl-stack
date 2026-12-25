@@ -129,6 +129,17 @@ pub(super) fn burst(world: &mut World, projectile: Entity, owner: Option<Entity>
         .get::<Velocity>(projectile)
         .map_or(DVec3::ZERO, |v| v.0.normalize_or_zero());
     let centre = at - flight * BACK_OFF;
+    go_off(world, &config, (projectile, owner), (at, centre));
+}
+
+/// A burst of wind as `config` says, seen and heard at `at` and pushing from
+/// `centre`. `source` bursts, for `owner`.
+pub(crate) fn go_off(
+    world: &mut World,
+    config: &ExplodeConfig,
+    (source, owner): (Entity, Option<Entity>),
+    (at, centre): (DVec3, DVec3),
+) {
     let event = match config.look {
         ExplosionLook::WindBurst => Some(WIND_BURST_LEVEL_EVENT),
         ExplosionLook::BreezeWindBurst => Some(BREEZE_WIND_BURST_LEVEL_EVENT),
@@ -138,7 +149,7 @@ pub(super) fn burst(world: &mut World, projectile: Entity, owner: Option<Entity>
         level_event(world, at, event, 0);
     }
     play_level_sound(world, None, at, &config.sound, -1);
-    push_actors(world, owner, &config, centre);
+    push_actors(world, owner, config, centre);
     let thrower = owner.filter(|owner| world.get::<Player>(*owner).is_some());
     let allowed = match thrower {
         Some(player) => may(world, player, Ability::DoorsAndSwitches),
@@ -147,7 +158,7 @@ pub(super) fn burst(world: &mut World, projectile: Entity, owner: Option<Entity>
             .is_none_or(|rules| rules.mob_griefing),
     };
     if config.toggles_blocks && allowed {
-        work_blocks(world, &config, projectile, centre);
+        work_blocks(world, config, source, centre);
     }
 }
 

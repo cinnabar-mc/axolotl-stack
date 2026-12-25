@@ -15,8 +15,10 @@ def extras() -> dict:
     rows = tomllib.loads((REPO / 'docs/parity/blocks.toml').read_text(encoding='utf-8'))
     blocks = sorted(row.removeprefix('minecraft:') for row in rows if row.startswith('minecraft:') and '/' not in row)
     given = {name.removeprefix('minecraft:') for name in json.loads((MEASURED / 'give_items.json').read_text(encoding='utf-8'))['given']}
+    # The blocks behind the hidden items named `item.<block>`.
+    hidden = {name.removeprefix('minecraft:item.') for name in json.loads((MEASURED / 'item_blocks.json').read_text(encoding='utf-8'))['not_given'] if name.startswith('minecraft:item.')}
     if os.environ.get('BLOCKS') != 'all':
-        blocks = [name for name in blocks if name not in given or name in KNOWN]
+        blocks = [name for name in blocks if name not in given or name in KNOWN or name in hidden]
     if only := os.environ.get('ONLY'):
         blocks = only.split(',')
     blocks = [name for name in blocks if name not in os.environ.get('WITHOUT', '').split(',')]

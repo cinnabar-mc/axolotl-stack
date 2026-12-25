@@ -7,6 +7,7 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::spawning::portal::emerge;
 use crate::world::block_entity::BlockEntity;
 use crate::world::rules::GameRules;
+use jolyne::valentine::McpePacketData;
 use zuri_nbt::{NBTTag, tag};
 
 const BLAZE: &str = "minecraft:blaze";
@@ -119,6 +120,34 @@ fn a_blaze_spawner_brings_blazes_to_a_player_near() {
     for (case, change) in quiet.into_iter().enumerate() {
         assert!(changed(change).is_empty(), "case {case}");
     }
+}
+
+/// The clients near hear of the cage each time mobs came out of it, and of
+/// nothing while none come.
+#[test]
+fn a_spawner_that_brought_mobs_says_so() {
+    let (mut server, mut rx) = caged(Dimension::Nether, &holding(BLAZE), 82);
+    let (mut told, mut brought) = (0, 0);
+    for _ in 0..2000 {
+        server.tick();
+        let events = std::iter::from_fn(|| rx.try_recv().ok())
+            .filter(|packet| {
+                matches!(&packet.data, McpePacketData::BlockEventPacket(event)
+                    if (event.event_type, event.event_value) == (1, 0)
+                        && event.block_position.x == CAGE.x
+                        && event.block_position.y == CAGE.y
+                        && event.block_position.z == CAGE.z)
+            })
+            .count();
+        let came = mobs(&mut server);
+        for (mob, ..) in &came {
+            server.ecs.world_mut().despawn(*mob);
+        }
+        assert_eq!(events, usize::from(!came.is_empty()));
+        told += events;
+        brought += came.len();
+    }
+    assert!(told >= 2, "{told} times, {brought} mobs");
 }
 
 /// It stops at six around it. (The mobs are kept where they are.)

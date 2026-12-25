@@ -30,24 +30,33 @@ tick. A failure names the seed, the tick, its steps, and where the items were an
 | Long run | `cargo test -p unastar --lib nothing_is_doubled_or_lost_in_a_long_run -- --ignored --nocapture`; `CONSERVATION_SEED`, `_RUNS` and `_STEPS` change it |
 | Lists for BDS, each with what it leads to here | `cargo test -p unastar --lib write_down_what_the_steps_lead_to -- --ignored --nocapture`; `CONSERVATION_OUT` is the folder, `CONSERVATION_LIST` plays a list from a file instead |
 
-It does not play brewing, looms, smithing, bows, endermen, creative mode, real storage or a kill of the server; the tests of
+It does not play brewing, looms, smithing, endermen, creative mode, real storage or a kill of the server; the tests of
 the autosave have kills. A reload leaves mobs somebody rides or leads as they are. The test holds the despawn timer back and
 does not count loot, tools or experience. It breaks blocks with the event an approved break sends, and moves players by `/tp`, not by movement input. The generator does not see what its steps lead to, so part of them
 do nothing; the end of a run says how many of each kind could be done.
 
-### Item paths of other branches
+### What the lists reach, and what not
 
-The lists have steps for them already. A server without the feature refuses the summon, and the steps find nobody; they work
-from the merge on that brings it. None was in `join/wave-3` when this was written.
+| Path | Steps |
+|---|---|
+| Villager trades | A farmer; `use-on`, then `trade 0` to `2`. Lost payment alone looks like a trade's price to the count; the engine refuses it (`a_trade_that_leaves_its_output_is_refused`) |
+| Mounts | A tame donkey, llama and trader llama get a chest, are ridden and opened |
+| Wandering trader | It is summoned as a scheduled one and brings its llamas. They are tamed, and `use-on led:NAME`, the nearest mob on the lead of the one with that name tag, gives them a chest. It never leaves in the random play, because it only does so with every player more than 24 blocks away; `finds/trader_leaves.steps` has that |
+| Vehicles | A chest boat is ridden, led and opened, a hopper minecart opened. Chest minecarts are missing |
+| Mobs that take items | Piglin, allay, fox and copper golem, which has a copper chest to empty; an armor stand is given things and broken |
+| Mob buckets, hives | An axolotl, a full hive. No fish: they need water in the room |
+| Paintings | Hung on the west wall, at which every second trident is thrown and every second bow shot |
+| Bows | An arrow that hits somebody is used up, all others are counted. No crossbows and no tipped arrows |
 
-| Path | Steps | Left to do when it is joined |
-|---|---|---|
-| Villager trades (#175) | A farmer; `use-on`, then `trade 0` to `2`, paid from the inventory from the offers the server sent | Nothing. Lost payment alone looks like a trade's price to the count; the engine refuses it (`a_trade_that_leaves_its_output_is_refused`) |
-| Mount chests (#169, #174) | A tame donkey gets a chest and a saddle, is ridden and opened | A slot the count misses shows as a loss: add its component to `census.rs` |
-| Chest boats, hopper minecarts (`feat/vehicles-2`) | Boat ridden and opened, minecart opened, both beside items on the ground | The same |
-| Mob buckets (#153, #177) | An axolotl is taken with a water bucket and put down again | Fish have no steps: they need water in the room |
-| Hives (#179) | Bottles and shears on a full hive; a honey bottle counts as its bottle | Honeycomb is not counted |
-| Command and structure block copies (`feat/operator-blocks`) | None | Creative operators copy on purpose, so there is nothing to conserve. Whether anybody else gets such a copy needs a test of its own |
+**Missing**, each with what it needs first:
+
+- Crafters, composters and cauldrons use up what is put in, and what a crafter makes can be of no counted kind. The count has to
+  take what lies in them as possibly lost in the tick they work.
+- Brewing stands: a recipe of counted items for a bottle, and time.
+- Portals: a second dimension beside the room, and a count over both.
+- A chunk that unloads during the play: the room has no storage behind it. The random test of the autosave does this with mobs.
+- Frames with maps, farming villagers: what grows has to be allowed to appear.
+- Copies of command and structure blocks: creative operators copy on purpose, so there is nothing to conserve.
 
 ## The same steps on BDS
 
@@ -73,7 +82,7 @@ half does the same, in `requests.rs`.
 | `click X Y Z FACE` | Use the held item on a block | `use-on X Y Z FACE` |
 | `hit X Y Z` | Begin to break a block and stop | `action start` and `action abort` in one input |
 | `break X Y Z` | The block is broken now | `mine X Y Z FACE PREDICT`, but BDS takes its time: give Haste 255, begin earlier, and measure how much |
-| `use-on NAME`, `attack NAME` | Use the held item on, or hit, the mob with that name tag | `interact-named`, `attack-named` |
+| `use-on NAME`, `attack NAME` | Use the held item on, or hit, the mob with that name tag; `led:NAME` is the nearest one on that mob's lead | `interact-named`, `attack-named`; `led:` is **missing** |
 | `use`, `finish-use`, `let-go` | Item use in the air, and the two kinds of release | `use`, `consume`, `release-item` |
 | `select N` | Hold hotbar slot N | `select N` |
 | `close` | Close the open screen | `close-inventory` closes any window it saw open |
@@ -159,6 +168,8 @@ chunk loaded when the set-up fills it.
 | A chest that a piston moves is blown up | It was gone with all it held; now a blast leaves a block in motion, which lands | Unknown, D21 | `a_chest_in_motion_outlasts_a_blast` |
 | A player that dies in a boat or minecart | Its seat has its feet inside the floor. Everything it carried, and its experience, fell from there out of the world. Found from seed 12 of batch 4. A mob sits less deep and lost things only when a piston pushed it further down (seed 3) | Unknown, D22 | `a_player_that_dies_in_a_boat_drops_everything_above_the_floor` |
 | A boat on a lead that breaks | The lead was gone with it. Found from seeds 3, 4, 8, 9 and 13 of batch 4 | Unknown, D22 | `a_boat_that_breaks_leaves_its_lead` |
+| A trident that hits a mob right before a wall | It kept its way and speed for the rest of the tick, up to 4 blocks, whatever was behind the mob, and fell out of the world behind the wall. Found from seeds 4 and 9 of batch 4; 8, 12 and 13 lost a trident too and were not traced. Now the tick ends where it hit, and it falls down there | Unknown, D23 | `a_trident_that_hits_a_mob_at_a_wall_stays_before_the_wall` |
+| A wandering trader that gets into a boat in the tick it appears | It brought its llamas from the seat, which is lower than the floor: they fell out of the world on their leads. A chicken's egg started there too | Unknown, D24 | `a_trader_in_a_boat_brings_its_llamas_above_the_floor` |
 | A piston lets a block down on a mob | It pushed the mob through the floor, and the mob fell out of the world with what it carried. Found by the long runs from seeds 100, 104, 107, 109 and 110. Now the push ends at the blocks in its way | Unknown | `a_piston_pushes_no_mob_through_the_floor` |
 | A mob beside a wall that was saved, summoned or teleported there | Its position is a 32-bit float, which can put it further into the wall than the collision tolerated, so it walked through. Found from seed 102 | Unlikely | `a_mob_at_a_wall_does_not_leave_through_it` |
 | A connection task that panics | The player stayed in the world and its account taken until a restart; now its end is reported like any other | No | `a_connection_task_that_panics_still_says_goodbye` |

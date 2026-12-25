@@ -198,6 +198,8 @@ fn a_borrowed_target_goal_goes_by_each_mobs_follow_range() {
         )>();
         let cow = still(&mut a, COW, home + DVec3::X * 12.0);
         a.ticks(1);
+        // A creaking has one health.
+        a.world().entity_mut(mob).insert(Health::new(100.0));
         let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(cow));
         combat::hurt_mob(a.world(), mob, blow);
         a.ticks(2);

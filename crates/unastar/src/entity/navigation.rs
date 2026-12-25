@@ -277,8 +277,8 @@ pub(crate) struct NavigationScratch {
 /// to every swept corridor, including endpoint connectors. Centre-line support
 /// must cover the entire edge (at endpoint heights or between them); forbidden
 /// support touching the swept footprint also rejects the edge conservatively.
-/// A valid geometric route is required even when start and goal share a cell.
-/// No nearest-reachable target or unchecked straight-line fallback is returned.
+/// [`find_weighed_path`] where a step costs its length only.
+#[cfg(test)]
 pub(crate) fn find_walk_path(
     blocks: &impl BlockSource,
     body: &PhysicsBody,
@@ -286,6 +286,24 @@ pub(crate) fn find_walk_path(
     scratch: &mut NavigationScratch,
     output: &mut WalkNavigation,
     permitted: impl Fn(u32, WalkBlockRole) -> bool,
+) -> WalkPathOutcome {
+    find_weighed_path(blocks, body, request, scratch, output, permitted, |_, _| {
+        0.0
+    })
+}
+
+/// A valid geometric route is required even when start and goal share a cell.
+/// No nearest-reachable target or unchecked straight-line fallback is returned.
+/// A step to some feet costs its length and what `weigh` adds for it, zero or
+/// more.
+pub(crate) fn find_weighed_path(
+    blocks: &impl BlockSource,
+    body: &PhysicsBody,
+    request: WalkPathRequest,
+    scratch: &mut NavigationScratch,
+    output: &mut WalkNavigation,
+    permitted: impl Fn(u32, WalkBlockRole) -> bool,
+    weigh: impl Fn(DVec3, WalkMovement) -> f64,
 ) -> WalkPathOutcome {
     output.clear();
     scratch.nodes.clear();
@@ -412,7 +430,7 @@ pub(crate) fn find_walk_path(
                 if closed {
                     continue;
                 }
-                let cost = walked + from.distance(to);
+                let cost = walked + from.distance(to) + weigh(to, point.movement);
                 let node = match known {
                     Some(k) if cost + EPSILON < search.scratch.nodes[k].cost => {
                         let node = &mut search.scratch.nodes[k];

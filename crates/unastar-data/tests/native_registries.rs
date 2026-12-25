@@ -1,6 +1,9 @@
 //! Consumer-visible identity checks against pinned BDS 1.26.51 measurements.
 
-use unastar_data::{biomes, blocks, items};
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+use unastar_data::{biomes, blocks, give, items};
 
 #[test]
 fn block_lookup_uses_1_26_51_palette_ordinals() {
@@ -72,6 +75,35 @@ fn item_class_stack_limits_and_inventory_capabilities_come_from_corrections() {
     assert!(!items::get("minecraft:stone").unwrap().allow_offhand);
     assert!(items::get("minecraft:carved_pumpkin").unwrap().head);
     assert!(items::get("minecraft:zombie_head").unwrap().head);
+}
+
+/// `/give @s <item> 65` to an empty inventory on BDS, for every item `/give`
+/// knows: the count in the first slot is the stack size of what it hands out.
+/// The name of an old group (`boat`) hands out another item (`oak_boat`), so
+/// the size of the group's own entry is never seen.
+#[test]
+fn every_item_stacks_as_bds_gives_it() {
+    #[derive(Deserialize)]
+    struct Measured {
+        stack_size: BTreeMap<String, u8>,
+        gives_instead: BTreeMap<String, String>,
+    }
+    let bds: Measured =
+        serde_json::from_str(include_str!("../data/measured/stack_sizes.json")).unwrap();
+    let given = &give::vanilla().given;
+    assert!(given.keys().eq(bds.stack_size.keys()));
+    let mut wrong = Vec::new();
+    for (name, &size) in &bds.stack_size {
+        let item = bds.gives_instead.get(name).unwrap_or(name);
+        let ours = items::get(item).map(|item| item.max_stack_size);
+        if ours != Some(size) || given[name].item != *item {
+            wrong.push(format!(
+                "/give {name}: BDS {size} of {item}, ours {ours:?} of {}",
+                given[name].item
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]

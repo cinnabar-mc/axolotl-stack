@@ -36,11 +36,19 @@ fn direction_of(face: u8) -> Option<i32> {
 }
 
 pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
-    let hit = direction_of(click.face)?;
-    let broad = (hit - click.int(DIRECTION)) % 2 == 0;
+    const TOP: u8 = 1;
+    let direction = click.int(DIRECTION);
+    // A click on the top of a standing one rings it too.
+    let hit = if click.face == TOP {
+        direction
+    } else {
+        direction_of(click.face)?
+    };
+    let broad = (hit - direction) % 2 == 0;
     let rings = match click.block.state_value(click.state, "attachment") {
-        Some(StateValue::Str("hanging")) => true,
         Some(StateValue::Str("standing")) => broad,
+        _ if click.face == TOP => false,
+        Some(StateValue::Str("hanging")) => true,
         _ => !broad,
     };
     if !rings {

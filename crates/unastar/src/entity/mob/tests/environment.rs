@@ -635,7 +635,7 @@ fn mobs_follow_a_player_up_scaffolding() {
         let mob = a.adult(identifier, DVec3::new(8.5, SURFACE, 12.5));
         if ["minecraft:fox", "minecraft:rabbit"].contains(&identifier) {
             // Neither would come by itself.
-            super::row_facets::borrow_hunt(&mut a, mob, "minecraft:endermite");
+            super::row_facets::borrow_hunt(&mut a, mob, "minecraft:zombie");
         }
         let climbs = identifier != "minecraft:zombie";
         assert_eq!(

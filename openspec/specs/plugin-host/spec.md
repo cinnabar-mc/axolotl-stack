@@ -157,6 +157,32 @@ Evidence: crates/unastar/src/plugin/manager.rs (`HostPlayer` and `host::Host` im
 
 Evidence: crates/unastar/src/server/game/forms.rs, crates/unastar/src/server/game/forms/tests.rs, crates/unastar/src/plugin/manager.rs (`show_form`)
 
+### Requirement: Plugins show things to one player
+The `player` resource SHALL have typed calls for toasts, data-driven screens and their data, shapes, volumes, sounds, texture shifts, rendering settings, overrides of actor properties, script messages, presence and party cookies. Each SHALL send its packet to that player alone, after the call returned and in the order asked.
+
+#### Scenario: Data before its screen
+- **WHEN** a plugin changes data and opens a screen in one callback
+- **THEN** the player is sent the data first, counted by the host
+
+Evidence: crates/unastar/src/plugin/manager.rs, crates/unastar/src/plugin/manager/shown/tests.rs, crates/unastar/src/server/game/shown.rs
+
+### Requirement: What a plugin shows is checked and bounded
+The host MUST check each value of those calls before anything is sent: finite numbers inside bounds, texts and lists of a bounded length, ids the server gave, property values the actor's definition allows. A wrong value MUST return an error and send nothing; it MUST NOT trap the plugin or end a session. What the server remembers of a player's data stores and volumes MUST be bounded.
+
+#### Scenario: A number that is none
+- **WHEN** a plugin draws a shape at a position that is not a number
+- **THEN** the call returns an error that names the position, and the player is sent nothing
+
+#### Scenario: A value a property does not take
+- **WHEN** a plugin overrides a property with a value its definition does not allow
+- **THEN** the call returns an error and the player is sent nothing
+
+#### Scenario: Endless names
+- **WHEN** a plugin changes data under a new store name again and again
+- **THEN** only the first 64 stores of a player are kept and sent
+
+Evidence: crates/unastar/src/plugin/manager/shown.rs, crates/unastar/src/plugin/manager/shown/tests.rs
+
 ### Requirement: Form answers are checked
 The host MUST call `on-form-response` exactly once for a form while its player is online, on the plugin that showed it and no other, with `answered` and the JSON, `closed`, or `busy` when the client had another screen open and never showed the form. An answer MUST reach the plugin only when it answers that form: a button it has, a number inside a slider, one of its options, a text of at most 4,096 characters, one value for each line. Any other answer counts as closed.
 

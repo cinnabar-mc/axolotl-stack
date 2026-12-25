@@ -68,7 +68,13 @@ fn stability_at(blocks: &impl BlockSource, pos: IVec3) -> Option<i32> {
 fn stability(blocks: &impl BlockSource, pos: IVec3) -> Option<i32> {
     let mut least = match stability_at(blocks, pos - IVec3::Y) {
         Some(below) => below,
-        None if full_face(blocks, pos, Face::Down) => 0,
+        None if full_face(blocks, pos, Face::Down)
+            || blocks
+                .block_at(pos - IVec3::Y)
+                .is_some_and(|below| blocks.registry().is(below, BlockId::CAULDRON)) =>
+        {
+            0
+        }
         None => UNHELD,
     };
     for side in SIDES {
@@ -95,26 +101,12 @@ fn is_checked(entry: &BlockEntry, state: u32) -> bool {
     entry.state_value(state, "stability_check") == Some(StateValue::Byte(1))
 }
 
-/// The scaffolding `state` as it is stored when it is set at `pos`: with its
-/// stability there.
+/// The scaffolding `state` as it is stored when it is set or placed at `pos`:
+/// with its stability there. A player may place one that nothing holds; it falls
+/// (`block_clicks.json`).
 pub(crate) fn set(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry, state: u32) -> u32 {
     let stability = stability(blocks, pos).unwrap_or_else(|| stored(entry, state));
     with(entry, state, stability, is_checked(entry, state))
-}
-
-/// The scaffolding a player places at `pos`: refused where neither the block
-/// below nor scaffolding beside it could hold it. One a step too far out from
-/// what holds the others is placed, and falls.
-pub(crate) fn placed(
-    blocks: &impl BlockSource,
-    pos: IVec3,
-    entry: &BlockEntry,
-    state: u32,
-) -> Option<u32> {
-    let next = set(blocks, pos, entry, state);
-    let reached =
-        stored(entry, next) < UNHELD || SIDES.iter().any(|side| is_scaffold(blocks, pos + *side));
-    reached.then_some(next)
 }
 
 /// Where scaffolding clicked onto scaffolding at `clicked` goes: on top of its

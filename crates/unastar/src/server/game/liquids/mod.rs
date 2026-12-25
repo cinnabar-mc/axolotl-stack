@@ -63,8 +63,8 @@ pub(crate) mod live;
 mod tests;
 
 pub(crate) use live::{
-    Poured, drain, note_change, place_source, send_layer, soak_powder, soaked_state, stops_falling,
-    take_source, tick_liquids,
+    Poured, drain, left, note_change, place_source, resume, send_layer, soak_powder, soaked_state,
+    stops_falling, take_source, tick_liquids,
 };
 
 /// Game ticks from a water wake to its tick.
@@ -304,6 +304,14 @@ impl Liquids {
     fn rank(&mut self, chunk: (i32, i32)) -> u32 {
         let rng = &mut self.rng;
         *self.ranks.entry(chunk).or_insert_with(|| rng.r#gen())
+    }
+
+    /// Every position that waits and the ticks it still does.
+    fn left(&self) -> Vec<(IVec3, u64)> {
+        self.pending
+            .iter()
+            .map(|(pos, due)| (*pos, due.saturating_sub(self.now)))
+            .collect()
     }
 
     /// Schedule a tick of the liquid at `pos` `delay` ticks from now (one
