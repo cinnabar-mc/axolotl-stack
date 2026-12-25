@@ -211,6 +211,42 @@ mod tests {
         assert_covers::<FillMode>();
     }
 
+    /// A fill over water changes the block layer only for the viewers, as BDS
+    /// answers `/setblock` there: the client keeps or drops the water itself.
+    #[test]
+    fn a_fill_into_water_sends_no_liquid_layer() {
+        use bevy_ecs::system::RunSystemOnce;
+        use jolyne::valentine::McpePacketData;
+        let mut h = Harness::new();
+        let player = h.player("Op", true);
+        h.view_chunk(player);
+        for x in 1..=3 {
+            place(&mut h, x, 63, 1, "minecraft:water");
+        }
+        h.sent(player);
+        assert!(h.run(player, "/fill 1 63 1 3 63 1 oak_slab").is_success());
+        h.world()
+            .run_system_once(crate::server::broadcast::broadcast_block_updates)
+            .unwrap();
+        let mut slabs = 0;
+        for packet in h.sent(player) {
+            match packet {
+                McpePacketData::UpdateBlockPacket(update) => assert_eq!(update.layer, 0),
+                McpePacketData::UpdateSubChunkBlocksPacket(update) => {
+                    slabs += update.blocks_changed.blocks_changed_standards.len();
+                    assert!(update.blocks_changed.blocks_changed_extras.is_empty());
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(slabs, 3);
+        assert_eq!(
+            crate::server::game::blocks::layer_at(h.world(), IVec3::new(2, 63, 1)),
+            Some(state("minecraft:water")),
+            "the slab keeps the water"
+        );
+    }
+
     fn count(h: &mut Harness, min: IVec3, max: IVec3, name: &str) -> usize {
         let wanted = state(name);
         let mut n = 0;

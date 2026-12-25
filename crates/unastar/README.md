@@ -1209,7 +1209,7 @@ later tick. An update takes each dust's level from the outputs as they stand (an
 the dust), then the new outputs of repeaters (delay, pulse stretching, locking), comparators
 (compare, subtract, block and container readings), torches (burnout) and observers, then the
 blocks power acts on: lamps, doors, trapdoors, fence gates, copper bulbs, hoppers (locked),
-dispensers, droppers, crafters (`triggered_bit` only) and powered and activator rails. Which
+dispensers, droppers, crafters and powered and activator rails. Which
 blocks conduct, cut climbing dust and let dust climb are measured per block
 (`unastar_data::redstone`). Levers and buttons switch through `block_use.rs`. Not modelled:
 tripwires pressed by actors, target blocks, daylight measurement, sculk
