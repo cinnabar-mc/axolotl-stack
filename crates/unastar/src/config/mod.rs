@@ -38,6 +38,7 @@ pub struct UnastarConfig {
     pub world: WorldConfig,
     pub players: PlayerStorageConfig,
     pub gameplay: GameplayConfig,
+    pub autosave: AutosaveConfig,
     #[serde(alias = "spawn")]
     pub spawn_rules: Vec<SpawnRule>,
 }
@@ -49,6 +50,7 @@ impl Default for UnastarConfig {
             world: WorldConfig::default(),
             players: PlayerStorageConfig::default(),
             gameplay: GameplayConfig::default(),
+            autosave: AutosaveConfig::default(),
             spawn_rules: vec![SpawnRule::default()],
         }
     }
@@ -140,6 +142,13 @@ impl UnastarConfig {
         self.gameplay.validate()?;
         if !(1..=9).contains(&self.server.compression_level) {
             return Err("`server.compression_level` must be 1..=9".into());
+        }
+        if self.autosave.saves_per_tick < 1 {
+            return Err(
+                "`autosave.saves_per_tick` must be >= 1 (set `autosave.interval_seconds = 0` to \
+                 turn the periodic save off)"
+                    .into(),
+            );
         }
         if let crate::world::WorldBounds::Rect {
             min_x,
@@ -243,6 +252,28 @@ impl Default for ServerConfigFile {
             compression_level: 4,
             operators: Vec::new(),
             allow_list: false,
+        }
+    }
+}
+
+/// Saving while the server runs (`crate::server::autosave`). Both values are
+/// unastar's own, not BDS's (docs/decisions/0073-autosave-in-budgeted-passes.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AutosaveConfig {
+    /// Seconds (of 20 ticks) between the end of one save pass and the start
+    /// of the next; 0 turns the periodic save off.
+    pub interval_seconds: u32,
+    /// Chunks copied for saving per tick at most, except for the last tick of
+    /// a pass.
+    pub saves_per_tick: u32,
+}
+
+impl Default for AutosaveConfig {
+    fn default() -> Self {
+        Self {
+            interval_seconds: 60,
+            saves_per_tick: 4,
         }
     }
 }
@@ -365,11 +396,17 @@ impl PlayerDataStore {
         let contents =
             toml_edit::ser::to_string_pretty(state).map_err(PlayerDataError::Serialize)?;
 
-        tokio::fs::write(&path, contents)
-            .await
-            .map_err(|source| PlayerDataError::Write { path, source })?;
-
-        Ok(())
+        // Replaced in one step: a crash leaves the old file or the new one. Not
+        // synced: the tick waits for it when a player leaves, and a join does
+        // without a file it cannot read.
+        let target = path.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::storage::level::replace_file_unsynced(&target, contents.as_bytes())
+        })
+        .await
+        .map_err(std::io::Error::other)
+        .and_then(|written| written)
+        .map_err(|source| PlayerDataError::Write { path, source })
     }
 }
 
@@ -377,6 +414,21 @@ impl PlayerDataStore {
 pub struct PlayerLastPosition {
     pub dimension: i32,
     pub location: SpawnLocation,
+}
+
+impl From<&crate::storage::PlayerData> for PlayerLastPosition {
+    fn from(data: &crate::storage::PlayerData) -> Self {
+        Self {
+            dimension: data.dimension,
+            location: SpawnLocation {
+                x: data.position[0] as f32,
+                y: data.position[1] as f32,
+                z: data.position[2] as f32,
+                yaw: data.rotation[0],
+                pitch: data.rotation[1],
+            },
+        }
+    }
 }
 
 #[derive(Debug, Error)]
