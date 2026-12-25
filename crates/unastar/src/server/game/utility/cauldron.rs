@@ -7,7 +7,8 @@
 //!
 //! Not captured: powder snow, which goes like the other buckets; a water
 //! bottle adding two levels; and one liquid poured onto another, which
-//! empties the cauldron (public reference, minecraft.wiki "Cauldron").
+//! empties the cauldron (public reference, minecraft.wiki "Cauldron"); and a
+//! dyed shulker box losing its colour to as much water as a bottle takes.
 //! Cauldrons of an older world that hold a potion or dyed water are left
 //! alone: potions and dyes are not here yet.
 
@@ -35,6 +36,8 @@ const GLASS_BOTTLE: &str = "minecraft:glass_bottle";
 const POTION: &str = "minecraft:potion";
 
 const EXPLODE: i32 = 3501;
+/// Mojang's published event for washing armour, for want of one for boxes.
+const CLEAN: i32 = 3503;
 const FILL_WATER: i32 = 3506;
 const TAKE_WATER: i32 = 3507;
 
@@ -76,6 +79,9 @@ fn is_mixed(actor: &tag::Compound) -> bool {
 pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     let held = click.held.as_ref()?;
     let level = click.int(LEVEL);
+    if let Some(washed) = crate::server::game::containers::washed(world, held) {
+        return wash(world, click, level, washed);
+    }
     let holds = match click.block.state_value(click.state, LIQUID) {
         Some(StateValue::Str(name)) if level > 0 => {
             LIQUIDS.iter().find(|liquid| liquid.name == name)
@@ -130,6 +136,28 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
         sound(world, centre(click.pos), "bottle.fill", -1);
     }
     exchange(world, click.player, Some(back));
+    Some(true)
+}
+
+/// Water washes the colour off a dyed shulker box; `None` without enough of it
+/// (the box is then placed against the cauldron).
+fn wash(world: &mut World, click: &Click, level: i32, washed: ItemStack) -> Option<bool> {
+    let water = &LIQUIDS[0];
+    let holds_water = matches!(
+        click.block.state_value(click.state, LIQUID),
+        Some(StateValue::Str(name)) if name == water.name
+    );
+    if !holds_water || level < BOTTLE {
+        return None;
+    }
+    if is_mixed(&actor(world, click.pos, TEMPLATE)?) {
+        return Some(false);
+    }
+    set_contents(world, click, (water, level - BOTTLE));
+    let over = 0.375 + 0.125 * f64::from(level);
+    let at = click.pos.as_dvec3() + DVec3::new(0.5, over, 0.5);
+    level_event(world, at, CLEAN, PLAIN_COLOUR);
+    exchange(world, click.player, Some(washed));
     Some(true)
 }
 

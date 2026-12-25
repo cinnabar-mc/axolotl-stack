@@ -14,15 +14,12 @@
 //! elsewhere; a player's spawn point is saved with its player record.
 
 use crate::command::prelude::*;
+use crate::dimension::Dimension;
 use crate::entity::player_life::respawn::{
     PlayerSpawnPoint, WorldSpawn, spawn_position_packet, standing_in,
 };
-use crate::server::game::ServerConfigResource;
 use jolyne::valentine::SetSpawnPositionPacket;
 use jolyne::valentine::types::EnumsSpawnPositionType;
-
-/// The Overworld, the only dimension spawns can be set in.
-const OVERWORLD: i32 = 0;
 
 overloads! {
     pub enum SetWorldSpawnArgs for "setworldspawn" {
@@ -41,7 +38,7 @@ overloads! {
 
 pub fn run_setworldspawn(ctx: &mut CommandContext<'_>, args: SetWorldSpawnArgs) -> CommandResult {
     let SetWorldSpawnArgs::Set { spawn_point } = args;
-    if dimension(ctx.world) != OVERWORLD {
+    if ctx.source.dimension != Dimension::Overworld {
         return failure!("commands.setworldspawn.wrongDimension");
     }
     let block = ctx.position(spawn_point).floor().as_ivec3();
@@ -62,14 +59,16 @@ pub fn run_setworldspawn(ctx: &mut CommandContext<'_>, args: SetWorldSpawnArgs) 
 pub fn run_spawnpoint(ctx: &mut CommandContext<'_>, args: SpawnPointArgs) -> CommandResult {
     let SpawnPointArgs::Set { player, spawn_pos } = args;
     let players = ctx.players(player.as_ref())?;
-    if dimension(ctx.world) != OVERWORLD {
+    if ctx.source.dimension != Dimension::Overworld {
         return failure!("commands.spawnpoint.wrongDimension");
     }
     let block = ctx.position(spawn_pos).floor().as_ivec3();
     for &player in &players {
-        ctx.world
-            .entity_mut(player)
-            .insert(PlayerSpawnPoint::at(standing_in(block)));
+        ctx.at(player, |world, player| {
+            world
+                .entity_mut(player)
+                .insert(PlayerSpawnPoint::at(standing_in(block)));
+        });
         ctx.send(
             player,
             spawn_packet(EnumsSpawnPositionType::Playerrespawn, block),
@@ -106,7 +105,9 @@ pub fn run_clearspawnpoint(
     let ClearSpawnPointArgs::Clear { player } = args;
     let players = ctx.players(player.as_ref())?;
     for &player in &players {
-        ctx.world.entity_mut(player).remove::<PlayerSpawnPoint>();
+        ctx.at(player, |world, player| {
+            world.entity_mut(player).remove::<PlayerSpawnPoint>();
+        });
     }
     let output = match players.as_slice() {
         [player] => CommandOutput::success(
@@ -120,12 +121,6 @@ pub fn run_clearspawnpoint(
         ),
     };
     Ok(output.with_count(players.len()))
-}
-
-fn dimension(world: &World) -> i32 {
-    world
-        .get_resource::<ServerConfigResource>()
-        .map_or(OVERWORLD, |config| config.0.world.dimension)
 }
 
 fn spawn_packet(kind: EnumsSpawnPositionType, block: IVec3) -> SetSpawnPositionPacket {

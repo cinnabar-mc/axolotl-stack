@@ -14,6 +14,7 @@ use crate::command::prelude::*;
 use crate::entity::mob::npc::Npc;
 use crate::entity::mob::npc::dialogue::{OpenedBy, in_ticking_range, keep_scene, put_scene, send};
 use crate::entity::mob::npc::scenes::{DialogueScenes, Scene};
+use crate::world::scoreboard::PlayerUniqueId;
 
 overloads! {
     pub enum DialogueArgs for "dialogue" {
@@ -33,12 +34,20 @@ pub fn run(ctx: &mut CommandContext<'_>, args: DialogueArgs) -> CommandResult {
                 Some(tag) => Some(find_scene(ctx.world, &tag)?),
                 None => None,
             };
-            let (near, far): (Vec<Entity>, Vec<Entity>) = players
-                .into_iter()
-                .partition(|&player| in_ticking_range(ctx.world, player, npc));
-            for &player in &near {
-                send(ctx.world, player, npc, scene.clone(), OpenedBy::Command);
-            }
+            // Nobody in another dimension is in range.
+            let (near, far): (Vec<ActorRef>, Vec<ActorRef>) =
+                players.into_iter().partition(|player| {
+                    player.dimension() == npc.dimension()
+                        && npc.world(ctx.world).is_some_and(|world| {
+                            in_ticking_range(world, player.entity(), npc.entity())
+                        })
+                });
+            ctx.at(npc, |world, npc| {
+                for player in &near {
+                    let scene = scene.clone();
+                    send(world, player.entity(), npc, scene, OpenedBy::Command);
+                }
+            });
             if far.is_empty() {
                 return success!("commands.dialogue.success", ctx.names(&near));
             }
@@ -60,12 +69,14 @@ pub fn run(ctx: &mut CommandContext<'_>, args: DialogueArgs) -> CommandResult {
             let npc = the_npc(ctx, &npc)?;
             let scene = find_scene(ctx.world, &scene)?;
             let Some(players) = players else {
-                put_scene(ctx.world, npc, &scene);
+                ctx.at(npc, |world, npc| put_scene(world, npc, &scene));
                 return success!("commands.dialogue.changeSuccess");
             };
             let players = ctx.players(Some(&players))?;
             for &player in &players {
-                keep_scene(ctx.world, npc, player, &scene.tag);
+                if let Some(player) = ctx.get::<PlayerUniqueId>(player).copied() {
+                    ctx.at(npc, |world, npc| keep_scene(world, npc, player, &scene.tag));
+                }
             }
             success!(
                 "commands.dialogue.changePerPlayerSuccess",
@@ -76,13 +87,13 @@ pub fn run(ctx: &mut CommandContext<'_>, args: DialogueArgs) -> CommandResult {
 }
 
 /// The one NPC `target` names.
-fn the_npc(ctx: &mut CommandContext<'_>, target: &Target) -> Result<Entity, CommandOutput> {
+fn the_npc(ctx: &mut CommandContext<'_>, target: &Target) -> Result<ActorRef, CommandOutput> {
     let found = ctx.entities(Some(target)).map_err(|mut output| {
         output.add_failure("commands.dialogue.npcNotFound", vec![]);
         output
     })?;
     match found[..] {
-        [npc] if ctx.world.get::<Npc>(npc).is_some() => Ok(npc),
+        [npc] if ctx.get::<Npc>(npc).is_some() => Ok(npc),
         [_] => failure!("commands.dialogue.noNpcComponent"),
         _ => failure!("commands.dialogue.tooManyNPCs"),
     }

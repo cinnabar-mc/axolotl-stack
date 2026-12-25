@@ -51,7 +51,6 @@ use crate::entity::mob::life::hearing;
 use crate::entity::mob::state::Dead;
 use crate::entity::projectile::ProjectileFlight;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::{BlockChanged, ChunkData, world_to_chunk_coords};
 
 /// How far the best listener hears, in blocks: calibrated sensors and mobs.
@@ -432,7 +431,7 @@ fn watch_chunks(
     let kind = |state| registry.0.block_id(state).and_then(SculkKind::of);
     let chunk = &chunk.inner;
     let mut found = HashMap::new();
-    for bottom in (MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16).step_by(16) {
+    for bottom in chunk.block_bounds().step_by(16) {
         if !chunk.section_may_contain(bottom, |state| kind(state).is_some()) {
             continue;
         }

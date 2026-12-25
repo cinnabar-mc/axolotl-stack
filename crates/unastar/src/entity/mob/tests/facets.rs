@@ -213,7 +213,11 @@ impl Arena {
     }
 
     pub(super) fn set_block(&mut self, pos: IVec3, name: &str) {
-        let state = block(name);
+        self.set_state(pos, block(name));
+    }
+
+    /// Write a block state into its chunk, without block updates.
+    pub(super) fn set_state(&mut self, pos: IVec3, state: u32) {
         let world = self.world();
         let (cx, cz) = crate::world::ecs::world_to_chunk_coords(pos.x, pos.z);
         let chunk = world
@@ -479,6 +483,7 @@ fn listed_mobs_jump_a_block_to_reach_a_stroll_target() {
         ZOMBIE_VILLAGER,
         PIGLIN,
         BRUTE,
+        "minecraft:copper_golem",
         ZOGLIN,
         HOGLIN,
         "minecraft:polar_bear",

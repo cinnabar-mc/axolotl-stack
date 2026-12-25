@@ -14,8 +14,9 @@ use super::villager::fire;
 use crate::entity::components::{
     GameMode, OffhandSlot, PlayerInput, PlayerState, Rotation, Velocity,
 };
+use crate::entity::definition::components::MovementConfig;
 use crate::entity::mob::components::ravager::KnockbackRoarGoal;
-use crate::entity::mob::components::{MeleeAttackGoal, MovementConfig, RandomStrollGoal};
+use crate::entity::mob::components::{MeleeAttackGoal, RandomStrollGoal};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::*;
 use crate::entity::riding::riders_of;

@@ -11,9 +11,11 @@
 //! below, elsewhere the brightness ramp at the feet minus 0.5 (raw
 //! brightness 12 or more passes); for a monster 0.5 minus the ramp (raw
 //! brightness 11 or less passes). A monster must also be dark enough: raw
-//! brightness below 8 at its feet and no block light there. The zombie horse,
-//! a monster by its spawn rule, runs the animals' check: BDS 1.26.51 spawned it
-//! at block light 1 and 7 (`unastar-data/data/measured/light/spawns.json`). A slime spawns
+//! brightness below 8 at its feet and no more block light there than its
+//! dimension allows (`DimensionRules::monster_block_light`: none in the
+//! Overworld). The zombie horse, a monster by its spawn rule, runs the animals'
+//! check: BDS 1.26.51 spawned it at block light 1 and 7
+//! (`unastar-data/data/measured/light/spawns.json`). A slime spawns
 //! only in a slime chunk (`super::slime_chunk`), below
 //! `SLIME_CHUNK_MAX_FEET_Y`; its swamp-surface spawning is not modelled.
 //! A water mob (the fish, the squids) must have its feet in water and has the
@@ -34,11 +36,11 @@ use glam::IVec3;
 
 use super::rules::BlockSet;
 use super::slime_chunk::is_slime_chunk;
+use crate::dimension;
 use crate::entity::mob::constants::{
     ANIMAL_GRASS_WALK_TARGET, ANIMAL_WALK_TARGET_OFFSET, MAGMA_BLOCK, MAGMA_WALK_TARGET,
     MOB_WALK_TARGET, MONSTER_SPAWN_BRIGHTNESS_LIMIT, MONSTER_WALK_TARGET_BASE,
-    OVERWORLD_BRIGHTNESS_RAMP, SLIME_CHUNK_MAX_FEET_Y, SPAWN_REFUSING_BLOCKS, SPAWN_UNSAFE_GROUND,
-    SPAWN_WITHER_ROSE,
+    SLIME_CHUNK_MAX_FEET_Y, SPAWN_REFUSING_BLOCKS, SPAWN_UNSAFE_GROUND, SPAWN_WITHER_ROSE,
 };
 use crate::entity::mob::native::SpawnClass;
 use crate::entity::systems::physics::BlockSource;
@@ -109,18 +111,20 @@ impl NativeSpawnBlocks {
         } else {
             brightness(world, feet)
         };
+        let rules = dimension::rules(world);
         if class == SpawnClass::Monster
-            && (raw >= MONSTER_SPAWN_BRIGHTNESS_LIMIT || block_light(world, feet) > 0)
+            && (raw >= MONSTER_SPAWN_BRIGHTNESS_LIMIT
+                || block_light(world, feet) > rules.monster_block_light)
         {
             return false;
         }
-        self.walk_target(class, ground, raw) >= 0.0
+        self.walk_target(class, ground, rules.brightness_of(raw)) >= 0.0
     }
 
-    /// The class's walk-target value at a block with raw brightness `raw`
-    /// above the block `ground` (never magma here: it refused the spawn).
-    fn walk_target(&self, class: SpawnClass, ground: u32, raw: u8) -> f32 {
-        class_walk_target(class, self.grass.contains(ground), false, raw)
+    /// The class's walk-target value at a block with `brightness` above the
+    /// block `ground` (never magma here: it refused the spawn).
+    fn walk_target(&self, class: SpawnClass, ground: u32, brightness: f32) -> f32 {
+        class_walk_target(class, self.grass.contains(ground), false, brightness)
     }
 }
 
@@ -132,17 +136,16 @@ fn in_water(world: &World, feet: IVec3) -> bool {
         .is_some_and(|liquid| liquid.kind == crate::registry::block::LiquidKind::Water)
 }
 
-/// The native walk-target value of a class at a block with raw brightness
-/// `raw`, `grass` when a grass block is below it and `magma` when magma is
+/// The native walk-target value of a class at a block with `brightness` (0 to
+/// 1), `grass` when a grass block is below it and `magma` when magma is
 /// below it and the mob is not fire immune.
-fn class_walk_target(class: SpawnClass, grass: bool, magma: bool, raw: u8) -> f32 {
-    let ramp = OVERWORLD_BRIGHTNESS_RAMP[usize::from(raw.min(15))];
+fn class_walk_target(class: SpawnClass, grass: bool, magma: bool, brightness: f32) -> f32 {
     match class {
         SpawnClass::Mob | SpawnClass::Slime | SpawnClass::Water => MOB_WALK_TARGET,
         SpawnClass::Animal if grass => ANIMAL_GRASS_WALK_TARGET,
         SpawnClass::Animal | SpawnClass::Monster if magma => MAGMA_WALK_TARGET,
-        SpawnClass::Animal => ramp + ANIMAL_WALK_TARGET_OFFSET,
-        SpawnClass::Monster => MONSTER_WALK_TARGET_BASE - ramp,
+        SpawnClass::Animal => brightness + ANIMAL_WALK_TARGET_OFFSET,
+        SpawnClass::Monster => MONSTER_WALK_TARGET_BASE - brightness,
     }
 }
 
@@ -157,23 +160,24 @@ pub fn walk_target_value(world: &World, class: SpawnClass, fire_immune: bool, po
         class,
         is("minecraft:grass_block"),
         !fire_immune && is(MAGMA_BLOCK),
-        brightness(world, pos),
+        dimension::rules(world).brightness_of(brightness(world, pos)),
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entity::mob::constants::OVERWORLD_BRIGHTNESS_RAMP;
 
     #[test]
     fn walk_targets_split_the_brightness_ramp_at_twelve() {
         let blocks = NativeSpawnBlocks::default();
-        for raw in 0..=15u8 {
-            let monster = blocks.walk_target(SpawnClass::Monster, 0, raw) >= 0.0;
-            let animal = blocks.walk_target(SpawnClass::Animal, 0, raw) >= 0.0;
+        for (raw, brightness) in OVERWORLD_BRIGHTNESS_RAMP.into_iter().enumerate() {
+            let monster = blocks.walk_target(SpawnClass::Monster, 0, brightness) >= 0.0;
+            let animal = blocks.walk_target(SpawnClass::Animal, 0, brightness) >= 0.0;
             assert_eq!(monster, raw <= 11, "monster at raw {raw}");
             assert_eq!(animal, raw >= 12, "animal at raw {raw}");
-            assert!(blocks.walk_target(SpawnClass::Mob, 0, raw) >= 0.0);
+            assert!(blocks.walk_target(SpawnClass::Mob, 0, brightness) >= 0.0);
         }
     }
 }

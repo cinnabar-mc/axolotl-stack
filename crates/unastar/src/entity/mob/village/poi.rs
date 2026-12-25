@@ -25,7 +25,6 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::registry::collision::block_collision_boxes;
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::{BlockChanged, ChunkData, ChunkManager, world_to_chunk_coords};
 
 /// Columns read for points in one tick.
@@ -351,8 +350,7 @@ impl PointsOfInterest {
         }
         self.columns_read += 1;
         let mut points = Vec::new();
-        'column: for section in 0..SUBCHUNK_COUNT as i32 {
-            let bottom = MIN_Y + section * 16;
+        'column: for bottom in data.inner.block_bounds().step_by(16) {
             if !data
                 .inner
                 .section_may_contain(bottom, |state| self.kind(state).is_some())

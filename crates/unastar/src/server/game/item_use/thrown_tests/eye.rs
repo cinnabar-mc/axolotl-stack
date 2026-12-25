@@ -4,8 +4,10 @@ use jolyne::valentine::McpePacketData;
 
 use super::*;
 use crate::entity::components::{GameMode, ItemEntityStack, MainInventory};
+use crate::entity::projectile::eye::Strongholds;
 use crate::item::test_support::stack;
 use crate::server::game::capture_replay::FEET;
+use crate::world::ecs::world_to_chunk_coords;
 
 const EYE: &str = "minecraft:ender_eye";
 const SIGNAL: &str = "minecraft:eye_of_ender_signal";
@@ -37,6 +39,27 @@ fn a_thrown_eye_rises_and_ends() {
         h.tick();
     }
     assert!(actors(&mut h, SIGNAL).is_empty());
+}
+
+/// With a stronghold far to the east, an eye flies east and up, 12 blocks along
+/// at most.
+#[test]
+fn an_eye_points_to_the_nearest_stronghold() {
+    let mut h = server();
+    let feet = FEET.floor().as_ivec3();
+    let from = world_to_chunk_coords(feet.x, feet.z);
+    let strongholds = Strongholds::knowing(from, (from.0 + 1000, from.1));
+    h.world().insert_resource(strongholds);
+    use_item(&mut h, stack(EYE, 1));
+    let signal = actors(&mut h, SIGNAL)[0];
+    for _ in 0..30 {
+        h.tick();
+    }
+    let at = h.world().get::<Position>(signal).unwrap().0;
+    let along = at.x - FEET.x;
+    assert!((6.0..13.0).contains(&along), "{along}");
+    assert!((at.z - FEET.z).abs() < 0.5, "{}", at.z - FEET.z);
+    assert!(at.y > FEET.y + 2.0, "{}", at.y);
 }
 
 /// Every eye either drops as an item or shatters, most of them drop.

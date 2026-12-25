@@ -302,8 +302,8 @@ fn spawned_mob_event(world: &World, player: Entity, actor: &str) {
     ));
 }
 
-/// `minecraft:spawn_egg_interaction`: the mob's own spawn egg spawns a baby
-/// of its kind at its position (the `entity_born` path).
+/// `minecraft:spawn_egg_interaction`: the mob's own spawn egg spawns its baby
+/// (`life::breeding::egg_baby`) at its position (the `entity_born` path).
 fn spawn_baby_from_egg(
     world: &mut World,
     player: Entity,
@@ -329,11 +329,17 @@ fn spawn_baby_from_egg(
     if !own_egg {
         return false;
     }
-    let identifier = std::sync::Arc::clone(&kind.0.identifier);
-    let Some(position) = world.get::<Position>(target).map(|p| p.0) else {
+    let own = std::sync::Arc::clone(&kind.0.identifier);
+    let (Some(identifier), Some(position)) = (
+        crate::entity::mob::life::breeding::egg_baby(world, target),
+        world.get::<Position>(target).map(|p| p.0),
+    ) else {
         return false;
     };
-    let coat = crate::entity::mob::life::breeding::egg_coat(world, target);
+    // A baby of another kind has none of its parent's coats.
+    let coat = (identifier == own)
+        .then(|| crate::entity::mob::life::breeding::egg_coat(world, target))
+        .flatten();
     let inherited = Inherited {
         groups: [coat.as_deref(), None, None],
         owner: None,

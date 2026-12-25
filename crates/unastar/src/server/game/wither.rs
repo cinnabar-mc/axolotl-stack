@@ -17,10 +17,11 @@ use glam::{DVec3, IVec3};
 use super::blocks::write_block;
 use super::golems::{DIRECTIONS, clear_away};
 use super::{block_actors, block_update};
+use crate::dimension::build_range;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
-use crate::world::chunk::{MIN_Y, blocks::AIR};
+use crate::world::chunk::blocks::AIR;
 use crate::world::rules::Difficulty;
 
 const WITHER: &str = "minecraft:wither";
@@ -65,7 +66,8 @@ fn built_at(blocks: &impl BlockSource, skull: IVec3, whole: bool) -> Option<[IVe
 
 /// Whether a wither may be built with a skull at `pos`.
 fn allowed(world: &World, pos: IVec3) -> bool {
-    pos.y >= MIN_Y + 2 && world.get_resource::<Difficulty>() != Some(&Difficulty::Peaceful)
+    pos.y >= build_range(world).start + 2
+        && world.get_resource::<Difficulty>() != Some(&Difficulty::Peaceful)
 }
 
 /// A block was placed at `pos`: when it is the skull that completes a wither,

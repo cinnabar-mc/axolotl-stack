@@ -20,7 +20,7 @@ use jolyne::valentine::types::{
 };
 use jolyne::valentine::{McpePacket, UpdateBlockPacket, UpdateSubChunkBlocksPacket};
 
-use super::{LiquidStates, LiquidTarget, Liquids};
+use super::{LiquidStates, LiquidTarget, Liquids, evaporate};
 use crate::entity::components::PlayerSession;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -149,6 +149,7 @@ impl UpdateTarget for Live<'_> {
             });
         }
         crate::server::game::block_update::coral::changed(self.0, pos, false);
+        crate::server::game::bubbles::changed(self.0, pos);
     }
 
     fn pop(&mut self, pos: IVec3, state: u32) {
@@ -204,7 +205,9 @@ fn start_engine(world: &mut World) -> bool {
     let Some(states) = world.get_resource::<LiquidStates>().cloned() else {
         return false;
     };
-    world.insert_resource(Liquids::new(states));
+    let mut liquids = Liquids::new(states);
+    liquids.lava = crate::dimension::rules(world).lava;
+    world.insert_resource(liquids);
     true
 }
 
@@ -278,19 +281,28 @@ fn with_engine<R>(
     )
 }
 
+/// What became of the liquid of a bucket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Poured {
+    /// Its source is there.
+    Placed,
+    /// It went up in steam, and changed nothing.
+    Evaporated,
+}
+
 /// What a filled bucket does at `pos` (the block the liquid goes into):
 /// water goes into the liquid layer of a block that holds water; otherwise
 /// the source replaces air, a liquid, or a block the liquid would break.
 /// The source then wakes (it flows 5 or 30 ticks later) and its neighbours
-/// hear of the change. Returns `false`, changing nothing, when the source
-/// cannot go there.
-pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> bool {
+/// hear of the change. Water where it does not last ([`evaporate`]) goes the
+/// moment it could be placed; the caller sounds [`evaporate::fizz`]. Returns
+/// `None`, changing nothing, when the source cannot go there.
+pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> Option<Poured> {
     if !registry_ready(world) {
-        return false;
+        return None;
     }
-    let Some(state) = world.block_at(pos) else {
-        return false;
-    };
+    let state = world.block_at(pos)?;
+    let evaporates = kind == LiquidKind::Water && evaporate::evaporates(world);
     let registry = world.registry().clone();
     let air = *crate::world::chunk::blocks::AIR;
     let source_state = match kind {
@@ -302,11 +314,12 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> b
         && super::holds_water(&registry, state);
     if in_layer {
         if blocks::layer_at(world, pos).is_some_and(|layer| layer != air) {
-            return false;
+            return None;
         }
-        let Some(chunk) = blocks::store_layer(world, pos, source_state) else {
-            return false;
-        };
+        if evaporates {
+            return Some(Poured::Evaporated);
+        }
+        let chunk = blocks::store_layer(world, pos, source_state)?;
         let stored = blocks::Stored {
             chunk,
             block: state,
@@ -322,7 +335,10 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> b
                 Some(unastar_data::liquids::Reaction::Breaks(_))
             );
         if !replaceable {
-            return false;
+            return None;
+        }
+        if evaporates {
+            return Some(Poured::Evaporated);
         }
         if state != air && registry.liquid_state(state).is_none() {
             match kind {
@@ -334,7 +350,7 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> b
         crate::server::game::block_update::world_changed(world, pos, false);
     }
     wake_placed(world, pos);
-    true
+    Some(Poured::Placed)
 }
 
 /// What an empty bucket does at `pos`: take a still source there (the block
@@ -369,13 +385,18 @@ pub(crate) fn take_source(world: &mut World, pos: IVec3) -> Option<LiquidKind> {
         layer: Some(air),
     };
     send_layer(world, &stored, pos);
-    crate::server::game::block_update::world_changed(world, pos, false);
+    if registry.is(state, BlockId::BUBBLE_COLUMN) {
+        // Nothing is left of it without its water.
+        blocks::set_block(world, pos, air, false);
+    } else {
+        crate::server::game::block_update::world_changed(world, pos, false);
+    }
     Some(liquid.kind)
 }
 
-/// A source was just put at `pos` by a bucket: it ticks after its delay
+/// A source was just put at `pos` by a bucket or broken ice: it ticks after its delay
 /// (lava touching water hardens at once).
-fn wake_placed(world: &mut World, pos: IVec3) {
+pub(super) fn wake_placed(world: &mut World, pos: IVec3) {
     if !start_engine(world) {
         return;
     }
@@ -466,6 +487,37 @@ fn flush(world: &mut World) {
                     let _ = session.send(packet.clone());
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::game::capture_replay::Replay;
+    use crate::world::chunk::blocks::{STONE, WATER};
+
+    /// What the engine puts into a bubble column (lava that hardened) ends the
+    /// bubbles above it, as any other block does.
+    #[test]
+    fn a_block_the_liquids_make_ends_a_bubble_column() {
+        let mut h = Replay::new();
+        let floor = IVec3::new(3, -61, 0);
+        for up in 1..=4 {
+            h.set(floor + IVec3::Y * up, "minecraft:water");
+        }
+        h.set(floor, "minecraft:soul_sand");
+        let bubbles = |h: &mut Replay, up| {
+            let world = h.world();
+            let state = world.block_at(floor + IVec3::Y * up).unwrap();
+            world.registry().is(state, BlockId::BUBBLE_COLUMN)
+        };
+        assert!((1..=4).all(|up| bubbles(&mut h, up)));
+        Live(h.world()).write(floor + IVec3::Y * 2, *STONE);
+        assert!(bubbles(&mut h, 1));
+        for up in 3..=4 {
+            let above = h.world().block_at(floor + IVec3::Y * up);
+            assert_eq!(above, Some(*WATER));
         }
     }
 }

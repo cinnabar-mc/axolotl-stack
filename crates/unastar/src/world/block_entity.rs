@@ -427,10 +427,16 @@ impl BlockEntity {
                         recipe.block
                     ))
                 })?;
-            unastar_packs::nbt::Tag::Compound(std::collections::BTreeMap::from([(
-                "id".into(),
-                unastar_packs::nbt::Tag::String(id.into()),
-            )]))
+            use unastar_packs::nbt::Tag;
+            let mut fields =
+                std::collections::BTreeMap::from([("id".into(), Tag::String(id.into()))]);
+            if let Some((exit, _)) = recipe.data.gateway_exit {
+                // As BDS 1.26.51 saves one. It has no mark for an exact exit.
+                let exit = [exit.x, exit.y, exit.z].map(Tag::Int);
+                fields.insert("ExitPortal".into(), Tag::List(exit.into()));
+                fields.insert("Age".into(), Tag::Int(0));
+            }
+            Tag::Compound(fields)
         };
         let compiled = unastar_packs::block_entity::compile(
             recipe.block,
@@ -839,6 +845,27 @@ mod tests {
                 BlockEntity::from_network_nbt(actor.network_nbt().clone()).unwrap();
             }
         }
+    }
+
+    /// A gateway of the outer End still leads to the middle once it is Bedrock's.
+    #[test]
+    fn a_generated_gateway_keeps_its_exit() {
+        let mut actor = BlockEntity::generated_java(
+            [-861, 66, -913],
+            "minecraft:end_gateway",
+            BlockEntityData {
+                gateway_exit: Some((
+                    unastar_noise::features::blocks::BlockPos::new(100, 50, 0),
+                    true,
+                )),
+                ..BlockEntityData::NONE
+            },
+        );
+        actor.convert_to_bedrock().unwrap();
+        let fields = actor.bedrock_compound().unwrap().unwrap();
+        let int = |value| NBTTag::Int(zuri_nbt::tag::Int(value));
+        let exit = zuri_nbt::tag::List(vec![int(100), int(50), int(0)]);
+        assert_eq!(fields.0.get("ExitPortal"), Some(&NBTTag::List(exit)));
     }
 
     #[test]

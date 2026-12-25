@@ -123,6 +123,12 @@ pub struct NativeTraits {
     pub imitates: bool,
     /// The happy ghast class heals by itself (`mob::life::happy_ghast`).
     pub happy_ghast: bool,
+    /// The class lives in a shell on the side of a block (`mob::life::shulker`).
+    pub shell: bool,
+    /// Gravity does not move the class although its summon carries
+    /// `HAS_GRAVITY`: the shulker, whose summon alone among the living has no
+    /// spawn velocity either, and the end crystal (provisional).
+    pub floats: bool,
     /// Where the class sees from, as a share of its box height
     /// (`mob::ai::sensing`).
     pub eye_height_ratio: f64,
@@ -340,6 +346,8 @@ impl NativeTraits {
             ActorType::Parrot => Some(PARROT_DANCE),
             _ => None,
         };
+        let shell = matches!(actor_type, ActorType::Shulker);
+        let floats = matches!(actor_type, ActorType::Shulker | ActorType::EnderCrystal);
         let eye_height_ratio = eye_height_ratio(actor_type);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
@@ -420,6 +428,8 @@ impl NativeTraits {
                 dance,
                 imitates,
                 happy_ghast,
+                shell,
+                floats,
                 eye_height_ratio,
             },
             _ => Self {
@@ -430,12 +440,14 @@ impl NativeTraits {
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
-                    // Those of the bee, the breeze, the happy ghast and the
-                    // parrot are measured (their BDS 1.26.51 summons).
+                    // Those of the bee, the breeze, the ender dragon, the happy
+                    // ghast and the parrot are measured (their BDS 1.26.51
+                    // summons).
                     ActorType::Bee
                     | ActorType::Blaze
                     | ActorType::Breeze
                     | ActorType::CopperGolem
+                    | ActorType::EnderDragon
                     | ActorType::Ghast
                     | ActorType::HappyGhast
                     | ActorType::IronGolem
@@ -475,6 +487,8 @@ impl NativeTraits {
                 dance,
                 imitates,
                 happy_ghast,
+                shell,
+                floats,
                 eye_height_ratio,
             },
         }
@@ -489,6 +503,7 @@ impl AttackSounds {
                 | ActorType::Breeze
                 | ActorType::Ghast
                 | ActorType::Llama
+                | ActorType::Shulker
                 | ActorType::SnowGolem
                 | ActorType::TraderLlama
                 | ActorType::Wither
@@ -582,17 +597,26 @@ impl SpawnClass {
             | A::Allay
             | A::Bat
             | A::CopperGolem
+            // The mobs of the Nether but for skeletons and endermen, and the
+            // silverfish: only pack rules ask for light (provisional: BDS
+            // 1.26.51's own checks for them are not measured). Blazes and
+            // silverfish have no pack rule and come from spawners.
+            | A::Blaze
+            | A::Ghast
             | A::Hoglin
+            | A::MagmaCube
+            | A::Piglin
+            | A::Silverfish
+            | A::Strider
+            | A::ZombiePigman
             | A::Npc
             // Provisional: it spawns in any light (Minecraft Wiki).
             | A::SulfurCube
             | A::SnowGolem
-            // The strider's check is not measured: taken to be the plain
-            // mob's, its rule asks for lava (provisional). So are the camel
-            // husk's and the pillager's, whose rules ask for the dark.
+            // So are the checks of the camel husk and the pillager, whose rules
+            // ask for the dark (provisional).
             | A::CamelHusk
             | A::Pillager
-            | A::Strider
             | A::Villager => Self::Mob,
             A::Bee
             // The armadillo's, camel's, mooshroom's, parrot's, polar bear's and

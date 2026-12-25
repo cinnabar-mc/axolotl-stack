@@ -43,6 +43,7 @@ use parking_lot::Mutex;
 use uuid::Uuid;
 use valentine::bedrock::codec::{BedrockCodec, BedrockSized, NbtCompoundBody};
 
+use crate::dimension::ActorRef;
 use crate::storage::PlayerData;
 
 /// Player colours (ARGB) in the order BDS 1.26.51 hands them out (21 players
@@ -166,10 +167,10 @@ pub fn free_colour(taken: impl IntoIterator<Item = u32>) -> u32 {
 ///
 /// It also knows which session plays with which account ([`Self::lease`]).
 #[derive(Resource, Debug, Clone, Default)]
-pub struct OnlineRoster(Arc<Mutex<Online>>);
+pub struct OnlineRoster(Arc<Mutex<Accounts>>);
 
 #[derive(Debug, Default)]
-struct Online {
+struct Accounts {
     colours: BTreeMap<u64, u32>,
     /// The session each account is joining, playing or leaving with.
     accounts: HashMap<Uuid, u64>,
@@ -374,14 +375,36 @@ pub fn before_start_game(
     ]
 }
 
+/// A player online, in whatever dimension.
+#[derive(Clone, Copy)]
+pub struct Online<'w> {
+    /// The world the player is in. If that is not the current one, it holds
+    /// the player's components but no server-wide resource.
+    pub world: &'w World,
+    pub player: Entity,
+    pub entry: &'w RosterEntry,
+}
+
+impl Online<'_> {
+    pub fn actor(&self) -> ActorRef {
+        ActorRef::of(self.world, self.player)
+    }
+}
+
 /// Every online player with its entry, in join order (unique ids are
 /// handed out in session order).
-pub fn online(world: &World) -> Vec<(Entity, &RosterEntry)> {
-    let Some(mut query) = world.try_query::<(Entity, &RosterEntry)>() else {
-        return Vec::new();
-    };
-    let mut online: Vec<(Entity, &RosterEntry)> = query.iter(world).collect();
-    online.sort_by_key(|(entity, entry)| (entry.unique_id(), *entity));
+pub fn online(world: &World) -> Vec<Online<'_>> {
+    let mut online = Vec::new();
+    for world in crate::dimension::worlds(world) {
+        if let Some(mut query) = world.try_query::<(Entity, &RosterEntry)>() {
+            online.extend(query.iter(world).map(|(player, entry)| Online {
+                world,
+                player,
+                entry,
+            }));
+        }
+    }
+    online.sort_by_key(|online| (online.entry.unique_id(), online.player));
     online
 }
 

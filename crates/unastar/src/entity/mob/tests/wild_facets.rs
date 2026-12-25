@@ -413,7 +413,6 @@ fn wild_animals_die_as_their_definitions_say() {
             }
             STRIDER => assert_eq!(Vec::from_iter(drops), ["minecraft:string"]),
             PANDA => assert_eq!(Vec::from_iter(drops), ["minecraft:bamboo"]),
-            STRIDER => assert_eq!(Vec::from_iter(drops), ["minecraft:string"]),
             _ => assert!(drops.is_empty(), "{identifier}: {drops:?}"),
         }
     }

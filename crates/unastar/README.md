@@ -289,6 +289,46 @@ breaking, placing, using blocks, opening containers and hurting that a player's 
 include, and ends what a player was doing with one it loses. Difficulty and game mode can be changed from
 the settings screen by players who may run `/difficulty` and `/gamemode`.
 
+## Dimensions
+
+A server that runs the Overworld (`world.dimension = 0`, the default) can run the Nether and the End beside it. Each is an
+ECS world of its own (`src/dimension/`, decision 0102): its blocks, block timers and actors, while the clock, the weather,
+the rules, the scoreboard, permissions and the player list are the server's. A dimension is made when something first
+enters it and sleeps while it has no player, no chunk and no ticking area. With `world.dimension = 1` or `2` the server
+runs that one dimension, as before; any other number is refused.
+
+`[world.nether]` and `[world.the_end]` switch a dimension off (`enabled = false`) or give it a `generator` and `bounds` of
+its own. Without them the two match the Overworld: Java-style terrain has the Java-style Nether and End of its seed, and the
+Nether's bounds are an eighth of the Overworld's.
+
+Players change dimension with `/tp` to an actor there or `/execute in nether run tp`, and come back to the Overworld when they
+die elsewhere (`src/dimension/travel/`). A player stays where it is until the column it goes to is loaded, then moves between two
+ticks with everything it has: open windows close and give back what they held, first. Its client is told in the order of
+BDS 1.26.51 and answers with `ChangeDimensionAck`; until then its inputs do not count, and nothing hurts it before the
+acknowledgement or the end of its loading screen. A player that disconnects on the way is saved on the side it is on, and
+joins there again as long as the server runs that dimension and a spawn rule asks for the previous position.
+
+Nether portals (`src/dimension/portal/`) follow BDS 1.26.51: a fire lights an obsidian frame of 2 x 3 to 21 x 21, a survival
+player waits 80 ticks in it and a creative one none, and it comes out of the nearest lit portal within 128 blocks of its place
+divided or multiplied by 8. Without one, a portal is built within 16 blocks. The world database keeps the lit portals under
+BDS's key `portals`. A server without the Nether lights none.
+
+End portals open with the twelfth eye of ender, in a ring whose frames all face its middle, and lead at once to a platform
+at (100, 50, 0) in the End that every arrival makes new. The exit portal leads home, to where the player would respawn, with
+its health and everything it has. The first time the client shows the credits, and the player waits for it (`ShowCredits`).
+An End gateway is a block with an actor that names its exit, as in BDS's worlds. One without an exit looks for the outer
+islands when somebody first goes in, 1,024 blocks out and at most 32 chunks, and builds the gateway back; until the exit is
+loaded the traveller stands in the gateway. A thrown eye of ender flies towards the nearest stronghold of a Java-style
+Overworld, which is looked for on a thread of its own.
+
+Mobs, items, experience orbs, primed TNT and thrown things go through at once when the other side has a portal within reach;
+only players have one built. A mob goes as its saved record plus its effects, fuse and the like, at most 64 actors a tick, and
+does not go back before it has been outside. A zombified piglin comes out of an Overworld portal now and then.
+
+An ender pearl knows its thrower by the player's unique id: it pulls whoever threw it, after a death, a rejoin or a trip to
+the Nether and back, but nobody in another dimension and nobody after a restart. It keeps its chunk in memory, and bubbles
+over soul sand hold it up, so stasis chambers work.
+
 ## World Generation
 
 `[world.generator]` selects the generator; new configs default to Java-style terrain:
@@ -1037,6 +1077,25 @@ one it is angriest at. Its anger at players is saved. No capture shows a shrieke
 catalyst or a warden at work, only the warden's summon; their parity rows list the
 values taken from Java Edition and the Minecraft Wiki.
 
+The shulker sits in its shell on the side of a block (`mob::life::shulker`). Its
+summon matches BDS and its health, goals, colours and shot are the pack's; what the
+shell does (which side holds it, looking around, armour while shut, teleporting,
+multiplying) follows Java Edition and is provisional, as is the flight of its bullet
+(`entity::projectile::homing`), which finds its target one axis at a time. An end
+crystal (`entity::end_crystal`) goes off by its definition's `on_hurt`. One hit marks
+it and a system sets off the marked ones, at most eight a tick, so a field of them
+goes one after the other without recursion. The same hit tells the dragon it heals
+(`entity::dragon::crystal_destroyed`).
+
+The ender dragon (`entity::dragon`) has phases and a flight of its own, not goals over a
+path. The fight around it (`entity::dragon::fight`) is a resource of the End's world: the
+first arrival (towers, crystals, closed exit portal, dragon), a death (open portal,
+gateway, one egg, 12,000 experience once), and the respawn by four crystals. Towers,
+gateways, the portal, a respawn, a perch and three deaths are compared with BDS 1.26.51
+(`testdata/`, made by `tools/bds-sweep/dragon_fixture.py`). It is saved as BDS's `TheEnd`
+record, so a fight goes on in either server. After a crash the exit portal that is built
+decides ([decision 0132](../../docs/decisions/0132-the-built-exit-portal-decides-after-a-crash.md)).
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
@@ -1280,7 +1339,8 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
 | `/tickingarea` | Only areas of the world's own dimension load; preloaded areas load like any other, at once and after what players need, and mobs spawn in an area only near a player | One dimension per world; when BDS loads areas is not measured |
 | `/clone`, `/structure` | Whether BDS's `/clone` copies block-entity data, as ours does, is not measured; `/structure` saves no dropped items, plays no animation and leaves out what is not loaded | Not built |
-| `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
+| `/execute` | `in` a dimension the server does not run fails with a literal message | A server can switch the Nether and the End off |
+| `/tp` | A mob or an item sent to another dimension stays, with a literal message | Mobs and items go through portals only |
 | `/replaceitem` | What a mob puts on its head sounds above its feet, not at its snout | No head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
@@ -1573,11 +1633,13 @@ under `server/game/containers/`):
   placing it puts them back. No box goes into a box. An item carries at most
   256 KiB; the rest falls beside it
   (decision [0089](../../docs/decisions/0089-bound-what-a-dropped-shulker-box-carries.md)).
+  It stays shut while a block is in the half block its lid opens into, and a
+  cauldron's water washes its colour off (both after public references).
 - Copper chests keep their contents as they age, are waxed or scraped; the
   halves of a double chest stay the same block.
 - Dispensers and droppers fire 4 ticks after power reaches them. Dispensers
   shoot arrows and thrown items, use buckets, bone meal, flint and steel and
-  TNT, and dress a player in front; everything else pops out. Droppers feed the
+  TNT, place shulker boxes, and dress a player in front; everything else pops out. Droppers feed the
   container in front. A shot waiting while its chunk unloads is lost.
 
 Generated chests unpack their loot table the first time they are opened,
@@ -1652,7 +1714,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Lingering potions and area effect clouds | done | BDS recording, tick for tick (`thrown_tests/cloud.rs`); instant effects at half strength are a public reference |
 | Wind charges: launch, burst, spared fall, doors and buttons | done | launch from the BDS throwables capture (`thrown_tests/wind.rs`); the burst's push, blocks and fall rule are public references |
 | Firework rockets: from a block, pushing a glide, star damage | done | BDS recording of the climb and of two boosts (`thrown_tests/rocket.rs`); lifetime, star sounds and damage are public references; no crafting or crossbows |
-| Eyes of ender: rise, drop or shatter | partial | public reference; worlds have no strongholds to point to |
+| Eyes of ender: rise, drop or shatter | partial | public reference; they fly to the nearest stronghold of a Java-style Overworld, elsewhere they only rise |
 | Tridents | not done | `minecraft:thrown_trident` lacks a measured `AddActor` shape |
 | Potions and ominous bottles: drinking (32 ticks), the effects of all 47 potion data values, instant health and damage, Bad Omen, sounds, glass bottle | done | BDS item-use capture (`server/game/item_use/drink_tests.rs`); tipped arrows give theirs for an eighth of the time |
 | Effect pulses (poison, wither, regeneration on the duration before the tick), poison as a hurt, invisibility sounds, effect packet order | done | BDS item-use capture |
@@ -1817,7 +1879,7 @@ While the server runs, an autosave pass (`src/server/autosave.rs`) starts every
 unastar's own, not BDS's). It writes the loaded chunks that changed, then the
 ones with mobs, `autosave.saves_per_tick` (4) per tick. One last tick copies
 every player together with up to 64 chunks in which something changed hands
-meanwhile, so an item that moved between a player and a chest is stored once.
+meanwhile, over all dimensions, so an item that moved between a player and a chest is stored once.
 That counts for blocks and containers, for mobs that gave or took an item or
 died, and for things thrown, dropped or picked up. Until a pass has copied such
 a chunk with the players, it doesn't unload.
@@ -1871,8 +1933,8 @@ data. Contact the server operator.", logs the player's name, XUID and UUID,
 and is left in storage untouched, so no save can overwrite it with first-join
 state; the same happens when its items don't resolve. When `players.save_previous_position` is
 enabled, saves also update the per-player TOML position used by spawn rules.
-Spawn rules retain their ordering and only use saved positions in the current
-dimension.
+Spawn rules retain their ordering, and the player joins in the dimension of its
+saved position; a position in a dimension the server does not run is skipped.
 
 Level data is kept as BDS 1.26.51 keeps it (`src/storage/level/`,
 `src/world/level_data.rs`): `worlds/default/level.dat` (clock, tick count,

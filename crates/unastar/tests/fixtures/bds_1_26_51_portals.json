@@ -1,0 +1,29 @@
+{
+ "source": "BDS 1.26.51: a superflat world (seed 12345) after /setblock lit a 2 x 3 portal along x and a survival player walked through it; the world database's value under the key `portals`",
+ "key": "portals",
+ "record_hex": "0a00000a040064617461090d00506f7274616c5265636f7264730a0200000003050044696d4964000000000104005370616e0203030054705806000000030300547059c4ffffff03030054705a080000000102005861010102005a61000003050044696d4964010000000104005370616e02030300547058f1ffffff0303005470592600000003030054705affffffff0102005861000102005a6101000000",
+ "portals": [
+  {
+   "note": "lit by /setblock ... fire",
+   "dimension": 0,
+   "span": 2,
+   "low_corner": [
+    6,
+    -60,
+    8
+   ],
+   "axis": "x"
+  },
+  {
+   "note": "built by BDS for the player",
+   "dimension": 1,
+   "span": 2,
+   "low_corner": [
+    -15,
+    38,
+    -1
+   ],
+   "axis": "z"
+  }
+ ]
+}

@@ -30,7 +30,7 @@
 //! ([`random_tick`]).
 
 use std::collections::{BTreeMap, HashSet};
-use std::ops::{Range, RangeInclusive};
+use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 
 use bevy_ecs::prelude::*;
@@ -41,11 +41,12 @@ use rand::{Rng, SeedableRng};
 use super::block_update::support::{Face, face_covered};
 use super::block_update::{NEIGHBOURS, world_changed};
 use super::blocks::{set_block, write_block};
+use crate::dimension::portal::PortalWork;
+use crate::dimension::{self, FireRule};
 use crate::ecs::TickCounter;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, StateValue};
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::{
     BlockChanged, ChunkData, ChunkManager, ChunkStateFlags, by_itself, world_to_chunk_coords,
     world_to_local_coords,
@@ -197,12 +198,14 @@ impl Default for FireRandom {
 }
 
 /// Observer: every way a fire comes to be (flint, commands, explosions,
-/// other fire) starts its ticks.
+/// other fire) starts its ticks, and may light a portal
+/// ([`crate::dimension::portal`]).
 pub(crate) fn note_fire(
     changed: On<BlockChanged>,
     tick: Res<TickCounter>,
     mut random: ResMut<FireRandom>,
     mut ticks: ResMut<FireTicks>,
+    mut portals: ResMut<PortalWork>,
 ) {
     let event = changed.event();
     if BLOCKS.fire.contains(&event.new_block) {
@@ -210,6 +213,7 @@ pub(crate) fn note_fire(
             event.block_pos,
             tick.current + random.0.gen_range(TICK_DELAY),
         );
+        portals.lit(event.block_pos);
     }
 }
 
@@ -247,13 +251,11 @@ fn on_soul(blocks: &impl BlockSource, pos: IVec3) -> bool {
     )
 }
 
-/// The heights blocks can be at; above and below them the world reads as air.
-const HEIGHTS: Range<i32> = MIN_Y..MIN_Y + SUBCHUNK_COUNT as i32 * 16;
-
 /// The state a fire of `age` has at `pos`: soul fire on its blocks, else
 /// fire; `None` where fire cannot stay.
 fn fire_at(blocks: &impl BlockSource, pos: IVec3, age: i32) -> Option<u32> {
-    if !HEIGHTS.contains(&pos.y) {
+    // Above and below the build range the world reads as air.
+    if !blocks.build_range().contains(&pos.y) {
         return None;
     }
     if on_soul(blocks, pos) {
@@ -354,7 +356,12 @@ fn run_due_fires(world: &mut World) {
     }
 }
 
+/// Whether the fire at `pos` never goes out by itself: on netherrack, magma
+/// and what the packs mark, and everywhere in the End (`DimensionRules::fire`).
 fn burns_forever(world: &World, pos: IVec3) -> bool {
+    if dimension::rules(world).fire == FireRule::BurnsOn {
+        return true;
+    }
     let Some(below) = world.block_at(pos - IVec3::Y) else {
         return false;
     };

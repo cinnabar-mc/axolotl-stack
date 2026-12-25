@@ -19,7 +19,8 @@
 //! provisional: over 9 blocks ours lands after 11 ticks, the slowest BDS
 //! throw after 10, as one aimed 0.3 to 0.75 above the target's feet would.)
 //! A loaded crossbow gives its arrows its enchantments as a player's does
-//! ([`ArrowEnchants`], Multishot).
+//! ([`ArrowEnchants`], Multishot). A homing projectile (the shulker's bullet)
+//! starts and flies by rules of its own (`entity::projectile::homing`).
 //!
 //! The projectile carries the shooter as its owner and the shooter's `aux_val` (a tipped arrow's potion) as `CUSTOM_DISPLAY`. The
 //! shot sounds the unnamed [`RANGED_SHOT_SOUND`] and then the shooter's own
@@ -51,7 +52,7 @@ use crate::entity::mob::{MobKind, MobRegistry, spawn_mob_by};
 use crate::entity::projectile::enchanted::{ArrowEnchants, show_fire};
 use crate::entity::projectile::launch::set_potion;
 use crate::entity::projectile::{
-    Anchor, ArrowPotion, ProjectileConfig, ProjectileFlight, ProjectileRules, heading,
+    Anchor, ArrowPotion, ProjectileConfig, ProjectileFlight, ProjectileRules, heading, homing,
 };
 use crate::server::game::item_use::ranged::shot_yaws;
 use crate::world::rules::Difficulty;
@@ -83,6 +84,7 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
         feet,
         height,
         aim,
+        target: Some(target),
         power: config.power,
         from: None,
     };
@@ -125,6 +127,8 @@ struct Muzzle {
     height: f64,
     /// The centre of the target's box.
     aim: DVec3,
+    /// Whom a homing projectile follows.
+    target: Option<Entity>,
     /// The shooter's launch speed, if it names one.
     power: Option<f64>,
     /// Where the shot starts, instead of where the projectile's anchor says.
@@ -160,6 +164,7 @@ pub fn shoot_from(
         feet,
         height,
         aim: at,
+        target: None,
         power: None,
         from: Some(from),
     };
@@ -197,6 +202,7 @@ fn launch_shot(
         feet,
         height,
         aim,
+        target,
         power,
         from,
     } = muzzle;
@@ -286,6 +292,11 @@ fn launch_shot(
         if flaming {
             show_fire(world, projectile, true);
         }
+    }
+    if rules.homing
+        && let Some(target) = target
+    {
+        homing::begin(world, projectile, shooter, target);
     }
     // Its first viewers see it as shot, not as it was created.
     crate::entity::mob::net::network::record_spawn_state(world, projectile, Some(false));

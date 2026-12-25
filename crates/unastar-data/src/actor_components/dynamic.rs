@@ -2518,6 +2518,15 @@ pub struct WatchedBlockStates {
 #[serde(deny_unknown_fields)]
 pub struct IsCollidable {}
 
+/// `minecraft:peek`: events as the actor's shell opens and closes.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Peek {
+    pub on_close: Option<ActorDefinitionTrigger>,
+    pub on_open: Option<ActorDefinitionTrigger>,
+    pub on_target_open: Option<ActorDefinitionTrigger>,
+}
+
 /// `minecraft:rail_movement`: the actor runs on rails.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2591,11 +2600,6 @@ pub struct BreakBlocks {
     #[serde(default, deserialize_with = "super::de::one_or_many")]
     pub breakable_blocks: Vec<String>,
 }
-
-/// `minecraft:is_stunned`: the actor is stunned.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct IsStunned {}
 
 /// `minecraft:ravager_blocked`: what happens when the actor's hit is blocked.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -2743,7 +2747,6 @@ dynamic_bodies!(
     InsideBlockNotifier,
     Inventory,
     IsCollidable,
-    IsStunned,
     IsDyeable,
     ItemControllable,
     KnockbackResistance,
@@ -2775,6 +2778,7 @@ dynamic_bodies!(
     NavigationWalk,
     Npc,
     Offspring,
+    Peek,
     PushableByBlock,
     RailMovement,
     RailSensor,

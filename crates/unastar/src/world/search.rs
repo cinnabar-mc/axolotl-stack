@@ -7,15 +7,15 @@
 //! wants most of the time:
 //!
 //! ```ignore
-//! search::nearest_structure(world, Some(player), "stronghold", from, move |world, found| {
+//! search::nearest_structure(world, Some(ActorRef::of(world, player)), "stronghold", from, move |world, found| {
 //!     // Some((x, z)), or None: nothing within reach.
 //! })?;
 //! ```
 //!
 //! The thread is not one of the generation pool: see
 //! [`crate::world::generator::locate`]. A player has one search at a time and
-//! the server [`MOST`], each with an end of its own; those of a player who left
-//! are dropped.
+//! each dimension [`MOST`], each with an end of its own; those of a player who left
+//! or changed dimension are dropped.
 //!
 //! In a world whose chunks are made in the tick anyway (flat, void) a search is
 //! as cheap, so it is done at once.
@@ -30,11 +30,12 @@ use parking_lot::Mutex;
 use super::generator::ChunkPipeline;
 use super::generator::locate::{self, Conditions, Finder, Place};
 use super::{ChunkPos, WorldBounds};
+use crate::dimension::ActorRef;
 use crate::storage::WorldProvider;
 use crate::world::ecs::ChunkManager;
 use crate::world::ecs::manager::block_on_storage;
 
-/// Searches of the whole server that run or wait.
+/// Searches of one dimension that run or wait.
 const MOST: usize = 32;
 /// Java structures are assembled with deep recursion, as on the generation
 /// pool.
@@ -144,11 +145,12 @@ struct Job {
 
 struct Running {
     id: u64,
-    who: Option<Entity>,
+    who: Option<ActorRef>,
     stop: Arc<AtomicBool>,
 }
 
-/// The searches of a world.
+/// The searches of one dimension. The player one is for may be in another
+/// (`/execute in`).
 #[derive(Resource)]
 pub struct Searches {
     /// To the thread, which starts with the first search.
@@ -182,7 +184,13 @@ impl Drop for Searches {
 }
 
 impl Searches {
-    fn admit(&self, who: Option<Entity>) -> Result<(), Busy> {
+    /// Whether nothing is searched: a dimension that searches goes on ticking
+    /// to give the answer.
+    pub(crate) fn is_idle(&self) -> bool {
+        self.running.is_empty()
+    }
+
+    fn admit(&self, who: Option<ActorRef>) -> Result<(), Busy> {
         let has_one = who.is_some() && self.running.iter().any(|search| search.who == who);
         if has_one || self.running.len() >= MOST {
             return Err(Busy);
@@ -227,13 +235,14 @@ fn work_off(jobs: &Receiver<Job>, report: &Sender<(u64, Option<Then>)>) {
 
 /// Do `work` beside the ticks and call `then` with its result in a later one.
 ///
-/// `who` is the player it is for: one at a time, and none after it left. `reach`
+/// `who` is the player it is for: one at a time, and none after it
+/// left its world. `reach`
 /// says whether `work` asks for unexplored places. Where chunks are made in the
 /// tick, `work` is done at once and its result comes back with `then`, which is
 /// the caller's to use.
 pub fn run<T, F>(
     world: &mut World,
-    who: Option<Entity>,
+    who: Option<ActorRef>,
     reach: Reach,
     work: impl FnOnce(&Survey) -> T + Send + 'static,
     then: F,
@@ -273,7 +282,7 @@ where
 /// a later tick.
 pub fn nearest_structure(
     world: &mut World,
-    who: Option<Entity>,
+    who: Option<ActorRef>,
     name: &str,
     from: glam::IVec3,
     then: impl FnOnce(&mut World, Option<(i32, i32)>) + Send + 'static,
@@ -311,7 +320,7 @@ pub fn finish(world: &mut World) {
         }
     }
     let gone =
-        |world: &World, who: Option<Entity>| who.is_some_and(|who| world.get_entity(who).is_err());
+        |world: &World, who: Option<ActorRef>| who.is_some_and(|who| who.get(world).is_none());
     for (who, then) in follow {
         if let Some(then) = then
             && !gone(world, who)

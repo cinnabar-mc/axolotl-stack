@@ -99,7 +99,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
     // Lightning is no mob: it strikes and is gone (its events and name tag
     // have nothing to act on).
     if identifier == lightning::BOLT.name() {
-        if ctx.source.dimension != crate::command::Dimension::Overworld {
+        if !loaded(ctx, position) {
             return failure!("commands.summon.failed");
         }
         lightning::summon(ctx.world, position);
@@ -123,7 +123,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
         SpawnCause::Spawned
     };
     // Measured (`/execute in nether`): nothing spawns where nothing is loaded.
-    if ctx.source.dimension != crate::command::Dimension::Overworld {
+    if !loaded(ctx, position) {
         return failure!("commands.summon.failed");
     }
     if identifier == knot::IDENTIFIER {
@@ -153,6 +153,15 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
         crate::entity::definition::apply_pending_definitions(ctx.world);
     }
     success!("commands.summon.success")
+}
+
+/// Whether an actor may be put at `position`. In the Overworld it may also
+/// where nothing is loaded, and waits there for its chunk; what BDS does with
+/// one is not measured.
+fn loaded(ctx: &CommandContext<'_>, position: DVec3) -> bool {
+    let block = position.floor().as_ivec3();
+    ctx.source.dimension == crate::command::Dimension::Overworld
+        || crate::server::game::blocks::chunk_loaded(ctx.world, block)
 }
 
 /// The answer for an actor that could not be spawned.

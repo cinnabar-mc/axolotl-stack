@@ -23,12 +23,13 @@ pub fn fire(world: &mut World, mob: Entity, hit: &Hit) {
     }
 }
 
-fn run(world: &mut World, mob: Entity, trigger: &TargetTrigger, attacker: Option<Entity>) {
+/// Fire `trigger`'s event on `mob`, if `other` passes its filter.
+pub(crate) fn run(world: &mut World, mob: Entity, trigger: &TargetTrigger, other: Option<Entity>) {
     let passes = trigger.filter.as_ref().is_none_or(|filter| {
         filter.evaluate(&MobFacts {
             world,
             entity: mob,
-            other: attacker,
+            other,
         })
     });
     let (Some(event), true) = (&trigger.event, passes) else {
@@ -38,10 +39,10 @@ fn run(world: &mut World, mob: Entity, trigger: &TargetTrigger, attacker: Option
         .get::<MobKind>(mob)
         .and_then(|kind| kind.0.events.event(&event.0))
     else {
-        warn!(event = %event.0, "on_hurt names an event the mob does not define");
+        warn!(event = %event.0, "a trigger names an event the mob does not define");
         return;
     };
-    if let Err(error) = fire_event(world, mob, &handle, attacker) {
-        warn!(event = %event.0, %error, "on_hurt event failed");
+    if let Err(error) = fire_event(world, mob, &handle, other) {
+        warn!(event = %event.0, %error, "a trigger's event failed");
     }
 }

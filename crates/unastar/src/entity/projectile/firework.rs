@@ -227,6 +227,13 @@ pub struct Rocket {
     stars: Vec<Star>,
 }
 
+impl Rocket {
+    /// Whether it is on a gliding player.
+    pub fn is_ridden(&self) -> bool {
+        self.rider.is_some()
+    }
+}
+
 /// Turn a rocket that just spawned into one of `fireworks`, on `rider` or
 /// free. A summoned one has no item.
 fn fit(

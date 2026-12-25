@@ -10,7 +10,7 @@
 //! (`testdata/bds-equip-sounds.json`, `modes`).
 
 use crate::command::prelude::*;
-use crate::entity::components::{GameMode, Player, PlayerSession, RuntimeEntityId};
+use crate::entity::components::{GameMode, Player, RuntimeEntityId};
 use crate::entity::player_life::actor_data::{self, ExplicitGameMode};
 use crate::server::broadcast::add_player_game_type;
 use crate::server::game::ServerConfigResource;
@@ -69,11 +69,11 @@ pub fn run(ctx: &mut CommandContext<'_>, args: GameModeArgs) -> CommandResult {
     let mut output = CommandOutput::default();
     for &player in &players {
         ctx.notify(player, "gameMode.changed", vec![mode_name.clone()]);
-        match mode {
-            Some(mode) => set_game_mode(ctx.world, player, mode),
-            None => follow_default_game_mode(ctx.world, player),
-        }
-        if Some(player) == ctx.source.entity() {
+        ctx.at(player, |world, player| match mode {
+            Some(mode) => set_game_mode(world, player, mode),
+            None => follow_default_game_mode(world, player),
+        });
+        if Some(player) == ctx.source.actor() {
             output.add_success("commands.gamemode.success.self", vec![mode_name.clone()]);
         } else {
             output.add_success(
@@ -115,7 +115,7 @@ pub(crate) fn follow_default_game_mode(world: &mut World, player: Entity) {
 
 /// Changes the world's default game mode until the server stops (the
 /// configuration decides at every start, as for the difficulty), for the
-/// players who follow it and those who join.
+/// players who follow it, in every dimension, and those who join.
 pub(crate) fn set_default_game_mode(world: &mut World, mode: GameMode) {
     if let Some(mut config) = world.get_resource_mut::<ServerConfigResource>() {
         config.0.default_gamemode = mode;
@@ -123,12 +123,16 @@ pub(crate) fn set_default_game_mode(world: &mut World, mode: GameMode) {
     if let Some(state) = world.get_resource::<StartGameWorldState>() {
         state.set_default_game_mode(mode);
     }
-    let followers: Vec<Entity> = world
-        .query_filtered::<Entity, (With<Player>, Without<ExplicitGameMode>)>()
-        .iter(world)
-        .collect();
-    for player in followers {
-        change_game_mode(world, player, mode, false);
+    for dimension in crate::dimension::opened(world) {
+        crate::dimension::within(world, dimension, |world| {
+            let followers: Vec<Entity> = world
+                .query_filtered::<Entity, (With<Player>, Without<ExplicitGameMode>)>()
+                .iter(world)
+                .collect();
+            for player in followers {
+                change_game_mode(world, player, mode, false);
+            }
+        });
     }
 }
 
@@ -165,10 +169,7 @@ fn change_game_mode(world: &mut World, player: Entity, mode: GameMode, explicit:
         },
         tick: crate::entity::components::input_tick_of(world, player),
     };
-    let mut sessions = world.query::<&PlayerSession>();
-    for session in sessions.iter(world) {
-        let _ = session.send(game_type.clone().into());
-    }
+    crate::dimension::broadcast(world, &game_type.into());
     actor_data::send_changes(world, player, actor_data::Keys::All);
 }
 

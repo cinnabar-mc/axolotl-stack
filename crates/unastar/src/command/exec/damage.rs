@@ -63,34 +63,38 @@ pub fn run(ctx: &mut CommandContext<'_>, args: DamageArgs) -> CommandResult {
         None => None,
     };
     let cause = cause.map_or(ActorDamageCause::None, |cause| damage_cause(&cause));
-    let by_player = attacker.is_some_and(|a| ctx.world.get::<Player>(a).is_some());
+    let by_player = attacker.is_some_and(|a| ctx.get::<Player>(a).is_some());
     let knockback_from = attacker.and_then(|a| ctx.feet(a));
     let mut hurt = Vec::new();
     let mut spared = Vec::new();
     for target in targets {
-        if !can_be_hit(ctx.world, target) || never_suffocates(ctx.world, target, cause) {
-            spared.push(target);
-            continue;
-        }
-        let hit = Hit {
-            damage: amount as f32,
-            cause,
-            attacker,
-            by_player,
-            knockback_from,
-            knockback_power: KnockbackPower::DEFAULT,
-        };
-        if ctx.world.get::<Player>(target).is_some() {
-            let blocked = shield_blocks(ctx.world, target, &hit);
-            hurt_player(ctx.world, target, &hit);
-            if blocked {
-                spared.push(target);
-                continue;
+        let taken = ctx.at(target, |world, target| {
+            if !can_be_hit(world, target) || never_suffocates(world, target, cause) {
+                return false;
             }
+            // From another dimension nobody hits back or pushes.
+            let attacker = attacker.and_then(|attacker| attacker.entity_in(world));
+            let hit = Hit {
+                damage: amount as f32,
+                cause,
+                attacker,
+                by_player: by_player && attacker.is_some(),
+                knockback_from: knockback_from.filter(|_| attacker.is_some()),
+                knockback_power: KnockbackPower::DEFAULT,
+            };
+            if world.get::<Player>(target).is_none() {
+                hurt_mob(world, target, hit);
+                return true;
+            }
+            let blocked = shield_blocks(world, target, &hit);
+            hurt_player(world, target, &hit);
+            !blocked
+        });
+        if taken == Some(true) {
+            hurt.push(target);
         } else {
-            hurt_mob(ctx.world, target, hit);
+            spared.push(target);
         }
-        hurt.push(target);
     }
     if hurt.is_empty() {
         return failure!("commands.damage.failed", ctx.names(&spared));

@@ -20,6 +20,7 @@
 use crate::command::context::entity_name;
 use crate::command::prelude::*;
 use crate::command::selector::SelectorKind;
+use crate::dimension::ActorRef;
 use crate::entity::components::{Player, PlayerSession};
 use crate::server::game::client_packets::permissions::{
     Ability, access_of, announce_abilities, set_access,
@@ -131,25 +132,41 @@ impl OperatorList {
 }
 
 /// The XUID `player`'s login proved.
-fn xuid_of(world: &World, player: Entity) -> Option<&str> {
-    world
-        .get::<PlayerSession>(player)?
+fn xuid_of(world: &World, player: ActorRef) -> Option<&str> {
+    player
+        .get(world)?
+        .get::<PlayerSession>()?
         .xuid
         .as_deref()
         .filter(|xuid| !xuid.is_empty())
 }
 
 /// Whether two players are one person: the same session, or two of one
-/// account.
-pub(crate) fn same_account(world: &World, a: Entity, b: Entity) -> bool {
+/// account, in whatever dimensions they are.
+pub(crate) fn same_account(world: &World, a: ActorRef, b: ActorRef) -> bool {
     a == b || xuid_of(world, a).is_some_and(|xuid| xuid_of(world, b) == Some(xuid))
 }
 
-fn online_players(world: &mut World) -> Vec<Entity> {
-    world
-        .query_filtered::<Entity, With<Player>>()
-        .iter(world)
-        .collect()
+/// The players of every dimension.
+fn online_players(world: &World) -> Vec<ActorRef> {
+    let mut online = Vec::new();
+    for world in crate::dimension::worlds(world) {
+        if let Some(mut players) = world.try_query_filtered::<Entity, With<Player>>() {
+            online.extend(
+                players
+                    .iter(world)
+                    .map(|player| ActorRef::of(world, player)),
+            );
+        }
+    }
+    online
+}
+
+fn name_of(world: &World, player: ActorRef) -> String {
+    player
+        .world(world)
+        .map(|there| entity_name(there, player.entity()))
+        .unwrap_or_default()
 }
 
 /// Whether `target` picks its players by a name: typed, in a selector's
@@ -165,10 +182,10 @@ fn by_name(target: &Target) -> bool {
 }
 
 /// Whether somebody else online has `player`'s name.
-fn has_namesake(world: &mut World, player: Entity) -> bool {
-    let name = entity_name(world, player);
+fn has_namesake(world: &World, player: ActorRef) -> bool {
+    let name = name_of(world, player);
     online_players(world).into_iter().any(|other| {
-        !same_account(world, player, other) && entity_name(world, other).eq_ignore_ascii_case(&name)
+        !same_account(world, player, other) && name_of(world, other).eq_ignore_ascii_case(&name)
     })
 }
 
@@ -180,7 +197,7 @@ fn targets(
     ctx: &mut CommandContext<'_>,
     target: &Target,
     level: Option<PermissionLevel>,
-) -> Result<Vec<Entity>, CommandOutput> {
+) -> Result<Vec<ActorRef>, CommandOutput> {
     let players = ctx.players(Some(target))?;
     if level == Some(PermissionLevel::Operator)
         && by_name(target)
@@ -227,7 +244,9 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
         let name = ctx.name(player);
         // A custom player who may run operator commands is no operator yet, and
         // has something to lose.
-        let access = access_of(ctx.world, player);
+        let Some(access) = ctx.at(player, |world, player| access_of(world, player)) else {
+            continue;
+        };
         let nothing_to_do = if grant {
             access.level == EnumsPlayerPermissionLevel::Operator
         } else {
@@ -242,7 +261,7 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
         // lang's line to the target, sent as BDS sends its other target
         // messages; BDS sends it before the abilities.
         ctx.notify(player, &format!("{key_prefix}.message"), vec![]);
-        announce_abilities(ctx.world, player);
+        ctx.at(player, |world, player| announce_abilities(world, player));
         output.add_success(format!("{key_prefix}.success"), vec![name]);
         if let Some(lost) = lost {
             output.add_failure(lost, vec![]);
@@ -260,10 +279,10 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
 /// say about it.
 fn set_level(
     ctx: &mut CommandContext<'_>,
-    player: Entity,
+    player: ActorRef,
     level: PermissionLevel,
 ) -> Option<String> {
-    match give_level(ctx.world, player, level) {
+    match ctx.at(player, |world, player| give_level(world, player, level))? {
         Kept::InFile => None,
         Kept::NoXuid => {
             ctx.console_note(true, NOT_PERSISTED);
@@ -288,11 +307,12 @@ pub(crate) enum Kept {
 }
 
 /// Gives `player` a level: what it may do now, in every session of its
-/// account, and the level it rejoins with. The caller resends the player's
+/// account and every dimension, and the level it rejoins with. The caller resends the player's
 /// abilities.
 pub(crate) fn give_level(world: &mut World, player: Entity, level: PermissionLevel) -> Kept {
     let name = entity_name(world, player);
-    let xuid = xuid_of(world, player).map(str::to_owned);
+    let given = ActorRef::of(world, player);
+    let xuid = xuid_of(world, given).map(str::to_owned);
     let files = super::admin::server_files(world);
     let mut list = world.get_resource_or_insert_with(OperatorList::default);
     let kept = match &xuid {
@@ -313,9 +333,11 @@ pub(crate) fn give_level(world: &mut World, player: Entity, level: PermissionLev
     };
     set_access(world, player, level.into());
     for other in online_players(world) {
-        if other != player && same_account(world, player, other) {
-            set_access(world, other, level.into());
-            announce_abilities(world, other);
+        if other != given && same_account(world, given, other) {
+            other.within(world, |world, other| {
+                set_access(world, other, level.into());
+                announce_abilities(world, other);
+            });
         }
     }
     kept
@@ -460,21 +482,17 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
             // Every online player's level again, as if it joined now: one
             // the file no longer lists loses what it gave. Players without
             // an XUID are in no file and keep theirs.
-            let players: Vec<Entity> = ctx
-                .world
-                .query_filtered::<Entity, (With<Player>, With<PlayerSession>)>()
-                .iter(ctx.world)
-                .collect();
-            for player in players {
+            for player in online_players(ctx.world) {
                 let level = xuid_of(ctx.world, player).map(|xuid| {
-                    ctx.world
-                        .resource::<OperatorList>()
-                        .level(&ctx.name(player), Some(xuid))
+                    let list = ctx.world.resource::<OperatorList>();
+                    list.level(&name_of(ctx.world, player), Some(xuid))
                 });
-                if let Some(level) = level {
-                    set_access(ctx.world, player, level.into());
-                }
-                announce_abilities(ctx.world, player);
+                player.within(ctx.world, |world, player| {
+                    if let Some(level) = level {
+                        set_access(world, player, level.into());
+                    }
+                    announce_abilities(world, player);
+                });
             }
             let mut output = CommandOutput::success("commands.ops.reloaded", vec![]);
             output.add_success("commands.permissions.reloaded", vec![]);
@@ -491,7 +509,7 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
                     if let Some(lost) = set_level(ctx, player, level) {
                         output.add_failure(lost, vec![]);
                     }
-                    announce_abilities(ctx.world, player);
+                    ctx.at(player, |world, player| announce_abilities(world, player));
                 }
             }
             // Measured: without an XUID only the not-persisted line prints;

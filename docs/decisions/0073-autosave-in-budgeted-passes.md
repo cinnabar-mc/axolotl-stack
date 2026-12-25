@@ -28,6 +28,8 @@ Chosen option: "passes spread over ticks", because its cost per tick has a fixed
 snapshot and the providers that unloading already uses.
 
 - A pass starts 60 seconds (1200 ticks) after the last one ended: `autosave.interval_seconds`.
+- One pass covers every dimension ([decision 0102](0102-give-every-dimension-its-own-ecs-world.md)): the same budget, and one last tick for the players
+  and changed chunks of all of them, because an item can go through a portal between two saves.
 - A tick copies at most 4 chunks: `autosave.saves_per_tick`. That is 80 a second, so 1000 changed chunks take
   about 13 seconds. At most 32 writes run at once.
 - A tick also encodes at most 256 actors. Items and orbs keep their encoded record, and a copy writes only their

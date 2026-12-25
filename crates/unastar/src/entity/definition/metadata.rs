@@ -4,11 +4,12 @@
 
 use crate::entity::components::*;
 use bevy_ecs::prelude::Component;
+use glam::IVec3;
 use jolyne::valentine::bedrock::codec::BedrockString;
 use jolyne::valentine::types::{
-    DataItemBytePayload, DataItemEntry, DataItemEntryPayload, DataItemFloatPayload,
-    DataItemInt64Payload, DataItemIntPayload, DataItemShortPayload, DataItemStringPayload,
-    EnumsDataItemType, SynchedActorDataCopyableDataList,
+    BlockPos, DataItemBytePayload, DataItemEntry, DataItemEntryPayload, DataItemFloatPayload,
+    DataItemInt64Payload, DataItemIntPayload, DataItemPosPayload, DataItemShortPayload,
+    DataItemStringPayload, EnumsDataItemType, SynchedActorDataCopyableDataList,
 };
 use jolyne::valentine::{actor_data_i_ds as actor_data_ids, actor_flags};
 
@@ -291,6 +292,20 @@ impl EntityMetadata {
         self.set_short(actor_data_ids::AIR_SUPPLY, air_supply.current_ticks as i16);
         self.set_short(actor_data_ids::AIR_SUPPLY_MAX, air_supply.max_ticks as i16);
         self
+    }
+
+    pub fn set_block_pos(&mut self, key: u32, value: IVec3) -> bool {
+        self.set_payload(
+            key,
+            DataItemEntryPayload::DataItemPosPayload(DataItemPosPayload {
+                type_: EnumsDataItemType::Pos,
+                value: BlockPos {
+                    x: value.x,
+                    y: value.y,
+                    z: value.z,
+                },
+            }),
+        )
     }
 
     pub fn set_byte(&mut self, key: u32, value: i8) -> bool {

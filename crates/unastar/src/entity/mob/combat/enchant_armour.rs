@@ -24,6 +24,7 @@ use crate::entity::mob::MobKind;
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::MAX_ARMOUR_POINTS;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
+use crate::entity::mob::life::shulker;
 use crate::entity::player_life::constants::{FEATHER_FALLING_POINTS, PROTECTION_POINT};
 use crate::item::ItemStack;
 
@@ -93,8 +94,12 @@ fn worn(world: &World, actor: Entity) -> [Option<&ItemStack>; 4] {
     std::array::from_fn(|slot| worn_piece(world, actor, slot))
 }
 
-/// The armour points `actor` has of its own (its native class's).
+/// The armour points `actor` has of its own: its native class's, and those of a
+/// shulker's shut shell.
 fn own_armour(world: &World, actor: Entity) -> f32 {
+    if shulker::is_shut(world, actor) {
+        return shulker::SHELL_ARMOUR;
+    }
     world
         .get::<MobKind>(actor)
         .map_or(0.0, |kind| kind.0.native.armour)

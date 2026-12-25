@@ -453,6 +453,7 @@ fn run_block(world: &mut World, pos: IVec3, state: u32) {
     let before = kept(block);
     let ran = if met {
         let source = CommandSource::stored_command(
+            world,
             SourceKind::CommandBlock,
             pos.as_dvec3() + DVec3::splat(0.5),
             block.name().to_owned(),

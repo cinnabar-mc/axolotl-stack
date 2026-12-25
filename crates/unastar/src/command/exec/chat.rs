@@ -24,6 +24,7 @@
 //! selectors or names `commands.generic.invalidMessage` ("Invalid message
 //! length"). The limits and answers are ours: BDS was not flooded.
 
+use crate::command::context::entity_name;
 use crate::command::parser::Cursor;
 use crate::command::prelude::*;
 use crate::command::selector::parse_selector;
@@ -117,21 +118,23 @@ fn nonempty(message: &Message) -> Result<&str, CommandOutput> {
 
 pub fn run_list(ctx: &mut CommandContext<'_>, args: ListArgs) -> CommandResult {
     let ListArgs::List {} = args;
-    let mut query = ctx
-        .world
-        .query_filtered::<Entity, (With<Player>, With<PlayerSession>)>();
-    let players: Vec<Entity> = query.iter(ctx.world).collect();
+    let mut names: Vec<String> = Vec::new();
+    for world in crate::dimension::worlds(ctx.world) {
+        let players = world.try_query_filtered::<Entity, (With<Player>, With<PlayerSession>)>();
+        if let Some(mut players) = players {
+            names.extend(players.iter(world).map(|player| entity_name(world, player)));
+        }
+    }
     let max = ctx
         .world
         .get_resource::<ServerConfigResource>()
         .map_or(0, |config| config.0.max_players);
     let mut output = CommandOutput::success(
         "commands.players.list",
-        vec![players.len().to_string(), max.to_string()],
+        vec![names.len().to_string(), max.to_string()],
     );
     // Measured: the names are sorted ("Alice, BDSExtractor" although
     // BDSExtractor joined first).
-    let mut names: Vec<String> = players.iter().map(|&p| ctx.name(p)).collect();
     names.sort_by_key(|name| name.to_ascii_lowercase());
     output.add_message("commands.players.list.names", vec![names.join(", ")]);
     Ok(output)
@@ -146,20 +149,27 @@ fn spoken(
 ) -> Result<String, CommandOutput> {
     let speaker = ctx
         .source
-        .entity()
-        .filter(|speaker| ctx.world.get::<Player>(*speaker).is_some());
+        .actor()
+        .filter(|speaker| ctx.get::<Player>(*speaker).is_some());
     // Before the selectors are looked up: they cost the server, not the others.
     if let Some(speaker) = speaker
-        && !limits::any_left(ctx.world, speaker)
+        && ctx.at(speaker, limits_left) == Some(false)
     {
-        report(ctx.world, speaker, Exploit::RelayFlood);
+        ctx.at(speaker, |world, speaker| {
+            report(world, speaker, Exploit::RelayFlood)
+        });
         return failure!("commands.generic.too.many.requests");
     }
     let message = expand(ctx, message)?;
     if let Some(speaker) = speaker {
-        limits::take(ctx.world, speaker, message.len().saturating_mul(copies));
+        let size = message.len().saturating_mul(copies);
+        ctx.at(speaker, |world, speaker| limits::take(world, speaker, size));
     }
     Ok(message)
+}
+
+fn limits_left(world: &mut World, speaker: Entity) -> bool {
+    limits::any_left(world, speaker)
 }
 
 /// The longest a message may get by expanding its selectors, in bytes: the

@@ -10,14 +10,26 @@
 //! hysteresis: an actor is added in the tick the viewer's chunk comes into
 //! range and removed one tick after it leaves (see [`ViewerChanges`]).
 //! `docs/quirks/bds.md`, "Entities / actor send range".
+//!
+//! [`everywhere`] names the actors without a range.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use unastar_data::actor_identifiers::ActorType;
 
 use crate::entity::components::ActorViewers;
 
 /// Largest squared chunk offset (`Δx² + Δz²`) at which an actor is sent.
 pub const SEND_RANGE_CHUNKS_SQ: i32 = 17;
+
+/// Whether an actor of `class` is sent to every player of its dimension. BDS
+/// 1.26.51 sent an ender dragon nine chunks away, as its boss bar needs
+/// (`mob/testdata/bds-1.26.51-boss-bar.json`: 124 blocks). An end crystal, which it
+/// saves as `IsGlobal` like the dragon, went at (4, 2) chunks as any actor does.
+/// That the dragon has no range at all is provisional.
+pub fn everywhere(class: ActorType) -> bool {
+    matches!(class, ActorType::EnderDragon)
+}
 
 /// The chunk (x, z) a position is in.
 pub fn chunk_of(position: DVec3) -> (i32, i32) {
@@ -58,6 +70,11 @@ impl Candidates {
             .filter(|(entity, chunk)| Some(*entity) != itself && in_range(*chunk, actor))
             .map(|(entity, _)| *entity)
             .collect()
+    }
+
+    /// Every candidate ([`everywhere`]).
+    pub fn all(&self) -> Vec<Entity> {
+        self.0.iter().map(|(entity, _)| *entity).collect()
     }
 
     fn contains(&self, entity: Entity) -> bool {

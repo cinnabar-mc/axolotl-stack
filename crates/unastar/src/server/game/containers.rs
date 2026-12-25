@@ -84,6 +84,7 @@ pub(crate) use actors::{carried_signal, unpack_carried};
 pub(super) use brewing::{is_bottle, is_fuel};
 pub(super) use crafter::toggle_slot;
 pub(super) use dispenser::triggered;
+pub(super) use shulker::washed;
 
 /// Ticks between hopper transfers.
 const HOPPER_COOLDOWN: i32 = 8;
@@ -679,7 +680,7 @@ fn set_lid(world: &mut World, kind: ContainerKind, lid: IVec3, open: bool) {
 
 /// Open the container block at `clicked` for `player`. Returns whether the
 /// click was a container use (consumed even when nothing could open).
-pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
+pub(crate) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
     let Some((kind, _)) = kind_at(world, clicked) else {
         return false;
     };
@@ -703,6 +704,16 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
             None => return true,
         }
     };
+    // An open lid is in its place already.
+    let viewed = |world: &World| {
+        let viewers = &world.resource::<BlockContainers>().viewers;
+        viewers
+            .get(&clicked)
+            .is_some_and(|viewers| !viewers.is_empty())
+    };
+    if kind == ContainerKind::ShulkerBox && !viewed(world) && shulker::lid_blocked(world, clicked) {
+        return true;
+    }
     let screen = BlockScreen {
         kind,
         at: clicked,

@@ -18,7 +18,7 @@ use stream_sim::{SESSION_QUEUE_LIMIT, SimPlayer};
 use unastar::storage::{ChunkColumn, StorageResult, WorldProvider};
 use unastar::world::chunk::{BlockStateSpace, blocks};
 use unastar::world::ecs::ChunkManager;
-use unastar::world::{Chunk, ChunkPos, SUBCHUNK_COUNT, WorldConfig, WorldGenerator};
+use unastar::world::{Chunk, ChunkPos, WorldConfig, WorldGenerator};
 use unastar::{CommandSource, GameServer, ServerConfig};
 
 const RADIUS: i32 = 12;
@@ -42,7 +42,7 @@ impl WorldProvider for DenseWorld {
             *blocks::IRON_ORE,
         ];
         let mut state = (pos.x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ pos.z as u64;
-        let mut dense = vec![*blocks::AIR; usize::from(SUBCHUNK_COUNT) * 4096];
+        let mut dense = vec![*blocks::AIR; Chunk::SECTIONS * 4096];
         for block in dense.iter_mut().take(8 * 4096) {
             state ^= state << 13;
             state ^= state >> 7;

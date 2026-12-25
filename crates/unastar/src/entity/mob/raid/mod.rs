@@ -308,6 +308,7 @@ pub fn begin(world: &mut World, feet: IVec3) -> bool {
         return false;
     };
     let began = world.resource::<TickCounter>().current;
+    record::adopt(world);
     let mut raids = world.get_resource_or_init::<Raids>();
     let taken =
         raids.on(village).is_some() || raids.raids.values().any(|raid| raid.bounds.contains(feet));
@@ -389,6 +390,7 @@ pub fn after_hit(world: &mut World, target: Entity, hit: &Hit, killed: bool) {
 
 /// System (exclusive, `EntityLogicSet`): every raid goes on by a tick.
 pub fn tick_raids(world: &mut World) {
+    record::adopt(world);
     if world
         .get_resource::<Raids>()
         .is_none_or(|raids| raids.raids.is_empty())

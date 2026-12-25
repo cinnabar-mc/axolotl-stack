@@ -28,6 +28,8 @@ use crate::entity::components::{
 };
 use crate::item::ItemStack;
 
+const DRAGON_BREATH: &str = "minecraft:dragon_breath";
+
 /// An air-use packet of one player, in arrival order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UseRequest {
@@ -83,6 +85,9 @@ pub enum UseKind {
     Fish,
     /// An empty map: `maps::start`.
     EmptyMap,
+    /// An empty bottle: fill it from a dragon's breath
+    /// (`entity::projectile::cloud`).
+    Bottle,
 }
 
 /// How an item is used in the air, from its data.
@@ -104,6 +109,7 @@ pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<Us
         "minecraft:firework_rocket" => return Some(UseKind::Rocket),
         "minecraft:ender_eye" => return Some(UseKind::EnderEye),
         "minecraft:empty_map" => return Some(UseKind::EmptyMap),
+        "minecraft:glass_bottle" => return Some(UseKind::Bottle),
         _ => {}
     }
     if fishing::is_rod(stack) {
@@ -337,6 +343,14 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
                 use_up_one(world, player, slot, &stack);
             }
         }
+        (Some(UseKind::Bottle), UseRequest::UseAir, _) => {
+            if crate::entity::projectile::cloud::bottle(world, player)
+                && let Some(breath) = super::world_stack(world, DRAGON_BREATH, 1)
+            {
+                use_up_one(world, player, slot, &stack);
+                give_or_drop(world, player, breath);
+            }
+        }
         (_, UseRequest::Release | UseRequest::Consume, _) => stop_using(world, player),
         // The carrot on a stick does nothing but boost a mount.
         (None, UseRequest::UseAir, _) => crate::entity::riding::steer::boost(world, player),
@@ -445,6 +459,8 @@ pub enum TeleportCause {
     Dismount = 0,
     Projectile = 1,
     ChorusFruit = 2,
+    /// Through an End gateway, which BDS 1.26.51 sends without a cause.
+    Gateway = -1,
 }
 
 impl TeleportCause {
@@ -455,6 +471,14 @@ impl TeleportCause {
         match self {
             Self::Projectile => 4_194_391,
             Self::Dismount | Self::ChorusFruit => 63,
+            Self::Gateway => 0,
+        }
+    }
+
+    const fn wire(self) -> i32 {
+        match self {
+            Self::Gateway => 0,
+            _ => self as i32,
         }
     }
 }
@@ -505,13 +529,14 @@ pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: Tel
         },
         y_head_rotation: rotation.head_yaw,
         position_mode: EnumsPlayerPositionModeComponentPositionMode::Teleport,
-        // A pearl lands its player on the ground (the same capture).
-        on_ground: cause == TeleportCause::Projectile,
+        // A pearl lands its player on the ground (the same capture), and so does
+        // a gateway.
+        on_ground: matches!(cause, TeleportCause::Projectile | TeleportCause::Gateway),
         riding_runtime_id: ActorRuntimeId {
             actor_runtime_id: 0,
         },
         teleport_data: Some(MovePlayerTeleportData {
-            teleportation_cause: cause as i32,
+            teleportation_cause: cause.wire(),
             source_actor_type: cause.source_actor_type(),
         }),
         tick: crate::entity::components::input_tick_of(world, player),

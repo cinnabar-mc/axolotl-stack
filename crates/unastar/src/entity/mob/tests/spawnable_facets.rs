@@ -95,8 +95,12 @@ const SMALL_FIREBALL: &str = "minecraft:small_fireball";
 const FIREBALL: &str = "minecraft:fireball";
 const WITHER_SKULL: &str = "minecraft:wither_skull";
 const WITHER_SKULL_DANGEROUS: &str = "minecraft:wither_skull_dangerous";
+const DRAGON_FIREBALL: &str = "minecraft:dragon_fireball";
 const SPLASH_POTION: &str = "minecraft:splash_potion";
 const THROWN_TRIDENT: &str = "minecraft:thrown_trident";
+const SHULKER: &str = "minecraft:shulker";
+const SHULKER_BULLET: &str = "minecraft:shulker_bullet";
+const ENDER_CRYSTAL: &str = "minecraft:ender_crystal";
 const BREEZE: &str = "minecraft:breeze";
 const BREEZE_WIND_CHARGE: &str = "minecraft:breeze_wind_charge_projectile";
 
@@ -380,7 +384,7 @@ fn mobs_kept_in_lava_die_of_it() {
 /// from the causes BDS's fire-immune mobs ignore, and never catch fire.
 #[test]
 fn fire_immune_mobs_ignore_fire_and_never_burn() {
-    for identifier in [VEX, MAGMA_CUBE, BLAZE, GHAST, STRIDER, WARDEN] {
+    for identifier in [VEX, MAGMA_CUBE, BLAZE, GHAST, STRIDER, WARDEN, SHULKER] {
         let mut a = floor(103, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         let world = a.world();
@@ -576,6 +580,7 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
         (MULE, None, &["minecraft:leather"], 1..=3),
         (ZOMBIE_HORSE, None, &["minecraft:rotten_flesh"], 1..=3),
         (SKELETON_HORSE, None, &["minecraft:bone"], 1..=3),
+        (SHULKER, None, &["minecraft:shulker_shell"], 5..=5),
     ];
     for (event, variant) in SIZES {
         // Only the smallest slime and the two larger magma cubes have loot.
@@ -707,6 +712,7 @@ fn hurt_mobs_turn_on_the_cow_that_hurt_them() {
         WOLF,
         "minecraft:creeper",
         BREEZE,
+        SHULKER,
     ] {
         let mut a = floor(112, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -1122,6 +1128,8 @@ fn mobs_turn_their_heads_toward_a_nearby_player() {
         MULE,
         ZOMBIE_HORSE,
         SKELETON_HORSE,
+        SHULKER,
+        "minecraft:copper_golem",
     ] {
         let mut a = floor(123, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -1158,6 +1166,8 @@ fn idle_mobs_look_around_within_the_angle_range() {
         ZOMBIE_HORSE,
         SKELETON_HORSE,
         WARDEN,
+        SHULKER,
+        "minecraft:copper_golem",
     ] {
         let mut a = floor(124, Difficulty::Normal, GameMode::Creative);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
@@ -1330,6 +1340,7 @@ fn overlapping_mobs_push_each_other_apart() {
         (MULE, ""),
         (ZOMBIE_HORSE, ""),
         (SKELETON_HORSE, ""),
+        ("minecraft:copper_golem", ""),
         // A kitten: an adult may bring kittens of its own.
         (OCELOT, "minecraft:entity_born"),
         (GHAST, ""),
@@ -1389,6 +1400,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
         MULE,
         ZOMBIE_HORSE,
         SKELETON_HORSE,
+        "minecraft:sulfur_cube",
     ] {
         let mut a = floor(131, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -1409,7 +1421,9 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 29] = [
+    let cases: [(&str, &[&str], &str); 33] = [
+        (SHULKER, &["shulker", "monster", "mob"], "undead"),
+        (SHULKER_BULLET, &["projectile", "shulker_bullet"], "mob"),
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1451,6 +1465,8 @@ fn actors_belong_to_their_authored_families() {
             &["projectile", "wither_skull_dangerous"],
             "mob",
         ),
+        (DRAGON_FIREBALL, &["projectile", "dragon_fireball"], "mob"),
+        ("minecraft:ender_dragon", &["dragon", "mob"], "monster"),
     ];
     let mut a = floor(132, Difficulty::Normal, GameMode::Creative);
     for (identifier, families, absent) in cases {
@@ -1881,7 +1897,21 @@ fn a_door_breaking_drowned_breaks_an_oak_door_on_hard() {
 
 /// The x position of `actor` before and after each move a piston at
 /// (1, 64, 0) facing east makes it do, once a redstone block powers it.
-fn piston_moves(a: &mut Arena, piston: &str, actor: Entity) -> Vec<f64> {
+pub(super) fn piston_moves(a: &mut Arena, piston: &str, actor: Entity) -> Vec<f64> {
+    power_piston(a, piston);
+    let mut moves = vec![a.feet(actor).x];
+    for _ in 0..12 {
+        a.ticks(1);
+        let x = a.feet(actor).x;
+        if (x - moves.last().unwrap()).abs() > 1e-9 {
+            moves.push(x);
+        }
+    }
+    moves
+}
+
+/// Place a piston at (1, 64, 0) facing east and power it.
+pub(super) fn power_piston(a: &mut Arena, piston: &str) {
     let entry = BlockRegistry::vanilla().get_by_name(piston).unwrap();
     // `facing_direction` 4 extends east, as in the measured circuits.
     let facing_east = entry
@@ -1895,18 +1925,9 @@ fn piston_moves(a: &mut Arena, piston: &str, actor: Entity) -> Vec<f64> {
     a.ticks(4);
     let power = block("minecraft:redstone_block");
     set_block(a.world(), IVec3::new(0, 64, 0), power, false);
-    let mut moves = vec![a.feet(actor).x];
-    for _ in 0..12 {
-        a.ticks(1);
-        let x = a.feet(actor).x;
-        if (x - moves.last().unwrap()).abs() > 1e-9 {
-            moves.push(x);
-        }
-    }
-    moves
 }
 
-fn assert_moves(name: &str, ours: &[f64], expected: &[f64], tolerance: f64) {
+pub(super) fn assert_moves(name: &str, ours: &[f64], expected: &[f64], tolerance: f64) {
     assert!(
         ours.len() == expected.len()
             && ours
@@ -2034,6 +2055,7 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         BREEZE,
         "minecraft:creaking",
         TNT,
+        ENDER_CRYSTAL,
         "minecraft:boat",
         "minecraft:minecart",
         "minecraft:tnt_minecart",
@@ -2224,8 +2246,13 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (FIREBALL, 3),
         (WITHER_SKULL, 3),
         (WITHER_SKULL_DANGEROUS, 3),
+        (SHULKER_BULLET, 3),
+        (ENDER_CRYSTAL, 5),
+        (DRAGON_FIREBALL, 3),
         (SPLASH_POTION, 2),
         ("minecraft:xp_bottle", 2),
+        ("minecraft:llama_spit", 3),
+        ("minecraft:wind_charge_projectile", 3),
         (TNT, 2),
     ] {
         let mut a = arena_of(145, Difficulty::Normal, GameMode::Creative, 2, |_| None);
@@ -2295,6 +2322,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "creaking",
         "creeper",
         "drowned",
+        "ender_dragon",
         "endermite",
         "evoker",
         "ghast",
@@ -2314,6 +2342,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "piglin_brute",
         "polar_bear",
         "ravager",
+        "shulker",
         "silverfish",
         "skeleton",
         "slime",

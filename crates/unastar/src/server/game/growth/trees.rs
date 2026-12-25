@@ -8,6 +8,7 @@
 //! every cell it looked at is loaded, do its blocks go into the world.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use glam::IVec3;
@@ -23,7 +24,6 @@ use super::{BlockId, StateValue, advance, block_id, empty, is, one_in, roll, set
 use crate::registry::BlockRegistry;
 use crate::server::game::block_update::NEIGHBOURS;
 use crate::server::game::random_ticks::{CROP_MIN_LIGHT, LitTarget, byte};
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 
 /// A sapling grows on one random tick in this many.
 const SAPLING_ONE_IN: u32 = 7;
@@ -184,6 +184,7 @@ fn as_java(state: u32) -> JavaState {
 trait Ground {
     fn state(&self, pos: IVec3) -> Option<u32>;
     fn light(&self, pos: IVec3) -> u8;
+    fn heights(&self) -> Range<i32>;
 }
 
 impl<T: LitTarget> Ground for T {
@@ -193,6 +194,10 @@ impl<T: LitTarget> Ground for T {
 
     fn light(&self, pos: IVec3) -> u8 {
         self.light_at(pos)
+    }
+
+    fn heights(&self) -> Range<i32> {
+        self.build_range()
     }
 }
 
@@ -249,11 +254,12 @@ fn cell(pos: BlockPos) -> IVec3 {
 
 impl FeatureWorld for Plot<'_> {
     fn min_y(&self) -> i32 {
-        MIN_Y
+        self.ground.heights().start
     }
 
     fn height(&self) -> i32 {
-        i32::from(SUBCHUNK_COUNT) * 16
+        let heights = self.ground.heights();
+        heights.end - heights.start
     }
 
     fn sea_level(&self) -> i32 {

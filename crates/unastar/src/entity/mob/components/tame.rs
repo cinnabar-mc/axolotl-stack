@@ -275,7 +275,7 @@ fn compile_healable(b: body::Healable) -> Result<HealableConfig, TameError> {
         .items
         .iter()
         .map(|item| {
-            Ok(HealItem {
+            Ok::<_, TameError>(HealItem {
                 item: ItemMatcher::parse(&item.item)?,
                 amount: item.heal_amount,
                 result: item

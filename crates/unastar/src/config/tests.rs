@@ -552,3 +552,91 @@ fn fixed_spawn_locations_outside_the_world_bounds_are_refused() {
         }
     }
 }
+
+/// The Nether and the End beside each kind of Overworld, without a word in the
+/// config: on, and with the generator and bounds that belong to it.
+#[test]
+fn the_nether_and_the_end_follow_the_overworld() {
+    use crate::dimension::Dimension::{Nether, Overworld, TheEnd};
+    use crate::world::WorldGenerator as Generator;
+    let void = Generator::VoidSpawnPlatform {
+        platform_radius_chunks: 2,
+    };
+    for (generator, others) in [
+        (Generator::Java { seed: 42 }, Generator::Java { seed: 42 }),
+        (
+            Generator::Bedrock { seed: 42 },
+            Generator::Java { seed: 42 },
+        ),
+        (Generator::SuperFlat, Generator::Java { seed: 0 }),
+        (void, void),
+    ] {
+        let world = WorldConfig {
+            generator,
+            bounds: WorldBounds::Rect {
+                min_x: -9,
+                max_x: 16,
+                min_z: 0,
+                max_z: 17,
+            },
+            ..WorldConfig::default()
+        };
+        assert_eq!(world.beside(Overworld), Some(world));
+        let nether = world.beside(Nether).expect("on by default");
+        assert_eq!((nether.dimension, nether.generator), (1, others));
+        let eighth = WorldBounds::Rect {
+            min_x: -2,
+            max_x: 2,
+            min_z: 0,
+            max_z: 3,
+        };
+        assert_eq!(nether.bounds, eighth);
+        let end = world.beside(TheEnd).expect("on by default");
+        assert_eq!((end.dimension, end.generator), (2, others));
+        assert_eq!(end.bounds, world.bounds);
+    }
+    let radius = |radius_chunks| WorldBounds::Radius { radius_chunks };
+    assert_eq!(radius(256).shrunk(8), radius(32));
+    assert_eq!(radius(257).shrunk(8), radius(33));
+}
+
+#[test]
+fn the_nether_and_the_end_have_tables_of_their_own() {
+    use crate::dimension::Dimension::{Nether, TheEnd};
+    let file = ConfigFile::new();
+    let load = |tables: &str| {
+        std::fs::write(&file.0, format!("{VOID_WORLD}{tables}")).unwrap();
+        UnastarConfig::load_or_create(&file.0)
+    };
+    let world = load(
+        "[world.nether]\nenabled = false\n[world.the_end]\n\
+         generator = { kind = 'super_flat' }\nbounds = { mode = 'radius', radius_chunks = 3 }",
+    )
+    .unwrap()
+    .server_config()
+    .world;
+    assert_eq!(world.beside(Nether), None);
+    let end = world.beside(TheEnd).unwrap();
+    assert_eq!(end.generator, crate::world::WorldGenerator::SuperFlat);
+    assert_eq!(end.bounds, WorldBounds::Radius { radius_chunks: 3 });
+
+    for (tables, names) in [
+        ("[world]\ndimension = 3", "world.dimension"),
+        ("[world]\ndimension = 1\n[world.nether]", "world.nether"),
+        (
+            "[world.the_end]\nbounds = { mode = 'rect', min_x = 1, max_x = 0, min_z = 0, max_z = 0 }",
+            "world.the_end.bounds",
+        ),
+        (
+            "[world.nether]\ngenerator = { kind = 'bedrock', seed = 1 }",
+            "world.nether.generator",
+        ),
+    ] {
+        match load(tables) {
+            Err(ConfigError::Validation(message)) => {
+                assert!(message.contains(names), "{tables}: {message}");
+            }
+            other => panic!("{tables}: {other:?}"),
+        }
+    }
+}

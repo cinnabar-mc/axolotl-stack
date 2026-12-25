@@ -50,7 +50,7 @@ use crate::item::user_data::{MAX_SHOWN_BYTES, fits};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::world::block_entity::BlockEntity;
-use crate::world::chunk::{Chunk, MIN_Y, SUBCHUNK_COUNT};
+use crate::world::chunk::Chunk;
 use crate::world::ecs::{BlockChanged, ChunkData, world_to_chunk_coords, world_to_local_coords};
 
 pub(crate) use banner::dress as dress_banner;
@@ -104,7 +104,7 @@ fn is_hive(blocks: &BlockRegistry, state: u32) -> bool {
 /// Every hive of `chunk`: the generators leave nests without an actor, so
 /// they are found by their block, in the sections whose palette has one.
 fn hives_of(chunk: &Chunk, blocks: &BlockRegistry, out: &mut Vec<IVec3>) {
-    let sections = (MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16).step_by(16);
+    let sections = chunk.block_bounds().step_by(16);
     for bottom in sections {
         if !chunk.section_may_contain(bottom, |state| is_hive(blocks, state)) {
             continue;

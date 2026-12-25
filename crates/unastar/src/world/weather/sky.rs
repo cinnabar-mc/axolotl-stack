@@ -69,13 +69,18 @@ pub fn rain_height(world: &World, x: i32, z: i32) -> Option<i32> {
     Some(cover.map_or(MIN_Y, |y| y + 1))
 }
 
-/// Whether nothing at or above `pos` stops rain.
+/// Whether nothing at or above `pos` stops rain. Never where there is no sky.
 pub fn open_to_sky(world: &World, pos: IVec3) -> bool {
-    rain_height(world, pos.x, pos.z).is_some_and(|height| height <= pos.y)
+    crate::dimension::rules(world).sky
+        && rain_height(world, pos.x, pos.z).is_some_and(|height| height <= pos.y)
 }
 
-/// What falls at `pos` when it rains, whatever is above it.
+/// What falls at `pos` when it rains, whatever is above it: nothing where
+/// there is no sky.
 pub fn climate_at(world: &World, pos: IVec3) -> Option<Precipitation> {
+    if !crate::dimension::rules(world).sky {
+        return None;
+    }
     let climate = biome_at(world, pos)?.climate?;
     climate.rain.then(|| {
         if is_cold(&climate, pos.y) {

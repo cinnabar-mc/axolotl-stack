@@ -79,7 +79,7 @@ pub(super) fn on_hit(
     {
         arrow_effect(world, potion, actor);
     }
-    // There is nothing left to stick in where the block broke.
+    // Where the block broke there is nothing to stick in: it flies on.
     if let (Target::Block, Some(shake)) = (target, rules.stick_in_ground)
         && !broke
     {
@@ -95,10 +95,8 @@ pub(super) fn on_hit(
     if let Some(spawn) = &rules.spawn_chance {
         spawn_on_hit(world, projectile, spawn, at);
     }
-    if rules.teleport_owner
-        && let Some(owner) = owner
-    {
-        super::pearl::teleport_owner(world, owner, at);
+    if rules.teleport_owner {
+        super::pearl::teleport_owner(world, projectile, at);
     }
     if rules.thrown_potion_effect {
         super::potion::splash(world, projectile, owner, at, target);

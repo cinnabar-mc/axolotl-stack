@@ -43,13 +43,19 @@
 //! | `Invul`, `AirAttack` | Int, Byte | a wither's ticks left to grow, and whether it is not armoured yet ([`super::boss::wither`]) |
 //! | `Temper` | Int | how near a wild mount is to being tamed ([`super::mounts::temper`]) |
 //! | `RawtextName`, `InteractiveText`, `Actions`, `Variant`, `PlayerSceneMapping` | | what an NPC is called, says, runs and looks like ([`super::npc`]) |
+//! | `Dead`, `DeathTime` | Byte, Short | an ender dragon is dying, for so many ticks ([`crate::entity::dragon`]); no other mob is saved dead |
+//! | `ShowBottom` | Byte | the foot of an end crystal shows |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //! | `Offers`, `TradeTier`, `TradeExperience`, ... | | a trader's offers and level ([`crate::entity::mob::trade::record`]) |
 //! | `UnastarBed`, `UnastarJobSite`, `UnastarBell` | List of Int | a villager's claims ([`crate::entity::mob::village::record`]) |
+//! | `PortalCooldown` | Int | ticks until a portal takes it again, for one that came through |
+//! | `DimensionId` | Int | the dimension it is in. Our name: a chunk of the one it left may still list it after a crash, and then leaves it alone |
+//! | `AttachFace` | Byte | the side a shulker's holder is on (0 down, 1 up, 2 north, 3 south, 4 west, 5 east) |
 //!
-//! A boat's or minecart's record keeps every other tag it was loaded with
-//! ([`save::KeptTags`]), such as a command block minecart's `Command`: BDS
-//! writes them, and this server does not act on them yet.
+//! The record of a boat, a minecart, an end crystal or a shulker keeps every
+//! other tag it was loaded with ([`save::KeptTags`]), such as a command block
+//! minecart's `Command`: BDS writes them, and this server does not act on them
+//! yet.
 //!
 //! Restoring spawns the mob without its lifecycle event, replays the saved
 //! groups (so a baby stays a baby and an adult keeps its adult components)
@@ -79,11 +85,13 @@ use bevy_ecs::world::DeferredWorld;
 
 pub(crate) use bucketed::{bucket_record, release_bucketed, release_housed, whole_record};
 pub(crate) use copied::{copy_record, spawn_copy};
+use load::restore_stored;
 pub use load::{ActorDecodeError, RestoreError, restore_mob};
 use loose::kept::{self, Ages};
 use save::encode_mob;
 
 use crate::entity::components::{DroppedItem, FallingBlock, ItemEntityStack, Position, Projectile};
+use crate::entity::dragon::Dragon;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{MobEquipment, PendingEquip};
@@ -108,6 +116,9 @@ pub(super) const FOLLOW_RANGE_ATTRIBUTE: &str = "minecraft:follow_range";
 /// zombie, and for its follow-range bonus:
 /// `testdata/bds-1.26.51-zombie-reload.json`).
 pub(super) const SPAWN_BONUS_MODIFIER: &str = "RandomSpawnBonus";
+/// The dimension of a stored actor, and the ticks until a portal takes it.
+pub(super) const DIMENSION: &str = "DimensionId";
+pub(super) const PORTAL_COOLDOWN: &str = "PortalCooldown";
 pub(super) const TIMER_REMAINING: &str = "TimerRemaining";
 const TRANSFORMATION: &str = "UnastarTransformation";
 pub(super) const TIMER_SPAN: &str = "TimerSpan";
@@ -276,13 +287,57 @@ fn unique_id_replaced(mut world: DeferredWorld<'_>, context: HookContext) {
 /// it lives on in. Every other way out of the world is the actor's end, and
 /// so it is for a mob that was already dying.
 pub fn unload_mob(world: &mut World, mob: Entity) {
-    if world.get::<Dead>(mob).is_none()
+    if !gone_with_its_death(world, mob)
         && let Some(id) = world.get::<MobUniqueId>(mob).map(|id| id.0)
         && let Some(mut ids) = world.get_resource_mut::<ActorIds>()
     {
         ids.live.remove(&id);
     }
     world.despawn(mob);
+}
+
+/// Whether `mob` is dying and not saved any more. A dragon is until its death is
+/// over: it pays only then.
+fn gone_with_its_death(world: &World, mob: Entity) -> bool {
+    world.get::<Dead>(mob).is_some() && world.get::<Dragon>(mob).is_none()
+}
+
+/// The record of `mob`, which leaves for another dimension, and its unique ID,
+/// which is free from now on: the mob restored from the record takes it
+/// ([`restore_mob`]), or `mob` gets it back ([`give_back_id`]).
+pub(crate) fn take_record(world: &mut World, mob: Entity) -> (i64, Vec<u8>) {
+    let id = unique_id(world, mob);
+    let record = encode_mob(world, mob, id);
+    if let Some(mut ids) = world.get_resource_mut::<ActorIds>() {
+        ids.live.remove(&id);
+    }
+    world.entity_mut(mob).remove::<MobUniqueId>();
+    (id, record)
+}
+
+/// `mob` stays after [`take_record`].
+pub(crate) fn give_back_id(world: &mut World, mob: Entity, id: i64) {
+    world.entity_mut(mob).insert(MobUniqueId(id));
+}
+
+/// The actor `id`, stood where `was` still is, lives in another dimension now.
+/// If storage lists it for its chunk here, that chunk counts as changed, so
+/// that a save writes both sides in one pass.
+pub(crate) fn left_dimension(world: &mut World, was: Entity, id: i64) {
+    let Some((x, z)) = world.get::<Position>(was).map(chunk_at) else {
+        return;
+    };
+    let chunk = world
+        .get_resource::<ChunkManager>()
+        .and_then(|manager| manager.get_by_coords(x, z));
+    if let Some(chunk) = chunk
+        && world
+            .get::<ChunkActorStore>(chunk)
+            .is_some_and(|store| store.stored.contains(&id))
+        && let Some(mut flags) = world.get_mut::<ChunkStateFlags>(chunk)
+    {
+        flags.mark_dirty();
+    }
 }
 
 /// The mob's unique ID, assigning a fresh one on first use. IDs are drawn
@@ -355,8 +410,11 @@ pub fn restore_some_actors(world: &mut World, chunk: Entity, most: usize) {
             tracing::debug!(unique_id = actor.unique_id, "Stored actor is dead");
             continue;
         }
-        match restore_mob(world, &actor.nbt) {
+        match restore_stored(world, &actor.nbt) {
             Ok(_) => {}
+            Err(RestoreError::Elsewhere(id)) => {
+                tracing::debug!(unique_id = id, "Stored actor went to another dimension");
+            }
             Err(RestoreError::AlreadyLoaded(id)) => {
                 tracing::debug!(unique_id = id, "Stored actor is already loaded");
             }
@@ -399,7 +457,7 @@ pub enum Unsaved {
 /// the world without a write.
 pub fn unsaved_chunks(world: &mut World) -> Vec<(Entity, Unsaved)> {
     let occupied = occupied_chunks(world);
-    let mut dying = world.query_filtered::<&MobUniqueId, With<Dead>>();
+    let mut dying = world.query_filtered::<&MobUniqueId, (With<Dead>, Without<Dragon>)>();
     let mut chunks = world.query::<(
         Entity,
         &ChunkPosition,
@@ -482,7 +540,7 @@ pub fn chunks_with_exchanges(world: &mut World, chunks: &[Entity]) -> Vec<Entity
 }
 
 /// The chunk `position` is in.
-fn chunk_at(position: &Position) -> (i32, i32) {
+pub(crate) fn chunk_at(position: &Position) -> (i32, i32) {
     (
         (position.0.x.floor() as i32) >> 4,
         (position.0.z.floor() as i32) >> 4,
@@ -640,15 +698,29 @@ fn snapshot(
         }
     }
     world.init_resource::<ActorIds>();
-    let mut stores = world.query::<&ChunkActorStore>();
-    world.resource_scope(|world, mut ids: Mut<ActorIds>| ids.prune(stores.iter(world)));
+    world.resource_scope(|world, mut ids: Mut<ActorIds>| {
+        // The set has the dead of every dimension.
+        let listed = crate::dimension::worlds(world).flat_map(|world| {
+            let stores = world.try_query::<&ChunkActorStore>();
+            stores.map_or_else(Vec::new, |mut stores| stores.iter(world).collect())
+        });
+        ids.prune(listed);
+    });
     let mut mobs_by_chunk = vec![Vec::new(); chunks.len()];
     let mut dying = HashSet::new();
-    let mut mobs =
-        world.query_filtered::<(Entity, &Position, Has<Dead>, Option<&MobUniqueId>), Savable>();
+    let mut mobs = world.query_filtered::<(
+        Entity,
+        &Position,
+        Has<Dead>,
+        Has<Dragon>,
+        Option<&MobUniqueId>,
+    ), Savable>();
     let manager = world.get_resource::<ChunkManager>();
-    for (mob, position, dead, id) in mobs.iter(world) {
-        if dead && let Some(id) = id {
+    for (mob, position, dead, dragon, id) in mobs.iter(world) {
+        if dead
+            && !dragon
+            && let Some(id) = id
+        {
             dying.insert(id.0);
         }
         if let Some(&slot) = index.get(&home_chunk(manager, position)) {
@@ -666,7 +738,7 @@ fn snapshot(
         };
         let mut actors = Vec::with_capacity(mobs.len());
         for &mob in &mobs {
-            if world.get::<Dead>(mob).is_some() {
+            if gone_with_its_death(world, mob) {
                 continue;
             }
             let unique_id = unique_id(world, mob);
