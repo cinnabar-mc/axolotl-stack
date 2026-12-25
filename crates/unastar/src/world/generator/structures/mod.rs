@@ -11,6 +11,8 @@ use std::sync::Mutex;
 use unastar_noise::features::java_blocks::states;
 use unastar_noise::features::{Heightmap, JavaState};
 use unastar_noise::structures::context::StructureContext;
+#[cfg(feature = "bedrock-worldgen")]
+use unastar_noise::structures::manager::PlacementRule;
 use unastar_noise::structures::manager::StructureManager;
 
 use super::JavaDimension;
@@ -73,11 +75,11 @@ impl JavaStructures {
         }
     }
 
-    /// The same without the structures whose name `excluded` accepts
-    /// ([`StructureManager::excluding`]).
+    /// With the structures where `rule` starts them
+    /// ([`StructureManager::placed_by`]).
     #[cfg(feature = "bedrock-worldgen")]
-    pub(crate) fn excluding(mut self, excluded: impl Fn(&str) -> bool) -> Self {
-        self.manager = self.manager.excluding(excluded);
+    pub(crate) fn placed_by(mut self, rule: PlacementRule) -> Self {
+        self.manager = self.manager.placed_by(rule);
         self
     }
 

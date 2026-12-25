@@ -21,6 +21,12 @@ use super::rng::BedrockRandom;
 use super::world::{BlockPos, BlockWorld, Ctx};
 use super::{BiomeSet, JavaDimension, Pass};
 
+/// The population seed of one chunk, for what asks for it outside a
+/// [`Decorator`].
+pub(super) fn population_seed(seed: i64, chunk: crate::world::ChunkPos) -> u32 {
+    Decorator::new(seed).chunk_seed(chunk.x, chunk.z)
+}
+
 /// Per-world decoration state of one dimension.
 pub struct Decorator {
     seed: i64,

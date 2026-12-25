@@ -98,15 +98,19 @@ pub fn _basalt_pillar_feature<W: BlockWorld>(
     features::cf_basalt_pillar(&mut world, &mut rng, at).then_some(pos)
 }
 
-/// The first place below `from` that stands on `nylium`.
+/// The floor under `from`, if it is `nylium`. A height inside the rock finds
+/// nothing: searching on through rock gives three times as many huge fungi as
+/// BDS's 100 chunks have.
 fn on_nylium<W: BlockWorld>(
     world: &mut JavaView<'_, W>,
     from: JavaPos,
     nylium: JavaBlock,
 ) -> Option<JavaPos> {
-    settle(world, from, |world, at| {
-        world.get_state(at.below()).is(nylium)
-    })
+    if !world.is_air(from) {
+        return None;
+    }
+    let floor = settle(world, from, |world, at| !world.is_air(at.below()))?;
+    world.get_state(floor.below()).is(nylium).then_some(floor)
 }
 
 /// `minecraft:_huge_crimson_fungus_feature`, on the first crimson nylium below

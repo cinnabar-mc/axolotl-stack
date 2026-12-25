@@ -23,6 +23,10 @@ use std::sync::{Arc, Mutex};
 /// Starts that originate in one chunk, in set order.
 pub type ChunkStarts = Arc<Vec<StructureStart>>;
 
+/// The name of the structure of a set that starts in a chunk: seed, name of the
+/// set, chunk x and z.
+pub type PlacementRule = fn(i64, &str, i32, i32) -> Option<&'static str>;
+
 /// Structure generation state of one dimension.
 pub struct StructureManager {
     /// Bit per structure set: sets that can generate in this dimension.
@@ -33,8 +37,8 @@ pub struct StructureManager {
     empty_starts: ChunkStarts,
     /// Structure indices per generation step, in registry order.
     step_structures: [Vec<u16>; 11],
-    /// Structures that never start here (see [`Self::excluding`]).
-    excluded: Vec<u16>,
+    /// Another edition's placement (see [`Self::placed_by`]).
+    placement: Option<PlacementRule>,
 }
 
 impl StructureManager {
@@ -60,26 +64,14 @@ impl StructureManager {
             cache: Mutex::new(HashMap::new()),
             empty_starts: Arc::new(Vec::new()),
             step_structures,
-            excluded: Vec::new(),
+            placement: None,
         }
     }
 
-    /// Without the structures whose name `excluded` accepts, for a generator
-    /// that has its own or cannot build them. Where a set rolls one of them
-    /// nothing starts: the roll does not go to the set's other structures, so
-    /// those stay as rare as they are in vanilla.
-    pub fn excluding(mut self, excluded: impl Fn(&str) -> bool) -> Self {
-        let structures = super::generated::STRUCTURES.iter().zip(0..);
-        self.excluded = structures
-            .filter(|(def, _)| excluded(def.name))
-            .map(|(_, index)| index)
-            .collect();
+    /// Starts structures where `rule` says in place of Java's own placement.
+    pub fn placed_by(mut self, rule: PlacementRule) -> Self {
+        self.placement = Some(rule);
         self
-    }
-
-    /// Whether `structure` may start in this dimension.
-    fn starts(&self, structure: u16) -> bool {
-        !self.excluded.contains(&structure)
     }
 
     /// `createStructures` for one chunk: at most one start per set.
@@ -90,15 +82,23 @@ impl StructureManager {
         let _stage = crate::profile::scope(crate::profile::Stage::StructureStarts);
         let mut out = Vec::new();
         for &set in &self.possible_sets {
+            let def = &super::generated::STRUCTURE_SETS[set];
+            if let Some(rule) = self.placement {
+                let start = rule(ctx.seed(), def.name, cx, cz).and_then(|name| {
+                    let index = (super::generated::STRUCTURES.iter())
+                        .position(|structure| structure.name == name)
+                        .unwrap_or_else(|| panic!("no structure is named {name}"));
+                    try_generate(ctx, index as u16, cx, cz)
+                });
+                out.extend(start);
+                continue;
+            }
             if !is_structure_chunk(&self.rings, set, ctx, cx, cz) {
                 continue;
             }
-            let def = &super::generated::STRUCTURE_SETS[set];
             if def.structures.len() == 1 {
                 let structure = def.structures[0].0;
-                if self.starts(structure)
-                    && let Some(s) = try_generate(ctx, structure, cx, cz)
-                {
+                if let Some(s) = try_generate(ctx, structure, cx, cz) {
                     out.push(s);
                 }
                 continue;
@@ -118,9 +118,6 @@ impl StructureManager {
                     }
                 }
                 let (structure, weight) = entries[k];
-                if !self.starts(structure) {
-                    break;
-                }
                 if let Some(s) = try_generate(ctx, structure, cx, cz) {
                     out.push(s);
                     break;
@@ -525,30 +522,29 @@ mod tests {
         s.def().name
     }
 
-    /// Without bastions the rolls that chose one stay empty: fortresses do not
-    /// become more common than the two in five they are in vanilla.
+    /// A rule of its own decides alone where and which structure starts.
     #[test]
-    fn a_structure_left_out_gives_its_rolls_to_nobody() {
+    fn another_placement_takes_the_place_of_javas() {
         use crate::features::generated::NETHER_BIOMES;
         let ctx = Plains {
             seed: 12345,
             biome: biome_index("minecraft:nether_wastes").unwrap(),
         };
-        let fortresses =
-            StructureManager::new(NETHER_BIOMES).excluding(|name| name != "minecraft:fortress");
-        let nothing = StructureManager::new(NETHER_BIOMES).excluding(|_| true);
-        let mut starts = 0;
-        // Ten by ten regions of 27 chunks, one roll each.
-        for cx in 0..270 {
-            for cz in 0..270 {
-                for start in fortresses.starts_in_chunk(&ctx, cx, cz).iter() {
-                    assert_eq!(name(start), "minecraft:fortress");
-                    starts += 1;
-                }
-                assert!(nothing.starts_in_chunk(&ctx, cx, cz).is_empty());
+        let manager = StructureManager::new(NETHER_BIOMES).placed_by(|_, set, x, z| {
+            (set == "minecraft:nether_complexes" && (x, z) == (3, -2))
+                .then_some("minecraft:fortress")
+        });
+        for cx in -40..40 {
+            for cz in -40..40 {
+                let starts = manager.starts_in_chunk(&ctx, cx, cz);
+                let names: Vec<_> = starts.iter().map(name).collect();
+                let expected: &[&str] = match (cx, cz) {
+                    (3, -2) => &["minecraft:fortress"],
+                    _ => &[],
+                };
+                assert_eq!(names, expected, "({cx}, {cz})");
             }
         }
-        assert!((25..=55).contains(&starts), "{starts} of 100 rolls");
     }
 
     /// Over a 12x12 region grid of chunks, plains villages appear about once per

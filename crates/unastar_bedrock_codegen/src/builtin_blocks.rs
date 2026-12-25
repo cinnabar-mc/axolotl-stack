@@ -1857,6 +1857,12 @@ pub const BUILTIN_BLOCKS: &[(&str, Spec)] = &[
             "minecraft:blackstone",
         ]),
     ),
+    // The End (`end.rs`)
+    ("CHORUS_PLANT", State("minecraft:chorus_plant", &[])),
+    (
+        "CHORUS_FLOWER_GROWN",
+        State("minecraft:chorus_flower", &[("age", I(5))]),
+    ),
     ("CRIMSON_NYLIUM", State("minecraft:crimson_nylium", &[])),
     ("WARPED_NYLIUM", State("minecraft:warped_nylium", &[])),
     (

@@ -22,7 +22,6 @@ use unastar_noise::features::generated::{DimensionFeatures, NETHER_FEATURES};
 use unastar_noise::java_blocks::BEDROCK_STATE_CLASSES;
 use unastar_noise::nether_settings::{HEIGHT, MIN_Y, SEA_LEVEL};
 use unastar_noise::profile::{self, Stage};
-use unastar_noise::structures::template_data::NETHER_AND_END_TEMPLATES;
 
 use super::adapter::RegionWorld;
 use super::decorate::Decorator;
@@ -31,6 +30,7 @@ use super::generator::Column;
 use super::java_view::{self, JavaView, java_nether_biome, nether_biome_of};
 use super::nether_noise::NetherNoise;
 use super::nether_ores;
+use super::placement;
 use super::rng::BedrockRandom;
 use super::surface::{self, ColumnInput, SurfaceNoises};
 use super::world::BlockPos;
@@ -51,8 +51,11 @@ pub(super) const BOUNDS: Range<i32> = MIN_Y..MIN_Y + HEIGHT;
 /// Java's placed features that the packs have a rule for or that
 /// [`nether_ores`] places. The others in Java's Nether biomes are placed as in
 /// Java.
-const NOT_AS_IN_JAVA: [&str; 22] = [
+const NOT_AS_IN_JAVA: [&str; 24] = [
+    // BDS has no such blobs in its basalt deltas.
+    "minecraft:basalt_blobs",
     "minecraft:basalt_pillar",
+    "minecraft:blackstone_blobs",
     "minecraft:crimson_forest_vegetation",
     "minecraft:crimson_fungi",
     "minecraft:delta",
@@ -80,15 +83,6 @@ const NOT_AS_IN_JAVA: [&str; 22] = [
 static JAVAS_FEATURES: LazyLock<DimensionFeatures> =
     LazyLock::new(|| java_view::without(&NETHER_FEATURES, &NOT_AS_IN_JAVA));
 
-/// Java's structures that do not generate here. The packs place the fossils.
-/// Bastions and ruined portals need the templates BDS ships or Java's; the
-/// Nether's portals share their rolls with the Overworld's.
-fn excluded_structure(name: &str) -> bool {
-    let from_templates =
-        name == "minecraft:bastion_remnant" || name.starts_with("minecraft:ruined_portal");
-    name == "minecraft:nether_fossil" || (from_templates && !NETHER_AND_END_TEMPLATES)
-}
-
 /// BDS's Nether noise under the packs' surfaces, carver and features.
 pub struct BedrockNether {
     seed: i64,
@@ -104,7 +98,7 @@ impl BedrockNether {
         Self {
             seed,
             noise: NetherNoise::new(seed),
-            structures: JavaStructures::new(JavaDimension::Nether).excluding(excluded_structure),
+            structures: JavaStructures::new(JavaDimension::Nether).placed_by(placement::structure),
             surface_noises: SurfaceNoises::new(seed),
             decorator,
         }
@@ -219,12 +213,10 @@ impl Generator for BedrockNether {
             }
         }
         let mut world = RegionWorld::new(region).with_column_biomes(columns);
-        nether_ores::place(
-            &mut world,
-            self.seed,
-            BlockPos::new(origin.x * 16, MIN_Y, origin.z * 16),
-            self.decorator.chunk_seed(origin.x, origin.z),
-        );
+        let corner = BlockPos::new(origin.x * 16, MIN_Y, origin.z * 16);
+        let population_seed = self.decorator.chunk_seed(origin.x, origin.z);
+        nether_ores::place(&mut world, self.seed, corner, population_seed);
+        nether_ores::place_debris(&mut world, corner, population_seed);
         java_view::decorate(
             &mut JavaView::new(
                 &mut world,

@@ -76,7 +76,7 @@ fn is_entry(id: u32, entry: &str) -> bool {
 #[test]
 fn the_end_is_that_of_bds() {
     on_a_big_stack(|| {
-        let fixture = DimensionFixture::load("end").unwrap();
+        let fixture = DimensionFixture::load(SEED, "end").unwrap();
         let end = pipeline(fixture.seed, JavaDimension::End);
         let mut wrong = BTreeMap::new();
         for reference in &fixture.chunks {
@@ -102,22 +102,24 @@ fn the_end_is_that_of_bds() {
     });
 }
 
-/// Past the void the outer islands of any seed have chorus plants.
+/// Past the void: 64 chunks full of chorus and 64 with small islands only.
 #[test]
-fn chorus_grows_on_the_outer_islands() {
+fn chorus_and_small_islands_are_those_of_bds() {
     on_a_big_stack(|| {
-        let end = pipeline(7, JavaDimension::End);
-        let mut plants = 0;
-        for i in 0..160 {
-            let chunk = end
-                .generate(ChunkPos::new(66 + i % 16, i / 16 - 5))
-                .unwrap();
-            plants += blocks(&chunk)
-                .filter(|(_, _, _, block)| name(*block).starts_with("chorus_"))
-                .count();
+        let fixture = DimensionFixture::load(SEED, "end_outer").unwrap();
+        let end = pipeline(fixture.seed, JavaDimension::End);
+        let mut wrong = BTreeMap::new();
+        for reference in &fixture.chunks {
+            let chunk = end.generate(reference.pos).unwrap();
+            for (x, y, z, block) in blocks(&chunk) {
+                let bds = fixture.entry(reference, x, y, z);
+                if !is_entry(block, bds) {
+                    *wrong.entry((bds, name(block))).or_insert(0) += 1;
+                }
+            }
         }
-        println!("{plants} chorus blocks in 160 chunks");
-        assert!(plants > 0);
+        let total: u32 = wrong.values().sum();
+        assert!(total <= 1, "{total} blocks differ (BDS, ours): {wrong:#?}");
         // The ring between the main island and the outer ones is empty.
         for (x, z) in [(20, 0), (-30, 30), (0, -40), (50, 10)] {
             let chunk = end.generate(ChunkPos::new(x, z)).unwrap();
@@ -131,7 +133,7 @@ fn chorus_grows_on_the_outer_islands() {
 #[test]
 fn the_nether_ratchets_against_bds() {
     on_a_big_stack(|| {
-        let fixture = DimensionFixture::load("nether").unwrap();
+        let fixture = DimensionFixture::load(SEED, "nether").unwrap();
         let nether = pipeline(fixture.seed, JavaDimension::Nether);
         let biomes: BTreeMap<_, _> = (fixture.biomes.iter())
             .map(|(pos, ids)| ((pos.x, pos.z), ids))
@@ -270,7 +272,7 @@ fn a_nether_is_closed_and_has_ground_over_its_sea() {
 #[test]
 fn the_nether_has_the_blocks_bds_has() {
     on_a_big_stack(|| {
-        let fixture = DimensionFixture::load("nether").unwrap();
+        let fixture = DimensionFixture::load(SEED, "nether").unwrap();
         let nether = pipeline(fixture.seed, JavaDimension::Nether);
         let bds: BTreeSet<&str> = (fixture.palette.iter())
             .map(|entry| {
@@ -311,20 +313,17 @@ fn the_nether_has_the_blocks_bds_has() {
     });
 }
 
-/// The chunk of each of the first `regions` by `regions` placement cells of a
-/// structure set where one of its structures may start.
-fn candidates(set: &str, regions: i32, from: i32) -> Vec<ChunkPos> {
-    use unastar_noise::structures::generated::STRUCTURE_SETS;
-    let set = STRUCTURE_SETS.iter().find(|s| s.name == set).unwrap();
-    let mut chunks = BTreeSet::new();
-    for cx in from..from + regions * 27 {
-        for cz in 0..regions * 27 {
-            chunks.insert(set.placement.potential_chunk(SEED, cx, cz));
-        }
-    }
-    chunks
-        .into_iter()
-        .map(|(x, z)| ChunkPos::new(x, z))
+/// The chunks BDS's `/locate` names for `structure` within 1,000 blocks.
+fn located(structure: &str) -> Vec<ChunkPos> {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/bds_1_26_51_seed_12345_structures.json"
+    ))
+    .unwrap();
+    let found = fixture[structure]["found"].as_array().unwrap();
+    (found.iter())
+        .map(|place| [0, 1].map(|axis| place[axis].as_i64().unwrap() as i32))
+        .filter(|place| place.iter().all(|at| at.abs() <= 1_000))
+        .map(|[x, z]| ChunkPos::new(x >> 4, z >> 4))
         .collect()
 }
 
@@ -347,38 +346,26 @@ fn loot(chunks: &[Chunk], table: &str) -> usize {
         .count()
 }
 
-/// Every cell of the grid has a fortress or a bastion, where its biome allows
-/// one, and never both; bastions come from the templates BDS ships.
+/// Where BDS has a fortress we have one, and where it has a bastion a bastion.
 #[test]
-fn fortresses_and_bastions_stand_in_the_nether() {
+fn fortresses_and_bastions_stand_where_bds_has_them() {
     on_a_big_stack(|| {
         let nether = pipeline(SEED, JavaDimension::Nether);
-        let (mut fortresses, mut bastions) = (0, 0);
-        let places = candidates("minecraft:nether_complexes", 3, 0);
-        for &pos in &places {
-            let chunks = around(&nether, pos);
-            let blocks = counts(&chunks);
-            let many = |name: &str| blocks.get(name).copied().unwrap_or(0) > 200;
-            let fortress = many("nether_brick");
-            let bastion = many("polished_blackstone_bricks") || many("blackstone_stairs");
-            assert!(!(fortress && bastion), "both at ({}, {})", pos.x, pos.z);
-            fortresses += usize::from(fortress);
-            bastions += usize::from(bastion);
-            if bastion {
-                let chests = loot(&chunks, "chests/bastion_");
-                println!(
-                    "bastion at ({}, {}), {chests} chests with loot",
-                    pos.x, pos.z
-                );
-            } else if fortress {
-                println!("fortress at ({}, {})", pos.x, pos.z);
+        for (structure, block) in [
+            ("fortress", "nether_brick"),
+            ("bastion_remnant", "polished_blackstone_bricks"),
+        ] {
+            let places = located(structure);
+            assert!(places.len() >= 5);
+            for pos in places {
+                let chunks = around(&nether, pos);
+                let there = counts(&chunks).get(block).copied().unwrap_or(0);
+                let chests = loot(&chunks, "chests/");
+                let (x, z) = (pos.x, pos.z);
+                println!("{structure} at ({x}, {z}): {there} {block}, {chests} chests");
+                assert!(there > 100, "no {structure} at ({x}, {z})");
             }
         }
-        println!(
-            "{fortresses} fortresses, {bastions} bastions in {} cells",
-            places.len()
-        );
-        assert!(fortresses > 0 && bastions > 0);
     });
 }
 
@@ -386,14 +373,11 @@ fn fortresses_and_bastions_stand_in_the_nether() {
 fn end_cities_stand_on_the_outer_islands() {
     on_a_big_stack(|| {
         let end = pipeline(SEED, JavaDimension::End);
-        let city = candidates("minecraft:end_cities", 4, 70)
+        // (680, -936), the nearest one BDS names.
+        let city = located("end_city")
             .into_iter()
-            .find_map(|pos| {
-                let chunk = end.generate(pos).unwrap();
-                let blocks = counts(&[chunk]);
-                blocks.contains_key("purpur_block").then_some(pos)
-            })
-            .expect("no end city among all these places");
+            .find(|pos| (pos.x, pos.z) == (42, -59))
+            .unwrap();
         let chunks = around(&end, city);
         let blocks = counts(&chunks);
         println!("end city at ({}, {}): {blocks:?}", city.x, city.z);

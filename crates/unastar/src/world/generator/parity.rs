@@ -375,13 +375,13 @@ struct RawDimensionBiomes {
 }
 
 impl DimensionFixture {
-    /// The committed fixture of `dimension` (`nether` or `end`).
-    pub fn load(dimension: &str) -> Result<Self, String> {
+    /// The committed fixture `name` (`nether`, `end`, `end_outer`) of `seed`.
+    pub fn load(seed: i64, name: &str) -> Result<Self, String> {
         use base64::Engine;
         use std::io::Read;
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures")
-            .join(format!("bds_1_26_51_seed_12345_{dimension}.json"));
+            .join(format!("bds_1_26_51_seed_{seed}_{name}.json"));
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let raw: RawDimensionFixture =

@@ -48,6 +48,7 @@ pub mod molang_noise;
 mod nether;
 mod nether_noise;
 mod nether_ores;
+mod placement;
 pub use crate::world::bedrock_random as rng;
 pub mod scatter;
 mod simplex;

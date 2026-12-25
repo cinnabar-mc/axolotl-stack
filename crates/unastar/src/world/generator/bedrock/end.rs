@@ -5,14 +5,16 @@
 //! world of the same seed. Terrain, pillars and the one biome are BDS's block
 //! for block (`tests/fixtures/bds_1_26_51_seed_12345_end.json`).
 //!
-//! The packs have no rule for the End. Chorus plants, small islands, the
-//! gateways of the outer islands and the cities, built from the templates BDS
-//! ships, are placed as in Java, on BDS's terrain, through [`JavaView`]. The end
-//! crystals, the exit portal and the arrival platform belong to the game, not
-//! to the terrain: BDS builds them when a player comes.
+//! The packs have no rule for the End. Small islands and chorus plants come
+//! straight from a chunk's population seed, and are BDS's block for block too
+//! (`..._end_outer.json`). The cities, built from the templates BDS ships, start
+//! where BDS starts them; their pieces and the gateways of the outer islands
+//! follow Java ([`JavaView`]). The end crystals, the exit portal and the arrival
+//! platform belong to the game, not to the terrain: BDS builds them when a
+//! player comes.
 //!
-//! **unmeasured: to confirm by BDS fixture**: the random behind the features
-//! that follow Java.
+//! **unmeasured: to confirm by BDS fixture**: the random behind a city's pieces
+//! and the gateways.
 
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -27,14 +29,15 @@ use unastar_noise::features::kinds::end::{SPIKE_COUNT, place_pillar};
 use unastar_noise::java_biomes::JavaBiome;
 use unastar_noise::java_blocks::BEDROCK_STATE_CLASSES;
 use unastar_noise::profile::{self, Stage};
-use unastar_noise::structures::template_data::NETHER_AND_END_TEMPLATES;
 use unastar_noise::{BlendedNoise, SimplexNoise, end_islands::EndIslands};
 
 use super::adapter::RegionWorld;
 use super::cells::Cells;
 use super::generated::{bb, props};
 use super::java_view::{self, JavaView};
+use super::placement;
 use super::rng::BedrockRandom;
+use super::world::{BlockPos, BlockWorld, Direction};
 use crate::world::chunk::{BlockStateSpace, Chunk};
 use crate::world::generator::biome_source::sample_end_biome;
 use crate::world::generator::proto::DenseBlocks;
@@ -54,12 +57,17 @@ const CELLS: Cells = Cells {
 /// Samples of a column of cells: the terrain ends at y 128.
 const LAYERS: usize = 33;
 
-/// Java's End features without the pillars, which BDS deals out differently,
-/// and the platform, which is built for a player who arrives.
+/// Java's End features without what [`BedrockEnd`] places as BDS does and the
+/// platform, which is built for a player who arrives.
 static FEATURES: LazyLock<DimensionFeatures> = LazyLock::new(|| {
     java_view::without(
         &END_FEATURES,
-        &["minecraft:end_spike", "minecraft:end_platform"],
+        &[
+            "minecraft:chorus_plant",
+            "minecraft:end_island_decorated",
+            "minecraft:end_platform",
+            "minecraft:end_spike",
+        ],
     )
 });
 
@@ -82,8 +90,7 @@ impl BedrockEnd {
             terrain,
             islands: EndIslands::from_noise(SimplexNoise::new(&mut rng)),
             pillars: pillars(seed),
-            structures: JavaStructures::new(JavaDimension::End)
-                .excluding(|_| !NETHER_AND_END_TEMPLATES),
+            structures: JavaStructures::new(JavaDimension::End).placed_by(placement::structure),
         }
     }
 
@@ -103,6 +110,102 @@ impl BedrockEnd {
     /// The Java biome of a quart column, which decides what grows there.
     fn java_biome(&self, quart_x: i32, quart_z: i32) -> u8 {
         sample_end_biome(quart_x, quart_z, |x, z| self.islands.sample(x, z)) as u8
+    }
+}
+
+impl BedrockEnd {
+    /// The small island or the chorus plants of a chunk past the void.
+    fn grow<W: BlockWorld>(&self, world: &mut W, chunk: ChunkPos) {
+        let biome = JavaBiome::from_index(self.java_biome(chunk.x * 4, chunk.z * 4).into());
+        let mut rng = BedrockRandom::new(super::decorate::population_seed(self.seed, chunk));
+        rng.skip(1);
+        let (x0, z0) = (chunk.x * 16 + 8, chunk.z * 16 + 8);
+        match biome {
+            Some(JavaBiome::SmallEndIslands) if rng.next_int(14) == 0 => {
+                let x = x0 + rng.next_int(16);
+                let y = 55 + rng.next_int(16);
+                let top = BlockPos::new(x, y, z0 + rng.next_int(16));
+                place_island(world, &mut rng, top);
+            }
+            Some(JavaBiome::EndHighlands) => {
+                for _ in 0..rng.next_int(5) {
+                    let x = x0 + rng.next_int(16);
+                    let z = z0 + rng.next_int(16);
+                    let at = BlockPos::new(x, world.heightmap(x, z), z);
+                    if world.get(at.below()) == bb::END_STONE {
+                        world.set(at, bb::CHORUS_PLANT);
+                        grow_chorus(world, &mut rng, at, at, 0);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Discs of end stone that shrink downwards.
+fn place_island<W: BlockWorld>(world: &mut W, rng: &mut BedrockRandom, top: BlockPos) {
+    let mut size = rng.next_int(3) as f32 + 4.0;
+    let mut y = 0;
+    while size > 0.5 {
+        let reach = (size + 1.0) * (size + 1.0);
+        for dx in (-size).floor() as i32..=size.ceil() as i32 {
+            for dz in (-size).floor() as i32..=size.ceil() as i32 {
+                if (dx * dx + dz * dz) as f32 <= reach {
+                    world.set(top.offset(dx, y, dz), bb::END_STONE);
+                }
+            }
+        }
+        size -= rng.next_int(2) as f32 + 0.5;
+        y -= 1;
+    }
+}
+
+/// Java's growth of a whole chorus plant, on BDS's random.
+fn grow_chorus<W: BlockWorld>(
+    world: &mut W,
+    rng: &mut BedrockRandom,
+    from: BlockPos,
+    root: BlockPos,
+    depth: i32,
+) {
+    const SIDES: [Direction; 4] = [
+        Direction::North,
+        Direction::East,
+        Direction::South,
+        Direction::West,
+    ];
+    let free = |world: &W, at: BlockPos, but: Option<Direction>| {
+        (SIDES.iter()).all(|&side| Some(side) == but || world.get(at.side(side)) == bb::AIR)
+    };
+    let height = rng.next_int(4) + 1 + i32::from(depth == 0);
+    for dy in 1..=height {
+        let at = from.offset(0, dy, 0);
+        if !free(world, at, None) {
+            return;
+        }
+        world.set(at, bb::CHORUS_PLANT);
+    }
+    let top = from.offset(0, height, 0);
+    let mut branched = false;
+    if depth < 4 {
+        for _ in 0..rng.next_int(4) + i32::from(depth == 0) {
+            let side = SIDES[rng.next_int(4) as usize];
+            let at = top.side(side);
+            if (at.x - root.x).abs() < 8
+                && (at.z - root.z).abs() < 8
+                && world.get(at) == bb::AIR
+                && world.get(at.below()) == bb::AIR
+                && free(world, at, Some(side.opposite()))
+            {
+                branched = true;
+                world.set(at, bb::CHORUS_PLANT);
+                grow_chorus(world, rng, at, root, depth + 1);
+            }
+        }
+    }
+    if !branched {
+        world.set(top, bb::CHORUS_FLOWER_GROWN);
     }
 }
 
@@ -188,6 +291,7 @@ impl Generator for BedrockEnd {
             }
         }
         let mut world = RegionWorld::new(region);
+        self.grow(&mut world, origin);
         let biome = |_: u16, x: i32, z: i32| self.java_biome(x >> 2, z >> 2);
         let mut world = JavaView::new(&mut world, JavaDimension::End, self.seed, origin, &biome);
         for pillar in &self.pillars {
