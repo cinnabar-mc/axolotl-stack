@@ -325,6 +325,7 @@ OutOfControl
 OwesTrade
 OwnerHurtByTargetGoal
 OwnerHurtTargetGoal
+OwnerKind
 Painting
 PanicGoal
 Pearl

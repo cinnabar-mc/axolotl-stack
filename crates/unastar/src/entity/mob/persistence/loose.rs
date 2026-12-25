@@ -174,7 +174,6 @@ pub fn reunite_owners(
             continue;
         };
         own(world, projectile, owner);
-        remember_owner(world, projectile, owner);
     }
 }
 

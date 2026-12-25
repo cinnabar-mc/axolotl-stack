@@ -21,11 +21,12 @@ use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::components::explode::{Explode, Fuse};
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::state::Dead;
-use crate::entity::projectile::ProjectileFlight;
+use crate::entity::projectile::{ProjectileFlight, doer};
 use crate::server::game::explosion::{
     Blast, BlastSource, CREEPER_DAMAGE_HEIGHT, Igniter, PRIMED_TNT, blast_centre, damage_centre,
     explode, in_water,
 };
+use crate::server::game::nature::zones::Doer;
 
 /// A lit fuse's actor, whether it is dead, and its spawn-tick state.
 type FuseQuery = (
@@ -126,6 +127,10 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
             }),
     };
     let griefing = rules.mob_griefing;
+    // A fireball a player hit back who is gone by now changes no block: nobody can tell
+    // what that player might.
+    let spares_blocks =
+        world.get::<ProjectileFlight>(actor).is_some() && doer(world, actor) == Doer::Player(None);
     let blast = Blast {
         centre: if at_feet || crystal {
             feet
@@ -139,8 +144,12 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
         },
         power: config.power,
         source: Some(source),
-        breaks_blocks: config.breaks_blocks && (!config.destroy_affected_by_griefing || griefing),
-        causes_fire: config.causes_fire && (!config.fire_affected_by_griefing || griefing),
+        breaks_blocks: !spares_blocks
+            && config.breaks_blocks
+            && (!config.destroy_affected_by_griefing || griefing),
+        causes_fire: !spares_blocks
+            && config.causes_fire
+            && (!config.fire_affected_by_griefing || griefing),
         max_resistance: config.max_resistance,
         damage_scaling: config.damage_scaling,
         knockback_scaling: config.knockback_scaling,
