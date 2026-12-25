@@ -32,7 +32,7 @@ value built on it goes into the row's `provisional`.
 | Regional difficulty | from difficulty and clock, takes no position | unchanged | - |
 | Commands | `CommandSource::dimension` exists; everything but six commands is refused outside the Overworld (`command/exec/execute.rs`); targets are `Entity` | a command runs in its source's world; targets are `ActorRef` | 2 |
 | `/locate` | answers for a flat world only | runs in the source's world; the search is not part of this change | - |
-| Plugins | positions and players without a dimension; one `World` pointer (`plugin/manager.rs`) | the host enters the event's dimension; API 0.3.0 names it | 12 |
+| Plugins | positions and players without a dimension; one `World` pointer (`plugin/manager.rs`) | the host enters the event's dimension; API 0.4.0 names it | 12 |
 | Player record | `PlayerData::dimension` exists, filled from the config; records of another dimension are skipped at join (`server/connect.rs`) | filled from the player's world and honoured | 2 |
 | Join packets | `StartGame`'s dimension comes from the shared template | per join | 2 |
 | Beds, respawn anchor | a bed works everywhere; an anchor always explodes (`server/game/respawn_anchor.rs`) | `DimensionRules` | 11 |
@@ -366,7 +366,7 @@ which generator its Nether uses.
   `ctx.at(actor, |world, entity| ...)`. Selectors with a position look in the source's dimension, plain `@a` and `@s` in
   all (measured, `docs/quirks/bds.md`, "Commands / execute in"); plain `@e` is Q16.
 - `/tp` within a dimension is what it is today. Into another one it calls `travel::begin` with `Arrival::At`.
-- Plugins, API 0.3.0 (lane 12): `enum dimension`, `player.get-dimension`, `player.teleport-to(dimension, vec3)`,
+- Plugins, API 0.4.0 (lane 12): `enum dimension`, `player.get-dimension`, `player.teleport-to(dimension, vec3)`,
   `host.get-block-in` and `set-block-in`, event `on-player-change-dimension(player, from, to)` after the move.
   `get-block` and `set-block` mean the dimension of the event being handled, and the Overworld in `on-load`, `on-tick`
   and `on-timer`. Events are handled one dimension after the other, in order within each.

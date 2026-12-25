@@ -24,8 +24,7 @@ use std::collections::HashSet;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
-use super::blocks::set_block;
-use super::liquids::live::{ActorSync, SyncMessage};
+use super::liquids::live::SyncMessage;
 use super::placement::is_replaceable;
 use super::types::BlockRegistryResource;
 use crate::ecs::resources::TickCounter;
@@ -36,7 +35,6 @@ use crate::entity::item_drop::next_actor_id;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId};
 use impact::Impact;
-use sync::set_block_synced;
 
 pub(crate) mod impact;
 pub(crate) mod sync;
@@ -145,21 +143,24 @@ pub fn process_gravity_checks(world: &mut World) {
 /// The block `state` leaves `pos` as a falling block, which does `impact`
 /// where it lands.
 pub(crate) fn start_falling(world: &mut World, pos: IVec3, state: u32, impact: Option<Impact>) {
-    let actor = spawn_falling(world, pos, state, impact);
-    let sync = ActorSync {
-        actor,
-        message: SyncMessage::BecameActor,
-    };
-    set_block_synced(world, pos, *crate::world::chunk::blocks::AIR, sync);
+    let_go(world, pos, state, impact);
+    super::block_update::world_changed(world, pos, true);
 }
 
-/// [`start_falling`] for a block that is gone already: the actor's id.
+/// [`start_falling`] without the block updates of the change.
+pub(crate) fn let_go(world: &mut World, pos: IVec3, state: u32, impact: Option<Impact>) {
+    let falling = spawn_falling(world, pos, state, impact);
+    let air = *crate::world::chunk::blocks::AIR;
+    sync::write_block_synced(world, pos, air, falling, SyncMessage::BecameActor);
+}
+
+/// The falling block of [`start_falling`], which leaves the block to its caller.
 pub(crate) fn spawn_falling(
     world: &mut World,
     pos: IVec3,
     state: u32,
     impact: Option<Impact>,
-) -> i64 {
+) -> Entity {
     let runtime_id = next_actor_id(world);
     let mut falling = world.spawn((
         FallingBlock { state },
@@ -179,13 +180,12 @@ pub(crate) fn spawn_falling(
     if let Some(impact) = impact {
         falling.insert(impact);
     }
-    runtime_id
+    falling.id()
 }
 
 /// What a falling block does where it stops.
 struct Landing {
     entity: Entity,
-    actor: i64,
     position: DVec3,
     state: u32,
     on_ground: bool,
@@ -205,8 +205,7 @@ fn stop_in_water(world: &mut World) {
         .collect();
     for (entity, cell, state) in falling {
         if let Some(concrete) = super::liquids::stops_falling(world, cell, state) {
-            world.despawn(entity);
-            set_block(world, cell, concrete, true);
+            sync::land(world, cell, concrete, entity);
         }
     }
 }
@@ -219,7 +218,6 @@ pub fn land_falling_blocks(world: &mut World) {
     let landed: Vec<Landing> = {
         let mut query = world.query::<(
             Entity,
-            &RuntimeId,
             &Position,
             &OnGround,
             &FallingBlock,
@@ -228,17 +226,14 @@ pub fn land_falling_blocks(world: &mut World) {
         )>();
         query
             .iter(world)
-            .filter(|(_, _, _, on_ground, _, age, _)| on_ground.0 || age.0 > MAX_FALL_TICKS)
-            .map(
-                |(entity, actor, position, on_ground, block, _, impact)| Landing {
-                    entity,
-                    actor: actor.0,
-                    position: position.0,
-                    state: block.state,
-                    on_ground: on_ground.0,
-                    impact: impact.copied(),
-                },
-            )
+            .filter(|(_, _, on_ground, _, age, _)| on_ground.0 || age.0 > MAX_FALL_TICKS)
+            .map(|(entity, position, on_ground, block, _, impact)| Landing {
+                entity,
+                position: position.0,
+                state: block.state,
+                on_ground: on_ground.0,
+                impact: impact.copied(),
+            })
             .collect()
     };
     for landing in landed {
@@ -261,12 +256,7 @@ pub fn land_falling_blocks(world: &mut World) {
             .and_then(|registry| registry.0.get_by_runtime_id(state))
             .is_some_and(super::block_update::spikes::is_spike);
         if landing.on_ground && !breaks && is_free(world, cell) {
-            let sync = ActorSync {
-                actor: landing.actor,
-                message: SyncMessage::BecameBlock,
-            };
-            set_block_synced(world, cell, state, sync);
-            sync::leave_landed(world, landing.entity);
+            sync::land(world, cell, state, landing.entity);
             continue;
         }
         world.despawn(landing.entity);
@@ -292,6 +282,7 @@ mod tests {
     use crate::entity::components::DroppedItem;
     use crate::entity::systems::tick_physics;
     use crate::registry::{BlockRegistry, ItemRegistry};
+    use crate::server::game::blocks::set_block;
     use crate::server::game::types::ItemRegistryResource;
     use crate::world::chunk::blocks;
     use crate::world::ecs::{BlockBroadcastEvent, ChunkData, ChunkManager, ChunkPosition};

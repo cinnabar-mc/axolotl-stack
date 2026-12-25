@@ -18,9 +18,9 @@ use glam::IVec3;
 
 use super::Impact;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{FallingBlock, OnGround, PhysicsBody, Velocity};
+use crate::entity::components::{FallingBlock, OnGround, PhysicsBody, RuntimeId, Velocity};
 use crate::server::game::blocks::{queue_update, store_block};
-use crate::server::game::liquids::live::ActorSync;
+use crate::server::game::liquids::live::{ActorSync, SyncMessage};
 use crate::world::ecs::BlockBroadcastEvent;
 
 /// The blocks that became an actor or were one, since the last block updates
@@ -39,21 +39,37 @@ impl BlockSyncs {
     }
 }
 
-/// [`set_block`](crate::server::game::blocks::set_block) for a block `sync`
-/// names the actor of: sent once, with the tick's batched block updates.
-pub(super) fn set_block_synced(world: &mut World, pos: IVec3, state: u32, sync: ActorSync) {
-    let state = crate::server::game::liquids::soaked_state(world, pos, state);
+/// [`write_block`](crate::server::game::blocks::write_block) for a block that
+/// became the falling block `actor`, or that it became: sent once, with the
+/// tick's batched block updates.
+pub(super) fn write_block_synced(
+    world: &mut World,
+    pos: IVec3,
+    state: u32,
+    actor: Entity,
+    message: SyncMessage,
+) {
     let Some(stored) = store_block(world, pos, state, true) else {
         return;
     };
     if stored.layer.is_some() {
         queue_update(world, pos, 1, BlockBroadcastEvent::FLAGS);
     }
+    let Some(actor) = world.get::<RuntimeId>(actor).map(|id| id.0) else {
+        return;
+    };
     world
         .get_resource_or_insert_with(BlockSyncs::default)
         .0
-        .insert(pos, (stored.block, sync));
+        .insert(pos, (stored.block, ActorSync { actor, message }));
+}
+
+/// The falling block `actor` becomes the block `state` at `pos`.
+pub(super) fn land(world: &mut World, pos: IVec3, state: u32, actor: Entity) {
+    let state = crate::server::game::liquids::soaked_state(world, pos, state);
+    write_block_synced(world, pos, state, actor, SyncMessage::BecameBlock);
     crate::server::game::block_update::world_changed(world, pos, true);
+    leave_landed(world, actor);
 }
 
 /// Ticks clients keep the actor of a block that landed.
@@ -74,7 +90,7 @@ fn now(world: &World) -> u64 {
 
 /// The falling block `actor` landed: it neither falls nor shows itself to
 /// anybody new, and goes a little later.
-pub(super) fn leave_landed(world: &mut World, actor: Entity) {
+fn leave_landed(world: &mut World, actor: Entity) {
     let until = now(world) + LANDED_TICKS;
     world
         .entity_mut(actor)

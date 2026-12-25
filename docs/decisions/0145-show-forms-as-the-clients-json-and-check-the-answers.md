@@ -21,7 +21,8 @@ client that may be lying?
 ## Decision Outcome
 
 Chosen option: the second. `player.show-form(json)` returns the form's id; `on-form-response(player, form-id, answer)` brings
-the answer as JSON, or nothing when the form was closed.
+the answer as JSON, or says that the form was closed, or that the client was busy with another screen and never showed it (a form asked for in
+chat arrives while the chat is still open).
 
 - The format is Mojang's and public, plugin authors know it, and libraries that build it exist. A new kind of field needs no new
   version of our API to be drawn, only a line in the check of its answer.

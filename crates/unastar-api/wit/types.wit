@@ -31,6 +31,16 @@ interface types {
         count: u8,
     }
 
+    /// What became of a form.
+    variant form-answer {
+        /// The JSON of the answer, checked against the form.
+        answered(string),
+        /// The player closed it, or it was closed for the player.
+        closed,
+        /// The client had another screen open and never showed it: show it again.
+        busy,
+    }
+
     resource player {
         get-name: func() -> string;
         get-uuid: func() -> string;

@@ -79,8 +79,9 @@ action system rather than exposing mutable ECS references to guests.
 
 `player.show-form(json)` shows a form in the JSON Bedrock clients read (`form`, `modal`, `custom_form`) and returns
 its id; subscribe to `form_response` for the answer. The host checked it: `on-form-response` gets the place of a
-button the form has, `true` or `false`, or one value per line of a `custom_form`, and nothing when the player closed
-the form or its client sent anything else. A player that leaves answers nothing (`on-player-quit` comes instead).
+button the form has, `true` or `false`, or one value per line of a `custom_form`; `closed` when the player closed
+the form or its client sent anything else; `busy` when another screen was open. A form shown from a chat callback meets
+the chat still open, so show it again on `busy`, as the example plugin's `!warp` does. A player that leaves answers nothing (`on-player-quit` comes instead).
 
 `get-tps` reports ticks per second measured over the last 100 server ticks,
 capped at the nominal 20; before two ticks have run it reports 20. `get-game-mode`

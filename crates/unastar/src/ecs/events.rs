@@ -137,13 +137,13 @@ pub enum ServerEvent {
     PlayerSwing {
         entity: Entity,
     },
-    /// A player answered a form (JSON), or it was closed. Delivered only to
+    /// What became of a form a player was shown. Delivered only to
     /// `plugin_id`, the plugin that showed it.
     FormResponse {
         entity: Entity,
         plugin_id: crate::plugin::PluginId,
         form_id: u32,
-        answer: Option<String>,
+        answer: crate::server::game::forms::Answer,
     },
 }
 
