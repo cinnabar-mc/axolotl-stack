@@ -63,11 +63,11 @@ fn floor_y<W: FeatureWorld + ?Sized>(world: &mut W, origin: BlockPos, range: i32
 }
 
 fn is_valid_placement<W: FeatureWorld + ?Sized>(world: &mut W, pos: BlockPos) -> bool {
-    if is_water_or_air(world, pos) || is_water_or_air(world, pos.below()) {
+    if is_water_or_air(world, pos) || !world.get_state(pos.below()).is_solid_render() {
         return false;
     }
     for dir in Direction::HORIZONTAL {
-        if is_water_or_air(world, pos.rel(dir)) {
+        if !world.get_state(pos.rel(dir)).is_solid_render() {
             return false;
         }
     }
@@ -149,6 +149,25 @@ mod tests {
             }
         }
         assert!(total > 0);
+    }
+
+    /// Seed 12345, block (86, 22, 80) of the official server: moss with a cave vine below it
+    /// stays moss. Whatever does not cover the whole face leaves the magma visible.
+    #[test]
+    fn no_magma_over_or_beside_what_does_not_cover_it() {
+        for open in [BlockPos::new(1, 38, 0), BlockPos::new(1, 39, 0)] {
+            for seed in 0..40 {
+                let mut w = ocean();
+                w.blocks.insert(open, b::CAVE_VINES_PLANT.default_state());
+                let mut rng = FeatureRandom::new(seed);
+                place(&mut w, &mut rng, &CFG, BlockPos::new(0, 42, 0));
+                assert_ne!(w.get_state(open.above()), states::MAGMA_BLOCK);
+                assert_ne!(
+                    w.get_state(open.rel(Direction::HORIZONTAL[0])),
+                    states::MAGMA_BLOCK
+                );
+            }
+        }
     }
 
     #[test]
