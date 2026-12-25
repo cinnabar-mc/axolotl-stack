@@ -20,7 +20,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
-| [Protocol](#protocol) | 231 | 3 | 11 | 131 | 45 | 41 | 92.6% | 45 | 23.7% |
+| [Protocol](#protocol) | 231 | 6 | 11 | 131 | 45 | 38 | 91.2% | 45 | 23.3% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
 | [Gameplay systems](#gameplay-systems) | 72 | 0 | 20 | 50 | 1 | 1 | 71.8% | 1 | 1.4% |
 
@@ -73,12 +73,12 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 4 |
 
-**Protocol**: 14 open rows free, 0 claimed.
+**Protocol**: 17 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 9 | 2 | 7 |
-| bidirectional | 5 | 1 | 4 |
+| clientbound | 11 | 4 | 7 |
+| bidirectional | 6 | 2 | 4 |
 
 Nothing in this domain is claimed.
 
@@ -1864,8 +1864,8 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 1 | 4 | 56 | 4 | 15 | 92.3% | 4 | 6.2% |
-| clientbound | 146 | 2 | 7 | 75 | 36 | 26 | 92.5% | 36 | 30.0% |
+| bidirectional | 80 | 2 | 4 | 56 | 4 | 14 | 90.9% | 4 | 6.1% |
+| clientbound | 146 | 4 | 7 | 75 | 36 | 24 | 91.0% | 36 | 29.5% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% | 5 | 100.0% |
 
 ### Protocol gaps
@@ -1876,7 +1876,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `ClientCameraAimAssistPacket`: taken without effect: no camera preset gives aim assist
 - `LevelSoundEventPacket`: of the 145 sounds BDS sent in 869 recordings of BDS 1.26.51 (31.6 million packets; docs/research/unsent-packets-bds-1.26.51.md) two are known not to be sent: a dying wither's (death.min.volume a tick after its death, death.mid.volume 7 seconds later), as ours is gone after 20 ticks and BDS's fades for about ten seconds
 - `PlayerAuthInputPacket`: the keys and rotation are simulated and the position judged as BDS judges it (BDS authority capture), and the sneak, sprint, swim and glide toggles and the jump are read and answered as in the BDS movement capture; where the simulation does not reproduce vanilla yet the position is trusted (systems player.movement); item interactions in the input are ignored
-- missing: `SubClientLoginPacket`
+- missing: `AutomationClientConnectPacket`, `SubClientLoginPacket`
 
 **clientbound**
 
@@ -1886,7 +1886,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `LegacyTelemetryEventPacket`: no achievement is told: BDS sent 580 for four of the 82 the protocol names, and what earns the others is not recorded; nor is the use of a cauldron (303 events whose content is not understood: contents -8192)
 - `MovementEffectPacket`: sent for the push a firework rocket gives a glide (its lifetime and the player's input tick, as BDS 1.26.51 sends it); the dolphin and geyser boosts are not: neither was recorded, and the server's own simulation would have to know them (systems:player.movement)
 - 2 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `CameraAimAssistActorPriorityPacket`, `SetScoreboardIdentityPacket`
+- missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `RecordStartedPacket`, `SetScoreboardIdentityPacket`
 
 ### Protocol provisional values
 
@@ -1906,6 +1906,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a client that may run /gamemode changes its own mode from its settings screen, any other is sent the mode it has: `SetPlayerGameTypePacket`
 - a client's bite (event 57) is relayed with the eaten item as data, network id above 16 bits of data value, as public server software does: `ActorEventPacket`
 - a client's own sounds are dropped; whether BDS relays them is not measured: `LevelSoundEventPacket`
+- a creaking that crumbles brings none; no recording has one: `SpawnParticleEffectPacket`
 - a death by /damage with the cause override is told as one by /kill: `LegacyTelemetryEventPacket`
 - a fraction of a health point is cut off (BDS was recorded at 20): `SetHealthPacket`
 - a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `LevelSoundEventPacket`
