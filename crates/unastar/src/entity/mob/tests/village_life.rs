@@ -19,7 +19,7 @@ use super::villager::{
     UNSKILLED, VILLAGER, WORK, claims, family, fire, look, put, put_bed, village, villager,
 };
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{DroppedItem, GameMode, ItemEntityStack, PlayerUuid};
+use crate::entity::components::{DroppedItem, GameMode, ItemEntityStack, PlayerUuid, Position};
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
@@ -209,6 +209,26 @@ fn village_golems_defend_their_village() {
         }
         assert_eq!(turned, attacks, "{event} {hurts} {standing_change}");
     }
+}
+
+/// `behavior.move_towards_dwelling_restriction`: a golem outside its village
+/// walks back into it.
+#[test]
+fn a_golem_that_left_its_village_walks_back() {
+    let mut a = village(51, WORK);
+    let bed = IVec3::new(-14, 64, 1);
+    put_bed(&mut a, bed);
+    let mob = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, mob);
+    let feet = GROUND + DVec3::X * 5.0;
+    let golem = summon(&mut a, GOLEM, FROM_VILLAGE, feet, 0.0);
+    a.world().entity_mut(golem).insert(NextLook(0));
+    a.ticks(2);
+    assert_eq!(village_of(&mut a, golem), village_of(&mut a, mob));
+    // The village ends 32 blocks east of its bed.
+    let outside = DVec3::new(28.5, SURFACE, 0.5);
+    a.world().get_mut::<Position>(golem).unwrap().0 = outside;
+    wait(&mut a, 900, "it walks back", |a| a.feet(golem).x < 19.0);
 }
 
 /// A village with 20 beds and 10 housed villagers makes one iron golem once
