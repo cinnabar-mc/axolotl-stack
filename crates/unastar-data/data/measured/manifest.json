@@ -8079,6 +8079,11 @@
      "sha256": "6709531311d85c1e6072a8d4f10ce8a3c40fc35bc32c0fa20eaa115129508be4"
     },
     {
+     "path": "technical/cure.json",
+     "rows": 3,
+     "sha256": "41b3c030882fcc7dc26f68d0727efd50ff1327e47119272bf0805cd2411573a9"
+    },
+    {
      "path": "technical/distance.json",
      "rows": 11,
      "sha256": "658e853fda2cd6891aaec8cf706ebb57b322ec61efe9cdd7b864ca52a68ea32b"
@@ -8189,6 +8194,11 @@
      "sha256": "c41ecda704143b2728cb812b449bda67c3b1985fdea4d601395cb9f219bc096a"
     },
     {
+     "path": "technical/raid_heroes.json",
+     "rows": 1,
+     "sha256": "4705e9a05aad24e2a149ee460ea9afe80fa83b55aca5dc6c276ba951b3aab30c"
+    },
+    {
      "path": "technical/raid_join.json",
      "rows": 2,
      "sha256": "6779afe54be36a94d9bc40eb2adc3b38a5e0f3fb02c1dec7bd46efa72cfffaa9"
@@ -8202,6 +8212,11 @@
      "path": "technical/raid_restart.json",
      "rows": 3,
      "sha256": "2e6e4fbbf77b2224436d1983d4da39375a19fb71e8e33d0f1a6ad7a43d20a8b0"
+    },
+    {
+     "path": "technical/raid_watchers.json",
+     "rows": 2,
+     "sha256": "ea9ea899c258ea487bc60834b187e8065c9c16952bc1f681954c5cba3f7cbe6f"
     },
     {
      "path": "technical/random_ticks.json",
@@ -8746,6 +8761,30 @@
     {
      "dir": "raid_restart-20261225T104421Z",
      "items": 3
+    },
+    {
+     "dir": "cure-20261225T112930Z",
+     "items": 3
+    },
+    {
+     "dir": "cure-20261225T114300Z",
+     "items": 3
+    },
+    {
+     "dir": "raid_heroes-20261225T150326Z",
+     "items": 1
+    },
+    {
+     "dir": "raid_heroes-20261225T150820Z",
+     "items": 1
+    },
+    {
+     "dir": "raid_watchers-20261225T143329Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_watchers-20261225T143715Z",
+     "items": 2
     }
    ]
   }

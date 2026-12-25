@@ -1,0 +1,5 @@
+{
+ "cases": {
+  "watchers": {"rows":[[0,"effects",[]],[0,"effects of Beside",["slow_falling 0"]],[0,"effects of Hitter",["slow_falling 0"]],[0,"effects of FarOne",["slow_falling 0"]],[0,"effects of Walker",["slow_falling 0"]],[300,"event","bad omen"],[300,"effects",["bad_omen 0"]],[302,"effects",["raid_omen 0"]],[901,"effects",[]],[1203,"wave",1],[1353,"event","FarOne kills one"],[1746,"wave",2],[2289,"wave",3],[2832,"wave",4],[3375,"wave",5]],"only":[[[3618,"effects",["village_hero 0"]],[3618,"effects of FarOne",["slow_falling 0","village_hero 0"]]],[[3617,"effects",["village_hero 0"]],[3617,"effects of FarOne",["slow_falling 0","village_hero 0"]]]]}
+ }
+}
