@@ -611,6 +611,14 @@ fn head_boxes(pos: [i32; 3], towards: [i8; 3]) -> [Aabb; 2] {
 /// of pistons and actors.
 fn obstacles(terrain: &impl Terrain, y: f32, area: &Aabb) -> Vec<Aabb> {
     let mut boxes = collisions(terrain, area);
+    boxes.extend(beside_blocks(terrain, y, area));
+    boxes
+}
+
+/// What is solid in `area` to a body with its feet at `y` beside the blocks' own shapes:
+/// the heads of pistons and actors.
+pub fn beside_blocks(terrain: &impl Terrain, y: f32, area: &Aabb) -> Vec<Aabb> {
+    let mut boxes = Vec::new();
     let (min, max) = area.block_range();
     for x in min[0]..=max[0] {
         for y in min[1]..=max[1] {
@@ -1027,8 +1035,10 @@ impl Body {
     /// one: put there by something else than its own move, which a block stops.
     ///
     /// Away from the mean of their middles, or on it the same way on both axes; a side
-    /// with another block behind it is closed, and turns that part round (BDS 1.26.51,
-    /// `corpus-closing.json`). Doors, trapdoors and fence gates do not push.
+    /// with another block behind it is closed, and turns that part round, and an axis
+    /// closed on both sides has none (BDS 1.26.51, `corpus-closing.json`). Doors, trapdoors and fence gates do not push. The head of
+    /// a piston does not either, but it closes a side (`carry_stone_plain` of
+    /// `corpus-moved.json`: only when the head is gone does the stone push).
     fn pushed_out(&self, terrain: &impl Terrain) -> Option<[f32; 2]> {
         let bb = self.aabb();
         let level = bb.min[1].floor() as i32;
@@ -1069,7 +1079,9 @@ impl Body {
             inside.iter().any(|at| {
                 let mut beside = *at;
                 beside[axis] += step;
+                let block = terrain.block([beside[0], level, beside[1]]);
                 around.contains(&(beside, false))
+                    || matches!(block.kind, BlockKind::PistonHead { .. })
             })
         };
         let mut away = [0, 1].map(|axis| {
@@ -1081,16 +1093,19 @@ impl Body {
         if away.iter().all(|part| part.abs() <= f32::EPSILON) {
             away = [1.0; 2];
         }
-        let far = (away[0] * away[0] + away[1] * away[1]).sqrt();
-        Some([0, 1].map(|axis| {
-            let part = away[axis] / far * PUSHED_OUT;
-            let step = if part < 0.0 { -1 } else { 1 };
+        let away = [0, 1].map(|axis| {
+            let step = if away[axis] < 0.0 { -1 } else { 1 };
             match (closed(axis, step), closed(axis, -step)) {
-                (false, _) => part,
-                (true, false) => -part,
+                (false, _) => away[axis],
+                (true, false) => -away[axis],
                 (true, true) => 0.0,
             }
-        }))
+        });
+        let far = (away[0] * away[0] + away[1] * away[1]).sqrt();
+        if far <= f32::EPSILON {
+            return Some([0.0; 2]);
+        }
+        Some(away.map(|part| part / far * PUSHED_OUT))
     }
 
     /// Pushes the body out of the blocks at its feet ([`Body::pushed_out`]): what they

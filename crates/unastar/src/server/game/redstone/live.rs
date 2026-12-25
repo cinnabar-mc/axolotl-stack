@@ -661,7 +661,7 @@ pub(crate) fn push_actors(world: &mut World) {
     use crate::entity::mob::components::Pushable;
     use crate::entity::player_life::authority::{movable_players, move_player};
     use crate::entity::projectile::Stuck;
-    use crate::entity::systems::physics::move_aabb;
+    use crate::entity::solid;
     use crate::registry::collision::Aabb;
     let Some(pushes) = world
         .get_resource::<Redstone>()
@@ -671,8 +671,7 @@ pub(crate) fn push_actors(world: &mut World) {
         return;
     };
     for (player, aabb) in movable_players(world) {
-        let push = super::piston_actors::moved(&aabb, &pushes);
-        let thrown = super::piston_actors::thrown(&aabb, &pushes);
+        let (push, thrown) = super::piston_actors::player_moved(&aabb, &pushes);
         if push != glam::DVec3::ZERO {
             move_player(world, player, push, thrown);
         }
@@ -707,7 +706,7 @@ pub(crate) fn push_actors(world: &mut World) {
         if push == glam::DVec3::ZERO {
             continue;
         }
-        let moved = move_aabb(&*world, aabb, push, 0.0, false).moved;
+        let moved = solid::room(world, aabb, push, &[]);
         if let Some(mut position) = world.get_mut::<Position>(actor) {
             position.0 += moved;
         }

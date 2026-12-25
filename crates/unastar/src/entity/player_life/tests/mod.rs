@@ -18,6 +18,7 @@ mod hazards;
 mod hurt;
 mod idle;
 mod input_tick;
+mod moved;
 mod movement;
 mod parting;
 mod power;

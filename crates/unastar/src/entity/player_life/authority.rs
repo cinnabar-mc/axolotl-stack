@@ -62,8 +62,8 @@ use crate::entity::mob::state::Dead;
 use crate::entity::player_life::sleep::Sleeping;
 use crate::entity::projectile::riptide::Riptide;
 use crate::entity::riding::Riding;
-use crate::entity::solid::way_out;
-use crate::entity::systems::physics::{collect_block_boxes, move_aabb};
+use crate::entity::solid::{self, way_out};
+use crate::entity::systems::physics::collect_block_boxes;
 use crate::entity::systems::{BlockSource, LayeredBlocks, chunk_layer};
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
@@ -161,7 +161,7 @@ impl<B: LayeredBlocks> WorldTerrain<'_, B> {
 }
 
 /// The server's collision box of the simulation's `area`.
-fn collision_box(area: &Aabb) -> collision::Aabb {
+pub(crate) fn collision_box(area: &Aabb) -> collision::Aabb {
     collision::Aabb::new(
         DVec3::new(
             f64::from(area.min[0]),
@@ -433,21 +433,20 @@ pub(crate) fn movable_players(world: &mut World) -> Vec<(Entity, collision::Aabb
 }
 
 /// Something moves `player` by `by` in the server's own tick, as far as there is room for
-/// it, and throws it at the speeds of `thrown` that are not zero: a piston, or the lid of
-/// a shulker or of its box. BDS 1.26.51 moves its own copy of the player as any other
-/// actor, whatever the client says ([`Motion::moved`]).
-pub(crate) fn move_player(world: &mut World, player: Entity, by: DVec3, thrown: DVec3) {
-    let Some(aabb) = world
-        .get::<PlayerMotion>(player)
-        .map(|motion| collision_box(&motion.body.aabb()))
-    else {
+/// it, and has it fly on at `thrown`: a piston, or the lid of a shulker or of its box.
+/// BDS 1.26.51 moves its own copy of the player as any other actor, whatever the client
+/// says ([`Motion::moved`]).
+pub(crate) fn move_player(world: &mut World, player: Entity, by: DVec3, thrown: Option<DVec3>) {
+    let Some(body) = world.get::<PlayerMotion>(player).map(|motion| motion.body) else {
         return;
     };
-    let room = move_aabb(&*world, aabb, by, 0.0, false).moved;
+    let others = solid::in_the_way(world, &body, by);
+    let room = solid::room(world, collision_box(&body.aabb()), by, &others);
     let Some(mut motion) = world.get_mut::<PlayerMotion>(player) else {
         return;
     };
-    motion.moved(room.as_vec3().to_array(), thrown.as_vec3().to_array());
+    let thrown = thrown.map(|speed| speed.as_vec3().to_array());
+    motion.moved(room.as_vec3().to_array(), thrown);
     let eye = eyes(motion.body.feet);
     if let Some(mut position) = world.get_mut::<Position>(player) {
         position.0 = eye;
@@ -461,7 +460,7 @@ pub(crate) fn push_players_out(world: &mut World, filled: &Aabb, step: DVec3) {
     for (player, body) in movable_players(world) {
         if filled.intersects(&body) {
             let way = way_out(&body, &filled, step);
-            move_player(world, player, way, DVec3::ZERO);
+            move_player(world, player, way, None);
         }
     }
 }

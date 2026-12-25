@@ -278,6 +278,11 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **WHEN** a piston, its blocks or the lid of a shulker or of its box move a player
 - **THEN** the server moves its own copy in the same tick, as far as there is room, whatever the client reports
 - **AND** a client that is still where it was, or between two pushes, is not corrected for up to 20 inputs, and then it is
+- **AND** that covers the push alone: a client that is late for what the copy does after it by its own speed (the flight slime gives it, the fall off a carried block) is corrected onto it, as on BDS
+
+#### Scenario: Something in the way of a push
+- **WHEN** a piston or a lid moves a player against a block, the head of a piston at rest, an open lid or an actor that carries players
+- **THEN** its copy stops there and does not come out behind it
 
 #### Scenario: Standing on an actor
 - **WHEN** a player stands on a boat, a chest boat, a shulker or a happy ghast, or on the head of a piston
