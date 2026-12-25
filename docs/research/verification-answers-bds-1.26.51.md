@@ -178,6 +178,7 @@ Fixture: `crates/unastar-data/data/measured/mobs/pushed.json`, read by `crates/u
 - **Powder snow.** 1 damage from tick 160 on every 40; 5 for blazes, striders and magma cubes; none for polar bears, snow golems, creakings, strays, skeletons and vexes. Endermites, silverfish, foxes and rabbits stand on its full height; all others sink 0.1176 a tick.
 - **Noon.** Bogged, drowned, phantoms, skeletons, strays, zombies, zombie villagers, zombie horses and zombie nautiluses burn at once.
 - **Ladders and vines** carry who has `can_climb` 0.2 a tick against the wall behind them, and hold a fall to 0.2 a tick; the others fall past them.
+- **When** (`smother.json`, 180 scenes): the first hurt inside a block comes in the seventh tick there and the next every 10, whatever the mob's age, the world's clock or another hit; out of the block for two ticks, it counts anew. Drowning comes when 300 ticks of air are gone. Mended (ours came at once).
 
 ## M6. Every mob alone, beside a player and beside another
 

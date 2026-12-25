@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | living | strolls | looks | pairs | surroundings | mobs | pushed | breath | climbs | handled | meeting | swimmers | natural | structures | village-records | village-children
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | living | strolls | looks | pairs | surroundings | mobs | pushed | breath | smother | climbs | handled | meeting | swimmers | natural | structures | village-records | village-children
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -1269,6 +1269,22 @@ def pushed() -> None:
     print({group: len(run[0]) for group, run in data.items()}, len(text) // 1024, 'KB')
 
 
+def smother() -> None:
+    """M1: the ticks in which mobs inside blocks and under water are hurt."""
+    sources = runs('smother')
+    both = [json.loads(path.read_text(encoding='utf-8')) for path in sources]
+    table = {}
+    for name in both[0]:
+        if re.search(r'moved|hit|water, away', name):
+            continue
+        seen = [[tick for tick, what, value in run[name]['rows'] if what == 'hurt' and value[0] in ('suffocation', 'drowning')][:12 if 'away' in name else 6] for run in both]
+        if seen[0] == seen[1]:
+            table[name] = seen[0]
+    text = '{\n' + ',\n'.join(f' {json.dumps(name)}: {json.dumps(ticks)}' for name, ticks in sorted(table.items())) + '\n}\n'
+    commit('mobs_smother', 'mobs/smother.json', text, len(table), sources, 'M1: the first six (twelve where the stone goes and comes back) hurts of cows, pigs and zombies made or buried in twelve ticks in a row; what one run showed otherwise is left out')
+    print(len(table), 'of', len(both[0]))
+
+
 def breath() -> None:
     """M1: at what height each mob breathes, and in which blocks it does not."""
     sources = runs('breath')
@@ -1381,4 +1397,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'strolls': strolls, 'looks': looks, 'pairs': pairs, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'breath': breath, 'climbs': climbs, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'strolls': strolls, 'looks': looks, 'pairs': pairs, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'breath': breath, 'smother': smother, 'climbs': climbs, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()

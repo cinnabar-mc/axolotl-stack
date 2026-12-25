@@ -107,10 +107,6 @@ const MAY_DIFFER: &[&str] = &[
     "tadpole on magma: ",
 ];
 
-/// BDS hurts a mob inside a block first in the eighth tick of its life, ours in the
-/// second (told there too).
-const LATE_SUFFOCATION: u32 = 6;
-
 /// Rows of the table that are about something else: a slime, a magma cube and a
 /// sniffer came out of the blocks at once, a witch drinks against the water.
 const ELSEWHERE: [(&str, &str); 7] = [
@@ -260,13 +256,8 @@ fn every_mob_is_hurt_where_it_is_on_bds() {
                     let again = ours.iter().find(|(at, by, _)| by == cause && at > tick);
                     // The tick a script sees a mob come is its first or second.
                     let near = |a: u32, b: u32| a.abs_diff(b) <= 2;
-                    let late = if cause == "suffocation" && bds.first == 8 {
-                        LATE_SUFFOCATION
-                    } else {
-                        0
-                    };
                     cause == ours_cause
-                        && near(*tick + late, bds.first)
+                        && near(*tick, bds.first)
                         // Lava burns for 1 and then hurts for the 3 it has more.
                         && bds.damage.iter().any(|bds| {
                             let whole = if cause == "lava" { bds + 1.0 } else { *bds };

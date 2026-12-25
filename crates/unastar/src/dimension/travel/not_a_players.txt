@@ -68,6 +68,7 @@ BreedableConfig
 BribeableConfig
 Bribed
 BuoyantConfig
+Buried
 BurnsInDaylightConfig
 CameThrough
 CanJoinRaid

@@ -92,6 +92,7 @@ mod measured_looks;
 mod measured_meetings;
 mod measured_pairs;
 mod measured_pushes;
+mod measured_smother;
 mod measured_strolls;
 mod measured_surroundings;
 mod mob_facets;

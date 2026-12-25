@@ -15,6 +15,7 @@ use crate::entity::components::{AirSupply, GameMode, Health, Position, Velocity}
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::HurtTimer;
 use crate::entity::mob::components::{EnvironmentSensorConfig, TeleportConfig};
+use crate::entity::mob::environment::breath::Buried;
 use crate::entity::mob::state::{Dead, LastHurt};
 use crate::world::rules::Difficulty;
 
@@ -97,6 +98,8 @@ fn breath(a: &mut Arena, mob: Entity, feet: DVec3) -> Option<(f32, ActorDamageCa
     world.get_mut::<AirSupply>(mob)?.current_ticks = 0;
     let mut one = world.entity_mut(mob);
     one.remove::<(HurtTimer, LastHurt)>();
+    // A block hurts only who has been in it for a while.
+    one.insert(Buried::for_long());
     let mut health = one.get_mut::<Health>()?;
     health.current = health.max;
     let full = health.max;
