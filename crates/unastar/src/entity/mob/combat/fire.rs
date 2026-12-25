@@ -70,9 +70,14 @@ fn set_on_fire_flag(world: &mut World, mob: Entity, on_fire: bool) {
 }
 
 /// Set `mob` alight for at least `ticks` from now (a longer fire already
-/// burning is kept). Fire-immune and dead mobs do not catch fire.
+/// burning is kept). Fire-immune and dead mobs do not catch fire, nor does a
+/// vehicle that the hit before broke.
 pub fn ignite(world: &mut World, mob: Entity, ticks: u64) {
-    if ticks == 0 || world.get::<Dead>(mob).is_some() || fire_immune(world, mob) {
+    if ticks == 0
+        || world.get_entity(mob).is_err()
+        || world.get::<Dead>(mob).is_some()
+        || fire_immune(world, mob)
+    {
         return;
     }
     let now = world.resource::<TickCounter>().current;
@@ -125,6 +130,9 @@ pub fn burn_mobs(
         )
     }));
     for (mob, burning, aabb) in due.drain(..) {
+        if world.get_entity(mob).is_err() {
+            continue;
+        }
         if now >= burning.until_tick || wet(world, aabb) {
             extinguish(world, mob);
             continue;
@@ -159,7 +167,7 @@ pub fn burn_in_daylight(
         (Entity, &BurnsInDaylightConfig, &Position, &PhysicsBody),
         (With<MobKind>, Without<Dead>, Without<Burning>),
     >,
-    mut due: Local<Vec<(Entity, GearSlot, Aabb)>>,
+    mut due: Local<Vec<(Entity, Option<GearSlot>, Aabb)>>,
 ) {
     let now = world.resource::<TickCounter>().current;
     if !now.is_multiple_of(DAYLIGHT_BURN_CHECK_TICKS) {
@@ -184,9 +192,12 @@ pub fn burn_in_daylight(
     for (mob, slot, aabb) in due.drain(..) {
         if fire_immune(world, mob)
             || wet(world, aabb)
-            || world
-                .get::<MobEquipment>(mob)
-                .is_some_and(|gear| !gear.get(slot).is_empty())
+            || match slot {
+                Some(slot) => world
+                    .get::<MobEquipment>(mob)
+                    .is_some_and(|gear| !gear.get(slot).is_empty()),
+                None => crate::entity::mob::mounts::storage::body_armour(world, mob).is_some(),
+            }
             || blocker.is_some_and(|blocker| touches_block(world, aabb, blocker))
             || !sees_daylight(world, aabb, darken)
         {

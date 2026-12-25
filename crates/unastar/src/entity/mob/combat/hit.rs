@@ -26,7 +26,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::damage_sensor::{self, Sensed};
 use super::enchant::{Strike, WeaponHit};
-use super::{death, enchant, enchant_armour};
+use super::{death, enchant, enchant_armour, launch};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -41,6 +41,7 @@ use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
+use crate::entity::vehicle::{self, Vehicle};
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
@@ -182,6 +183,13 @@ pub fn player_attack(
         return;
     };
     let strike = Strike::of(world, player, target, held.as_ref(), swing);
+    let launched = launch::launch(world, player, eye, target, &mob_box, &strike);
+    let weapon = WeaponHit {
+        // A launch has it in it already.
+        extra_knockback: strike.weapon.extra_knockback.filter(|_| launched.is_none()),
+        ..strike.weapon
+    };
+    let (from, power) = launched.unwrap_or((eye, KnockbackPower::DEFAULT));
     let applied = hurt_mob_by(
         world,
         target,
@@ -190,10 +198,10 @@ pub fn player_attack(
             cause: strike.cause,
             attacker: Some(player),
             by_player: true,
-            knockback_from: Some(eye),
-            knockback_power: KnockbackPower::DEFAULT,
+            knockback_from: Some(from),
+            knockback_power: power,
         },
-        strike.weapon,
+        weapon,
     );
     if applied > 0.0 {
         enchant::show_mob_hit(world, target, &strike);
@@ -235,8 +243,13 @@ pub fn hurt_mob(world: &mut World, target: Entity, hit: Hit) -> f32 {
     hurt_mob_with(world, target, hit, WeaponHit::default(), Manner::Shown)
 }
 
-/// Kill `mob` as `/kill` does ([`Hit::kill`]); returns whether it died.
+/// Kill `mob` as `/kill` does ([`Hit::kill`]); returns whether it died. A
+/// boat or minecart has no health: it breaks and leaves its item.
 pub(crate) fn kill_mob(world: &mut World, mob: Entity) -> bool {
+    if world.get::<Vehicle>(mob).is_some() {
+        vehicle::damage::shatter(world, mob, true);
+        return true;
+    }
     let Some(health) = world.get::<Health>(mob).map(|health| health.current) else {
         return false;
     };
@@ -266,6 +279,11 @@ fn hurt_mob_with(
     if hit.damage < 0.0 || world.get::<Dead>(target).is_some() {
         return 0.0;
     }
+    if world.get::<Vehicle>(target).is_some() {
+        // It has no health to remove, and nothing to hurt.
+        vehicle::damage::hurt(world, target, &hit);
+        return 0.0;
+    }
     if world.get::<Health>(target).is_none_or(Health::is_dead) {
         return 0.0;
     }
@@ -277,11 +295,16 @@ fn hurt_mob_with(
     {
         return 0.0;
     }
+    let mut shows = true;
     if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit) {
         return 0.0;
     }
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {
         Sensed::Hurt { hit, after } => (hit, after),
+        Sensed::Unhurt(hit) => {
+            shows = false;
+            (hit, None)
+        }
         Sensed::Cancelled => return 0.0,
     };
     if hit.damage < 0.0 {
@@ -359,7 +382,7 @@ fn hurt_mob_with(
     if full && manner != Manner::Quiet {
         // A killing hit shows only the death (`ActorEvent` death from
         // `begin_death`), still with its knockback (BDS 1.26.51 spear capture).
-        if !dead {
+        if !dead && shows {
             send_actor_event(
                 world,
                 target,
@@ -387,6 +410,7 @@ fn hurt_mob_with(
             crate::server::game::hunger::exhaust_player(world, target, |values| values.damage);
         }
     }
+    super::beam::spikes(world, target, &hit);
     if dead {
         death::begin_death(world, target);
     } else if applied > 0.0 {
@@ -495,7 +519,8 @@ pub fn hurt_on_condition(
     );
     for (entity, conditions) in due.drain(..) {
         for condition in conditions.iter() {
-            if world.get::<Dead>(entity).is_some() {
+            // A vehicle breaks at once.
+            if world.get_entity(entity).is_err() || world.get::<Dead>(entity).is_some() {
                 break;
             }
             let passes = condition.filter.evaluate(&MobFacts {

@@ -36,10 +36,11 @@ use jolyne::valentine::{
     TypedServerNetIdstructItemStackNetIdTagint32T0,
 };
 
-use super::containers::{CREATED_OUTPUT_SLOT, ContainerRule, ScreenKind, Store};
+use super::containers::{CREATED_OUTPUT_SLOT, ContainerRule, ScreenKind, SlotKind, Store};
 use super::stations::StationUse;
 use crate::crafting::execution::{CraftingExecutor, CraftingGrid, ValidationError};
 use crate::entity::components::{ArmourInventory, Inventory, StationKind};
+use crate::entity::mob::mounts::screen::MountSlots;
 use crate::item::enchant::{custom_name, durability_damage};
 use crate::item::{ItemStack, fresh_net_id};
 use crate::server::game::durability::max_durability;
@@ -58,7 +59,7 @@ pub struct Stores<'a> {
     pub armor: &'a mut ArmourInventory,
     pub offhand: &'a mut ItemStack,
     pub ui: &'a mut Inventory,
-    /// The open container block's window slots, when one is open.
+    /// The open container block's or mount's window slots, when one is open.
     pub block: Option<&'a mut Inventory>,
 }
 
@@ -181,6 +182,8 @@ pub struct Context<'a> {
     pub creative_item: &'a dyn Fn(u32) -> Option<ItemStack>,
     pub crafting: &'a CraftingExecutor,
     pub station: StationContext<'a>,
+    /// What the slots of the open mount take.
+    pub mount: &'a MountSlots,
 }
 
 /// Slots of equipment containers a committed request changed; BDS follows
@@ -361,6 +364,24 @@ impl Request<'_, '_> {
         })
     }
 
+    /// Whether `slot` takes `stack`.
+    fn accepts(&self, slot: &Slot, stack: &ItemStack) -> bool {
+        match slot.rule.kind {
+            SlotKind::Mount { .. } => slot
+                .key
+                .is_some_and(|(_, index)| self.ctx.mount.accepts(index, stack)),
+            _ => slot.rule.accepts(slot.requested, stack),
+        }
+    }
+
+    /// The most of `stack` that fit in `slot`.
+    fn set_count(&self, slot: &Slot, stack: &ItemStack) -> u8 {
+        match (slot.rule.kind, slot.key) {
+            (SlotKind::Mount { .. }, Some((_, index))) => self.ctx.mount.set_count(index, stack),
+            _ => slot.rule.set_count(stack),
+        }
+    }
+
     fn stack(&self, slot: &Slot) -> &ItemStack {
         slot.key
             .map_or(&EMPTY, |key| self.staging.get(self.stores, key))
@@ -438,7 +459,7 @@ impl Request<'_, '_> {
             if !to.comparable(&from) {
                 return Err(Status::Cannotplaceitem);
             }
-            let room = dst.rule.set_count(&from).saturating_sub(to.count);
+            let room = self.set_count(&dst, &from).saturating_sub(to.count);
             let moved = amount.min(room);
             if moved == 0 {
                 return Err(Status::Cannotplaceitem);
@@ -446,10 +467,10 @@ impl Request<'_, '_> {
             let count = to.count + moved;
             (moved, to.with_count(count))
         } else {
-            if dst.key.is_none() || !dst.rule.accepts(dst.requested, &from) {
+            if dst.key.is_none() || !self.accepts(&dst, &from) {
                 return Err(Status::Cannotplaceitem);
             }
-            let moved = amount.min(dst.rule.set_count(&from));
+            let moved = amount.min(self.set_count(&dst, &from));
             if moved == 0 {
                 return Err(Status::Cannotplaceitem);
             }
@@ -495,8 +516,7 @@ impl Request<'_, '_> {
         let b = self.stack(&dst).clone();
         let fits = |stack: &ItemStack, slot: &Slot| {
             stack.is_empty()
-                || (slot.rule.accepts(slot.requested, stack)
-                    && stack.count <= slot.rule.set_count(stack))
+                || (self.accepts(slot, stack) && stack.count <= self.set_count(slot, stack))
         };
         if !fits(&a, &dst) || !fits(&b, &src) {
             return Err(Status::Cannotswapitem);
@@ -966,6 +986,7 @@ mod tests {
                         creative_item: &no_creative,
                         crafting: &super::super::test_support::CRAFTING.1,
                         station: super::super::test_support::station_context(0),
+                        mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
                     };
                     let outcome = process(&request, &mut stores, &mut cache, &ctx);
                     pending = Some((request.client_request_id.id, outcome));
@@ -1067,6 +1088,7 @@ mod regressions {
                     creative_item: &|_| None,
                     crafting: &super::super::test_support::CRAFTING.1,
                     station: super::super::test_support::station_context(0),
+                    mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
                 },
             )
         }
@@ -1899,6 +1921,7 @@ mod regressions {
                 creative_item: &|_| None,
                 crafting: &test_support::CRAFTING.1,
                 station: test_support::station_context(0),
+                mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
             };
             let mut trade = Request::new(-1, &stores, &h.cache, &context, &[]);
             trade.crafted = true;

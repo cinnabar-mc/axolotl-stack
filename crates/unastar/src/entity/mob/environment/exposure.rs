@@ -202,9 +202,15 @@ pub fn expose(
                     .then_some((MAGMA_DAMAGE, ActorDamageCause::Magma)),
             );
         for (damage, cause) in hits {
+            if world.get_entity(exposed.mob).is_err() {
+                break;
+            }
             hurt_mob(world, exposed.mob, environment_hit(damage, cause));
         }
-        if contact.wither_rose && world.get::<Dead>(exposed.mob).is_none() {
+        if contact.wither_rose
+            && world.get_entity(exposed.mob).is_ok()
+            && world.get::<Dead>(exposed.mob).is_none()
+        {
             wither(world, exposed.mob);
         }
     }

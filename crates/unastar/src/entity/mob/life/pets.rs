@@ -99,6 +99,15 @@ pub fn present_owner(world: &World, mob: Entity) -> Option<Entity> {
 /// Give `mob` to `player`: it stops fighting, sits down, never despawns and
 /// fires its `tame_event`. A player without a UUID owns nothing.
 pub fn tame(world: &mut World, mob: Entity, player: Entity, event: Option<&SelfEvent>) -> bool {
+    let tamed = own(world, mob, player, event);
+    if tamed {
+        set_sitting(world, mob, true);
+    }
+    tamed
+}
+
+/// [`tame`] for a mob that does not sit down (a mount).
+pub fn own(world: &mut World, mob: Entity, player: Entity, event: Option<&SelfEvent>) -> bool {
     let Some(uuid) = world.get::<PlayerUuid>(player).map(|id| id.0) else {
         return false;
     };
@@ -112,7 +121,6 @@ pub fn tame(world: &mut World, mob: Entity, player: Entity, event: Option<&SelfE
     if let Some(event) = event {
         fire_self_event(world, mob, event, Some(player));
     }
-    set_sitting(world, mob, true);
     true
 }
 
@@ -280,7 +288,7 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
             out.push((OWNER_UUID, NBTTag::String(tag::String(uuid.to_string()))));
         }
     }
-    if world.get::<Sitting>(mob).is_some() {
+    if world.get::<Sitting>(mob).is_some() || ai::sit::sits_over_reload(world, mob) {
         out.push((SITTING, NBTTag::Byte(1u8.into())));
     }
     out
@@ -334,6 +342,8 @@ pub fn restore(
         let mut entity = world.entity_mut(mob);
         entity.insert(Sitting);
         ai::set_flag(&mut entity, actor_flags::SITTING, true);
+    } else if sitting && ai::sit::resumes_sitting(world, mob) {
+        ai::set_flag(&mut world.entity_mut(mob), actor_flags::SITTING, true);
     }
     Ok(())
 }

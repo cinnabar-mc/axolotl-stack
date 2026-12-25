@@ -15,6 +15,9 @@
 //!   with the `drowningdamage` game rule off), so a hit every 20 ticks.
 //!   A Respiration helmet of level L spares the air on a tick with chance
 //!   L / (L + 1) (the drop and the hits come L + 1 times slower).
+//!   On a mount with `minecraft:underwater_mount_breathing`, or with Breath of
+//!   the Nautilus, the air neither drops nor refills (the Minecraft Wiki: it
+//!   "pauses the oxygen bar"; provisional).
 //! - Otherwise it breathes, under water too in creative or spectator or
 //!   with either effect: the flag is on and the air refills by
 //!   [`BreathRules::inhale_per_tick`] up to the full supply. Air below
@@ -35,8 +38,9 @@ use super::rules::{BreathRules, PlayerRules};
 use super::{Dead, hurt_player};
 use crate::entity::components::{ArmourInventory, EffectType, Effects, GameMode, Player, Position};
 use crate::entity::mob::combat::Hit;
-use crate::entity::mob::components::KnockbackPower;
+use crate::entity::mob::components::{KnockbackPower, UnderwaterMountBreathing};
 use crate::entity::mob::events::under_water_at;
+use crate::entity::riding::mount_of;
 use crate::entity::systems::BlockSource;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::world::ecs::AwaitingSpawnStatus;
@@ -60,7 +64,7 @@ pub enum Breath {
     /// Eyes under water it cannot breathe: the air drops.
     Hold,
     /// Eyes under water it cannot breathe, but Respiration spares the air
-    /// this tick.
+    /// this tick, or the breath of a nautilus does.
     Spared,
     /// The air refills.
     Breathe,
@@ -143,11 +147,24 @@ fn breath_of(world: &World, player: Entity) -> Option<Breath> {
     });
     Some(
         if matches!(mode, GameMode::Survival | GameMode::Adventure) && !effect {
+            if breath_pauses(world, player) {
+                return Some(Breath::Spared);
+            }
             Breath::Hold
         } else {
             Breath::Breathe
         },
     )
+}
+
+/// Whether a nautilus keeps the air of `player` as it is.
+fn breath_pauses(world: &World, player: Entity) -> bool {
+    let effect = EffectType::BREATH_OF_THE_NAUTILUS;
+    world
+        .get::<Effects>(player)
+        .is_some_and(|effects| effects.has(effect))
+        || mount_of(world, player)
+            .is_some_and(|mount| world.get::<UnderwaterMountBreathing>(mount).is_some())
 }
 
 /// The Respiration level of the helmet `player` wears.

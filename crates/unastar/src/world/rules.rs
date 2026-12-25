@@ -300,7 +300,7 @@ impl GameRules {
     }
 
     /// `doEntityDrops`: whether what is no mob (a falling block that finds
-    /// no place) drops its item.
+    /// no place, a boat or minecart that breaks) drops its item.
     pub fn drops_entities(&self) -> bool {
         !matches!(
             self.value("doEntityDrops"),

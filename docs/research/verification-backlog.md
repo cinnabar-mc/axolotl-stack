@@ -442,6 +442,7 @@ Two kinds of rows need **no session**:
   cow at 1 to 6 blocks; under a roof; two in a glide. Eyes of ender, 100: way, life, shattering. Bows with every enchantment at three draws; tipped arrows on a player. Fishing: 200 casts with Lure 0 to III, under a roof, in rain; a bite's length; a hook in a cow, an item, a player, four and ten blocks deep, 30 to 40 blocks away, its owner asleep, changing the held item.
   Each projectile at a chorus flower, a decorated pot with sherds and a dripstone (tridents at three draws), by a survival, an adventure and no player, with `projectilesCanBreakBlocks` and `mobGriefing` on and off: what breaks, what drops, where the arrow ends.
 - **Set up, client:** `script.py` as in `throwables*.txt` and `fishing_fixture.py`: can do it.
+  Each cart and a boat pushed into a cactus, a lit campfire and onto magma for 200 ticks: whether it is hurt or breaks (here none of them does anything to a vehicle).
 - **Record:** projectiles each tick, effects, sounds, `LevelEvent`, rod wear.
 - **Settles:** `player.fishing`, `area_effect_cloud`, `fireworks_rocket`, `wind_charge_projectile`, `eye_of_ender_signal`, bows and crossbows.
 

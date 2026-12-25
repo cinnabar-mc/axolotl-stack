@@ -34,9 +34,7 @@ use super::environment::{LivingPlayers, environment_hit, hurtable};
 use super::hurt_player;
 use super::sleep::Sleeping;
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{
-    ActiveEffect, ArmourInventory, EffectType, Effects, PlayerState, Position,
-};
+use crate::entity::components::{ActiveEffect, ArmourInventory, EffectType, Effects, PlayerState};
 use crate::entity::effects;
 use crate::entity::mob::constants::{
     FREEZE_DAMAGE, FREEZE_DAMAGE_INTERVAL, FREEZE_PER_TICK, FREEZE_PROOF_ARMOUR_TAG,

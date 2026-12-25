@@ -43,15 +43,6 @@ impl Harness {
         self.world().entity_mut(player).insert(component);
     }
 
-    /// [`Harness::route`] from the client of `session`.
-    fn route_as(&mut self, session: u64, packet: impl Into<McpePacket>) {
-        let packet: McpePacket = packet.into();
-        let mut buf = BytesMut::new();
-        packet.data.encode_inner(&mut buf, 0, 0).unwrap();
-        let borrowed = BorrowedMcpePacket::decode_inner(&mut buf.freeze()).unwrap();
-        self.server.route_packet(session, McpePacketArgs, borrowed);
-    }
-
     /// The client says it holds hotbar slot `slot`, naming an item it does
     /// not have.
     fn report_hand(&mut self, slot: u8) {

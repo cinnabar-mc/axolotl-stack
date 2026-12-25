@@ -22,7 +22,9 @@ use super::components::Home;
 use super::components::color::color_of;
 use super::constants::{DYE_ITEMS, FIRE_IMMUNE_CAUSES, HURT_TICKS, MAGMA_BLOCK};
 use super::state::{AttackTarget, LastHurt};
-use crate::entity::components::{EffectType, Effects, Health, Player, PlayerState, Position};
+use crate::entity::components::{
+    EffectType, Effects, Health, Player, PlayerState, Position, Projectile,
+};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::systems::BlockSource;
 use crate::world::weather::{self, sky};
@@ -31,6 +33,7 @@ use crate::world::weather::{self, sky};
 pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasNametag
+        | BuiltinTest::InCaravan
         | BuiltinTest::IsSleeping
         | BuiltinTest::TargetDistance
         | BuiltinTest::WeatherAtPosition => subject == Subject::Self_,
@@ -43,9 +46,11 @@ pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsMissingHealth
         | BuiltinTest::IsRaider
         | BuiltinTest::IsSneaking
-        | BuiltinTest::OnFire
         | BuiltinTest::OnHotBlock
         | BuiltinTest::TakingFireDamage => matches!(subject, Subject::Self_ | Subject::Other),
+        BuiltinTest::OnFire => {
+            matches!(subject, Subject::Self_ | Subject::Other | Subject::Damager)
+        }
         // The sky is the same for every subject.
         BuiltinTest::Weather => true,
         _ => false,
@@ -83,6 +88,9 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
         }
         BuiltinTest::OnHotBlock => Fact::Bool(on_magma(world, entity)?),
         BuiltinTest::TakingFireDamage => Fact::Bool(taking_fire_damage(world, entity)),
+        BuiltinTest::InCaravan => {
+            Fact::Bool(world.get::<super::ai::caravan::InCaravan>(entity).is_some())
+        }
         BuiltinTest::HasTarget => Fact::Bool(world.get::<AttackTarget>(entity).is_some()),
         BuiltinTest::TargetDistance => {
             let target = Candidate::of(world, world.get::<AttackTarget>(entity)?.0)?;
@@ -156,6 +164,11 @@ fn burning(world: &World, entity: Entity) -> bool {
         || world
             .get::<crate::entity::player_life::environment::Burning>(entity)
             .is_some()
+        // A flaming projectile only shows it.
+        || world.get::<Projectile>(entity).is_some()
+            && world
+                .get::<ActorFlags>(entity)
+                .is_some_and(|flags| flags.get(actor_flags::ONFIRE) == Ok(true))
 }
 
 /// Whether the block under the actor's feet is magma, the one hot block

@@ -243,8 +243,9 @@ fn from_login(client: &ClientData) -> SerializedSkinRef {
 /// [`float_text`] style (out-of-range numbers become `inf`), followed by a
 /// newline. An empty geometry is `null`. `None` for text that is neither
 /// `null` nor an object, nests deeper than [`MAX_JSON_DEPTH`] or holds more
-/// than [`MAX_JSON_VALUES`].
-fn written_geometry(geometry: &str) -> Option<String> {
+/// than [`MAX_JSON_VALUES`]. An NPC's looks are written the same way
+/// (`entity::mob::npc`).
+pub fn written_geometry(geometry: &str) -> Option<String> {
     let value = if geometry.trim().is_empty() {
         Json::Null
     } else {

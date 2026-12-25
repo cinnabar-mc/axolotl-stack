@@ -147,6 +147,7 @@ impl Bench {
                 now: Instant::now(),
                 creative_item: &|_| None,
                 crafting: &CRAFTING.1,
+                mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
                 station,
             },
         )

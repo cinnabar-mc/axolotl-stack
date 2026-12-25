@@ -4,9 +4,10 @@
 use super::*;
 use crate::entity::definition::metadata::EntityMetadata;
 
-const WATER_MOBS: [&str; 7] = [
+const WATER_MOBS: [&str; 8] = [
     "minecraft:cod",
     "minecraft:dolphin",
+    "minecraft:nautilus",
     "minecraft:salmon",
     "minecraft:tropicalfish",
     "minecraft:pufferfish",
@@ -34,7 +35,7 @@ fn sea(
 }
 
 /// Set whole layers of every chunk.
-fn fill(world: &mut World, layers: std::ops::RangeInclusive<i16>, state: u32) {
+pub(super) fn fill(world: &mut World, layers: std::ops::RangeInclusive<i16>, state: u32) {
     let mut chunks = world.query::<&mut ChunkData>();
     for mut chunk in chunks.iter_mut(world) {
         for y in layers.clone() {
@@ -267,6 +268,65 @@ fn dolphins_spawn_in_the_ocean_and_not_in_the_cold() {
     let (mut server, mut rx) = sea("minecraft:cold_ocean", 6, 6, 22);
     let cold = herds_of(&mut server, &mut rx, "minecraft:dolphin", 1, 3_000);
     assert!(cold.is_empty());
+}
+
+/// Nautiluses spawn alone on the floor of an ocean between y 38 and 58, not in
+/// a shallow sea.
+#[test]
+fn nautiluses_spawn_deep_in_the_ocean() {
+    let (mut server, mut rx) = sea("minecraft:deep_ocean", 6, 0, 25);
+    let world = server.ecs.world_mut();
+    fill(world, 39..=39, *blocks::STONE);
+    fill(world, 40..=GROUND_Y + 1, *blocks::WATER);
+    let found = herds_of(&mut server, &mut rx, "minecraft:nautilus", 2, 20_000);
+    assert!(!found.is_empty(), "no nautilus in the deep ocean");
+    for herd in &found {
+        assert_eq!((herd.feet.y, herd.looks.len()), (40.0, 1));
+        assert!(herd.surface);
+    }
+    let (mut server, mut rx) = sea("minecraft:deep_ocean", 6, 6, 26);
+    let shallow = herds_of(&mut server, &mut rx, "minecraft:nautilus", 1, 3_000);
+    assert!(shallow.is_empty());
+}
+
+/// A mob without a spawn rule counts toward the cap its definition's
+/// `spawn_category` names; a rule goes before the definition.
+#[test]
+fn a_zombie_nautilus_counts_as_a_monster() {
+    use unastar_data::actor_identifiers::ActorType;
+
+    use crate::entity::spawning::Category;
+    let (server, _rx) = sea("minecraft:deep_ocean", 6, 0, 27);
+    let rules = server.ecs.world().resource::<NaturalSpawnRules>();
+    for (mob, category) in [
+        (ActorType::ZombieNautilus, Some(Category::Monster)),
+        // `water_creature` in its definition, `animal` in its rule.
+        (ActorType::Nautilus, Some(Category::Animal)),
+        (ActorType::IronGolem, None),
+    ] {
+        assert_eq!(rules.category(mob), category, "{mob:?}");
+    }
+}
+
+/// The guardian's rule asks for water and nothing else: it names neither the
+/// surface nor the underground, so the spawn cycle, which always spawns in one
+/// of the two, never draws it. BDS spawns guardians in ocean monuments only.
+#[test]
+fn no_guardian_spawns_outside_a_monument() {
+    let (mut server, mut rx) = sea("minecraft:deep_ocean", 6, 20, 24);
+    let world = server.ecs.world_mut();
+    *world.resource_mut::<Difficulty>() = Difficulty::Normal;
+    let rules = world.resource::<NaturalSpawnRules>();
+    let own: Vec<_> = rules
+        .entries
+        .iter()
+        .filter(|entry| &*entry.identifier == "minecraft:guardian")
+        .collect();
+    assert_eq!(own.len(), 1);
+    assert!(own[0].underwater && !own[0].surface && !own[0].underground);
+    assert_eq!(own[0].blocked, None, "it can spawn");
+    let found = herds_of(&mut server, &mut rx, "minecraft:guardian", 1, 2_000);
+    assert!(found.is_empty());
 }
 
 /// Axolotls spawn underground in the water of a lush cave, over clay. The

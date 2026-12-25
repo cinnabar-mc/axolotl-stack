@@ -28,8 +28,6 @@ use crate::entity::mob::constants::{PET_TELEPORT_MAX_RING, TICKS_PER_SECOND};
 /// Why a pet component body cannot be compiled.
 #[derive(Debug, Error)]
 pub enum TameError {
-    #[error("taming and healing items with a result item are not implemented")]
-    ResultItem,
     #[error("healing items with effects are not implemented")]
     HealEffects,
     #[error("behavior.beg item {0} is not a name")]
@@ -52,6 +50,8 @@ pub struct Persuasion {
     /// Chance of each item use, 0 to 1.
     pub probability: f32,
     pub items: Arc<[ItemMatcher]>,
+    /// The items that leave something in the player's hand, and what.
+    pub results: Arc<[(ItemMatcher, ItemMatcher)]>,
     /// Fired on the mob when an item works.
     pub event: Option<SelfEvent>,
 }
@@ -76,6 +76,8 @@ pub struct SittableConfig {
 pub struct HealItem {
     pub item: ItemMatcher,
     pub amount: f32,
+    /// What one leaves in the player's hand.
+    pub result: Option<ItemMatcher>,
 }
 
 /// `minecraft:healable`.
@@ -155,6 +157,7 @@ pub fn register_component_kinds(
         Ok::<_, TameError>(TrustingConfig(Persuasion {
             probability: b.probability,
             items: items(b.trust_items.iter().map(String::as_str))?,
+            results: Arc::default(),
             event: b.trust_event.as_ref().map(self_event).transpose()?,
         }))
     })?;
@@ -218,18 +221,22 @@ pub fn register_component_kinds(
 }
 
 fn compile_tameable(b: body::Tameable) -> Result<TameableConfig, TameError> {
-    let names = b
-        .tame_items
-        .iter()
-        .map(|item| match item {
-            TameItem::Item(name) => Ok(name.as_str()),
-            TameItem::Entry(entry) if entry.result_item.is_none() => Ok(entry.item.as_str()),
-            TameItem::Entry(_) => Err(TameError::ResultItem),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut names = Vec::new();
+    let mut results = Vec::new();
+    for item in &b.tame_items {
+        let (name, result) = match item {
+            TameItem::Item(name) => (name, None),
+            TameItem::Entry(entry) => (&entry.item, entry.result_item.as_deref()),
+        };
+        names.push(name.as_str());
+        if let Some(result) = result {
+            results.push((ItemMatcher::parse(name)?, ItemMatcher::parse(result)?));
+        }
+    }
     Ok(TameableConfig(Persuasion {
         probability: b.probability,
         items: items(names)?,
+        results: results.into(),
         event: b.tame_event.as_ref().map(self_event).transpose()?,
     }))
 }
@@ -239,15 +246,17 @@ fn compile_healable(b: body::Healable) -> Result<HealableConfig, TameError> {
         .items
         .iter()
         .map(|item| {
-            if item.result_item.is_some() {
-                return Err(TameError::ResultItem);
-            }
             if !item.effects.is_empty() {
                 return Err(TameError::HealEffects);
             }
             Ok(HealItem {
                 item: ItemMatcher::parse(&item.item)?,
                 amount: item.heal_amount,
+                result: item
+                    .result_item
+                    .as_deref()
+                    .map(ItemMatcher::parse)
+                    .transpose()?,
             })
         })
         .collect::<Result<Vec<_>, _>>()?;

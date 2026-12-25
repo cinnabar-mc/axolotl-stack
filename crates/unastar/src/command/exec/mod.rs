@@ -11,6 +11,7 @@ mod clear;
 mod clone;
 mod damage;
 mod daylock;
+mod dialogue;
 mod difficulty;
 mod effect;
 mod enchant;
@@ -104,7 +105,7 @@ pub fn register_vanilla(registry: &mut CommandRegistry) {
         .register(damage::run)
         .register(daylock::run)
         .register(op::run_deop)
-        .register(gametest::run_dialogue)
+        .register(dialogue::run)
         .register(difficulty::run)
         .register(effect::run)
         .register(enchant::run)

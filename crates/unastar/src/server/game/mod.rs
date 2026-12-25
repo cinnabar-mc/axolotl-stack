@@ -23,7 +23,7 @@ mod command_tests;
 pub(crate) mod commands;
 #[cfg(test)]
 mod conservation;
-mod containers;
+pub(crate) mod containers;
 pub(crate) mod copper;
 pub(crate) mod creaking_heart;
 pub mod durability;
@@ -34,6 +34,7 @@ pub(crate) mod explosion;
 mod falling;
 pub(crate) mod fire;
 mod flower_pots;
+pub(crate) mod golem_statue;
 mod golems;
 pub(crate) mod growth;
 pub mod hunger;
@@ -44,6 +45,7 @@ pub(crate) mod join;
 mod join_data;
 pub mod jukebox;
 pub(crate) mod liquids;
+pub(crate) mod locator;
 mod loot;
 pub(crate) mod mending;
 mod mining;
@@ -84,7 +86,7 @@ pub use commands::ConsoleCommands;
 pub use containers::{command_container_slots, command_set_container_slot};
 pub(crate) use growth::pollinate;
 pub use inventory::RequestIdAssignments;
-pub(crate) use inventory::{send_armour_slot, send_offhand};
+pub(crate) use inventory::{close_block_window, send_armour_slot, send_offhand, send_window};
 pub(crate) use items::{PICKUP_REACH, item_descriptor, player_box};
 pub(crate) use items::{send_slot, world_stack};
 pub(crate) use join::{resend_inventory_contents, send_inventory_contents};
@@ -558,6 +560,8 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::server::player_view::RelayedMoves>();
         ecs.world_mut()
+            .init_resource::<crate::entity::vehicle::steer::SteerReports>();
+        ecs.world_mut()
             .init_resource::<packet_queues::InventoryEvents>();
         ecs.world_mut().init_resource::<packet_queues::ChatEvents>();
         ecs.world_mut()
@@ -586,11 +590,10 @@ impl GameServer {
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
+        golem_statue::install(ecs.world_mut());
         creaking_heart::install(ecs.world_mut());
         power::install(ecs.world_mut());
         ecs.world_mut().add_observer(scheduled::wake_chunk);
-        ecs.world_mut()
-            .init_resource::<crate::entity::mob::boss::bar::BossBars>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -652,6 +655,19 @@ impl GameServer {
                 .after(movement::apply_movement)
                 .before(crate::entity::mob::interaction::actions::apply_mob_actions),
         );
+        // What the riders' inputs mean for their mounts.
+        ecs.world_mut()
+            .init_resource::<crate::entity::mob::mounts::steer::DriverInputs>();
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::mounts::steer::hear_drivers,
+                crate::entity::riding::dash::dash_on_release,
+            )
+                .chain()
+                .in_set(PacketApplySet)
+                .after(crate::entity::riding::requests::apply_requests)
+                .before(crate::entity::mob::interaction::actions::apply_mob_actions),
+        );
         // Player attacks/interactions with mobs (exclusive), after inventory
         // so the held item reflects this tick's slot changes.
         ecs.schedule_mut().add_systems(
@@ -659,6 +675,13 @@ impl GameServer {
                 .in_set(PacketApplySet)
                 .after(inventory::apply_inventory)
                 .after(blocks::apply_block_actions),
+        );
+        // What players tell NPCs, whose commands run before the players' own.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::npc::dialogue::apply_npc_inputs
+                .in_set(PacketApplySet)
+                .after(crate::entity::mob::interaction::actions::apply_mob_actions)
+                .before(commands::run_commands),
         );
         // Air use of the held item (eating, throwing), after the inventory
         // so the held slot reflects this tick's changes; thrown items it
@@ -738,7 +761,17 @@ impl GameServer {
                 .in_set(PhysicsSet)
                 .after(tick_physics)
                 .before(crate::entity::projectile::tick_projectiles),
+            // Boats and minecarts move by their own rules, then seat riders.
+            crate::entity::vehicle::tick_vehicles
+                .in_set(PhysicsSet)
+                .after(tick_physics)
+                .before(crate::entity::riding::seat_riders),
         ));
+        // A client that predicts its mount is corrected after the mount moved.
+        ecs.schedule_mut()
+            .add_systems((crate::entity::mob::mounts::steer::correct_predictions
+                .in_set(PhysicsSet)
+                .after(crate::entity::riding::seat_riders),));
         // Wall climbers show whether their move climbed.
         ecs.schedule_mut().add_systems(
             crate::entity::mob::ai::sync_wall_climbing
@@ -807,6 +840,17 @@ impl GameServer {
         // Leads pull and break on top of the motion the AI chose.
         ecs.schedule_mut().add_systems(
             crate::entity::mob::leash::tick_leashes
+                .in_set(PhysicsSet)
+                .after(crate::entity::mob::ai::push_mobs)
+                .before(tick_physics),
+        );
+        // Players kick balls and liquids lift what floats, before they move.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::ai::ball::kick_balls,
+                crate::entity::mob::mounts::buoyancy::float_mobs,
+            )
+                .chain()
                 .in_set(PhysicsSet)
                 .after(crate::entity::mob::ai::push_mobs)
                 .before(tick_physics),
@@ -1009,6 +1053,30 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
+        // What a mob holds changed (`minecraft:on_equipment_changed`).
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::life::equipment_events::fire_equipment_events
+                .in_set(EntityLogicSet)
+                .after(despawn_dead)
+                .before(tick_block_breaking),
+        );
+        // Golems finish with their chests; statues whose block changed.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::ai::transport::tick_visits,
+                golem_statue::resend_changed,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(despawn_dead)
+                .before(tick_block_breaking),
+        );
+        // Mobs that go at once, once they dropped what they leave.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::life::instant_despawn::despawn_instantly
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::life::spawn_entity::tick_spawn_entity),
+        );
         // `minecraft:spawn_entity` (egg laying), ambient sound names,
         // transformations and `minecraft:trail` (edits chunks).
         ecs.schedule_mut().add_systems(
@@ -1047,6 +1115,8 @@ impl GameServer {
                 .after(crate::entity::mob::combat::death::tick_dying)
                 .before(tick_block_breaking),
         );
+        ecs.schedule_mut()
+            .add_systems(crate::entity::riding::dash::end_dash_cooldowns.in_set(EntityLogicSet));
         // Environment sensors, timers, then anger. Their group changes
         // apply at the next tick's definition barrier (`PhysicsSet`), which
         // is when anger that spread this tick starts on its receivers.
@@ -1076,7 +1146,6 @@ impl GameServer {
             (
                 crate::entity::mob::life::despawn::despawn_mobs,
                 crate::entity::mob::life::despawn::despawn_mobs_by_filters,
-                crate::entity::mob::life::instant_despawn::despawn_instantly,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1098,8 +1167,13 @@ impl GameServer {
         // lightning too), a despawn or a game mode ended.
         ecs.schedule_mut().add_systems(
             (
+                crate::entity::mob::mounts::trap::tick_traps,
                 crate::entity::riding::jockeys::spawn_riders,
+                crate::entity::mob::mounts::buoyancy::dismount_sunk,
                 crate::entity::riding::end_rides,
+                crate::entity::mob::mounts::steer::show_drivers,
+                crate::entity::mob::mounts::end_rearing,
+                crate::entity::mob::mounts::screen::close_lost,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1155,6 +1229,7 @@ impl GameServer {
                 appearance::equipment::sync_player_equipment,
                 appearance::equipment::show_reported_hands,
                 crate::server::player_view::sync_player_viewers,
+                locator::sync_locator_bars,
                 broadcast_block_updates,
                 sync_actor_viewers,
                 crate::entity::mob::leash::knot::sync_knot_viewers,
@@ -1162,6 +1237,7 @@ impl GameServer {
                 crate::entity::mob::derive::sync_mob_health,
                 crate::entity::mob::net::network::sync_mob_viewers,
                 crate::entity::mob::boss::bar::sync_boss_bars,
+                crate::entity::mob::mounts::storage::show_body_armour,
                 crate::entity::riding::links::sync_links,
             )
                 .chain()

@@ -395,6 +395,8 @@ mod tests {
             liquid: None,
             movement: 0.3,
             underwater: 0.02,
+            lava: 0.02,
+            lava_walker: false,
             climb_speed: None,
             jump_scale: 1.0,
         }
