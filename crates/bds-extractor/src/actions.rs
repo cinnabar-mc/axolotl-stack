@@ -753,6 +753,8 @@ mod tests {
         let scripts = [
             include_str!("../../../tools/bds-sweep/scripts/open-rows-host.txt"),
             include_str!("../../../tools/bds-sweep/scripts/open-rows-guest.txt"),
+            include_str!("../../../tools/bds-sweep/scripts/open-rows-last-guest.txt"),
+            include_str!("../../../tools/bds-sweep/scripts/open-rows-last-host.txt"),
         ];
         let mut packets = 0;
         for line in scripts.iter().flat_map(|script| script.lines()) {

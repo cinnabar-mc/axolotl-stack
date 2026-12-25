@@ -19,6 +19,7 @@ use crate::storage::provider::{
 use crate::storage::{bds_structures, keys};
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::DATA3D_HEIGHTMAP_LEN;
+use crate::world::chunk::pending_ticks::{self, PendingTick, PendingTicks};
 use crate::world::known_structures::{Known, KnownStructure};
 use crate::world::{Chunk, ChunkPos, known_structures};
 use zuri_nbt::NBTTag;
@@ -254,6 +255,15 @@ fn put_structures(
     Ok(())
 }
 
+/// The waits in `record` of the chunk at `pos`. One that cannot be read is none: the
+/// blocks are all there, and go on at a change or a random tick.
+fn waiting(record: &[u8], pos: ChunkPos) -> Vec<PendingTick> {
+    pending_ticks::decode(record, (pos.x, pos.z)).unwrap_or_else(|error| {
+        tracing::warn!(chunk = ?(pos.x, pos.z), error, "unreadable waiting ticks; skipping them");
+        Vec::new()
+    })
+}
+
 #[async_trait]
 impl WorldProvider for LevelDBWorldProvider {
     async fn load_column(&self, pos: ChunkPos, dim: i32) -> StorageResult<Option<ChunkColumn>> {
@@ -352,6 +362,17 @@ impl WorldProvider for LevelDBWorldProvider {
                     if let Some(known) = structures(db, &read_opts, pos, dim)? {
                         chunk.set_known_structures(known);
                     }
+
+                    let mut waits = [Vec::new(), Vec::new()];
+                    for (key, waits) in keys::pending_ticks_keys(pos, dim).iter().zip(&mut waits) {
+                        if let Some(data) =
+                            db.get(key, &read_opts).map_err(StorageError::Database)?
+                        {
+                            *waits = waiting(&data, pos);
+                        }
+                    }
+                    let [queued, random] = waits;
+                    chunk.set_pending_ticks(PendingTicks { queued, random });
 
                     let mut column = ChunkColumn::new(chunk);
                     // Actors live under `actorprefix<id>` records listed by the
@@ -462,6 +483,9 @@ impl WorldProvider for LevelDBWorldProvider {
             .collect();
 
         let known = col.chunk.known_structures().map(<[_]>::to_vec);
+        let waits = col.chunk.pending_ticks();
+        let waits = [&waits.queued, &waits.random].map(|ticks| pending_ticks::encode(ticks));
+        let waits_keys = keys::pending_ticks_keys(pos, dim);
 
         self.blocking(move |db| {
             let mut batch = WriteBatch::new();
@@ -505,6 +529,14 @@ impl WorldProvider for LevelDBWorldProvider {
                 batch.delete(&block_entities_key);
             } else {
                 batch.put(&block_entities_key, &block_entities);
+            }
+
+            // What waits now is all that waits.
+            for (key, record) in waits_keys.iter().zip(&waits) {
+                match record {
+                    Some(record) => batch.put(key, record),
+                    None => batch.delete(key),
+                }
             }
 
             // The digest replaces the chunk's actor list; records of actors
@@ -912,6 +944,43 @@ mod tests {
             provider.save_column(pos, 0, &loaded).await?;
             let record = provider.db.get(&keys::bds_structures_key(pos, 0));
             assert_eq!(record.unwrap(), None);
+        }
+        Ok(())
+    }
+
+    /// What waits is written under BDS's keys and read from there, one that waits no more
+    /// is gone with the next save, and an unreadable record costs nothing but the waits.
+    #[tokio::test]
+    async fn waiting_ticks_have_the_keys_of_bds() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(-2, 3);
+        for dim in [0, 1] {
+            let mut column = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+            let tick = |y, ticks| PendingTick {
+                pos: glam::IVec3::new(-20, y, 50),
+                state: *crate::world::chunk::blocks::LAVA,
+                ticks,
+            };
+            let waits = PendingTicks {
+                queued: vec![tick(5, 3), tick(6, 30)],
+                random: vec![tick(7, 8)],
+            };
+            column.chunk.set_pending_ticks(waits.clone());
+            provider.save_column(pos, dim, &column).await?;
+            let loaded = provider.load_column(pos, dim).await?.unwrap();
+            assert_eq!(loaded.chunk.pending_ticks(), &waits);
+            let [queued, random] = keys::pending_ticks_keys(pos, dim);
+            assert!(queued.ends_with(&[0x33]) && random.ends_with(&[0x3a]));
+            put(&provider, &queued, &[10, 0, 0]);
+            let loaded = provider.load_column(pos, dim).await?.unwrap();
+            assert_eq!(loaded.chunk.pending_ticks().random, waits.random);
+            assert!(loaded.chunk.pending_ticks().queued.is_empty());
+            column.chunk.set_pending_ticks(PendingTicks::default());
+            provider.save_column(pos, dim, &column).await?;
+            for key in [queued, random] {
+                assert_eq!(provider.db.get(&key).unwrap(), None);
+            }
         }
         Ok(())
     }

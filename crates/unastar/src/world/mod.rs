@@ -12,6 +12,7 @@ pub mod known_structures;
 pub mod level_data;
 pub mod light;
 pub mod made_by;
+pub(crate) mod poplar;
 pub mod regional_difficulty;
 pub mod rules;
 pub mod scoreboard;

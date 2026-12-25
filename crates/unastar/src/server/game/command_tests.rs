@@ -130,6 +130,54 @@ fn start_game(server: &GameServer) -> StartGamePacket {
     start
 }
 
+/// Our StartGame is BDS 1.26.51's of a member's join but for the fields taken over here:
+/// those of the one world and player, and those the row of `StartGamePacket` in
+/// `docs/parity/protocol.toml` lists as different.
+#[test]
+fn start_game_is_the_one_of_bds_but_for_what_is_listed() {
+    use valentine::bedrock::codec::BedrockCodec;
+    let bytes = include_bytes!(
+        "../../../../bds-extractor/captures/1.26.51/member/join/00016-StartGamePacket.bin"
+    );
+    let mut input = &bytes[1..];
+    let bds = StartGamePacket::decode(&mut input, ()).unwrap();
+    assert!(input.is_empty());
+    let server = server(Difficulty::Easy);
+    let template = server.ecs.world().resource::<ServerWorldTemplate>();
+    let mut ours = template.0.start_game_template.clone();
+    // A client that is told otherwise plays sounds and sends them, which ends its session.
+    assert!(ours.network_permissions.server_auth_sound_enabled);
+
+    // Of this world and this player.
+    ours.entity_id = bds.entity_id.clone();
+    ours.runtime_id = bds.runtime_id.clone();
+    ours.position = bds.position.clone();
+    ours.rotation = bds.rotation.clone();
+    ours.level_id = bds.level_id.clone();
+    ours.level_name = bds.level_name.clone();
+    ours.level_current_time = bds.level_current_time;
+    ours.enchantment_seed = bds.enchantment_seed;
+    ours.multiplayer_correlation_id = bds.multiplayer_correlation_id.clone();
+    ours.settings.default_spawn_block_position = bds.settings.default_spawn_block_position.clone();
+    ours.settings.day_cycle_stop_time = bds.settings.day_cycle_stop_time;
+    // Different: listed in the row.
+    ours.game_type = bds.game_type;
+    ours.settings.seed = bds.settings.seed;
+    ours.settings.lan_broadcast_intent = bds.settings.lan_broadcast_intent;
+    ours.settings.use_msa_gamertags_only = bds.settings.use_msa_gamertags_only;
+    ours.settings.base_game_version = bds.settings.base_game_version.clone();
+    ours.settings.limited_world_width = bds.settings.limited_world_width;
+    ours.settings.limited_world_depth = bds.settings.limited_world_depth;
+    ours.settings.nether_type = bds.settings.nether_type;
+    ours.template_content_identity = bds.template_content_identity.clone();
+    ours.movement_settings.rewind_history_size = bds.movement_settings.rewind_history_size;
+    ours.block_properties = bds.block_properties.clone();
+    ours.server_block_type_registry_checksum = bds.server_block_type_registry_checksum;
+    ours.server_configuration_join_info = bds.server_configuration_join_info.clone();
+    assert_eq!(ours.settings, bds.settings);
+    assert_eq!(ours, bds);
+}
+
 #[test]
 fn configured_difficulty_reaches_start_game_and_the_join() {
     let mut server = server(Difficulty::Hard);
