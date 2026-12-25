@@ -144,7 +144,7 @@ pub enum LootError {
     UnknownTable(String),
     #[error("loot tables nest too deeply")]
     TooDeep,
-    #[error("loot tables roll more than {MAX_ROLLS} times")]
+    #[error("loot tables roll more than {} times", MAX_ROLLS)]
     TooManyRolls,
     #[error("loot context does not supply {0}")]
     MissingContext(&'static str),

@@ -468,6 +468,45 @@ pub(crate) fn unclicked_state(registry: &BlockRegistry, block: &BlockEntry) -> u
     }
 }
 
+/// The state a block of a pack is placed in: its `minecraft:placement_*` traits
+/// say which way it turns. Provisional: that a direction is where the player
+/// looks, turned by the trait's offset, and that `facing_direction` is up or down
+/// for a pitch over 45 degrees.
+fn turned_by_traits(
+    block: &BlockEntry,
+    mut state: u32,
+    input: &PlacementInput,
+    traits: unastar_data::added::PlacementTraits,
+) -> u32 {
+    let side = Horizontal::from_yaw(input.yaw + traits.y_rotation_offset).cardinal();
+    let away = traits.y_rotation_offset.rem_euclid(360.0) == 180.0;
+    let facing = match input.pitch {
+        pitch if pitch.abs() <= 45.0 => side,
+        pitch if (pitch > 0.0) == away => "up",
+        _ => "down",
+    };
+    let face = match input.face {
+        0 => "down",
+        1 => "up",
+        2 => "north",
+        3 => "south",
+        4 => "west",
+        _ => "east",
+    };
+    let half = if upper_half(input) { "top" } else { "bottom" };
+    for (property, value) in [
+        ("minecraft:cardinal_direction", side),
+        ("minecraft:facing_direction", facing),
+        ("minecraft:block_face", face),
+        ("minecraft:vertical_half", half),
+    ] {
+        if block.state_value(state, property).is_some() {
+            state = set(block, state, property, StateValue::Str(value));
+        }
+    }
+    state
+}
+
 /// State of `block` placed by `input`, or `None` when the block cannot go
 /// on that face (torches and ladders under blocks).
 fn placed_state(
@@ -477,6 +516,9 @@ fn placed_state(
     position: IVec3,
 ) -> Option<u32> {
     let mut state = unclicked_state(registry, block);
+    if let Some(added) = unastar_data::added::of(state) {
+        return Some(turned_by_traits(block, state, input, added.placement));
+    }
     let looking = Horizontal::from_yaw(input.yaw);
     // Plain quartz and purpur have an axis no click turns (BDS 1.26.51).
     let turns = !matches!(

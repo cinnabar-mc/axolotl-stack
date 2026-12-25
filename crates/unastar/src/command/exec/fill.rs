@@ -15,6 +15,7 @@
 
 use super::setblock::{BlockSpec, volume};
 use crate::command::prelude::*;
+use crate::entity::systems::BlockSource;
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{block_at, destroy_block_with, write_block_by_command};
 use crate::server::game::liquids::evaporate::ice_broke;
@@ -133,11 +134,13 @@ pub fn run(ctx: &mut CommandContext<'_>, args: FillArgs) -> CommandResult {
             Some((replace_tile_name, replace_block_states)),
         ),
     };
-    let block = BlockSpec::resolve(&tile_name, states.as_ref())?.state();
+    let block = BlockSpec::resolve(ctx.world.registry(), &tile_name, states.as_ref())?.state();
     let mode = match (mode, filter) {
-        (_, Some((Some(name), filter_states))) => {
-            Mode::Replace(Some(BlockSpec::resolve(&name, filter_states.as_ref())?))
-        }
+        (_, Some((Some(name), filter_states))) => Mode::Replace(Some(BlockSpec::resolve(
+            ctx.world.registry(),
+            &name,
+            filter_states.as_ref(),
+        )?)),
         (_, Some((None, _))) | (None, None) => Mode::Replace(None),
         (Some(FillMode::Outline), None) => Mode::Outline,
         (Some(FillMode::Hollow), None) => Mode::Hollow,

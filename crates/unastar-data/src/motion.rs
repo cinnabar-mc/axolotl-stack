@@ -67,7 +67,13 @@ fn liquid_depth(block: &BlockData, state: u32) -> Option<u8> {
 
 /// The movement block of canonical state `state` (air for an unknown id).
 pub fn block(state: u32) -> Block {
-    TABLE.get(state as usize).copied().unwrap_or(Block::AIR)
+    TABLE.get(state as usize).copied().unwrap_or_else(|| {
+        crate::added::of(state).map_or(Block::AIR, |added| Block {
+            friction: added.data.friction,
+            kind: BlockKind::of(added.data.identifier),
+            liquid: None,
+        })
+    })
 }
 
 /// The liquid of canonical state `state`, if it is water or lava.

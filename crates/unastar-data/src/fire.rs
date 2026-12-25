@@ -34,11 +34,13 @@ pub fn of(state: u32) -> Flammability {
     let start = state as usize * 3;
     TABLE
         .get(start..start + 3)
-        .map_or_else(Flammability::default, |row| Flammability {
+        .map(|row| Flammability {
             catch: row[0],
             burn: row[1],
             lava: row[2] != 0,
         })
+        .or_else(|| Some(crate::added::of(state)?.facts(state).flammability))
+        .unwrap_or_default()
 }
 
 static COVERED: LazyLock<Vec<bool>> = LazyLock::new(|| {
@@ -54,7 +56,9 @@ static COVERED: LazyLock<Vec<bool>> = LazyLock::new(|| {
 /// Whether rain and snow stop at a block of canonical state `state`.
 #[inline]
 pub fn stops_rain(state: u32) -> bool {
-    COVERED.get(state as usize).copied().unwrap_or(false)
+    COVERED.get(state as usize).copied().unwrap_or_else(|| {
+        crate::added::of(state).is_some_and(|added| !added.facts(state).collision.is_empty())
+    })
 }
 
 #[cfg(test)]

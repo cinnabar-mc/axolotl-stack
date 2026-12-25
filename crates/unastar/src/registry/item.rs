@@ -164,6 +164,8 @@ pub struct ItemRegistry {
     inner: Registry<Arc<ItemEntry>>,
     name_map: HashMap<Cow<'static, str>, u32>,
     network_id_map: HashMap<i32, u32>,
+    /// The states of the blocks packs bring, by network number.
+    added_blocks: Arc<HashMap<u32, u32>>,
 }
 
 impl ItemRegistry {
@@ -483,6 +485,18 @@ impl ItemRegistry {
         self.item_type_by_id(identity.id).map(|item| {
             crate::item::ItemStack::new(item, count).with_damage(identity.data.unwrap_or(0))
         })
+    }
+
+    /// The network numbers of the blocks packs bring, each with its state.
+    pub(crate) fn set_added_blocks(&mut self, by_network_number: HashMap<u32, u32>) {
+        self.added_blocks = Arc::new(by_network_number);
+    }
+
+    /// The block state an item descriptor of a client names: a vanilla one, or
+    /// one of this server's packs.
+    pub fn block_from_wire(&self, ids: super::block::BlockNetworkIds, wire_id: u32) -> Option<u32> {
+        ids.item_block_from_wire(wire_id)
+            .or_else(|| self.added_blocks.get(&wire_id).copied())
     }
 
     /// Look up an item by its protocol network ID.

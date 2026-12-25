@@ -75,9 +75,9 @@ impl CommandRegistry {
         Self::over(CommandSchema::vanilla())
     }
 
-    /// [`Self::vanilla`] with the items and entities of packs as arguments.
-    pub fn with_names(items: &[String], entities: &[String]) -> Self {
-        Self::over(CommandSchema::with_names(items, entities))
+    /// [`Self::vanilla`] with the items, entities and blocks of packs as arguments.
+    pub fn with_names(items: &[String], entities: &[String], blocks: &[String]) -> Self {
+        Self::over(CommandSchema::with_names(items, entities, blocks))
     }
 
     fn over(schema: CommandSchema) -> Self {

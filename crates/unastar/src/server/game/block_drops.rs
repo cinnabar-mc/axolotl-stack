@@ -135,7 +135,14 @@ fn resolve_drops(
         .string_id
         .strip_prefix("minecraft:")
         .unwrap_or(&block.string_id);
-    let table = Tables::of(world).loot_table(&format!("blocks/{name}"));
+    // A block of a pack names its table, or drops itself.
+    let own = unastar_data::added::of(block_runtime_id)
+        .and_then(|block| block.facts(block_runtime_id).loot.as_deref());
+    let tables = Tables::of(world);
+    let table = match own {
+        Some(own) => tables.loot_table(own),
+        None => tables.loot_table(&format!("blocks/{name}")),
+    };
     let upper = block.state_value(block_runtime_id, "upper_block_bit") == Some(StateValue::Byte(1));
     let Some(table) = table else {
         if upper {

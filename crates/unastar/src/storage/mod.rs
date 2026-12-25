@@ -11,6 +11,7 @@
 //! - BlazeDB - high-performance with spatial indexing
 
 mod bds_structures;
+pub(crate) mod defined;
 mod keys;
 mod provider;
 
