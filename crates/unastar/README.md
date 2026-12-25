@@ -304,8 +304,9 @@ the feet position (the eyes are 1.62 higher). Changes (breath, game mode, sneak,
 sprint, swim, glide, crawl pose, `MOVING`, burning, effects, death) reach the
 player and its viewers as BDS groups them, and so do its attribute updates. The
 viewers are the players in BDS's send range (`entity/send_range.rs`:
-Δx² + Δz² ≤ 17 chunks). The sprint, swim and glide toggles a client asks for
-are accepted or refused with BDS's rules, and each move's food exhaustion is
+Δx² + Δz² ≤ 17 chunks). A player sprints and glides as the server's copy of it does,
+whatever toggles its client sends, and swims as it asks for and BDS allows; a toggle that
+asks for something else is refused as BDS refuses it, and each move's food exhaustion is
 charged as BDS charges it (`entity/player_life/motion.rs`); falls (landing
 blocks, powder snow, a slowed glide, Feather Falling) and burning follow the
 BDS movement capture. The evidence and tests are in `entity/player_life/testdata/`
