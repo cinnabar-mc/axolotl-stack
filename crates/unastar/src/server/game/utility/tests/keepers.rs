@@ -113,7 +113,7 @@ fn a_block_for_world_builders_is_refused_with_a_word() {
         let told = arena.0.drain().into_iter().filter(|packet| {
             matches!(packet, McpePacketData::TextPacket(text)
                 if matches!(&text.body, TextPacketBody::MessageOnly(only)
-                    if *only.message == *"{\"rawtext\":[{\"text\":\"\u{a7}c\"},{\"translate\":\"item.worldbuilder.block.failed\"}]}"))
+                    if *only.message == *"{\"rawtext\":[{\"text\":\"\u{a7}c\"},{\"translate\":\"item.worldbuilder.block.failed\"}]}\n"))
         });
         assert_eq!(told.count(), usize::from(line), "{block}");
     }

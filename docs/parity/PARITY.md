@@ -2037,6 +2037,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - at most 16 mobs of a dimension show their bubbles in a tick; when more hold their breath they take turns: `LevelEventPacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
 - at most 2 MiB, images at most 4096 a side, 65,536 values in a geometry: over that a change is dropped without an answer (a packet over 2 MiB ends the connection), and a player that logs in with such a skin is shown whole in plain grey: `PlayerSkinPacket`
+- at most 256 campfires and furnaces of a chunk are heard: `LevelSoundEventPacket`
 - edits take from the budget of relayed packets: `CommandBlockUpdatePacket`
 - in a world BDS saved, a lodestone is known once its chunk was loaded here: the list of BDS has a layout nobody recorded, ours is a record of our own: `PositionTrackingDBClientRequestPacket`, `PositionTrackingDBServerBroadcastPacket`
 - item data over 2 KiB is not shown to viewers: `MobEquipmentPacket`
