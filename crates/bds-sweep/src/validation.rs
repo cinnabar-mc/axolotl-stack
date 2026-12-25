@@ -159,15 +159,15 @@ impl Seen {
         Ok(())
     }
 
-    /// The setup's differences from `scenario`.
-    fn check_setup(&self, scenario: &Scenario) -> Result<Vec<String>> {
+    /// The setup's differences from `scenario`, in the area up to `top`.
+    fn check_setup(&self, scenario: &Scenario, top: i32) -> Result<Vec<String>> {
         let mut out = Vec::new();
         let expected = scenario.placed_blocks()?;
         let air = scenario_air()?;
         let mut differ = Vec::new();
         let mut cosmetic = 0;
         for x in AREA_MIN[0]..=AREA_MAX[0] {
-            for y in AREA_MIN[1]..=AREA_MAX[1] {
+            for y in AREA_MIN[1]..=top {
                 for z in AREA_MIN[2]..=AREA_MAX[2] {
                     let pos = [x, y, z];
                     for layer in 0..2 {
@@ -272,10 +272,11 @@ fn scenario_air() -> Result<u32> {
 }
 
 /// The differences between the input the subject sent and `tick` of the
-/// corpus.
+/// corpus. `pressed` are the flags the corpus adds to this input.
 fn check_input(
     sent: &PlayerAuthInputPacket,
     expected: &crate::scenario::TickInput,
+    pressed: &[&str],
     number: u32,
 ) -> Vec<String> {
     let controls = &expected.controls;
@@ -283,10 +284,20 @@ fn check_input(
     let mut out = Vec::new();
     let bits = |v: &jolyne::valentine::types::Vec2| [v.x.to_bits(), v.y.to_bits()];
     let keys = [controls.strafe.to_bits(), controls.forward.to_bits()];
-    if bits(&sent.move_vector) != keys || bits(&sent.raw_move_vector) != keys {
+    if bits(&sent.move_vector) != keys
+        || bits(&sent.analog_move_vector) != expected.analog.map(f32::to_bits)
+        || bits(&sent.raw_move_vector) != expected.raw.map(f32::to_bits)
+    {
         out.push(format!(
-            "tick {number}: move vector {:?} (raw {:?}) instead of strafe {} forward {}",
-            sent.move_vector, sent.raw_move_vector, controls.strafe, controls.forward
+            "tick {number}: move vector {:?} (analog {:?}, raw {:?}) instead of strafe {} \
+             forward {} (analog {:?}, raw {:?})",
+            sent.move_vector,
+            sent.analog_move_vector,
+            sent.raw_move_vector,
+            controls.strafe,
+            controls.forward,
+            expected.analog,
+            expected.raw
         ));
     }
     if bits(&sent.player_rotation) != [controls.pitch.to_bits(), controls.yaw.to_bits()] {
@@ -304,6 +315,10 @@ fn check_input(
         (Flag::Left, controls.strafe > 0.0),
         (Flag::Right, controls.strafe < 0.0),
     ] {
+        let held = held
+            || pressed
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&format!("{flag:?}")));
         if has(flag) != held {
             out.push(format!(
                 "tick {number}: {flag:?} is {} instead of {held}",
@@ -366,7 +381,7 @@ pub fn validate(
                     let scenario = corpus
                         .get(&run.name)
                         .with_context(|| format!("{} is not in the corpus", run.name))?;
-                    let setup = seen.check_setup(scenario)?;
+                    let setup = seen.check_setup(scenario, corpus.top())?;
                     out.scenarios.insert(
                         run.name.clone(),
                         ScenarioValidation {
@@ -411,7 +426,10 @@ pub fn validate(
             }
             match inputs.get(&tick).map(Vec::as_slice) {
                 Some([sent]) => {
-                    check.inputs.extend(check_input(sent, &expected, number));
+                    let pressed: Vec<&str> = scenario.pressed_after(number - 1).collect();
+                    check
+                        .inputs
+                        .extend(check_input(sent, &expected, &pressed, number));
                     check.flags.push(
                         sent.input_data
                             .iter()

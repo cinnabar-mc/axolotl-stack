@@ -55,6 +55,35 @@ Besides the hand-written situations the corpus holds:
 - mutation catchers (see "Harness validation"): `sprint_jump_yaw_*`, `step_lectern_slab`,
   `dive_90`, `slow_fall_tower`, `web_*`, `slime_web_jump`, `wall_slide_east`.
 
+### The measurement corpus
+
+[`corpus-measure.json`](corpus-measure.json) holds the scenarios that answer one question each about
+BDS: which move vector it reads and when it sprints, tall and side-by-side bubble columns, swimmers
+holding jump or sneak, currents beside dry cells, the surface, falls onto springy blocks, crawling.
+[`measure_corpus.py`](measure_corpus.py) writes it; the answers are in
+[docs/research/player-movement-measurements-bds-1.26.51.md](../../docs/research/player-movement-measurements-bds-1.26.51.md).
+Its traces are `crates/bds-sweep/testdata/bds-1.26.51-movement-measure.json` and a second session's
+digests `…-movement-measure-checks.json`; `crates/bds-sweep/tests/movement_measure.rs` checks that
+both sessions agree. unastar is not held to these scenarios: one it should match moves to
+`corpus.json` with its trace. To play it, pass
+`--corpus tools/movement-diff/corpus-measure.json` to `bds_run.py`.
+
+It uses scenario fields the main corpus does not need, all optional:
+
+- `top`: the highest block of the area, up to 200 (120 without it); every setup of the run then
+  clears that high;
+- `settle`: inputs to wait for the blocks (20 without it; a column 40 tall needs more);
+- `flags`: where the input flags come from: `simulation`, `keys` (starts and stops with the keys) or
+  `held` (the keys, but no sprint claimed); without it the run's `--flag-source`;
+- `analog` and `raw` on an input segment: the analog and raw move vectors as `[strafe, forward]`,
+  when they differ from the move vector;
+- `press` on an event: input flags added to the next input (`startcrawling`);
+- the effect `absorption`, which takes a fall's damage and shows all of it.
+
+A trace then also carries `harm` (the hurt event, health and absorption) and `poses` (the box's
+height and the sneaking, sprinting, swimming, crawling and gliding flags BDS sent), each by the
+input it changed with and with the state at the start as input 0.
+
 ## Traces
 
 Each implementation writes one JSON file in the same format
