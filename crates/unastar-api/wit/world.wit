@@ -14,6 +14,7 @@ world unastar-plugin {
     export on-player-chat: func(player: borrow<player>, message: string) -> bool;
     export on-block-break: func(player: borrow<player>, position: block-pos, block-id: u32) -> bool;
     export on-block-place: func(player: borrow<player>, position: block-pos, block-id: u32) -> bool;
+    /// Both positions are those of the player's eyes.
     export on-player-move: func(player: borrow<player>, old-position: vec3, new-position: vec3);
     export on-player-jump: func(player: borrow<player>);
     export on-player-toggle-sneak: func(player: borrow<player>, is-sneaking: bool);

@@ -38,8 +38,7 @@ pub enum PluginAction {
     /// Shown when the plugin's call returned (`server::game::shown`).
     Show {
         entity: Entity,
-        plugin_id: crate::plugin::PluginId,
-        show: crate::server::game::shown::Show,
+        packet: crate::server::game::shown::ForClient,
     },
 }
 

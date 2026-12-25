@@ -87,6 +87,10 @@ the chat still open, so show it again on `busy`, as the example plugin's `!warp`
 
 These calls change what one client shows and nothing in the world. Each goes out when the callback returns, in the order asked, and is forgotten when
 the player leaves. A wrong value (a number that is not finite, a text too long, an id the server never gave) returns an error and sends nothing.
+So does what is too much: a plugin shows a player 128 things in a tick, forms among them, and a player has 64 data stores and 256 volumes.
+
+A player has two places. `get-feet` is where it stands, `get-eyes` where it looks from, 1.62 above; `get-position`, `teleport`, `get-spawn` and
+`on-player-move` mean the eyes. An actor of `get-near-actors` has its feet.
 
 | Calls | What they do |
 | --- | --- |

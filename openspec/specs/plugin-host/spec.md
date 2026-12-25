@@ -167,7 +167,7 @@ The `player` resource SHALL have typed calls for toasts, data-driven screens and
 Evidence: crates/unastar/src/plugin/manager.rs, crates/unastar/src/plugin/manager/shown/tests.rs, crates/unastar/src/server/game/shown.rs
 
 ### Requirement: What a plugin shows is checked and bounded
-The host MUST check each value of those calls before anything is sent: finite numbers inside bounds, texts and lists of a bounded length, ids the server gave, property values the actor's definition allows. A wrong value MUST return an error and send nothing; it MUST NOT trap the plugin or end a session. What the server remembers of a player's data stores and volumes MUST be bounded.
+The host MUST check each value of those calls before anything is sent: finite numbers inside bounds, texts and lists of a bounded length, ids the server gave, property values the actor's definition allows. A plugin SHALL show a player at most 128 things in a tick, and a player SHALL have at most 64 data stores and 256 volumes. A wrong value and one thing too many MUST return an error and send nothing; neither MUST trap the plugin or end a session.
 
 #### Scenario: A number that is none
 - **WHEN** a plugin draws a shape at a position that is not a number
@@ -179,7 +179,11 @@ The host MUST check each value of those calls before anything is sent: finite nu
 
 #### Scenario: Endless names
 - **WHEN** a plugin changes data under a new store name again and again
-- **THEN** only the first 64 stores of a player are kept and sent
+- **THEN** the first 64 are sent and each later call returns an error
+
+#### Scenario: Shapes in a loop
+- **WHEN** a plugin draws 1,100 shapes for a player in one callback
+- **THEN** 128 calls succeed and are sent, and the others return an error
 
 Evidence: crates/unastar/src/plugin/manager/shown.rs, crates/unastar/src/plugin/manager/shown/tests.rs
 

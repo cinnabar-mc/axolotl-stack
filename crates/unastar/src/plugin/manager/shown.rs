@@ -47,10 +47,14 @@ const LONG: usize = 32 * 1024;
 const DEEPEST: usize = 16;
 /// The most entries of any list in one call.
 const MOST: usize = 256;
+/// The most values by the time of day (Mojang's protocol notes).
+const MOST_KEYFRAMES: usize = 255;
 /// The farthest coordinate, well past what a world has.
 const FARTHEST: f64 = 32_000_000.0;
-/// The largest size, factor, radius or time of a shape.
+/// The largest size, radius or time of a shape.
 const LARGEST: f32 = 100_000.0;
+/// The largest factor of a shape, as in Mojang's script API.
+const LARGEST_SCALE: f32 = 1_000.0;
 /// The loudest and the highest a sound is played.
 const LOUDEST: f32 = 1_000.0;
 const HIGHEST: f32 = 256.0;
@@ -66,8 +70,8 @@ pub(super) enum Wrong {
     Empty(&'static str),
     #[error("{0} is longer than {1} bytes")]
     TooLong(&'static str, usize),
-    #[error("{0} has more than {most} entries", most = MOST)]
-    TooMany(&'static str),
+    #[error("{0} has more than {1} entries")]
+    TooMany(&'static str, usize),
     #[error("{0} is no number from {1} to {2}")]
     OutOfRange(&'static str, f64, f64),
     #[error("the JSON cannot be read: {0}")]
@@ -78,6 +82,12 @@ pub(super) enum Wrong {
     NoNamespace,
     #[error("the server gave nothing the id {0}")]
     UnknownId(u64),
+    #[error("the plugin has shown this player enough for one tick")]
+    TooMuch,
+    #[error("a color setting takes three numbers, not one")]
+    NotAColor,
+    #[error("there is no actor {0} in this dimension")]
+    Nobody(i64),
     #[error("there is no actor {0} with properties in this dimension")]
     NoActor(i64),
     #[error("the actor has no property {0} that clients know")]
@@ -127,9 +137,9 @@ fn triple(what: &'static str, value: &wit::Vec3, most: f64) -> Checked<wire::Vec
     })
 }
 
-fn few<T>(what: &'static str, list: &[T]) -> Checked<()> {
-    if list.len() > MOST {
-        return Err(Wrong::TooMany(what));
+fn few<T>(what: &'static str, list: &[T], most: usize) -> Checked<()> {
+    if list.len() > most {
+        return Err(Wrong::TooMany(what, most));
     }
     Ok(())
 }
@@ -231,7 +241,7 @@ fn data_change(change: wit::DataChange) -> Checked<DataChange> {
 }
 
 pub(super) fn data(changes: Vec<wit::DataChange>) -> Checked<Vec<DataChange>> {
-    few("the list of changes", &changes)?;
+    few("the list of changes", &changes, MOST)?;
     // Together no longer than one property may be, so that the packet stays small.
     let long: usize = changes
         .iter()
@@ -252,13 +262,21 @@ pub(super) fn data(changes: Vec<wit::DataChange>) -> Checked<Vec<DataChange>> {
 
 // ── Shapes and volumes ──────────────────────────────────────────────────────
 
+/// How many segments a shape is drawn with; none would be no shape.
+fn segments(count: u8) -> Checked<u8> {
+    if count == 0 {
+        return Err(Wrong::OutOfRange("the number of segments", 1.0, 255.0));
+    }
+    Ok(count)
+}
+
 fn round(shape: &wit::RoundShape) -> Checked<(wire::Vec2, f32, u8)> {
     let radius = wire::Vec2 {
         x: within("the radius", shape.radius.0, 0.0, LARGEST)?,
         y: within("the radius", shape.radius.1, 0.0, LARGEST)?,
     };
     let height = within("the height", shape.height, 0.0, LARGEST)?;
-    Ok((radius, height, shape.segments))
+    Ok((radius, height, segments(shape.segments)?))
 }
 
 fn shape_kind(kind: wit::ShapeKind) -> Checked<(ShapeType, ShapeData)> {
@@ -281,11 +299,15 @@ fn shape_kind(kind: wit::ShapeKind) -> Checked<(ShapeType, ShapeData)> {
         // A circle has no data of its own: it takes its segments as a sphere does.
         Kind::Sphere(num_segments) => (
             ShapeType::Sphere,
-            ShapeData::SphereDataPayload(wire::SphereDataPayload { num_segments }),
+            ShapeData::SphereDataPayload(wire::SphereDataPayload {
+                num_segments: segments(num_segments)?,
+            }),
         ),
         Kind::Circle(num_segments) => (
             ShapeType::Circle,
-            ShapeData::SphereDataPayload(wire::SphereDataPayload { num_segments }),
+            ShapeData::SphereDataPayload(wire::SphereDataPayload {
+                num_segments: segments(num_segments)?,
+            }),
         ),
         Kind::Text(says) => (
             ShapeType::Text,
@@ -305,7 +327,7 @@ fn shape_kind(kind: wit::ShapeKind) -> Checked<(ShapeType, ShapeData)> {
                 arrow_end_location: Some(triple("the end", &arrow.to, FARTHEST)?),
                 arrow_head_length: Some(size(arrow.head_length)?),
                 arrow_head_radius: Some(size(arrow.head_radius)?),
-                num_segments: Some(arrow.segments),
+                num_segments: Some(segments(arrow.segments)?),
             }),
         ),
         Kind::Cylinder(shape) => {
@@ -337,7 +359,7 @@ fn shape_kind(kind: wit::ShapeKind) -> Checked<(ShapeType, ShapeData)> {
             ShapeType::Ellipsoid,
             ShapeData::EllipsoidDataPayload(wire::EllipsoidDataPayload {
                 radii: triple("the radii", &shape.radii, large)?,
-                segments_per_axis: shape.segments,
+                segments_per_axis: segments(shape.segments)?,
             }),
         ),
         Kind::Cone(shape) => {
@@ -356,11 +378,17 @@ fn shape_kind(kind: wit::ShapeKind) -> Checked<(ShapeType, ShapeData)> {
 
 /// `shape` under the id `network_id`, in the dimension of `world`.
 pub(super) fn shape(
-    world: &World,
+    world: &mut World,
     network_id: u64,
     shape: wit::Shape,
 ) -> Checked<PrimitiveShapesPacket> {
     let (shape_type, extra_shape_data) = shape_kind(shape.kind)?;
+    if let Some(actor) = shape.attached_to {
+        let mut actors = world.query::<&RuntimeId>();
+        if !actors.iter(world).any(|id| id.0 == actor) {
+            return Err(Wrong::Nobody(actor));
+        }
+    }
     let color = shape.color;
     // Zero is never (Mojang's protocol notes); a shape that is changed would
     // otherwise keep the time it had.
@@ -376,7 +404,7 @@ pub(super) fn shape(
         network_id,
         shape_type: Some(shape_type),
         location: Some(triple("the position", &shape.position, FARTHEST)?),
-        scale: Some(within("the scale", shape.scale, 0.0, LARGEST)?),
+        scale: Some(within("the scale", shape.scale, 0.0, LARGEST_SCALE)?),
         rotation: Some(triple("the rotation", &shape.rotation, 1_000.0)?),
         total_time_left: Some(lifetime),
         maximum_render_distance: render_distance,
@@ -401,7 +429,7 @@ fn shapes(shapes: Vec<wire::PrimitiveShapeDataPayload>) -> PrimitiveShapesPacket
 
 /// The shapes with these ids are gone: they have no type any more.
 pub(super) fn no_shapes(ids: &[u64]) -> Checked<PrimitiveShapesPacket> {
-    few("the list of ids", ids)?;
+    few("the list of ids", ids, MOST)?;
     Ok(shapes(
         ids.iter()
             .map(|&network_id| wire::PrimitiveShapeDataPayload {
@@ -548,7 +576,7 @@ pub(super) fn sound_change(
 // ── Rendering ───────────────────────────────────────────────────────────────
 
 pub(super) fn texture_shift(shift: &wit::TextureShift) -> Checked<ClientboundTextureShiftPacket> {
-    few("the list of steps", &shift.all_steps)?;
+    few("the list of steps", &shift.all_steps, MOST)?;
     Ok(ClientboundTextureShiftPacket {
         action_id: match shift.action {
             wit::TextureShiftAction::Initialize => TextureAction::Initialize,
@@ -576,6 +604,20 @@ fn graphics_parameter(parameter: wit::GraphicsParameter) -> Checked<GraphicsPara
         .map_err(|error| Wrong::Encoding(error.to_string()))
 }
 
+/// Whether a setting is a color, by its name.
+fn is_color(parameter: wit::GraphicsParameter) -> bool {
+    use wit::GraphicsParameter as Parameter;
+    matches!(
+        parameter,
+        Parameter::SkyZenithColor
+            | Parameter::SkyHorizonColor
+            | Parameter::SunColor
+            | Parameter::MoonColor
+            | Parameter::FlashColor
+            | Parameter::AmbientColor
+    )
+}
+
 pub(super) fn graphics(
     parameter: wit::GraphicsParameter,
     value: wit::GraphicsValue,
@@ -597,6 +639,7 @@ pub(super) fn graphics(
         reset_parameter: false,
     };
     match value {
+        wit::GraphicsValue::Number(_) if is_color(parameter) => return Err(Wrong::NotAColor),
         wit::GraphicsValue::Number(value) => {
             packet.float_value = Some(within("the value", value, f32::MIN, f32::MAX)?);
         }
@@ -604,7 +647,7 @@ pub(super) fn graphics(
             packet.vec_3_value = Some(triple("the value", &value, most)?);
         }
         wit::GraphicsValue::ByTime(values) => {
-            few("the list of values", &values)?;
+            few("the list of values", &values, MOST_KEYFRAMES)?;
             if values.is_empty() {
                 return Err(Wrong::Empty("the list of values"));
             }
@@ -642,7 +685,7 @@ pub(super) fn near_actors(world: &mut World, feet: glam::DVec3, distance: f32) -
         .map(|(_, id, kind, at)| wit::Actor {
             id,
             kind: kind.0.identifier.to_string(),
-            position: wit::Vec3 {
+            feet: wit::Vec3 {
                 x: at.x,
                 y: at.y,
                 z: at.z,

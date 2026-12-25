@@ -55,7 +55,8 @@ interface types {
         id: s64,
         /// What it is, for example "minecraft:cow".
         kind: string,
-        position: vec3,
+        /// Where it stands.
+        feet: vec3,
     }
 
     record arrow-shape {
@@ -114,7 +115,7 @@ interface types {
         lifetime: option<f32>,
         /// How far away it still shows.
         render-distance: option<f32>,
-        /// The id of the actor it moves with.
+        /// The id of the actor it moves with, as get-near-actors gave it.
         attached-to: option<s64>,
     }
 
@@ -316,12 +317,18 @@ interface types {
     resource player {
         get-name: func() -> string;
         get-uuid: func() -> string;
+        /// Where the player stands.
+        get-feet: func() -> vec3;
+        /// Where the player looks from, 1.62 above its feet.
+        get-eyes: func() -> vec3;
+        /// The same as get-eyes, not the feet.
         get-position: func() -> vec3;
         get-rotation: func() -> tuple<f32, f32>;
         get-health: func() -> f32;
         get-max-health: func() -> f32;
         get-game-mode: func() -> game-mode;
         send-message: func(message: string);
+        /// Puts the player's eyes there, as get-eyes gives them.
         teleport: func(position: vec3);
         give-item: func(item-id: string, count: u8);
         kick: func(reason: string);
@@ -333,26 +340,29 @@ interface types {
         close-forms: func();
 
         // What follows changes only what this player's client shows. An error
-        // says what is wrong with a value; the player is then sent nothing.
+        // says what is wrong with a value, or that it is too much; the player is
+        // then sent nothing. A plugin may show a player 128 things in a tick.
 
         /// Shows a title and a line of text at the top of the screen.
         send-toast: func(title: string, content: string) -> result<_, string>;
         /// Opens a data-driven screen of a resource pack and returns its id.
         show-screen: func(screen: string, data-instance: option<u32>) -> result<u32, string>;
         /// Closes the screen with this id, or every data-driven screen.
-        close-screen: func(id: option<u32>);
+        close-screen: func(id: option<u32>) -> result<_, string>;
         /// Makes the client read its data-driven screens again.
-        reload-screens: func();
-        /// Changes the data those screens show.
+        reload-screens: func() -> result<_, string>;
+        /// Changes the data those screens show: all of the changes, or none. A
+        /// player has 64 stores of 256 properties with 256 paths each.
         update-data: func(changes: list<data-change>) -> result<_, string>;
         /// Draws a shape and returns its id.
         draw-shape: func(shape: shape) -> result<u64, string>;
         /// Makes the shape with this id another one.
         change-shape: func(id: u64, shape: shape) -> result<_, string>;
         remove-shapes: func(ids: list<u64>) -> result<_, string>;
-        /// Adds a volume to the dimension the player is in and returns its id.
+        /// Adds a volume to the dimension the player is in and returns its id. A
+        /// player has 256 at once.
         add-volume: func(volume: volume) -> result<u32, string>;
-        remove-volume: func(id: u32);
+        remove-volume: func(id: u32) -> result<_, string>;
         /// Plays a sound and returns its id, for change-sound.
         play-sound: func(sound: sound) -> result<u64, string>;
         change-sound: func(id: u64, change: sound-change) -> result<_, string>;

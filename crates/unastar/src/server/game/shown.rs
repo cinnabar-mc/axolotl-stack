@@ -12,7 +12,7 @@
 //! asks for, reaches every plugin that listens. All take from the budget of
 //! relayed packets.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use bevy_ecs::prelude::{Component, Entity, World};
@@ -33,7 +33,7 @@ use crate::entity::components::PlayerSession;
 use crate::plugin::manifest::PluginId;
 
 /// The most a player is shown at once of each kind that is remembered. More is
-/// left out: the names are a plugin's and could go on forever.
+/// refused: the names are a plugin's and could go on forever.
 const MOST_STORES: usize = 64;
 const MOST_PROPERTIES: usize = 256;
 const MOST_PATHS: usize = 256;
@@ -48,7 +48,6 @@ const LONGEST_TEXT: usize = 4096;
 const LONGEST_MESSAGE: usize = 32 * 1024;
 
 /// One thing a plugin wants a player to see, checked.
-#[derive(Clone)]
 pub enum Show {
     Packet(Box<McpePacket>),
     Data(Vec<DataChange>),
@@ -64,17 +63,25 @@ impl Show {
     }
 }
 
-/// Names only: the content is as long as a plugin likes.
-impl fmt::Debug for Show {
+/// Why a player is not shown something more.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum Refused {
+    #[error("the player is not here any more")]
+    Gone,
+    #[error("the player has {0} {1} already")]
+    Full(usize, &'static str),
+    #[error("the player has no volume {0}")]
+    NoVolume(u32),
+}
+
+/// A packet for one client.
+#[derive(Clone)]
+pub struct ForClient(Box<McpePacket>);
+
+/// Its name only: the content is as long as a plugin likes.
+impl fmt::Debug for ForClient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Packet(packet) => write!(f, "{:?}", packet.data.packet_id()),
-            Self::Data(changes) => write!(f, "Data({} changes)", changes.len()),
-            Self::Screen(screen) => write!(f, "Screen({})", screen.form_id),
-            Self::Cookie(_) => write!(f, "Cookie"),
-            Self::AddVolume(volume) => write!(f, "AddVolume({})", volume.entity_network_id.raw_id),
-            Self::RemoveVolume(id) => write!(f, "RemoveVolume({id})"),
-        }
+        write!(f, "{:?}", self.0.data.packet_id())
     }
 }
 
@@ -178,27 +185,79 @@ fn answered<T: PartialEq<U>, U: ?Sized>(
 }
 
 impl Shown {
-    fn updates(&mut self, plugin: &PluginId, store: &str, property: &str) -> Option<&mut Updates> {
-        let store = entry(&mut self.stores, store, MOST_STORES)?;
-        store.owner.get_or_insert_with(|| plugin.clone());
-        entry(&mut store.properties, property, MOST_PROPERTIES)
+    /// Whether all of `changes` fit, counted as if none took anything away.
+    fn fits(&self, changes: &[DataChange]) -> Result<(), Refused> {
+        let mut stores: HashSet<&str> = self.stores.keys().map(String::as_str).collect();
+        let mut properties: HashMap<&str, HashSet<&str>> = HashMap::new();
+        let mut paths: HashMap<(&str, &str), HashSet<&str>> = HashMap::new();
+        for change in changes {
+            let (store, property, path) = match change {
+                DataChange::Property {
+                    store, property, ..
+                } => (store.as_str(), property.as_str(), None),
+                DataChange::Path {
+                    store,
+                    property,
+                    path,
+                    ..
+                } => (store.as_str(), property.as_str(), Some(path.as_str())),
+                DataChange::Removed { .. } => continue,
+            };
+            let known = self.stores.get(store);
+            stores.insert(store);
+            let of_store = properties.entry(store).or_insert_with(|| {
+                known
+                    .into_iter()
+                    .flat_map(|store| store.properties.keys())
+                    .map(String::as_str)
+                    .collect()
+            });
+            of_store.insert(property);
+            if of_store.len() > MOST_PROPERTIES {
+                return Err(Refused::Full(MOST_PROPERTIES, "properties in a store"));
+            }
+            let Some(path) = path else {
+                continue;
+            };
+            let of_property = paths.entry((store, property)).or_insert_with(|| {
+                known
+                    .and_then(|store| store.properties.get(property))
+                    .into_iter()
+                    .flat_map(|updates| updates.paths.keys())
+                    .map(String::as_str)
+                    .collect()
+            });
+            of_property.insert(path);
+            if of_property.len() > MOST_PATHS {
+                return Err(Refused::Full(MOST_PATHS, "paths in a property"));
+            }
+        }
+        if stores.len() > MOST_STORES {
+            return Err(Refused::Full(MOST_STORES, "data stores"));
+        }
+        Ok(())
     }
 
-    /// `change` as the client is told it; `None` when the player has too many
-    /// of its kind.
+    fn updates(&mut self, plugin: &PluginId, store: String, property: String) -> &mut Updates {
+        let store = self.stores.entry(store).or_default();
+        store.owner.get_or_insert_with(|| plugin.clone());
+        store.properties.entry(property).or_default()
+    }
+
+    /// `change` as the client is told it.
     fn data(
         &mut self,
         plugin: &PluginId,
         change: DataChange,
-    ) -> Option<ClientboundDataStorePacketUpdatesItem> {
+    ) -> ClientboundDataStorePacketUpdatesItem {
         use ClientboundDataStorePacketUpdatesItem as Item;
-        Some(match change {
+        match change {
             DataChange::Property {
                 store,
                 property,
                 value,
             } => {
-                let updates = self.updates(plugin, &store, &property)?;
+                let updates = self.updates(plugin, store.clone(), property.clone());
                 updates.whole = updates.whole.wrapping_add(1);
                 updates.paths.clear();
                 Item::DataStoreChange(Box::new(BedrockDduiDataStoreChange {
@@ -214,9 +273,9 @@ impl Shown {
                 path,
                 value,
             } => {
-                let updates = self.updates(plugin, &store, &property)?;
+                let updates = self.updates(plugin, store.clone(), property.clone());
                 let whole = updates.whole;
-                let count = entry(&mut updates.paths, &path, MOST_PATHS)?;
+                let count = updates.paths.entry(path.clone()).or_default();
                 *count = count.wrapping_add(1);
                 Item::DataStoreUpdate(Box::new(BedrockDduiDataStoreUpdate {
                     data_store_name: store.as_str().into(),
@@ -233,66 +292,71 @@ impl Shown {
                     data_store_name: store.as_str().into(),
                 })
             }
-        })
+        }
     }
 
-    fn packet(&mut self, plugin: &PluginId, show: Show) -> Option<McpePacket> {
-        match show {
+    fn packet(&mut self, plugin: &PluginId, show: Show) -> Result<McpePacket, Refused> {
+        Ok(match show {
+            Show::Packet(packet) => *packet,
             Show::Screen(screen) => {
                 wait_for(&mut self.screens, screen.form_id, plugin);
-                Some(screen.into())
+                screen.into()
             }
             Show::Cookie(cookie) => {
                 wait_for(&mut self.cookies, cookie.cookie.to_string(), plugin);
-                Some(cookie.into())
+                cookie.into()
             }
-            Show::Packet(packet) => Some(*packet),
             Show::Data(changes) => {
-                let updates: Vec<_> = changes
+                self.fits(&changes)?;
+                let updates = changes
                     .into_iter()
-                    .filter_map(|change| self.data(plugin, change))
+                    .map(|change| self.data(plugin, change))
                     .collect();
-                (!updates.is_empty()).then(|| ClientboundDataStorePacket { updates }.into())
+                ClientboundDataStorePacket { updates }.into()
             }
             Show::AddVolume(volume) => {
                 if self.volumes.len() >= MOST_VOLUMES {
-                    return None;
+                    return Err(Refused::Full(MOST_VOLUMES, "volumes"));
                 }
                 self.volumes
                     .insert(volume.entity_network_id.raw_id, volume.dimension_type.value);
-                Some((*volume).into())
+                (*volume).into()
             }
             Show::RemoveVolume(id) => {
-                let dimension = self.volumes.remove(&id)?;
-                Some(
-                    RemoveVolumeEntityPacket {
-                        entity_network_id: jolyne::valentine::types::EntityNetId { raw_id: id },
-                        dimension_type: DimensionType { value: dimension },
-                    }
-                    .into(),
-                )
+                let dimension = self.volumes.remove(&id).ok_or(Refused::NoVolume(id))?;
+                RemoveVolumeEntityPacket {
+                    entity_network_id: jolyne::valentine::types::EntityNetId { raw_id: id },
+                    dimension_type: DimensionType { value: dimension },
+                }
+                .into()
             }
-        }
+        })
     }
 }
 
-/// Shows `player` what a plugin asked for.
-pub(crate) fn show(world: &mut World, player: Entity, plugin: &PluginId, show: Show) {
-    if world.get::<PlayerSession>(player).is_none() {
-        return;
-    }
-    let said = format!("{show:?}");
-    let packet = {
-        let mut target = world.entity_mut(player);
-        let mut shown = target.entry::<Shown>().or_default();
-        shown.get_mut().packet(plugin, show)
-    };
-    let Some(packet) = packet else {
-        tracing::warn!(?player, show = said, "a plugin's request was left out");
-        return;
-    };
+/// What the client of `player` is sent for `show`. It counts as shown from now
+/// on: when the plugin's call fails afterwards nothing is sent, and the plugin,
+/// which is disabled then, cannot notice.
+pub(crate) fn prepare(
+    world: &mut World,
+    player: Entity,
+    plugin: &PluginId,
+    show: Show,
+) -> Result<ForClient, Refused> {
+    let mut target = world
+        .get_entity_mut(player)
+        .ok()
+        .filter(|player| player.contains::<PlayerSession>())
+        .ok_or(Refused::Gone)?;
+    let mut shown = target.entry::<Shown>().or_default();
+    let packet = shown.get_mut().packet(plugin, show)?;
+    Ok(ForClient(Box::new(packet)))
+}
+
+/// Sends `player` what [`prepare`] made.
+pub(crate) fn send(world: &World, player: Entity, packet: ForClient) {
     if let Some(session) = world.get::<PlayerSession>(player) {
-        let _ = session.send(packet);
+        let _ = session.send(*packet.0);
     }
 }
 
