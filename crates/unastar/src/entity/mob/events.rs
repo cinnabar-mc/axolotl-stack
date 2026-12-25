@@ -349,14 +349,11 @@ impl FilterContext for MobFacts<'_> {
     fn fact(&self, subject: Subject, test: &FilterTest) -> Option<Fact> {
         let entity = self.subject(subject)?;
         Some(match test.builtin()? {
-            BuiltinTest::HasBiomeTag => {
+            // `is_biome` names a kind of biome (`jungle`, `desert`), which is
+            // also one of the tags of every biome of that kind.
+            BuiltinTest::HasBiomeTag | BuiltinTest::IsBiome => {
                 let want = test.value.as_str()?;
                 Fact::Matches(self.biome_tags(entity)?.iter().any(|tag| tag == want))
-            }
-            BuiltinTest::IsBiome => {
-                let want = test.value.as_str()?;
-                let name = self.biome(entity)?.identifier.as_str();
-                Fact::Matches(name == want || name.rsplit(':').next() == Some(want))
             }
             BuiltinTest::OnGround => {
                 Fact::Bool(self.world.get::<OnGround>(entity).is_some_and(|on| on.0))

@@ -101,6 +101,7 @@ impl BookItems {
         match held.item().map(|entry| entry.id) {
             Some(id) if id == self.writable.id => InteractText::Write,
             Some(id) if id == self.written.id => InteractText::Read,
+            Some(_) if super::item_use::fishing::is_rod(held) => InteractText::Fish,
             _ => InteractText::None,
         }
     }
@@ -115,6 +116,8 @@ pub enum InteractText {
     Write,
     /// A written book.
     Read,
+    /// A fishing rod (fishing capture).
+    Fish,
 }
 
 impl InteractText {
@@ -123,6 +126,7 @@ impl InteractText {
             Self::None => "",
             Self::Write => "action.interact.write",
             Self::Read => "Read",
+            Self::Fish => "action.interact.fishing",
         }
     }
 }
