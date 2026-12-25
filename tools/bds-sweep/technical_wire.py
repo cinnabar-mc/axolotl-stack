@@ -1,10 +1,10 @@
 """What BDS sent a scripted client in a `technical.py` group, added to the run's scenarios as cases of its own.
 
-    python tools/bds-sweep/technical_wire.py riders|trading|night RUN.json
+    python tools/bds-sweep/technical_wire.py riders|trading|night|boats RUN.json
 
 `riders`: the seat a viewer is told of (actor data key 56) per mount and rider. `trading`: every trade screen
 (`UpdateTrade`) and every answer to a request, by the mark before it. `night`: the villager's actor data as it
-changed. Needs `bds-sweep-dump` built
+changed. `boats`: BDS's corrections of the steered boat. Needs `bds-sweep-dump` built
 (`BDS_SWEEP_BIN`). Run it on both runs before `technical.py fixture`.
 """
 
@@ -149,6 +149,29 @@ def night(run: Path, kind: str = 'villager_v2') -> dict:
     return {'actor data': rows}
 
 
+def boats(run: Path) -> dict:
+    """By trial (the mark before it): every `CorrectPlayerMovePrediction` of the vehicle, `[input, corrected input, place,
+    speed, yaw, turning, on the ground]`, inputs counted from the mark, and what the watching player was sent about the
+    boat (`relays`: `[input, x, y, z, yaw]`, absent axes null). Places are the wire's."""
+    vector = lambda line, name: [round(float(n), 6) for n in re.search(  # noqa: E731
+        name + r': Vec3 \{ x: ([-\d.e]+), y: ([-\d.e]+), z: ([-\d.e]+)', line).groups()]
+    corrections: dict[str, list] = {}
+    label, start = None, 0
+    for line in dump(run, 'CorrectPlayerMovePrediction,Text'):
+        tick = int(line.split(' ', 1)[0])
+        if mark := re.search(r'bds-sweep:mark ([^;"\\]*)', line):
+            label, start = mark[1].strip(), tick
+            # The mark names the scenario twice: its own name and the label.
+            label = label[:len(label) // 2].strip()
+        elif label and 'prediction_type: Vehicle' in line:
+            rotation = re.search(r'rotation: Vec2 \{ x: ([-\d.e]+), y: ([-\d.e]+)', line)
+            turning = re.search(r'vehicle_angular_velocity: Some\(([-\d.e]+)\)', line)
+            corrections.setdefault(label, []).append([
+                tick - start, int(re.search(r'inputtick: (\d+)', line)[1]) - start, vector(line, 'pos'), vector(line, 'pos_delta'),
+                round(float(rotation[2]), 4), turning and round(float(turning[1]), 4), 'on_ground: true' in line])
+    return {f'corrections: {label}': rows for label, rows in corrections.items()}
+
+
 def blob(line: str) -> bytes:
     """The bytes of a `Nbt(b"...")` in a decoded line."""
     text = re.search(r'data: Nbt\(b"((?:[^"\\]|\\.)*)"\)', line)[1]
@@ -170,7 +193,7 @@ def blob(line: str) -> bytes:
 def main() -> None:
     kind, run = sys.argv[1], Path(sys.argv[2])
     cases = json.loads(run.read_text(encoding='utf-8'))
-    for name, rows in {'riders': riders, 'trading': trading, 'night': night}[kind](run).items():
+    for name, rows in {'riders': riders, 'trading': trading, 'night': night, 'boats': boats}[kind](run).items():
         cases[name] = {'rows': rows}
         print(name, len(rows))
     run.write_text(json.dumps(cases, indent=1), encoding='utf-8')

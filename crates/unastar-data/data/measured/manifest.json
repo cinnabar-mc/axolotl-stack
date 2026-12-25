@@ -7742,6 +7742,29 @@
     }
    ]
   },
+  "stack_sizes": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "stack_sizes.json",
+     "rows": 1660,
+     "sha256": "551d9a683d62f4b4c763744fbe22070c22b5c2aa77c860e7e24d487e5e05e16c"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at e83292594c6ad2dccdaa9e7efa5ca8c4250af817",
+   "method": "/give of 65 to an empty inventory for every item /give knows: the count in the first slot; the script API says the same for every one. gives_instead: the item a group name hands out.",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "stack_sizes-20261225T062804Z",
+     "items": 1660
+    },
+    {
+     "dir": "stack_sizes-20261225T062830Z",
+     "items": 1660
+    }
+   ]
+  },
   "technical": {
    "bds_version": "1.26.51",
    "files": [

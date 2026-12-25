@@ -1,0 +1,25 @@
+"""The `placing` group (backlog B2): every item that places a block, clicked fourteen ways. `PART=0/2` plays the
+first half of the items (`--label placing_0`)."""
+
+import os
+import tomllib
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[4]
+
+
+def items() -> list[str]:
+    """The items whose `block_placer` row is not verified yet, of those /give knows."""
+    import json
+    rows = tomllib.loads((REPO / 'docs/parity/items.toml').read_text(encoding='utf-8'))
+    given = json.loads((REPO / 'crates/unastar-data/data/measured/give_items.json').read_text(encoding='utf-8'))['given']
+    return sorted(name for row, value in rows.items() if row.endswith('/block_placer') and value['status'] != 'verified' and (name := row.rsplit('/', 1)[0]) in given)
+
+
+def extras() -> dict:
+    part, parts = map(int, os.environ.get('PART', '0/1').split('/'))
+    every = items()
+    only = os.environ.get('ONLY')
+    if only:
+        every = [f'minecraft:{name}' for name in only.split(',')]
+    return {'players': ['BDSSweep'], 'shared': {'items': every[part::parts]}}
