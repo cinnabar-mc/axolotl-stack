@@ -20,11 +20,11 @@
 use bevy_ecs::prelude::*;
 use rand::Rng;
 
-use super::sensors::fire;
 use crate::entity::EntityRandom;
 use crate::entity::definition::{DefinitionState, apply_pending_definitions};
 use crate::entity::mob::components::GeneticsConfig;
 use crate::entity::mob::components::genetics::{AlleleRange, Gene, GeneticVariant};
+use crate::entity::mob::events::fire_named;
 use crate::entity::mob::{MobKind, derive_entity};
 
 /// The two alleles of one gene.
@@ -135,7 +135,7 @@ fn express(world: &mut World, mob: Entity, config: &GeneticsConfig, genes: Genes
         .collect();
     world.entity_mut(mob).insert(genes);
     for event in events {
-        fire(world, mob, &event, "genetics");
+        fire_named(world, mob, &event, None, "genetics");
     }
     apply_pending_definitions(world);
     derive_entity(world, mob);

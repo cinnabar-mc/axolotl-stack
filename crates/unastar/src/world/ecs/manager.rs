@@ -219,6 +219,12 @@ impl ChunkManager {
         self.world_config.dimension
     }
 
+    /// Run the world as another dimension (tests).
+    #[cfg(test)]
+    pub fn set_dimension(&mut self, dimension: i32) {
+        self.world_config.dimension = dimension;
+    }
+
     /// Insert a chunk entity mapping.
     pub fn insert(&mut self, pos: ChunkPosition, entity: Entity) {
         self.chunks.insert((pos.x, pos.z), entity);
