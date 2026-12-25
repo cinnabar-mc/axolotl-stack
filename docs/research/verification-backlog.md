@@ -69,8 +69,8 @@ What the script does **not** send to BDS:
 | Class | Rows | What to do |
 |---|---:|---|
 | `java`: the Java-style generator | 444 (444) | Commit frames of Java Edition 1.21.11 and compare. BDS has no answer |
-| `ungiven`: items `/give` does not know | 538 (539) | Shown to need no recording (see [the finish line](#when-is-parity-finished)). Creative content and pick-block could still hold one: check the list against both captures once |
-| `ours`: limits against hostile clients, save intervals | 71 (109) | A decision: a limit is not a vanilla value nobody measured |
+| `ungiven`: items BDS gives nobody | 0 | 347 rows say so in `no_recording`. Another 191 rows of items `/give` does not know do need a recording and are now asked in B1 (183) and B2 (8), which the table above does not count yet: 172 of these items drop from their block, 9 are in the creative inventory, an NPC's egg is picked and a written book is signed |
+| `ours`: limits against hostile clients, save intervals | 0 | They stand in `limits` |
 | `answered`: measured, but the text still stands | 3 (13) | Copy the value, see below |
 
 ### One recording away
@@ -79,7 +79,7 @@ Two kinds of rows need **no session**:
 
 - 477 rows (488) are `done` and already name a recording as evidence. Either a test compares with it, and the row is `verified`, or it says what the
   recording leaves out.
-- The `java` and `ungiven` rows above.
+- The `java` rows above: they need frames of Java Edition.
 
 ## How to run a session
 
@@ -481,33 +481,32 @@ Texts that still stand in rows although one of these answered them: `backlog.py 
 
 When `python tools/parity-backlog/backlog.py finish` prints the right column, on `main`:
 
-| Number | Now | With the open branches | Finished |
-|---|---:|---:|---|
-| rows that apply | 11263 | 11263 | |
-| verified | 1631 | 1841 | all but the rows shown to need no recording |
-| done, recording named but not verified | 477 | 488 | 0 |
-| done, only our own tests | 5360 | 6387 | 0, or shown to need no recording |
-| rows with provisional values | 701 | 1399 | 0 |
-| of them only limits of ours | 34 | 39 | 0, once limits have a field of their own |
-| partial | 2454 | 1060 | 0 |
-| missing | 786 | 245 | 0 |
-| provisional texts for BDS | 548 | 1276 | 0 |
-| provisional texts answered on a branch, not copied | 8 | 19 | 0 |
-| questions without a session | 0 | 0 | 0 |
+| Number | Now | Finished |
+|---|---:|---:|
+| rows that apply | 11263 | |
+| **checked**: the next two lines | 1978 | all of them |
+| verified | 1631 | all but the next line |
+| done, shown to need no recording | 347 | the rest |
+| done, recording named but not verified | 500 | 0 |
+| done, only our own tests | 5016 | 0 |
+| of them the Java generator, without frames of Java Edition | 444 | 0 |
+| rows with provisional values | 671 | 0 |
+| limits of ours and ungiven items `settle.py` has still to mark | 0 | 0 |
+| partial | 2454 | 0 |
+| missing | 786 | 0 |
+| provisional texts for BDS | 552 | 0 |
+| provisional texts answered on a branch, not copied | 5 | 0 |
+| questions without a session | 0 | 0 |
 
 The number of texts goes **up** as features land: that is honest, and not a step back. And two numbers the script does not know:
 
 - every line of [technical-behaviours-to-confirm.md](technical-behaviours-to-confirm.md) is `ours`: measured, and a test of ours does the same;
 - the comparison below runs 1,000 lists of 400 steps with no difference that BDS's own runs do not show among themselves.
 
-**Shown to need no recording.** Today a row has no way to say this. Proposal, for the owner to decide, because it changes the
-catalog's format: a field `no_recording` with one of four reasons, which `parity check` accepts instead of `evidence`:
-
-1. BDS gives nobody the item, or never makes the block or actor (the measured table names it).
-2. The behaviour is the pack's own data, and a test compares our compiled value with the pack for every row at once. It holds only for a plain value whose meaning was
-   recorded on at least one other row, such as a family or a box; never for a goal.
-3. The row is about Java Edition's generator, and frames of Java Edition are its recording.
-4. A limit of ours. It moves from `provisional` to a field `limits`, so that `provisional` means one thing again: a vanilla value nobody has measured.
+**Shown to need no recording.** A `done` row says so with the field `no_recording`, one of four reasons that `parity check`
+proves, and limits of ours have the field `limits`: see [the README](../parity/README.md#when-is-a-row-finished) and
+[decision 0138](../decisions/0138-count-a-row-as-finished-only-when-it-was-checked.md). After merging lanes that wrote rows
+the old way, run `python tools/parity-backlog/settle.py`, read its list, and run it again with `--write`.
 
 ### What no recording of a server can show
 

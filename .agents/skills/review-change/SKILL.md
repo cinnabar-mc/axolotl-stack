@@ -27,7 +27,8 @@ Report each item as pass / fail (with file:line) / not applicable.
    `docs/parity/*.toml` changed in the same diff, `PARITY.md` regenerated. Treat each moved row as a
    claim to check (`cargo run -p parity -- diff` lists them): the `done` test drives the real path, the
    `verified` test compares with the evidence it names, `gaps` are complete, values of ours that nobody
-   measured are in `provisional`, and nothing got weaker without a reason.
+   measured are in `provisional`, limits of our server in `limits`, and nothing got weaker without a reason.
+   Look at each row that newly claims `no_recording`, `our_limit` above all: the check cannot prove that one whole.
 2. **Provenance.** No Bedrock server/client internal class, function or symbol names, addresses or
    offsets anywhere in the diff (code, comments, tests, fixtures, docs, commit messages).
 3. **Generated code.** No hand edits under `crates/valentine/bedrock_versions/` or
