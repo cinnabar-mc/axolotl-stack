@@ -2423,7 +2423,7 @@ mod tests {
     #[test]
     fn roof_layers_match_the_dark_oak_shape() {
         // 2x2 core, outer radius 2, inner radius 3.
-        let cells = |index, r| {
+        let cells = |index: i32, r: i32| {
             (-r..r + 2)
                 .flat_map(|dx| (-r..r + 2).map(move |dz| (dx, dz)))
                 .filter(|&(dx, dz)| roofed_keep(index, dx, dz, 2, 2, 3))
