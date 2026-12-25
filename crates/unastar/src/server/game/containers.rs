@@ -1031,8 +1031,9 @@ pub(super) fn placed(world: &mut World, pos: IVec3, item: Option<(&ItemStack, u8
     // its client-side state (`{BlockEntityVersion, id, x, y, z}`), not a
     // furnace, blast furnace, smoker or hopper (placement capture,
     // `tools/bds-sweep/scripts/containers-flint.txt`), nor a dispenser,
-    // dropper (`testdata/bds-dispensers.jsonl`) or brewing stand
-    // (`testdata/bds-brewing.jsonl`).
+    // dropper or brewing stand (the recordings of 2026-10-30 behind
+    // `testdata/bds-dispensers.json` and `bds-brewing.jsonl`). That a copper
+    // chest is announced like a chest is assumed.
     if announced_on_placement(kind) {
         send_client_state(world, pos);
     }
