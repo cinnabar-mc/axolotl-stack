@@ -181,7 +181,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: FillArgs) -> CommandResult {
                     continue;
                 };
                 if matches!(mode, Mode::Destroy) {
-                    destroy_block_with(ctx.world, pos, |world| {
+                    destroy_block_with(ctx.world, pos, None, |world| {
                         write_block_by_command(world, pos, *AIR, BlockBroadcastEvent::FLAGS);
                     });
                 }

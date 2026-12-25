@@ -7,10 +7,12 @@
 //! with as many as are wanted, and `free` for the first empty main-inventory slot.
 
 use jolyne::valentine::{
-    EnumsContainerEnumName as Name, ItemStackRequestCerealConsumeActionData,
-    ItemStackRequestCerealCraftRecipeActionData, ItemStackRequestCerealCraftRecipeAutoActionData,
+    EnumsContainerEnumName as Name, ItemStackRequestCerealBeaconPaymentActionData,
+    ItemStackRequestCerealConsumeActionData, ItemStackRequestCerealCraftRecipeActionData,
+    ItemStackRequestCerealCraftRecipeAutoActionData,
     ItemStackRequestCerealCraftRecipeOptionalActionData,
-    ItemStackRequestCerealCraftRepairAndDisenchantActionData, ItemStackRequestCerealDropActionData,
+    ItemStackRequestCerealCraftRepairAndDisenchantActionData,
+    ItemStackRequestCerealDestroyActionData, ItemStackRequestCerealDropActionData,
     ItemStackRequestCerealPlaceActionData, ItemStackRequestCerealSlotInfoData,
     ItemStackRequestCerealSwapActionData,
     ItemStackRequestPacketDataRequestDataActionsItem as Action,
@@ -235,6 +237,24 @@ impl Room {
                 let source = sheet.find(from, amount)?;
                 sheet.less(source, amount);
                 consume(amount, source)
+            }
+            ["destroy", amount, from] => {
+                let amount = sheet.amount(amount, from)?;
+                let source = sheet.find(from, amount)?;
+                sheet.less(source, amount);
+                Action::DestroyActionData(ItemStackRequestCerealDestroyActionData {
+                    amount,
+                    source: source.info(),
+                    ..Default::default()
+                })
+            }
+            // The effect ids of the powers chosen at a beacon.
+            ["beacon", primary, secondary] => {
+                Action::BeaconPaymentActionData(ItemStackRequestCerealBeaconPaymentActionData {
+                    primary_effect_id: primary.parse().expect(primary),
+                    secondary_effect_id: secondary.parse().expect(secondary),
+                    ..Default::default()
+                })
             }
             ["craft", recipe, crafts] => craft(recipe_id(recipe), crafts.parse().expect(crafts)),
             // From the recipe book: what is consumed may lie anywhere.

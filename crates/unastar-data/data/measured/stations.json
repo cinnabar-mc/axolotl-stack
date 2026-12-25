@@ -10,6 +10,7 @@
     "enchanting.name_words": "Words of the offer names in draw order, fitted to the captures: they reproduce the name of every captured offer."
   },
   "unmeasured": [
+    "stations.beacon: no capture opens one; the container type is the public protocol's, the window has the one slot its screen shows",
     "anvil.too_expensive: BDS did work costing 35 levels and the vanilla language file has a 'Too Expensive!' text, but where it starts is not captured",
     "anvil.max_name_length: what BDS answers a longer name with",
     "anvil.wear: five wears in 33 uses is an estimate, not a measured rate",
@@ -47,6 +48,10 @@
     "loom": {
       "window": {"type": 24, "slots": 4},
       "blocks": ["minecraft:loom"]
+    },
+    "beacon": {
+      "window": {"type": 13, "slots": 1},
+      "blocks": ["minecraft:beacon"]
     }
   },
   "anvil": {

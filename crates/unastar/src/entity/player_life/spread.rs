@@ -1,0 +1,114 @@
+//! The world spawn is a place, not a point: who comes back there without a
+//! point of its own stands anywhere up to `spawnRadius` blocks from it.
+//!
+//! BDS 1.26.51 names the place in the ready-to-spawn `Respawn`: the middle of a
+//! block, on the ground (`testdata/bds-1.26.51-respawn.json`, the deaths
+//! without a point). How it draws it is not measured. Here each of some draws
+//! takes a column of the square around the spawn, and the first that has solid
+//! ground on top with room for a player is the place; without one it is the
+//! spawn itself, which is also where `spawnRadius` 0 puts everybody.
+//!
+//! A respawn does not wait for the columns: they are asked for at the death, so
+//! that they are there when the player has read the respawn screen, and draws in
+//! others are lost.
+
+use bevy_ecs::prelude::*;
+use glam::{DVec3, IVec3};
+use rand::Rng;
+use unastar_data::game_rules::GameRuleValue;
+
+use super::respawn::{PlayerSpawnPoint, WorldSpawn, feet_block, standing_in};
+use crate::entity::EntityRandom;
+use crate::entity::systems::BlockSource;
+use crate::server::game::placement::placed_boxes;
+use crate::world::ecs::{
+    ChunkData, ChunkLoadConfig, ChunkManager, request_column, world_to_chunk_coords,
+    world_to_local_coords,
+};
+use crate::world::rules::GameRules;
+
+/// The farthest a rule spreads players: 3 x 3 columns or so to load (a safety
+/// limit; BDS's default is 10).
+const MAX_RADIUS: i32 = 16;
+const DRAWS: u32 = 32;
+
+/// Where a dead player without a point of its own comes back, once drawn.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[component(storage = "SparseSet")]
+pub(super) struct SpreadSpawn(pub DVec3);
+
+fn radius(world: &World) -> i32 {
+    let rule = world
+        .get_resource::<GameRules>()
+        .and_then(|rules| rules.value("spawnRadius"));
+    match rule {
+        Some((_, GameRuleValue::Int(radius))) => radius.clamp(0, MAX_RADIUS),
+        _ => 0,
+    }
+}
+
+/// `player` died: ask for the columns it may come back in.
+pub(super) fn prepare(world: &mut World, player: Entity) {
+    let radius = radius(world);
+    if radius == 0
+        || world.get::<PlayerSpawnPoint>(player).is_some()
+        || !world.contains_resource::<ChunkLoadConfig>()
+    {
+        return;
+    }
+    let spawn = feet_block(world.resource::<WorldSpawn>().0);
+    let (low, high) = (
+        world_to_chunk_coords(spawn.x - radius, spawn.z - radius),
+        world_to_chunk_coords(spawn.x + radius, spawn.z + radius),
+    );
+    for x in low.0..=high.0 {
+        for z in low.1..=high.1 {
+            request_column(world, (x, z));
+        }
+    }
+}
+
+/// Draw the place `player` comes back at, if it has no point of its own.
+pub(super) fn draw(world: &mut World, player: Entity) {
+    world.entity_mut(player).remove::<SpreadSpawn>();
+    let radius = radius(world);
+    if radius == 0 || world.get::<PlayerSpawnPoint>(player).is_some() {
+        return;
+    }
+    let spawn = feet_block(world.resource::<WorldSpawn>().0);
+    let place = (0..DRAWS).find_map(|_| {
+        let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+        let mut across = || rng.gen_range(-radius..=radius);
+        let (x, z) = (spawn.x + across(), spawn.z + across());
+        ground(world, x, z)
+    });
+    if let Some(feet) = place {
+        world
+            .entity_mut(player)
+            .insert(SpreadSpawn(standing_in(feet)));
+    }
+}
+
+/// The open block on top of the column at `x`, `z`, if a player can stand there:
+/// on a whole block, not in a liquid.
+fn ground(world: &World, x: i32, z: i32) -> Option<IVec3> {
+    let (cx, cz) = world_to_chunk_coords(x, z);
+    let column = world
+        .get_resource::<ChunkManager>()?
+        .get_by_coords(cx, cz)?;
+    let chunk = &world.get::<ChunkData>(column)?.inner;
+    let (local_x, _, local_z) = world_to_local_coords(x, 0, z);
+    let feet = IVec3::new(x, i32::from(chunk.height_map().at(local_x, local_z)), z);
+    let open = |pos: IVec3| {
+        world.block_at(pos).is_some_and(|state| {
+            world.registry().liquid_state(state).is_none()
+                && placed_boxes(world.registry(), pos, state).is_empty()
+        })
+    };
+    let under = feet - IVec3::Y;
+    let state = world.block_at(under)?;
+    let whole = placed_boxes(world.registry(), under, state)
+        .iter()
+        .any(|solid| solid.max.y >= f64::from(feet.y));
+    (whole && open(feet) && open(feet + IVec3::Y)).then_some(feet)
+}

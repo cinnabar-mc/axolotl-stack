@@ -15,6 +15,7 @@ use crate::entity::components::{
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::net::network::add_actor_packet;
 use crate::entity::mob::*;
+use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
 use crate::world::rules::Difficulty;
 
@@ -382,4 +383,64 @@ fn xp_bottles_grant_min_to_max_exclusive_experience() {
     seen.sort_unstable();
     seen.dedup();
     assert_eq!(seen, (3..=10).collect::<Vec<u32>>(), "{totals:?}");
+}
+
+/// A projectile that hits a chorus flower or a decorated pot breaks it, unless
+/// the rule, or for a mob's one the griefing rule, forbids it. A pot falls apart
+/// into bricks.
+#[test]
+fn projectiles_break_flowers_and_pots_by_the_rule() {
+    use unastar_data::game_rules::GameRuleValue;
+    const FLOWER: &str = "minecraft:chorus_flower";
+    const POT: &str = "minecraft:decorated_pot";
+    let rule = |a: &mut Arena, name: &str| {
+        let mut rules = a.world().resource_mut::<crate::world::rules::GameRules>();
+        rules.set_value(name, GameRuleValue::Bool(false)).unwrap();
+    };
+    let cell = glam::IVec3::new(4, 64, 0);
+    for (projectile, block, off, drops) in [
+        ("minecraft:arrow", FLOWER, None, vec![(FLOWER, 1)]),
+        ("minecraft:snowball", FLOWER, None, vec![(FLOWER, 1)]),
+        ("minecraft:arrow", POT, None, vec![("minecraft:brick", 4)]),
+        (
+            "minecraft:arrow",
+            FLOWER,
+            Some("projectilesCanBreakBlocks"),
+            vec![],
+        ),
+        ("minecraft:arrow", FLOWER, Some("mobGriefing"), vec![]),
+        ("minecraft:ender_pearl", FLOWER, None, vec![]),
+        ("minecraft:arrow", "minecraft:glass", None, vec![]),
+    ] {
+        let case = format!("{projectile} at {block}, off: {off:?}");
+        let mut a = floor(23, Difficulty::Normal, GameMode::Creative);
+        a.set_block(cell, block);
+        if let Some(off) = off {
+            rule(&mut a, off);
+        }
+        let from = DVec3::new(2.5, SURFACE + 0.5, 0.5);
+        let shot = spawn_mob(a.world(), projectile, from, 0.0, SpawnCause::Spawned).unwrap();
+        a.world().get_mut::<Velocity>(shot).unwrap().0 = DVec3::X;
+        // The griefing rule asks for a mob that shot it.
+        if off == Some("mobGriefing") {
+            let archer = a.adult("minecraft:cow", DVec3::new(-6.5, SURFACE, 0.5));
+            let world = a.world();
+            let mut flight = world
+                .get_mut::<crate::entity::projectile::ProjectileFlight>(shot)
+                .unwrap();
+            flight.owner = Some(archer);
+        }
+        a.ticks(4);
+        let gone = a.world().block_at(cell) == Some(super::facets::block("minecraft:air"));
+        assert_eq!(gone, !drops.is_empty(), "{case}");
+        let mut dropped = std::collections::BTreeMap::new();
+        for (item, count) in a.take_drops() {
+            *dropped.entry(item).or_insert(0) += count;
+        }
+        let drops: Vec<(String, u32)> = drops
+            .into_iter()
+            .map(|(item, count)| (item.to_owned(), count))
+            .collect();
+        assert_eq!(dropped.into_iter().collect::<Vec<_>>(), drops, "{case}");
+    }
 }

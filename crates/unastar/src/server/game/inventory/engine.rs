@@ -735,6 +735,12 @@ impl Request<'_, '_> {
             }
             Action::SwapActionData(_) => Err(Status::Actionrequestnotallowed),
             Action::DropActionData(drop) => self.drop_item(drop.amount, &drop.source),
+            // A beacon's payment is destroyed, not consumed.
+            Action::DestroyActionData(destroy)
+                if matches!(self.station_use, Some(StationUse::Beacon(_))) =>
+            {
+                self.consume(destroy.amount, &destroy.source)
+            }
             Action::DestroyActionData(destroy) => self.destroy(destroy.amount, &destroy.source),
             Action::CraftCreativeActionData(_)
             | Action::CraftRecipeActionData(_)
@@ -742,6 +748,7 @@ impl Request<'_, '_> {
             | Action::CraftRecipeOptionalActionData(_)
             | Action::CraftRepairAndDisenchantActionData(_)
             | Action::CraftLoomActionData(_)
+            | Action::BeaconPaymentActionData(_)
             | Action::CraftNonImplementedActionData(_)
                 if self.crafted =>
             {
@@ -801,9 +808,16 @@ impl Request<'_, '_> {
                 self.crafted = true;
                 self.craft_loom(&craft.pattern_name_id, craft.num_crafts)
             }
+            Action::BeaconPaymentActionData(payment)
+                if self.station() == Some(StationKind::Beacon) =>
+            {
+                self.crafted = true;
+                self.pay_beacon(payment.primary_effect_id, payment.secondary_effect_id)
+            }
             Action::CraftRecipeOptionalActionData(_)
             | Action::CraftRepairAndDisenchantActionData(_)
             | Action::CraftLoomActionData(_)
+            | Action::BeaconPaymentActionData(_)
             | Action::CraftNonImplementedActionData(_) => {
                 Err(Status::Invalidrequestcraftactiontype)
             }

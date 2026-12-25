@@ -11,6 +11,7 @@ pub(crate) mod block_update;
 pub(crate) mod block_use;
 pub(crate) mod blocks;
 pub(crate) mod books;
+mod boots;
 #[cfg(test)]
 pub(crate) mod capture_replay;
 mod chunks;
@@ -68,12 +69,14 @@ mod placement_capture_tests;
 #[cfg(test)]
 mod placement_item_tests;
 mod plugins;
+pub(crate) mod power;
 #[cfg(test)]
 mod privilege_tests;
 pub(crate) mod random_ticks;
 pub(crate) mod redstone;
 pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
+pub(crate) mod scheduled;
 pub(crate) mod sculk;
 pub(crate) mod signs;
 #[cfg(test)]
@@ -610,6 +613,8 @@ impl GameServer {
         operator_blocks::install(ecs.world_mut());
         maps::install(ecs.world_mut());
         maps::install_dimension(ecs.world_mut());
+        power::install(ecs.world_mut());
+        ecs.world_mut().add_observer(scheduled::wake_chunk);
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -996,6 +1001,7 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 block_update::stepped::step_on_blocks,
+                boots::walk,
                 redstone::press_plates,
                 redstone::tick_redstone,
                 crate::entity::mob::armor_stand::tick,
@@ -1157,6 +1163,13 @@ impl GameServer {
                 .after(crate::world::clock::tick_world_clock)
                 .after(despawn_dead)
                 .before(crate::entity::mob::life::sensors::tick_environment_sensors),
+        );
+        // Beacons and conduits, after this tick's block changes.
+        ecs.schedule_mut().add_systems(
+            power::tick_power_blocks
+                .in_set(EntityLogicSet)
+                .after(random_ticks::tick_random_blocks)
+                .before(tick_block_breaking),
         );
         // Withers grow, break out of blocks and take up their armour after this
         // tick's hurts.

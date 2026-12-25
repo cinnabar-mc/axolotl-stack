@@ -14,7 +14,7 @@ use super::combat::Hit;
 use super::components::KnockbackPower;
 
 /// Damage the world deals: no attacker, no knockback.
-fn environment_hit(damage: f32, cause: ActorDamageCause) -> Hit {
+pub(crate) fn environment_hit(damage: f32, cause: ActorDamageCause) -> Hit {
     Hit {
         damage,
         cause,

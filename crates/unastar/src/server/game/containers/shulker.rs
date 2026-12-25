@@ -100,6 +100,7 @@ pub(super) fn pack(world: &World, container: &BlockContainer, state: u32) -> Bro
         },
         randomize: false,
         has_block,
+        experience: 0,
     }
 }
 

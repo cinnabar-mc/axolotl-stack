@@ -1492,7 +1492,8 @@ darkened sky light and the block light) or `block_light`. Block light is worked 
 it lights the sub-chunks around the position the first time, and follows the writes chunks logged
 since. Writes, loads and idle ticks cost nothing, and nothing is sent to clients, which light
 their own world (decision 0076). `examples/light_bench.rs` times it. Rain and thunder darken
-the sky for every daylight check. Not modelled: sky light spreading sideways. The `is_brightness` filter
+the sky for every daylight check. Sky light that comes in from the side is searched for by the read
+(`world::light::sky`, decision 0140). The `is_brightness` filter
 and the enderman's teleport still read the sky light alone.
 
 Using a crafting table (unless sneaking with an item in hand) opens BDS's

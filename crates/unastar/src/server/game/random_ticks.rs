@@ -119,7 +119,7 @@ enum Rule {
     },
     /// Oxidised copper: counts as age 3 for its neighbours.
     Oxidised,
-    /// Ice, snow layers, fire, lava, eggs and the dried ghast
+    /// Ice, frosted ice, snow layers, fire, lava, eggs and the dried ghast
     /// ([`LitTarget::world_tick`]).
     World,
     /// Lit redstone ore and the dark ore it goes back to.
@@ -159,6 +159,7 @@ impl Rules {
                         "minecraft:farmland" => Rule::Farmland,
                         "minecraft:grass_block" | "minecraft:mycelium" => Rule::Grass,
                         "minecraft:ice"
+                        | "minecraft:frosted_ice"
                         | "minecraft:snow_layer"
                         | "minecraft:fire"
                         | "minecraft:lava"
@@ -640,6 +641,9 @@ impl LitTarget for Live<'_> {
             Some(BlockId::DRIED_GHAST) => super::dried_ghast::random_tick(self.0, pos, state),
             Some(BlockId::TURTLE_EGG | BlockId::FROG_SPAWN) => {
                 super::eggs::random_tick(self.0, pos, state, rng);
+            }
+            Some(BlockId::FROSTED_ICE) => {
+                super::block_update::frosted_ice::random_tick(self.0, pos)
             }
             _ => crate::world::weather::ground::melt(self.0, pos, state),
         }

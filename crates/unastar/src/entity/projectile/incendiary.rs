@@ -23,8 +23,8 @@ use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::world::rules::{Difficulty, GameRules};
 
 /// How far back along its flight a projectile looks for the cell in front of
-/// the block it hit.
-const BEFORE_FACE: f64 = 1.0e-3;
+/// the block it hit, and ahead for the block.
+pub(super) const BEFORE_FACE: f64 = 1.0e-3;
 
 /// Set the actor a projectile hurt alight.
 pub(super) fn ignite(world: &mut World, actor: Entity, ticks: u64) {

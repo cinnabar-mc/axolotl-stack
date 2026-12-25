@@ -33,7 +33,8 @@ use crate::entity::mob::constants::{
     STICKY_GROUND_KEEP, STICKY_GROUND_MAX_VERTICAL, STICKY_GROUND_VERTICAL, SWEET_BERRY_HOLD,
     SWEET_BERRY_MIN_MOVE,
 };
-use crate::registry::block::{LiquidKind, StateValue};
+use crate::registry::BlockRegistry;
+use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use crate::registry::collision::Aabb;
 
 /// How far a body's feet may be below a top it still stands on.
@@ -43,6 +44,8 @@ const TOUCH: f64 = 1.0e-7;
 /// The state property of a sweet berry bush's age; a new bush (0) has no
 /// thorns.
 const BUSH_GROWTH: &str = "growth";
+/// The state property of a campfire that does not burn.
+const PUT_OUT: &str = "extinguished";
 
 /// The blocks a mob's body was in when its last move started. The physics
 /// step writes it, for a rider the step onto its seat
@@ -63,6 +66,11 @@ pub struct BlockContact {
     pub scaffolding: bool,
     /// The move took the body across a bush with thorns.
     pub pricked: bool,
+    pub cactus: bool,
+    pub wither_rose: bool,
+    /// A campfire that burns.
+    pub campfire: bool,
+    pub soul_campfire: bool,
 }
 
 /// The movement family of the block at `pos` (`Air` when not loaded).
@@ -107,10 +115,28 @@ impl BlockContact {
                         .and_then(|entry| entry.state_value(state, BUSH_GROWTH))
                         .is_some_and(|growth| growth != StateValue::Int(0));
                 }
-                _ => {}
+                BlockKind::Air => {}
+                _ => contact.touch(blocks.registry(), state),
             }
         }
         contact
+    }
+
+    /// The body is in a block of state `state` that does nothing to its move.
+    fn touch(&mut self, registry: &BlockRegistry, state: u32) {
+        let burns = || {
+            registry
+                .get_by_runtime_id(state)
+                .and_then(|entry| entry.state_value(state, PUT_OUT))
+                != Some(StateValue::Byte(1))
+        };
+        match registry.block_id(state) {
+            Some(BlockId::CACTUS) => self.cactus = true,
+            Some(BlockId::WITHER_ROSE) => self.wither_rose = true,
+            Some(BlockId::CAMPFIRE) => self.campfire |= burns(),
+            Some(BlockId::SOUL_CAMPFIRE) => self.soul_campfire |= burns(),
+            _ => {}
+        }
     }
 
     /// The share of its velocity a body keeps in the block that holds it.

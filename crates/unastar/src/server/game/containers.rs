@@ -1170,6 +1170,8 @@ pub(super) struct BrokenContainer {
     /// `drops` has the block itself, holding its contents (a filled shulker
     /// box): the block drops nothing else.
     pub has_block: bool,
+    /// Experience nobody has collected yet.
+    pub experience: i32,
 }
 
 impl BrokenContainer {
@@ -1200,6 +1202,9 @@ pub(super) fn breaking(world: &mut World, pos: IVec3) -> Option<BrokenContainer>
     if kind == ContainerKind::ShulkerBox {
         return Some(shulker::pack(world, &container, state));
     }
+    let experience = kind
+        .smelter()
+        .map_or(0, |_| uncollected_experience(world, &container));
     Some(BrokenContainer {
         drops: container
             .items
@@ -1210,7 +1215,20 @@ pub(super) fn breaking(world: &mut World, pos: IVec3) -> Option<BrokenContainer>
             .collect(),
         randomize: kind.smelter().is_none() && kind != ContainerKind::BrewingStand,
         has_block: false,
+        experience,
     })
+}
+
+/// What a furnace still owes for its smelting: for what hoppers took from it and
+/// for what lies in its output. That it comes out when the furnace breaks is
+/// Java Edition's rule.
+fn uncollected_experience(world: &mut World, furnace: &BlockContainer) -> i32 {
+    let output = furnace
+        .items
+        .item(2)
+        .map_or(0.0, |stack| f32::from(stack.count) * xp_multiplier(stack));
+    let stored = furnace.furnace.stored_xp.max(0) as f32 / 100.0;
+    probabilistic_round(world, output + stored)
 }
 
 /// Before a piston moves the container at `pos`: close its windows and
@@ -1287,6 +1305,10 @@ pub(super) fn drop_contents(world: &mut World, pos: IVec3, broken: BrokenContain
             super::block_drops::pop_resource(world, pos, part.with_net_id(0).into_slot());
             stack = rest;
         }
+    }
+    if let Ok(experience @ 1..) = u32::try_from(broken.experience) {
+        let middle = pos.as_dvec3() + DVec3::splat(0.5);
+        crate::entity::xp_orb::spawn_experience(world, middle, experience);
     }
 }
 

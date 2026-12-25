@@ -926,6 +926,103 @@ fn a_mob_moving_in_a_sweet_berry_bush_is_pricked() {
     );
 }
 
+/// Cacti, burning campfires, wither roses and magma act on a mob as on a
+/// player; magma spares what is immune to fire, campfires do not.
+#[test]
+fn blocks_that_hurt_players_hurt_mobs() {
+    use ActorDamageCause as Cause;
+    let feet = IVec3::new(0, 64, 0);
+    for (name, at, identifier, cause) in [
+        (
+            "minecraft:cactus",
+            feet,
+            "minecraft:cow",
+            Some(Cause::Contact),
+        ),
+        (
+            "minecraft:campfire",
+            feet,
+            "minecraft:cow",
+            Some(Cause::Campfire),
+        ),
+        (
+            "minecraft:soul_campfire",
+            feet,
+            "minecraft:cow",
+            Some(Cause::SoulCampfire),
+        ),
+        (
+            "minecraft:campfire",
+            feet,
+            "minecraft:blaze",
+            Some(Cause::Campfire),
+        ),
+        (
+            "minecraft:magma",
+            feet - IVec3::Y,
+            "minecraft:cow",
+            Some(Cause::Magma),
+        ),
+        ("minecraft:magma", feet - IVec3::Y, "minecraft:blaze", None),
+        ("minecraft:stone", feet - IVec3::Y, "minecraft:cow", None),
+    ] {
+        let mut a = floor(315, Difficulty::Normal, GameMode::Creative);
+        a.set_block(at, name);
+        // Beside the middle, where the cactus leaves a sixteenth of its cell.
+        let beside = match name {
+            "minecraft:cactus" => DVec3::new(-0.41, 64.0, 0.5),
+            _ => GROUND,
+        };
+        let mob = still(&mut a, identifier, beside);
+        hold(&mut a, mob, beside, 45);
+        let hurt = a.world().get::<LastHurt>(mob).map(|hurt| hurt.cause);
+        assert_eq!(hurt, cause, "{identifier} and {name}");
+    }
+}
+
+#[test]
+fn a_wither_rose_withers_mobs_but_not_on_peaceful() {
+    for (difficulty, withers) in [(Difficulty::Easy, true), (Difficulty::Peaceful, false)] {
+        let mut a = floor(317, difficulty, GameMode::Creative);
+        a.set_block(IVec3::new(0, 64, 0), "minecraft:wither_rose");
+        let cow = still(&mut a, "minecraft:cow", GROUND);
+        hold(&mut a, cow, GROUND, 3);
+        let effects = a.world().get::<Effects>(cow);
+        let withered = effects.is_some_and(|effects| effects.has(EffectType::WITHER));
+        assert_eq!(withered, withers, "{difficulty:?}");
+    }
+}
+
+/// A campfire that was put out hurts nobody.
+#[test]
+fn a_campfire_that_does_not_burn_spares_mobs() {
+    let campfire = BlockRegistry::vanilla()
+        .get_by_name("minecraft:campfire")
+        .unwrap();
+    let out = campfire
+        .with_state_value(
+            campfire.default_state_id,
+            "extinguished",
+            StateValue::Byte(1),
+        )
+        .unwrap();
+    let grass = block("minecraft:grass_block");
+    let mut a = arena(
+        316,
+        Difficulty::Normal,
+        GameMode::Creative,
+        move |pos| match pos.y {
+            63 => Some(grass),
+            64 => Some(out),
+            _ => None,
+        },
+    );
+    let cow = still(&mut a, "minecraft:cow", GROUND);
+    let before = health(a.world(), cow);
+    hold(&mut a, cow, GROUND, 20);
+    assert_eq!(health(a.world(), cow), before);
+}
+
 /// The ground steps a tempted `identifier` makes toward a player holding
 /// `item`, 5 blocks east, from its first one.
 fn tempted_steps(identifier: &str, item: &str, slowness: Option<u8>) -> Vec<f64> {

@@ -233,15 +233,15 @@ fn freeze(world: &mut World, player: Entity, in_snow: bool) -> bool {
     freezes && next >= 1.0
 }
 
-/// Wither I, given again once half of it is over.
-fn wither(world: &mut World, player: Entity) {
+/// Wither I from a wither rose, given again once half of it is over.
+pub(crate) fn wither(world: &mut World, actor: Entity) {
     let peaceful = world.get_resource::<Difficulty>() == Some(&Difficulty::Peaceful);
     let lasts = world
-        .get::<Effects>(player)
+        .get::<Effects>(actor)
         .and_then(|effects| effects.get(EffectType::WITHER))
         .is_some_and(|effect| effect.infinite || effect.duration_ticks > WITHER_ROSE_TICKS / 2);
     if !peaceful && !lasts {
         let effect = ActiveEffect::new(0, WITHER_ROSE_TICKS);
-        effects::give(world, player, EffectType::WITHER, effect);
+        effects::give(world, actor, EffectType::WITHER, effect);
     }
 }
