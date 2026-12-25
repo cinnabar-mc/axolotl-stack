@@ -378,6 +378,23 @@ mod tests {
         );
     }
 
+    /// Suspicious sand breaks where it lands, and nothing drops.
+    #[test]
+    fn suspicious_sand_breaks_where_it_lands() {
+        let (mut world, chunk) = world();
+        let sand = BlockRegistry::vanilla()
+            .default_state_id_by_name("minecraft:suspicious_sand")
+            .unwrap();
+        set_block(&mut world, IVec3::new(8, 66, 8), sand, false);
+        run(&mut world, 60);
+        for y in 61..=66 {
+            assert_eq!(block(&world, chunk, y), *blocks::AIR, "{y}");
+        }
+        assert_eq!(world.query::<&FallingBlock>().iter(&world).count(), 0);
+        let mut items = world.query_filtered::<(), With<DroppedItem>>();
+        assert_eq!(items.iter(&world).count(), 0);
+    }
+
     #[test]
     fn supported_sand_stays_and_breaking_its_support_drops_it() {
         let (mut world, chunk) = world();
