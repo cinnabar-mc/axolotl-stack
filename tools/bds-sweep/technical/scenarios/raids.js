@@ -3,7 +3,8 @@
 // 160. `SPAWNING=off` turns doMobSpawning off. MODE join: others are summoned during the first wave and left alive; away:
 // the player is 600 blocks off for a minute during the second wave; restart: the server stops during the second wave;
 // bell: no raid, only the bell and a pillager; guests: two of the first wave stay alive, and a vindicator, a ravager and a witch
-// are summoned one after the other: the bar (the health left of the health there was) tells when each is counted in.
+// are summoned one after the other: the bar (the health left of the health there was) tells when each is counted in; near: the three stand
+// 20 blocks south of the bell from the start, and one raider of the wave is put nearer to the bell from FROM step by step.
 import { bed, villager } from './village.js';
 import { shared } from './shared.js';
 
@@ -11,7 +12,7 @@ const P = 'BDSSweep';
 const { mode } = shared;
 export const options = { players: [P], stand: [[12.5, -60, 8.5]], settle: 5, first: [8, 8], areas: [], stop: shared.stop, back: true, time: 'noon', rules: ['naturalregeneration false', `domobspawning ${shared.spawning}`] };
 const RAIDERS = ['pillager', 'vindicator', 'evocation_illager', 'ravager', 'witch', 'vex'].map((name) => `minecraft:${name}`);
-const LENGTH = { bell: 3000, guests: 4300 }[mode] ?? 6500;
+const LENGTH = { bell: 3000, guests: 4300, near: 3000 }[mode] ?? 6500;
 const round = (n) => Math.round(n * 10) / 10;
 const where = (c, e) => [e.location.x - c.origin.x, e.location.y - c.origin.y, e.location.z - c.origin.z].map(round);
 const all = (c, types) => c.dimension.getEntities().filter((e) => types.includes(e.typeId));
@@ -76,6 +77,25 @@ export const scenarios = {
     over: (c) => c.over,
     each(c, t) {
       const raiders = tell(c, t);
+      if (mode === 'near' && raiders && c.came !== undefined) {
+        c.first ??= t;
+        const since = t - c.first;
+        if (since === 40) killed(c, raiders.slice(0, 2));
+        if (since === 60) [c.member, c.other] = raiders;
+        if (since === 80) for (const [n, kind] of ['vindicator', 'ravager', 'witch'].entries()) c.dimension.spawnEntity(`minecraft:${kind}`, c.at([2 * n - 1.5, 0, 20.5]));
+        // The wave's other one stays far off in the south-east.
+        if (since === 100) c.other.teleport(c.at([60.5, 0, 60.5]));
+        if (since % 20 === 0 && since > 59) for (const one of raiders) for (const effect of ['resistance', 'slowness']) one.addEffect(effect, 200, { amplifier: 255, showParticles: false });
+        // So many blocks from the bell, for 60 ticks each.
+        const steps = [60, 52, 46, 42, 40, 38, 36, 34, 32, 30, 28, 27, 26, 25, 24, 23, 22, 21, 20, 18, 16, 14, 12];
+        const step = (since - 200) / 60;
+        if (Number.isInteger(step) && steps[step] !== undefined && c.member?.isValid) {
+          const far = steps[step];
+          c.member.teleport(c.at({ east: [0.5 + far, 0, 0.5], north: [0.5, 0, 0.5 - far], west: [0.5 - far, 0, 0.5] }[shared.from]));
+          c.note('event', `a raider of the wave ${far} ${shared.from} of the bell`);
+        }
+        return;
+      }
       if (mode === 'guests' && raiders && c.came !== undefined) {
         c.first ??= t;
         const since = t - c.first;

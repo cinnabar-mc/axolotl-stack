@@ -577,17 +577,23 @@ Ours (#204) waits 600 ticks before the first wave instead of 300, shows the end 
 
 ### Who joins a raid, a raid without players, and a restart
 
-- **Raiders that were summoned join, but not at once** [`raid_join`: a vindicator, a pillager, a ravager and a witch that cannot move are summoned 14 blocks from
-  the bell 20 ticks after the first wave came]. Waves 2, 3 and 4 come on time although they stand there, and the bar does not count them. During wave 4,
-  1,300 to 1,770 ticks after they were summoned, they are counted in, with their health on both sides of the bar (174 of 324), and **wave 5 waits until they
-  are dead**. A zombie, and a vindicator 70 blocks from the bell, never count. Both sessions alike.
+- **Raiders that were summoned beside a raid can join it, and then the next wave waits for them** [`raid_join`: a vindicator, a pillager, a ravager and a witch
+  that cannot move stand 14 blocks from the bell from the first wave on]. Waves 2, 3 and 4 come on time although they stand there, and the bar does not
+  count them. During wave 4 they are counted in, with their health on both sides of the bar (174 of 324), and wave 5 waits until they are dead. A zombie, and
+  a vindicator 70 blocks from the bell, never count. Both sessions alike.
+  **What makes them join is not known.** It is not the time: three that stood there for up to 3,000 ticks never joined while the raiders of the wave were 60
+  blocks away. It is not one distance to a raider of the wave either: frozen ones joined when one came from 11 to 7 blocks near, those of wave 4 with
+  the nearest at 17 to 22, but not in wave 1 with one at 20. Free ones that attack joined within 30 to 190 ticks. One raider of the wave 12
+  blocks from the bell did not bring in three that stood 22 blocks from it (single sessions of `raids.js`, modes `guests` and `near`, not committed).
 - **Without a player near the raid stands still** [`raid_away`: 600 blocks off for 1,200 ticks during wave 2, two sessions]: the five raiders are where they were,
   the bar goes on when the player is back, and the next waves come as always. The bar is not taken away meanwhile: it is just not sent.
 - **A raid is saved** [`raid_restart`: the server stops during wave 2]. After the start the same raiders are there, the bar is full again within ten ticks,
   waves 3, 4 and 5 follow at their usual times, then the victory and Hero of the Village.
 - **The horn sounds again every 600 ticks** while a wave lives, from the place of one of its raiders.
+- **A lost raid** (one session): when the last villager is dead the bar reads `%raid.name - %raid.defeat` for 600 ticks and keeps standing at the health the raiders have
+  left.
 
-Ours (#204): nobody joins, a raid is not saved, and the horn sounds once a wave.
+Ours (#204): nobody joins, a raid is not saved, the horn sounds once a wave, and the bar of a lost raid stands at 0 for 200 ticks.
 
 ### A bell without a raid
 
