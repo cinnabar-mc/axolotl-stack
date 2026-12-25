@@ -14,6 +14,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::server::game::types::BlockRegistryResource;
+use crate::server::game::waits::{Wait, Waiting};
 use crate::world::ecs::ChunkData;
 
 /// The live world as a circuit: reads and writes go through the chunk store
@@ -189,8 +190,10 @@ impl Circuit for Live<'_> {
 #[derive(Resource, Default)]
 struct UnfinishedMoves {
     moves: Vec<Unfinished>,
-    /// The parts of circuits in those chunks that go on by themselves.
+    /// The parts of circuits in those chunks.
     parts: Vec<IVec3>,
+    /// What their circuits waited for.
+    waiting: Vec<Waiting>,
 }
 
 /// Finish the piston moves of saved chunks when they load.
@@ -199,8 +202,25 @@ pub(crate) fn install(world: &mut World) {
     world.add_observer(find_unfinished);
 }
 
+/// What of the circuits is saved with their chunks (`crate::server::game::waits`).
+pub(crate) fn left(world: &World) -> Vec<Waiting> {
+    world
+        .get_resource::<Redstone>()
+        .map_or_else(Vec::new, |redstone| redstone.left(world))
+}
+
+/// Give the next step what was saved of the circuits in a chunk that loaded.
+pub(crate) fn resume(world: &mut World, waiting: &[Waiting]) {
+    if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>() {
+        let ours = |wait: Wait| matches!(wait, Wait::PulseOn | Wait::PulseOff | Wait::Output);
+        moves
+            .waiting
+            .extend(waiting.iter().filter(|(_, wait, _)| ours(*wait)));
+    }
+}
+
 /// Observer: the piston moves that a loaded chunk was saved in the middle of, and
-/// the parts of circuits that wait for nobody.
+/// the circuits in it.
 fn find_unfinished(
     added: On<Add, ChunkData>,
     chunks: Query<&ChunkData>,
@@ -219,7 +239,7 @@ fn find_unfinished(
     }
     if let Some(table) = table {
         chunk.inner.for_each_block(
-            |state| table.0.get(state).kind.goes_on(),
+            |state| table.0.get(state).kind.wakes_circuit(),
             |pos, _| moves.parts.push(pos),
         );
     }
@@ -284,12 +304,17 @@ pub(crate) fn tick_redstone(world: &mut World) {
         world.insert_resource(redstone);
     }
     if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>()
-        && !(moves.moves.is_empty() && moves.parts.is_empty())
+        && !(moves.moves.is_empty() && moves.parts.is_empty() && moves.waiting.is_empty())
     {
-        let UnfinishedMoves { moves, parts } = std::mem::take(&mut *moves);
+        let UnfinishedMoves {
+            moves,
+            parts,
+            waiting,
+        } = std::mem::take(&mut *moves);
         world.resource_scope(|world, mut redstone: Mut<Redstone>| {
             redstone.finish_moves(moves);
-            redstone.go_on(&*world, parts);
+            redstone.resume(&*world, &waiting);
+            redstone.go_on(&mut Live(world), parts);
         });
     }
     // The block updates of the circuit's changes of the last tick run now,

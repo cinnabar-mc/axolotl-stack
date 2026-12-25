@@ -61,8 +61,8 @@ pub(crate) mod live;
 mod tests;
 
 pub(crate) use live::{
-    drain, note_change, place_source, send_layer, soak_powder, soaked_state, stops_falling,
-    take_source, tick_liquids,
+    drain, left, note_change, place_source, resume, send_layer, soak_powder, soaked_state,
+    stops_falling, take_source, tick_liquids,
 };
 
 /// Game ticks from a water wake to its tick.
@@ -310,6 +310,14 @@ impl Liquids {
     /// tick sooner when it lands in a chunk that ticks later in the running
     /// game tick than the chunk scheduling it). A position with a pending
     /// tick keeps it.
+    /// Every position that waits and the ticks it still does.
+    fn left(&self) -> Vec<(IVec3, u64)> {
+        self.pending
+            .iter()
+            .map(|(pos, due)| (*pos, due.saturating_sub(self.now)))
+            .collect()
+    }
+
     fn schedule(&mut self, pos: IVec3, delay: u64) {
         if self.pending.contains_key(&pos) {
             return;

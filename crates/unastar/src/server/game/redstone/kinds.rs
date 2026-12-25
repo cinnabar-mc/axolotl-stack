@@ -158,17 +158,24 @@ impl Kind {
         matches!(self, Kind::Dust { .. })
     }
 
-    /// Whether the block may change without a change beside it: it had a delay to
-    /// wait for, or a pulse to end, when its chunk was saved.
-    pub(crate) fn goes_on(self) -> bool {
-        matches!(
-            self,
-            Kind::Repeater { .. }
-                | Kind::Comparator { .. }
-                | Kind::Torch { .. }
-                | Kind::Observer { powered: true, .. }
-                | Kind::Consumer(Consumer::Lamp { lit: true })
-        )
+    /// Whether a chunk that loads with the block has a circuit to look at: all that
+    /// gives power, and of what takes it a piston and what stands as if it had some.
+    /// The rest is found from these; doors and rails without power are many and idle.
+    pub(crate) fn wakes_circuit(self) -> bool {
+        match self {
+            Kind::None => false,
+            Kind::Consumer(consumer) => matches!(
+                consumer,
+                Consumer::Piston { .. }
+                    | Consumer::Lamp { lit: true }
+                    | Consumer::Bulb { powered: true, .. }
+                    | Consumer::Hopper { locked: true }
+                    | Consumer::Triggered { triggered: true }
+                    | Consumer::Rail { powered: true, .. }
+                    | Consumer::Shelf { powered: true }
+            ),
+            _ => true,
+        }
     }
 
     /// Whether a dust beside this block connects to it from `toward` (the

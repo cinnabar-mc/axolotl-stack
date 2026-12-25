@@ -1418,8 +1418,8 @@ pub fn register_chunk_tickers(
             containers.show_crafting_until(done, [x, y, z]);
         }
         if kind.is_some_and(dispenser::fires) && dispenser::is_waiting(actor) {
-            let next = containers.tick + 1;
-            containers.fire_at(next, [x, y, z]);
+            let due = containers.tick + dispenser::LOADED_DELAY;
+            containers.fire_at(due, [x, y, z]);
         }
     }
 }

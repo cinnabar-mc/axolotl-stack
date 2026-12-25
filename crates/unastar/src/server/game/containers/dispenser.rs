@@ -147,6 +147,10 @@ impl From<Used> for Fired {
     }
 }
 
+/// Ticks after its chunk loads until one fires that waited to, however long it had
+/// left (BDS 1.26.51, `technical/restart.json`).
+pub(super) const LOADED_DELAY: u64 = 2;
+
 /// Whether power makes a container of `kind` fire.
 pub(super) fn fires(kind: ContainerKind) -> bool {
     matches!(
@@ -156,8 +160,8 @@ pub(super) fn fires(kind: ContainerKind) -> bool {
 }
 
 /// Whether the one saved as `actor` was triggered and has not fired: its chunk was
-/// unloaded or the server stopped meanwhile. BDS 1.26.51 fires it 2 to 6 ticks
-/// after a start (`technical/restart.json`), here it does in the next tick.
+/// unloaded or the server stopped meanwhile. A world that BDS saved keeps this where
+/// we do not look, so a shot that waited in one is lost.
 pub(super) fn is_waiting(actor: &BlockEntity) -> bool {
     matches!(actor.bedrock_compound(), Some(Ok(actor)) if is_to_fire(&actor))
 }

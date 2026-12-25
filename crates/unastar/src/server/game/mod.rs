@@ -82,6 +82,7 @@ pub(crate) mod signs;
 pub(crate) mod test_support;
 pub mod types;
 pub(crate) mod utility;
+pub(crate) mod waits;
 mod wither;
 
 use bevy_ecs::prelude::*;
@@ -613,6 +614,7 @@ impl GameServer {
         power::install(ecs.world_mut());
         redstone::install(ecs.world_mut());
         scheduled::install(ecs.world_mut());
+        ecs.world_mut().add_observer(waits::take_up);
         ecs.world_mut()
             .init_resource::<crate::world::weather::lightning::RodPulses>();
         ecs.world_mut()

@@ -81,6 +81,7 @@ use crate::entity::mob::gear::{MobEquipment, PendingEquip};
 use crate::entity::mob::leash::knot::LeashKnot;
 use crate::entity::mob::state::Dead;
 use crate::entity::painting::{self, Painting};
+use crate::server::game::waits;
 use crate::storage::{ChunkColumn, StoredActor};
 use crate::world::ChunkPos;
 use crate::world::ecs::{
@@ -428,6 +429,7 @@ pub fn snapshot_chunks(
         }
     }
 
+    let mut waits = waits::left(world, &index.keys().copied().collect());
     let mut snapshots = Vec::with_capacity(chunks.len());
     for (&chunk, mobs) in chunks.iter().zip(mobs_by_chunk) {
         let Some(pos) = world
@@ -478,7 +480,10 @@ pub fn snapshot_chunks(
             } else {
                 world.get::<ChunkData>(chunk).map(|data| data.inner.clone())
             };
-            terrain.map(|chunk| {
+            terrain.map(|mut chunk| {
+                if let Some(waiting) = waits.remove(&(pos.x, pos.z)) {
+                    waits::store(&mut chunk, waiting);
+                }
                 let gone = &world.resource::<ActorIds>().gone;
                 let removed_actors = stored
                     .into_iter()

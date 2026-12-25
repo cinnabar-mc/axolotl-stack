@@ -5,10 +5,10 @@
 //!
 //! A block may wait more than once; each wait counts. What comes due in a chunk
 //! that is not loaded goes on in the tick after the chunk is back
-//! ([`wake_chunk`]). A restart forgets every wait; a block whose state shows that
-//! it waits begins its wait anew when its chunk loads ([`wait_of`]), where BDS goes
-//! on with what was left of it. Others go on by something else (a random tick, a
-//! change beside them). Whoever schedules without end must bound its work itself,
+//! ([`wake_chunk`]). Waits are saved with their chunk (`super::waits`); a block
+//! of a world saved without them waits anew if its state shows that it does
+//! ([`wait_of`]), or goes on by something else (a random tick, a change beside it).
+//! Whoever schedules without end must bound its work itself,
 //! as scaffolding does; the queue is as long as the blocks that wait.
 //!
 //! Liquids, redstone, fire and falling blocks keep queues of their own: BDS
@@ -51,6 +51,22 @@ impl ScheduledBlocks {
     fn add(&mut self, pos: IVec3, ticks: u64) {
         self.due.entry(self.now + ticks).or_default().push(pos);
         *self.waiting.entry(pos).or_default() += 1;
+    }
+
+    /// Look at `pos` in `ticks` ticks unless it waits already.
+    pub(crate) fn add_once(&mut self, pos: IVec3, ticks: u64) {
+        if !self.waiting.contains_key(&pos) {
+            self.add(pos, ticks);
+        }
+    }
+
+    /// Every position that waits and the ticks it still does.
+    pub(crate) fn left(&self) -> impl Iterator<Item = (IVec3, u64)> + '_ {
+        let due = self.due.iter().flat_map(|(at, these)| {
+            let ticks = at.saturating_sub(self.now);
+            these.iter().map(move |pos| (*pos, ticks))
+        });
+        due.chain(self.asleep.values().flatten().map(|pos| (*pos, 1)))
     }
 
     /// Begin the next tick; the positions due in it, the longest waiting first.
@@ -101,21 +117,19 @@ pub(crate) fn is_scheduled(world: &World, pos: IVec3) -> bool {
         .is_some_and(|scheduled| scheduled.waiting.contains_key(&pos))
 }
 
-/// The ticks the block `state` of `entry` waits for, as far as its state shows it:
-/// a pressed button, a tilting leaf, frosted ice and a daylight detector.
-fn wait_of(entry: &BlockEntry, state: u32) -> Option<u64> {
+/// The ticks the block `state` of `entry` waits for at first, as far as its state
+/// shows it: a pressed button, a tilting leaf, frosted ice and a daylight detector.
+pub(super) fn wait_of(entry: &BlockEntry, state: u32) -> Option<u64> {
     button_wait(entry, state)
         .or_else(|| stepped::tilt_wait(entry, state))
         .or_else(|| (entry.block_id() == BlockId::FROSTED_ICE).then_some(LOADED_LOOK))
         .or_else(|| daylight::is_detector(entry).then_some(1))
 }
 
-/// Observer: what came due in a chunk while it was away goes on, and so does what
-/// a restart forgot. Only sections whose palette names such a block are searched.
+/// Observer: what came due in a chunk while it was away goes on.
 pub(crate) fn wake_chunk(
     added: On<Add, ChunkData>,
     chunks: Query<&ChunkData>,
-    blocks: Option<Res<BlockRegistryResource>>,
     mut scheduled: ResMut<ScheduledBlocks>,
 ) {
     let Ok(chunk) = chunks.get(added.entity) else {
@@ -126,20 +140,6 @@ pub(crate) fn wake_chunk(
         scheduled.sleepers -= 1;
         scheduled.add(pos, 1);
     }
-    let Some(blocks) = blocks else {
-        return;
-    };
-    let wait = |state: u32| wait_of(blocks.0.get_by_runtime_id(state)?, state);
-    chunk.inner.for_each_block(
-        |state| wait(state).is_some(),
-        |pos, state| {
-            if !scheduled.waiting.contains_key(&pos)
-                && let Some(ticks) = wait(state)
-            {
-                scheduled.add(pos, ticks);
-            }
-        },
-    );
 }
 
 /// System (exclusive: edits chunks), once a server tick: the blocks whose time
@@ -193,26 +193,6 @@ mod tests {
         button
             .with_state_value(button.default_state_id, "button_pressed_bit", pressed)
             .unwrap()
-    }
-
-    /// A button that was pressed when the server stopped pops up again.
-    #[test]
-    fn a_wait_begins_anew_after_a_restart() {
-        let mut h = Harness::new();
-        let world = h.world();
-        super::super::blocks::write_block(world, BUTTON, button(1), false);
-        let chunk = world.resource::<ChunkManager>().get_by_coords(0, 0);
-        let chunk = chunk.expect("the harness has it loaded");
-        let saved = world.entity_mut(chunk).take::<ChunkData>().unwrap();
-        world.insert_resource(ScheduledBlocks::default());
-        world.entity_mut(chunk).insert(saved);
-        for _ in 0..19 {
-            tick_scheduled_blocks(world);
-        }
-        assert_eq!(world.block_at(BUTTON), Some(button(1)));
-        tick_scheduled_blocks(world);
-        assert_eq!(world.block_at(BUTTON), Some(button(0)));
-        assert!(!is_scheduled(world, BUTTON));
     }
 
     /// A pressed button whose chunk is away when its time comes pops up once it

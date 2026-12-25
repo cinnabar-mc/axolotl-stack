@@ -86,6 +86,32 @@ pub(super) fn schedule_gravity_checks(world: &mut World, pos: IVec3) {
     }
 }
 
+fn now(world: &World) -> u64 {
+    world
+        .get_resource::<TickCounter>()
+        .map_or(0, |tick| tick.current)
+}
+
+/// The blocks that wait for their look, and the ticks until it (`super::waits`).
+pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
+    let now = now(world);
+    let checks = world.get_resource::<GravityChecks>();
+    let queue = checks.map_or(&[][..], |checks| &checks.queue);
+    queue
+        .iter()
+        .map(|&(pos, due)| (pos, due.saturating_sub(now)))
+        .collect()
+}
+
+/// Look at the blocks of a chunk that loaded once those ticks are over.
+pub(super) fn resume(world: &mut World, waiting: &[(IVec3, u64)]) {
+    let now = now(world);
+    let mut checks = world.get_resource_or_init::<GravityChecks>();
+    for &(pos, ticks) in waiting {
+        checks.schedule(pos, now + ticks);
+    }
+}
+
 /// Whether a falling block can fall into `pos` (the cell is replaceable).
 pub(crate) fn is_free(world: &World, pos: IVec3) -> bool {
     let Some(state) = world.block_at(pos) else {
