@@ -162,6 +162,14 @@ jobs:
       - name: Test
         run: cargo test -p unastar ${{ matrix.test }}
 
+      # A client against a whole server over loopback, in real time (about a minute). `--test '*'`
+      # skips them, as they are marked ignored. One at a time: each has the process's working
+      # directory for itself. Linux only: they time what they see, and one system is enough.
+      - name: Play against a server
+        if: matrix.part == 'programs' && runner.os == 'Linux' && !cancelled()
+        timeout-minutes: 10
+        run: cargo test -p unastar --test mob_e2e --test commands_e2e --no-fail-fast -- --ignored --test-threads=1
+
   movement-harness:
     # The movement differential's own tooling (tools/movement-diff/README.md,
     # "Harness validation"): the comparator and the bedsim runner.
