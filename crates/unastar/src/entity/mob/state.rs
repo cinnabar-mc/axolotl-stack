@@ -44,6 +44,7 @@ pub struct LastPlayerHit {
 pub struct StruckBy {
     pub tick: u64,
     pub actor_type: ActorType,
+    pub projectile: Entity,
 }
 
 /// The last melee hit the mob dealt that hurt its target. Written by
