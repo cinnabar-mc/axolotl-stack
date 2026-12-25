@@ -34,5 +34,5 @@ player-placed one dies at a random tick within 60 (two of 12 by tick 10). Both w
 ## Where it lives
 
 `tools/bds-sweep/coral.py`, `crates/unastar-data/data/measured/block_updates/coral_*.json`,
-`crates/unastar/src/server/game/block_use.rs` (`coral_changed`) and
+`crates/unastar/src/server/game/block_update/coral.rs` and
 `placement_capture_tests.rs` (`coral_blocks_die_at_the_measured_ticks`).

@@ -27,6 +27,7 @@
 //! - Copper oxidises one stage with chance 0.0569 x (the share of nearby
 //!   copper that is not younger)^2 (x 0.75 for fresh copper); copper
 //!   younger nearby holds it back.
+//! - Lit redstone ore goes dark (not measured: public references).
 //! - Every other plant grows by [`super::growth`].
 //!
 //! Crops grow and grass spreads only in light ([`CROP_MIN_LIGHT`],
@@ -41,7 +42,7 @@ use rand::Rng;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
-use crate::server::game::block_update::{UpdateTarget, changed};
+use crate::server::game::block_update::UpdateTarget;
 
 /// Random picks per sub-chunk per game tick for each step of
 /// `randomtickspeed`.
@@ -113,6 +114,10 @@ enum Rule {
     Oxidised,
     /// Ice, snow layers, fire and lava ([`LitTarget::world_tick`]).
     World,
+    /// Lit redstone ore and the dark ore it goes back to.
+    LitOre {
+        dark: u32,
+    },
     /// A plant of [`super::growth`].
     Growth(super::growth::Kind),
 }
@@ -150,6 +155,11 @@ impl Rules {
                         | "minecraft:fire"
                         | "minecraft:lava"
                         | "minecraft:flowing_lava" => Rule::World,
+                        "minecraft:lit_redstone_ore" | "minecraft:lit_deepslate_redstone_ore" => {
+                            registry
+                                .default_state_id_by_name(&id.replacen("lit_", "", 1))
+                                .map_or(Rule::None, |dark| Rule::LitOre { dark })
+                        }
                         _ if id.ends_with("_leaves")
                             || id == "minecraft:azalea_leaves_flowered" =>
                         {
@@ -250,6 +260,7 @@ pub(crate) fn random_tick<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, r
         Rule::Leaves => leaves(world, pos, state),
         Rule::Copper { age, next } => copper(world, pos, age, next, rng),
         Rule::World => world.world_tick(pos, state, rng),
+        Rule::LitOre { dark } => set(world, pos, dark),
         Rule::Growth(kind) => super::growth::tick(world, pos, state, kind, rng),
     }
 }
@@ -524,9 +535,9 @@ fn copper<T: UpdateTarget>(world: &mut T, pos: IVec3, age: u8, next: u32, rng: &
         world.write(pos, next);
         if let Some((other, other_next)) = other {
             world.write(other, other_next);
-            changed(world, other, false);
+            world.settle(other);
         }
-        changed(world, pos, false);
+        world.settle(pos);
     }
 }
 
@@ -565,6 +576,10 @@ impl BlockSource for Live<'_> {
     fn registry(&self) -> &BlockRegistry {
         self.0.registry()
     }
+
+    fn brightness_at(&self, pos: IVec3) -> Option<u8> {
+        self.0.brightness_at(pos)
+    }
 }
 
 impl UpdateTarget for Live<'_> {
@@ -573,7 +588,7 @@ impl UpdateTarget for Live<'_> {
     }
 
     fn pop(&mut self, pos: IVec3, state: u32) {
-        super::blocks::pop_block(self.0, pos, state);
+        super::blocks::pop_unheld_block(self.0, pos, state);
     }
 
     fn settle(&mut self, pos: IVec3) {

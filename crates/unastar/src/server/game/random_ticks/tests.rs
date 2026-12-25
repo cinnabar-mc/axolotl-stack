@@ -89,6 +89,10 @@ impl BlockSource for Field {
     fn registry(&self) -> &BlockRegistry {
         registry()
     }
+
+    fn brightness_at(&self, _pos: IVec3) -> Option<u8> {
+        Some(self.light)
+    }
 }
 
 impl UpdateTarget for Field {
@@ -715,4 +719,20 @@ fn wheat_in_a_dark_room_grows_by_torchlight() {
     crate::server::game::blocks::write_block(world, crop + IVec3::X, torch, false);
     assert_eq!(crate::world::light::brightness(world, crop), 13);
     assert_ne!(grow(world), id("minecraft:wheat"), "grown by torchlight");
+}
+
+/// Lit redstone ore goes dark at its first random tick; dark ore stays as it is.
+#[test]
+fn lit_redstone_ore_goes_dark() {
+    let at = IVec3::new(8, 1, 8);
+    for ore in ["redstone_ore", "deepslate_redstone_ore"] {
+        let mut field = Field::new();
+        field.write(at, id(&format!("minecraft:lit_{ore}")));
+        let dark = id(&format!("minecraft:{ore}"));
+        for _ in 0..2 {
+            let state = field.block_at(at).unwrap();
+            super::random_tick(&mut field, at, state, &mut Mix(1));
+            assert_eq!(field.block_at(at), Some(dark));
+        }
+    }
 }

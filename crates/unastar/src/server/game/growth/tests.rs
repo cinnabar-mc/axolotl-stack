@@ -206,6 +206,10 @@ impl BlockSource for Edge {
     fn registry(&self) -> &BlockRegistry {
         registry()
     }
+
+    fn brightness_at(&self, pos: IVec3) -> Option<u8> {
+        self.field.brightness_at(pos)
+    }
 }
 
 impl UpdateTarget for Edge {

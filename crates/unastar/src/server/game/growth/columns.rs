@@ -5,8 +5,7 @@ use glam::IVec3;
 use rand::Rng;
 
 use super::{
-    BlockId, StateValue, block_id, empty, in_world, int, is, one_in, place, roll, run, set,
-    state_of, with,
+    BlockId, StateValue, block_id, empty, in_world, int, is, one_in, place, roll, run, set, with,
 };
 use crate::entity::systems::BlockSource;
 use crate::registry::block::LiquidKind;
@@ -256,7 +255,8 @@ impl Climber {
         }
     }
 
-    /// Whether it can grow into `pos`: kelp into water, the vines into air.
+    /// Whether it can grow into `pos`: kelp into water, also flowing, which it
+    /// makes a source (`liquids::brings_water`), the vines into air.
     fn fits(self, world: &impl BlockSource, pos: IVec3) -> bool {
         match self {
             Self::Kelp => {
@@ -324,22 +324,6 @@ fn extend<T: UpdateTarget>(
             BlockId::CAVE_VINES_BODY_WITH_BERRIES,
             &[(climber.age(), StateValue::Int(age))],
         );
-    }
-    // Kelp stands in a source, also where the water was flowing (BDS 1.26.51
-    // leaves one behind when kelp breaks, `block_updates/support.json`), and
-    // the liquid layer only keeps a source that is there already.
-    let flowing = world
-        .block_at(next)
-        .and_then(|state| world.registry().liquid_state(state))
-        .is_some_and(|liquid| liquid.depth != 0);
-    if flowing
-        && let Some(source) = state_of(
-            world,
-            BlockId::WATER,
-            &[("liquid_depth", StateValue::Int(0))],
-        )
-    {
-        world.write(next, source);
     }
     let age = (age + 1).min(LAST_CLIMBER_AGE);
     place(world, next, grown, &[(climber.age(), StateValue::Int(age))]);

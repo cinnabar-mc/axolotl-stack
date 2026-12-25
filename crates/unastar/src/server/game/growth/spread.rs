@@ -8,7 +8,7 @@ use super::{BlockId, StateValue, block_id, empty, in_world, int, is, one_in, pla
 use crate::entity::systems::BlockSource;
 use crate::registry::block::LiquidKind;
 use crate::server::game::block_update::UpdateTarget;
-use crate::server::game::block_update::support::{Face, face_covered};
+use crate::server::game::block_update::support::{Face, face_covered, stays};
 use crate::server::game::random_ticks::{LitTarget, byte, entry, grass_can_live};
 
 /// The horizontal sides, clockwise from north.
@@ -35,19 +35,13 @@ fn crowded(world: &impl BlockSource, pos: IVec3, block: BlockId, most: usize) ->
 /// Most mushrooms, or vines, that grow near each other.
 const MOST_NEARBY: usize = 5;
 
-/// Whether a mushroom can stand at `pos`: on the blocks it likes, or on any
-/// opaque block out of the light: under the open sky not at night either.
-fn mushroom_stays(world: &impl LitTarget, pos: IVec3) -> bool {
-    let Some(soil) = world
-        .block_at(pos - IVec3::Y)
-        .and_then(|soil| entry(world, soil))
-    else {
-        return false;
-    };
-    matches!(
-        soil.block_id(),
-        BlockId::MYCELIUM | BlockId::PODZOL | BlockId::CRIMSON_NYLIUM | BlockId::WARPED_NYLIUM
-    ) || !soil.is_transparent && world.light_at(pos) < 13
+/// Whether the mushroom `block` would stay at `pos`: on the blocks it likes, or
+/// on any opaque block that daylight does not reach (`block_update::plants`).
+fn mushroom_stays(world: &impl BlockSource, pos: IVec3, block: BlockId) -> bool {
+    world
+        .registry()
+        .get(block.0)
+        .is_some_and(|mushroom| stays(world, pos, mushroom, mushroom.default_state_id))
 }
 
 /// A mushroom wanders up to five steps and plants another one there.
@@ -66,7 +60,7 @@ pub(super) fn tick_mushroom<T: LitTarget>(world: &mut T, pos: IVec3, rng: &mut i
                 rng.gen_range(0..=1) - rng.gen_range(0..=1),
                 rng.gen_range(-1..=1),
             );
-        let fits = empty(world, to) && mushroom_stays(world, to);
+        let fits = empty(world, to) && mushroom_stays(world, to, block);
         if step == 4 && fits {
             place(world, to, block, &[]);
         } else if fits {
