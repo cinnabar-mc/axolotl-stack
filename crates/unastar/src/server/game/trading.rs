@@ -46,6 +46,7 @@ use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::state::{Dead, LastHurt, Persistent};
 use crate::entity::mob::trade::{self, Cost, Customer, Trades, record};
+use crate::entity::mob::village::bed::{Asleep, get_up};
 use crate::entity::mob::village::love::Willing;
 use crate::entity::mob::village::standing;
 use crate::entity::xp_orb::spawn_experience;
@@ -116,7 +117,15 @@ pub(crate) fn open(world: &mut World, player: Entity, mob: Entity) -> bool {
         || world
             .get::<ContainerWindows>(player)
             .is_none_or(|windows| windows.open_id().is_some());
-    if busy || !may_trade(world, mob, player) || !trade::stock(world, mob) {
+    if busy || !may_trade(world, mob, player) {
+        return true;
+    }
+    // Asleep it opens nothing and gets up: BDS 1.26.51's did so each of six times.
+    if world.get::<Asleep>(mob).is_some() {
+        get_up(world, mob);
+        return true;
+    }
+    if !trade::stock(world, mob) {
         return true;
     }
     let prices = trade::prices_for(world, mob, player);

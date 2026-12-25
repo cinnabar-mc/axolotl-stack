@@ -1,0 +1,10 @@
+/scoreboard objectives add n dummy
+/scoreboard objectives setdisplay sidebar n
+/scoreboard players set someone n 3
+!wait 8000
+/scoreboard players set @a[name=BDSExtractor2] n 5
+!wait 35000
+/scoreboard players set @a[name=BDSExtractor2] n 7
+!wait 65000
+/scoreboard players list
+!wait 2000
