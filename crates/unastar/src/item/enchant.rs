@@ -32,7 +32,9 @@ fn split_user_data(buffer: &[u8]) -> Option<(Option<tag::Compound>, &[u8])> {
     if marker != NBT_PRESENT {
         return Some((None, buffer.get(2..)?));
     }
-    if *buffer.get(2)? != NBT_VERSION {
+    // The reader below follows nested tags by recursion: a client's item could
+    // nest them until the stack ends.
+    if *buffer.get(2)? != NBT_VERSION || !super::user_data::fits(buffer, usize::MAX) {
         return None;
     }
     let mut cursor = Cursor::new(buffer.get(3..)?);
@@ -293,6 +295,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn endlessly_nested_user_data_reads_as_none() {
+        let mut nested = vec![0xff, 0xff, 1, 10, 0, 0, 9, 0, 0];
+        for _ in 0..1_000_000 {
+            nested.extend([9, 1, 0, 0, 0]);
+        }
+        nested.extend([0; 14]);
+        assert!(split_user_data(&nested).is_none());
+        assert!(decode_levels(&nested).is_empty());
     }
 
     #[test]

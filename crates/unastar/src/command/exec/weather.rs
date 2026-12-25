@@ -12,7 +12,7 @@
 
 use crate::command::prelude::*;
 use crate::ecs::resources::TickCounter;
-use crate::world::weather::{Weather, WeatherLevels, WeatherState};
+use crate::world::weather::{Weather, WeatherLevels, WeatherState, set_weather};
 
 arg_enum! {
     /// Captured `WeatherType`.
@@ -98,15 +98,6 @@ pub fn run_toggledownfall(ctx: &mut CommandContext<'_>, args: ToggleDownfallArgs
 
 fn tick(world: &World) -> u64 {
     world.get_resource::<TickCounter>().map_or(0, |t| t.current)
-}
-
-/// Sets the weather and starts its levels fading towards it.
-fn set_weather(world: &mut World, weather: Weather) {
-    let now = tick(world);
-    world.insert_resource(weather);
-    world
-        .get_resource_or_insert_with(WeatherLevels::default)
-        .retarget(now, weather.state);
 }
 
 #[cfg(test)]

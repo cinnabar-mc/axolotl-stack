@@ -569,7 +569,7 @@ impl Request<'_, '_> {
             return Err(Status::Consumedtoomuchfromslot);
         }
         let from = self.stack(&slot);
-        if !from.comparable(&expected.stack) || from.count < amount {
+        if !from.same_kind(&expected.stack) || from.count < amount {
             return Err(Status::Mismatchslotexpectedconsumeditem);
         }
         if from.net_id != expected.stack.net_id

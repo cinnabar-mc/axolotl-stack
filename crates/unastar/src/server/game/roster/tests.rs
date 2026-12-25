@@ -95,7 +95,11 @@ fn own_entry_matches_the_bds_member_join_byte_for_byte() {
 fn packets_before_start_game_match_the_bds_member_join_byte_for_byte() {
     let native: PlayerListPacket = decode("member/join/00012-PlayerListPacket.bin");
     let own = rebuilt(added(&native)[0], free_colour([]));
-    let ours = before_start_game(1, &own, crate::world::rules::WorldTime { ticks: 32 });
+    let alone = SleepingPlayers {
+        needed: 1,
+        sleeping: 0,
+    };
+    let ours = before_start_game(alone, &own, crate::world::rules::WorldTime { ticks: 32 });
     let ours: Vec<McpePacketData> = ours.into_iter().map(|packet| packet.data).collect();
     let [
         McpePacketData::LevelEventGenericPacket(count),
@@ -306,7 +310,9 @@ mod server {
             reservation.colour(),
         );
         let before = super::super::before_start_game(
-            reservation.online(),
+            world
+                .resource::<crate::world::rules::StartGameWorldState>()
+                .sleeping_players(reservation.online()),
             &own,
             *world.resource::<crate::world::rules::WorldTime>(),
         )

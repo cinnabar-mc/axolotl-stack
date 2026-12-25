@@ -101,7 +101,7 @@ use crate::entity::components::{
     ArmourInventory, ContainerWindows, GameMode, HeldSlot, Inventory, MainInventory, OffhandSlot,
     PlayerSession, PlayerUi, Position, ScreenKind,
 };
-use crate::item::ItemStack;
+use crate::item::{ItemStack, user_data};
 use crate::registry::ItemRegistry;
 use jolyne::valentine::{
     ActorUniqueId, BlockPos, ContainerClosePacket, ContainerOpenPacket, EnumsContainerEnumName,
@@ -403,6 +403,29 @@ fn send_equipment_updates(
     }
 }
 
+/// Send `player`'s off hand to its client (the offhand window's
+/// `InventoryContent`, as after an equipment change).
+pub(crate) fn send_offhand(world: &World, player: Entity) {
+    let (Some(armour), Some(offhand), Some(session)) = (
+        world.get::<ArmourInventory>(player),
+        world.get::<OffhandSlot>(player),
+        world.get::<PlayerSession>(player),
+    ) else {
+        return;
+    };
+    let changes = engine::EquipmentChanges {
+        armor: Vec::new(),
+        offhand: true,
+    };
+    send_equipment_updates(
+        &changes,
+        armour,
+        &offhand.0,
+        session,
+        super::types::block_network_ids(world),
+    );
+}
+
 /// Fixed window IDs of the player's own containers.
 pub(crate) const INVENTORY_WINDOW: u8 = 0;
 pub(crate) const OFFHAND_WINDOW: u8 = 119;
@@ -684,7 +707,10 @@ pub(crate) fn validated_item(
         .then(ItemStack::empty);
     }
     let item = items.item_type_by_network_id(i32::from(wire.id))?;
-    if wire.stacksize == 0 || wire.stacksize > u16::from(item.max_stack_size()) {
+    if wire.stacksize == 0
+        || wire.stacksize > u16::from(item.max_stack_size())
+        || !user_data::fits(&wire.user_data_buffer, usize::MAX)
+    {
         return None;
     }
     let stack = ItemStack::new(item, u8::try_from(wire.stacksize).ok()?)
@@ -694,6 +720,11 @@ pub(crate) fn validated_item(
         .with_damage(i16::try_from(wire.auxvalue).ok()?)
         .with_nbt(wire.user_data_buffer.clone());
     Some(stack)
+}
+
+/// Whether `wire` has exactly the user data of `stack`, compared undecoded.
+fn carries(stack: &ItemStack, wire: &WireItem) -> bool {
+    user_data::is_stored(stack.item_id(), stack.nbt(), &wire.user_data_buffer)
 }
 
 /// Validate against the original inventory, then commit all slots together.
@@ -729,16 +760,29 @@ fn apply_normal_actions(
             return false;
         };
         // Stack prediction IDs are transport bookkeeping, not item identity;
-        // user data compares decoded (an omitted buffer equals the default).
+        // user data compares as stored (an omitted buffer equals the default).
         let expected = WireItem {
             net_id_variant: action.from_item.net_id_variant,
             user_data_buffer: action.from_item.user_data_buffer.clone(),
             ..expected
         };
-        let Some(from) = validated_item(&action.from_item, items, block_ids) else {
+        if expected != action.from_item || !carries(actual, &action.from_item) {
             return false;
+        }
+        // Outside creative only user data of an affected slot can be right.
+        // That is asked before it is decoded, which takes the server far
+        // longer than it takes a client to send it.
+        let owned = |action: &jolyne::valentine::InventoryAction| {
+            let slot = usize::try_from(action.slot).ok();
+            slot.and_then(|slot| inv.item(slot))
         };
-        if expected != action.from_item || from.nbt() != actual.nbt() {
+        if mode != GameMode::Creative
+            && action.to_item.id != 0
+            && !actions
+                .iter()
+                .filter_map(owned)
+                .any(|item| carries(item, &action.to_item))
+        {
             return false;
         }
         let Some(item) = validated_item(&action.to_item, items, block_ids) else {
@@ -747,7 +791,8 @@ fn apply_normal_actions(
         changes.push((slot, item));
     }
     if mode != GameMode::Creative {
-        // Compare every affected item identity (including damage and NBT).
+        // Compare every affected item identity (including damage and NBT),
+        // also of items that do not stack.
         // The bounded main inventory keeps this allocation-free tally small.
         for identity in changes
             .iter()
@@ -759,13 +804,13 @@ fn apply_normal_actions(
             let before: u32 = changes
                 .iter()
                 .map(|(slot, _)| inv.item(*slot).unwrap())
-                .filter(|item| item.comparable(identity) && item.runtime_id == identity.runtime_id)
+                .filter(|item| item.same_kind(identity) && item.runtime_id == identity.runtime_id)
                 .map(|item| u32::from(item.count))
                 .sum();
             let after: u32 = changes
                 .iter()
                 .map(|(_, item)| item)
-                .filter(|item| item.comparable(identity) && item.runtime_id == identity.runtime_id)
+                .filter(|item| item.same_kind(identity) && item.runtime_id == identity.runtime_id)
                 .map(|item| u32::from(item.count))
                 .sum();
             if before != after {
@@ -872,6 +917,67 @@ mod tests {
             GameMode::Creative,
             BlockNetworkIds::Hashed
         ));
+    }
+
+    #[test]
+    fn an_item_with_endlessly_nested_data_is_refused() {
+        let items = registry();
+        let block_ids = BlockNetworkIds::Hashed;
+        let mut nested = vec![0xff, 0xff, 1, 10, 0, 0, 9, 0, 0];
+        for _ in 0..1_000_000 {
+            nested.extend([9, 1, 0, 0, 0]);
+        }
+        nested.extend([0; 14]);
+        let mut hostile = action(0, 0, 1);
+        hostile.to_item.user_data_buffer = nested.into();
+        let mut inv = Inventory::new(36);
+        for mode in [GameMode::Creative, GameMode::Survival] {
+            let done = apply_normal_actions(&mut inv, &[hostile.clone()], &items, mode, block_ids);
+            assert!(!done);
+        }
+        assert!(inv.item(0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn survival_cannot_create_copy_or_alter_an_item_that_does_not_stack() {
+        let items = crate::registry::item::test_support::registry(&[("minecraft:sword", 78, 1)]);
+        let sword = |data: &'static [u8]| {
+            let mut wire = descriptor(1);
+            wire.id = 78;
+            wire.user_data_buffer = data.into();
+            wire
+        };
+        let set = |slot, from: &[u8], to: Option<&'static [u8]>| {
+            let mut change = action(slot, 0, 0);
+            if !from.is_empty() {
+                change.from_item = sword(b"\0\0mine");
+            }
+            if let Some(data) = to {
+                change.to_item = sword(data);
+            }
+            change
+        };
+        let mine: &'static [u8] = b"\0\0mine";
+        let mut inv = Inventory::new(4);
+        let owned = items.stack("minecraft:sword", 1).unwrap().with_nbt(mine);
+        inv.set_item(0, owned.clone()).unwrap();
+        let mut change = |actions: &[jolyne::valentine::InventoryAction]| {
+            let mode = GameMode::Survival;
+            let done =
+                apply_normal_actions(&mut inv, actions, &items, mode, BlockNetworkIds::Hashed);
+            (done, inv.slots().iter().filter(|s| !s.is_empty()).count())
+        };
+        assert_eq!(change(&[set(1, b"", Some(mine))]), (false, 1), "created");
+        let copy = [set(0, mine, Some(mine)), set(1, b"", Some(mine))];
+        assert_eq!(change(&copy), (false, 1), "copied");
+        let alter = [set(0, mine, Some(b"\0\0better"))];
+        assert_eq!(change(&alter), (false, 1), "altered");
+        assert_eq!(change(&[set(0, mine, None)]), (false, 1), "destroyed");
+        let theirs = [set(0, mine, None), set(1, b"", Some(b"\0\0other"))];
+        assert_eq!(change(&theirs), (false, 1), "moved with other data");
+        let swap = [set(0, mine, None), set(1, b"", Some(mine))];
+        assert_eq!(change(&swap), (true, 1), "moved");
+        assert!(inv.item(1).unwrap().same_kind(&owned));
     }
 
     #[test]

@@ -366,7 +366,7 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         interaction_particle(world, player, target, particle);
     }
     if row.swing {
-        swing_arm(world, player);
+        swing_arm(world, player, "interact");
     }
     if let Some(table) = &row.add_items {
         results.extend(roll_interaction_loot(world, target, table));
@@ -436,9 +436,11 @@ fn interaction_particle(world: &World, player: Entity, mob: Entity, particle: In
     );
 }
 
-/// An interaction row's `swing`: the interacting player gets `Animate`
-/// Swing for itself with source `interact`, as BDS 1.26.51 sends it.
-fn swing_arm(world: &World, player: Entity) {
+/// A swing the server gives the player's own arm: `Animate` Swing to that
+/// player for itself with its `source`, as BDS 1.26.51 sends it for an
+/// interaction row's `swing` (`interact`) and for a hoe tilling or an axe
+/// stripping a block (`useitem`). What other players see is not measured.
+pub(crate) fn swing_arm(world: &World, player: Entity, source: &str) {
     let (Some(runtime_id), Some(session)) = (
         world.get::<RuntimeEntityId>(player),
         world.get::<PlayerSession>(player),
@@ -451,7 +453,7 @@ fn swing_arm(world: &World, player: Entity) {
             actor_runtime_id: runtime_id.0 as u64,
         },
         data: 0.0,
-        swing_source: Some("interact".into()),
+        swing_source: Some(source.into()),
     }));
 }
 

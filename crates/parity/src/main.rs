@@ -8,12 +8,15 @@
 //!   canonical form, `docs/parity/claims.toml` names unknown domains,
 //!   families or rows or has overlapping claims, or `PARITY.md` (or the
 //!   Bedrock worldgen snapshot) is stale.
+//! - `parity diff <rev>` prints, as Markdown, the rows this branch moved since
+//!   it left `<rev>`, and the ones that lost status, tests or evidence.
 //!
 //! See `docs/parity/README.md`.
 
 mod catalog;
 mod check;
 mod claims;
+mod diff;
 mod report;
 mod sources;
 mod status;
@@ -45,6 +48,12 @@ enum Command {
     Generate,
     /// Validate status files and fail if anything is stale.
     Check,
+    /// List the rows changed since this branch left a revision.
+    Diff {
+        /// Usually the branch the pull request targets.
+        #[arg(default_value = "origin/main")]
+        rev: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -60,6 +69,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Generate => generate(&root),
         Command::Check => check(&root),
+        Command::Diff { rev } => diff::run(&root, &rev),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

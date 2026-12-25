@@ -59,6 +59,11 @@ tools/agents/sync-skills.sh --check     # if .agents/skills changed
 
 plus the `cargo test` commands for the crates you touched.
 
+Put the output of `cargo run -p parity -- diff` in the pull request. Someone who did not write the change
+reviews its exact head, and it merges once CI has built it on top of the current `main`; if `main` moves,
+merge it in rather than rebasing. [docs/guides/agent-workflow.md](docs/guides/agent-workflow.md) has the
+full procedure.
+
 ## Writing about vanilla behaviour
 
 Comments, docs, test names, fixtures and commit messages describe the behaviour our code

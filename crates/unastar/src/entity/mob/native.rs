@@ -40,6 +40,10 @@ pub struct NativeTraits {
     /// The class rolls a follow-range bonus at spawn and saves its
     /// `minecraft:follow_range` (`mob::attributes::FollowRange`).
     pub follow_range_bonus: bool,
+    /// The class sends the deprecated carried-block actor data, always air
+    /// (the enderman: BDS 1.26.51's summon carries air's network hash, and a
+    /// taken block shows as the main-hand item instead).
+    pub carried_block_data: bool,
     /// The `VARIANT` actor data the class starts with, if it sets one: the
     /// native skeleton classes number their kind there (skeleton 0, wither
     /// skeleton 1, stray 2, bogged 3, parched 4) although their definitions
@@ -57,6 +61,11 @@ pub struct NativeTraits {
     pub bat: Option<BatClass>,
     /// The vex class: see [`VexClass`].
     pub vex: Option<VexClass>,
+    /// The class's `minecraft:explode` goes off at its feet, not a
+    /// sixteenth of its height above them as primed TNT's does
+    /// (`server::game::explosion::blast_centre`): BDS 1.26.51's creepers
+    /// sent their explosion at their feet (`sweep.py creeper`).
+    pub explodes_at_feet: bool,
 }
 
 /// What the vex class does natively, whatever its definition's walk
@@ -136,6 +145,7 @@ impl NativeTraits {
             None
         };
         let follow_range_bonus = zombie_bonuses;
+        let carried_block_data = matches!(actor_type, ActorType::Enderman);
         let variant = skeleton_kind(actor_type);
         let bat = match actor_type {
             ActorType::Bat => Some(BatClass {
@@ -155,6 +165,7 @@ impl NativeTraits {
             }),
             _ => None,
         };
+        let explodes_at_feet = matches!(actor_type, ActorType::Creeper);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
@@ -176,11 +187,13 @@ impl NativeTraits {
                 aux_value,
                 knockback_resistance_bonus,
                 follow_range_bonus,
+                carried_block_data,
                 variant,
                 slime,
                 flight_vertical_factor,
                 bat,
                 vex,
+                explodes_at_feet,
             },
             _ => Self {
                 wing_flap_drag: None,
@@ -195,11 +208,13 @@ impl NativeTraits {
                 aux_value,
                 knockback_resistance_bonus,
                 follow_range_bonus,
+                carried_block_data,
                 variant,
                 slime,
                 flight_vertical_factor,
                 bat,
                 vex,
+                explodes_at_feet,
             },
         }
     }

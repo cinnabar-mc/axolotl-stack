@@ -57,11 +57,22 @@ fn send_to_viewers(world: &World, player: Entity, packet: McpePacket) {
     }
 }
 
+/// The longest texts of an emote together, and the most emotes of a list, that
+/// are relayed. Ours: an emote names a UUID and two account ids, a list a
+/// handful of UUIDs.
+const MAX_EMOTE_TEXT_BYTES: usize = 256;
+const MAX_LISTED_EMOTES: usize = 64;
+
 /// Relays a player's own emote to the players who see it, with the
-/// server-side flag added. Emotes for another actor are ignored.
+/// server-side flag added. Emotes for another actor or with endless texts are
+/// ignored.
 pub fn relay_emote(world: &World, player: Entity, emote: &EmotePacket) {
     if own_runtime_id(world, player, emote.actor_runtime_id.actor_runtime_id).is_none() {
         tracing::debug!(?player, "Ignoring Emote for another actor");
+        return;
+    }
+    if emote.emote_id.len() + emote.xuid.len() + emote.platform_id.len() > MAX_EMOTE_TEXT_BYTES {
+        tracing::debug!(?player, "Ignoring Emote with long texts");
         return;
     }
     let mut relayed = emote.clone();
@@ -73,6 +84,10 @@ pub fn relay_emote(world: &World, player: Entity, emote: &EmotePacket) {
 pub fn relay_emote_list(world: &World, player: Entity, list: &EmoteListPacket) {
     if own_runtime_id(world, player, list.runtimeid.actor_runtime_id).is_none() {
         tracing::debug!(?player, "Ignoring EmoteList for another actor");
+        return;
+    }
+    if list.emotepieceids.len() > MAX_LISTED_EMOTES {
+        tracing::debug!(?player, "Ignoring an endless EmoteList");
         return;
     }
     send_to_viewers(world, player, list.clone().into());

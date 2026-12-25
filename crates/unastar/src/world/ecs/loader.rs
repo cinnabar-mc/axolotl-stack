@@ -105,6 +105,16 @@ impl ChunkLoader {
         self.radius
     }
 
+    /// Whether `column` is in this viewer's view (the disk its columns are
+    /// sent from). `column` may be any column a client names.
+    pub fn in_view(&self, column: (i32, i32)) -> bool {
+        Self::is_in_view_range(
+            i64::from(column.0) - i64::from(self.position.0),
+            i64::from(column.1) - i64::from(self.position.1),
+            self.radius,
+        )
+    }
+
     /// Check if a chunk is currently loaded for this viewer.
     pub fn is_loaded(&self, x: i32, z: i32) -> bool {
         self.loaded.contains(&(x, z))
@@ -304,8 +314,11 @@ impl ChunkLoader {
     /// renders the disk of `radius`; the extra ring gives it the neighbours
     /// it needs to mesh the edge.
     #[inline]
-    fn is_in_view_range(dx: i32, dz: i32, radius: i32) -> bool {
-        dx * dx + dz * dz <= (radius + 1) * (radius + 1)
+    fn is_in_view_range(dx: impl Into<i64>, dz: impl Into<i64>, radius: i32) -> bool {
+        let (dx, dz, reach) = (dx.into(), dz.into(), i64::from(radius) + 1);
+        // Columns a client names can be 2^32 apart, whose square is over an
+        // i64 too: only offsets within reach are squared.
+        dx.abs() <= reach && dz.abs() <= reach && dx * dx + dz * dz <= reach * reach
     }
 }
 
@@ -386,6 +399,29 @@ mod tests {
         // dx² + dz² <= 9
         assert_eq!(loader.queue_len(), 29);
         assert_eq!(loader.loaded_count(), 0);
+    }
+
+    /// Client input names columns at any distance: none far away wraps into
+    /// the view (65,536 columns squared is 0 in an `i32`) or overflows.
+    #[test]
+    fn no_far_column_is_in_view() {
+        for center in [(0, 0), (1_875_000, -1_875_000)] {
+            let loader = ChunkLoader::new_at(4, center);
+            assert!(loader.in_view(center));
+            assert!(loader.in_view((center.0 + 5, center.1)));
+            assert!(!loader.in_view((center.0 + 6, center.1)));
+            for far in [46_341, 65_536, 1 << 24] {
+                for (dx, dz) in [(far, 0), (0, -far), (-far, far)] {
+                    let column = (center.0 + dx, center.1 + dz);
+                    assert!(!loader.in_view(column), "{column:?} from {center:?}");
+                }
+            }
+            for x in [i32::MIN, i32::MAX] {
+                for z in [i32::MIN, center.1, i32::MAX] {
+                    assert!(!loader.in_view((x, z)), "({x}, {z}) from {center:?}");
+                }
+            }
+        }
     }
 
     #[test]

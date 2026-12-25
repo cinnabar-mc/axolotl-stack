@@ -322,6 +322,32 @@ fn render_domain(out: &mut String, rows: &DomainRows, entries: &StatusFile) {
     if !any {
         out.push_str("None.\n\n");
     }
+    render_provisional(out, rows, entries);
+}
+
+/// Values of ours that stand in for unmeasured vanilla ones: what to measure
+/// next. Every row counts, sub-rows included; a domain with none says nothing.
+fn render_provisional(out: &mut String, rows: &DomainRows, entries: &StatusFile) {
+    let mut values: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
+    for row in &rows.rows {
+        for item in &entries[&row.id].provisional {
+            values.entry(item).or_default().push(row);
+        }
+    }
+    if values.is_empty() {
+        return;
+    }
+    let _ = writeln!(
+        out,
+        "### {} provisional values\n\n\
+         Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and \
+         clears the way to `verified`.\n",
+        rows.domain.title()
+    );
+    for (value, rows) in values {
+        let _ = writeln!(out, "- {value}: {}", id_list(&rows, LIST_IDS_UP_TO));
+    }
+    out.push('\n');
 }
 
 /// `` `a`, `b` `` or `` `a`, `b` and 12 more ``.
@@ -454,6 +480,30 @@ mod tests {
              | doors (part claimed) | 1 | 1 | 0 |\n\n\
              | Claimed area | Claimed by | Since | Open |\n|---|---|---|---:|\n\
              | Liquids | @someone | 2026-10-29 | 2 |\n\n"
+        );
+    }
+
+    #[test]
+    fn provisional_values_are_listed_once_with_the_rows_that_use_them() {
+        let (rows, mut entries) = domain(
+            Domain::Blocks,
+            vec![
+                (Row::new("minecraft:oak_door", "doors"), Status::Partial),
+                (Row::new("minecraft:iron_door", "doors"), Status::Partial),
+                (Row::new("minecraft:poppy", "plants"), Status::Done),
+            ],
+        );
+        assert!(!render(&[(rows.clone(), entries.clone())], &[]).contains("provisional values"));
+        for id in ["minecraft:oak_door", "minecraft:iron_door"] {
+            entries.get_mut(id).unwrap().provisional = vec!["reach is ours".to_owned()];
+        }
+        let text = render(&[(rows, entries)], &[]);
+        assert!(
+            text.contains(
+                "clears the way to `verified`.\n\n\
+                 - reach is ours: `minecraft:iron_door`, `minecraft:oak_door`\n"
+            ),
+            "{text}"
         );
     }
 

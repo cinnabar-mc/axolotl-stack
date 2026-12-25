@@ -5,8 +5,9 @@ description: Review a diff (working tree, branch, or PR) against this repository
 
 # Review a change against repo rules
 
-This checks the project's rules. It complements, not replaces, a correctness review of the code
-itself. If your tool can run a subagent, run this review in one so it reads the diff fresh.
+This checks the project's rules. Before a merge it is one half of the independent review in the
+`deliver-pr` skill; the other half hunts for defects. If your tool can run a subagent, run it in one so it
+reads the diff fresh. Review one exact SHA, and form your findings before reading the author's description.
 
 ## Gather
 
@@ -23,8 +24,10 @@ drivers first. Skip silently if not installed.
 Report each item as pass / fail (with file:line) / not applicable.
 
 1. **Parity.** Gameplay behaviour changed in `crates/unastar*` → matching rows in
-   `docs/parity/*.toml` changed in the same diff, `PARITY.md` regenerated; `done` rows name a
-   test that exists; `verified` rows name committed evidence.
+   `docs/parity/*.toml` changed in the same diff, `PARITY.md` regenerated. Treat each moved row as a
+   claim to check (`cargo run -p parity -- diff` lists them): the `done` test drives the real path, the
+   `verified` test compares with the evidence it names, `gaps` are complete, values of ours that nobody
+   measured are in `provisional`, and nothing got weaker without a reason.
 2. **Provenance.** No Bedrock server/client internal class, function or symbol names, addresses or
    offsets anywhere in the diff (code, comments, tests, fixtures, docs, commit messages).
 3. **Generated code.** No hand edits under `crates/valentine/bedrock_versions/` or
@@ -39,6 +42,10 @@ Report each item as pass / fail (with file:line) / not applicable.
 8. **Docs.** Nearby README updated when behaviour, workflow or architecture changed; relative links
    resolve; no new references to removed paths.
 9. **Validation actually run**: fmt, clippy `-D warnings` for touched crates, their tests,
-   `parity check`, `openspec validate --all --strict` if `openspec/` changed. Say what you ran.
+   `parity check`, `openspec validate --all --strict` if `openspec/` changed. Say what you ran. A PR
+   from a no-build agent says "Not compiled", and CI is its validation.
+10. **Tests.** A bug fix has a test that fails without it. No test, tolerance, ratchet or `#[ignore]` was
+    loosened without evidence. The test runs the real system, not a hand-picked part of it.
 
-End with a short verdict: ready / ready after fixes (list) / needs rework.
+End with a verdict on the SHA: CLEAN or NEEDS FIX, with each finding's severity (P0 to P3, defined in
+`deliver-pr`), `file:line`, trigger, effect and smallest fix. Zero findings is a valid review.
