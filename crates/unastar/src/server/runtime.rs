@@ -18,10 +18,13 @@ use crate::config::{PlayerDataStore, UnastarConfig};
 use crate::network::inbound::{self, InboundBudget, session_inbound};
 use crate::network::{InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
+use crate::server::bds_players::Takeover;
 use crate::server::connect::{accept_join_sequence, spawn_to_dvec3};
+use crate::server::game::types::{BlockRegistryResource, ItemRegistryResource};
 use crate::server::stop_signal::StopSignals;
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
+use crate::storage::bds_players::BdsPlayers;
 
 /// Tick rate (20 TPS = 50ms per tick).
 const TICK_DURATION: Duration = Duration::from_millis(50);
@@ -43,6 +46,8 @@ pub struct UnastarServer {
     plugin_manager: PluginManager,
     /// The resource packs of the world, for the listener.
     packs: Vec<Arc<ResourcePack>>,
+    /// The players' records of BDS in the world, for the joins.
+    bds_players: Option<Arc<Takeover>>,
 }
 
 impl UnastarServer {
@@ -121,7 +126,7 @@ impl UnastarServer {
         // so a database that won't open (e.g. locked by another instance)
         // stops startup instead of running with persistence off.
         let world_db_path = world_directory.join("db");
-        let (provider, level_records) =
+        let (provider, level_records, bds_players) =
             open_world_provider(&world_db_path, &config.server_config().world).map_err(|e| {
                 format!(
                     "Failed to open world storage at {}: {e}",
@@ -152,6 +157,12 @@ impl UnastarServer {
             .world_mut()
             .resource_mut::<crate::world::ecs::ChunkManager>()
             .set_provider(provider);
+        let bds_players = bds_players.map(|store| {
+            let world = server.ecs.world();
+            let items = &world.resource::<ItemRegistryResource>().0;
+            let blocks = &world.resource::<BlockRegistryResource>().0;
+            Arc::new(Takeover::new(store, items.clone(), blocks.clone()))
+        });
 
         crate::server::autosave::install(server.ecs.world_mut(), config.autosave);
 
@@ -223,6 +234,7 @@ impl UnastarServer {
             server_key,
             plugin_manager,
             packs: offer.packs,
+            bds_players,
         })
     }
 
@@ -377,6 +389,7 @@ impl UnastarServer {
                 key: self.server_key.clone(),
                 config: self.config.clone(),
                 player_data_store: self.player_data_store.clone(),
+                bds_players: self.bds_players.clone(),
                 player_provider: self
                     .server
                     .ecs
@@ -566,10 +579,12 @@ impl UnastarServer {
 }
 
 /// Open the world provider `world.storage_provider` selects at `path`.
-/// The world database: it serves the chunks and the level records.
+/// The world database: it serves the chunks, the level records and what BDS kept of
+/// its players.
 type WorldStores = (
     Arc<dyn crate::storage::WorldProvider>,
     Arc<dyn crate::storage::level::LevelRecordStore>,
+    Option<Arc<dyn BdsPlayers>>,
 );
 
 fn open_world_provider(
@@ -580,7 +595,7 @@ fn open_world_provider(
         crate::world::StorageProvider::LevelDb => {
             let provider = Arc::new(crate::storage::LevelDBWorldProvider::open(path)?);
             info!(path = %path.display(), "Opened world LevelDB");
-            Ok((provider.clone(), provider))
+            Ok((provider.clone(), provider.clone(), Some(provider)))
         }
         crate::world::StorageProvider::BlazeDb => {
             let cache_capacity = world.blazedb_cache_chunks;
@@ -590,7 +605,8 @@ fn open_world_provider(
             };
             let provider = crate::storage::BlazeDBProvider::open(path, Some(blaze_config))?;
             info!(path = %path.display(), cache_capacity, "Opened world BlazeDB");
-            Ok((provider.clone(), provider))
+            // BDS has no such worlds.
+            Ok((provider.clone(), provider, None))
         }
     }
 }
@@ -750,6 +766,7 @@ struct AcceptLoopState {
     key: SecretKey,
     config: Arc<UnastarConfig>,
     player_data_store: Arc<PlayerDataStore>,
+    bds_players: Option<Arc<Takeover>>,
     player_provider: Option<Arc<dyn crate::storage::PlayerProvider>>,
     event_tx: mpsc::Sender<NetworkEvent>,
     tick_tx: broadcast::Sender<()>,
@@ -768,6 +785,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
             key,
             config,
             player_data_store,
+            bds_players,
             player_provider,
             event_tx,
             tick_tx,
@@ -799,6 +817,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                     let key = key.clone();
                     let config = config.clone();
                     let player_data_store = player_data_store.clone();
+                    let bds_players = bds_players.clone();
                     let player_provider = player_provider.clone();
                     let event_tx = event_tx.clone();
                     let tick_rx = tick_tx.subscribe();
@@ -812,6 +831,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                 template: &template,
                                 state: &world_state,
                                 roster: &roster,
+                                bds_players: bds_players.as_deref(),
                             },
                             &key,
                             &config,

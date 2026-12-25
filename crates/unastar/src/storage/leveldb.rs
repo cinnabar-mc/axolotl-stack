@@ -84,9 +84,20 @@ impl Database {
     /// Writes `batch`, all of it or nothing. After a failure the database is
     /// opened again and the batch tried once more.
     pub fn write(&self, batch: &WriteBatch) -> StorageResult<()> {
+        self.write_with(batch, &WriteOptions::new())
+    }
+
+    /// [`Self::write`] that is on the disk when it returns, also after a power cut.
+    pub fn write_to_disk(&self, batch: &WriteBatch) -> StorageResult<()> {
+        let options = WriteOptions::new();
+        options.sync(true);
+        self.write_with(batch, &options)
+    }
+
+    fn write_with(&self, batch: &WriteBatch, options: &WriteOptions) -> StorageResult<()> {
         let mut writes = self.writes.lock();
         if !writes.failed {
-            let Err(error) = self.try_write(batch) else {
+            let Err(error) = self.try_write(batch, options) else {
                 return Ok(());
             };
             writes.failed = true;
@@ -97,14 +108,13 @@ impl Database {
             );
         }
         self.reopen(&mut writes)?;
-        self.try_write(batch).inspect_err(|_| writes.failed = true)
+        self.try_write(batch, options)
+            .inspect_err(|_| writes.failed = true)
     }
 
-    fn try_write(&self, batch: &WriteBatch) -> StorageResult<()> {
+    fn try_write(&self, batch: &WriteBatch, options: &WriteOptions) -> StorageResult<()> {
         match &*self.db.read() {
-            Some(db) => batch
-                .write(db, &WriteOptions::new())
-                .map_err(StorageError::Database),
+            Some(db) => batch.write(db, options).map_err(StorageError::Database),
             None => Err(StorageError::Database("the database is closed".into())),
         }
     }

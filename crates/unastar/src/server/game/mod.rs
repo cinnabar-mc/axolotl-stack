@@ -370,6 +370,17 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             .copied()
             .unwrap_or_default(),
         seen_credits: world.get::<SeenCredits>(entity).is_some(),
+        effects: if dead {
+            Vec::new()
+        } else {
+            crate::entity::effects::saved::stored(world, entity)
+        },
+        absorption: if dead {
+            0.0
+        } else {
+            crate::entity::effects::absorption(world, entity)
+        },
+        from_bds: None,
         held_slot: world
             .get::<HeldSlot>(entity)
             .map(|slot| slot.0)
@@ -2026,6 +2037,10 @@ impl GameServer {
             .unwrap_or_default();
         let mut air = None;
         let screens = saved_data.as_ref().map(|saved| saved.screens);
+        let (stored_effects, absorption) = saved_data
+            .as_mut()
+            .map(|saved| (std::mem::take(&mut saved.effects), saved.absorption))
+            .unwrap_or_default();
         if let Some(saved) = saved_data {
             rotation = Rotation::new(saved.rotation[0], saved.rotation[1]);
             own_game_mode = join::own_game_mode(saved.game_mode);
@@ -2226,6 +2241,12 @@ impl GameServer {
             runtime_id,
         });
         self.send_join_packets(entity);
+        crate::entity::effects::saved::restore(
+            self.ecs.world_mut(),
+            entity,
+            &stored_effects,
+            absorption,
+        );
         join::preload::joined(self.ecs.world_mut(), entity);
         self.announce_join(entity);
         appearance::skin::owe_large_skins(self.ecs.world_mut(), entity);
