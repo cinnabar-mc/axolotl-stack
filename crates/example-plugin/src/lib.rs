@@ -8,7 +8,10 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use unastar_api::{BlockPos, FormAnswer, LogLevel, Player, Plugin, Vec3, host};
+use unastar_api::{
+    BlockPos, Color, FormAnswer, LogLevel, Player, Plugin, PropertyValue, Shape, ShapeKind, Sound,
+    Vec3, host,
+};
 
 struct ExamplePlugin;
 
@@ -27,6 +30,58 @@ fn show_warp(player: &Player, tries: u32) {
         }
         Err(error) => host::log(LogLevel::Error, &format!("Form refused: {error}")),
     }
+}
+
+/// Draws a frame around the block the player stands in, for ten seconds, with a
+/// toast and a note. Only this player sees and hears it.
+fn mark(player: &Player) -> Result<(), String> {
+    let at = player.get_position();
+    let whole = Vec3 {
+        x: 1.0,
+        y: 1.0,
+        z: 1.0,
+    };
+    player.draw_shape(&Shape {
+        kind: ShapeKind::Box(whole),
+        position: Vec3 {
+            x: at.x.floor(),
+            y: at.y.floor(),
+            z: at.z.floor(),
+        },
+        rotation: Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        scale: 1.0,
+        color: Color {
+            red: 255,
+            green: 170,
+            blue: 0,
+            alpha: 255,
+        },
+        lifetime: Some(10.0),
+        render_distance: None,
+        attached_to: None,
+    })?;
+    player.play_sound(&Sound {
+        name: "note.harp".to_owned(),
+        position: at,
+        volume: 1.0,
+        pitch: 1.0,
+    })?;
+    player.send_toast("Marked", "The frame goes in ten seconds.")
+}
+
+/// Shows this player the nearest cow in its cold coat, whatever it is.
+fn cool_a_cow(player: &Player) -> Result<(), String> {
+    let near = player.get_near_actors(16.0);
+    let cow = near
+        .iter()
+        .find(|actor| actor.kind == "minecraft:cow")
+        .ok_or("no cow within 16 blocks")?;
+    let cold = PropertyValue::Choice("cold".to_owned());
+    player.override_property(cow.id, "minecraft:climate_variant", &cold)
 }
 
 #[unastar_api_macros::plugin]
@@ -81,6 +136,18 @@ impl Plugin for ExamplePlugin {
 
         if message == "!warp" {
             show_warp(player, WARP_TRIES);
+            return true;
+        }
+
+        let shown = match message.as_str() {
+            "!mark" => Some(mark(player)),
+            "!coldcow" => Some(cool_a_cow(player)),
+            _ => None,
+        };
+        if let Some(shown) = shown {
+            if let Err(error) = shown {
+                player.send_message(&format!("Not shown: {error}"));
+            }
             return true;
         }
 

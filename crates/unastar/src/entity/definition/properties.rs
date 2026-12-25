@@ -240,6 +240,16 @@ impl PropertyLayout {
         })
     }
 
+    /// The kind of the client-synced property `name` and its place among the
+    /// synced ones, in the order of [`Self::sync_packet`].
+    pub fn synced(&self, name: &str) -> Option<(u32, &PropertyKind)> {
+        let synced = self.slots.iter().filter(|slot| slot.sync_index.is_some());
+        (0..)
+            .zip(synced)
+            .find(|(_, slot)| *slot.name == *name)
+            .map(|(place, slot)| (place, &slot.kind))
+    }
+
     pub fn compile_assignment(
         self: &Arc<Self>,
         name: &str,

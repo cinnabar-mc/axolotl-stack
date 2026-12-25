@@ -84,6 +84,7 @@ use crate::server::game::lodestone::{Asked, Requests};
 use crate::server::game::maps::MapViews;
 use crate::server::game::roster::RosterEntry;
 use crate::server::game::sculk::shrieker::WardenWarning;
+use crate::server::game::shown::Shown;
 use crate::server::game::{
     FatalInventoryRequest, MalformedInput, PlayerEnchanting, RequestIdAssignments, blocks, signs,
 };
@@ -206,6 +207,7 @@ carried! {
     next_skin_change: NextSkinChange,
     blob_cache: BlobCache,
     open_forms: OpenForms,
+    shown: Shown,
     waits_for_areas: WaitsForAreas,
     map_views: MapViews,
     asked_lodestones: Asked,
