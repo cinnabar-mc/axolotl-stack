@@ -1005,13 +1005,41 @@ def silent_cases():
     return cases
 
 
+def fire_cases():
+    """A stands in a fire block for 140 ticks from the race tick on: with an input every tick, with none for the first 100, with two every second tick."""
+    cases = {}
+
+    def add(name, fire, floor, inputs):
+        def build(s, t):
+            for line in ('cmd /gamerule dofiretick false', f'cmd /setblock 0 -61 0 {floor}', 'cmd /effect RaceA health_boost 60 9 true'):
+                s.at(t - 20, 'A', line)
+            s.at(t - 18, 'A', 'cmd /effect RaceA instant_health 1 10 true')
+            s.at(t, 'A', f'cmd /setblock 0 -60 0 {fire}')
+            for k in range(140):
+                for line in inputs(k):
+                    s.at(t + k, 'A', line)
+            # Water ends the burning.
+            s.at(t + 140, 'A', 'cmd /setblock 0 -60 0 water')
+            s.at(t + 143, 'A', 'cmd /setblock 0 -60 0 air')
+            s.at(t + 143, 'A', 'cmd /setblock 0 -61 0 grass_block')
+        build.extra = 130
+        cases[name] = build
+
+    add('an-input-a-tick', 'fire', 'netherrack', lambda k: ['input'])
+    add('no-input-for-100', 'fire', 'netherrack', lambda k: ['noinput'] if k < 100 else ['input'])
+    add('two-every-second', 'fire', 'netherrack', lambda k: ['noinput'] if k % 2 else ['input', 'input'])
+    add('soul-fire', 'soul_fire', 'soul_soil', lambda k: ['input'])
+    return cases
+
+
 ORDERED = {
+    'fire': fire_cases,
     'switch-attack': switch_attack_cases, 'switch-attack-cow': switch_attack_mob_cases, 'switch-use': switch_use_cases, 'switch-place': switch_place_cases,
     'switch-break': switch_break_cases, 'switch-stack': switch_stack_cases, 'command-after-input': command_after_input_cases, 'silent': silent_cases,
 }
 # What one session plays.
 ORDER_CASES = {'switch-hit': ['switch-attack', 'switch-attack-cow'], 'switch-other': ['switch-use', 'switch-place', 'switch-break', 'switch-stack', 'command-after-input'],
-               'breaks': ['switch-break', 'switch-stack', 'command-after-input'], 'silent': ['silent'], 'pilot': list(ORDERED)}
+               'breaks': ['switch-break', 'switch-stack', 'command-after-input'], 'silent': ['silent'], 'fire': ['fire'], 'pilot': list(ORDERED)}
 
 
 def script(case: str, trials: int, edge: float = 3.0) -> str:
