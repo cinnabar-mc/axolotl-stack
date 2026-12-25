@@ -777,12 +777,14 @@ fn eggs_that_would_hatch_nothing_are_not_offered() {
 fn entities_are_no_larger_than_the_server_can_move() {
     use crate::entity::components::PhysicsBody;
     use crate::entity::definition::components::{LARGEST_BODY, RawCollisionBox, ScaleConfig};
-    use crate::entity::mob::life::ageing::BabyAge;
     let sized = |identifier: &str, width: f32, scale: f32| {
         let mut document = cow(identifier, None, 10);
         let entity = &mut document["minecraft:entity"];
         entity["components"]["minecraft:collision_box"] = json!({"width": width, "height": 1});
         entity["component_groups"]["ours:grown"] = json!({"minecraft:scale": {"value": scale}});
+        // One in twenty cows is a calf, half as large.
+        let events = entity["events"].as_object_mut().unwrap();
+        events.remove("minecraft:entity_spawned").unwrap();
         document
     };
     let documents = [
@@ -806,13 +808,7 @@ fn entities_are_no_larger_than_the_server_can_move() {
     let mut server = server(Addons::read(vec![pack("p", &documents)]));
     let world = server.ecs.world_mut();
     let at = glam::DVec3::new(0.5, 17.0, 0.5);
-    // One in twenty is a calf, which is half as large.
-    let mob = loop {
-        let mob = spawn_mob(world, "ours:large", at, 0.0, SpawnCause::Spawned).unwrap();
-        if world.get::<BabyAge>(mob).is_none() {
-            break mob;
-        }
-    };
+    let mob = spawn_mob(world, "ours:large", at, 0.0, SpawnCause::Spawned).unwrap();
     assert_eq!(world.get::<PhysicsBody>(mob).unwrap().width, 10.0);
     // However it came to that.
     let mut raw = world.get_mut::<RawCollisionBox>(mob).unwrap();
