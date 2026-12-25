@@ -118,7 +118,6 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasBiomeTag
         | BuiltinTest::IsBiome
-        | BuiltinTest::InLava
         | BuiltinTest::IsBaby
         | BuiltinTest::IsDifficulty
         | BuiltinTest::BoolProperty
@@ -128,6 +127,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsPanicking
         | BuiltinTest::IsPersistent
         | BuiltinTest::IsLeashed
+        | BuiltinTest::IsControllingPassengerFamily
         | BuiltinTest::DistanceToNearestPlayer
         | BuiltinTest::InactivityTimer
         | BuiltinTest::InBlock
@@ -142,6 +142,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::InContactWithWater
         | BuiltinTest::InWaterOrRain => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld
+        | BuiltinTest::IsSneaking
         | BuiltinTest::IsSprinting
         | BuiltinTest::WasLastHurtBy
         | BuiltinTest::HasAbility
@@ -150,12 +151,15 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::Trusts => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
         BuiltinTest::IsDaytime | BuiltinTest::IsGameRule => true,
-        BuiltinTest::IsFamily
-        | BuiltinTest::HasComponent
-        | BuiltinTest::HasEquipment
+        // Also asked of a mob's target (the llamas and their wolf).
+        BuiltinTest::IsFamily | BuiltinTest::HasComponent => {
+            matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
+        }
+        BuiltinTest::HasEquipment
         | BuiltinTest::HasRangedWeapon
         | BuiltinTest::HasContainerOpen
         | BuiltinTest::EnumProperty
+        | BuiltinTest::InLava
         | BuiltinTest::InWater
         | BuiltinTest::IsUnderwater
         | BuiltinTest::IsVehicleFamily
@@ -165,6 +169,10 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSkinId => {
             matches!(subject, Subject::Self_ | Subject::Other)
         }
+        // Asked of the mob and of the player that uses it.
+        BuiltinTest::HasEquipmentTag => {
+            matches!(subject, Subject::Self_ | Subject::Other | Subject::Player)
+        }
         _ => super::facts::supports(test, subject),
     }
 }
@@ -173,6 +181,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
 #[derive(Default)]
 struct MobBindings {
     filters: Vec<Filter>,
+    /// The sounds `play_sound` actions play.
+    sounds: Vec<Arc<str>>,
 }
 
 impl EventBindings for MobBindings {
@@ -184,8 +194,16 @@ impl EventBindings for MobBindings {
         Ok(FilterBinding((self.filters.len() - 1) as u32))
     }
 
-    fn action(&mut self, action: EventAction, _: &Value) -> Result<ActionBinding, BindingError> {
+    fn action(&mut self, action: EventAction, body: &Value) -> Result<ActionBinding, BindingError> {
         match action {
+            EventAction::PlaySound => {
+                let sound = body
+                    .get("sound")
+                    .and_then(Value::as_str)
+                    .ok_or(BindingError::Action(action.key()))?;
+                self.sounds.push(Arc::from(sound));
+                Ok(ActionBinding((self.sounds.len() - 1) as u32))
+            }
             // Nothing listens for vibrations (sculk sensors, wardens and
             // allays are not implemented), so emitting one does nothing.
             EventAction::EmitVibration => Ok(ActionBinding(0)),
@@ -282,8 +300,12 @@ pub struct MobArchetype {
     /// `minecraft:underwater_movement`, with the native class's value
     /// (the summon's row) used when the definition authors none.
     pub underwater_attribute: Option<(AttributeId, f32)>,
+    /// `minecraft:lava_movement`, likewise.
+    pub lava_attribute: Option<(AttributeId, f32)>,
     /// Indexed by [`FilterBinding`].
     pub filters: Box<[Filter]>,
+    /// The sounds of `play_sound` actions, indexed by their [`ActionBinding`].
+    pub event_sounds: Box<[Arc<str>]>,
     /// The definition predates the 1.26.20 friction change; BDS marks such
     /// actors with `USES_LEGACY_FRICTION` (observed on the native cow summon,
     /// whose 1.26.10 definition does not declare the component).
@@ -371,6 +393,13 @@ impl MobArchetype {
             ));
         }
         let attributes = Arc::new(attributes);
+        let native_row = |name: &str| {
+            let index = attributes
+                .names()
+                .iter()
+                .position(|row| row.as_ref() == name)?;
+            Some((attributes.resolve(name)?, attribute_seed[index].current))
+        };
         Ok(Self {
             identifier: Arc::from(identifier),
             actor_type,
@@ -386,15 +415,12 @@ impl MobArchetype {
             properties: layout,
             health_attribute: attributes.resolve("minecraft:health"),
             movement_attribute: attributes.resolve("minecraft:movement"),
-            underwater_attribute: attributes
-                .names()
-                .iter()
-                .position(|name| name.as_ref() == "minecraft:underwater_movement")
-                .zip(attributes.resolve("minecraft:underwater_movement"))
-                .map(|(index, id)| (id, attribute_seed[index].current)),
+            underwater_attribute: native_row("minecraft:underwater_movement"),
+            lava_attribute: native_row("minecraft:lava_movement"),
             attributes,
             attribute_seed,
             filters: bindings.filters.into_boxed_slice(),
+            event_sounds: bindings.sounds.into_boxed_slice(),
             legacy_friction: format_before(&source.format_version, [1, 26, 20]),
             projectile,
             base_height: source

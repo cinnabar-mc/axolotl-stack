@@ -1,5 +1,7 @@
 //! Players on mobs, from the client's packets to what every client is told.
 
+mod horses;
+
 use jolyne::valentine::types::{
     ActorLink, DataItemEntryPayload, EnumsActorLinkType as Link,
     EnumsInteractPacketPayloadAction as Interact,
@@ -213,6 +215,13 @@ fn using_a_saddled_pig_seats_the_player_for_every_viewer() {
         };
         // The client places the player's eyes: 1.62001 above its feet.
         assert!((seat.value.y - 1.85001).abs() < 1e-5, "{seat:?}");
+        // A seat without a lock is sent with the default turn, not with none.
+        let Some(DataItemEntryPayload::DataItemFloatPayload(turn)) =
+            player_data(packets, ids::SEAT_LOCK_PASSENGER_ROTATION_DEGREES)
+        else {
+            panic!("no turn");
+        };
+        assert_eq!(turn.value, 181.0);
     }
 
     // The link is sent once; relayed inputs name the mount.

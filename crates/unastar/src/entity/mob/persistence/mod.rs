@@ -12,7 +12,7 @@
 //! | `Motion` | List of 3 Float | velocity, blocks per tick |
 //! | `OnGround` | Byte | |
 //! | `definitions` | List of String | `+<identifier>`, then every component group added (`+group`) or removed (`-group`) in order of its latest change |
-//! | `Attributes` | List of Compound | `minecraft:health` with `Base`, `Current`, `Max`, `Min`, `DefaultMax`, `DefaultMin`; for a mob with a spawn knockback resistance (the zombie) also `minecraft:knockback_resistance` as BDS saves it: `Base` 0, `Current` the resistance, `Min` -2, `Max` 1 (and the same defaults), `Modifiers` holding one `RandomSpawnBonus` (`Amount` the resistance, `Operation` 0, `Operand` 2, fixed `UUIDMost`/`UUIDLeast`); for the zombie classes also `minecraft:follow_range` at `Base` 16 (`Max` 2048, `Min` 0, the same defaults), with a rolled follow-range bonus as one `RandomSpawnBonus` multiplier (`Amount` the bonus, `Operation` 2, `Operand` 2, the same id) and `Current` base × (1 + bonus) |
+//! | `Attributes` | List of Compound | `minecraft:health` with `Base`, `Current`, `Max`, `Min`, `DefaultMax`, `DefaultMin`; for a mob with a spawn knockback resistance (the zombie) also `minecraft:knockback_resistance` as BDS saves it: `Base` 0, `Current` the resistance, `Min` -2, `Max` 1 (and the same defaults), `Modifiers` holding one `RandomSpawnBonus` (`Amount` the resistance, `Operation` 0, `Operand` 2, fixed `UUIDMost`/`UUIDLeast`); for the zombie classes also `minecraft:follow_range` at `Base` 16 (`Max` 2048, `Min` 0, the same defaults), with a rolled follow-range bonus as one `RandomSpawnBonus` multiplier (`Amount` the bonus, `Operation` 2, `Operand` 2, the same id) and `Current` base × (1 + bonus); for a mob that drew its speed or jump from a range (the horse) also `minecraft:movement` and `minecraft:horse.jump_strength` ([`super::mounts::stats`]) |
 //! | `properties` | Compound | actor properties by name; enums by value name |
 //! | `Persistent` | Byte | never despawns |
 //! | `InLove` | Int | remaining love ticks, when in love |
@@ -31,6 +31,7 @@
 //! | `CustomName` | String | the name a name tag or a command gave the mob, when named |
 //! | `CustomNameVisible` | Byte | the name shows from afar (`minecraft:nameable` `always_show`), with `CustomName` |
 //! | `LeasherID` | Long | the `UniqueID` of the holder of the lead it is on ([`super::leash`]), when leashed |
+//! | `Temper` | Int | how near a wild mount is to being tamed ([`super::mounts::temper`]) |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //!
 //! Restoring spawns the mob without its lifecycle event, replays the saved

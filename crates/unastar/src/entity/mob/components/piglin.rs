@@ -1,14 +1,13 @@
 //! The piglin's components: `minecraft:admire_item` and `minecraft:barter`
 //! with their goals (run by `mob::ai::{admire, barter}`),
 //! `minecraft:block_sensor` (`mob::life::block_sensor`),
-//! `minecraft:celebrate_hunt` (`mob::life::celebrate`),
-//! `minecraft:inventory` (`mob::gear::inventory`) and
+//! `minecraft:celebrate_hunt` (`mob::life::celebrate`) and
 //! `minecraft:annotation.open_door`.
 
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
-use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
+use jolyne::valentine::actor_flags;
 use thiserror::Error;
 use unastar_data::actor_components::FilterJson;
 use unastar_data::actor_components::body::{
@@ -22,11 +21,9 @@ use super::common::{
 };
 use super::hostile::controls;
 use crate::entity::definition::flags::register_flag;
-use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
 use crate::entity::mob::constants::TICKS_PER_SECOND;
-use crate::entity::mob::gear::inventory::MobInventory;
 
 /// Why one of the piglin's bodies cannot be compiled.
 #[derive(Debug, Error)]
@@ -43,8 +40,6 @@ pub enum PiglinError {
     /// the breaker.
     #[error("block_sensor source test {test} on {subject} is not implemented")]
     BlockSource { test: String, subject: &'static str },
-    #[error("inventory {0} is not implemented")]
-    Inventory(&'static str),
 }
 
 impl ComponentError for PiglinError {}
@@ -115,13 +110,6 @@ pub struct CelebrateHuntConfig {
     pub sound_interval: (f32, f32),
 }
 
-/// The most slots a mob's inventory may have; vanilla's largest has 27.
-const MAX_INVENTORY_SLOTS: i32 = 64;
-
-/// `CONTAINER_TYPE` actor data of an inventory without a screen (BDS 1.26.51
-/// piglin summon).
-const CONTAINER_TYPE_NONE: i8 = -9;
-
 /// Register the piglin's kinds.
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
@@ -156,22 +144,7 @@ pub fn register_component_kinds(
         })
     })?;
     insert(builder, compile_block_sensor)?;
-    insert(builder, compile_celebrate_hunt)?;
-    builder.register(
-        |b: body::Inventory| Ok(compile_inventory(&b)?),
-        |empty: &MobInventory, entity| {
-            if !entity.contains::<MobInventory>() {
-                entity.insert(empty.clone());
-            }
-            if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
-                metadata.set_byte(ids::CONTAINER_TYPE, CONTAINER_TYPE_NONE);
-                metadata.set_int(ids::CONTAINER_SIZE, empty.size() as i32);
-            }
-        },
-        |entity| {
-            entity.remove::<MobInventory>();
-        },
-    )
+    insert(builder, compile_celebrate_hunt)
 }
 
 fn seconds(seconds: i32) -> u64 {
@@ -243,20 +216,4 @@ fn compile_celebrate_hunt(b: body::CelebrateHunt) -> Result<CelebrateHuntConfig,
         sound: b.celebrate_sound.map(Arc::from),
         sound_interval,
     })
-}
-
-fn compile_inventory(b: &body::Inventory) -> Result<MobInventory, PiglinError> {
-    if b.container_type != "none" {
-        return Err(PiglinError::Inventory("container_type"));
-    }
-    if b.can_be_siphoned_from {
-        return Err(PiglinError::Inventory("can_be_siphoned_from"));
-    }
-    if b.additional_slots_per_strength != 0 {
-        return Err(PiglinError::Inventory("additional_slots_per_strength"));
-    }
-    if !(0..=MAX_INVENTORY_SLOTS).contains(&b.inventory_size) {
-        return Err(PiglinError::Inventory("inventory_size"));
-    }
-    Ok(MobInventory::new(b.inventory_size as usize, b.private))
 }

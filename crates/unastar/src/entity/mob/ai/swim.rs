@@ -387,6 +387,8 @@ mod tests {
             liquid: Some(LiquidKind::Water),
             movement: 0.1,
             underwater: 0.1,
+            lava: 0.02,
+            lava_walker: false,
             climb_speed: None,
             jump_scale: 1.0,
         }

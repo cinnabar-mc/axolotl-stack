@@ -14,13 +14,18 @@
 //! deadlines on `TickCounter::current`; only love expiry has a visible
 //! effect (the hearts flag), so only `InLove` is removed when it runs out.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_data_i_ds as ids;
 use rand::Rng;
+use serde_json::Value;
 use tracing::warn;
 use unastar_data::actor_components::ActorComponent;
+use unastar_data::actor_definitions::ActorDefinition;
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
@@ -28,13 +33,14 @@ use crate::entity::components::Position;
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
+use crate::entity::mob::components::caravan::strength_of;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{BreedableConfig, ExperienceRewardConfig, OffspringConfig};
 use crate::entity::mob::interaction::fire_self_event;
 use crate::entity::mob::interaction::interact::set_love_flag;
 use crate::entity::mob::life::{genetics, pets, trust};
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, MateRequest};
-use crate::entity::mob::{Inherited, MobKind, constants, spawn_offspring};
+use crate::entity::mob::{Inherited, MobKind, MobRegistry, constants, spawn_offspring};
 
 /// System (exclusive, `EntityLogicSet`): end expired love mode, then mate
 /// the requested pairs. This is the only reader of [`MateRequest`] and
@@ -137,21 +143,24 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
 /// definition says how often a coat mutates: without one an axolotl's baby
 /// would be the rare blue. Provisional: Java Edition breeds the mob with
 /// itself.
-pub(crate) fn egg_coat(world: &mut World, parent: Entity) -> Option<std::sync::Arc<str>> {
-    let mutation = world.get::<OffspringConfig>(parent)?.variant_mutation;
-    (mutation > 0.0)
-        .then(|| inherited_variant(world, [parent, parent], mutation))
-        .flatten()
+pub(crate) fn egg_coat(world: &mut World, parent: Entity) -> Option<Arc<str>> {
+    let config = world.get::<OffspringConfig>(parent)?.clone();
+    if config.variant_mutation <= 0.0 {
+        return None;
+    }
+    let kind = Arc::clone(&world.get::<MobKind>(parent)?.0.identifier);
+    let coat = ActorComponent::Variant;
+    inherited_look(world, [parent, parent], &kind, coat, Some(&config))
 }
 
 /// Two parents have their babies at `position`; `false` when one could not be
 /// spawned.
 fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) -> bool {
-    let offspring = world.get::<OffspringConfig>(a);
+    let offspring = world.get::<OffspringConfig>(a).cloned();
     let properties = offspring
+        .as_ref()
         .map(|config| std::sync::Arc::clone(&config.property_inheritance))
         .unwrap_or_default();
-    let variant_mutation = offspring.map_or(0.0, |config| config.variant_mutation);
     let extra_baby_chance = world
         .get::<BreedableConfig>(a)
         .map_or(0.0, |config| config.extra_baby_chance);
@@ -159,9 +168,11 @@ fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) 
     let feeders = trust::feeders(world, [a, b]);
     let extra = world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < extra_baby_chance;
     for _ in 0..1 + usize::from(extra) {
-        let coat = inherited_variant(world, [a, b], variant_mutation);
+        let [coat, marks] = [ActorComponent::Variant, ActorComponent::MarkVariant]
+            .map(|component| inherited_look(world, [a, b], baby_id, component, offspring.as_ref()));
+        let strength = inherited_strength(world, [a, b], baby_id);
         let inherited = Inherited {
-            group: coat.as_deref(),
+            groups: [coat.as_deref(), marks.as_deref(), strength.as_deref()],
             owner,
         };
         let baby = match spawn_offspring(world, baby_id, position, inherited) {
@@ -180,6 +191,7 @@ fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) 
         genetics::inherit(world, [a, b], baby);
         pets::inherit_colour(world, [a, b], baby);
         trust::born_to(world, baby, &feeders);
+        crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
     }
     true
 }
@@ -212,47 +224,107 @@ pub fn surroundings_suit(world: &World, mob: Entity, config: &BreedableConfig) -
     })
 }
 
-/// The component group a baby takes its `minecraft:variant` from: the one a
-/// random parent wears, unless the roll falls below `mutation` and the baby
+/// The component group a baby takes its look (`component`: its
+/// `minecraft:variant` or `minecraft:mark_variant`) from: the one a random
+/// parent wears, unless the roll falls below the mutation chance. A mutated
+/// baby gets any group of the range `mutation_strategy` `random` gives, or
 /// draws its own when it is born. The baby wears it before `entity_born`, as
 /// that event asks whether the rabbit already has a variant.
-fn inherited_variant(
+fn inherited_look(
     world: &mut World,
     parents: [Entity; 2],
-    mutation: f32,
-) -> Option<std::sync::Arc<str>> {
-    let groups = parents.map(|parent| variant_group(world, parent));
+    baby_id: &str,
+    component: ActorComponent,
+    config: Option<&OffspringConfig>,
+) -> Option<Arc<str>> {
+    let (mutation, random) = match (config, component) {
+        (None, _) => (0.0, None),
+        (Some(config), ActorComponent::MarkVariant) => (
+            config.mark_mutation,
+            config.random_variants.map(|[_, marks]| marks),
+        ),
+        (Some(config), _) => (
+            config.variant_mutation,
+            config.random_variants.map(|[coats, _]| coats),
+        ),
+    };
+    let groups = parents.map(|parent| worn_look(world, parent, component));
     if groups.iter().all(Option::is_none) {
         return None;
     }
     let rng = &mut world.resource_mut::<EntityRandom>().0;
     let [a, b] = groups;
     let inherited = if rng.gen_bool(0.5) { a } else { b };
-    inherited.filter(|_| rng.r#gen::<f32>() >= mutation)
+    if rng.r#gen::<f32>() >= mutation {
+        return inherited;
+    }
+    let (first, last) = random.filter(|(first, last)| first < last)?;
+    let value = rng.gen_range(first..last);
+    let baby = world.resource::<MobRegistry>().get(baby_id)?;
+    look_group(&baby.source, component, value)
 }
 
-/// The component group of `mob` that gives the variant it shows: one that
-/// gives nothing else (`coat_black`), or one it wears that gives more (the
-/// fox's coat comes with what it hunts; that a cub gets both is provisional).
-fn variant_group(world: &World, mob: Entity) -> Option<std::sync::Arc<str>> {
-    let shown = appearance_id(world.get::<EntityMetadata>(mob)?, ids::VARIANT)?;
-    let groups = &world.get::<MobKind>(mob)?.0.source.component_groups;
-    let mut shows = groups.iter().filter(|(_, body)| {
-        body.get(ActorComponent::Variant.name())
-            .and_then(|variant| variant.get("value")?.as_i64())
-            == Some(i64::from(shown))
-    });
-    let state = world.get::<DefinitionState>(mob)?;
-    let worn = |name: &str| {
-        state
-            .group_history()
-            .any(|(group, added)| added && group == name)
+/// The chance that a baby may be one stronger than its roll.
+const STRONGER_THAN_PARENTS: f64 = 0.03;
+
+/// The component group that gives a baby its `minecraft:strength`: a roll up to
+/// the stronger parent's, and now and then one more. Java Edition's rule:
+/// provisional.
+fn inherited_strength(world: &mut World, parents: [Entity; 2], baby_id: &str) -> Option<Arc<str>> {
+    let [a, b] = parents.map(|parent| strength_of(world, parent));
+    let most = a.max(b);
+    if most <= 0 {
+        return None;
+    }
+    let mut random = world.resource_mut::<EntityRandom>();
+    let extra = i32::from(random.0.gen_bool(STRONGER_THAN_PARENTS));
+    let value = random.0.gen_range(1..=most) + extra;
+    let baby = world.resource::<MobRegistry>().get(baby_id)?;
+    let group = |value| look_group(&baby.source, ActorComponent::Strength, value);
+    // Nothing is stronger than the strongest group.
+    group(value).or_else(|| group(value - extra))
+}
+
+/// The component group of `mob` that gives the look it shows: one that gives
+/// nothing else (`coat_black`), or for a coat also one the mob wears that
+/// brings more (the fox's coat comes with what it hunts; that a cub gets both
+/// is provisional). Marks only come alone: the bee's is on the group it dies
+/// by.
+fn worn_look(world: &World, mob: Entity, component: ActorComponent) -> Option<Arc<str>> {
+    let key = match component {
+        ActorComponent::MarkVariant => ids::MARK_VARIANT,
+        _ => ids::VARIANT,
     };
-    shows
-        .clone()
-        .find(|(_, body)| body.len() == 1)
-        .or_else(|| shows.find(|(group, _)| worn(group)))
-        .map(|(group, _)| std::sync::Arc::from(group.as_str()))
+    let shown = appearance_id(world.get::<EntityMetadata>(mob)?, key)?;
+    let source = &world.get::<MobKind>(mob)?.0.source;
+    let alone = look_group(source, component, shown);
+    if alone.is_some() || key == ids::MARK_VARIANT {
+        return alone;
+    }
+    let state = world.get::<DefinitionState>(mob)?;
+    let mut worn = state.group_history().filter(|(_, added)| *added);
+    worn.find(|(group, _)| {
+        let body = source.component_groups.get(*group);
+        body.is_some_and(|body| shows(body, component, shown))
+    })
+    .map(|(group, _)| Arc::from(group))
+}
+
+/// Whether the component group `body` sets `component` to `value`.
+fn shows(body: &BTreeMap<String, Value>, component: ActorComponent, value: i32) -> bool {
+    body.get(component.name())
+        .and_then(|look| look.get("value")?.as_i64())
+        == Some(i64::from(value))
+}
+
+/// The component group of `source` that sets `component` to `value` and
+/// nothing else.
+fn look_group(source: &ActorDefinition, component: ActorComponent, value: i32) -> Option<Arc<str>> {
+    source
+        .component_groups
+        .iter()
+        .find(|(_, body)| body.len() == 1 && shows(body, component, value))
+        .map(|(group, _)| Arc::from(group.as_str()))
 }
 
 /// Copy the named properties from `parent` to `baby` (both must declare
