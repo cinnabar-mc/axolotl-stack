@@ -12,11 +12,13 @@
 //!   kind with the block names exchanged (birch stairs as oak stairs);
 //! - otherwise the state BDS describes the item's stack with
 //!   (`data/measured/item_blocks.json`), put on stone, on a measured soil or
-//!   under stone, and the refusal where the block did not stay in the support
-//!   sweep (`block_updates/support.json`, `soils*.json`);
+//!   under stone (`block_updates/support.json`, `soils*.json`);
 //! - next to a neighbour, the state BDS stored for that block there
 //!   (`connections_blocks.json`, `stairs*.json`, `rails.json`,
 //!   `gate_in_wall.json`).
+//!
+//! Every item is also refused where no state of a block it places stayed in the
+//! support sweep: on stone, beside stone over air or under stone.
 //!
 //! What nothing measures is named here and never compared with our own
 //! choice: [`UNMEASURED`] states, [`ONLY_REFUSED`] items, the items BDS does
@@ -48,44 +50,54 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::world::rules::{Difficulty, GameRules};
 
-/// Items named like a block that place nothing: air, and the harvested
-/// wheat and beetroot (their crops grow from seeds).
-const PLACES_NOTHING: &[&str] = &["air", "beetroot", "wheat"];
+/// Items named like a crop that place nothing: the harvested wheat and
+/// beetroot. The crops are planted from their seeds (captured), and BDS
+/// describes these two stacks with no block; no click with them is captured.
+const PLACES_NOTHING: &[&str] = &["beetroot", "wheat"];
 
 /// Items whose click does not answer as the evidence says, and how; their
 /// `block_placer` rows are `partial` with the same gap.
 const DIFFERS: &[(&str, &str)] = &[
-    ("big_dripleaf", "placed on stone, where BDS's does not stay"),
+    ("beetroot", "plants the crop on farmland"),
+    (
+        "big_dripleaf",
+        "placed on stone and over air, where BDS's does not stay",
+    ),
     (
         "brown_mushroom",
-        "placed in daylight on soils BDS refuses (no light levels)",
+        "placed over air and in daylight on soils BDS refuses (no light levels)",
     ),
     (
         "chorus_flower",
-        "placed on stone, where BDS's does not stay",
+        "placed on stone and over air, where BDS's does not stay",
     ),
-    ("chorus_plant", "placed on stone, where BDS's does not stay"),
+    (
+        "chorus_plant",
+        "placed on stone and over air, where BDS's does not stay",
+    ),
     (
         "pale_moss_carpet",
         "placed over air, where BDS's does not stay",
     ),
     (
         "pointed_dripstone",
-        "stored standing (`hanging` off) under a block",
+        "stored standing (`hanging` off) under a block, and placed over air",
     ),
     (
         "red_mushroom",
-        "placed in daylight on stone, where BDS's does not stay (no light levels)",
+        "placed over air and in daylight on stone, where BDS's does not stay (no light levels)",
     ),
+    ("scaffolding", "placed over air, where BDS's does not stay"),
     ("seagrass", "placed over air, where BDS's does not stay"),
     (
         "sulfur_spike",
-        "stored standing (`hanging` off) under a block",
+        "stored standing (`hanging` off) under a block, and placed over air",
     ),
     (
         "twisting_vines",
         "placed over air, where BDS's does not stay",
     ),
+    ("wheat", "plants the crop on farmland"),
 ];
 
 /// Items the evidence only shows being refused: no capture places them, and
@@ -160,6 +172,8 @@ const UNMEASURED: &[(&[&str], &[&str])] = &[
     // Placed cave vines get a random age; these were not captured.
     (&["twisting_vines_age"], &["twisting_vines"]),
     (&["weeping_vines_age"], &["weeping_vines"]),
+    // On in the stack; what a click stores was not captured.
+    (&["hanging"], &["suspicious_gravel", "suspicious_sand"]),
     (&["tip"], &["pale_hanging_moss"]),
 ];
 
@@ -532,12 +546,11 @@ fn placers() -> BTreeSet<&'static str> {
         .collect()
 }
 
-/// The placers a player can hold on BDS and that place something.
+/// The placers a player can hold on BDS.
 fn held_placers() -> Vec<&'static str> {
-    let left_out: BTreeSet<&str> = NOT_GIVEN.iter().chain(PLACES_NOTHING).copied().collect();
     placers()
         .into_iter()
-        .filter(|id| !left_out.contains(bare(id)))
+        .filter(|id| *id != "minecraft:air" && !NOT_GIVEN.contains(&bare(id)))
         .collect()
 }
 
@@ -881,14 +894,11 @@ fn like_its_kind(item: &str, kind: &Kind) -> Vec<Click> {
         .collect()
 }
 
-/// What a block needs to stay, from the support sweep.
+/// Where the support sweep shows a block staying.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stays {
-    Anywhere,
-    /// With the block below it.
-    OnBlocks,
-    /// With the block above it.
-    UnderBlocks,
+    OnStone,
+    UnderStone,
     /// Not on stone: it went at the first change beside it.
     OnSoil,
 }
@@ -905,11 +915,10 @@ fn stays(block: &str, placed: u32) -> (Stays, bool) {
     // Null when the block never went.
     let left = row[3][1].as_str();
     let stays = match (first, last) {
-        (None, None) => Stays::Anywhere,
+        (None, None) | (Some("down"), Some("down")) => Stays::OnStone,
         // Farmland and grass paths turn into dirt under the stone above them.
-        (Some(_), _) if left == Some("minecraft:dirt") => Stays::Anywhere,
-        (Some("down"), Some("down")) => Stays::OnBlocks,
-        (Some("up"), Some("up")) => Stays::UnderBlocks,
+        (Some(_), _) if left == Some("minecraft:dirt") => Stays::OnStone,
+        (Some("up"), Some("up")) => Stays::UnderStone,
         _ => Stays::OnSoil,
     };
     (stays, left == Some("minecraft:water"))
@@ -931,74 +940,190 @@ fn soil(block: &str) -> Option<u32> {
     Some(state(soil[0].as_str().unwrap(), &soil[1]))
 }
 
-/// `item` placed with the state its stack describes where its block stays,
-/// and refused where it does not.
+/// `item` placed with the state its stack describes where its block stays.
 fn as_described(item: &str) -> Vec<Click> {
     let block = entry(item);
     let placed = stack_state(item, item);
     let stone = state("minecraft:stone", &json!({}));
-    let air = state("minecraft:air", &json!({}));
-    let count = items::get(item).unwrap().max_stack_size.min(16);
-    let click = |name: &str, setup: &[(IVec3, u32)], spot: Spot, at: IVec3, used: bool| {
-        let mut want = vec![(at, if used { placed } else { air })];
-        // The other half of the tall plants whose lower half does not stand
-        // alone (`halves.json`).
-        if used
-            && name == "on its soil"
-            && let Some(upper) =
-                block.with_state_value(placed, "upper_block_bit", StateValue::Byte(1))
-        {
-            want.push((at + IVec3::Y, upper));
-        }
-        Click {
-            name: name.to_owned(),
-            setup: setup.to_vec(),
-            spot,
-            count,
-            used,
-            want: Want::Blocks(want),
-            unmeasured: unmeasured(item),
-        }
+    let click = |name: &str, setup: (IVec3, u32), spot: Spot| Click {
+        name: name.to_owned(),
+        setup: vec![setup],
+        spot,
+        count: items::get(item).unwrap().max_stack_size.min(16),
+        used: true,
+        want: Want::Blocks(vec![(IVec3::Y, placed)]),
+        unmeasured: unmeasured(item),
     };
-    let on_stone = [(IVec3::ZERO, stone)];
-    let wall = [(IVec3::ZERO, stone), (IVec3::Y, stone)];
     let (stays, in_water) = stays(item, placed);
-    let mut clicks = Vec::new();
     match stays {
         Stays::OnSoil => {
-            if let Some(soil) = soil(item) {
-                let soil = [(IVec3::ZERO, soil)];
-                clicks.push(click("on its soil", &soil, ON_TOP, IVec3::Y, true));
+            let Some(soil) = soil(item) else {
+                return Vec::new();
+            };
+            let mut click = click("on its soil", (IVec3::ZERO, soil), ON_TOP);
+            // The other half of the tall plants whose lower half does not
+            // stand alone (`halves.json`).
+            if let Some(upper) =
+                block.with_state_value(placed, "upper_block_bit", StateValue::Byte(1))
+            {
+                click.want = Want::Blocks(vec![(IVec3::Y, placed), (IVec3::new(0, 2, 0), upper)]);
             }
-            clicks.push(click("on stone", &on_stone, ON_TOP, IVec3::Y, false));
+            vec![click]
         }
-        Stays::UnderBlocks => {
-            let ceiling = [(IVec3::new(0, 2, 0), stone)];
-            clicks.push(click("under stone", &ceiling, UNDER_BLOCK, IVec3::Y, true));
-            // A block that can also stand (dripstone) is not refused there.
-            if !property(block, "hanging") {
-                clicks.push(click("on stone", &on_stone, ON_TOP, IVec3::Y, false));
-            }
+        Stays::UnderStone => {
+            vec![click(
+                "under stone",
+                (IVec3::new(0, 2, 0), stone),
+                UNDER_BLOCK,
+            )]
         }
-        Stays::Anywhere | Stays::OnBlocks => {
-            // Where the water plants may go was not measured out of water.
-            if !in_water {
-                clicks.push(click("on stone", &on_stone, ON_TOP, IVec3::Y, true));
+        // Where the water plants may go was not measured out of water.
+        Stays::OnStone if in_water => Vec::new(),
+        Stays::OnStone => vec![click("on stone", (IVec3::ZERO, stone), ON_TOP)],
+    }
+}
+
+/// The one neighbour a block has at a swept spot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Neighbour {
+    Below,
+    /// On any side: the sweep did not turn every state every way round.
+    Beside,
+    Above,
+}
+
+/// Whether the support sweep leaves open that some state of `block` stays
+/// with this `neighbour` alone.
+fn may_stay(block: &str, neighbour: Neighbour) -> bool {
+    let swept = entry(block);
+    // A bed's half was swept without the other one, and went with that.
+    if property(swept, "head_piece_bit") {
+        return true;
+    }
+    SUPPORT.get(block).expect(block).iter().any(|row| {
+        let (forward, backward) = (&row[3], &row[4]);
+        let (Some(first), Some(last)) = (forward[0].as_str(), backward[0].as_str()) else {
+            return true;
+        };
+        // Turned into another block (farmland, live coral), or fell: a block
+        // that lost its hold leaves its item.
+        let turned = !matches!(
+            forward[1].as_str(),
+            Some("minecraft:air" | "minecraft:water")
+        );
+        let fell = swept.data.falling
+            && [forward, backward]
+                .iter()
+                .all(|way| way[2].as_array().unwrap().is_empty());
+        if turned || fell {
+            return true;
+        }
+        match (first, last) {
+            // The way forward takes the floor last: nothing else held it.
+            ("down", _) => neighbour == Neighbour::Below,
+            ("up", "up") => neighbour == Neighbour::Above,
+            ("east" | "west" | "south" | "north", _) if first == last => {
+                neighbour == Neighbour::Beside
             }
-            // A gravity block falls instead of being refused.
-            if stays == Stays::OnBlocks && !block.data.falling {
-                let beside = IVec3::new(1, 1, 0);
-                clicks.push(click(
-                    "beside stone, over air",
-                    &wall,
-                    ON_EAST_FACE,
-                    beside,
-                    false,
-                ));
+            // At the first change: a plant off its soil, or a half of a door
+            // or tall plant without the other (`halves.json`: the two go with
+            // the floor under them).
+            _ => false,
+        }
+    })
+}
+
+/// The blocks these clicks put down, or `item`'s own when none does.
+fn placed_blocks(item: &str, clicks: &[Click]) -> BTreeSet<&'static str> {
+    let name = |state: u32| {
+        let block = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+        block.string_id.as_str()
+    };
+    let mut placed = BTreeSet::new();
+    for click in clicks.iter().filter(|click| click.used) {
+        let Want::Blocks(blocks) = &click.want else {
+            continue;
+        };
+        for &(at, block) in blocks {
+            let before = click.setup.iter().rev().find(|(pos, _)| *pos == at);
+            let before = before.map_or_else(|| floor(at.y), |(_, block)| *block);
+            if name(block) != "minecraft:air" && name(block) != name(before) {
+                placed.insert(name(block));
             }
         }
     }
-    clicks
+    if placed.is_empty() {
+        placed.insert(entry(item).string_id.as_str());
+    }
+    placed
+}
+
+/// `item` refused where the support sweep keeps no state of the blocks its
+/// other clicks, `known`, put down; not where one of those places it on stone
+/// (a door, swept a half at a time).
+fn refused_by_the_sweep(item: &str, known: &[Click]) -> Vec<Click> {
+    let stone = state("minecraft:stone", &json!({}));
+    let air = state("minecraft:air", &json!({}));
+    let above = IVec3::new(0, 2, 0);
+    let blocks = placed_blocks(item, known);
+    [
+        (
+            "refused on stone",
+            vec![(IVec3::ZERO, stone)],
+            ON_TOP,
+            IVec3::Y,
+            Neighbour::Below,
+        ),
+        (
+            "refused beside stone, over air",
+            vec![(IVec3::ZERO, stone), (IVec3::Y, stone)],
+            ON_EAST_FACE,
+            IVec3::new(1, 1, 0),
+            Neighbour::Beside,
+        ),
+        (
+            "refused under stone",
+            vec![(above, stone)],
+            UNDER_BLOCK,
+            IVec3::Y,
+            Neighbour::Above,
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, _, spot, _, neighbour)| {
+        let placed_there = known.iter().any(|click| {
+            click.used
+                && click.spot.face == spot.face
+                && click.setup.contains(&(click.spot.clicked, stone))
+        });
+        !placed_there && !blocks.iter().any(|block| may_stay(block, *neighbour))
+    })
+    .map(|(name, setup, spot, at, _)| Click {
+        name: name.to_owned(),
+        setup,
+        spot,
+        count: items::get(item).unwrap().max_stack_size.min(16),
+        used: false,
+        want: Want::Blocks(vec![(at, air)]),
+        unmeasured: &[],
+    })
+    .collect()
+}
+
+/// `item` clicked onto the farmland its seeds are planted on.
+fn onto_farmland(item: &str) -> Click {
+    Click {
+        name: "onto farmland".to_owned(),
+        setup: vec![(
+            IVec3::ZERO,
+            state("minecraft:farmland", &json!({"moisturized_amount": 7})),
+        )],
+        spot: ON_TOP,
+        count: items::get(item).unwrap().max_stack_size.min(16),
+        used: false,
+        want: Want::Blocks(vec![(IVec3::Y, state("minecraft:air", &json!({})))]),
+        unmeasured: &[],
+    }
 }
 
 /// `item` placed on the floor beside the neighbours BDS was measured with.
@@ -1102,6 +1227,9 @@ fn known_from_its_stack(item: &str) -> bool {
 
 /// Every click the evidence covers for `item`.
 fn clicks(item: &str) -> Vec<Click> {
+    if PLACES_NOTHING.contains(&bare(item)) {
+        return vec![onto_farmland(item)];
+    }
     let mut clicks: Vec<Click> = captures(item)
         .iter()
         .map(|case| from_capture(case, item, &str::to_owned))
@@ -1113,6 +1241,7 @@ fn clicks(item: &str) -> Vec<Click> {
         clicks.extend(as_described(item));
     }
     clicks.extend(beside_neighbours(item));
+    clicks.extend(refused_by_the_sweep(item, &clicks));
     clicks
 }
 
@@ -1405,6 +1534,7 @@ fn the_items_without_placement_evidence_are_named() {
     let only_refused: Vec<&str> = items
         .iter()
         .copied()
+        .filter(|item| !PLACES_NOTHING.contains(&bare(item)))
         .filter(|item| !clicks(item).iter().any(|click| click.used))
         .collect();
     assert_eq!(
