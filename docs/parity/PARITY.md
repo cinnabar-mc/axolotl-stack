@@ -1695,11 +1695,11 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 **bidirectional**
 
-- `ActorEventPacket`: of the 16 kinds of actor events BDS sent in 377 recordings five are not sent: a witch's magic (24, 8 times), drinking a potion (29, once) or milk (78, once), and the dragon's breath (68) and death (37), which the dragon's lane has; of the events a client sends only its bites while it eats or drinks reach its viewers, whether BDS passes them on is not measured (BDS itself sends an eating player none)
+- `ActorEventPacket`: of the 16 kinds of actor events BDS sent in 377 recordings one is not sent: a witch's magic (24), always the second of six witches 18 ticks after it appeared, for a reason the recordings do not show; of the events a client sends only its bites while it eats or drinks reach its viewers, whether BDS passes them on is not measured (BDS itself sends an eating player none)
 - `ActorPickRequestPacket`: the survival reach is not measured (the creative 14 blocks is used)
 - `AnimatePacket`: client swings are relayed to nearby players (other client actions are not, as BDS); the server sends critical hits, waking and the swing of a tool used on a block, of using a mob and of opening a trade; whether somebody watching a rower is sent anything is not measured (the rower is sent nothing)
-- `BlockActorDataPacket`: sent for containers, jukeboxes, crafters, signs and the blocks BDS announces with a default actor; a client's edit is read for the sign it has open only: the actors of command, structure and jigsaw blocks and of beacons are neither sent nor edited
-- `BookEditPacket`: the attribute and full actor-data resend BDS sends on every use of a book on air is not sent (unastar's player actor data does not match BDS's whole list); it only repeats what the client has
+- `BlockActorDataPacket`: the actors of jigsaw blocks are neither sent nor edited, nor is an enchanting table's sent; the editors of command and structure blocks have packets of their own, and any other edit of a client than of the sign it has open is ignored (what BDS does with one is not measured)
+- `BookEditPacket`: BDS also sends six block updates, before the attributes, when a book without pages is opened (three of three times; none with a book that has pages); they are not sent, as the committed capture keeps their order and not which blocks they name
 - 19 more partial rows with other gaps (see [protocol.toml](protocol.toml))
 - missing: `AutomationClientConnectPacket`, `SubClientLoginPacket`
 
@@ -1756,6 +1756,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a skin over 128 KiB is plain in the player lists of a join and follows in this packet: `PlayerSkinPacket`
 - a sub-chunk is one blob with its block actors, sent as an id beside an empty payload and its height maps (Mojang's sub-chunk notes; not recorded): `ClientCacheStatusPacket`
 - a swing whose source is over 64 bytes is ignored: `AnimatePacket`
+- a trader's drink sends its event two ticks before its effects (each recorded once): `ActorEventPacket`
 - an NPC's commands run at the level gamedirectors, as the NPC: `NpcRequestPacket`
 - an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`
 - an answer needs the NPC within reach if the player used it, in the player's send range if a command opened it: `NpcRequestPacket`

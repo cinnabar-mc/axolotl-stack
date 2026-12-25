@@ -7,8 +7,9 @@
 //!   `FREEZING_EFFECT_STRENGTH` (BDS 1.26.51, `powder_snow_10` in
 //!   `testdata/bds-1.26.51-movement.json`). Frozen through, it is hurt every
 //!   [`FREEZE_DAMAGE_INTERVAL`] ticks. It thaws outside, and any leather armour
-//!   keeps it warm. BDS also slows it; that is not done here, since the
-//!   movement simulation does not know it yet.
+//!   keeps it warm. The colder it is the slower it walks: its movement attribute
+//!   carries the `Freeze effect` modifier a mob's does
+//!   (`server::game::attributes`), and the movement simulation the same speed.
 //! - **A sweet berry bush** with thorns pricks a player that moves in it.
 //! - **A cactus** hurts whoever reaches into its block, from above too: its box
 //!   is smaller than the block.
