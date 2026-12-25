@@ -1,0 +1,8 @@
+{"method":"sweep.py scenarios --family light_emitters (tools/bds-sweep/light.py) at midnight, `randomtickspeed` 128 for 1200 ticks, every cell sealed in stone, four cells a case.","row":"[the emitter, the light left at the wheat if its neighbour has one less than it emits, growth of each wheat]","rows":[
+["glowstone",8,[0,0,0,0]],
+["glowstone",9,[7,3,7,7]],
+["light_block_15",8,[0,0,0,0]],
+["light_block_15",9,[3,5,7,6]],
+["sea_lantern",8,[0,0,0,0]],
+["sea_lantern",9,[7,5,7,3]]
+]}

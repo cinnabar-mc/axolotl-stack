@@ -1389,9 +1389,6 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::ChargeAttack => self.charge_can_continue(),
             Goal::LeapAtTarget => !self.body.on_ground,
             Goal::Leash => self.leash_can_continue(),
-            // Taking, placing, trading and teleporting are done the tick they
-            // start.
-            Goal::TakeBlock | Goal::PlaceBlock | Goal::Barter | Goal::TeleportToOwner => false,
             Goal::MoveTowardsTarget => self.approach_can_continue(),
             Goal::TargetWhenPushed => self.pushed_can_continue(),
             Goal::RaidGarden => self.raid_can_continue(),
@@ -1415,6 +1412,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_continue(),
             Goal::SendEvent => self.send_event_can_continue(),
+            // Taking, placing, trading and teleporting are done the tick they
+            // start.
+            Goal::TakeBlock | Goal::PlaceBlock | Goal::Barter | Goal::TeleportToOwner => false,
             Goal::StayWhileSitting => self.sitting() && !self.breeds_sitting(),
             Goal::FollowOwner => self.follow_owner_can_continue(),
             Goal::OwnerHurtByTarget => self.owner_hurt_by_can_continue(),

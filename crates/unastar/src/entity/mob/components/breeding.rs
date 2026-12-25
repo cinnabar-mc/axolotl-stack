@@ -9,7 +9,6 @@ use unastar_data::actor_components::body::{
     self, BreedItem, BreedsWith, FeedItem, InheritedProperties, MutationStrategy, VariantInterval,
 };
 use unastar_data::actor_components::provisional::BREEDABLE_MUTATION_FACTOR;
-
 use unastar_rules::filter::Filter;
 
 use super::common::{
@@ -35,8 +34,6 @@ pub enum BreedingError {
     Item(#[from] ItemNameError),
     #[error(transparent)]
     Event(#[from] SelfEventError),
-    #[error(transparent)]
-    Filter(#[from] FilterError),
 }
 
 impl ComponentError for BreedingError {}

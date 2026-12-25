@@ -114,7 +114,7 @@ fn has_state(palette: &BlockPalette, id: u32, key: &str) -> bool {
 }
 
 /// The state of `id`'s block equal to `id` except `key = value`.
-pub(super) fn with_state(
+pub(in crate::emit::features) fn with_state(
     palette: &BlockPalette,
     origin: &str,
     id: u32,

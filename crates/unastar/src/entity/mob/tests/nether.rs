@@ -57,6 +57,20 @@ fn at(x: f64) -> DVec3 {
     DVec3::new(x, SURFACE, 0.5)
 }
 
+/// In a creative player's reach of the mobs a test feeds.
+const NEAR: DVec3 = DVec3::new(2.5, SURFACE, 4.5);
+/// Too far for a piglin to see a player without gold.
+const FAR: DVec3 = DVec3::new(28.5, SURFACE, 0.5);
+
+/// The player uses what it holds on `mob` from two blocks away, and is out of
+/// its sight again before anything ticks.
+fn offer(a: &mut Arena, mob: Entity) {
+    let feet = a.feet(mob);
+    a.move_player(feet + DVec3::X * 2.0);
+    a.interact(mob);
+    a.move_player(FAR);
+}
+
 fn flag(a: &mut Arena, mob: Entity, index: u32) -> bool {
     a.world()
         .get::<ActorFlags>(mob)
@@ -280,6 +294,7 @@ fn an_outnumbered_hoglin_flees_hunting_piglins() {
 #[test]
 fn hoglins_breed_on_crimson_fungus_unless_they_rest() {
     let mut a = floor(205, Difficulty::Normal, GameMode::Creative);
+    a.move_player(NEAR);
     let parents = [at(0.5), at(3.5)].map(|feet| settled(&mut a, HOGLIN, feet));
     a.hold("minecraft:crimson_fungus", 8);
     let escaped = |a: &mut Arena, mob: Entity| {
@@ -405,11 +420,11 @@ fn a_converted_piglin_keeps_what_it_took_and_stays() {
 #[test]
 fn a_piglin_trades_for_a_gold_ingot_after_eight_seconds() {
     let mut a = floor(207, Difficulty::Normal, GameMode::Survival);
-    a.move_player(at(28.5));
+    a.move_player(FAR);
     let piglin = settled(&mut a, PIGLIN, at(0.5));
     a.hold(GOLD, 3);
     a.packets();
-    a.interact(piglin);
+    offer(&mut a, piglin);
     assert_eq!(held(&mut a, 0).count, 2, "one ingot is used");
     assert!(flag(&mut a, piglin, actor_flags::ADMIRING));
     let hand = |a: &mut Arena| {
@@ -417,7 +432,7 @@ fn a_piglin_trades_for_a_gold_ingot_after_eight_seconds() {
         gear.get(GearSlot::Offhand).item_id().to_owned()
     };
     assert_eq!(hand(&mut a), GOLD);
-    a.interact(piglin);
+    offer(&mut a, piglin);
     assert_eq!(held(&mut a, 0).count, 2, "it is busy");
     a.ticks(158);
     assert!(a.take_drops().is_empty(), "too early");
@@ -426,7 +441,7 @@ fn a_piglin_trades_for_a_gold_ingot_after_eight_seconds() {
     assert!(!a.take_drops().is_empty(), "nothing traded");
     assert!(!flag(&mut a, piglin, actor_flags::ADMIRING));
     assert_ne!(hand(&mut a), GOLD);
-    a.interact(piglin);
+    offer(&mut a, piglin);
     assert_eq!(held(&mut a, 0).count, 1, "it trades again");
 }
 
@@ -437,13 +452,13 @@ fn a_piglin_trades_for_a_gold_ingot_after_eight_seconds() {
 #[test]
 fn piglins_refuse_trades_they_should_not_make() {
     let mut a = floor(208, Difficulty::Normal, GameMode::Survival);
-    a.move_player(at(28.5));
+    a.move_player(FAR);
     a.hold(GOLD, 3);
     let baby = a.spawn(PIGLIN, at(-6.5), true);
     let brute = settled(&mut a, BRUTE, at(-3.5));
     let piglin = settled(&mut a, PIGLIN, at(0.5));
     for mob in [baby, brute] {
-        a.interact(mob);
+        offer(&mut a, mob);
         assert_eq!(held(&mut a, 0).count, 3);
     }
     let player = a.player;
@@ -456,14 +471,14 @@ fn piglins_refuse_trades_they_should_not_make() {
             by_player: true,
         });
     };
-    a.interact(piglin);
+    offer(&mut a, piglin);
     assert_eq!(held(&mut a, 0).count, 2);
     a.ticks(5);
     hurt(&mut a, piglin);
     a.ticks(170);
     assert!(a.world().get::<Admiring>(piglin).is_none());
     assert!(a.take_drops().is_empty(), "a hurt piglin traded");
-    a.interact(piglin);
+    offer(&mut a, piglin);
     assert_eq!(held(&mut a, 0).count, 2, "hurt 170 ticks ago");
     // A sword's Fire Aspect: its last hurt is the fire, which no one deals.
     let tick = a.world().resource::<TickCounter>().current;
@@ -476,7 +491,7 @@ fn piglins_refuse_trades_they_should_not_make() {
         },
         LastPlayerHit { tick },
     ));
-    a.interact(piglin);
+    offer(&mut a, piglin);
     assert_eq!(held(&mut a, 0).count, 2, "it burns from the player's hit");
     a.world()
         .entity_mut(piglin)
@@ -484,10 +499,10 @@ fn piglins_refuse_trades_they_should_not_make() {
     let ingot = world_stack(a.world(), GOLD, 1).unwrap();
     a.world().entity_mut(player).insert(OffhandSlot(ingot));
     a.hold("minecraft:dirt", 5);
-    a.interact(piglin);
+    offer(&mut a, piglin);
     assert_eq!(held(&mut a, 0).count, 5, "dirt bought something");
     a.hold("minecraft:golden_sword", 1);
-    a.interact(piglin);
+    offer(&mut a, piglin);
     assert_eq!(held(&mut a, 0).count, 1, "it took the sword for nothing");
     assert!(a.world().get::<Admiring>(piglin).is_none());
 }
@@ -497,15 +512,15 @@ fn piglins_refuse_trades_they_should_not_make() {
 #[test]
 fn a_reloaded_piglin_finishes_its_trade() {
     let mut a = floor(220, Difficulty::Normal, GameMode::Survival);
-    a.move_player(at(28.5));
+    a.move_player(FAR);
     let piglin = settled(&mut a, PIGLIN, at(0.5));
     a.hold(GOLD, 2);
-    a.interact(piglin);
+    offer(&mut a, piglin);
     a.ticks(5);
     a.world().entity_mut(piglin).remove::<Admiring>();
     a.ticks(5);
     assert!(!a.take_drops().is_empty(), "nothing traded");
-    a.interact(piglin);
+    offer(&mut a, piglin);
     assert_eq!(held(&mut a, 0).count, 0, "it takes the next ingot");
 }
 
@@ -866,6 +881,7 @@ fn hurt_babies_panic() {
 #[test]
 fn a_baby_hoglin_follows_an_adult_and_grows_up_on_fungus() {
     let mut a = floor(219, Difficulty::Normal, GameMode::Creative);
+    a.move_player(NEAR);
     let adult = settled(&mut a, HOGLIN, at(0.5));
     let baby = a.spawn(HOGLIN, at(7.5), true);
     settle(&mut a, baby);

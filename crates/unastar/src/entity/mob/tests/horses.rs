@@ -1079,8 +1079,8 @@ fn storms_now_and_then_leave_a_trap() {
     let share = f64::from(regional_difficulty(world)) * 0.01;
     assert!(share > 0.01);
     let mut rng = rand::rngs::StdRng::seed_from_u64(4);
-    let strikes = 6_000;
-    let mut left = 0;
+    let strikes = 6_000_i32;
+    let mut left = 0_i32;
     for _ in 0..strikes {
         if trap::left_by_storm(world, HERE, &mut rng) {
             left += 1;

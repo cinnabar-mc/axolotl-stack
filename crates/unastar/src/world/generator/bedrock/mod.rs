@@ -88,6 +88,29 @@ impl Pass {
     ];
 }
 
+/// A compiled feature rule (`generated::RULES`).
+#[derive(Debug, Clone, Copy)]
+pub struct RuleInfo {
+    pub identifier: &'static str,
+    /// Feature the rule places.
+    pub places: &'static str,
+    pub pass: Pass,
+    /// Numeric ids of the biomes it runs in, as a bit mask (see [`BiomeSet`]).
+    pub biomes: [u64; 4],
+}
+
+/// No compiled feature or rule has the requested identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnknownIdentifier;
+
+impl std::fmt::Display for UnknownIdentifier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("no compiled feature or feature rule has this identifier")
+    }
+}
+
+impl std::error::Error for UnknownIdentifier {}
+
 /// Set of numeric biome ids (`< 256`) present in a chunk.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BiomeSet([u64; 4]);
