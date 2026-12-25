@@ -5,6 +5,7 @@
 //! - World generator/bounds settings
 //! - Spawn rules (including optional previous-position spawning)
 
+use crate::protection::GameplayConfig;
 use crate::server::ServerConfig;
 use crate::world::WorldConfig;
 use serde::{Deserialize, Serialize};
@@ -95,7 +96,7 @@ impl UnastarConfig {
             default_gamemode: self.server.default_gamemode,
             difficulty: self.server.difficulty,
             block_network_ids: self.server.block_network_ids,
-            block_breaking: self.gameplay.block_breaking,
+            protection: self.gameplay.resolve(),
             operators: self.server.operators.clone(),
             online_mode: self.server.online_mode,
             allow_list: self.server.allow_list,
@@ -138,6 +139,7 @@ impl UnastarConfig {
                  console while the player is online; {kept}"
             ));
         }
+        self.gameplay.validate()?;
         if !(1..=9).contains(&self.server.compression_level) {
             return Err("`server.compression_level` must be 1..=9".into());
         }
@@ -254,16 +256,6 @@ impl Default for ServerConfigFile {
     }
 }
 
-/// Gameplay rules where unastar offers a choice besides BDS's behaviour.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct GameplayConfig {
-    /// Survival block breaking: "guarded" (default; at most one input of
-    /// progress per server tick, and the progress begins again when the
-    /// block changes) or "bds" (exactly BDS 1.26.51).
-    pub block_breaking: crate::server::config::BlockBreaking,
-}
-
 /// Saving while the server runs (`crate::server::autosave`). Both values are
 /// unastar's own, not BDS's (docs/decisions/0073-autosave-in-budgeted-passes.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -318,6 +310,15 @@ pub struct SpawnLocation {
     pub z: f32,
     pub yaw: f32,
     pub pitch: f32,
+}
+
+impl SpawnLocation {
+    /// Whether every number is one a player can be put at.
+    pub fn is_finite(&self) -> bool {
+        [self.x, self.y, self.z, self.yaw, self.pitch]
+            .iter()
+            .all(|n| n.is_finite())
+    }
 }
 
 impl Default for SpawnLocation {

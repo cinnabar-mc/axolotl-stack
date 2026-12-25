@@ -77,6 +77,7 @@ mod copper;
 mod crafter;
 mod dispenser;
 pub(crate) mod golem;
+mod lid;
 mod shulker;
 
 pub(crate) use actors::{carried_signal, unpack_carried};
@@ -110,6 +111,8 @@ pub struct BlockContainers {
     firing: BTreeMap<u64, BTreeSet<[i32; 3]>>,
     /// Crafters that show they crafted, by the tick they are done.
     crafting: BTreeMap<u64, BTreeSet<[i32; 3]>>,
+    /// Shulker boxes whose lid is on its way up.
+    opening: lid::Opening,
     /// The actors and items hoppers reach.
     nearby: actors::Nearby,
 }
@@ -669,6 +672,12 @@ fn set_lid(world: &mut World, kind: ContainerKind, lid: IVec3, open: bool) {
     let data = wire_block(world, runtime_id);
     if kind == ContainerKind::ShulkerBox {
         queue_sound(world, shulker::lid_sound_delay(open), centre, name, data);
+        let mut containers = world.resource_mut::<BlockContainers>();
+        if open {
+            containers.opening.insert(lid, 0);
+        } else {
+            containers.opening.remove(&lid);
+        }
     } else {
         play_sound(world, centre, name, data);
     }
@@ -1347,6 +1356,7 @@ pub fn tick_block_containers(world: &mut World) {
     };
     play_due_sounds(world);
     copper::match_halves(world);
+    lid::tick(world);
     dispenser::fire_due(world, tick);
     crafter::finish_due(world, tick);
     let ticking: Vec<IVec3> = world

@@ -144,6 +144,27 @@ fn a_cool_sea_spawns_schools_of_cod_and_salmon_and_squids() {
     );
 }
 
+/// The drowned's spawn rule for the ocean: groups under water in the dark,
+/// none on peaceful.
+#[test]
+fn a_night_sea_spawns_groups_of_drowned_unless_it_is_peaceful() {
+    for (difficulty, spawns) in [(Difficulty::Easy, true), (Difficulty::Peaceful, false)] {
+        let (mut server, mut rx) = sea("minecraft:ocean", 4, 6, 14);
+        let world = server.ecs.world_mut();
+        *world.resource_mut::<Difficulty>() = difficulty;
+        world.resource_mut::<WorldTime>().ticks = MIDNIGHT;
+        let mut groups = herds(&mut server, &mut rx, 400);
+        groups.retain(|herd| herd.identifier == "minecraft:drowned");
+        assert_eq!(!groups.is_empty(), spawns, "{difficulty:?}");
+        for group in &groups {
+            assert!((1..=4).contains(&group.looks.len()));
+            assert_eq!(group.feet.y, f64::from(GROUND_Y + 1), "on the sea floor");
+        }
+        let largest = groups.iter().map(|group| group.looks.len()).max();
+        assert!(!spawns || largest >= Some(2), "{largest:?}");
+    }
+}
+
 #[test]
 fn a_warm_sea_spawns_tropical_fish_that_look_alike_and_pufferfish() {
     let (mut server, mut rx) = sea("minecraft:warm_ocean", 6, 6, 12);

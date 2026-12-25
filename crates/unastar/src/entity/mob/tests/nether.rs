@@ -31,15 +31,15 @@ use crate::entity::mob::combat::melee::melee_attack;
 use crate::entity::mob::components::prioritized;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{
-    AttackCooldown, EnvironmentSensorConfig, GoHomeGoal, Home, KnockbackPower, OnTargetAcquired,
-    RandomLookAroundGoal, RandomStrollGoal,
+    AttackCooldown, EnvironmentSensorConfig, FindMountGoal, GoHomeGoal, Home, KnockbackPower,
+    OnTargetAcquired, RandomLookAroundGoal, RandomStrollGoal,
 };
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{GearSlot, MobEquipment, PendingEquip};
 use crate::entity::mob::life::celebrate::Celebrating;
 use crate::entity::mob::state::{AttackTarget, Dead, InLove, LastHurt, LastPlayerHit, Persistent};
 use crate::entity::mob::*;
-use crate::entity::riding::{Boarding, Refusal, can_ride, mount};
+use crate::entity::riding::{Boarding, Refusal, can_ride, mount, mount_of};
 use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
 use crate::item::enchant::with_enchantments;
@@ -858,6 +858,81 @@ fn hurt_adults_turn_on_their_attacker() {
             a.ticks(1);
         }
     }
+}
+
+/// `on_target_acquired`, `angry`: a hurt adult is angry while it has its
+/// attacker, sounds so, and passes the anger on: a hoglin when it turns angry
+/// (`broadcast_anger`), a brute when it is hit
+/// (`broadcast_anger_on_being_attacked`). Both calm when the attacker is gone.
+#[test]
+fn hurt_hoglins_and_brutes_are_angry_and_pass_it_on() {
+    for identifier in [HOGLIN, BRUTE] {
+        let mut a = floor(230, Difficulty::Normal, GameMode::Creative);
+        let mob = settled(&mut a, identifier, at(0.5));
+        let kin = settled(&mut a, identifier, at(8.5));
+        let cow = cow(&mut a, at(4.5));
+        a.world().entity_mut(cow).insert(Health::new(10_000.0));
+        a.ticks(5);
+        let angry = |a: &mut Arena| [mob, kin].map(|mob| flag(a, mob, actor_flags::ANGRY));
+        assert_eq!(angry(&mut a), [false, false], "{identifier} unprovoked");
+        a.packets();
+        hurt_by(&mut a, mob, cow);
+        // Past the hurt timer, so that the brute is hit while it is angry.
+        let mut sounded = 0;
+        for tick in 0..30 {
+            if tick == 15 {
+                hurt_by(&mut a, mob, cow);
+            }
+            a.ticks(1);
+            sounded += sounds(&a.packets(), "angry");
+        }
+        assert_eq!(angry(&mut a), [true, true], "{identifier}");
+        assert_eq!(target(&mut a, kin), Some(cow), "{identifier}");
+        assert!(sounded > 0, "{identifier} is silent");
+        a.world().despawn(cow);
+        let calm = until(&mut a, 20, |a| angry(a) == [false, false]);
+        assert!(calm, "{identifier} stays angry");
+    }
+}
+
+/// `behavior.equip_item`, `equip_item`: a piglin wears the iron helmet it
+/// picks up.
+#[test]
+fn a_piglin_wears_the_helmet_it_finds() {
+    let mut a = floor(231, Difficulty::Normal, GameMode::Creative);
+    let piglin = settled(&mut a, PIGLIN, at(0.5));
+    a.world().entity_mut(piglin).insert(MobEquipment::default());
+    let helmet = world_stack(a.world(), "minecraft:iron_helmet", 1).unwrap();
+    spawn_item_drop(a.world(), at(3.5), helmet, None).unwrap();
+    let worn = |a: &mut Arena| {
+        let gear = a.world().get::<MobEquipment>(piglin).unwrap();
+        gear.get(GearSlot::Head).item_id() == "minecraft:iron_helmet"
+    };
+    assert!(until(&mut a, 400, worn), "it goes bareheaded");
+    assert!(a.take_drops().is_empty(), "the helmet is there twice");
+}
+
+/// `behavior.find_mount` of the one baby piglin in ten that looks for a mount:
+/// it walks to a baby hoglin and sits on it.
+#[test]
+fn a_baby_piglin_jockey_mounts_a_baby_hoglin() {
+    let mut a = floor(232, Difficulty::Normal, GameMode::Creative);
+    let piglin = (0..500)
+        .find_map(|_| {
+            let piglin = a.spawn(PIGLIN, at(0.5), true);
+            let jockey = a.world().get::<FindMountGoal>(piglin).is_some();
+            if !jockey {
+                a.world().despawn(piglin);
+            }
+            jockey.then_some(piglin)
+        })
+        .expect("a jockey among 500 baby piglins");
+    settle(&mut a, piglin);
+    let hoglin = a.spawn(HOGLIN, at(5.5), true);
+    settle(&mut a, hoglin);
+    a.world().entity_mut(hoglin).remove::<ai::MobBrain>();
+    let on = |a: &mut Arena| mount_of(a.world(), piglin) == Some(hoglin);
+    assert!(until(&mut a, 1200, on), "it is at {}", a.feet(piglin));
 }
 
 /// `behavior.panic`: a hurt baby of each kind runs.

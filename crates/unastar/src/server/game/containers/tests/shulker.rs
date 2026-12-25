@@ -501,3 +501,32 @@ fn a_box_too_big_for_one_item_spills_the_rest() {
         assert!(books.iter().all(|stack| stack.nbt() == book.nbt()));
     });
 }
+
+/// What lies on a box or beside its lid goes with the lid, half a block and no
+/// further.
+#[test]
+fn an_opening_lid_pushes_what_is_before_it() {
+    with_world(GameMode::Survival, |h| {
+        let player = h.player;
+        for (facing, start, end) in [
+            (1, [2.5, 65.0, 2.5], [2.5, 65.5, 2.5]),
+            (5, [3.2, 64.0, 2.5], [3.625, 64.0, 2.5]),
+            (4, [1.8, 64.0, 2.5], [1.375, 64.0, 2.5]),
+            (4, [1.2, 64.0, 2.5], [1.2, 64.0, 2.5]),
+        ] {
+            h.place(BOX, "minecraft:red_shulker_box", &[]);
+            container_mut(h.world(), BOX).unwrap().facing = facing;
+            let item = stack("minecraft:stone", 1).into_slot();
+            let start = DVec3::from_array(start);
+            let item = crate::entity::spawn_item_drop(h.world(), start, item, None).unwrap();
+            assert!(open(h.world(), player, BOX));
+            h.tick(15);
+            let position = h.world().get::<crate::entity::components::Position>(item);
+            let at = position.unwrap().0;
+            let far = (at - DVec3::from_array(end)).length();
+            assert!(far < 1.0e-6, "towards {facing}: {at}");
+            h.world().despawn(item);
+            h.close();
+        }
+    });
+}

@@ -1,10 +1,12 @@
 # Movement differential: BDS 1.26.51, unastar, bedsim, acacia-physics
 
-> **Out of date for the currents.** The tables and divergences below come from the last run of all
-> four implementations. Since then unastar's water currents were fixed: `current_diamond_jump`,
-> `current_diamond_one` and `current_diamond_walk` match BDS on every tick, so unastar equals BDS in
-> 350 of the 398 scenarios, not 347 (the replay test, `crates/bds-sweep/tests/movement_diff.rs`).
-> Regenerating the report needs the bedsim and acacia runners.
+> **Out of date for unastar.** The tables and divergences below come from the last run of all four
+> implementations. Since then unastar's water currents, its slime and bed bounces and its swims
+> to the surface were fitted, and 14 held-out drops (`bedho_*`, `slimeho_*`) were added. unastar now
+> equals BDS in 408 of the 412 scenarios: all but `powder_snow_walk_into`, `random_344`,
+> `random_388` and `surface_swim_d2_p70_l20` (the replay test,
+> `crates/bds-sweep/tests/movement_diff.rs`). Regenerating the report needs the bedsim and acacia
+> runners.
 
 - **bds**: BDS 1.26.51, run md-r7-b; random_344, random_354, random_386 and random_388 from run md-r7-random; glide_h* and surface_swim_* from md-r7-probe6; slimefit_* and slimehold_* from md-r7-probe7; surface_swim_*_l* from md-r7-probe8b
 - **unastar**: unastar_rules::movement
@@ -1772,7 +1774,7 @@ Scenarios whose world a runner builds differently from unastar's (BDS 1.26.51's 
 
 On the 398-scenario corpus (committed BDS run md-r7-b; four random seeds from md-r7-random; the
 held-out glides, slime drops and surfacing swims from md-r7-probe6, -probe7 and -probe8b),
-unastar matches BDS bit for bit in 350 scenarios, bedsim in 129 and acacia-physics in 238. On
+unastar matched BDS bit for bit in 350 scenarios (394 now), bedsim in 129 and acacia-physics in 238. On
 round 6's 226 scenarios they match in 216, 117 and 143 (round 6: 207, 117, 143).
 
 **bedsim's runner world.** In about 40 scenarios bedsim's runner builds a different world from
@@ -1803,12 +1805,12 @@ On round 7's probes:
 | sine probes (`sinx_*`, `sinh_*`), 58 | 58 | 9 | 36 |
 | glides at eleven pitches (`glide_p*`), 11 | 11 | 0 | 8 |
 | held-out glides (`glide_h*`), 11 | 11 | 0 | 10 |
-| slime drops (`slimefit_*`, `slimehold_*`), 18 | 14 | 3 | 14 |
-| surfacing swims (`surface_swim_*`), 16 | 1 | 0 | 0 |
+| slime drops (`slimefit_*`, `slimehold_*`), 18 | 18 | 3 | 14 |
+| surfacing swims (`surface_swim_*`), 16 | 15 | 0 | 0 |
 | ceiling crouch and push (`ceil_*`), 28 | 28 | 3 | 27 |
 | currents (`current_*`), 7 | 7 | 0 | 0 |
 | bubble columns (`bubble_*`), 6 | 6 | 0 | 0 |
-| bed heights (`bedfit_*`), 15 | 0 | 0 | 0 |
+| bed heights (`bedfit_*`), 15 | 15 | 0 | 0 |
 
 `glide_p85` is not in the corpus: its dive killed the player on BDS. The comparison columns are
 a benchmark only; every unastar rule is fitted to BDS traces.
@@ -1837,7 +1839,8 @@ the simulation, so a run made before a rule change no longer scores that rule.
 
 31 seeds of md-r7-random were rejected by the input check. The laptop was loaded by other
 agents' builds, so the subject started those scenarios late and sent their first active inputs
-idle; none became a trace. The four that differ are kept as known gaps:
+idle; none became a trace. The four that differed were kept as known gaps (`random_354` and `random_386` match since the
+bounce was fitted):
 - `random_354` and `random_386`: a slime bounce's corrected velocity, an ULP off (as
   `random_291`);
 - `random_388`: 1 ULP on z in a jump from a sneak let go against a block;
@@ -1848,19 +1851,10 @@ Round 6's failing seeds that this round matches: `random_14`, `random_66` and `r
 
 ## Fitting data for the next round
 
-- **Bed bounces** (`bed_drop_*`, `bedfit_*`, `bed_bounce`): 21 landings at 20 heights. The
-  velocity after the landing tick depends on the velocity the landing move started with (`v`)
-  and on how far it moved before the bed stopped it (`d`), not on the fall's height alone.
-  The best fit, `(0.7496 × sqrt(v² + 0.2179 d) - 0.08) × 0.98`, is still up to 5e-4 off, so
-  the form is wrong. The data: `python` over the corrected velocities of the `bedfit_*`
-  scenarios (landings at inputs 6, 12 and 18, at five fractions of the tick each).
-- **Swimming at the surface** (`water_sprint_swim`, `surface_swim_*`): BDS keeps steering a
-  swimmer up longer than unastar, and a move that leaves the water ends its tick with the air's
-  gravity and drag. Candidates fitted on four probes (steering while a point 0.3 over the feet is
-  under the surface; the water slice 0.2 over the feet; the air's drag after a move out of the
-  water) were refuted by twelve held-out swims (md-r7-probe8b), so none is in the simulation.
-  The probes bound the steering's check (whole water block at the feet + 0.3948 to 0.4069) and
-  the in-water check (feet + 0.2432 to 0.282, or 0.132 to 0.171 above the feet by the water's
-  surface); `water_sprint_swim` also holds its height for four inputs with a 0.096 velocity.
-- **Slime:** one drop (`slimefit_6_4`) gives a velocity that no bounce reaches through
-  `(b - 0.08) × 0.98`, and three drops landing at input 6 drift on a later bounce.
+- **A swim after a breach** (`surface_swim_d2_p70_l20`): a swimmer that breaks the surface and falls
+  back in starts its swim again later than with its eyes under; the run shows two inputs of
+  sinking with them under, not when the swim starts. Its height is trusted meanwhile.
+- **The surface:** the speed that separates holding there from stopping lies between 0.0960 and
+  0.1095 a tick; no committed run dives from the surface, or swims with the jump key held.
+- **Bubble columns:** a taller column than 8 blocks, a fall into one and columns side by side, for
+  the limits 0.7, 1.8 and -0.9.

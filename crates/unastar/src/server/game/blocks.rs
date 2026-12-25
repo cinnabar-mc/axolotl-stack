@@ -12,6 +12,7 @@ use super::client_packets::permissions::{Ability, may};
 use super::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{BreakingState, PlayerSession, PlayerUuid};
+use crate::protection::{Exploit, Protection, report};
 use crate::registry::block::BlockId;
 use crate::world::chunk::blocks;
 use crate::world::ecs::{BlockBroadcastEvent, BlockChanged, ChunkManager, ChunkViewers};
@@ -134,6 +135,7 @@ fn process_auth_input_block_actions(
                 EnumsPlayerActionType::Abortdestroyblock | EnumsPlayerActionType::Stopdestroyblock
             )
         {
+            report_reach(world, player_entity, position);
             correct_block(world, player_entity, position);
             continue;
         }
@@ -395,8 +397,10 @@ fn advance_breaking(
     // put where dirt was broken cracks at its own speed with no
     // ContinueDestroyBlock), none where no block can break.
     let live = Some(break_speed(world, player, position)).filter(|speed| *speed > 0.0);
-    if !breaking_mode(world).is_guarded() || guard_input(world, player, position, &mut state) {
+    if guard_input(world, player, position, &mut state) {
         state.advance(live);
+    } else {
+        crate::protection::violations::report_fast_breaking(world, player);
     }
     let block = block_at(world, position).filter(|_| live.is_some());
     state.sounding &= block.is_some();
@@ -437,31 +441,29 @@ fn advance_breaking(
     queued
 }
 
-/// The configured survival breaking mode (guarded unless the server runs
-/// with `block_breaking = "bds"`).
-fn breaking_mode(world: &World) -> crate::server::config::BlockBreaking {
-    world
-        .get_resource::<super::types::ServerConfigResource>()
-        .map(|config| config.0.block_breaking)
-        .unwrap_or_default()
-}
-
-/// The guarded mode (decision 0056) before an input's progress: where the
-/// block at the position is no longer the one being broken (another block,
-/// or one placed after the progress began over the air) the progress begins
-/// again on it, and the input counts only within the budget of one input per
-/// server tick. Whether it counts. BDS does neither.
+/// Guarded breaking (decision 0056) before an input's progress; whether the
+/// input counts. Unless [`Exploit::AirBreaking`] is open, the progress begins
+/// again where the block at the position is no longer the one being broken
+/// (another block, or one placed after the progress began over the air). Unless
+/// [`Exploit::FastBreaking`] is open, the input counts only within the budget
+/// of one input per server tick. BDS does neither.
 fn guard_input(
     world: &World,
     player: Entity,
     position: (i32, i32, i32),
     state: &mut BreakingState,
 ) -> bool {
-    let block = block_at(world, position).unwrap_or(*blocks::AIR);
-    if super::block_update::stepped::same_ore(world, block, state.block) {
-        state.block = block;
-    } else if block != state.block {
-        state.retarget(block);
+    let protection = Protection::of(world);
+    if !protection.allows(Exploit::AirBreaking) {
+        let block = block_at(world, position).unwrap_or(*blocks::AIR);
+        if super::block_update::stepped::same_ore(world, block, state.block) {
+            state.block = block;
+        } else if block != state.block {
+            state.retarget(block);
+        }
+    }
+    if protection.allows(Exploit::FastBreaking) {
+        return true;
     }
     // The app always has the tick counter; a guard without it would count
     // every input in tick 0, so its absence is a bug, not a default.
@@ -559,8 +561,9 @@ pub(crate) fn block_at(world: &World, position: (i32, i32, i32)) -> Option<u32> 
     )
 }
 
-/// Reach is measured from server-tracked position to the target block's box.
-/// Missing/non-finite player state and spectators fail closed.
+/// Whether a player may act on the block at `position`. Missing or non-finite
+/// player state and spectators fail closed; so does a block out of reach,
+/// unless [`Exploit::DistantBlocks`] is open.
 pub(super) fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> bool {
     use crate::entity::components::{GameMode, Position};
     let Some(mode) = world.get::<GameMode>(entity) else {
@@ -572,18 +575,46 @@ pub(super) fn can_interact(world: &World, entity: Entity, position: (i32, i32, i
     if !mode.uses_blocks() || !origin.is_finite() || block_at(world, position).is_none() {
         return false;
     }
+    in_reach(*mode, origin, position) || Protection::of(world).allows(Exploit::DistantBlocks)
+}
+
+/// How far a player's eyes may be from the nearest point of a block it acts on,
+/// and in creative. Ours: BDS's limits were not measured.
+const BLOCK_REACH: f64 = 5.0;
+const CREATIVE_BLOCK_REACH: f64 = 6.0;
+
+/// Whether the block at `position` is in reach of a player at `origin`: from
+/// there to the nearest point of the block.
+fn in_reach(
+    mode: crate::entity::components::GameMode,
+    origin: glam::DVec3,
+    position: (i32, i32, i32),
+) -> bool {
     let min = glam::DVec3::new(
         f64::from(position.0),
         f64::from(position.1),
         f64::from(position.2),
     );
     let nearest = origin.clamp(min, min + glam::DVec3::ONE);
-    let reach = if *mode == GameMode::Creative {
-        6.0
+    let reach = if mode == crate::entity::components::GameMode::Creative {
+        CREATIVE_BLOCK_REACH
     } else {
-        5.0
+        BLOCK_REACH
     };
     origin.distance_squared(nearest) <= reach * reach
+}
+
+/// Reports a block action that was refused, if the block is out of reach. One
+/// in a chunk that is not loaded says nothing about the client.
+fn report_reach(world: &mut World, player: Entity, position: (i32, i32, i32)) {
+    use crate::entity::components::{GameMode, Position};
+    if let (Some(mode), Some(origin)) =
+        (world.get::<GameMode>(player), world.get::<Position>(player))
+        && !in_reach(*mode, origin.0, position)
+        && block_at(world, position).is_some()
+    {
+        report(world, player, Exploit::DistantBlocks);
+    }
 }
 
 /// [`can_interact`] for breaking, which the player's permissions and an
@@ -1292,6 +1323,7 @@ fn handle_block_click(
         // BDS answers a click out of reach with the corrections and the
         // player's inventory; a refused placement in reach gets only the
         // corrections.
+        report_reach(world, entity, clicked);
         click_corrections(world, entity, clicked_pos, data.face);
         super::inventory::resync_inventory(world, entity);
         return;
@@ -2057,7 +2089,7 @@ mod tile_drops_tests;
 mod tests {
     use super::*;
     use crate::entity::components::{GameMode, HeldSlot, MainInventory, Position};
-    use crate::server::config::BlockBreaking;
+    use crate::protection::Tier;
     use crate::world::ecs::{ChunkData, ChunkPosition};
     use glam::DVec3;
 
@@ -2182,6 +2214,22 @@ mod tests {
                 .get_block(1, 64, 1),
             *blocks::STONE
         );
+    }
+
+    /// Reach holds in every tier. The exception opens the distance and nothing
+    /// else: whoever may not break blocks still breaks none.
+    #[test]
+    fn a_distant_block_breaks_only_by_exception() {
+        let breaks = |mode: GameMode, protection: Protection| {
+            let (mut world, player, _) = block_world(mode, DVec3::new(100.0, 64.0, 100.0));
+            protect(&mut world, protection);
+            break_block(&mut world, player, (1, 64, 1), mode.instant_break())
+        };
+        for tier in Tier::ALL {
+            assert!(!breaks(GameMode::Creative, Protection::of_tier(tier)));
+        }
+        assert!(breaks(GameMode::Creative, Protection::loosest()));
+        assert!(!breaks(GameMode::Adventure, Protection::loosest()));
     }
 
     #[test]
@@ -2645,7 +2693,7 @@ mod tests {
             .inner
             .set_block(1, 64, 1, *blocks::DIRT);
         world.entity_mut(player).insert(BreakingState::default());
-        set_breaking_mode(&mut world, BlockBreaking::Bds);
+        protect(&mut world, Protection::of_tier(Tier::Vanilla));
         let action = |kind| jolyne::valentine::PlayerBlockActionData {
             player_action_type: kind,
             position: BlockPos { x: 1, y: 64, z: 1 },
@@ -2705,11 +2753,11 @@ mod tests {
         );
     }
 
-    fn set_breaking_mode(world: &mut World, mode: BlockBreaking) {
+    fn protect(world: &mut World, protection: Protection) {
         world
             .resource_mut::<super::super::types::ServerConfigResource>()
             .0
-            .block_breaking = mode;
+            .protection = protection;
     }
 
     fn obsidian() -> u32 {
@@ -2717,14 +2765,14 @@ mod tests {
     }
 
     /// A survival player at (1.5, 64, 1.5) over a floor with `block` at
-    /// (1, 64, 1), breaking in `mode`; the world, the player and the chunk.
-    fn breaking_world(mode: BlockBreaking, block: u32) -> (World, Entity, Entity) {
+    /// (1, 64, 1), protected as `tier`; the world, the player and the chunk.
+    fn breaking_world(tier: Tier, block: u32) -> (World, Entity, Entity) {
         let eye = DVec3::new(1.5, 63.0 + crate::entity::PLAYER_EYE_HEIGHT, 1.5);
         let (mut world, player, chunk) = block_world(GameMode::Survival, eye);
         floor_under(&mut world, chunk);
         set_mined_block(&mut world, chunk, block);
         world.entity_mut(player).insert(BreakingState::default());
-        set_breaking_mode(&mut world, mode);
+        protect(&mut world, Protection::of_tier(tier));
         (world, player, chunk)
     }
 
@@ -2775,8 +2823,8 @@ mod tests {
     /// so the dirt breaks on the 15th tick however many inputs arrive.
     #[test]
     fn guarded_breaking_counts_one_input_per_tick() {
-        for (mode, flood_breaks) in [(BlockBreaking::Bds, true), (BlockBreaking::Guarded, false)] {
-            let (mut world, player, _) = breaking_world(mode, *blocks::DIRT);
+        for (tier, flood_breaks) in [(Tier::Vanilla, true), (Tier::Standard, false)] {
+            let (mut world, player, _) = breaking_world(tier, *blocks::DIRT);
             start_mining(&mut world, player);
             for _ in 0..20 {
                 idle_input(&mut world, player);
@@ -2784,7 +2832,7 @@ mod tests {
             assert_eq!(
                 !queued_breaks(&mut world).is_empty(),
                 flood_breaks,
-                "{mode:?}: 21 inputs in one tick"
+                "{tier}: 21 inputs in one tick"
             );
             if flood_breaks {
                 continue;
@@ -2809,7 +2857,7 @@ mod tests {
     /// held back for 10 ticks count when they arrive together.
     #[test]
     fn guarded_breaking_lets_a_lagging_client_catch_up() {
-        let (mut world, player, _) = breaking_world(BlockBreaking::Guarded, *blocks::DIRT);
+        let (mut world, player, _) = breaking_world(Tier::Standard, *blocks::DIRT);
         start_mining(&mut world, player);
         for _ in 0..10 {
             next_tick(&mut world);
@@ -2830,12 +2878,12 @@ mod tests {
     #[test]
     fn guarded_breaking_begins_again_on_a_block_placed_over_air() {
         let cases = [
-            (BlockBreaking::Bds, *blocks::DIRT, true),
-            (BlockBreaking::Bds, obsidian(), false),
-            (BlockBreaking::Guarded, *blocks::DIRT, false),
+            (Tier::Vanilla, *blocks::DIRT, true),
+            (Tier::Vanilla, obsidian(), false),
+            (Tier::Standard, *blocks::DIRT, false),
         ];
-        for (mode, put_back, breaks_at_once) in cases {
-            let (mut world, player, chunk) = breaking_world(mode, *blocks::DIRT);
+        for (tier, put_back, breaks_at_once) in cases {
+            let (mut world, player, chunk) = breaking_world(tier, *blocks::DIRT);
             start_mining(&mut world, player);
             let mut broken = None;
             for _ in 0..14 {
@@ -2855,9 +2903,9 @@ mod tests {
             assert_eq!(
                 !queued_breaks(&mut world).is_empty(),
                 breaks_at_once,
-                "{mode:?}: {put_back} put on the air"
+                "{tier}: {put_back} put on the air"
             );
-            if mode == BlockBreaking::Guarded {
+            if tier == Tier::Standard {
                 let state = world.get::<BreakingState>(player).unwrap();
                 assert_eq!(state.block, put_back);
                 assert!(
@@ -2872,7 +2920,7 @@ mod tests {
     /// A block swapped under a break: the guard begins again on the new one.
     #[test]
     fn guarded_breaking_begins_again_on_another_block() {
-        let (mut world, player, chunk) = breaking_world(BlockBreaking::Guarded, *blocks::DIRT);
+        let (mut world, player, chunk) = breaking_world(Tier::Standard, *blocks::DIRT);
         start_mining(&mut world, player);
         for _ in 0..10 {
             next_tick(&mut world);
@@ -2887,6 +2935,45 @@ mod tests {
         let state = world.get::<BreakingState>(player).unwrap();
         assert_eq!(state.block, obsidian());
         assert!(state.progress < 0.01, "{}", state.progress);
+    }
+
+    /// The two halves of the guard are two entries: opening one leaves the
+    /// other closed.
+    #[test]
+    fn each_half_of_guarded_breaking_has_its_own_exception() {
+        for (open, flood_breaks, keeps_progress) in [
+            (Exploit::FastBreaking, true, false),
+            (Exploit::AirBreaking, false, true),
+        ] {
+            let protection = Protection::default().with([crate::protection::Exception {
+                exploit: open,
+                allowed: true,
+            }]);
+            let (mut world, player, _) = breaking_world(Tier::Standard, *blocks::DIRT);
+            protect(&mut world, protection);
+            start_mining(&mut world, player);
+            for _ in 0..20 {
+                idle_input(&mut world, player);
+            }
+            assert_eq!(
+                !queued_breaks(&mut world).is_empty(),
+                flood_breaks,
+                "{open:?}: 21 inputs in one tick"
+            );
+
+            let (mut world, player, chunk) = breaking_world(Tier::Standard, *blocks::DIRT);
+            protect(&mut world, protection);
+            start_mining(&mut world, player);
+            for _ in 0..10 {
+                next_tick(&mut world);
+                idle_input(&mut world, player);
+            }
+            set_mined_block(&mut world, chunk, obsidian());
+            next_tick(&mut world);
+            idle_input(&mut world, player);
+            let progress = world.get::<BreakingState>(player).unwrap().progress;
+            assert_eq!(progress > 0.5, keeps_progress, "{open:?}: {progress}");
+        }
     }
 
     /// The face picks a LevelEvent (3603 + face), so a breaking action with

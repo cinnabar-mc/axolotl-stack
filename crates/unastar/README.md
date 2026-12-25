@@ -63,6 +63,26 @@ directory. The old sample's `[world.storage]` table and its `data_dir`,
 a configuration error: remove that table and use the supported `[world]` keys.
 Player storage remains configured separately under `[players]`.
 
+### Rules and protection
+
+`[gameplay]` says whose game a world plays and how much of what players can get away with is closed
+([decision 0114](../../docs/decisions/0114-choose-rules-and-protection-not-single-switches.md)):
+
+| Key | Values |
+|---|---|
+| `rules` | `"bedrock"` (BDS 1.26.51); `"java"` is planned |
+| `protection` | `"vanilla"`: BDS with its confirmed glitches. `"standard"` (default): without duplications and what only a modified client can do. `"competitive"`: also without glitches that give an edge, and judged tighter |
+| `exceptions` | single entries otherwise than the tier: `["allow:fast_breaking", "block:air_breaking"]`. An unknown name stops the start and lists the nearest ones |
+| `on_violation` | besides the right result, which a client always gets: `"correct"` nothing, `"log"` a line, `"kick"` also a kick for a client that goes on |
+
+[docs/guides/protection.md](../../docs/guides/protection.md) lists every glitch and check with its tier and its
+evidence. It is made from the register in `src/protection/register.rs`, the only place that knows them; code asks
+`Protection::of(world).allows(Exploit::…)`, or a `Guard` in a system. Today `competitive` closes nothing more than
+`standard`, because what only it closes is not built yet. The server logs the tier and the exceptions when it starts.
+`block_breaking`, the setting before this one, still works and logs what to write instead.
+
+No setting gives anybody rights or lifts the limits below.
+
 ## Client input limits
 
 Each joined session has its own bounded queue of decoded packets (512 packets). The
@@ -141,10 +161,10 @@ A client can seek these out, so they cover about one tick of movement (1.5
 blocks horizontally, 4 vertically) and never pass through a block the
 simulation reproduces; beyond that the copy judges the input:
 - inputs near blocks with movement rules the simulation does not reproduce
-  yet: falling water, flowing lava, beds and powder snow (`MotionTable`, both
+  yet: falling water, flowing lava and powder snow (`MotionTable`, both
   block layers; `Block::confirmed`). Water sources and flowing water, bubble
   columns, ladders, vines and the climbing plants, scaffolding, sweet berry
-  bushes, honey, soul sand, slime, cobwebs, ice and lava sources are judged:
+  bushes, honey, soul sand, slime, beds, cobwebs, ice and lava sources are judged:
   the movement differential (`tools/movement-diff`) matches BDS on them;
 - depth strider near water, swift sneak while sneaking, soul speed near soul
   sand or soil;
@@ -160,18 +180,23 @@ Two more cases are covered:
 - The first input after joining or respawning is trusted when it is within 2
   blocks of the spawn point.
 
-Where the simulation moves the copy by a rule no BDS run confirms
+Where the simulation does not know or not yet follow BDS's rule for a height
 (`Changes::unconfirmed`), the input is judged all the same, but the copy first
 follows the client's height and vertical speed as far as the rules in question
 can take them (`movement::authority::follow`). A client gains nothing by
 repeating a false one: `a_dishonest_swimmer_gains_nothing_by_repeating` and its
 neighbours in `unastar-rules` try 400 inputs each. The cases:
 - a swimmer holding the jump key;
-- a swimmer in the water at the surface, from the input its head leaves it
-  until it sprints no more, stands or dives;
-- a body in a bubble column faster than the BDS runs show (0.638 a tick up,
-  0.674 in the top block, 0.3 down, 0.275 in the top block), in two columns
-  side by side, or in one with neither a column nor air above it.
+- a swimmer that has come up to the surface, until it stops swimming there, and
+  again once its eyes are under: BDS goes by the look two inputs earlier, which
+  the simulation does not know.
+
+Whatever the blocks around it, the copy's position and velocity stay numbers: a
+tick that works out anything else is a bug, logged as an error, and the copy
+keeps its last ones (`movement::step`, `Changes::not_finite`). A player's saved
+record never holds a number that is not finite either, and one that does (saved
+by an older server) loads with a new player's number there, or without a
+position, which puts the player at the spawn point (`PlayerData::mend`).
 
 A situation leaves the trusted list only with a BDS run of the sweep client that
 covers it without corrections. The movement replays in `entity/player_life/tests/` assert
@@ -1208,7 +1233,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/replaceitem` | What a mob puts on its head sounds above its feet, not at its snout | No head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
-| `/place`, `/locate` | `/place` answers only an unknown structure name; `/locate` finds no structure in flat and void worlds; placing, structure search in generated terrain and biome search answer "not implemented" | No command-driven placement; BDS's search order is not measured |
+| `/place`, `/locate` | `/place feature` builds the 63 features the Java-style generator has too; jigsaw structures, feature rules and other features answer "not implemented". `/locate` answers when its search is done, one search a player ([0136](../../docs/decisions/0136-search-for-places-on-a-thread-of-its-own.md)) | BDS's search order and its answers to `/place` are not measured |
 | `/script`, `/wsserver`, `/reloadconfig`, `/reloadpacketlimitconfig` | Answer as BDS without script packs; `script diagnostics stopcapture` answers "not implemented"; no websocket connection is made | No script runtime or websocket client |
 | `/gametest` | Answers as BDS does for a world without GameTests | No behaviour-pack scripts |
 | `/tellraw`, `/titleraw` | A malformed JSON message's syntax error names another token | Unastar parses JSON in one piece |
@@ -1286,9 +1311,10 @@ Survival breaking follows BDS input by input:
   at once if it is no slower than the progress built over the air.
 
 `server/game/blocks/breaking_tests.rs` replays BDS captures of all of this, one with a second
-player watching, with `[gameplay] block_breaking = "bds"`. The default, `"guarded"`
-([decision 0056](../../docs/decisions/0056-guarded-block-breaking.md)), changes two things a
-modified client could use: at most one input of progress counts per server tick since the
+player watching, in the `vanilla` protection tier. The default tier, `standard`, guards breaking
+([decision 0056](../../docs/decisions/0056-guarded-block-breaking.md)): it closes two things a
+modified client could use (`fast_breaking` and `air_breaking` in the
+[register](../../docs/guides/protection.md)). At most one input of progress counts per server tick since the
 progress began (a lagging client may catch up, never get ahead), and the progress begins again
 when the block at the position is no longer the one being broken.
 Block break/place intents dispatch before mutation; cancellation sends authoritative
@@ -1438,7 +1464,8 @@ returns the cursor, crafting-grid and station items to the inventory and throws 
 does not fit (dragonfly's `MoveItemsToInventory`).
 
 Anvils, grindstones, smithing tables, enchanting tables, stonecutters and
-cartography tables open the same way (`server/game/inventory/stations/`); the loom
+cartography tables open the same way (`server/game/inventory/stations/`; maps in
+`server/game/maps/`); the loom
 does not open yet. Their inputs are slots of the player's UI container. The server
 works every result, price and offer out from those slots and refuses a request that
 does not take exactly them. Rules come from the BDS captures and the packs
@@ -1580,6 +1607,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Goat horns (`horn_call<data>`, 140-tick cooldown, using flag) and the spyglass (using flag) | done | BDS item-use capture |
 | Jukeboxes: music discs in and out, popup, actor data, drops, breaking a playing jukebox | done | BDS jukebox capture (`server/game/jukebox/tests.rs`); no redstone signal |
 | Blocks used in place: campfires, composters, cauldrons (buckets and water bottles), bells, note blocks, hives; lecterns, item frames, banners | done, with gaps | BDS utility capture for the first six (`server/game/utility/tests.rs`); lecterns and frames follow public reference; gaps per block in `docs/parity/blocks.toml` |
+| Maps: started from empty and locator maps, drawn while held, saved with the world, sent to players who hold or see them, in item frames; copied, zoomed out, marked and (at the table) locked and named; explorer maps from chests | partial | The item an empty map becomes and `/give` follow BDS captures, block colours the native table; how BDS shades, sends and crafts them is not captured (`server/game/maps/`) |
 | Elytra: a glide needs one with more than 1 durability left, wears it every 20 ticks, ends at 1 left | done | BDS elytra captures (`server/game/elytra/tests.rs`); the glide's movement is the client's |
 | Experience from breaking ores, sculk blocks and the spawner (ranges, orb sizes, Silk Touch, harvesting tool, hoe for sculk) | done | BDS ore captures (`server/game/block_drops/experience_tests.rs`) |
 | Player death from starvation or arrows | not done | entity lane (player death and respawn) |

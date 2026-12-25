@@ -17,6 +17,7 @@
 //! | `tickingarea_<uuid>` | [`TickingAreas`] | restored, in key order |
 //! | `structuretemplate_<name>` | [`Structures`] (`disk` saves) | restored |
 //! | `WorldClocks` | [`WorldTime`] | written with the clock; other clocks kept |
+//! | maps (`crate::storage::maps`) | [`Maps`] | read when someone sees one; written when it changed |
 //!
 //! Every other `level.dat` field and every other record is kept as it was,
 //! so a world BDS saved keeps its settings through unastar.
@@ -39,6 +40,7 @@ use unastar_data::game_rules::GameRuleValue;
 use crate::command::exec::{MobEvents, StructureTemplate, Structures, TickingArea, TickingAreas};
 use crate::ecs::resources::TickCounter;
 use crate::registry::BlockRegistry;
+use crate::server::game::maps::{Maps, UnsavedMaps};
 use crate::storage::StorageError;
 use crate::storage::level::dat::{LevelDat, LevelDatError, NewWorld, UNSET_SPAWN_Y};
 use crate::storage::level::nbt::Tag;
@@ -380,6 +382,9 @@ impl LoadedLevel {
         world.insert_resource(Structures {
             templates: structures,
         });
+        if let Some(store) = self.storage.records.clone().maps() {
+            world.get_resource_or_init::<Maps>().keep_in(store);
+        }
         publish(world);
         world.insert_resource(LevelStorage {
             owned,
@@ -421,6 +426,8 @@ pub struct LevelSave {
     structures: Vec<(Vec<u8>, StructureTemplate)>,
     deletes: Vec<Vec<u8>>,
     written: WrittenRecords,
+    /// Encoded and written apart from the records, a few at a time.
+    maps: UnsavedMaps,
 }
 
 /// Takes the level data from the world for a save; `None` when the world
@@ -462,6 +469,10 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
                 .map(|id| records::StoredIdentity::Entity(id.0))
         })
     });
+    let maps = world
+        .get_resource::<Maps>()
+        .map(Maps::unsaved)
+        .unwrap_or_default();
     let mut storage = world.get_resource_mut::<LevelStorage>()?;
 
     let dat = &mut storage.dat;
@@ -544,6 +555,7 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         structures,
         deletes,
         written: storage.written.clone(),
+        maps,
     })
 }
 
@@ -593,15 +605,16 @@ impl LevelSave {
                 })
                 .collect()
         };
-        if puts.is_empty() && self.deletes.is_empty() {
-            return Ok(());
+        if !(puts.is_empty() && self.deletes.is_empty()) {
+            self.records
+                .save_level_records(puts, self.deletes.clone())
+                .await?;
+            let mut written = self.written.lock();
+            written.retain(|key, _| !self.deletes.contains(key));
+            written.extend(changed);
         }
-        self.records
-            .save_level_records(puts, self.deletes.clone())
-            .await?;
-        let mut written = self.written.lock();
-        written.retain(|key, _| !self.deletes.contains(key));
-        written.extend(changed);
+        // A save of the maps that fails leaves the records written.
+        self.maps.write().await?;
         Ok(())
     }
 }

@@ -315,6 +315,12 @@ impl GameServer {
             McpePacketData::ClientCacheStatusPacket(pk) => {
                 super::client_packets::blob_cache_claimed(world, entity, &pk);
             }
+            McpePacketData::MapInfoRequestPacket(pk) => {
+                super::maps::requested(world, entity, &pk);
+            }
+            // The server makes the locked map when the table is used, under an
+            // id of its own (`maps`).
+            McpePacketData::MapCreateLockedCopyPacket(_) => {}
             McpePacketData::ClientCacheBlobStatusPacket(pk) => {
                 super::client_packets::answer_blob_status(world, entity, &pk);
             }

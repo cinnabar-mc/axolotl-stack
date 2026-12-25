@@ -84,6 +84,8 @@ pub enum UseKind {
     Fish,
     /// A bundle: throw what went in last ([`bundle::empty`]).
     Empty,
+    /// An empty map: `maps::start`.
+    EmptyMap,
 }
 
 /// How an item is used in the air, from its data.
@@ -104,6 +106,7 @@ pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<Us
     match entry.identifier() {
         "minecraft:firework_rocket" => return Some(UseKind::Rocket),
         "minecraft:ender_eye" => return Some(UseKind::EnderEye),
+        "minecraft:empty_map" => return Some(UseKind::EmptyMap),
         _ => {}
     }
     if crate::item::bundle::is_bundle(stack) {
@@ -315,6 +318,9 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
         (Some(UseKind::Throw), UseRequest::UseAir, _) => ranged::throw(world, player),
         (Some(UseKind::Fish), UseRequest::UseAir, _) => fishing::use_rod(world, player, &stack),
         (Some(UseKind::Empty), UseRequest::UseAir, _) => bundle::empty(world, player, slot, &stack),
+        (Some(UseKind::EmptyMap), UseRequest::UseAir, _) => {
+            super::maps::start(world, player, slot, &stack)
+        }
         (Some(UseKind::OpenBook), UseRequest::UseAir, _) => {
             super::books::open(world, player, slot, &stack)
         }

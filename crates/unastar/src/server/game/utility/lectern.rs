@@ -28,7 +28,9 @@ use super::{
 };
 use crate::block_entity::item_to_nbt;
 use crate::entity::components::GameMode;
+use crate::entity::player_life::Dead;
 use crate::item::ItemStack;
+use crate::protection::{Exploit, report};
 use crate::registry::block::StateValue;
 use crate::server::game::block_actors;
 use crate::server::game::books::{BookItems, InteractText, MAX_PAGES};
@@ -134,11 +136,13 @@ pub(super) fn turn_pages(world: &mut World) {
     let mut pages = BTreeMap::new();
     for (player, (pos, page)) in turns {
         let spectates = world.get::<GameMode>(player) == Some(&GameMode::Spectator);
-        if !spectates
-            && may(world, player, Ability::DoorsAndSwitches)
-            && reaches(world, player, pos, READING_REACH)
-        {
+        if spectates || !may(world, player, Ability::DoorsAndSwitches) {
+            continue;
+        }
+        if reaches(world, player, pos, READING_REACH) {
             pages.insert(pos.to_array(), i32::from(page));
+        } else if world.get::<Dead>(player).is_none() {
+            report(world, player, Exploit::DistantUse);
         }
     }
     for (key, page) in pages {

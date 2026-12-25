@@ -544,7 +544,7 @@ fn a_coat_that_brings_more_than_a_look_is_inherited() {
         .component_groups
         .insert("another_black".into(), unworn);
     let mut a = field(24, GameMode::Survival);
-    super::anger::install(&mut a, horse);
+    super::anger::install(a.world(), horse);
     let parents = [HERE, HERE + DVec3::X * 3.0].map(|at| tame(&mut a, HORSE, at));
     for parent in parents {
         paint(&mut a, parent, "minecraft:make_black");

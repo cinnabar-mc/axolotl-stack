@@ -20,6 +20,7 @@ pub mod carver;
 pub mod density;
 pub mod features;
 pub mod flat;
+pub mod locate;
 pub mod noise;
 pub mod ore_veinifier;
 pub mod parity;
@@ -33,6 +34,7 @@ mod terrain;
 pub mod xoroshiro;
 
 pub use flat::{FlatGenerator, VoidGenerator};
+pub use locate::Finder;
 pub use pipeline::{ChunkPipeline, Generator, SpawnPoint};
 pub use proto::{NativeBiome, ProtoChunk, QuartBiomes};
 pub use region::{DecorationRegion, HeightmapKind, WorldGenRegion};

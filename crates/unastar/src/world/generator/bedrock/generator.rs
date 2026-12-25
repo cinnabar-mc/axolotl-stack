@@ -21,6 +21,8 @@ use crate::world::generator::{
 };
 use unastar_noise::java_biomes::JavaBiome;
 
+mod locate;
+
 /// BDS-data-driven surfaces/carvers/features over the shared noise terrain.
 pub struct BedrockGenerator {
     core: JavaGenerator,
@@ -284,5 +286,9 @@ impl Generator for BedrockGenerator {
         // Shared safe-spawn search examines finished Bedrock chunks.
         // BDS spawn-center selection is unmeasured: to confirm by BDS fixture.
         self.core.find_spawn(chunk_at, bounds)
+    }
+
+    fn finder(&self) -> Option<&dyn crate::world::generator::Finder> {
+        Some(self)
     }
 }

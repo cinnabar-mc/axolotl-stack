@@ -940,6 +940,96 @@ fn a_frame_shows_turns_and_gives_back_one_item() {
     }
 }
 
+/// The columns of pixels of map `id` that `ticks` ticks send.
+fn columns_sent(arena: &mut Arena, id: i64, ticks: usize) -> i32 {
+    arena.0.drain();
+    arena.ticks(ticks);
+    let sent = arena.0.drain();
+    sent.iter()
+        .map(|packet| match packet {
+            McpePacketData::ClientboundMapItemDataPacket(map)
+                if map.map_id.actor_unique_id == id =>
+            {
+                map.width.unwrap_or(0)
+            }
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Whether the player has the chunk around [`AT`] in view.
+fn view_chunk(arena: &mut Arena, viewed: bool) {
+    let player = arena.0.player;
+    let world = arena.world();
+    let chunk = block_actors::chunk_entity(world, AT).unwrap();
+    let mut viewers = world
+        .get_mut::<crate::world::ecs::ChunkViewers>(chunk)
+        .unwrap();
+    if viewed {
+        viewers.insert(player);
+    } else {
+        viewers.remove(player);
+    }
+}
+
+#[test]
+fn a_framed_map_is_drawn_whole_and_kept_up_to_date_for_those_around() {
+    use crate::server::game::maps::data::{MapData, SIDE};
+    use crate::server::game::maps::items::with_map;
+    use crate::server::game::maps::{Maps, forget_frames};
+    // Longer than between two looks at what a player sees.
+    const LOOK: usize = 45;
+    let mut arena = Arena(Replay::new());
+    let map = MapData::around(0, 0, 0, 0);
+    arena.world().resource_mut::<Maps>().insert(5, map, 0);
+    arena.0.set(AT + IVec3::X, "minecraft:stone");
+    arena.put(
+        AT,
+        "minecraft:frame",
+        "facing_direction",
+        StateValue::Int(4),
+    );
+    arena.hold("minecraft:filled_map", 1);
+    let item = with_map(&arena.held().unwrap(), 5);
+    arena.hold_stack(item);
+    arena.click(AT, 4);
+    assert_eq!(
+        arena.state(AT, "item_frame_map_bit"),
+        StateValue::Byte(1),
+        "drawn as a map"
+    );
+    assert!(arena.held().is_none());
+    assert_eq!(columns_sent(&mut arena, 5, LOOK), SIDE as i32);
+    assert_eq!(columns_sent(&mut arena, 5, LOOK), 0);
+
+    // Drawn on while the player is away: it is sent what it missed.
+    view_chunk(&mut arena, false);
+    assert_eq!(columns_sent(&mut arena, 5, LOOK), 0);
+    let mut maps = arena.world().resource_mut::<Maps>();
+    maps.get_mut(5).unwrap().draw(9, &[Some(1); SIDE]);
+    view_chunk(&mut arena, true);
+    assert_eq!(columns_sent(&mut arena, 5, LOOK), 1);
+
+    // A server that just started finds the frame with its chunk.
+    forget_frames(arena.world());
+    assert_eq!(columns_sent(&mut arena, 5, LOOK), 0);
+    arena.reload_chunk();
+    let mut maps = arena.world().resource_mut::<Maps>();
+    maps.get_mut(5).unwrap().draw(10, &[Some(1); SIDE]);
+    assert_eq!(columns_sent(&mut arena, 5, LOOK), 1);
+
+    arena.hit(AT);
+    assert_eq!(arena.state(AT, "item_frame_map_bit"), StateValue::Byte(0));
+    assert_eq!(
+        arena.dropped_names(),
+        [("minecraft:filled_map".to_owned(), 1)]
+    );
+    arena.ticks(LOOK);
+    let mut maps = arena.world().resource_mut::<Maps>();
+    maps.get_mut(5).unwrap().draw(11, &[Some(1); SIDE]);
+    assert_eq!(columns_sent(&mut arena, 5, LOOK), 0, "nobody sees it");
+}
+
 #[test]
 fn a_flood_of_clicks_on_a_frame_is_one_update_and_few_items() {
     let mut arena = Arena(Replay::new());

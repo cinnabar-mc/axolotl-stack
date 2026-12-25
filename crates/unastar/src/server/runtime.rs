@@ -54,6 +54,10 @@ impl UnastarServer {
                 "`server.default_chunk_radius` is ignored: each player gets the view distance it requests, up to `server.max_chunk_radius`"
             );
         }
+        info!("{}", config.gameplay.summary());
+        for notice in config.gameplay.notices() {
+            warn!("{notice}");
+        }
 
         // Create ECS-based game server
         let mut server = GameServer::with_config(config.server_config());
@@ -371,6 +375,7 @@ impl UnastarServer {
         info!("Server ready, entering tick loop");
 
         let mut tick_count: u64 = 0;
+        let started = std::time::Instant::now();
 
         // TPS tracking
         let mut tps_tick_count: u32 = 0;
@@ -416,6 +421,11 @@ impl UnastarServer {
                     let plugin_manager = &mut self.plugin_manager;
                     // When the game tick started and ended, and the plugins ended.
                     let mut stages = (tick_logic_start, tick_logic_start, tick_logic_start);
+                    self.server
+                        .ecs
+                        .world_mut()
+                        .resource_mut::<crate::ecs::resources::RealTime>()
+                        .measure(started.elapsed());
                     let events_processed = network_tick(
                         &mut self.server,
                         &mut event_rx,

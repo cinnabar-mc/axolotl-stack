@@ -122,6 +122,27 @@ fn with_contents(world: &World, actor: Entity, stack: &ItemStack) -> ItemStack {
     with_item_tag(stack, tags.into())
 }
 
+/// Whether the actor at `at` is near enough for a player to pick it; `None` for
+/// one that is not alive.
+fn reaches(world: &World, entity: Entity, at: glam::DVec3) -> Option<bool> {
+    if world.get::<GameMode>(entity).is_none()
+        || !world
+            .get::<Health>(entity)
+            .is_some_and(|health| health.current > 0.0)
+    {
+        return None;
+    }
+    // A player's position is its eye; the reach is measured feet to feet.
+    let feet = world.get::<Position>(entity)?.0 - glam::DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
+    Some(feet.is_finite() && feet.distance(at) <= PICK_REACH)
+}
+
+/// Whether the actor a player picks is near enough; `None` without one.
+pub(super) fn in_reach(world: &World, entity: Entity, pk: &ActorPickRequestPacket) -> Option<bool> {
+    let (.., at) = picked_actor(world, pk.actor_id)?;
+    reaches(world, entity, at)
+}
+
 /// The item a valid actor pick selects and its `GuiDataPickItem` name, or
 /// `None` when BDS ignores the request (a survival pick then selects the
 /// item only if the player has it, `super::pick::select_item`).
@@ -130,17 +151,8 @@ pub(super) fn picked_item(
     entity: Entity,
     pk: &ActorPickRequestPacket,
 ) -> Option<(ItemStack, String)> {
-    if world.get::<GameMode>(entity).is_none()
-        || !world
-            .get::<Health>(entity)
-            .is_some_and(|health| health.current > 0.0)
-    {
-        return None;
-    }
     let (picked, actor, at) = picked_actor(world, pk.actor_id)?;
-    // A player's position is its eye; the reach is measured feet to feet.
-    let feet = world.get::<Position>(entity)?.0 - glam::DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
-    if !feet.is_finite() || feet.distance(at) > PICK_REACH {
+    if !reaches(world, entity, at)? {
         return None;
     }
     let row = world.get_resource::<ActorPickItems>()?.get(actor)?;

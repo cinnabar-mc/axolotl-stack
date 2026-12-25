@@ -21,7 +21,6 @@
 //! tick would not carry it past a target 20 blocks off), and that the sounds are
 //! sent. The box is not shrunk by `entity_bounding_box_scale` in flight.
 
-use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
 use rand::Rng;
