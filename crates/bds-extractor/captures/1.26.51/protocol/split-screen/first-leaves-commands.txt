@@ -1,0 +1,10 @@
+!join Watcher
+!split 1 Second
+!wait 5000
+!split 2 Third
+!wait 5000
+!split-leave 0
+!wait 4000
+!as 1 /list
+!as 2 !chat still here
+!wait 4000

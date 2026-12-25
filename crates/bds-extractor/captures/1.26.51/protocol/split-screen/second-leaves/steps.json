@@ -1,0 +1,171 @@
+[
+  {
+    "index": 0,
+    "kind": "join",
+    "line": "!join Watcher",
+    "seq": 1320,
+    "t_ms": 7736.0
+  },
+  {
+    "index": 1,
+    "kind": "split",
+    "line": "!split 1 Second",
+    "seq": 1492,
+    "t_ms": 12318.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 2,
+    "kind": "action",
+    "line": "!wait 8000",
+    "seq": 1903,
+    "t_ms": 13925.0
+  },
+  {
+    "index": 3,
+    "kind": "player",
+    "line": "/list",
+    "seq": 2986,
+    "t_ms": 21928.0
+  },
+  {
+    "index": 4,
+    "kind": "as",
+    "line": "!as 1 /list",
+    "seq": 3203,
+    "t_ms": 23438.0,
+    "packet": "CommandRequestPacket"
+  },
+  {
+    "index": 5,
+    "kind": "action",
+    "line": "!chat from the first",
+    "seq": 3422,
+    "t_ms": 24951.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 6,
+    "kind": "as",
+    "line": "!as 1 !chat from the second",
+    "seq": 3639,
+    "t_ms": 26453.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 7,
+    "kind": "action",
+    "line": "!animate swing",
+    "seq": 3841,
+    "t_ms": 27956.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 8,
+    "kind": "as",
+    "line": "!as 1 !animate swing",
+    "seq": 4040,
+    "t_ms": 29470.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 9,
+    "kind": "player",
+    "line": "/give @s dirt 3",
+    "seq": 4250,
+    "t_ms": 30982.0
+  },
+  {
+    "index": 10,
+    "kind": "as",
+    "line": "!as 1 /give @s stone 2",
+    "seq": 4436,
+    "t_ms": 32490.0,
+    "packet": "CommandRequestPacket"
+  },
+  {
+    "index": 11,
+    "kind": "player",
+    "line": "/tp Second ~300 120 ~",
+    "seq": 4665,
+    "t_ms": 34001.0
+  },
+  {
+    "index": 12,
+    "kind": "action",
+    "line": "!wait 6000",
+    "seq": 4982,
+    "t_ms": 35515.0
+  },
+  {
+    "index": 13,
+    "kind": "player",
+    "line": "/tp Second BDSExtractor",
+    "seq": 5825,
+    "t_ms": 41528.0
+  },
+  {
+    "index": 14,
+    "kind": "action",
+    "line": "!wait 2000",
+    "seq": 6036,
+    "t_ms": 43042.0
+  },
+  {
+    "index": 15,
+    "kind": "split-leave",
+    "line": "!split-leave 1",
+    "seq": 6337,
+    "t_ms": 45051.0
+  },
+  {
+    "index": 16,
+    "kind": "action",
+    "line": "!wait 3000",
+    "seq": 6449,
+    "t_ms": 46553.0
+  },
+  {
+    "index": 17,
+    "kind": "player",
+    "line": "/list",
+    "seq": 6632,
+    "t_ms": 49554.0
+  },
+  {
+    "index": 18,
+    "kind": "split",
+    "line": "!split 1 Second",
+    "seq": 6742,
+    "t_ms": 51066.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 19,
+    "kind": "action",
+    "line": "!wait 6000",
+    "seq": 7223,
+    "t_ms": 52629.0
+  },
+  {
+    "index": 20,
+    "kind": "console",
+    "line": "!console kick Second",
+    "seq": 8481,
+    "t_ms": 58640.0
+  },
+  {
+    "index": 21,
+    "kind": "action",
+    "line": "!wait 3000",
+    "seq": 8807,
+    "t_ms": 60144.0
+  },
+  {
+    "index": 22,
+    "kind": "player",
+    "line": "/list",
+    "seq": 9345,
+    "t_ms": 63153.0
+  }
+]

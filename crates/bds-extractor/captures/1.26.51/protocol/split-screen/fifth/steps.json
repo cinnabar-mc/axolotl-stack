@@ -1,0 +1,91 @@
+[
+  {
+    "index": 0,
+    "kind": "join",
+    "line": "!join Watcher",
+    "seq": 1312,
+    "t_ms": 7576.0
+  },
+  {
+    "index": 1,
+    "kind": "split",
+    "line": "!split 1 Second",
+    "seq": 1595,
+    "t_ms": 11936.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 2,
+    "kind": "action",
+    "line": "!wait 4000",
+    "seq": 2108,
+    "t_ms": 13503.0
+  },
+  {
+    "index": 3,
+    "kind": "split",
+    "line": "!split 2 Third",
+    "seq": 2785,
+    "t_ms": 17506.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 4,
+    "kind": "action",
+    "line": "!wait 4000",
+    "seq": 3458,
+    "t_ms": 19077.0
+  },
+  {
+    "index": 5,
+    "kind": "split",
+    "line": "!split 3 Fourth",
+    "seq": 4646,
+    "t_ms": 23086.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 6,
+    "kind": "action",
+    "line": "!wait 5000",
+    "seq": 5618,
+    "t_ms": 24660.0
+  },
+  {
+    "index": 7,
+    "kind": "player",
+    "line": "/list",
+    "seq": 8246,
+    "t_ms": 29661.0
+  },
+  {
+    "index": 8,
+    "kind": "split",
+    "line": "!split 3 Fifth",
+    "seq": 9046,
+    "t_ms": 31172.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 9,
+    "kind": "action",
+    "line": "!wait 5000",
+    "seq": 9815,
+    "t_ms": 32731.0
+  },
+  {
+    "index": 10,
+    "kind": "player",
+    "line": "/list",
+    "seq": 12625,
+    "t_ms": 37745.0
+  },
+  {
+    "index": 11,
+    "kind": "split",
+    "line": "!split 0 Sixth",
+    "seq": 13480,
+    "t_ms": 39259.0,
+    "packet": "SubClientLoginPacket"
+  }
+]

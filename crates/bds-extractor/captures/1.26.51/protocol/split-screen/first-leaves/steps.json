@@ -1,0 +1,76 @@
+[
+  {
+    "index": 0,
+    "kind": "join",
+    "line": "!join Watcher",
+    "seq": 1277,
+    "t_ms": 7486.0
+  },
+  {
+    "index": 1,
+    "kind": "split",
+    "line": "!split 1 Second",
+    "seq": 1546,
+    "t_ms": 11814.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 2,
+    "kind": "action",
+    "line": "!wait 5000",
+    "seq": 1966,
+    "t_ms": 13386.0
+  },
+  {
+    "index": 3,
+    "kind": "split",
+    "line": "!split 2 Third",
+    "seq": 2649,
+    "t_ms": 18391.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 4,
+    "kind": "action",
+    "line": "!wait 5000",
+    "seq": 3253,
+    "t_ms": 19986.0
+  },
+  {
+    "index": 5,
+    "kind": "split-leave",
+    "line": "!split-leave 0",
+    "seq": 4537,
+    "t_ms": 24992.0
+  },
+  {
+    "index": 6,
+    "kind": "action",
+    "line": "!wait 4000",
+    "seq": 4780,
+    "t_ms": 26502.0
+  },
+  {
+    "index": 7,
+    "kind": "as",
+    "line": "!as 1 /list",
+    "seq": 5440,
+    "t_ms": 30509.0,
+    "packet": "CommandRequestPacket"
+  },
+  {
+    "index": 8,
+    "kind": "as",
+    "line": "!as 2 !chat still here",
+    "seq": 5693,
+    "t_ms": 32023.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 9,
+    "kind": "action",
+    "line": "!wait 4000",
+    "seq": 5907,
+    "t_ms": 33527.0
+  }
+]

@@ -1,0 +1,14 @@
+!join Watcher
+!split 1 Second
+!wait 4000
+!split 2 Third
+!wait 4000
+!split 3 Fourth
+!wait 5000
+/list
+!split 3 Fifth
+!wait 5000
+/list
+!split 0 Sixth
+!wait 5000
+/list

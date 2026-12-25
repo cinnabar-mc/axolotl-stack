@@ -1,0 +1,31 @@
+[
+  {
+    "index": 0,
+    "kind": "join",
+    "line": "!join Watcher",
+    "seq": 1277,
+    "t_ms": 7323.0
+  },
+  {
+    "index": 1,
+    "kind": "split",
+    "line": "!split 1 Second",
+    "seq": 1520,
+    "t_ms": 11674.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 2,
+    "kind": "action",
+    "line": "!wait 5000",
+    "seq": 1621,
+    "t_ms": 13230.0
+  },
+  {
+    "index": 3,
+    "kind": "player",
+    "line": "/list",
+    "seq": 1914,
+    "t_ms": 18245.0
+  }
+]

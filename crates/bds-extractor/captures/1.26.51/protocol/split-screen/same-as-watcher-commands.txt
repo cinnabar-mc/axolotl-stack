@@ -1,0 +1,6 @@
+!join Watcher
+!split 1 Watcher of:Watcher
+!wait 6000
+/list
+!as 1 /list
+!wait 2000
