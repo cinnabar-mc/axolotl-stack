@@ -20,6 +20,7 @@ use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::mounts::{stats, storage};
 
 const SADDLE: &str = "minecraft:saddle";
+const SKELETON_HORSE: &str = "minecraft:skeleton_horse";
 /// The speed of the test's mounts, and the blocks a tick their full jump
 /// leaves the ground with.
 const SPEED: f32 = 0.3;
@@ -33,11 +34,14 @@ fn field() -> Harness {
     harness_sized(Difficulty::Peaceful, 3, 3)
 }
 
-/// A tame `identifier` without a saddle at `feet`.
+/// A tame adult `identifier` without a saddle at `feet`.
 fn mount_at(h: &mut Harness, identifier: &str, feet: DVec3) -> Entity {
-    let reference = format!("{identifier}<minecraft:spawn_tame_adult>")
-        .parse()
-        .unwrap();
+    let event = if identifier == SKELETON_HORSE {
+        "minecraft:spring_trap"
+    } else {
+        "minecraft:spawn_tame_adult"
+    };
+    let reference = format!("{identifier}<{event}>").parse().unwrap();
     let world = h.world();
     let mount = spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned).unwrap();
     let mut entity = world.entity_mut(mount);
@@ -259,6 +263,35 @@ fn a_horse_jumps_as_high_as_the_key_was_held() {
     assert!((5.5..6.1).contains(&full), "{full}");
     assert!((jump(&mut h, horse, 60, false) - full).abs() < 1e-6);
     assert!((jump(&mut h, horse, 12, true) - full).abs() < 1e-6);
+}
+
+/// `rideable`, `behavior.player_ride_tamed`: the whole family is driven and
+/// jumps, the skeleton horse without a saddle.
+#[test]
+fn every_kind_of_horse_is_driven_and_jumps() {
+    let mut h = field();
+    for identifier in [
+        "minecraft:donkey",
+        "minecraft:mule",
+        "minecraft:zombie_horse",
+        SKELETON_HORSE,
+    ] {
+        h.put(HOME);
+        let mount = mount_at(&mut h, identifier, PIG);
+        if identifier != SKELETON_HORSE {
+            saddle(&mut h, mount);
+        }
+        mounted(&mut h, mount);
+        let mut moved = DVec3::ZERO;
+        for _ in 0..20 {
+            moved = drive(&mut h, mount, keys((0.0, 1.0), &[]));
+        }
+        assert!((moved.z - PACE).abs() < 1e-3, "{identifier}: {moved}");
+        let top = jump(&mut h, mount, 12, false);
+        assert!((5.5..6.1).contains(&top), "{identifier}: {top}");
+        h.world().despawn(mount);
+        h.tick();
+    }
 }
 
 // ----- the screen -----

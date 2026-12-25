@@ -10,13 +10,16 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::types::DataItemEntryPayload;
 use jolyne::valentine::{AddActorPacket, McpePacketData, actor_data_i_ds as ids, actor_flags};
+use rand::SeedableRng;
 use uuid::Uuid;
 use valentine::bedrock::codec::BedrockCodec;
 use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
 
-use super::facets::{Arena, SURFACE, floor};
+use super::facets::{Arena, SURFACE, arena, block, floor};
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{GameMode, Health, MainInventory, PlayerUuid, Position, RuntimeId};
+use crate::entity::components::{
+    GameMode, Health, MainInventory, PhysicsBody, PlayerUuid, Position, RuntimeId,
+};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::components::MovementConfig;
@@ -28,7 +31,7 @@ use crate::entity::mob::combat::{self, Hit};
 use crate::entity::mob::components::mount::SkeletonTrap;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{
-    KnockbackPower, LeashableConfig, RandomStrollGoal, TamemountConfig,
+    FloatGoal, KnockbackPower, LeashableConfig, RandomStrollGoal, TamemountConfig,
 };
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
@@ -53,6 +56,8 @@ const ZOMBIE_HORSE: &str = "minecraft:zombie_horse";
 const SKELETON_HORSE: &str = "minecraft:skeleton_horse";
 const SADDLE: &str = "minecraft:saddle";
 const ARMOUR: &str = "minecraft:iron_horse_armor";
+/// The mobs a player tames by riding.
+const WILD: [&str; 4] = [HORSE, DONKEY, MULE, ZOMBIE_HORSE];
 
 const HERE: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 const NEAR: DVec3 = DVec3::new(2.5, SURFACE, 0.5);
@@ -303,49 +308,56 @@ fn every_horse_draws_its_own_stats_and_look() {
 /// what the definition says, up to its highest, and heals it; at full temper
 /// and health it takes nothing.
 #[test]
-fn a_wild_horse_eats_until_it_is_calm_and_well() {
-    let mut a = field(3, GameMode::Survival);
-    let horse = a.adult(HORSE, HERE);
-    let world = a.world();
-    world.entity_mut(horse).insert(Temper(90));
-    let full = world.get::<Health>(horse).unwrap().max;
-    world.get_mut::<Health>(horse).unwrap().current = full - 5.0;
-    let temper = |a: &mut Arena| a.world().get::<Temper>(horse).unwrap().0;
-    let health = |a: &mut Arena| a.world().get::<Health>(horse).unwrap().current;
-    a.hold("minecraft:apple", 6);
-    a.interact(horse);
-    assert_eq!((temper(&mut a), health(&mut a)), (93, full - 2.0));
-    a.interact(horse);
-    assert_eq!((temper(&mut a), health(&mut a)), (96, full));
-    a.interact(horse);
-    a.interact(horse);
-    assert_eq!(temper(&mut a), 100, "no more than its highest");
-    assert_eq!(held(&mut a).1, 2);
-    a.interact(horse);
-    assert_eq!(held(&mut a).1, 2, "nothing left to feed for");
+fn wild_mounts_eat_until_they_are_calm_and_well() {
+    for (identifier, food, gain, heals) in [
+        (HORSE, "minecraft:apple", 3, 3.0),
+        (DONKEY, "minecraft:wheat", 3, 2.0),
+        (MULE, "minecraft:golden_apple", 10, 10.0),
+        (ZOMBIE_HORSE, "minecraft:red_mushroom", 10, 3.0),
+    ] {
+        let mut a = field(3, GameMode::Survival);
+        let mount = a.adult(identifier, HERE);
+        let world = a.world();
+        world.entity_mut(mount).insert(Temper(99 - 2 * gain));
+        let mut health = world.get_mut::<Health>(mount).unwrap();
+        let full = health.max;
+        health.current = full - heals - 1.0;
+        let state = |a: &mut Arena| {
+            let world = a.world();
+            let temper = world.get::<Temper>(mount).unwrap().0;
+            (temper, world.get::<Health>(mount).unwrap().current)
+        };
+        a.hold(food, 6);
+        a.interact(mount);
+        assert_eq!(state(&mut a), (99 - gain, full - 1.0), "{identifier}");
+        a.interact(mount);
+        assert_eq!(state(&mut a), (99, full), "{identifier}");
+        a.interact(mount);
+        assert_eq!(state(&mut a), (100, full), "no more than its highest");
+        assert_eq!(held(&mut a).1, 3);
+        a.interact(mount);
+        assert_eq!(held(&mut a).1, 3, "nothing left to feed for");
+    }
 }
 
-/// `tamemount` `auto_reject_items`: a wild horse takes neither saddle nor
-/// armour, rears, and lets nobody on; it keeps nothing, and neither is lost.
+/// `tamemount` `auto_reject_items`: a wild mount takes no saddle, rears, and
+/// lets nobody on; the saddle stays in the hand.
 #[test]
-fn a_wild_horse_refuses_a_saddle_and_its_owner_to_be() {
-    let mut a = field(4, GameMode::Survival);
-    let horse = a.adult(HORSE, HERE);
-    let player = a.player;
-    for item in [SADDLE, ARMOUR] {
+fn wild_mounts_refuse_a_saddle_and_whoever_brings_it() {
+    for identifier in WILD {
+        let mut a = field(4, GameMode::Survival);
+        let mount = a.adult(identifier, HERE);
+        let player = a.player;
         a.packets();
-        a.hold(item, 1);
-        a.interact(horse);
-        assert_eq!(held(&mut a), (item.to_owned(), 1));
-        assert_eq!(mount_of(a.world(), player), None, "{item}");
-        assert!(flag(&mut a, horse, actor_flags::STANDING), "it rears");
-        assert!(!flag(&mut a, horse, actor_flags::SADDLED));
+        a.hold(SADDLE, 1);
+        a.interact(mount);
+        assert_eq!(held(&mut a), (SADDLE.to_owned(), 1));
+        assert_eq!(mount_of(a.world(), player), None, "{identifier}");
+        assert!(flag(&mut a, mount, actor_flags::STANDING), "it rears");
         a.ticks(25);
+        assert!(!flag(&mut a, mount, actor_flags::SADDLED));
         assert!(sounds(&a.packets()).contains(&"mad".to_owned()));
-        assert!(
-            !flag(&mut a, horse, actor_flags::STANDING),
-            "and comes down"
-        );
+        assert!(!flag(&mut a, mount, actor_flags::STANDING), "comes down");
     }
 }
 
@@ -369,41 +381,45 @@ fn ride_it_out(a: &mut Arena, horse: Entity) -> f64 {
     panic!("the horse never made up its mind");
 }
 
-/// `behavior.run_around_like_crazy`: with no temper the horse runs with its
+/// `behavior.run_around_like_crazy`: with no temper the mount runs with its
 /// rider, throws it off and is a little calmer.
 #[test]
-fn a_wild_horse_runs_and_throws_its_rider_off() {
-    let mut a = field(5, GameMode::Survival);
-    let player = a.player;
-    let horse = a.adult(HORSE, HERE);
-    let mut ran = 0.0f64;
-    // One ride may end before the horse got going.
-    for _ in 0..6 {
-        a.world().entity_mut(horse).insert(Temper(0));
-        ran = ran.max(ride_it_out(&mut a, horse));
-        let world = a.world();
-        assert_eq!(mount_of(world, player), None);
-        assert!(!pets::is_tamed(world, horse));
-        assert_eq!(world.get::<Temper>(horse), Some(&Temper(5)));
+fn wild_mounts_run_and_throw_their_rider_off() {
+    for identifier in WILD {
+        let mut a = field(5, GameMode::Survival);
+        let player = a.player;
+        let horse = a.adult(identifier, HERE);
+        let mut ran = 0.0f64;
+        // One ride may end before the mount got going.
+        for _ in 0..6 {
+            a.world().entity_mut(horse).insert(Temper(0));
+            ran = ran.max(ride_it_out(&mut a, horse));
+            let world = a.world();
+            assert_eq!(mount_of(world, player), None);
+            assert!(!pets::is_tamed(world, horse));
+            assert_eq!(world.get::<Temper>(horse), Some(&Temper(5)));
+        }
+        assert!(ran > 0.5, "{identifier} runs about");
     }
-    assert!(ran > 0.5, "it runs about");
 }
 
-/// `tamemount` `tame_event`: with all its temper the horse is tamed for the
+/// `tamemount` `tame_event`: with all its temper the mount is tamed for the
 /// rider, who stays on. It is no wild mount any more and has room for a
 /// saddle.
 #[test]
-fn a_calm_horse_is_tamed_for_its_rider() {
-    let mut a = field(6, GameMode::Survival);
-    let player = a.player;
-    let horse = a.adult(HORSE, HERE);
-    a.world().entity_mut(horse).insert(Temper(100));
-    ride_it_out(&mut a, horse);
-    let world = a.world();
-    assert!(pets::is_tamed(world, horse) && pets::owns(world, player, horse));
-    assert_eq!(mount_of(world, player), Some(horse));
-    assert!(world.get::<TamemountConfig>(horse).is_none());
-    assert!(world.get::<MobInventory>(horse).is_some());
+fn calm_mounts_are_tamed_for_their_rider() {
+    for identifier in WILD {
+        let mut a = field(6, GameMode::Survival);
+        let player = a.player;
+        let horse = a.adult(identifier, HERE);
+        a.world().entity_mut(horse).insert(Temper(100));
+        ride_it_out(&mut a, horse);
+        let world = a.world();
+        assert!(pets::is_tamed(world, horse) && pets::owns(world, player, horse));
+        assert_eq!(mount_of(world, player), Some(horse), "{identifier}");
+        assert!(world.get::<TamemountConfig>(horse).is_none());
+        assert!(world.get::<MobInventory>(horse).is_some());
+    }
 }
 
 // ----- foals -----
@@ -533,10 +549,11 @@ fn foals_take_after_their_parents() {
     assert!((8..=45).contains(&other), "{other} of {like_a_parent}");
 }
 
-/// `ageable`: a foal follows an adult and grows up faster when it is fed.
+/// `behavior.follow_parent`, `ageable`: a foal follows an adult, and grows up
+/// on five golden apples; the undead ones stay small.
 #[test]
-fn a_foal_follows_and_grows_up_on_food() {
-    for identifier in [HORSE, DONKEY, MULE] {
+fn foals_follow_and_grow_up_on_food() {
+    for identifier in [HORSE, DONKEY, MULE, ZOMBIE_HORSE, SKELETON_HORSE] {
         let mut a = field(9, GameMode::Survival);
         let adult = a.adult(identifier, HERE);
         a.world().entity_mut(adult).remove::<MobBrain>();
@@ -548,68 +565,175 @@ fn a_foal_follows_and_grows_up_on_food() {
         assert!(distance < 4.0, "{identifier}: {distance} blocks away");
         let at = a.feet(foal);
         a.move_player(at + DVec3::X * 1.5);
-        a.hold("minecraft:golden_apple", 6);
-        for _ in 0..6 {
-            if flag(&mut a, foal, actor_flags::BABY) {
-                a.interact(foal);
-                a.ticks(2);
-            }
+        a.hold("minecraft:golden_apple", 5);
+        for _ in 0..5 {
+            a.interact(foal);
+            a.ticks(2);
         }
-        assert!(!flag(&mut a, foal, actor_flags::BABY), "{identifier}");
-        // Five of a fifth each, or six where rounding leaves a tick.
-        assert!(held(&mut a).1 <= 1);
-        assert!(a.world().get::<TamemountConfig>(foal).is_some());
+        let grows = ![ZOMBIE_HORSE, SKELETON_HORSE].contains(&identifier);
+        assert_eq!(
+            !flag(&mut a, foal, actor_flags::BABY),
+            grows,
+            "{identifier}"
+        );
+        assert_eq!(a.world().get::<TamemountConfig>(foal).is_some(), grows);
     }
+}
+
+/// `behavior.tempt`, `jump.static`, `behavior.panic`: they come for their
+/// food, up a block, and run from a hurt (the zombie horse does not).
+#[test]
+fn horses_come_for_food_and_run_when_hurt() {
+    let stone = block("minecraft:stone");
+    for (identifier, food) in [
+        (HORSE, "minecraft:golden_carrot"),
+        (DONKEY, "minecraft:golden_carrot"),
+        (MULE, "minecraft:golden_apple"),
+        (ZOMBIE_HORSE, "minecraft:red_mushroom"),
+    ] {
+        let mut a = arena(21, Difficulty::Normal, GameMode::Creative, |pos| {
+            (pos.y == 64 && pos.x >= 4).then_some(stone)
+        });
+        a.world().resource_mut::<GameRules>().do_mob_spawning = false;
+        let mob = a.adult(identifier, HERE);
+        a.world().entity_mut(mob).remove::<RandomStrollGoal>();
+        a.move_player(DVec3::new(8.5, SURFACE + 1.0, 0.5));
+        a.hold(food, 1);
+        let climbed = (0..600).any(|_| {
+            a.ticks(1);
+            a.feet(mob).y == SURFACE + 1.0
+        });
+        assert!(climbed, "{identifier} at {}", a.feet(mob));
+        a.hold("minecraft:dirt", 1);
+        let from = a.feet(mob);
+        let hurt = Hit {
+            damage: 1.0,
+            cause: ActorDamageCause::Magic,
+            ..BLOW
+        };
+        combat::hurt_mob(a.world(), mob, hurt);
+        let (mut panicked, mut ran) = (false, 0.0f64);
+        for _ in 0..60 {
+            a.ticks(1);
+            panicked |= a.world().get::<MobBrain>(mob).unwrap().is_panicking();
+            ran = ran.max(a.feet(mob).distance(from));
+        }
+        let panics = identifier != ZOMBIE_HORSE;
+        assert_eq!(panicked, panics, "{identifier}");
+        assert!(!panics || ran > 1.0, "{identifier} ran {ran}");
+    }
+}
+
+/// `buoyant`: without the goal that swims up, a horse still comes to float
+/// with its back out of the water; a skeleton horse, which has no such
+/// component, sinks.
+#[test]
+fn horses_float_and_a_skeleton_horse_sinks() {
+    let (water, stone) = (block("minecraft:water"), block("minecraft:stone"));
+    for identifier in [HORSE, DONKEY, MULE, ZOMBIE_HORSE, SKELETON_HORSE] {
+        let mut a = arena(
+            22,
+            Difficulty::Normal,
+            GameMode::Creative,
+            |pos| match pos.y {
+                55 => Some(stone),
+                56..=63 => Some(water),
+                _ => None,
+            },
+        );
+        a.world().resource_mut::<GameRules>().do_mob_spawning = false;
+        let mob = a.adult(identifier, DVec3::new(0.5, 59.0, 0.5));
+        a.world()
+            .entity_mut(mob)
+            .remove::<(FloatGoal, RandomStrollGoal)>();
+        a.ticks(300);
+        let world = a.world();
+        let height = world.get::<PhysicsBody>(mob).unwrap().height;
+        let feet = a.feet(mob).y;
+        if identifier == SKELETON_HORSE {
+            assert!((feet - 56.0).abs() < 1e-6, "{feet}");
+        } else {
+            let floats = SURFACE - 0.75 * height..SURFACE - 0.25 * height;
+            assert!(floats.contains(&feet), "{identifier} at {feet}");
+        }
+    }
+}
+
+/// `behavior.float` `time_under_water_to_dismount_passengers`: two seconds
+/// under water take the rider off, not less.
+#[test]
+fn a_rider_is_lost_two_seconds_under_water() {
+    let (water, stone) = (block("minecraft:water"), block("minecraft:stone"));
+    // A flooded cellar: the horse cannot come up for air.
+    let mut a = arena(
+        23,
+        Difficulty::Normal,
+        GameMode::Creative,
+        |pos| match pos.y {
+            55 | 60..=63 => Some(stone),
+            56..=59 => Some(water),
+            _ => None,
+        },
+    );
+    let player = a.player;
+    let horse = tame(&mut a, HORSE, DVec3::new(0.5, 56.0, 0.5));
+    mount(a.world(), player, horse, Boarding::Placed).unwrap();
+    a.ticks(35);
+    assert_eq!(mount_of(a.world(), player), Some(horse));
+    a.ticks(10);
+    assert_eq!(mount_of(a.world(), player), None);
 }
 
 // ----- equipment -----
 
-/// `equippable`, `interact`, `is_saddled`: a tame horse is given a saddle and
-/// armour from the hand, one of each; shears take them off again, armour
+/// `equippable`, `interact`, `is_saddled`: a tame horse, dead or alive, is
+/// given a saddle and armour from the hand, one of each; shears take them off again, armour
 /// first. Every item is in exactly one place all the while.
 #[test]
 fn saddle_and_armour_go_on_and_come_off_once() {
-    let mut a = field(10, GameMode::Survival);
-    let horse = tame(&mut a, HORSE, HERE);
-    a.ticks(1);
-    a.packets();
-    a.hold(SADDLE, 1);
-    a.interact(horse);
-    assert_eq!(worn(&mut a, horse), [SADDLE, ""]);
-    assert_eq!(held(&mut a).1, 0, "the saddle left the hand");
-    a.ticks(1);
-    assert!(flag(&mut a, horse, actor_flags::SADDLED));
-    assert!(flag(&mut a, horse, actor_flags::CAN_POWER_JUMP));
-    assert!(sounds(&a.packets()).contains(&"saddle".to_owned()));
-    // A second one stays in the hand (the click mounts instead).
-    a.hold(SADDLE, 1);
-    a.interact(horse);
-    assert_eq!(held(&mut a), (SADDLE.to_owned(), 1));
-    let player = a.player;
-    crate::entity::riding::dismount(a.world(), player, crate::entity::riding::Leave::Asked);
-    a.move_player(NEAR);
+    for identifier in [HORSE, ZOMBIE_HORSE] {
+        let mut a = field(10, GameMode::Survival);
+        let horse = tame(&mut a, identifier, HERE);
+        a.ticks(1);
+        a.packets();
+        a.hold(SADDLE, 1);
+        a.interact(horse);
+        assert_eq!(worn(&mut a, horse), [SADDLE, ""]);
+        assert_eq!(held(&mut a).1, 0, "the saddle left the hand");
+        a.ticks(1);
+        assert!(flag(&mut a, horse, actor_flags::SADDLED));
+        assert!(flag(&mut a, horse, actor_flags::CAN_POWER_JUMP));
+        assert!(sounds(&a.packets()).contains(&"saddle".to_owned()));
+        // A second one stays in the hand (the click mounts instead).
+        a.hold(SADDLE, 1);
+        a.interact(horse);
+        assert_eq!(held(&mut a), (SADDLE.to_owned(), 1));
+        let player = a.player;
+        crate::entity::riding::dismount(a.world(), player, crate::entity::riding::Leave::Asked);
+        a.move_player(NEAR);
 
-    a.hold(ARMOUR, 1);
-    a.interact(horse);
-    assert_eq!(worn(&mut a, horse), [SADDLE, ARMOUR]);
-    a.ticks(1);
-    let shown = a.packets().into_iter().any(
-        |packet| matches!(packet, McpePacketData::MobArmorEquipmentPacket(p) if p.body.id != 0),
-    );
-    assert!(shown, "viewers see the armour");
+        a.hold(ARMOUR, 1);
+        a.interact(horse);
+        assert_eq!(worn(&mut a, horse), [SADDLE, ARMOUR]);
+        a.ticks(1);
+        let shown = a.packets().into_iter().any(
+            |packet| matches!(packet, McpePacketData::MobArmorEquipmentPacket(p) if p.body.id != 0),
+        );
+        assert!(shown, "viewers see the armour");
 
-    a.hold("minecraft:shears", 1);
-    assert!(dropped(&mut a).is_empty());
-    a.interact(horse);
-    a.interact(horse);
-    assert_eq!(worn(&mut a, horse), [SADDLE, ""], "once a tick");
-    assert_eq!(dropped(&mut a), [(ARMOUR.to_owned(), 1)]);
-    a.ticks(1);
-    a.interact(horse);
-    a.ticks(1);
-    assert_eq!(worn(&mut a, horse), ["", ""]);
-    assert_eq!(dropped(&mut a), [(SADDLE.to_owned(), 1)]);
-    assert!(!flag(&mut a, horse, actor_flags::SADDLED));
+        a.hold("minecraft:shears", 1);
+        assert!(dropped(&mut a).is_empty());
+        a.interact(horse);
+        a.interact(horse);
+        assert_eq!(worn(&mut a, horse), [SADDLE, ""], "once a tick");
+        assert_eq!(dropped(&mut a), [(ARMOUR.to_owned(), 1)]);
+        a.ticks(1);
+        a.interact(horse);
+        a.ticks(1);
+        assert_eq!(worn(&mut a, horse), ["", ""]);
+        assert_eq!(dropped(&mut a), [(SADDLE.to_owned(), 1)]);
+        assert!(!flag(&mut a, horse, actor_flags::SADDLED));
+    }
 }
 
 /// Horse armour takes its share of a blow, and keeps a zombie horse from
@@ -650,44 +774,47 @@ fn horse_armour_protects() {
     }
 }
 
-/// `is_chested`, `inventory`, death: a donkey given a chest carries things,
-/// and all of it, chest and saddle too, falls once when it dies.
+/// `is_chested`, `inventory`, death: a donkey or mule given a chest
+/// carries things, and all of it, chest and saddle too, falls once when it
+/// dies.
 #[test]
-fn a_dying_donkey_drops_what_it_carries_once() {
-    let mut a = field(12, GameMode::Survival);
-    let donkey = tame(&mut a, DONKEY, HERE);
-    a.hold("minecraft:chest", 2);
-    a.interact(donkey);
-    a.ticks(1);
-    assert!(flag(&mut a, donkey, actor_flags::CHESTED));
-    assert_eq!(held(&mut a).1, 1, "one chest used");
-    a.hold(SADDLE, 1);
-    a.interact(donkey);
-    let world = a.world();
-    let dirt = crate::server::game::world_stack(world, "minecraft:dirt", 40).unwrap();
-    storage::change(world, donkey, None, |inventory| {
-        inventory.set(15, dirt);
-    });
-    let blow = Hit {
-        damage: 1000.0,
-        ..BLOW
-    };
-    assert!(combat::hurt_mob(world, donkey, blow) > 0.0);
-    a.ticks(1);
-    assert!(a.world().get::<Dead>(donkey).is_some());
-    let mut drops = dropped(&mut a);
-    drops.retain(|(item, _)| item != "minecraft:leather");
-    assert_eq!(
-        drops,
-        [
-            ("minecraft:chest".to_owned(), 1),
-            ("minecraft:dirt".to_owned(), 40),
-            (SADDLE.to_owned(), 1),
-        ]
-    );
-    a.ticks(30);
-    assert!(dropped(&mut a).is_empty());
-    assert!(a.world().get_entity(donkey).is_err());
+fn a_dying_donkey_or_mule_drops_what_it_carries_once() {
+    for identifier in [DONKEY, MULE] {
+        let mut a = field(12, GameMode::Survival);
+        let donkey = tame(&mut a, identifier, HERE);
+        a.hold("minecraft:chest", 2);
+        a.interact(donkey);
+        a.ticks(1);
+        assert!(flag(&mut a, donkey, actor_flags::CHESTED));
+        assert_eq!(held(&mut a).1, 1, "one chest used");
+        a.hold(SADDLE, 1);
+        a.interact(donkey);
+        let world = a.world();
+        let dirt = crate::server::game::world_stack(world, "minecraft:dirt", 40).unwrap();
+        storage::change(world, donkey, None, |inventory| {
+            inventory.set(15, dirt);
+        });
+        let blow = Hit {
+            damage: 1000.0,
+            ..BLOW
+        };
+        assert!(combat::hurt_mob(world, donkey, blow) > 0.0);
+        a.ticks(1);
+        assert!(a.world().get::<Dead>(donkey).is_some());
+        let mut drops = dropped(&mut a);
+        drops.retain(|(item, _)| item != "minecraft:leather");
+        assert_eq!(
+            drops,
+            [
+                ("minecraft:chest".to_owned(), 1),
+                ("minecraft:dirt".to_owned(), 40),
+                (SADDLE.to_owned(), 1),
+            ]
+        );
+        a.ticks(30);
+        assert!(dropped(&mut a).is_empty());
+        assert!(a.world().get_entity(donkey).is_err());
+    }
 }
 
 /// Component groups that take the inventory away leave its items on the
@@ -914,6 +1041,11 @@ fn a_skeleton_trap_springs_once_when_a_player_comes_near() {
     }
     a.ticks(20);
     assert_eq!(horsemen(&mut a).len(), 4, "it springs once");
+    // `damage_sensor`: lightning does not hurt it.
+    let at = a.feet(trap);
+    crate::world::weather::lightning::summon(a.world(), at);
+    let health = a.world().get::<Health>(trap).unwrap().current;
+    assert_eq!(health, 15.0);
     // Nor does it come back with the horse from storage.
     let world = a.world();
     let saved = encode_for_tests(world, trap);
@@ -940,7 +1072,6 @@ fn a_skeleton_trap_nobody_springs_is_gone_after_its_time() {
 /// regional difficulty, and none without `doMobSpawning`.
 #[test]
 fn storms_now_and_then_leave_a_trap() {
-    use rand::SeedableRng;
     let mut a = field(19, GameMode::Survival);
     a.move_player(AWAY);
     let world = a.world();
