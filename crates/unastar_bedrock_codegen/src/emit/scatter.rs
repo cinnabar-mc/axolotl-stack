@@ -238,7 +238,8 @@ pub fn emit(
                 // A drawn count does not shift the positions: every basalt
                 // pillar of 92 BDS chunks hangs where they start at the first
                 // draw. **unmeasured**: the random the count comes from.
-                quote!({
+                // In parentheses: `0..{ }` would take the block for the loop's body.
+                quote!(({
                     let mut other = BedrockRandom::new(!ctx.rng.clone().next_u32());
                     let ctx = &mut Ctx {
                         world: &mut *ctx.world,
@@ -247,7 +248,7 @@ pub fn emit(
                         seed: ctx.seed,
                     };
                     (#e).floor() as i32
-                })
+                }))
             } else {
                 quote!((#e).floor() as i32)
             }
