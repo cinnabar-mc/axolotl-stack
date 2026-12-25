@@ -325,9 +325,9 @@ def light(sweeps: list[Path]) -> None:
 
 DROPS_METHOD = (
     'sweep.py scenarios --family tile_drops and --family tile_drops_blast (tools/bds-sweep/tile_drops.py): each '
-    'case with `doTileDrops` on and off, three times. `items` that lay in the cell at the end, `orbs` whether an '
-    'experience orb was seen in it, `silverfish` how many were there at the end, `gone` how many of the watched '
-    'blocks had changed.'
+    'case with `doTileDrops` on and off, three times. `items` that lay in the cell at the end (the player picks '
+    'up some of what it mines), `item_actors` the most stacks seen at one time, `orbs` whether an experience orb was seen in it, `silverfish` how '
+    'many were there at the end, `gone` how many of the watched blocks had changed.'
 )
 
 
@@ -344,15 +344,16 @@ def tile_drops(sweeps: list[Path]) -> None:
             stacks: dict[str, int] = defaultdict(int)
             for item, _, count in row['items']:
                 stacks[short(item)] += count
+            most = max((sum(actor[1] == 'minecraft:item' for actor in seen) for _, seen in traces), default=0)
             changed = {k for t, k, *_ in row['traces']['trace'] if t}
             out = {'case': name[0] if family == 'tile_drops' else 'blast', 'tile_drops': name[1] == 'on',
-                   'items': dict(sorted(stacks.items())),
+                   'items': dict(sorted(stacks.items())), 'item_actors': most,
                    'orbs': any(actor[1] == 'minecraft:xp_orb' for _, seen in traces for actor in seen),
                    'silverfish': sum(actor[1] == 'minecraft:silverfish' for actor in last), 'gone': len(changed)}
             found.setdefault(json.dumps(out, sort_keys=True), [out, 0])[1] += 1
     rows = sorted(({**out, 'runs': runs} for out, runs in found.values()),
                   key=lambda r: (r['case'], not r['tile_drops'], json.dumps(r['items'])))
-    header = {'method': DROPS_METHOD, 'row': '{case, tile_drops, items, orbs, silverfish, gone, runs}'}
+    header = {'method': DROPS_METHOD, 'row': '{case, tile_drops, items, item_actors, orbs, silverfish, gone, runs}'}
     commit('block_updates', sweeps, [summarize.write_rows('block_updates/tile_drops.json', header, rows)],
            DROPS_METHOD)
 
