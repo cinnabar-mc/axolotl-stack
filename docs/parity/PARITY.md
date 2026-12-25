@@ -19,7 +19,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Blocks](#blocks) | 1477 | 0 | 36 | 821 | 453 | 167 | 97.3% | 453 | 34.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
-| [Commands](#commands) | 82 | 0 | 3 | 40 | 38 | 1 | 96.3% | 38 | 46.9% |
+| [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 3 | 11 | 131 | 45 | 41 | 92.6% | 45 | 23.7% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
 | [Gameplay systems](#gameplay-systems) | 72 | 0 | 20 | 50 | 1 | 1 | 71.8% | 1 | 1.4% |
@@ -67,11 +67,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Item use | lane ITEMS | 2026-10-29 | 0 |
 
-**Commands**: 0 open rows free, 3 claimed.
+**Commands**: 0 open rows free, 4 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Commands | lane COMMANDS | 2026-10-29 | 3 |
+| Commands | lane COMMANDS | 2026-10-29 | 4 |
 
 **Protocol**: 14 open rows free, 0 claimed.
 
@@ -1729,7 +1729,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | admin | 7 | 0 | 1 | 4 | 2 | 0 | 85.7% | 2 | 28.6% |
 | any | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% | 2 | 50.0% |
-| gamedirectors | 60 | 0 | 2 | 30 | 28 | 0 | 96.7% | 28 | 46.7% |
+| gamedirectors | 60 | 0 | 3 | 29 | 28 | 0 | 95.0% | 28 | 46.7% |
 | host | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | owner | 10 | 0 | 0 | 3 | 6 | 1 | 100.0% | 6 | 66.7% |
 
@@ -1742,6 +1742,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 **gamedirectors**
 
 - `aimassist`: set never applies aim assist: BDS checks the camera type the client reports and unastar learns none, so it always answers unsupportedCameraType (as BDS did for the capture's client)
+- `gametest`: create answers a not-implemented failure (what BDS answers is not measured); every other subcommand answers as BDS does without add-ons
 - `summon`: elder_guardian_ghost is the one actor of BDS's list that is refused (with a literal reason): its AddActor is recorded, what it does and how long it stays is not
 
 ### Commands provisional values
@@ -1785,7 +1786,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - block states turn as in Java Edition (checked through the Java to Bedrock block mapping); of states the mapping says nothing about, huge mushroom caps, coral fans and stair corners turn with the geometry: `structure`
 - both settings hold at once and until the server stops, as BDS's manual says; no client is told, as recorded: `changesetting`
 - changing the scene for everybody also ends the scenes of single players: `dialogue`
-- create answers a failure of ours that says it is not implemented: there are no game tests here to make a room for: `gametest`
 - data values other than wool's and log's (measured) give what BDS's recipes and the 1.16 item upgrade make of them (stone 1 is granite): `give`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`
 - every area loads as soon as it exists or the world starts, with the loading budget players leave; when and in which order BDS loads areas is not measured: `tickingarea`
@@ -1834,7 +1834,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 Limits and storage rules of our own server, on purpose. BDS is not asked about them, and they keep no row from `verified`.
 
-- 16 loads of a dimension wait or are animated at once, more are placed at once where chunks are loaded; one waits 5 minutes at most for its chunks: ours: `structure`
+- 16 loads of a dimension wait or are animated at once, one more is placed at once, or refused if some of its chunks are not loaded; one waits 5 minutes at most for its chunks: ours: `structure`
 - a chain of more than 640 subcommands is refused where BDS 1.26.51 exits (decision 0058); positioned, align and if block chains of 641 to about 710, which it still answers, are refused too: `execute`
 - a dimension the server does not run (switched off, or world.dimension is not 0) is refused with a literal failure: `execute`
 - a first join waits at most 2 seconds for the ground around the spawn to load, then takes what is there or the spawn itself: `setworldspawn`
