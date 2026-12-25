@@ -28,6 +28,10 @@ use crate::world::java_states::{as_bedrock, as_java};
 const SAPLING_ONE_IN: u32 = 7;
 /// Chance that bone meal grows a sapling or azalea.
 const BONE_MEAL_TREE_CHANCE: f64 = 0.45;
+/// Chance that bone meal grows a ready spruce or jungle sapling of four in a square into
+/// the giant tree (BDS 1.26.51, `plants/bone_meal.json`: 14 of 231 and 11 of 237 clicks;
+/// why so rarely is not known). The four oaks do it as often as one sapling (237 of 464).
+const BONE_MEAL_GIANT_CHANCE: f64 = 0.053;
 /// Chances that a random tick and bone meal grow a propagule on open grass into its tree
 /// (BDS 1.26.51, `plants/growth.json` and `bone_meal.json`: 36 of 940, 48 of 235).
 const PROPAGULE_CHANCES: [f64; 2] = [0.038, 0.204];
@@ -522,7 +526,15 @@ pub(super) fn feed_sapling<T: LitTarget>(
     sapling: Sapling,
     rng: &mut impl Rng,
 ) -> bool {
-    if roll(rng, BONE_MEAL_TREE_CHANCE) {
+    let giant = matches!(sapling, Sapling::Spruce | Sapling::Jungle)
+        && byte(world, state, "age_bit") == Some(true)
+        && block_id(world, pos).is_some_and(|block| square(world, pos, block).is_some());
+    let chance = if giant {
+        BONE_MEAL_GIANT_CHANCE
+    } else {
+        BONE_MEAL_TREE_CHANCE
+    };
+    if roll(rng, chance) {
         grow_sapling(world, pos, state, sapling, rng);
     }
     true

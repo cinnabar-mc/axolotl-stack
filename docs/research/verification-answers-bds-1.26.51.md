@@ -180,7 +180,7 @@ The light is noon's or midnight's open sky; where between them it starts is meas
 `select_poplar_tree_feature` picks: red 36, yellow 32, orange 28, one kind of leaves a tree; trunks of 7 to 10 blocks (27, 23, 28, 18); leaves from 5 below the trunk's top to its top or
 one above, 4 to 7 blocks out, 131 to 566 of them; 1 to 16 logs beside the trunk; one to three shelf mushrooms on 60 of the 96; no vines.
 
-Tests: `crates/unastar/src/server/game/growth/tests/measured.rs`, with the rows known to differ in `GROWTH_DIFFERS` and `BONE_MEAL_DIFFERS`.
+Tests: `crates/unastar/src/server/game/growth/tests/measured.rs`.
 
 ## B14. Border blocks as walls
 

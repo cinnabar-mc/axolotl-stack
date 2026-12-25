@@ -1327,7 +1327,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - fire beside it does not burn it away (Minecraft Wiki), though BDS gives it burn odds: `minecraft:campfire`, `minecraft:soul_campfire`
 - fire leaves a campfire alone (Minecraft Wiki), though BDS gives it burn odds: `minecraft:fire`
 - fire spreads half as often in a humid biome (Minecraft Wiki): one the packs call so (`minecraft:humidity`) or with a downfall over 0.85 (Java Edition): `minecraft:fire`
-- four together grow by bone meal as often as one: BDS made the giant tree in 25 of 468 clicks, why so rarely is not known: `minecraft:jungle_sapling`, `minecraft:spruce_sapling`
+- four together grow by random ticks as often as one, and young ones by bone meal: `minecraft:jungle_sapling`, `minecraft:spruce_sapling`
 - frames that do not all face the middle open nothing; BDS was asked with all twelve turned outwards only: `minecraft:end_portal_frame`
 - gas gets through one to four sources with air above, and gives 4 seconds of nausea to players and mobs in water within 3 blocks of the one straight above: `minecraft:potent_sulfur`
 - glowstone from a dispenser charges it: `minecraft:respawn_anchor`

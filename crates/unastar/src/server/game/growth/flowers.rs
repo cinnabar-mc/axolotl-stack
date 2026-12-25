@@ -31,14 +31,15 @@ pub(super) fn feed_dry_grass<T: UpdateTarget>(world: &mut T, pos: IVec3) -> bool
     tall.is_some()
 }
 
-/// One more bush on a side of the one at `pos` where there is room.
+/// One more bush on a side of the one at `pos` where there is room, but never on the west
+/// one: none of the 474 on BDS came up there, about as many on each other side.
 pub(super) fn feed_bush<T: UpdateTarget>(world: &mut T, pos: IVec3, rng: &mut impl Rng) -> bool {
     let Some(block) = block_id(world, pos) else {
         return false;
     };
     let room: Vec<(IVec3, u32)> = NEIGHBOURS
         .into_iter()
-        .filter(|side| side.y == 0)
+        .filter(|&side| side.y == 0 && side != IVec3::NEG_X)
         .filter_map(|side| Some((pos + side, fits(world, pos + side, block)?)))
         .collect();
     if room.is_empty() {
