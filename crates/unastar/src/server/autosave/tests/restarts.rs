@@ -395,39 +395,43 @@ fn waits_go_on_with_what_was_left() {
     });
 }
 
-/// Power that came or went in the last tick is news after the start, and once only.
+/// Power that came or went in the last ticks is news after the start, and once only:
+/// before the circuit saw it, once it decided what to do, and when that is done.
 #[test]
 fn what_the_last_tick_powered_acts_after_the_start() {
     on_big_stack(|| async {
-        let directory = tempfile::tempdir().unwrap();
-        let mut live = open(directory.path()).await;
-        floor(&mut live);
-        set(&mut live, [2, 0, 1], "bell");
-        set(&mut live, [6, 0, 1], "trapdoor");
-        set(&mut live, [10, 0, 1], "trapdoor");
-        set(&mut live, [9, 0, 1], "redstone_block");
-        set(&mut live, [14, 0, 1], "tnt");
-        ticks(&mut live, 10).await;
-        assert!(bit(&mut live, [10, 0, 1], "open_bit"));
-        let rung = bit(&mut live, [2, 0, 1], "toggle_bit");
-        for x in [1, 5, 13] {
-            set(&mut live, [x, 0, 1], "redstone_block");
+        for late in 0..4 {
+            let directory = tempfile::tempdir().unwrap();
+            let mut live = open(directory.path()).await;
+            floor(&mut live);
+            set(&mut live, [2, 0, 1], "bell");
+            set(&mut live, [6, 0, 1], "trapdoor");
+            set(&mut live, [10, 0, 1], "trapdoor");
+            set(&mut live, [9, 0, 1], "redstone_block");
+            set(&mut live, [14, 0, 1], "tnt");
+            ticks(&mut live, 10).await;
+            assert!(bit(&mut live, [10, 0, 1], "open_bit"));
+            let rung = bit(&mut live, [2, 0, 1], "toggle_bit");
+            for x in [1, 5, 13] {
+                set(&mut live, [x, 0, 1], "redstone_block");
+            }
+            set(&mut live, [9, 0, 1], "stone");
+            ticks(&mut live, late).await;
+            let mut live = restart(live, directory.path()).await;
+            ticks(&mut live, 6).await;
+            assert_ne!(
+                bit(&mut live, [2, 0, 1], "toggle_bit"),
+                rung,
+                "the bell rang"
+            );
+            assert!(bit(&mut live, [6, 0, 1], "open_bit"));
+            assert!(!bit(&mut live, [10, 0, 1], "open_bit"));
+            assert_eq!(name(&mut live, [14, 0, 1]), "air", "the TNT is lit");
+            let rung = bit(&mut live, [2, 0, 1], "toggle_bit");
+            let mut live = restart(live, directory.path()).await;
+            ticks(&mut live, 6).await;
+            assert_eq!(bit(&mut live, [2, 0, 1], "toggle_bit"), rung);
         }
-        set(&mut live, [9, 0, 1], "stone");
-        let mut live = restart(live, directory.path()).await;
-        ticks(&mut live, 6).await;
-        assert_ne!(
-            bit(&mut live, [2, 0, 1], "toggle_bit"),
-            rung,
-            "the bell rang"
-        );
-        assert!(bit(&mut live, [6, 0, 1], "open_bit"));
-        assert!(!bit(&mut live, [10, 0, 1], "open_bit"));
-        assert_eq!(name(&mut live, [14, 0, 1]), "air", "the TNT is lit");
-        let rung = bit(&mut live, [2, 0, 1], "toggle_bit");
-        let mut live = restart(live, directory.path()).await;
-        ticks(&mut live, 6).await;
-        assert_eq!(bit(&mut live, [2, 0, 1], "toggle_bit"), rung);
     });
 }
 
