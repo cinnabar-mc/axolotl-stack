@@ -208,6 +208,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a baby gets the variant of a random parent: `minecraft:cat/offspring`, `minecraft:wolf/offspring`
 - a baby's colour is the dye its parents' two dyes craft into, else a random parent's: `minecraft:wolf/offspring`
 - a bee that goes into its hive in love comes out without it; the wait until it may breed again stands still indoors: `minecraft:bee/breedable`
+- a bell is found within 32 blocks and 12 up or down (Minecraft Wiki), one less east, south and up as beds and job sites are: `minecraft:villager_v2/dweller`
 - a bell is heard up to 32 blocks away (BDS was seen to send one home from 32; no farther one was tried): `minecraft:villager_v2/behavior.hide`
 - a bite shows the block's destroy particles: `minecraft:rabbit/behavior.raid_garden`
 - a block set around a pearl (the lid of a stasis chamber) lands its thrower on top of it: `minecraft:ender_pearl`
@@ -392,7 +393,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a village lives with a player within 136 blocks (villagers take jobs): BDS's took one with a player 128 blocks away and none with one 144 away: `minecraft:villager_v2/dweller`
 - a villager looks at the clock every 10 ticks and follows a new hour between min_delay_secs and max_delay_secs later, evenly drawn: `minecraft:villager_v2/scheduler`
 - a villager looks for a mate one tick in 500, within 8 blocks and 3 up or down (Java Edition 1.13): `minecraft:villager_v2/behavior.make_love`
-- a villager needs a bed before it takes a job site: `minecraft:villager_v2/dweller`
 - a villager walks to its bed (its bell or job site without one) once it is outside the bounds of its village: `minecraft:villager_v2/behavior.move_towards_dwelling_restriction`
 - a villager without a bed goes to the nearest place of its village: `minecraft:villager_v2/behavior.hide`
 - a visit does not go on after a reload: `minecraft:copper_golem/behavior.transport_items`
@@ -448,7 +448,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - at the middle of the target's box, with the spread of the fireball's uncertainty_base: `minecraft:ender_dragon/shooter`
 - attack_once: after its one hit a panda lets its target go, and the next hurt gives it another hit: `minecraft:panda/behavior.melee_box_attack`
 - beds and iron bars within block_radius are looked at with block_assist_chance a tick, at most 14 of them, and each takes a tick off with block_chance (Java Edition for the 14): `minecraft:zombie_villager_v2/transformation`
-- beds and job sites are found within 16 blocks and 4 up or down, bells within 32 and 12 (Minecraft Wiki): `minecraft:villager_v2/dweller`
 - broadcast gives the target and the event to mobs of its kind in range that have no target, 32 at most: `minecraft:pillager/behavior.hold_ground`
 - broken by a player it shows one crit particle and plays its hit sound: `minecraft:shulker_bullet/projectile`
 - burns what it hurt for on_fire_time and lights the cell in front of the block it hits: `minecraft:small_fireball/projectile`
@@ -2491,7 +2490,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the price rules of minecraft:villager_v2/economy_trade_table: `crafting.trading`
 - the pull of the quad_dampened spring is the dampened one's, by the middle of the mob, and rotation_adjustment does nothing on a dampened one: `mobs.leads`
 - the pull: 0.8 (0.2 upwards) per block past the hard distance, 0.3 of it unless the mob moves away, plus 0.11 of the speed difference, at most 5 blocks of stretch; the bouncy spring 0.4 times the squared direction: Java Edition 1.21: `mobs.leads`
-- the reaches, the job sites and that a bed comes first, as in minecraft:villager_v2/dweller: `mobs.villages`
+- the reach for bells and which blocks are job sites, as in minecraft:villager_v2/dweller: `mobs.villages`
 - the rod breaks after 384 wear: `player.fishing`
 - the room around the oldest bed left is what a village keeps when a place is given up; BDS's is around the bed of whoever its list begins with (85 of 90 saved villages), which changes as people come and at a start: `mobs.villages`
 - the seat keys 56 to 60 go back to zero after a ride: `mobs.riding`

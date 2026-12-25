@@ -251,7 +251,8 @@ impl PointsOfInterest {
     }
 
     /// The nearest point within `reach` (sideways, up and down) of `from` that
-    /// `wanted` accepts.
+    /// `wanted` accepts: so many blocks west, north and down, and one less east, south
+    /// and up.
     pub fn nearest(
         &mut self,
         world: &World,
@@ -261,7 +262,7 @@ impl PointsOfInterest {
     ) -> Search {
         let (xz, y) = reach;
         let first = world_to_chunk_coords(from.x - xz, from.z - xz);
-        let last = world_to_chunk_coords(from.x + xz, from.z + xz);
+        let last = world_to_chunk_coords(from.x + xz - 1, from.z + xz - 1);
         let mut complete = true;
         for x in first.0..=last.0 {
             for z in first.1..=last.1 {
@@ -278,8 +279,9 @@ impl PointsOfInterest {
                     continue;
                 };
                 for &(place, kind) in &column.points {
-                    let way = (place - from).abs();
-                    if way.x > xz || way.z > xz || way.y > y {
+                    let way = place - from;
+                    let near = |way: i32, reach: i32| (-reach..reach).contains(&way);
+                    if !near(way.x, xz) || !near(way.z, xz) || !near(way.y, y) {
                         continue;
                     }
                     let distance = way.length_squared();

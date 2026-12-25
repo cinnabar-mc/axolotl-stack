@@ -304,7 +304,8 @@ fn points_are_read_over_ticks_and_then_follow_the_blocks() {
     let search = |a: &mut Arena| {
         let world = a.world();
         world.resource_scope(|world, mut points: Mut<PointsOfInterest>| {
-            let from = GROUND.floor().as_ivec3();
+            // One block in, so that the reach touches the next columns on both sides.
+            let from = GROUND.floor().as_ivec3() + IVec3::new(1, 0, 1);
             points.nearest(world, from, PLACE_REACH, |_, _, kind| kind == Poi::Bell)
         })
     };
@@ -384,6 +385,76 @@ fn villagers_work_meet_and_sleep_by_the_clock() {
     wait(&mut a, SCHEDULE, "its first day", |a| {
         has::<WorkGoal>(a, idle)
     });
+}
+
+/// How far a villager looks for work and for a bed, scene by scene as BDS 1.26.51 answered
+/// in both sessions: 16 blocks west and north but 15 east and south, 4 down but 3 up.
+/// Without a bed there is no work, and one place is one villager's.
+#[test]
+fn a_villager_looks_as_far_as_on_bds() {
+    let recording: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_reach.json"
+    ))
+    .unwrap();
+    let base = IVec3::new(8, 64, 8);
+    let feet = base.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+    let mut played = 0;
+    for what in ["work", "bed"] {
+        for (scene, sessions) in recording[what].as_object().unwrap() {
+            let mut answers = sessions.as_array().unwrap().iter();
+            let taken = |answer: &serde_json::Value| answer.is_u64() || *answer == true;
+            let expected = taken(answers.next().unwrap());
+            assert!(answers.all(|answer| taken(answer) == expected), "{scene}");
+            let mut a = village(10, WORK);
+            let aside = base + IVec3::new(0, 0, 3);
+            let table = "minecraft:fletching_table";
+            let (place, bed) = match scene.as_str() {
+                "a job, no bed" => (base + IVec3::X * 3, false),
+                "two villagers, one table" => (base + IVec3::X * 3, true),
+                away => {
+                    let (blocks, way) = away.split_once(' ').unwrap();
+                    let blocks: i32 = blocks.parse().unwrap();
+                    let way = match way {
+                        "away" | "east" => IVec3::X,
+                        "west" => IVec3::NEG_X,
+                        "south" => IVec3::Z,
+                        "north" => IVec3::NEG_Z,
+                        "up" => IVec3::Y,
+                        "down" => IVec3::NEG_Y,
+                        other => panic!("{other}"),
+                    };
+                    (base + way * blocks, true)
+                }
+            };
+            // Those 33 and 49 blocks away have no chunk here.
+            let there = a.world().block_at(place).is_some();
+            assert!(there || !expected, "{scene}");
+            if what == "work" {
+                if there {
+                    put(&mut a, place, table);
+                }
+                if bed {
+                    put_bed(&mut a, aside);
+                    put_bed(&mut a, aside + IVec3::X * 2);
+                }
+            } else {
+                put_bed(&mut a, place);
+            }
+            let mob = villager(&mut a, UNSKILLED, feet);
+            look(&mut a, mob);
+            let own = claims(&mut a, mob);
+            let ours = if what == "work" { own.job } else { own.bed };
+            assert_eq!(ours, expected.then_some(place), "{what}: {scene}");
+            if scene.starts_with("two villagers") {
+                let other = villager(&mut a, UNSKILLED, feet);
+                look(&mut a, other);
+                assert!(claims(&mut a, other).bed.is_some());
+                assert_eq!(claims(&mut a, other).job, None);
+            }
+            played += 1;
+        }
+    }
+    assert!(played >= 32, "{played}");
 }
 
 /// `behavior.sleep`: at night a villager lies in the bed it claimed, as BDS

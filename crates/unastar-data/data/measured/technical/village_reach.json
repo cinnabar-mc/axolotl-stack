@@ -1,0 +1,38 @@
+{
+ "work": {
+  "15 away": [87, 75],
+  "16 away": [null, null],
+  "16 north": [107, 111],
+  "16 south": [null, null],
+  "16 west": [107, 111],
+  "17 away": [null, null],
+  "17 west": [null, null],
+  "3 down": [95, 107],
+  "3 up": [65, 77],
+  "33 away": [null, null],
+  "4 down": [77, 99],
+  "4 up": [null, null],
+  "49 away": [null, null],
+  "5 down": [null, null],
+  "5 up": [null, null],
+  "6 down": [null, null],
+  "6 up": [null, null],
+  "a job, no bed": [null, null],
+  "two villagers, one table": [107, 81]
+ },
+ "bed": {
+  "15 east": [true, true],
+  "15 south": [true, true],
+  "16 east": [false, false],
+  "16 north": [true, true],
+  "16 south": [false, false],
+  "16 west": [true, true],
+  "17 north": [false, false],
+  "17 west": [false, false],
+  "3 up": [true, true],
+  "4 down": [true, true],
+  "4 up": [false, false],
+  "5 down": [false, false],
+  "5 up": [false, false]
+ }
+}

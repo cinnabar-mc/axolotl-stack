@@ -19,9 +19,9 @@
 //! unskilled again and its offers are forgotten; one that has traded keeps its
 //! profession and looks for another site of it.
 //!
-//! The reach of a search and that a job needs a bed are the Minecraft Wiki's
-//! account of Bedrock; a villager is not asked for a way to the place, as
-//! that account has it. None of it is measured.
+//! The reach of a search, which is one block shorter to the east, the south and up, and
+//! that a job needs a bed are BDS 1.26.51's (`measured/technical/village_reach.json`). A
+//! villager is not asked for a way to the place, as the Minecraft Wiki has it.
 //!
 //! With its claims a villager joins or founds a village ([`settlement`]). One
 //! without a bed belongs to the village it stands in, and so does an iron
@@ -67,7 +67,7 @@ use crate::entity::definition::events::EventHandle;
 use crate::entity::definition::flags::ActorFlags;
 
 /// How far (sideways, up and down) a villager looks for a bed or a job site,
-/// and for a bell.
+/// and for a bell ([`PointsOfInterest::nearest`]).
 pub const PLACE_REACH: (i32, i32) = (16, 4);
 pub const BELL_REACH: (i32, i32) = (32, 12);
 /// Villagers that look around in one tick; the others wait for the next.
