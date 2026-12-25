@@ -10,7 +10,7 @@ use crate::command::{CommandSource, execute};
 use crate::entity::components::Hunger;
 
 /// Run `line` as the server console does.
-fn console(h: &mut Harness, line: &str) {
+pub(super) fn console(h: &mut Harness, line: &str) {
     let output = execute(h.world(), CommandSource::server(), line);
     assert!(output.success_count > 0, "{line}: {output:?}");
 }

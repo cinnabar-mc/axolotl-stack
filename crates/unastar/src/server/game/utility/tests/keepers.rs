@@ -205,6 +205,13 @@ fn what_a_pot_and_a_cake_give_back_names_its_block() {
     assert_eq!(poppy.runtime_id, block(&mut arena, "minecraft:poppy"));
 
     let mut arena = Arena::with("minecraft:candle_cake");
+    // A full player eats no cake.
+    let player = arena.0.player;
+    let hungry = crate::entity::components::Hunger {
+        food_level: 10,
+        ..Default::default()
+    };
+    arena.world().entity_mut(player).insert(hungry);
     arena.click(AT, TOP);
     let dropped = arena.dropped();
     let [(candle, _)] = &dropped[..] else {
