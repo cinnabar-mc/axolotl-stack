@@ -34,8 +34,13 @@ pub trait RawListener: Unpin + Send {
     /// The bound socket address; `None` for transports without one (NetherNet).
     fn local_addr(&self) -> Option<SocketAddr>;
 
-    /// Publishes `status` wherever this listener answers pings.
-    fn publish_status(&self, _status: &ServerStatus) -> Result<(), JolyneError> {
+    /// Publishes `status` wherever this listener answers pings. `ports` are where the
+    /// server takes IPv4 and IPv6 players, when that is not only here.
+    fn publish_status(
+        &self,
+        _status: &ServerStatus,
+        _ports: Option<(u16, u16)>,
+    ) -> Result<(), JolyneError> {
         Ok(())
     }
 }
@@ -45,6 +50,8 @@ pub struct BedrockListener<L: RawListener> {
     inner: L,
     config: Arc<BedrockListenerConfig>,
     slots: PlayerSlots,
+    changes: tokio::sync::watch::Receiver<()>,
+    ports: Option<(u16, u16)>,
     status: Arc<dyn StatusProvider>,
     next_refresh: tokio::time::Instant,
     #[cfg(feature = "discovery")]
@@ -58,15 +65,31 @@ impl<L: RawListener> BedrockListener<L> {
             .status
             .clone()
             .unwrap_or_else(|| Arc::new(StaticStatus::new("Jolyne Server", "Jolyne")));
+        let slots = PlayerSlots::new(config.max_players);
         Self {
             inner,
-            slots: PlayerSlots::new(config.max_players),
+            changes: slots.changes(),
+            slots,
+            ports: None,
             config: Arc::new(config),
             status,
             next_refresh: tokio::time::Instant::now(),
             #[cfg(feature = "discovery")]
             lan: None,
         }
+    }
+
+    /// Counts its players in `slots`, with those of every other listener that has them:
+    /// one server on several addresses has one limit and shows one number.
+    pub fn share_player_slots(&mut self, slots: PlayerSlots) {
+        self.changes = slots.changes();
+        self.slots = slots;
+    }
+
+    /// Tells who pings that the server takes IPv4 players at port `v4` and IPv6 players at
+    /// `v6`, whatever port this listener has.
+    pub fn advertise_ports(&mut self, v4: u16, v6: u16) {
+        self.ports = Some((v4, v6));
     }
 
     /// The status the listener currently advertises.
@@ -77,7 +100,7 @@ impl<L: RawListener> BedrockListener<L> {
     /// Recomputes and publishes the status now.
     pub async fn refresh_status(&self) -> Result<(), JolyneError> {
         let status = self.status();
-        self.inner.publish_status(&status)?;
+        self.inner.publish_status(&status, self.ports)?;
         #[cfg(feature = "discovery")]
         if let Some(lan) = &self.lan {
             lan.set_server_data(status.lan_server_data()).await;
@@ -111,7 +134,6 @@ impl<L: RawListener> BedrockListener<L> {
             .status_refresh
             .max(std::time::Duration::from_millis(100));
         loop {
-            let slots = self.slots.clone();
             tokio::select! {
                 transport = poll_fn(|cx| Pin::new(&mut self.inner).poll_accept(cx)) => {
                     let transport = transport.ok_or(JolyneError::ConnectionClosed)?;
@@ -122,7 +144,7 @@ impl<L: RawListener> BedrockListener<L> {
                     ));
                 }
                 _ = tokio::time::sleep_until(self.next_refresh) => {}
-                _ = slots.changed() => {}
+                _ = self.changes.changed() => {}
             }
             self.next_refresh = tokio::time::Instant::now() + refresh;
             if let Err(error) = self.refresh_status().await {
@@ -429,10 +451,15 @@ mod raknet_impl {
             Some(RaknetListener::local_addr(self))
         }
 
-        fn publish_status(&self, status: &ServerStatus) -> Result<(), JolyneError> {
+        fn publish_status(
+            &self,
+            status: &ServerStatus,
+            ports: Option<(u16, u16)>,
+        ) -> Result<(), JolyneError> {
+            let own = RaknetListener::local_addr(self).port();
+            let (v4, v6) = ports.unwrap_or((own, own));
             // The pong string's GUID must match the RakNet pong header.
-            let port = RaknetListener::local_addr(self).port();
-            self.set_advertisement(status.raknet_pong(self.guid(), port).into_bytes())
+            self.set_advertisement(status.raknet_pong(self.guid(), v4, v6).into_bytes())
                 .map_err(JolyneError::transport)
         }
     }
