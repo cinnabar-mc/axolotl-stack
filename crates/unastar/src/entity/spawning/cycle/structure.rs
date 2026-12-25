@@ -2,12 +2,13 @@
 //! skeletons.
 //!
 //! When a chunk's turn to spawn comes, the structures it knows
-//! (`world::known_structures`) get an attempt of their own after the biome's: a
-//! random column of the chunk, every floor of it whose air is in a piece of the
-//! structure, and one cluster at each, drawn from the structure's rules
-//! (`unastar_data::structure_spawns`). Conditions, caps and the mobs' own checks are
-//! those of any other spawn. That the attempt is as frequent as the biome's is
-//! provisional.
+//! (`world::known_structures`) get an attempt of their own after the biome's: one of
+//! their pieces, cut to the chunk, the column in the middle of it, and at every floor
+//! of that column inside the piece one cluster, drawn from the structure's rules
+//! (`unastar_data::structure_spawns`). So a fortress has a few places where its mobs
+//! come, whatever the block there, as on BDS 1.26.51
+//! (docs/research/dimensions-bds-1.26.51.md, "Where a fortress's mobs come").
+//! Conditions, caps and the mobs' own checks are those of any other spawn.
 //!
 //! A chunk without such a structure costs a look at its short list.
 
@@ -30,24 +31,15 @@ pub(super) fn spawn_in_chunk(
     let Some(pieces) = pieces(world, rules, (cx, cz)) else {
         return;
     };
-    let x = cx * 16 + random_int(world, 16);
-    let z = cz * 16 + random_int(world, 16);
-    let over = |piece: &BlockBox| {
-        (piece.min.x..=piece.max.x).contains(&x) && (piece.min.z..=piece.max.z).contains(&z)
-    };
-    let pieces: Vec<_> = pieces
-        .into_iter()
-        .filter(|(piece, _)| over(piece))
-        .collect();
-    if pieces.is_empty() {
-        return;
-    }
+    let drawn = random_int(world, pieces.len() as i32) as usize;
+    let (piece, entries) = pieces[drawn];
+    let (x, z) = middle(&piece);
     let mut pos = IVec3::new(x, MAX_Y, z);
     while find_spawn_block(world, &tick.blocks, &mut pos, false) {
         let feet = pos + IVec3::Y;
-        let Some(&(_, entries)) = pieces.iter().find(|(piece, _)| piece.contains(feet)) else {
+        if !piece.contains(feet) {
             continue;
-        };
+        }
         let above = material(world, &tick.blocks, feet);
         let conditions = Conditions {
             surface: false,
@@ -62,7 +54,16 @@ pub(super) fn spawn_in_chunk(
     }
 }
 
-/// The pieces in a chunk of the structures something spawns in, and what does.
+/// The column in the middle of `piece`, the greater of two middle blocks.
+fn middle(piece: &BlockBox) -> (i32, i32) {
+    let middle = |min: i32, max: i32| (min + max + 1).div_euclid(2);
+    (
+        middle(piece.min.x, piece.max.x),
+        middle(piece.min.z, piece.max.z),
+    )
+}
+
+/// The pieces of the structures something spawns in, cut to the chunk, and what does.
 fn pieces<'r>(
     world: &World,
     rules: &'r NaturalSpawnRules,
@@ -75,8 +76,56 @@ fn pieces<'r>(
         .filter_map(|structure| Some((structure, rules.structures.get(&structure.name)?)))
         .flat_map(|(structure, entries)| {
             let pieces = structure.pieces.iter();
-            pieces.map(|piece| (*piece, entries.as_slice()))
+            pieces.map(|piece| (piece.cut_to((cx, cz)), entries.as_slice()))
         })
         .collect();
     (!pieces.is_empty()).then_some(pieces)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(serde::Deserialize)]
+    struct Recording {
+        chunks: Vec<Chunk>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Chunk {
+        chunk: (i32, i32),
+        pieces: Vec<[i32; 6]>,
+        /// x, y, z and how many mobs appeared there.
+        spots: Vec<[i32; 4]>,
+    }
+
+    /// Where BDS's blazes and wither skeletons appeared in a real fortress: in the
+    /// middle of a piece as it is cut to the chunk, on a floor inside the piece. Two
+    /// of 214 stood a block beside it.
+    #[test]
+    fn a_fortress_spawns_in_the_middle_of_its_pieces() {
+        let recording = include_str!("../testdata/bds-fortress-spots.json");
+        let recording: Recording = serde_json::from_str(recording).unwrap();
+        let (mut all, mut beside) = (0, 0);
+        for Chunk {
+            chunk,
+            pieces,
+            spots,
+        } in recording.chunks
+        {
+            let pieces = pieces.iter().map(|&[x0, y0, z0, x1, y1, z1]| BlockBox {
+                min: IVec3::new(x0, y0, z0),
+                max: IVec3::new(x1, y1, z1),
+            });
+            let pieces: Vec<_> = pieces.collect();
+            assert!(pieces.iter().all(|piece| piece.cut_to(chunk) == *piece));
+            for [x, y, z, mobs] in spots {
+                let spot = IVec3::new(x, y, z);
+                let here = |piece: &BlockBox| middle(piece) == (x, z) && piece.contains(spot);
+                all += mobs;
+                beside += if pieces.iter().any(here) { 0 } else { mobs };
+            }
+        }
+        assert_eq!((all, beside), (214, 2));
+    }
 }

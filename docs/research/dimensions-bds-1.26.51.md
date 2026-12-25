@@ -797,7 +797,28 @@ one of about two thousand records fitted it.
   chunk. A chunk that only the box around it reaches has a record without pieces.
 - 24 boxes are inside out (the greatest corner below the least) and hold nothing.
 
-Not known: whether BDS spawns by the record or by the seed. **To measure:** copy the
-record of a fortress chunk to a chunk of nether brick floor far from any fortress, delete
-it from a real one, and count wither skeletons at both. If it goes by the record, ours
-should write it too.
+**BDS spawns by the record**, not by the seed (`structure_record` of the technical sweep). A record written by hand onto a
+plain floor of nether brick brought the fortress's five kinds, where there were none before, and BDS kept it. Records deleted
+from a real fortress were there again after the next session. So the server writes the record for its own chunks too. Not
+known: whether BDS adds structures of its own seed to a chunk of ours that has no record, and the form of the kinds never
+seen in one.
+
+## Where a fortress's mobs come
+
+From the same recordings, normal difficulty, every mob taken away as it came: a real fortress of seed 12345 with a player at
+(41, 70, 826), and a floor of 97 x 97 with a netherrack roof whose chunks each got a record of one piece.
+
+- **In the middle of a piece.** On the floor every herd stood on one of two blocks of its chunk, the middle of the floor and
+  of the roof's top. In the fortress 212 of 214 blazes and wither skeletons stood in the middle of a piece as the record cuts
+  it to the chunk, on a floor inside it; two stood a block beside. The middle of the box around the fortress saw none.
+  Fixture: `crates/unastar/src/entity/spawning/testdata/bds-fortress-spots.json` (the chunks whose record we have).
+- **No brick needed**: soul soil, soul sand and netherrack did as well when they were in the middle of a piece. Q18's "very
+  nearly only on its bricks" and its "none nearer than 32 blocks" come from where those few places are.
+- **Not nearer than 24 blocks**, like other mobs.
+- **How often**: chunks with one piece had 11 to 14 herds in 2,400 ticks, where the rate of a chunk's turn (11 in 2,000 a
+  tick) gives 13. Chunks with two pieces had 8 to 14 and one with five 11 and 16, so a turn is for one piece. Now and then two
+  pieces of a chunk had a herd in the same tick (12 of 186 times), which is not copied.
+- **Which kind** (herds on the floor, both runs): blaze 239, wither skeleton 232, magma cube 253, skeleton 289 and zombified
+  piglin 372, of which the biome brings some of the last two. On the brick alone 209, 215, 231, 241 and 239: as frequent as one
+  another. In the fortress magma cubes came less often, 52 times against 139 blazes: perhaps for want of room.
+- **Herds**: zombified piglins alone, the others 2 (678) or 3 (315).

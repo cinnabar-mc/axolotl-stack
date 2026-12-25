@@ -13,9 +13,12 @@
 //! 5. the same for the ones built in code, with a kind before the last number: 0 for
 //!    fortresses, -3 for pillager outposts. No other was in those worlds.
 //!
-//! No record named a mineshaft or a shipwreck. Whether BDS spawns by a record it
-//! did not write is not known, so ours are not written this way; one that is there
-//! stays when the chunk is saved again.
+//! No record named a mineshaft or a shipwreck. BDS spawns a fortress's mobs by the
+//! record, also by one it did not write, so ours are written this way too: the kinds
+//! seen in BDS's records, whose form is known ([`Form::of`]). The other kinds are in
+//! a record of our own (`world::known_structures`), and no structure is in both.
+
+use std::collections::HashMap;
 
 use glam::IVec3;
 
@@ -23,10 +26,37 @@ use crate::world::ChunkPos;
 use crate::world::known_structures::{BlockBox, KnownStructure};
 
 const VERSION: i32 = 1;
-/// More than any record has: the largest seen has 2 names and 48 boxes.
+/// More than any record has: the largest BDS wrote has 2 names and 48 boxes. Ours
+/// have a box around each of 32 structures and up to 255 pieces.
 const MOST_NAMES: usize = 32;
-const MOST_BOXES: usize = 1024;
+const MOST_BOXES: usize = MOST_NAMES * 256;
 const LONGEST_NAME: usize = 128;
+
+/// In which list a structure's boxes are.
+enum Form {
+    /// Of the packs.
+    Packs,
+    /// Built in code, with this kind.
+    Code(i32),
+}
+
+impl Form {
+    /// The form of the structure `name`, for those seen in BDS's records.
+    fn of(name: &str) -> Option<Self> {
+        match name.strip_prefix("minecraft:")? {
+            "fortress" => Some(Self::Code(0)),
+            "pillager_outpost" => Some(Self::Code(-3)),
+            "trail_ruins" | "trial_chambers" => Some(Self::Packs),
+            camp if camp.starts_with("abandoned_camp_") => Some(Self::Packs),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the structure goes into BDS's record, not into ours.
+pub fn lists(structure: &KnownStructure) -> bool {
+    Form::of(&structure.name).is_some()
+}
 
 struct Reader<'a>(&'a [u8]);
 
@@ -85,6 +115,7 @@ pub fn decode(pos: ChunkPos, record: &[u8]) -> Option<Vec<KnownStructure>> {
         let (min, max) = (IVec3::new(x0, y0, z0), IVec3::new(x1, y1, z1));
         Some((id, BlockBox { min, max }))
     })?;
+    let boxes: HashMap<_, _> = boxes.into_iter().collect();
     let mut parts = reader.list(MOST_BOXES, |r| r.ints::<3>())?;
     parts.extend(reader.list(MOST_BOXES, |r| {
         let [part, name, _kind, whole] = r.ints()?;
@@ -95,9 +126,9 @@ pub fn decode(pos: ChunkPos, record: &[u8]) -> Option<Vec<KnownStructure>> {
     }
     let mut known = Vec::new();
     for (key, name) in names {
-        let (mut whole, mut pieces) = (None, Vec::new());
+        let (mut whole, mut pieces) = (None::<BlockBox>, Vec::new());
         for [part, _, is_whole] in parts.iter().filter(|[_, name, _]| *name == key) {
-            let (_, found) = boxes.iter().find(|(id, _)| id == part)?;
+            let found = boxes.get(part)?;
             if found.min.cmpgt(found.max).any() {
                 continue;
             }
@@ -107,7 +138,11 @@ pub fn decode(pos: ChunkPos, record: &[u8]) -> Option<Vec<KnownStructure>> {
             if *is_whole == 0 {
                 pieces.push(*found);
             } else {
-                whole = Some(*found);
+                // Two of one name are one here.
+                whole = Some(whole.map_or(*found, |whole| BlockBox {
+                    min: whole.min.min(found.min),
+                    max: whole.max.max(found.max),
+                }));
             }
         }
         if let Some(bounds) = whole {
@@ -119,6 +154,54 @@ pub fn decode(pos: ChunkPos, record: &[u8]) -> Option<Vec<KnownStructure>> {
         }
     }
     Some(known)
+}
+
+/// The record of those of `known`, the structures of the chunk at `pos`, that BDS
+/// lists; `None` when there is none.
+pub fn encode(pos: ChunkPos, known: &[KnownStructure]) -> Option<Vec<u8>> {
+    let mut names: Vec<&str> = Vec::new();
+    let (mut boxes, mut of_packs, mut of_code) = (Vec::new(), Vec::new(), Vec::new());
+    let listed = known
+        .iter()
+        .filter_map(|structure| Some((structure, Form::of(&structure.name)?)));
+    for (structure, form) in listed.take(MOST_NAMES) {
+        let name = &*structure.name;
+        let key = names.iter().position(|known| *known == name);
+        let key = key.unwrap_or_else(|| {
+            names.push(name);
+            names.len() - 1
+        }) as i32;
+        let around = std::iter::once((&structure.bounds, 1));
+        let pieces = structure.pieces.iter().take(255).map(|piece| (piece, 0));
+        for (part, whole) in around.chain(pieces) {
+            let id = boxes.len() as i32 + 1;
+            let BlockBox { min, max } = part.cut_to((pos.x, pos.z));
+            boxes.push([id, min.x, min.y, min.z, max.x, max.y, max.z]);
+            match form {
+                Form::Packs => of_packs.push([id, key, whole]),
+                Form::Code(kind) => of_code.push([id, key, kind, whole]),
+            }
+        }
+    }
+    if names.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut put = |ints: &[i32]| out.extend(ints.iter().flat_map(|int| int.to_le_bytes()));
+    put(&[VERSION, names.len() as i32]);
+    for (key, name) in names.iter().enumerate() {
+        out.extend((key as i32).to_le_bytes());
+        out.extend((name.len() as u16).to_le_bytes());
+        out.extend(name.as_bytes());
+    }
+    let mut put = |ints: &[i32]| out.extend(ints.iter().flat_map(|int| int.to_le_bytes()));
+    put(&[boxes.len() as i32]);
+    put(boxes.as_flattened());
+    put(&[of_packs.len() as i32]);
+    put(of_packs.as_flattened());
+    put(&[of_code.len() as i32]);
+    put(of_code.as_flattened());
+    Some(out)
 }
 
 #[cfg(test)]
@@ -191,6 +274,44 @@ pub(super) mod tests {
                 one("pillager_outpost", 1),
             ]
         );
+    }
+
+    /// What BDS wrote, written by us: the same bytes where BDS counted its boxes
+    /// from the one around the structure, else what reads the same.
+    #[test]
+    fn a_record_is_written_as_bds_writes_it() {
+        let mut same = 0;
+        for recorded in recorded() {
+            let (pos, bytes) = (recorded.pos(), recorded.bytes());
+            let known = decode(pos, &bytes).unwrap();
+            let written = encode(pos, &known).unwrap();
+            assert_eq!(decode(pos, &written), Some(known));
+            same += usize::from(written == bytes);
+        }
+        assert_eq!(same, 3, "two of a fortress, one of trial chambers");
+    }
+
+    #[test]
+    fn a_record_has_the_part_in_its_chunk_of_the_kinds_bds_lists() {
+        let pos = ChunkPos::new(-1, 2);
+        let all = BlockBox {
+            min: IVec3::new(-40, 50, 20),
+            max: IVec3::new(9, 70, 200),
+        };
+        let known = |name: &str| KnownStructure::of(pos, name, all, [all]).unwrap();
+        assert_eq!(encode(pos, &[known("minecraft:mineshaft")]), None);
+        assert_eq!(encode(pos, &[]), None);
+        let both = [known("minecraft:mineshaft"), known("minecraft:fortress")];
+        let read = decode(pos, &encode(pos, &both).unwrap()).unwrap();
+        let part = BlockBox {
+            min: IVec3::new(-16, 50, 32),
+            max: IVec3::new(-1, 70, 47),
+        };
+        let [fortress] = &read[..] else {
+            panic!("{read:?}")
+        };
+        assert_eq!(&*fortress.name, "minecraft:fortress");
+        assert_eq!((fortress.bounds, &fortress.pieces[..]), (part, &[part][..]));
     }
 
     #[test]
