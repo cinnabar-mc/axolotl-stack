@@ -10,7 +10,7 @@
 //!   any other slot, a slot without a book and quill, or before any book was
 //!   opened get no answer and change nothing (the round 2 relay runs never
 //!   opened the book, so BDS ignored every edit).
-//! - Every use of a book on air tells the player its attributes and actor data
+//! - Every use of a book on air, signed or not, tells the player its attributes and actor data
 //!   again, whole.
 //! - Opening a book with no `pages` gives it an empty `pages` list and
 //!   resends the inventory (the four containers and `PlayerHotbar`).
@@ -97,6 +97,13 @@ impl BookItems {
         stack
             .item()
             .is_some_and(|entry| entry.id == self.writable.id)
+    }
+
+    /// Whether `stack` is a signed book.
+    pub fn is_written(&self, stack: &ItemStack) -> bool {
+        stack
+            .item()
+            .is_some_and(|entry| entry.id == self.written.id)
     }
 
     /// The interact text of a player holding `held` (module docs).
@@ -429,6 +436,11 @@ pub fn open(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
         let _ = inventory.0.set_item(usize::from(slot), opened);
     }
     super::join::send_inventory_contents(world, player);
+}
+
+/// `player` reads a signed book: only what every use of a book does.
+pub fn read(world: &World, player: Entity) {
+    tell_itself(world, player);
 }
 
 /// Tells `player` all of its attributes and actor data again, as BDS 1.26.51 does
