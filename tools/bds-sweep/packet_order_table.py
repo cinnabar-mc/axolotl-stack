@@ -145,13 +145,13 @@ def trials(path: Path, window: int = WINDOW):
 ASIDE = re.compile(r'whole inventory|sound |moves |xp_orb|corrected|told |slot ')
 
 
-def short(case: str, captures: list[Path]) -> dict[str, dict[str, int]]:
-    """Every variant's outcomes as `--short` prints them, with how often each came."""
+def short(case: str, captures: list[Path], last: int = WINDOW) -> dict[str, dict[str, int]]:
+    """Every variant's outcomes as `--short` prints them, with how often each came; of a break also the tick it was told in."""
     table: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     for path in captures:
-        for trial in list(trials(path)):
+        for trial in list(trials(path, max(last, WINDOW))):
             if trial['case'] == case:
-                words = [f'{who}: {what}' for _, _, who, what in trial['events'] if not ASIDE.search(what)]
+                words = [f'{who}: {what}' + (f' at {tick}' if case == 'break-time' and what == 'block breaks' else '') for tick, _, who, what in trial['events'] if not ASIDE.search(what)]
                 table[trial['variant']]['STALLED' if trial['stalled'] else ' | '.join(words) or 'nothing'] += 1
     return {variant: dict(outcomes.most_common()) for variant, outcomes in table.items()}
 

@@ -787,7 +787,8 @@ STOP = 'input act=abort:-1,-60,0,5'
 # West of A, out of everybody's way.
 SPOT = '-1,-61,0'
 SPOT_UP = '-1 -60 0'
-BLOCKS = [item(0, 'cobblestone', 16), item(1, 'planks', 16), f'cmd /setblock {SPOT_UP} air']
+# A sheep eats the grass the packet names, and nothing is placed then; a hatched chicken stands in the way.
+BLOCKS = [item(0, 'cobblestone', 16), item(1, 'planks', 16), f'cmd /setblock {SPOT_UP} air', 'cmd /setblock -1 -61 0 grass_block', 'cmd /kill @e[type=!player]']
 
 
 def switch_attack_cases():
@@ -1072,7 +1073,7 @@ ORDERED = {
 }
 # What one session plays.
 ORDER_CASES = {'switch-hit': ['switch-attack', 'switch-attack-cow'], 'switch-other': ['switch-use', 'switch-place', 'switch-break', 'switch-stack', 'command-after-input'],
-               'breaks': ['switch-break', 'switch-stack', 'command-after-input'], 'silent': ['silent'], 'fire': ['fire'], 'break-time': ['break-time'], 'pilot': list(ORDERED)}
+               'breaks': ['switch-break', 'switch-stack', 'command-after-input'], 'silent': ['silent'], 'fire': ['fire'], 'break-time': ['break-time'], 'place': ['switch-place'], 'pilot': list(ORDERED)}
 
 
 def script(case: str, trials: int, edge: float = 3.0) -> str:

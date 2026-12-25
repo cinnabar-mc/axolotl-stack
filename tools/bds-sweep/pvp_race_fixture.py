@@ -35,17 +35,17 @@ KEEP_S2C = {
     'CommandOutputPacket',
 }
 # Kept too in the cases of batch 8 (`ORDERED` and the steps in `pvp_race_scripts.py`).
-ORDERED = {'switch-attack', 'switch-attack-cow', 'switch-use', 'switch-place', 'switch-break', 'switch-stack', 'command-after-input', 'silent', 'step', 'step-cow'}
+ORDERED = {'switch-attack', 'switch-attack-cow', 'switch-use', 'switch-place', 'switch-break', 'switch-stack', 'command-after-input', 'silent', 'step', 'step-cow', 'break-time'}
 KEEP_ORDERED = KEEP_S2C | {'MobEquipmentPacket', 'UpdateBlockPacket', 'AddItemActorPacket', 'ItemStackResponsePacket', 'InventorySlotPacket'}
 WINDOW = (-3, 15)
 # The last tick kept where everything is over sooner, the silent variants included.
-LAST = {'switch-attack': 9, 'switch-attack-cow': 5, 'switch-place': 9, 'switch-stack': 9, 'command-after-input': 5}
+LAST = {'break-time': 28, 'switch-attack': 9, 'switch-attack-cow': 5, 'switch-place': 9, 'switch-stack': 9, 'command-after-input': 5}
 # Cases kept as their header only (outcome distributions): no replay needs the packets.
 HEADER_ONLY = {'reach-sweep'}
 # Variants whose race began before the lead-in.
 HEADER_ONLY_VARIANTS = {'11x40'}
 # Cases whose trials set up state earlier than three ticks before the race.
-LEAD_IN = {'silent': 125, **dict.fromkeys(['switch-attack', 'switch-attack-cow', 'switch-use', 'switch-place', 'switch-break', 'switch-stack', 'command-after-input', 'step-cow'], 21),
+LEAD_IN = {'silent': 125, **dict.fromkeys(['switch-attack', 'switch-attack-cow', 'switch-use', 'switch-place', 'switch-break', 'switch-stack', 'command-after-input', 'step-cow', 'break-time'], 21),
            'crit': 12, 'kill': 21, 'both-low': 21, 'lag': 13, 'sprint': 3, 'model': 21,
            'model-strict': 21, 'follow-up': 21, 'two-attackers': 21}
 # Before this tick only the set-up (commands and other non-input packets) is kept,
@@ -137,6 +137,9 @@ def cut(case: str, captures: list[Path], out: Path) -> int:
             continue
         if record['dir'] == 'c2s' and record['player'] == 'C' and not c_acts.get((variant, trial)):
             continue
+        # Nobody but A does anything there.
+        if case == 'break-time' and record['dir'] == 'c2s' and record['player'] != 'A':
+            continue
         rows.append({'variant': variant, 'trial': trial, 'rel': rel, 't_us': record['t_us'],
                      'player': record['player'], 'dir': record['dir'], 'batch': record['batch'],
                      'name': record['name'], 'hex': record['hex']})
@@ -147,7 +150,7 @@ def cut(case: str, captures: list[Path], out: Path) -> int:
               'server_properties': session['server_properties'], 'runtime_ids': runtime_ids,
               'trials_per_variant': {v: len(g) for v, g in groups.items()}, 'outcomes': outcomes}
     if case in ORDERED:
-        header |= {'sessions': len(captures), 'short': packet_order_table.short(case, [one / 'events.jsonl' for one in captures])}
+        header |= {'sessions': len(captures), 'short': packet_order_table.short(case, [one / 'events.jsonl' for one in captures], LAST.get(case, WINDOW[1]))}
         # The long outcomes differ in ticks that say nothing here.
         del header['outcomes']
     path = out / f'pvp-race-{case}.jsonl'
