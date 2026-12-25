@@ -95,7 +95,8 @@ class Cell {
   // An order to a scripted client (`tools/bds-sweep/README.md`, "Scripted client controls").
   order(name, text) {
     // The client reads words, and the last one keeps the end of the chat line: a lone `;` takes that part.
-    const line = `${text} ;`;
+    // `use` alone is the held item; anything behind it would be read as a block.
+    const line = text === 'use' ? text : `${text} ;`;
     this.run(`tellraw ${name} ${JSON.stringify({ rawtext: [{ text: `bds-sweep:${line}` }] })}`);
   }
   // What only the runner can do (`follow` in technical.py): `ask('console', 'op X')`, `ask('join', 'X', 2)`.

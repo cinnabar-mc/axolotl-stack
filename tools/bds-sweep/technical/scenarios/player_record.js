@@ -121,11 +121,10 @@ scenarios.player = {
     160: (c) => (c.run(`effect ${P} hunger 0`, false), c.player(P).getComponent('minecraft:health').setCurrentValue(13), c.run(`execute in nether run tickingarea add 32 80 32 47 80 47 nether`)),
     100: (c) => c.run('damage @e[name=Boosted] 11 override'),
     240: (c) => c.run(`execute in nether run fill 36 80 36 44 80 44 stone`),
-    244: (c) => c.run(`execute in nether run fill 36 81 36 44 84 44 air`),
-    246(c) {
-      c.run('execute in nether run setblock 38 81 38 respawn_anchor ["respawn_anchor_charge"=4]');
-      c.run(`execute in nether run tp ${A} 40.5 81 38.5 90 30`);
-    },
+    244: (c) => c.run(`execute in nether run fill 36 81 36 44 84 44 air`, false),
+    246: (c) => c.run(`execute in nether run tp ${A} 40.5 81 38.5 90 30`),
+    // Once its player is there: the client learns of the block by its update.
+    340: (c) => c.run('execute in nether run setblock 38 81 38 respawn_anchor ["respawn_anchor_charge"=4]'),
     250: (c) => c.run(`execute in nether run tp ${P} 40.5 81 40.5 90 10`),
     360: (c) => c.order(A, 'use-on 38 81 38 5'),
     400: (c) => (c.run(`effect ${P} speed infinite 1`), c.run(`effect ${P} health_boost 1000 2`), c.run(`effect ${P} absorption 1000 1`)),
