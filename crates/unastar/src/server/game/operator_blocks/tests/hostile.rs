@@ -535,6 +535,8 @@ fn an_item_never_carries_a_command() {
         assert_eq!(bench.block(HERE), block);
         if block == "minecraft:structure_block" {
             assert_eq!(bench.text(HERE, "structureName"), "");
+            let mode = bench.state(HERE, "structure_block_type");
+            assert_eq!(mode, Some(StateValue::Str("save")), "as BDS has a new one");
         } else {
             assert_eq!(bench.text(HERE, "Command"), "");
             let north = Some(StateValue::Int(2));

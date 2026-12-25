@@ -1431,6 +1431,17 @@ fn a_jukebox_works_with_hoppers_comparators_and_dust() {
     assert_eq!(emptied(arena.world(), AT, one), Some(true));
     assert_eq!(emptied(arena.world(), AT, |_| true), Some(false));
     assert_eq!(comparator_signal(arena.world(), AT), Some(0));
+
+    // An empty one that a command puts over one that plays gives no power.
+    assert_eq!(fed(arena.world(), AT, &disc, true), Some(true));
+    arena.ticks(2);
+    assert_eq!(power(&mut arena), 15);
+    let empty = crate::server::game::jukebox::new_actor(AT);
+    block_actors::write(arena.world(), AT, empty).unwrap();
+    crate::server::game::jukebox::forget(arena.world(), AT);
+    arena.ticks(2);
+    assert_eq!(comparator_signal(arena.world(), AT), Some(0));
+    assert_eq!(power(&mut arena), 0);
 }
 
 /// Water washes the colour off a shulker box, which keeps what it holds, until

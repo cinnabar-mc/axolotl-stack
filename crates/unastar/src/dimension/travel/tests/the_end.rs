@@ -433,6 +433,33 @@ fn a_gateway_of_the_dragon_has_its_exit_at_once() {
     }));
 }
 
+/// A gateway saved while its beam showed, or by a server that never counted, is grown up
+/// 200 ticks after its chunk loaded, used or not.
+#[test]
+fn a_saved_gateway_shows_its_beam_once_more_at_most() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.go(1, TheEnd);
+    room.settle();
+    room.gateway();
+    // Without an `Age`, as it stands in the room.
+    room.lead([2, 16, 2]);
+    room.end(|world| {
+        let chunk = block_actors::chunk_entity(world, GATE).unwrap();
+        let mut chunk = world.entity_mut(chunk);
+        let data = chunk.take::<crate::world::ecs::ChunkData>().unwrap();
+        chunk.insert(data);
+    });
+    for _ in 0..205 {
+        room.turn();
+    }
+    let age = room.end(|world| {
+        let actor = block_actors::read(world, GATE).unwrap();
+        actor.0.get("Age").cloned()
+    });
+    assert_eq!(age, Some(block_actors::int(200)));
+}
+
 /// A pearl that hits a gateway does not go through. It pulls its thrower half
 /// into it, and the gateway takes the thrower.
 #[test]

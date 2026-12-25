@@ -119,8 +119,6 @@ fn a_block_for_world_builders_is_refused_with_a_word() {
     }
 }
 
-/// A pot keeps its sherds in the world; a pickaxe gives them back, and one that a
-/// client made up of anything else is a plain pot.
 /// A click makes the pot wobble before those who see it, once a tick; what is stored
 /// stands still.
 #[test]
@@ -158,6 +156,8 @@ fn a_clicked_pot_wobbles() {
     assert_eq!(how(&arena.0.drain()), [2]);
 }
 
+/// A pot keeps its sherds in the world; a pickaxe gives them back, and one that a
+/// client made up of anything else is a plain pot.
 #[test]
 fn a_pot_shatters_into_its_sherds() {
     const SHERD: &str = "minecraft:angler_pottery_sherd";
