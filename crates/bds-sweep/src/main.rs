@@ -59,6 +59,8 @@
 //! * `bds-sweep:request ACTION ; ACTION ; | ACTION ;`: item stack requests
 //!   spelled out ([`requests`]), against whatever window is open;
 //! * `bds-sweep:open-inventory`: open the own inventory window;
+//! * `bds-sweep:ride ...`: what the inputs report of the vehicle the client
+//!   sits in ([`vehicle`]); `bds-sweep:dismount`: get off;
 //! * `bds-sweep:command /LINE ;`: a slash command of the player's own
 //!   (`CommandRequest`);
 //! * `bds-sweep:permissions ACTOR LEVEL FLAGS`: `RequestPermissions` for the
@@ -141,7 +143,7 @@ use jolyne::{
     BedrockStream, Client, ClientConfig, GameData, JolyneError, Play,
     stream::{Handshake, transport::Transport},
     valentine::{
-        ActorRuntimeId, AnimatePacket, BlockActorDataPacket, BlockPos,
+        ActorRuntimeId, ActorUniqueId, AnimatePacket, BlockActorDataPacket, BlockPos,
         CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
         CommandRequestPacket, ContainerClosePacket, DataItemEntryPayload,
         EnumsAnimatePacketPayloadAction, EnumsClientPlayMode, EnumsContainerEnumName,
@@ -177,6 +179,7 @@ use tracing::{info, warn};
 
 mod nbt;
 mod requests;
+mod vehicle;
 
 #[derive(Parser, Debug)]
 #[command(about = "Idle scripted player for BDS sweeps")]
@@ -310,6 +313,10 @@ enum Order {
     Command(String),
     /// Ask for the own inventory window.
     OpenInventory,
+    /// What the inputs say about the vehicle the client sits in ([`vehicle`]).
+    Ride(vehicle::RideOrder),
+    /// `Interact` `StopRiding`: get off, as the client's button does.
+    Dismount,
     /// `RequestPermissions` for the player with this actor id: level and
     /// custom ability flags, as the pause screen sends them.
     Permissions {
@@ -656,6 +663,9 @@ fn player_reads(name: McpePacketName) -> bool {
             | McpePacketName::UpdateSubChunkBlocksPacket
             | McpePacketName::BlockActorDataPacket
             | McpePacketName::AddActorPacket
+            | McpePacketName::SetActorLinkPacket
+            | McpePacketName::MoveActorDeltaPacket
+            | McpePacketName::MoveActorAbsolutePacket
     )
 }
 
@@ -875,6 +885,8 @@ fn parse_order(text: &str) -> Option<Order> {
                 .then(|| Order::Command(text.replace("\\\"", "\"")));
         }
         "open-inventory" => return Some(Order::OpenInventory),
+        "ride" => return vehicle::RideOrder::parse(words).map(Order::Ride),
+        "dismount" => return Some(Order::Dismount),
         "permissions" => {
             let values = numbers(words, 3)?;
             return Some(Order::Permissions {
@@ -1180,6 +1192,8 @@ struct Player {
     next_request_id: i32,
     /// The network ids of every stack the server named, for `request` orders.
     stacks: requests::Stacks,
+    /// The seat the client has, and what it reports of the vehicle.
+    riding: vehicle::Riding,
     walk: Option<Walk>,
     /// The block-actor data the server last sent per position.
     actors: HashMap<[i32; 3], Vec<u8>>,
@@ -1562,6 +1576,7 @@ impl Player {
             actors: HashMap::new(),
             named: HashMap::new(),
             stacks: requests::Stacks::default(),
+            riding: vehicle::Riding::new(0),
             packed_use: None,
             held: Vec::new(),
             pressed: Vec::new(),
@@ -1712,6 +1727,16 @@ impl Player {
             }
             Order::Command(command) => return Ok(vec![command_request(&command)]),
             Order::OpenInventory => return Ok(vec![self.open_inventory()]),
+            Order::Ride(order) => self.riding.order(order),
+            Order::Dismount => {
+                return Ok(vec![McpePacket::from(InteractPacket {
+                    action: EnumsInteractPacketPayloadAction::Stopriding,
+                    target_runtime_id: ActorRuntimeId {
+                        actor_runtime_id: self.runtime_id,
+                    },
+                    position: None,
+                })]);
+            }
             Order::Permissions {
                 target,
                 level,
@@ -2624,7 +2649,7 @@ impl Player {
             self.body.velocity = [0.0; 3];
             self.rest = false;
             physics::Changes::default()
-        } else if std::mem::take(&mut self.rest) {
+        } else if std::mem::take(&mut self.rest) || self.riding.seated() {
             physics::Changes::default()
         } else {
             physics::step(&mut self.body, &controls, &self.world)
@@ -2701,13 +2726,29 @@ impl Player {
                 y: controls.forward,
             },
         };
-        let [vx, vy, vz] = self.body.velocity;
+        // A steering client's inputs name its vehicle, and their position is the vehicle's.
+        let claim = self.riding.next(controls.forward > 0.0);
+        let mut position = self.position();
+        let [mut vx, mut vy, mut vz] = self.body.velocity;
+        if let Some(claim) = &claim {
+            input_data.push(Flag::Isinclientpredictedvehicle);
+            let [x, y, z] = claim.position;
+            position = Vec3 { x, y, z };
+            [vx, vy, vz] = claim.moved;
+        }
         let (yaw, pitch) = (controls.yaw.to_radians(), controls.pitch.to_radians());
         let mut packets = vec![McpePacket::from(PlayerAuthInputPacket {
             player_rotation: rotation.clone(),
             player_head_rotation: controls.yaw,
             interact_rotation: rotation,
-            position: self.position(),
+            position,
+            vehicle_rotation: claim.map(|claim| Vec2 {
+                x: 0.0,
+                y: claim.yaw,
+            }),
+            client_predicted_vehicle: claim.map(|claim| ActorUniqueId {
+                actor_unique_id: claim.vehicle,
+            }),
             move_vector: move_vector.clone(),
             analog_move_vector: move_vector.clone(),
             raw_move_vector: move_vector,
@@ -2808,7 +2849,9 @@ impl Player {
     ) -> Result<()> {
         use jolyne::valentine::EnumsRewindType;
         if packet.prediction_type != EnumsRewindType::Player {
-            warn!(?packet, "vehicle correction ignored");
+            info!(?packet, "BDS corrected the vehicle");
+            let pos = &packet.pos;
+            self.riding.corrected([pos.x, pos.y, pos.z]);
             return Ok(());
         }
         let tick = packet.tick.inputtick;
@@ -2968,7 +3011,35 @@ impl Player {
                     .collect());
             }
             McpePacketData::SubChunkPacket(packet) => self.world.sub_chunk(&packet)?,
+            McpePacketData::SetActorLinkPacket(packet) => {
+                if self.riding.link(&packet.link) {
+                    info!(link = ?packet.link, tick = self.tick, "the seat changed");
+                }
+            }
+            McpePacketData::MoveActorDeltaPacket(packet) => {
+                let data = packet.move_data;
+                self.riding.moved(
+                    data.actor_runtime_id.actor_runtime_id,
+                    [
+                        data.new_position_x,
+                        data.new_position_y,
+                        data.new_position_z,
+                    ],
+                );
+            }
+            McpePacketData::MoveActorAbsolutePacket(packet) => {
+                let data = packet.move_data;
+                let Vec3 { x, y, z } = data.position;
+                self.riding
+                    .moved(data.actor_runtime_id.actor_runtime_id, [x, y, z].map(Some));
+            }
             McpePacketData::AddActorPacket(actor) => {
+                let Vec3 { x, y, z } = actor.position;
+                self.riding.added(
+                    actor.target_actor_id.actor_unique_id,
+                    actor.target_runtime_id.actor_runtime_id,
+                    [x, y, z],
+                );
                 let name = actor.actor_data.data.iter().find_map(|entry| {
                     match (&entry.id, &entry.payload) {
                         (4, DataItemEntryPayload::DataItemStringPayload(name)) => {
@@ -3362,6 +3433,7 @@ async fn run_session<T: Transport>(
         game.start_game.rotation.clone(),
         uuid,
     );
+    player.riding.own = game.start_game.entity_id.actor_unique_id;
     player.scenarios = scenarios;
     if let Some(link) = &link {
         link.runtime_ids

@@ -53,9 +53,11 @@ for (const rider of [undefined, 'pig', 'zombie']) {
   }, { rider });
 }
 track('down a long slope from rest', (c) => {
+  c.set([1, 11, 0], 'stone');
+  c.set([1, 12, 0], 'rail', { rail_direction: 1 });
   for (let i = 0; i < 12; i++) (11 - i && base(c, 2 + i, 2 + i, 11 - i), c.set([2 + i, 11 - i, 0], 'rail', { rail_direction: 3 }));
   flat(c, 14, 70);
-}, { start: [2, 11, 0], ticks: 300 });
+}, { start: [4, 9, 0], ticks: 300 });
 track('detector rails', (c) => (flat(c, 1, 60), powered(c, [1, 2]), c.fill([8, 0, 0], [10, 0, 0], 'detector_rail ["rail_direction"=1]')));
 track('round a curve', (c) => {
   flat(c, 1, 8);
@@ -64,7 +66,10 @@ track('round a curve', (c) => {
   c.fill([9, 0, 1], [9, 0, 4], 'rail ["rail_direction"=0]');
 });
 track('off the end onto grass', (c) => (flat(c, 1, 8), powered(c, [1, 2, 3])));
-track('off the end over an edge', (c) => (c.fill([1, 0, 0], [8, 3, 0], 'stone'), flat(c, 1, 8, 4), powered(c, [1, 2, 3], 4)), { start: [1, 4, 0] });
+track('off the end over an edge', (c) => (c.fill([0, 0, 0], [8, 3, 0], 'stone'), c.set([0, 4, 0], 'stone'), flat(c, 1, 8, 4), powered(c, [1, 2, 3], 4)), { start: [1, 4, 0] });
 track('into a stone', (c) => (flat(c, 1, 12), powered(c, [1, 2, 3]), c.set([13, 0, 0], 'stone')));
 track('a push of 0.5 on flat rail', (c) => flat(c, 1, 60), { push: 0.5, start: [2, 0, 0] });
+// Speed over the cap, and against a powered rail.
+track('a push of 1.5 on flat rail', (c) => flat(c, 1, 60), { push: 1.5, start: [2, 0, 0] });
+track('a push of 0.1 west onto powered rails', (c) => (flat(c, 1, 30), powered(c, [2, 3, 4, 5])), { push: -0.1, start: [8, 0, 0] });
 track('a push of 0.5 on grass', () => {}, { push: 0.5, start: [2, 0, 0] });

@@ -282,3 +282,58 @@ Two clients without an XUID on a server with `online-mode=false`, played three t
 | the operator itself comes back, same identity | no operator either: the right was only in memory |
 
 Ours (#180) refuses the first two and stops the scheduled ones, on purpose (decision 0111, point 2).
+
+## Vehicles (for #172 and #184)
+
+BOATS_PLACEHOLDER
+
+### V2. Minecarts on rails
+
+Two runs agree to the last digit [`carts`: place and speed every tick, empty, with a pig and with a zombie]. Speeds in blocks a tick;
+each line is one tick, in this order; `v` is the speed along the rail.
+
+| Where | Empty | With a rider (pig or zombie) |
+|---|---|---|
+| flat rail, detector rail, curve | v × 0.96 | v × 0.997 |
+| powered rail | (v + 0.06) × 0.96 | (v + 0.045) × 0.997 |
+| from rest on a powered rail with a solid block behind | 0.02 × 0.96 | 0.015 × 0.997 |
+| golden rail without power | v × 0.5 × 0.96, and 0 when v was under 0.03 | v × 0.5 × 0.997 |
+| slope | v × 0.95 going up, × 1.05 going down, then the factor above, then 0.0078125 towards the foot | the same |
+| most a cart moves in a tick | 0.4 | 0.4 |
+
+The 0.4 cuts the move, not the speed: `v` goes on growing on powered rails (0.92 after eight of them, 0.6 with a rider before it was
+braked) and is used up later, so a cart runs at 0.4 long after its last powered rail.
+
+- A cart on a flat rail stands 0.15 above the block. On a slope its height is 0.15 plus the way up.
+- One powered rail carries an empty cart 7.7 blocks, six carry it 21.9; with a rider the one is still at a third of full speed after 36.
+- Six powered rails and a slope of five: an empty cart gets 3.4 up, rolls back and swings; with a rider it goes over at full speed.
+- A curve takes the cart from west to south within two ticks, at its speed; its yaw jumps with it (79, 45, 106.2, 90).
+- **Off the end of the rail** onto the ground it drops the 0.15 at once, keeps its speed for one tick and halves it every tick after.
+- Against a block it stops with its side 0.01 before it (0.49 from its middle) and does not bounce.
+
+### V5. TNT minecarts
+
+[`tnt_carts`, two runs]
+
+| What | BDS |
+|---|---|
+| dropped from 1, 2 and 3 blocks | lies there |
+| dropped from 4, 5 and 10 | goes off in the tick it lands |
+| driven into obsidian after 2, 4 and 8 powered rails (speeds up to 0.92) | nothing: a crash does not light it |
+| on a powered activator rail | goes off 81 ticks later |
+| fire or lava set in its block | goes off 81 ticks later; fire beside it does nothing |
+| hurt by 1 | nothing; hurt by 20 or `/kill`: it drops itself as an item and does not go off |
+| beside an explosion 3 blocks away | is thrown and goes off 15 to 17 ticks later |
+
+Ours: a fall of 3 blocks sets it off (#172).
+
+### V6. Where /summon puts a boat
+
+**BDS takes the place asked for as the place a client sees, 0.375 above the feet** [`vehicle_spawns`]: in the air and over water the boat's feet
+are 0.375 lower than asked, and nothing moves it aside. On the ground that is inside the block, and the boat is pushed out: up to
+the floor and aside until it overlaps two blocks on an axis instead of three [`boat_spots`]: with its middle between 0.3 and 0.7 of a block it
+goes to 0.7 on x (to 0.3 beside a wall in the east), and on z to the nearer of 0.3 and 0.7, from the very middle to 0.7. That is the 0.2 aside of a
+boat summoned at whole coordinates, whose middle is 0.5. Outside of 0.3 to 0.7, or asked for 0.3 or more above the floor, it is not moved aside. Yaw does not matter, chest boats do
+the same, minecarts, pigs and armor stands stand where they were asked to.
+
+`/kill` leaves the item of every minecart (chest minecarts too) and nothing of a boat or an armor stand.

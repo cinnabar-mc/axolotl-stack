@@ -44,7 +44,7 @@ REPO = Path(__file__).resolve().parents[2]
 LEVEL = 'bds-sweep-technical'
 MEASURED = REPO / 'crates/unastar-data/data/measured/technical'
 API = '2.0.0'
-CLIENT = Path(os.environ.get('BDS_SWEEP_BIN', REPO / 'target' / 'debug')) / 'bds-sweep-client.exe'
+CLIENT = Path(os.environ.get('BDS_SWEEP_BIN', REPO / 'target' / 'debug')).resolve() / 'bds-sweep-client.exe'
 # BDS refuses a second login from one address right after another.
 LOGIN_GAP_S = 7.0
 LINE = re.compile(r'TECH (\d+) (\d+)/(\d+) (.*)$')
