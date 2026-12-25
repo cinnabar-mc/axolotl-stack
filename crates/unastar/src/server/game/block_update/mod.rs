@@ -62,6 +62,15 @@ pub(crate) trait UpdateTarget: BlockSource {
     /// Remove the block `state` at `pos`, which can no longer stay: it breaks
     /// and drops what it drops by hand.
     fn pop(&mut self, pos: IVec3, state: u32);
+    /// The block at `pos` changed by itself (it grew, decayed or spread): run
+    /// its block updates. In the live world the liquids and coral around it
+    /// react too, as they do to any other write ([`world_changed`]).
+    fn settle(&mut self, pos: IVec3)
+    where
+        Self: Sized,
+    {
+        changed(self, pos, false);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -214,7 +223,10 @@ fn react(blocks: &impl BlockSource, pos: IVec3, state: u32, update: Update) -> R
     if !support::stays_after(blocks, pos, entry, state, check) {
         return Reaction::Pop;
     }
-    let shaped = shape::shaped(blocks, pos, entry, state);
+    let mut shaped = shape::shaped(blocks, pos, entry, state);
+    if let Update::Neighbour { from } = update {
+        shaped = super::growth::stem_after(blocks, pos, entry, shaped, from);
+    }
     if shaped == state {
         Reaction::Keep
     } else {

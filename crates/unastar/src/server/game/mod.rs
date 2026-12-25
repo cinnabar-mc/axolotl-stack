@@ -29,6 +29,7 @@ mod falling;
 pub(crate) mod fire;
 mod flower_pots;
 mod golems;
+mod growth;
 pub mod hunger;
 mod inventory;
 pub mod item_use;

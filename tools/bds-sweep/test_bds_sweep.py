@@ -280,6 +280,16 @@ class ArmorWear(unittest.TestCase):
                          {'minecraft:iron_boots': {'slot': 'feet', 'wear': {'4': 1, '8': 2}}})
 
 
+class PlantSoils(unittest.TestCase):
+    def test_the_committed_soils_are_what_the_generator_writes(self):
+        updates = summarize.MEASURED / 'block_updates'
+        rows = json.loads((updates / 'soils.json').read_text(encoding='utf-8'))['rows']
+        soils = summarize.plant_soils('soils', rows)
+        self.assertEqual(soils, json.loads((updates / 'plant_soils.json').read_text(encoding='utf-8')))
+        for plant in ('minecraft:cactus', 'minecraft:cactus_flower'):
+            self.assertIn('minecraft:cactus', soils['plants'][plant])
+
+
 class Wear(unittest.TestCase):
     def test_wear_is_the_damage_each_trial_added_and_none_once_broken(self):
         trials = [{'held_after': {'item': 'minecraft:golden_sword', 'damage': 1}},

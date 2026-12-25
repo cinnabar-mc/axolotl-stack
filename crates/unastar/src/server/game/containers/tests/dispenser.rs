@@ -321,6 +321,23 @@ fn arrows_scatter_as_bds_scattered_them() {
     });
 }
 
+/// A dispenser's bone meal grows what a player's does.
+#[test]
+fn bone_meal_from_a_dispenser_grows_a_bush() {
+    with_world(GameMode::Survival, |h| {
+        loaded(h, "minecraft:dispenser", &[("minecraft:bone_meal", 1)]);
+        h.place(FRONT - IVec3::Y, "minecraft:dirt", &[]);
+        h.place(FRONT, "minecraft:sweet_berry_bush", &[]);
+        fire(h);
+        let grown = h.state(
+            "minecraft:sweet_berry_bush",
+            &[("growth", StateValue::Int(1))],
+        );
+        assert_eq!(block_at(h.world(), FRONT.into()), Some(grown));
+        assert_eq!(count(h, AT, "minecraft:bone_meal"), 0);
+    });
+}
+
 #[test]
 fn buckets_armour_and_tools_act_or_stay() {
     with_world(GameMode::Survival, |h| {
