@@ -16,8 +16,8 @@ use crate::world::ecs::{
     ChunkLoadConfig, ChunkManager, ColumnLoads, ColumnRequest, request_column,
 };
 
-/// Loads of one dimension that wait or are being built; one more is placed at once,
-/// where its chunks are loaded. Ours: a command block can ask in every tick.
+/// Loads of one dimension that wait or are being built; one more is placed at once, or
+/// refused if some of its chunks are not loaded. Ours: a command block can ask in every tick.
 const MOST: usize = 16;
 /// Ticks a load waits for its chunks (5 minutes); then it goes where they are.
 const LONGEST_WAIT: u32 = 6000;
@@ -45,6 +45,8 @@ pub(crate) enum Begun {
     Placed,
     /// Its chunks are being loaded.
     Queued,
+    /// Nothing is placed: its chunks are not loaded, and too many loads wait already.
+    Refused,
 }
 
 struct Build {
@@ -99,7 +101,11 @@ pub(super) fn begin(
         .animation
         .is_some_and(|animation| animation.ticks > 0);
     let mut builds = world.get_resource_or_init::<Builds>();
-    if (!missing && !animated) || builds.0.len() >= MOST {
+    let full = builds.0.len() >= MOST;
+    if missing && full {
+        return Begun::Refused;
+    }
+    if full || (!missing && !animated) {
         super::world::place(world, template, origin, placement);
         return Begun::Placed;
     }

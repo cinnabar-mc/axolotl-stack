@@ -54,11 +54,12 @@ use Meaning::{Always, Nothing, Port, Seed, Sets};
 
 /// Who may come in, and with which rights: losing one of these is not told in
 /// passing.
-const GUARDS: [&str; 5] = [
+const GUARDS: [&str; 6] = [
     "online-mode",
     "allow-list",
     "allow-player-joining",
     "allow-cheats",
+    "chat-restriction",
     "default-player-permission-level",
 ];
 

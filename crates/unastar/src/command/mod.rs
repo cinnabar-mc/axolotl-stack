@@ -182,16 +182,18 @@ fn dispatch(
     source: CommandSource,
     line: &str,
 ) -> CommandOutput {
-    match prepare(registry.schema(), &source, line) {
-        Ok(args) if let Some(refusal) = forbidden(world, &source, args.command()) => refusal,
+    match prepare(world, registry.schema(), &source, line) {
         Ok(args) => run_args(world, registry, source, &args),
         Err(failure) => failure,
     }
 }
 
 /// Parses `line` (with or without its leading `/`) for `source` and checks
-/// the source may run it; a failure is the answer.
+/// the source may run it: by its level, then by the owner's settings ([`forbidden`]).
+/// Whatever runs a command comes through here, `/execute … run` too. A failure is the
+/// answer.
 pub(crate) fn prepare(
+    world: &World,
     schema: &schema::CommandSchema,
     source: &CommandSource,
     line: &str,
@@ -217,6 +219,9 @@ pub(crate) fn prepare(
             "commands.generic.error.permissions",
             vec![definition.name.clone()],
         ));
+    }
+    if let Some(refusal) = forbidden(world, source, definition) {
+        return Err(refusal);
     }
     Ok(args)
 }

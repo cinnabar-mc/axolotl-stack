@@ -267,6 +267,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
     }
 }
 
+/// The answer of a load that finds too many others waiting. BDS has no text for it.
+const TOO_MANY_LOADS: &str = "Too many structures wait for their chunks already";
+
 /// The longest animation, in seconds (ours).
 pub(crate) const MAX_ANIMATION_SECONDS: f32 = 3600.0;
 
@@ -322,13 +325,12 @@ pub(crate) fn save_box(
 }
 
 /// Loads the structure `name` with its lowest corner at `origin`; whether
-/// there is one.
+/// there is one and it was not refused.
 pub(crate) fn load_at(world: &mut World, name: &str, origin: IVec3, placement: &Placement) -> bool {
     let Some(template) = template(world, &full_name(name)) else {
         return false;
     };
-    build::begin(world, &template, origin, placement);
-    true
+    build::begin(world, &template, origin, placement) != Begun::Refused
 }
 
 fn template(world: &World, full_name: &str) -> Option<StructureTemplate> {
@@ -361,6 +363,7 @@ fn load(
     match build::begin(ctx.world, &template, origin, &placement) {
         Begun::Placed => success!("commands.structure.load.success", name),
         Begun::Queued => success!("commands.structure.load.queued"),
+        Begun::Refused => failure!(TOO_MANY_LOADS),
     }
 }
 
@@ -693,6 +696,33 @@ mod tests {
         let world = server.ecs.world();
         assert_eq!(block_at(world, (there.x, there.y, there.z)), Some(stone));
         assert!(world.resource::<Builds>().is_idle());
+    }
+
+    /// Loads that wait are bounded; one too many places nothing and says so, and one
+    /// whose chunks are there goes on being placed.
+    #[test]
+    fn a_load_too_many_is_refused_not_half_placed() {
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        place(&mut h, 1, 70, 1, "minecraft:stone");
+        // Two chunks wide: one half is where chunks are loaded.
+        assert!(
+            h.run(op, "/structure save wide 1 70 1 20 70 1")
+                .is_success()
+        );
+        let mut answers = Vec::new();
+        for _ in 0..20 {
+            answers.push(h.run(op, "/structure load wide 5 70 5 180_degrees"));
+        }
+        let waits = answers.iter().filter(|answer| answer.is_success()).count();
+        assert_eq!(waits, 16);
+        let last = format!("{:?}", answers[19]);
+        assert!(last.contains(TOO_MANY_LOADS), "{last}");
+        let stone = state("minecraft:stone", &[]);
+        assert!((0..16).all(|x| block(&mut h, x, 70, 5) != stone));
+        assert!(h.run(op, "/structure save one 1 70 1 1 70 1").is_success());
+        assert!(h.run(op, "/structure load one 7 70 7").is_success());
+        assert_eq!(block(&mut h, 7, 70, 7), stone);
     }
 
     /// The edge of the numbers is far from everything loaded.

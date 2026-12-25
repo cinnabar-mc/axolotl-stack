@@ -10,8 +10,8 @@ read too, at every start, so an existing server folder works. The rules
   the `#` to take the setting over.
 - A value a key cannot have stops the start, with the key and what it may be.
 - The log names every value that is taken, keys with no effect and keys BDS does not have. It warns when
-  `unastar.toml` overrules `online-mode`, `allow-list`, `allow-player-joining`, `allow-cheats` or
-  `default-player-permission-level`.
+  `unastar.toml` overrules `online-mode`, `allow-list`, `allow-player-joining`, `allow-cheats`,
+  `chat-restriction` or `default-player-permission-level`.
 
 | `server.properties` | `unastar.toml` | Remarks |
 |---|---|---|
@@ -19,7 +19,7 @@ read too, at every start, so an existing server folder works. The rules
 | `gamemode` | `server.default_gamemode` | |
 | `force-gamemode` | `server.force_gamemode` | everybody joins in `gamemode` |
 | `difficulty` | `server.difficulty` | |
-| `allow-cheats` | `server.allow_cheats` | off: operators keep only the commands BDS marks as no cheats (`/kick`, `/list`, …), and command blocks do nothing. The console always works. `/changesetting` changes it until the next start |
+| `allow-cheats` | `server.allow_cheats` | our default is on, but **the file BDS ships has `false`**: a server folder of BDS brings that along. Off: operators keep only the commands BDS marks as no cheats (`/kick`, `/list`, …), and command blocks do nothing. The console always works. The settings screen is refused as well. `/changesetting` changes it until the next start |
 | `max-players` | `server.max_players` | |
 | `online-mode` | `server.online_mode` | while it is off every start warns, and names the file that turned it off |
 | `allow-list` | `server.allow_list` | |
