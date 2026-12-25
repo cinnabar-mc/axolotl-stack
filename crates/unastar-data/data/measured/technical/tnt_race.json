@@ -1,0 +1,8 @@
+{
+ "who and power": {
+  "creator, lever": {"gone after 1": {"nothing": 11}, "gone after 2": {"nothing": 11}, "gone after 3": {"lit TNT": 48, "nothing": 14}, "nobody breaks it, gone after 3": {"lit TNT": 14}},
+  "creator, redstone_block": {"gone after 1": {"nothing": 8}, "gone after 2": {"nothing": 15}, "gone after 3": {"nothing": 15, "lit TNT": 46}, "nobody breaks it, gone after 3": {"lit TNT": 14}},
+  "survivor, lever": {"gone after 0": {"an item": 1}, "gone after 1": {"an item": 9}, "gone after 2": {"an item": 11}, "gone after 3": {"lit TNT": 48, "an item": 15}, "nobody breaks it, gone after 3": {"lit TNT": 14}},
+  "survivor, redstone_block": {"gone after 1": {"an item": 8}, "gone after 2": {"an item": 13}, "gone after 3": {"an item": 16, "lit TNT": 47}, "nobody breaks it, gone after 3": {"lit TNT": 14}}
+ }
+}

@@ -445,8 +445,8 @@ fn restore_items(
     let mut ui = PlayerUi::default();
     ui.set_cursor(cursor);
     // No window is open now: what a crafting grid or station held goes back to
-    // the inventory. A stack that does not fit waits in its UI slot, and every
-    // close tries again.
+    // the inventory. A stack that does not fit waits in its UI slot: a grid's or a
+    // trade's until its screen opens, a station's until any screen closes.
     for (slot, item) in std::mem::take(&mut saved.ui).into_iter().enumerate() {
         let item = item.restore(items)?;
         if slot == crate::entity::components::CURSOR_SLOT || item.is_empty() {

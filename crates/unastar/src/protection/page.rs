@@ -117,7 +117,8 @@ fn uncounted() -> String {
         .map(|entry| format!("`{}`", entry.name))
         .collect();
     format!(
-        "Never logged and never a reason for a kick, because honest players do the same: {}.",
+        "Never logged and never a reason for a kick under their own names, because honest players do the same \
+         or another entry counts them (`locked_offers` as `false_item_requests`): {}.",
         names.join(", ")
     )
 }
