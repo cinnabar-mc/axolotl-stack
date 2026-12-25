@@ -48,6 +48,15 @@ pub fn network_user_data(item_id: &str, stored: Option<&[u8]>) -> Bytes {
     }
 }
 
+/// Whether a buffer received for `item_id` says the same as the `stored` one,
+/// compared in place: a client can send far more than it owns.
+pub fn is_stored(item_id: &str, stored: Option<&Bytes>, received: &[u8]) -> bool {
+    match stored {
+        Some(stored) => stored == received,
+        None => is_default(item_id, received),
+    }
+}
+
 /// What to store for a buffer received for `item_id`: `None` when it is the
 /// default (or omitted), so it compares equal to server-created stacks.
 pub fn stored_user_data(item_id: &str, buffer: &[u8]) -> Option<Bytes> {
