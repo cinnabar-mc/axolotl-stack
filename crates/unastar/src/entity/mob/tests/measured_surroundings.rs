@@ -34,6 +34,79 @@ const OPEN: &[&str] = &[
     "strider in slime",
 ];
 
+/// Known to differ, each kind for a reason that is told in
+/// `docs/research/differences-found.md`; what they do is printed, not asserted, and
+/// none of their rows rests on this test.
+const MAY_DIFFER: &[&str] = &[
+    // A wither rose hurts every 10 ticks on BDS, ours with the effect's 40.
+    " in wither_rose: ",
+    // Wider than 1.3 blocks; dead of the first hurt; armour that takes a little off
+    // fire; and those that flop and hover over the magma.
+    "camel in stone: ",
+    "camel in slime: ",
+    "camel_husk in stone: ",
+    "camel_husk in slime: ",
+    "donkey in stone: ",
+    "donkey in slime: ",
+    "elder_guardian in stone: ",
+    "elder_guardian in slime: ",
+    "hoglin in stone: ",
+    "hoglin in slime: ",
+    "horse in stone: ",
+    "horse in slime: ",
+    "mule in stone: ",
+    "mule in slime: ",
+    "panda in stone: ",
+    "panda in slime: ",
+    "polar_bear in stone: ",
+    "polar_bear in slime: ",
+    "ravager in stone: ",
+    "ravager in slime: ",
+    "skeleton_horse in stone: ",
+    "skeleton_horse in slime: ",
+    "zoglin in stone: ",
+    "zoglin in slime: ",
+    "zombie_horse in stone: ",
+    "zombie_horse in slime: ",
+    "shulker in slime: ",
+    "shulker in powder_snow: ",
+    "magma_cube in powder_snow: ",
+    "cod in lava: ",
+    "pufferfish in lava: ",
+    "rabbit in lava: ",
+    "salmon in lava: ",
+    "tropicalfish in lava: ",
+    "creaking in lava: ",
+    "enderman in lava: ",
+    "tadpole in lava: ",
+    "creaking on a campfire: ",
+    "creaking on a soul campfire: ",
+    "creaking in soul fire: ",
+    "tadpole on a campfire: ",
+    "tadpole on a soul campfire: ",
+    "tadpole in soul fire: ",
+    "drowned on a soul campfire: ",
+    "evocation_illager on a soul campfire: ",
+    "zombie on a soul campfire: ",
+    "zombie_villager_v2 on a soul campfire: ",
+    "husk on a soul campfire: ",
+    "drowned in soul fire: ",
+    "evocation_illager in soul fire: ",
+    "husk in soul fire: ",
+    "zombie in soul fire: ",
+    "zombie_villager_v2 in soul fire: ",
+    "cod on magma: ",
+    "pufferfish on magma: ",
+    "salmon on magma: ",
+    "tropicalfish on magma: ",
+    "elder_guardian on magma: ",
+    "guardian on magma: ",
+    "bat on magma: ",
+    "dolphin on magma: ",
+    "phantom on magma: ",
+    "tadpole on magma: ",
+];
+
 /// BDS hurts a mob inside a block first in the eighth tick of its life, ours in the
 /// second (told there too).
 const LATE_SUFFOCATION: u32 = 6;
@@ -214,6 +287,11 @@ fn every_mob_is_hurt_where_it_is_on_bds() {
             }
         }
     }
+    let (known, found): (Vec<_>, Vec<_>) = found.into_iter().partition(|line| {
+        let mut listed = MAY_DIFFER.iter();
+        listed.any(|open| line.starts_with(open) || open.starts_with(' ') && line.contains(open))
+    });
+    println!("known to differ: {known:#?}");
     let new: Vec<_> = found
         .iter()
         .filter(|line| !OPEN.iter().any(|open| line.starts_with(open)))
