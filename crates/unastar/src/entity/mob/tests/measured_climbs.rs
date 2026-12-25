@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use glam::{DVec3, IVec3};
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::facets::{Arena, SURFACE, block, floor};
 use super::raiders::freeze;
@@ -25,7 +26,8 @@ const OPEN: &[&str] = &[];
 #[derive(Deserialize)]
 struct Group {
     mobs: Vec<String>,
-    y: Vec<f64>,
+    /// Up to where it is `gone`.
+    y: Vec<Value>,
 }
 
 fn state(name: &str, property: &str, value: i32) -> u32 {
@@ -87,11 +89,12 @@ fn every_mob_climbs_and_sinks_as_on_bds() {
     for (way, groups) in &table {
         let pushed = ["a wall", "ladders", "vines"].contains(&way.as_str());
         for group in groups {
+            let y: Vec<f64> = group.y.iter().map_while(Value::as_f64).collect();
             for kind in &group.mobs {
                 let mut a = floor(801, Difficulty::Normal, GameMode::Creative);
                 build(&mut a, way);
-                let feet = DVec3::new(0.45, SURFACE + group.y[0], 0.5);
-                let mob = a.adult(&format!("minecraft:{kind}"), feet);
+                let feet = DVec3::new(0.45, SURFACE + y[0], 0.5);
+                let mob = a.like_bds(&format!("minecraft:{kind}"), feet);
                 a.world()
                     .entity_mut(mob)
                     .remove::<(MobBrain, TeleportConfig)>();
@@ -99,8 +102,8 @@ fn every_mob_climbs_and_sinks_as_on_bds() {
                 // Its birth moves nothing.
                 a.world().get_mut::<Velocity>(mob).unwrap().0 = DVec3::ZERO;
                 a.world().get_mut::<Position>(mob).unwrap().0 = feet;
-                let mut ours = vec![group.y[0]];
-                for tick in 1..group.y.len() {
+                let mut ours = vec![y[0]];
+                for tick in 1..y.len() {
                     if pushed && tick <= 40 {
                         a.world().get_mut::<Velocity>(mob).unwrap().0.x += 0.1;
                     }
@@ -112,21 +115,21 @@ fn every_mob_climbs_and_sinks_as_on_bds() {
                 }
                 // BDS's own first tick may be one later or earlier than ours.
                 let fits = |late: usize, early: usize| {
-                    let (ours, bds) = (&ours[early.min(ours.len())..], &group.y[late..]);
-                    ours.len().min(bds.len()) + 2 >= group.y.len()
+                    let (ours, bds) = (&ours[early.min(ours.len())..], &y[late..]);
+                    ours.len().min(bds.len()) + 2 >= y.len()
                         && ours.iter().zip(bds).all(|(a, b)| (a - b).abs() < 6e-3)
                 };
                 if !(fits(0, 0) || fits(1, 0) || fits(0, 1)) {
                     let apart = ours
                         .iter()
-                        .zip(&group.y)
+                        .zip(&y)
                         .position(|(a, b)| (a - b).abs() >= 6e-3)
-                        .unwrap_or(ours.len().min(group.y.len()) - 1);
-                    let to = (apart + 4).min(ours.len()).min(group.y.len());
+                        .unwrap_or(ours.len().min(y.len()) - 1);
+                    let to = (apart + 4).min(ours.len()).min(y.len());
                     found.push(format!(
                         "{kind}: {way}: from tick {apart} {:.3?}, BDS {:?}",
                         &ours[apart.min(to)..to],
-                        &group.y[apart.min(to)..to]
+                        &y[apart.min(to)..to]
                     ));
                 }
             }
@@ -184,9 +187,9 @@ fn hunters_find_stairs_and_no_ladders_as_on_bds() {
                     fill(&mut a, IVec3::new(1, 0, -2), IVec3::new(1, 4, 2), plant);
                 }
             }
-            let prey = a.adult("minecraft:villager_v2", DVec3::new(2.5, SURFACE + 5.0, 0.5));
+            let prey = a.like_bds("minecraft:villager_v2", DVec3::new(2.5, SURFACE + 5.0, 0.5));
             a.world().entity_mut(prey).remove::<MobBrain>();
-            let mob = a.adult(&format!("minecraft:{kind}"), DVec3::new(-3.5, SURFACE, 0.5));
+            let mob = a.like_bds(&format!("minecraft:{kind}"), DVec3::new(-3.5, SURFACE, 0.5));
             let mut highest = 0.0f64;
             for _ in 0..400 {
                 a.ticks(1);

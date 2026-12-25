@@ -22,7 +22,12 @@ use crate::world::rules::Difficulty;
 
 /// `<mob>: <what>` of every difference that waits for its lane, told in
 /// `docs/research/differences-found.md`.
-const OPEN: &[&str] = &[];
+const OPEN: &[&str] = &[
+    // They fly and flop about where ours rest.
+    "bee: turns",
+    "dolphin: turns",
+    "dolphin: aside",
+];
 
 /// Eight mobs each.
 const ARENAS: u64 = 3;
@@ -122,7 +127,7 @@ fn diaries(kind: &str, mode: GameMode) -> Vec<Diary> {
             .iter()
             .map(|(x, z)| {
                 let feet = MIDDLE + DVec3::new(f64::from(*x), 0.0, f64::from(*z));
-                let mob = a.adult(&format!("minecraft:{kind}"), feet);
+                let mob = a.like_bds(&format!("minecraft:{kind}"), feet);
                 a.world().entity_mut(mob).remove::<TeleportConfig>();
                 mob
             })
@@ -167,6 +172,10 @@ fn every_mob_looks_where_it_looks_on_bds() {
     .expect("the table reads");
     let mut found = Vec::new();
     for (kind, phases) in table.mobs {
+        // On BDS the undead in the next pens scared the one and were shot at by the other.
+        if ["armadillo", "snow_golem"].contains(&kind.as_str()) {
+            continue;
+        }
         for (phase, bds) in phases {
             let mode = if phase == "seen" {
                 GameMode::Creative

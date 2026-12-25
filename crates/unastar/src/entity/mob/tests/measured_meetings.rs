@@ -74,7 +74,7 @@ fn meet(kind: &str, way: &str, holds: Option<&str>, seed: u64) -> Ours {
     if let Some(item) = holds {
         a.hold(&format!("minecraft:{item}"), 1);
     }
-    let mob = a.adult(&format!("minecraft:{kind}"), DVec3::new(0.5, SURFACE, 3.5));
+    let mob = a.like_bds(&format!("minecraft:{kind}"), DVec3::new(0.5, SURFACE, 3.5));
     let mut ours = Ours {
         far: Vec::new(),
         steps: BTreeMap::new(),
