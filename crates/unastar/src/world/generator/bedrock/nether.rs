@@ -2,8 +2,9 @@
 //!
 //! Terrain and biomes are BDS's own, block for block ([`NetherNoise`]). From
 //! there on BDS's packs decide: the surfaces, the carver and the feature rules.
-//! What generates in a vanilla Nether but is not in the packs (ores, glowstone,
-//! springs, fire, fortresses, ...) follows Java, through [`JavaView`].
+//! The ores are counted in BDS chunks ([`nether_ores`]). What else generates in a
+//! vanilla Nether but is not in the packs (glowstone, springs, fire, mushrooms,
+//! fortresses, ...) follows Java, through [`JavaView`].
 //!
 //! Everything here is a pure function of the seed and the position: chunks
 //! generate in any order.
@@ -21,7 +22,7 @@ use unastar_noise::features::generated::{DimensionFeatures, NETHER_FEATURES};
 use unastar_noise::java_blocks::BEDROCK_STATE_CLASSES;
 use unastar_noise::nether_settings::{HEIGHT, MIN_Y, SEA_LEVEL};
 use unastar_noise::profile::{self, Stage};
-use unastar_noise::structures::template_data::TEMPLATES_EMBEDDED;
+use unastar_noise::structures::template_data::NETHER_AND_END_TEMPLATES;
 
 use super::adapter::RegionWorld;
 use super::decorate::Decorator;
@@ -29,8 +30,10 @@ use super::generated::{self, props};
 use super::generator::Column;
 use super::java_view::{self, JavaView, java_nether_biome, nether_biome_of};
 use super::nether_noise::NetherNoise;
+use super::nether_ores;
 use super::rng::BedrockRandom;
 use super::surface::{self, ColumnInput, SurfaceNoises};
+use super::world::BlockPos;
 use super::{BiomeSet, geology};
 use crate::world::chunk::Chunk;
 use crate::world::generator::proto::{DenseBlocks, QUARTS_Y};
@@ -45,15 +48,25 @@ use crate::world::{ChunkPos, WorldBounds};
 /// Blocks of the Nether. Bedrock's ends at the roof; Java's is as high again.
 pub(super) const BOUNDS: Range<i32> = MIN_Y..MIN_Y + HEIGHT;
 
-/// Java's placed features that the packs have a rule for. The others in
-/// Java's Nether biomes are placed as in Java.
-const IN_THE_PACKS: [&str; 13] = [
+/// Java's placed features that the packs have a rule for or that
+/// [`nether_ores`] places. The others in Java's Nether biomes are placed as in
+/// Java.
+const NOT_AS_IN_JAVA: [&str; 22] = [
     "minecraft:basalt_pillar",
     "minecraft:crimson_forest_vegetation",
     "minecraft:crimson_fungi",
     "minecraft:delta",
     "minecraft:large_basalt_columns",
     "minecraft:nether_sprouts",
+    "minecraft:ore_ancient_debris_large",
+    "minecraft:ore_blackstone",
+    "minecraft:ore_debris_small",
+    "minecraft:ore_gold_deltas",
+    "minecraft:ore_gold_nether",
+    "minecraft:ore_gravel_nether",
+    "minecraft:ore_magma",
+    "minecraft:ore_quartz_deltas",
+    "minecraft:ore_quartz_nether",
     "minecraft:ore_soul_sand",
     "minecraft:patch_crimson_roots",
     "minecraft:small_basalt_columns",
@@ -63,18 +76,17 @@ const IN_THE_PACKS: [&str; 13] = [
     "minecraft:weeping_vines",
 ];
 
-/// Java's Nether features without those of [`IN_THE_PACKS`].
-static UNLISTED_FEATURES: LazyLock<DimensionFeatures> =
-    LazyLock::new(|| java_view::without(&NETHER_FEATURES, &IN_THE_PACKS));
+/// Java's Nether features without those of [`NOT_AS_IN_JAVA`].
+static JAVAS_FEATURES: LazyLock<DimensionFeatures> =
+    LazyLock::new(|| java_view::without(&NETHER_FEATURES, &NOT_AS_IN_JAVA));
 
 /// Java's structures that do not generate here. The packs place the fossils.
-/// Bastions and ruined portals are built from Java's templates, which only
-/// some builds have; the Nether's portals share their rolls with the
-/// Overworld's.
+/// Bastions and ruined portals need the templates BDS ships or Java's; the
+/// Nether's portals share their rolls with the Overworld's.
 fn excluded_structure(name: &str) -> bool {
     let from_templates =
         name == "minecraft:bastion_remnant" || name.starts_with("minecraft:ruined_portal");
-    name == "minecraft:nether_fossil" || (from_templates && !TEMPLATES_EMBEDDED)
+    name == "minecraft:nether_fossil" || (from_templates && !NETHER_AND_END_TEMPLATES)
 }
 
 /// BDS's Nether noise under the packs' surfaces, carver and features.
@@ -207,6 +219,12 @@ impl Generator for BedrockNether {
             }
         }
         let mut world = RegionWorld::new(region).with_column_biomes(columns);
+        nether_ores::place(
+            &mut world,
+            self.seed,
+            BlockPos::new(origin.x * 16, MIN_Y, origin.z * 16),
+            self.decorator.chunk_seed(origin.x, origin.z),
+        );
         java_view::decorate(
             &mut JavaView::new(
                 &mut world,
@@ -217,7 +235,7 @@ impl Generator for BedrockNether {
             ),
             &self.structures,
             self,
-            &UNLISTED_FEATURES,
+            &JAVAS_FEATURES,
             origin,
             around,
         );
@@ -248,10 +266,10 @@ mod tests {
     use super::*;
     use unastar_noise::features::generated::PLACED_NAMES;
 
-    /// Every feature we take over from the packs exists in Java's Nether, and
+    /// Every feature that does not follow Java exists in Java's Nether, and
     /// leaving them out leaves the others in.
     #[test]
-    fn only_what_the_packs_list_is_left_out_of_javas_features() {
+    fn only_what_is_placed_otherwise_is_left_out_of_javas_features() {
         let names = |features: &DimensionFeatures| {
             let mut names = std::collections::BTreeSet::new();
             for steps in &features.biome_steps {
@@ -265,10 +283,10 @@ mod tests {
             names
         };
         let mut java = names(&NETHER_FEATURES);
-        for name in IN_THE_PACKS {
+        for name in NOT_AS_IN_JAVA {
             assert!(java.remove(name), "{name} is not in Java's Nether");
         }
-        assert_eq!(names(&UNLISTED_FEATURES), java);
+        assert_eq!(names(&JAVAS_FEATURES), java);
         assert!(java.contains("minecraft:glowstone"));
     }
 }

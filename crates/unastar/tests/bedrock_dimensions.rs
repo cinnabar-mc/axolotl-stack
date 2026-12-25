@@ -171,6 +171,23 @@ fn the_nether_ratchets_against_bds() {
         for ((area, block), [bds, ours]) in &histogram {
             println!("{area:16} {block:22} BDS {bds:7} ours {ours:7}");
         }
+        // As much of every ore as BDS has; a fifth more or less is chance for the
+        // rarest, whose veins lie elsewhere here.
+        for ore in [
+            "quartz_ore",
+            "nether_gold_ore",
+            "magma",
+            "blackstone",
+            "ancient_debris",
+        ] {
+            let [bds, ours] = (histogram.iter())
+                .filter(|((_, block), _)| *block == ore)
+                .fold([0, 0], |[a, b], (_, [c, d])| [a + c, b + d]);
+            assert!(
+                (bds * 4..=bds * 6).contains(&(ours * 5)),
+                "{ore}: BDS {bds}, ours {ours}"
+            );
+        }
         let share = |part: u32, all: u32| f64::from(part) / f64::from(all);
         let (alike, open) = (share(alike, cells), share(open_alike, cells));
         let floor = share(floors_alike, floors);
@@ -248,8 +265,8 @@ fn a_nether_is_closed_and_has_ground_over_its_sea() {
     });
 }
 
-/// What BDS's own 100 chunks have, ours have, and nothing else: every kind of
-/// block of the terrain, ores and plants.
+/// Every kind of block BDS has in its 100 chunks, terrain, ores and plants, is
+/// in ours too.
 #[test]
 fn the_nether_has_the_blocks_bds_has() {
     on_a_big_stack(|| {
@@ -280,8 +297,113 @@ fn the_nether_has_the_blocks_bds_has() {
             .filter(|block| !ours.contains_key(*block) && !rare.contains(block))
             .collect();
         assert!(missing.is_empty(), "never generated: {missing:?}");
-        let extra: Vec<_> = ours.keys().filter(|block| !bds.contains(*block)).collect();
-        println!("not in BDS's chunks: {extra:?}");
-        assert!(extra.len() <= 4, "{extra:?}");
+        // Structures of ours may cross these chunks, blocks of elsewhere may not.
+        for block in [
+            "stone",
+            "dirt",
+            "grass_block",
+            "water",
+            "deepslate",
+            "end_stone",
+        ] {
+            assert!(!ours.contains_key(block), "{block} in the Nether");
+        }
+    });
+}
+
+/// The chunk of each of the first `regions` by `regions` placement cells of a
+/// structure set where one of its structures may start.
+fn candidates(set: &str, regions: i32, from: i32) -> Vec<ChunkPos> {
+    use unastar_noise::structures::generated::STRUCTURE_SETS;
+    let set = STRUCTURE_SETS.iter().find(|s| s.name == set).unwrap();
+    let mut chunks = BTreeSet::new();
+    for cx in from..from + regions * 27 {
+        for cz in 0..regions * 27 {
+            chunks.insert(set.placement.potential_chunk(SEED, cx, cz));
+        }
+    }
+    chunks
+        .into_iter()
+        .map(|(x, z)| ChunkPos::new(x, z))
+        .collect()
+}
+
+/// The 5 x 5 chunks around `pos`.
+fn around(pipeline: &ChunkPipeline, pos: ChunkPos) -> Vec<Chunk> {
+    (0..25)
+        .map(|i| ChunkPos::new(pos.x + i % 5 - 2, pos.z + i / 5 - 2))
+        .map(|pos| pipeline.generate(pos).unwrap())
+        .collect()
+}
+
+fn loot(chunks: &[Chunk], table: &str) -> usize {
+    let holds = |nbt: &[u8]| {
+        nbt.windows(table.len())
+            .any(|part| part == table.as_bytes())
+    };
+    (chunks.iter())
+        .flat_map(|chunk| chunk.block_entities())
+        .filter(|entity| holds(entity.network_nbt().0.as_ref()))
+        .count()
+}
+
+/// Every cell of the grid has a fortress or a bastion, where its biome allows
+/// one, and never both; bastions come from the templates BDS ships.
+#[test]
+fn fortresses_and_bastions_stand_in_the_nether() {
+    on_a_big_stack(|| {
+        let nether = pipeline(SEED, JavaDimension::Nether);
+        let (mut fortresses, mut bastions) = (0, 0);
+        let places = candidates("minecraft:nether_complexes", 3, 0);
+        for &pos in &places {
+            let chunks = around(&nether, pos);
+            let blocks = counts(&chunks);
+            let many = |name: &str| blocks.get(name).copied().unwrap_or(0) > 200;
+            let fortress = many("nether_brick");
+            let bastion = many("polished_blackstone_bricks") || many("blackstone_stairs");
+            assert!(!(fortress && bastion), "both at ({}, {})", pos.x, pos.z);
+            fortresses += usize::from(fortress);
+            bastions += usize::from(bastion);
+            if bastion {
+                let chests = loot(&chunks, "chests/bastion_");
+                println!(
+                    "bastion at ({}, {}), {chests} chests with loot",
+                    pos.x, pos.z
+                );
+            } else if fortress {
+                println!("fortress at ({}, {})", pos.x, pos.z);
+            }
+        }
+        println!(
+            "{fortresses} fortresses, {bastions} bastions in {} cells",
+            places.len()
+        );
+        assert!(fortresses > 0 && bastions > 0);
+    });
+}
+
+#[test]
+fn end_cities_stand_on_the_outer_islands() {
+    on_a_big_stack(|| {
+        let end = pipeline(SEED, JavaDimension::End);
+        let city = candidates("minecraft:end_cities", 4, 70)
+            .into_iter()
+            .find_map(|pos| {
+                let chunk = end.generate(pos).unwrap();
+                let blocks = counts(&[chunk]);
+                blocks.contains_key("purpur_block").then_some(pos)
+            })
+            .expect("no end city among all these places");
+        let chunks = around(&end, city);
+        let blocks = counts(&chunks);
+        println!("end city at ({}, {}): {blocks:?}", city.x, city.z);
+        for block in [
+            "purpur_block",
+            "purpur_pillar",
+            "purpur_stairs",
+            "end_bricks",
+        ] {
+            assert!(blocks.contains_key(block), "a city without {block}");
+        }
     });
 }

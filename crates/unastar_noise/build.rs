@@ -146,19 +146,31 @@ fn main() {
 
     // Structure templates from the local Java server jar (feature `java-templates`).
     println!("cargo:rerun-if-env-changed=UNASTAR_JAVA_SERVER_JAR");
-    let jar = if std::env::var_os("CARGO_FEATURE_JAVA_TEMPLATES").is_some() {
-        let path = std::env::var("UNASTAR_JAVA_SERVER_JAR").unwrap_or_else(|_| {
+    let templates =
+        if std::env::var_os("CARGO_FEATURE_JAVA_TEMPLATES").is_some() {
+            let path = std::env::var("UNASTAR_JAVA_SERVER_JAR").unwrap_or_else(|_| {
             panic!(
                 "feature `java-templates` needs UNASTAR_JAVA_SERVER_JAR = path to the Java Edition \
                  1.21.11 server.jar (structure templates are read from it at build time)"
             )
         });
-        println!("cargo:rerun-if-changed={path}");
-        Some(PathBuf::from(path))
-    } else {
-        None
-    };
-    let template_names = codegen::templates::emit(&output_dir, &decor_blocks, jar.as_deref())
+            println!("cargo:rerun-if-changed={path}");
+            codegen::templates::Source::JavaJar(PathBuf::from(path))
+        } else if std::env::var_os("CARGO_FEATURE_BDS_TEMPLATES").is_some() {
+            println!("cargo:rerun-if-env-changed=UNASTAR_BDS_DIR");
+            let path = std::env::var("UNASTAR_BDS_DIR").map(PathBuf::from).unwrap_or_else(|_| {
+            panic!(
+                "feature `bds-templates` needs UNASTAR_BDS_DIR = path to a BDS 1.26.51 server \
+                 directory (structure templates are read from it at build time)"
+            )
+        });
+            let structures = path.join(codegen::bds_templates::STRUCTURES);
+            println!("cargo:rerun-if-changed={}", structures.display());
+            codegen::templates::Source::Bds(path)
+        } else {
+            codegen::templates::Source::None
+        };
+    let template_names = codegen::templates::emit(&output_dir, &decor_blocks, &templates)
         .unwrap_or_else(|e| panic!("Failed to embed structure templates: {e}"));
     println!(
         "cargo:warning=Embedded {} structure templates",

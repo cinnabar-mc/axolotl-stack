@@ -6,8 +6,8 @@
 //! for block (`tests/fixtures/bds_1_26_51_seed_12345_end.json`).
 //!
 //! The packs have no rule for the End. Chorus plants, small islands, the
-//! gateways of the outer islands and, in builds that have Java's templates, the
-//! cities are placed as in Java, on BDS's terrain, through [`JavaView`]. The end
+//! gateways of the outer islands and the cities, built from the templates BDS
+//! ships, are placed as in Java, on BDS's terrain, through [`JavaView`]. The end
 //! crystals, the exit portal and the arrival platform belong to the game, not
 //! to the terrain: BDS builds them when a player comes.
 //!
@@ -27,7 +27,7 @@ use unastar_noise::features::kinds::end::{SPIKE_COUNT, place_pillar};
 use unastar_noise::java_biomes::JavaBiome;
 use unastar_noise::java_blocks::BEDROCK_STATE_CLASSES;
 use unastar_noise::profile::{self, Stage};
-use unastar_noise::structures::template_data::TEMPLATES_EMBEDDED;
+use unastar_noise::structures::template_data::NETHER_AND_END_TEMPLATES;
 use unastar_noise::{BlendedNoise, SimplexNoise, end_islands::EndIslands};
 
 use super::adapter::RegionWorld;
@@ -82,7 +82,8 @@ impl BedrockEnd {
             terrain,
             islands: EndIslands::from_noise(SimplexNoise::new(&mut rng)),
             pillars: pillars(seed),
-            structures: JavaStructures::new(JavaDimension::End).excluding(|_| !TEMPLATES_EMBEDDED),
+            structures: JavaStructures::new(JavaDimension::End)
+                .excluding(|_| !NETHER_AND_END_TEMPLATES),
         }
     }
 

@@ -1018,3 +1018,32 @@ No feature draws more or fewer random numbers because of the cocoa changes, so n
 chunk moves with them. The nest search does draw once per block it climbs, so trees after a tree with
 a nest differ. Plant support (`enforce_*_rules`) comes from the soils measured on BDS instead of our
 own lists, which allowed the red shrub on sand and terracotta and Nether plants anywhere.
+
+### The Nether and the End (2026-12-25)
+
+BDS's Nether and End are not on the Overworld's Java-exact noise. The two fixtures hold 100 whole chunks of each
+dimension at seed 12345, saved by BDS (`tools/bds-sweep/terrain_fixture.py`), and 384 Nether chunks of biomes. What was
+tried against them, from the seed alone:
+
+| Nether | Blocks open or rock like BDS's |
+|---|---:|
+| Java's noise and random | 67 % |
+| Java's noise, the world seed's Mersenne Twister | 96 % |
+| the same with the height shape Java had before 1.16 | all but caves and 9 of 3.3 million |
+
+The shape was visible in the second try: too little rock around y 24, 68 and 104, too much in between. In the End the
+Mersenne Twister alone is enough; the island noise fits right after the 40 terrain octaves and nowhere else that was
+tried (50, 56 and 66 octaves).
+
+The climate noises were found one at a time: a temperature noise has to separate crimson forests from basalt deltas, a
+humidity noise warped forests from soul sand valleys. The scale peaks at exactly 1.125 times Java's (94 % at 1.06, 98.8 %
+at 1.125, 94 % at 1.2). The rest was the border: the classic Voronoi zoom gives 99.97 % of the border blocks, plain
+rounding 81 %.
+
+**Not found: the caves' random.** Their shape is known (flat tunnels, nothing above y 120). The Overworld carvers' seeding
+gives starts that lie in open space no more often than chance, with every order of the first draws, three start counts,
+four places for the skip roll and eight ways to mix the seed.
+
+Ores: a vein of size 10, 14 or 33 fills 8.4, 15.4 or 111.7 blocks of solid rock with the Overworld's vein shape. The ore at
+each height divided by the rock there gives 15.6 to 16.3 quartz veins, 9.7 to 9.8 gold, 1.8 to 2.6 blackstone and
+gravel, 5.3 to 5.5 magma in the rocky biomes.

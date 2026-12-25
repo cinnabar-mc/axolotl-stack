@@ -1843,8 +1843,21 @@ pub const BUILTIN_BLOCKS: &[(&str, Spec)] = &[
             "minecraft:black_terracotta",
         ]),
     ),
-    // The Nether (`nether_noise.rs`, `builtin/nether.rs`)
+    // The Nether (`nether_noise.rs`, `nether_ores.rs`, `builtin/nether.rs`)
     ("NETHERRACK", State("minecraft:netherrack", &[])),
+    ("QUARTZ_ORE", State("minecraft:quartz_ore", &[])),
+    ("NETHER_GOLD_ORE", State("minecraft:nether_gold_ore", &[])),
+    ("MAGMA", State("minecraft:magma", &[])),
+    ("BLACKSTONE", State("minecraft:blackstone", &[])),
+    ("ANCIENT_DEBRIS", State("minecraft:ancient_debris", &[])),
+    (
+        "nether_base_stone",
+        Blocks(&[
+            "minecraft:netherrack",
+            "minecraft:basalt",
+            "minecraft:blackstone",
+        ]),
+    ),
     ("CRIMSON_NYLIUM", State("minecraft:crimson_nylium", &[])),
     ("WARPED_NYLIUM", State("minecraft:warped_nylium", &[])),
     (

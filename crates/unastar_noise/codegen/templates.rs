@@ -4,7 +4,8 @@
 //!
 //! Templates are Mojang assets: they are never committed; the build reads them
 //! from the user's jar. Without the feature the generated table is empty and
-//! `TEMPLATES_EMBEDDED` is `false`.
+//! `TEMPLATES_EMBEDDED` is `false`; with `bds-templates` in its place it holds
+//! only what [`super::bds_templates`] reads from a BDS install.
 //!
 //! Per palette, blocks are stored in Java's `StructureTemplate` load order:
 //! full-cube blocks without block entities, then other blocks without block
@@ -22,7 +23,7 @@
 use crate::codegen::java_blocks::{JavaBlocks, Result, write_pretty};
 use quote::quote;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use unastar_packs::{
     block_entity,
     nbt::{self, Tag},
@@ -30,6 +31,19 @@ use unastar_packs::{
 
 #[path = "native_actors.rs"]
 mod native_actors;
+
+/// Where the templates come from.
+pub enum Source {
+    None,
+    /// Every template of Java's `server.jar`.
+    JavaJar(PathBuf),
+    /// Bastions, end cities and ruined portals of a BDS install.
+    Bds(PathBuf),
+}
+
+/// A block entity's data as stored: its Java NBT, and what Java's own loading
+/// adds to it (nothing for BDS's templates, which no Java server reads).
+type Actor = (Vec<u8>, Vec<u8>);
 
 fn put_str(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(&(s.len() as u16).to_le_bytes());
@@ -83,8 +97,7 @@ fn encode_template(
     origin: &str,
     blocks: &JavaBlocks,
     root: &Tag,
-    actors: &BTreeMap<usize, Vec<u8>>,
-    snapshots: &native_actors::Snapshots,
+    actor: impl Fn(usize, &Tag) -> Result<Actor>,
     out: &mut Vec<u8>,
 ) -> Result<()> {
     let size = root
@@ -150,13 +163,10 @@ fn encode_template(
                         let compiled =
                             block_entity::compile(origin, tag, block_entity::Source::Java)?;
                         rec.push(2);
-                        let source = actors
-                            .get(&block_index)
-                            .ok_or("missing lossless native template actor")?;
-                        let patch = snapshots.patch(origin, block_index, source)?;
+                        let (source, patch) = actor(block_index, tag)?;
                         put_str(&mut rec, id);
-                        put_bytes(&mut rec, source);
-                        put_bytes(&mut rec, patch);
+                        put_bytes(&mut rec, &source);
+                        put_bytes(&mut rec, &patch);
                         match compiled.loot {
                             Some((table, seed)) => {
                                 rec.push(1);
@@ -255,53 +265,80 @@ fn encode_template(
     Ok(())
 }
 
-/// Emit `templates.rs` (+ `templates.bin`). With `jar = None` the table is empty.
-pub fn emit(out_dir: &Path, blocks: &JavaBlocks, jar: Option<&Path>) -> Result<Vec<String>> {
-    let mut names = Vec::new();
+/// The encoded templates of Java's server jar, sorted by name.
+fn from_jar(blocks: &JavaBlocks, jar: &Path) -> Result<Vec<(String, Vec<u8>)>> {
+    let snapshots = native_actors::Snapshots::load()?;
+    let zip = crate::codegen::jar::open_server_data(jar)?;
+    let prefix = "data/minecraft/structure/";
+    let members: Vec<String> = zip
+        .names()
+        .filter(|n| n.starts_with(prefix) && n.ends_with(".nbt"))
+        .map(str::to_string)
+        .collect();
+    if members.is_empty() {
+        return Err(format!("{}: no structure templates under {prefix}", jar.display()).into());
+    }
+    let mut records = Vec::with_capacity(members.len());
+    for m in &members {
+        let gz = zip.read(m)?;
+        let root = nbt::read_gzip_java(m, &gz)?;
+        let mut rec = Vec::new();
+        let actors = native_actors::source_actors(&gz)?;
+        let actor = |index: usize, _: &Tag| -> Result<Actor> {
+            let source = actors
+                .get(&index)
+                .ok_or("missing lossless native template actor")?;
+            let patch = snapshots.patch(m, index, source)?;
+            Ok((source.clone(), patch.to_vec()))
+        };
+        encode_template(m, blocks, &root, actor, &mut rec).map_err(|e| format!("{m}: {e}"))?;
+        let name = format!("minecraft:{}", &m[prefix.len()..m.len() - 4]);
+        records.push((name, rec));
+    }
+    Ok(records)
+}
+
+/// The encoded templates of a BDS install, sorted by name.
+fn from_bds(blocks: &JavaBlocks, bds: &Path) -> Result<Vec<(String, Vec<u8>)>> {
+    let actor = |_: usize, tag: &Tag| -> Result<Actor> { Ok((nbt::encode_java(tag), Vec::new())) };
+    let mut records = Vec::new();
+    for (name, root) in super::bds_templates::read(bds)? {
+        let mut rec = Vec::new();
+        encode_template(&name, blocks, &root, actor, &mut rec)
+            .map_err(|e| format!("{name}: {e}"))?;
+        records.push((name, rec));
+    }
+    Ok(records)
+}
+
+/// Emit `templates.rs` (+ `templates.bin`).
+pub fn emit(out_dir: &Path, blocks: &JavaBlocks, source: &Source) -> Result<Vec<String>> {
+    let templates = match source {
+        Source::None => Vec::new(),
+        Source::JavaJar(jar) => from_jar(blocks, jar)?,
+        Source::Bds(bds) => from_bds(blocks, bds)?,
+    };
+    let (names, records): (Vec<String>, Vec<Vec<u8>>) = templates.into_iter().unzip();
     let mut blob = Vec::new();
-    if let Some(jar) = jar {
-        let snapshots = native_actors::Snapshots::load()?;
-        let zip = crate::codegen::jar::open_server_data(jar)?;
-        let prefix = "data/minecraft/structure/";
-        let members: Vec<String> = zip
-            .names()
-            .filter(|n| n.starts_with(prefix) && n.ends_with(".nbt"))
-            .map(str::to_string)
-            .collect();
-        if members.is_empty() {
-            return Err(format!("{}: no structure templates under {prefix}", jar.display()).into());
-        }
-        let mut records = Vec::with_capacity(members.len());
-        for m in &members {
-            let gz = zip.read(m)?;
-            let root = nbt::read_gzip_java(m, &gz)?;
-            let mut rec = Vec::new();
-            let actors = native_actors::source_actors(&gz)?;
-            encode_template(m, blocks, &root, &actors, &snapshots, &mut rec)
-                .map_err(|e| format!("{m}: {e}"))?;
-            let name = format!("minecraft:{}", &m[prefix.len()..m.len() - 4]);
-            names.push(name);
-            records.push(rec);
-        }
-        let count = records.len() as u32;
-        blob.extend_from_slice(&count.to_le_bytes());
-        let mut offset = 4 + 4 * records.len();
-        for r in &records {
-            blob.extend_from_slice(&(offset as u32).to_le_bytes());
-            offset += r.len();
-        }
-        for r in records {
-            blob.extend_from_slice(&r);
-        }
-    } else {
-        blob.extend_from_slice(&0u32.to_le_bytes());
+    blob.extend_from_slice(&(records.len() as u32).to_le_bytes());
+    let mut offset = 4 + 4 * records.len();
+    for r in &records {
+        blob.extend_from_slice(&(offset as u32).to_le_bytes());
+        offset += r.len();
+    }
+    for r in &records {
+        blob.extend_from_slice(r);
     }
     std::fs::write(out_dir.join("templates.bin"), &blob)?;
-    let embedded = jar.is_some();
+    let embedded = matches!(source, Source::JavaJar(_));
+    let nether_and_end = !matches!(source, Source::None);
     let n = names.len();
     let tokens = quote! {
-        /// Whether structure templates were embedded (feature `java-templates`).
+        /// Whether all structure templates were embedded (feature `java-templates`).
         pub const TEMPLATES_EMBEDDED: bool = #embedded;
+        /// Whether at least those of bastions, end cities and ruined portals were
+        /// (feature `java-templates` or `bds-templates`).
+        pub const NETHER_AND_END_TEMPLATES: bool = #nether_and_end;
         /// Template ids (`minecraft:igloo/top`), sorted; index = template id.
         pub static TEMPLATE_NAMES: [&str; #n] = [#(#names),*];
         /// Encoded templates (see `codegen/templates.rs` for the layout).

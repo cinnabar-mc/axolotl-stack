@@ -151,3 +151,5 @@ A shulker: peek, bullet path and hit, teleport when hurt at half health, colour,
 gap, outer islands), before any random tick. Compared with the Java-style generator at the same seed: heights, biome at
 each quart, bedrock floor and roof, lava level. This decides whether the Java-exact Nether noise is the base for lane 8,
 as it was for the Overworld (decision 0053). Then positions of fortresses, bastions and end cities within 1,000 blocks.
+**Answered for terrain:** it is not, in neither dimension (design.md, section 10). Structures, chorus, small islands and
+the caves' random are open.
