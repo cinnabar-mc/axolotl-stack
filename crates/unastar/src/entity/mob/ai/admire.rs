@@ -143,7 +143,8 @@ fn start(world: &mut World, mob: Entity, item: ItemStack) {
         Persistent,
         Admiring {
             since_tick: now,
-            until_tick: now + ticks,
+            // The goods lie there 162 ticks after BDS's piglins take an ingot.
+            until_tick: now + ticks + 1,
         },
     ));
     set_flag(&mut entity, actor_flags::ADMIRING, true);

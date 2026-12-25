@@ -37,7 +37,7 @@ use glam::IVec3;
 
 use super::census::Census;
 use super::saved::SavedVillages;
-use super::standing::{Aggressor, Standing, Standings};
+use super::standing::{Aggressor, Fades, Standing, Standings};
 use crate::entity::components::Position;
 use crate::entity::mob::persistence::MobUniqueId;
 use crate::entity::mob::state::Dead;
@@ -264,6 +264,8 @@ pub struct Village {
     /// Who hurt its villagers a moment ago.
     pub aggressors: Vec<Aggressor>,
     pub census: Census,
+    /// When its standings fade next.
+    pub(super) fades: Option<Fades>,
     /// Its records, once it has any.
     pub(super) record: Option<Arc<str>>,
 }
@@ -456,6 +458,7 @@ impl Villages {
             standings: Standings::default(),
             aggressors: Vec::new(),
             census: Census::default(),
+            fades: None,
             record: None,
         };
         self.villages.insert(id, village);
@@ -523,6 +526,7 @@ impl Villages {
         id: VillageId,
         record: &Arc<str>,
         bounds: Option<Bounds>,
+        fades: Option<Fades>,
         standings: Vec<Standing>,
         away: Vec<(i64, Role)>,
     ) {
@@ -536,7 +540,11 @@ impl Villages {
             return;
         }
         village.record = Some(record.clone());
-        let whole = bounds.map(|bounds| bounds.union(village.bounds));
+        village.fades = fades.or(village.fades);
+        // Not with the room around the bed that founded it again: that is another one
+        // every time, and the village would grow with each start.
+        let places = village.places.iter().copied();
+        let whole = bounds.map(|bounds| places.fold(bounds, Bounds::including));
         if let Some(whole) = whole.filter(|whole| whole.plausible()) {
             village.bounds = whole;
         }

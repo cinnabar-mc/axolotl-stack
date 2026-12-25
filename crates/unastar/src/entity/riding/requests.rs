@@ -22,10 +22,11 @@ use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     GameMode, PlayerSession, PlayerState, Position, RuntimeEntityId, input_tick_of,
 };
+use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::sensing::can_see;
 use crate::entity::mob::components::RideableConfig;
-use crate::entity::mob::constants::MELEE_REACH;
 use crate::entity::mob::interaction::actions::mob_by_runtime_id;
+use crate::entity::mob::interaction::interact::within_reach;
 use crate::entity::mob::mounts::screen;
 use crate::entity::player_life::actor_data::LOW_EYE_HEIGHT;
 use crate::registry::collision::Aabb;
@@ -102,7 +103,9 @@ pub fn apply_requests(
 }
 
 /// Whether using `target` seats `player` on it: it may ride it, reaches it
-/// and sees it.
+/// as any click does and sees it. A minecart needs not be seen: BDS 1.26.51
+/// seats a player through stone (`measured/mobs/hands.json`, `reach`). Of
+/// boats and animals behind a wall nothing is recorded.
 fn may_mount(world: &World, player: Entity, target: Entity) -> bool {
     let Some(config) = world.get::<RideableConfig>(target) else {
         return false;
@@ -113,9 +116,15 @@ fn may_mount(world: &World, player: Entity, target: Entity) -> bool {
     !(sneaking && config.crouching_skip_interact)
         && may(world, player, Ability::DoorsAndSwitches)
         && mount_of(world, player) != Some(target)
-        && in_reach(world, player, target)
+        && within_reach(world, player, target)
         && can_ride(world, player, target).is_ok()
-        && sees(world, player, target)
+        && (is_minecart(world, target) || sees(world, player, target))
+}
+
+fn is_minecart(world: &World, actor: Entity) -> bool {
+    world
+        .get::<MobKind>(actor)
+        .is_some_and(|kind| &*kind.0.identifier == "minecraft:minecart")
 }
 
 /// Between the seen points of a mount and the faces of its box.
@@ -166,18 +175,6 @@ fn sees(world: &World, player: Entity, target: Entity) -> bool {
         .into_iter()
         .chain(corners)
         .any(|point| can_see(world, from, point))
-}
-
-/// Whether the player's eyes are as near `target`'s box as a hit needs.
-fn in_reach(world: &World, player: Entity, target: Entity) -> bool {
-    let (Some(eye), Some(place)) = (
-        world.get::<Position>(player).map(|position| position.0),
-        place_of(world, target),
-    ) else {
-        return false;
-    };
-    let aabb = Aabb::from_feet(place.feet, place.width, place.height);
-    eye.distance_squared(eye.clamp(aabb.min, aabb.max)) <= MELEE_REACH * MELEE_REACH
 }
 
 /// `player` uses `target`, and nothing else came of it: it mounts. Returns
