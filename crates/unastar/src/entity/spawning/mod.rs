@@ -55,7 +55,10 @@ pub fn install(world: &mut World) {
         let blocks = &world
             .resource::<crate::server::game::types::BlockRegistryResource>()
             .0;
-        NaturalSpawnRules::compile(unastar_data::spawn_rules::vanilla(), mobs, blocks)
+        let mut rules =
+            NaturalSpawnRules::compile(unastar_data::spawn_rules::vanilla(), mobs, blocks);
+        rules.add_structures(unastar_data::structure_spawns::vanilla(), mobs, blocks);
+        rules
     };
     let mut active = std::collections::BTreeSet::<&str>::new();
     let mut skipped = std::collections::BTreeSet::<&str>::new();

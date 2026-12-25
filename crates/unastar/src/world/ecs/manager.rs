@@ -415,6 +415,8 @@ impl ChunkManager {
             let column = block_on_storage(async move { provider.load_column(pos, dim).await })?;
             if let Some(mut column) = column {
                 super::streaming::cut_stored(&mut column.chunk, &self.build);
+                self.pipeline
+                    .complete(self.world_config.bounds, &mut column.chunk);
                 return Ok((column, true));
             }
         }

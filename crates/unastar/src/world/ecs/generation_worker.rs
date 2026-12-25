@@ -265,9 +265,11 @@ impl ChunkGenerationWorker {
             } = &req.source;
             let result = (|| {
                 if let Some(provider) = req.provider
-                    && let Some(column) = runtime.block_on(provider.load_column(pos, *dimension))?
+                    && let Some(mut column) =
+                        runtime.block_on(provider.load_column(pos, *dimension))?
                 {
                     tracing::debug!(chunk = ?(pos.x, pos.z), dimension, "Loaded chunk from storage");
+                    pipeline.complete(*bounds, &mut column.chunk);
                     return Ok((column, true));
                 }
                 tracing::debug!(chunk = ?(pos.x, pos.z), dimension, "Generating missing chunk");

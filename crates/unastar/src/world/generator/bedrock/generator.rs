@@ -19,8 +19,10 @@ use crate::world::generator::{
     DecorationRegion, Generator, JavaGenerator, NativeBiome, ProtoChunk, QuartBiomes, SpawnPoint,
     WorldGenRegion,
 };
+use crate::world::known_structures::KnownStructure;
 use unastar_noise::java_biomes::JavaBiome;
 
+mod known;
 mod locate;
 
 /// BDS-data-driven surfaces/carvers/features over the shared noise terrain.
@@ -290,5 +292,9 @@ impl Generator for BedrockGenerator {
 
     fn finder(&self) -> Option<&dyn crate::world::generator::Finder> {
         Some(self)
+    }
+
+    fn structures_in(&self, pos: ChunkPos) -> Vec<KnownStructure> {
+        self.known_structures(pos)
     }
 }
