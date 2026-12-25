@@ -39,7 +39,7 @@ defaults.
 All defaults, including both samples, enable Xbox Live authentication with
 `server.online_mode = true`. Offline mode requires an explicit `false`.
 Unknown keys in the root, server, world (including bounds and generator variants),
-players, spawn-rule, and spawn-location tables are rejected rather than silently
+gameplay, autosave, players, spawn-rule, and spawn-location tables are rejected rather than silently
 ignored. Enumerated values parse strictly: `server.default_gamemode` must be one of
 `survival`, `creative`, `adventure` or `spectator` (lower case), like `difficulty`
 and `block_network_ids`, so a typo is a load error instead of silent survival.
@@ -642,12 +642,12 @@ does. The catalog is compiled once, not rebuilt from JSON for each player.
 index by item). At the end of a tick `unlock_recipes` visits the players whose
 inventory changed, looks up the items the main inventory has more of, and sends
 one `UnlockedRecipes` with what is new; an item that only moves, over the cursor
-or the off hand too, is not. Getting into water unlocks the boats. The book is
-saved in `PlayerData::unlocked_recipes`. The `recipesUnlock` game rule turns it
-off.
-With `doLimitedCrafting` on, a craft request for a recipe the player has not
-unlocked is refused before the grid is read. The rules and their BDS evidence
-are in the module's documentation.
+or the off hand too, is not. A tick after the player got into water
+`unlock_in_water` sends the boats. The book is saved in
+`PlayerData::unlocked_recipes`. The `doLimitedCrafting` game rule turns
+unlocking off; `recipesUnlock` changes nothing, and no craft is refused for a
+locked recipe, as on BDS. The rules and their BDS evidence are in the module's
+documentation.
 
 The full 1.26.51 capture acceptance test exercises a real `GameServer` player
 spawn and encodes/decodes the actual outbound advertisement. It compares every
@@ -759,10 +759,10 @@ they become (the measured table `unastar-data/data/measured/infested_blocks.json
 decision 0059), which faces and how soon by distribution over seeded runs,
 and the wake-up scan's order, range, cadence and stopping coin, the released
 silverfish's position and mobGriefing turning woken blocks back into stone.
-A survival player who breaks an infested block lets a silverfish out too, but
-not with Silk Touch, with doTileDrops off or on peaceful
-(`server/game/blocks/infested_tests.rs` replays
-`unastar-data/data/measured/infested/infested_break.json`).
+A survival player who breaks an infested block, an explosion and a command's
+`destroy` let a silverfish out too, but not with Silk Touch, with doTileDrops off
+or on peaceful (`server/game/blocks/infested_tests.rs` and `destroyed_tests.rs`
+replay `unastar-data/data/measured/infested/`).
 The creeper (`sweep.py creeper`, distilled by
 `tools/bds-sweep/creeper_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-creeper.json`) is replayed by
@@ -771,7 +771,8 @@ chases and never hits), the sensor lighting and putting out its fuse (ranges
 between the collision boxes; the sensor reads before the AI), the stop on the
 tick it lights, the hiss two ticks later, flint and steel, and the explosion
 30 ticks after the light at its feet (power 3, charged 6, no blocks without
-mobGriefing). A fuse burns in each of the actor's ticks and a new actor has
+mobGriefing). What it deals is measured from 1.62 above its feet and replayed by
+`server/game/explosion/tests/round2/live/creeper.rs`. A fuse burns in each of the actor's ticks and a new actor has
 none in the tick it spawned, so primed TNT keeps its 81 ticks.
 
 The slime and the magma cube (`sweep.py slime --client-capture`: calm hops of
@@ -1154,7 +1155,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/weather` without a duration | Lasts 6000 to 18000 ticks | Not measured |
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
 | `/scoreboard` | `belowname` sends no score actor data | Not built |
-| `/tickingarea` | Areas do not keep their chunks loaded or ticking | Chunk loading follows players only |
+| `/tickingarea` | Only areas of the world's own dimension load; preloaded areas load like any other, at once and after what players need, and mobs spawn in an area only near a player | One dimension per world; when BDS loads areas is not measured |
 | `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; `/clone` copies no block-entity data; `/structure` neither turns block states with the box nor saves block entities or entities | Block update path |
 | `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
 | `/replaceitem` | The turtle helmet makes no equip sound; a mob's sounds above its feet, not at its snout | Not measured; no head offset per mob |
@@ -1327,8 +1328,10 @@ still until a block beside it changes or a bucket places it (`liquids::place_sou
 nether). Flow, falling, the drop search, sources between two sources, obsidian, cobblestone,
 stone and basalt follow the measured rules; per block, a liquid breaks it, fills its liquid
 layer or stays out (`unastar_data::liquids`). Concrete powder with water above or beside it
-hardens (measured for a source beside it, lava does nothing). A block that holds water keeps the water it is set
-into, and air set over it leaves the water as a source. Ticks crossing into another chunk land
+hardens: at once where it is set or lands, a tick after water came to it, and in mid-fall in the
+first water with more water above or beside it; water inside a waterlogged block does nothing to
+it, nor does lava (`liquids/tests/powder.rs` replays the sweeps). A block that holds water keeps the
+water it is set into, and air set over it leaves the water as a source. Ticks crossing into another chunk land
 early by BDS's random chunk order; changes are sent once per tick, batched per subchunk. Not
 modelled: BDS's order for ticks due in the same game tick, nether water evaporation, bubble
 columns and sponges.
@@ -1495,7 +1498,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Tool wear: mining (swords, mace, trident 2; other tools and shears 1; non-tools 0), melee (swords, mace, trident, spears 1; other tools 2), bow and crossbow shots, Unbreaking, break sound | done | BDS mining and attack sweeps (`unastar-data/data/measured/`) for mining and melee wear; Unbreaking and sounds are public references |
 | Break time: tier speed, Efficiency (not on a sword's cobweb speed), Haste `(1 + 0.2L) × 1.2^L`, Mining Fatigue `0.21^L`, harvestability divisor | done | BDS mining sweep, every measured cell within ±1 tick (`server/game/mining/measured_tests.rs`); airborne, riding and underwater divisors are public references |
 | Melee damage: measured per item, Sharpness +1.25 per level truncated to whole points | done | BDS attack sweep (`entity/mob/combat/hit/measured_tests.rs`); critical hits, Strength and the sprint and Knockback pushes as in the PvP sweep |
-| Weapon enchantments (Smite, Bane of Arthropods, Impaling, Fire Aspect, Breach, Density, Wind Burst), a mace's smash, Thorns, the protection enchantments by cause, Power, Punch, Flame, Infinity, Multishot, Piercing, Quick Charge, Mending, the curses, the turtle helmet | done, numbers provisional | `entity/mob/combat/enchant.rs`, `enchant_armour.rs`, `entity/projectile/enchanted.rs`, `server/game/mending.rs`: Minecraft Wiki numbers, listed in the parity row `crafting.enchantments`; a level counts at most as the highest vanilla one |
+| Weapon enchantments (Smite, Bane of Arthropods, Impaling, Fire Aspect, Breach, Density, Wind Burst), a mace's smash, Thorns, the protection enchantments by cause, Power, Punch, Flame, Infinity, Multishot, Piercing, Quick Charge, Mending, the curses, the turtle helmet | done, numbers provisional | `entity/mob/combat/enchant.rs`, `enchant_armour.rs`, `entity/projectile/enchanted.rs`, `server/game/mending.rs`: Minecraft Wiki numbers, listed in the parity row `crafting.enchantments` (which causes armour and the protection enchantments reduce, and the 80 % cap, are measured: `unastar_data::armour_causes`); a level counts at most as the highest vanilla one |
 | A mob's armour, worn and its own, reduces damage | done | husks in netherite against TNT (`server/game/explosion/tests/round2/live.rs`); only the husk's own points are measured |
 | Melee reach (6 blocks from the eye to the mob's box) and a killing hit showing only the death | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`): a sword hit 5.55 blocks away lands, 6.55 does not |
 | Item cooldowns (`minecraft:cooldown`): a spear's attack cooldown starts on a hit and on a jab that hits nothing, `PlayerStartItemCooldown` with the category, every hit and jab of that category refused while it runs | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`); the ender pearl and the wind charge start theirs when thrown |
@@ -1656,21 +1659,50 @@ it has 24 sections in every dimension, where BDS uses the dimension's bottom and
 height. The column's other records differ from BDS's too: version 41 where BDS
 writes 42, and none of the per-chunk records BDS adds (`0x3f`, `0x40`, `0x41`) or
 deletes (`0x77`) on save. BDS loads unastar's columns either way.
-Loaded columns start clean, while generated or edited columns are saved on
-unload and shutdown. A chunk whose save before unload fails stays loaded, with
+Loaded columns start clean, while generated or edited columns are saved by the
+autosave, on unload and at shutdown. A chunk whose save before unload fails stays loaded, with
 its edits and mobs. Its unload is retried with a per-chunk exponential backoff
 (the grace period doubled per failure in a row, up to 64 times), and one
 rate-limited summary, `N chunks held in memory awaiting save`, is logged when
 the first chunk is held and then every 30 seconds while any stay held. It's a
 warning, or an error from 64 held chunks.
-Shutdown (Ctrl+C or `/stop`) saves every player, then every chunk with something
-to write, then closes the world and player databases so queued writes reach
-disk. If any player or chunk save fails, or a database doesn't close cleanly,
-the process exits with an error naming how many saves failed.
+
+While the server runs, an autosave pass (`src/server/autosave.rs`) starts every
+`autosave.interval_seconds` (60 by default, 0 turns it off; both settings are
+unastar's own, not BDS's). It writes the loaded chunks that changed, then the
+ones with mobs, `autosave.saves_per_tick` (4) per tick. One last tick copies
+every player together with up to 64 chunks that changed meanwhile, so an item
+that moved between a player and a chest is stored once. A mob that gave or took
+an item, or died, counts as a change of its chunk. Then follows the level
+data. The writes run in the background, so slow storage delays the save and not
+the game. Generated chunks nobody touched are written between the passes. A
+crash or a kill loses what changed since the last pass; what a crash can still
+tear apart is listed in [decision 0073](../../docs/decisions/0073-autosave-in-budgeted-passes.md). A write that fails stays in memory and
+is retried on the next pass; each cause is logged once until a pass succeeds.
+`/save hold` first writes what changed, `/save query` lists the files once that
+is done, and nothing changes them until `/save resume`, not even LevelDB's own
+background work, which is suspended meanwhile. Until then chunks with
+changes or mobs don't unload, and generated chunks nobody touched unload
+unsaved; players who leave are saved, to their own database. A
+warning every 5 minutes reminds of a hold, and it ends by itself, with an error
+in the log, once 4096 chunks wait in memory to be written: a copy of the files
+that is still running may then be damaged.
+
+Shutdown (`/stop`, Ctrl+C; SIGTERM and SIGHUP on Unix, the latter unless the
+server runs under `nohup`; Ctrl+Break, closing the console and system shutdown
+on Windows) saves the chunks that changed, then every player, the level data,
+the other chunks with mobs and last the generated chunks nobody touched, then
+closes the world and player databases so queued writes reach
+disk. Windows ends the process a few seconds after the console closes or the
+system shuts down, and `docker stop` after 10 seconds: in a large world that
+can cut off the last of these, which loses the least (decision 0073 says what),
+so prefer `/stop`. If any player or chunk
+save fails, or a database doesn't close cleanly, the process exits with an error
+naming how many saves failed.
 
 Player state is loaded through the configured player provider before StartGame
 and restored before initial inventory, abilities, and attributes are sent.
-Disconnect and shutdown use the same snapshot: position/rotation, dimension,
+The autosave, disconnect and shutdown use the same snapshot: position/rotation, dimension,
 gamemode, main inventory, armour, offhand, cursor, the stacks in an open
 crafting grid or station (given back at the next join), held slot, health, hunger,
 experience and air supply (BDS keeps it across a rejoin; the join packet still
@@ -1693,7 +1725,8 @@ game rules, world spawn, weather, difficulty, and every BDS setting unastar
 does not use, written back as read) and the world database's `scoreboard`,
 `mobevents`, `WorldClocks`, `tickingarea_<uuid>` and `structuretemplate_<name>`
 records (BlazeDB keeps the records in a checked side file). It loads before
-players join and saves at shutdown after the chunks. Like BDS with
+players join and saves in every autosave pass, where a record that did not change is not
+written again, and at shutdown. Like BDS with
 `server.properties`, the configured difficulty applies at every start. Players
 keep their scores through leaving and restarts (their record's `unique_id`),
 and saved mobs through unloading. An unreadable `level.dat`, `scoreboard`,
@@ -1963,8 +1996,10 @@ actor kind. This identity conversion does not translate Java-only payload
 semantics.
 
 LevelDB stores concatenated fixed-little-endian roots under chunk key `0x31`.
-BlazeDB writes format v3 with an explicit metadata length and still reads v1/v2
+BlazeDB writes format v4 with an explicit metadata length and still reads v1/v2
 columns without actors. Flush and close drain queued writes before returning.
+Its `index.dat` has a checksum; one that is empty, damaged or behind the data
+file is completed from `chunks.dat` at the next start.
 Subchunk network responses append the actors belonging to that section;
 request-mode `LevelChunk` biome payloads remain unchanged.
 
@@ -1973,6 +2008,15 @@ authored Bedrock chest/spawner placement through real provider close/reopen,
 negative coordinates, section filtering, stale-data removal and old BlazeDB
 versions. This is metadata retention, not a claim of implemented container
 interaction, loot rolling, mob spawning or interpretation of Java-only fields.
+
+## LevelDB after a full disk
+
+`src/storage/leveldb.rs` holds the world's and the players' LevelDB. After a
+failed write it closes and opens the database again before the next one, once the
+disk has room for that. LevelDB by itself would go on writing where its next start
+does not look, or refuse every write until a restart. Our changes to LevelDB are
+listed in `deps/bleveldb-sys/leveldb/NEWS`, the one to its Rust wrapper in
+`deps/bleveldb/README.md`.
 
 ## LevelDB / BDS SST interoperability
 

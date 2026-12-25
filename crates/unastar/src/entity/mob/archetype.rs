@@ -16,10 +16,12 @@ use thiserror::Error;
 use unastar_data::actor_components::ActorComponent;
 use unastar_data::actor_definitions::ActorDefinition;
 use unastar_data::actor_identifiers::ActorType;
+use unastar_data::actor_wire::ActorObservation;
 use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Filter, Subject};
 use unastar_rules::molang::QueryRegistry;
 
+use super::event_actions::{ActionError, MobAction};
 use super::native::NativeTraits;
 use crate::entity::definition::attributes::{
     AttributeError, AttributeId, AttributeLayout, AttributeValue,
@@ -50,8 +52,8 @@ pub struct UnsupportedFilterTest {
 pub enum BindingError {
     #[error(transparent)]
     Filter(#[from] UnsupportedFilterTest),
-    #[error("event action {0} is not implemented")]
-    Action(&'static str),
+    #[error(transparent)]
+    Action(#[from] ActionError),
     #[error("event {event} targeting {target} is not implemented")]
     ExternalEvent { event: String, target: &'static str },
 }
@@ -129,6 +131,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsLeashed
         | BuiltinTest::IsControllingPassengerFamily
         | BuiltinTest::DistanceToNearestPlayer
+        | BuiltinTest::HomeDistance
+        | BuiltinTest::IsBoundToCreakingHeart
         | BuiltinTest::InactivityTimer
         | BuiltinTest::InBlock
         | BuiltinTest::IsUnderground
@@ -151,9 +155,13 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsOwner
         | BuiltinTest::Trusts => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
-        BuiltinTest::IsDaytime | BuiltinTest::IsGameRule => true,
+        BuiltinTest::IsDaytime | BuiltinTest::HourlyClockTime | BuiltinTest::IsGameRule => true,
         // Also asked of a mob's target (the llamas and their wolf).
-        BuiltinTest::IsFamily | BuiltinTest::HasComponent => {
+        BuiltinTest::IsFamily => matches!(
+            subject,
+            Subject::Self_ | Subject::Other | Subject::Target | Subject::Damager
+        ),
+        BuiltinTest::HasComponent => {
             matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
         }
         BuiltinTest::HasEquipment
@@ -178,12 +186,11 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
     }
 }
 
-/// The frozen filter table an archetype's events and components reference.
+/// The frozen filter and action tables an archetype's events reference.
 #[derive(Default)]
 struct MobBindings {
     filters: Vec<Filter>,
-    /// The sounds `play_sound` actions play.
-    sounds: Vec<Arc<str>>,
+    actions: Vec<MobAction>,
 }
 
 impl EventBindings for MobBindings {
@@ -195,27 +202,13 @@ impl EventBindings for MobBindings {
         Ok(FilterBinding((self.filters.len() - 1) as u32))
     }
 
-    fn action(&mut self, action: EventAction, body: &Value) -> Result<ActionBinding, BindingError> {
-        match action {
-            EventAction::PlaySound => {
-                let sound = body
-                    .get("sound")
-                    .and_then(Value::as_str)
-                    .ok_or(BindingError::Action(action.key()))?;
-                self.sounds.push(Arc::from(sound));
-                Ok(ActionBinding((self.sounds.len() - 1) as u32))
-            }
-            // Where the mob is; no vanilla event says more.
-            EventAction::SetHomePosition
-                if body.as_object().is_some_and(serde_json::Map::is_empty) =>
-            {
-                Ok(ActionBinding(0))
-            }
-            // Nothing listens for vibrations (sculk sensors, wardens and
-            // allays are not implemented), so emitting one does nothing.
-            EventAction::EmitVibration => Ok(ActionBinding(0)),
-            _ => Err(BindingError::Action(action.key())),
-        }
+    fn action(
+        &mut self,
+        action: EventAction,
+        value: &Value,
+    ) -> Result<ActionBinding, BindingError> {
+        self.actions.push(MobAction::compile(action, value)?);
+        Ok(ActionBinding((self.actions.len() - 1) as u32))
     }
 
     fn external_event(
@@ -311,8 +304,8 @@ pub struct MobArchetype {
     pub lava_attribute: Option<(AttributeId, f32)>,
     /// Indexed by [`FilterBinding`].
     pub filters: Box<[Filter]>,
-    /// The sounds of `play_sound` actions, indexed by their [`ActionBinding`].
-    pub event_sounds: Box<[Arc<str>]>,
+    /// Indexed by [`ActionBinding`].
+    pub actions: Box<[MobAction]>,
     /// The definition predates the 1.26.20 friction change; BDS marks such
     /// actors with `USES_LEGACY_FRICTION` (observed on the native cow summon,
     /// whose 1.26.10 definition does not declare the component).
@@ -356,10 +349,18 @@ impl MobArchetype {
             .unwrap_or(identifier);
         let actor_type = ActorType::from_name(runtime_identifier)
             .ok_or_else(|| ArchetypeError::NotNativeActor(runtime_identifier.to_owned()))?;
-        let definition = CompiledDefinition::compile(source, Arc::clone(kinds))?;
         let projectile_name = ActorComponent::Projectile.name();
         let projectile =
             source.components.contains_key(projectile_name) || FREE_ACTORS.contains(&actor_type);
+        // Before its components: no component that is still missing (the
+        // cushion's dismount mode) is what keeps such an actor out.
+        if !projectile
+            && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
+            && observation(identifier).is_some_and(|observed| observed.attributes.is_empty())
+        {
+            return Err(ArchetypeError::NotLiving(identifier.to_owned()));
+        }
+        let definition = CompiledDefinition::compile(source, Arc::clone(kinds))?;
         if !projectile
             && source
                 .component_groups
@@ -389,10 +390,6 @@ impl MobArchetype {
             }
             seed => seed?,
         };
-        if !projectile && attribute_seed.is_empty() && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
-        {
-            return Err(ArchetypeError::NotLiving(identifier.to_owned()));
-        }
         if actor_type == ActorType::ArmorStand {
             return Err(ArchetypeError::NativeClass(
                 identifier.to_owned(),
@@ -427,7 +424,7 @@ impl MobArchetype {
             attributes,
             attribute_seed,
             filters: bindings.filters.into_boxed_slice(),
-            event_sounds: bindings.sounds.into_boxed_slice(),
+            actions: bindings.actions.into_boxed_slice(),
             legacy_friction: format_before(&source.format_version, [1, 26, 20]),
             projectile,
             base_height: source
@@ -440,6 +437,12 @@ impl MobArchetype {
     }
 }
 
+/// What BDS's own summon of the actor showed, or the actor it is emitted as.
+fn observation(identifier: &str) -> Option<&'static ActorObservation> {
+    unastar_data::actor_wire::get(identifier)
+        .or_else(|| unastar_data::actor_wire::get_emitted(identifier))
+}
+
 /// AddActor attribute order and bounds from the native summon of this
 /// identifier. Current values are re-derived from the definition
 /// (`minecraft:health`, `minecraft:movement`) after composition; the other
@@ -448,8 +451,7 @@ impl MobArchetype {
 fn attribute_seed(
     identifier: &str,
 ) -> Result<(AttributeLayout, Box<[AttributeValue]>), ArchetypeError> {
-    let observed = unastar_data::actor_wire::get(identifier)
-        .or_else(|| unastar_data::actor_wire::get_emitted(identifier))
+    let observed = observation(identifier)
         .ok_or_else(|| ArchetypeError::NoAttributeObservation(identifier.to_owned()))?;
     let layout = AttributeLayout::new(
         observed

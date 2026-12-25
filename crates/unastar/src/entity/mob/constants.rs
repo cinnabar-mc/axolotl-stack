@@ -128,6 +128,10 @@ pub const WING_FLAP_VERTICAL_DRAG: f64 = 0.4;
 /// native adult chicken summon carries 0 where the cow's carries 1, so a
 /// chicken's fall damage is always 0 before its damage sensor is consulted.
 pub const CHICKEN_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
+/// Ticks of a mob's life between two looks for the name of its ambient sound,
+/// the first one this long after it spawned. Measured on BDS 1.26.51 for the
+/// drowned under water; that it is a period, and that babies wait too, is ours.
+pub const AMBIENT_NAME_TICKS: u64 = 80;
 /// `AMBIENT_SOUND_INTERVAL` actor data (seconds) of a mob without
 /// `minecraft:ambient_sound_interval`: the native animal classes start at
 /// 6, every other class at 8 (measured from the retained 1.26.51 summons).
@@ -187,8 +191,14 @@ pub const HURT_BY_TARGET_MEMORY_TICKS: u64 = 60;
 /// probability (confirmed).
 pub const MELEE_REPATH_CHANCE: f32 = 0.05;
 /// A mob's eye sits at this fraction of its box height, for line-of-sight
-/// checks; provisional: Java Edition default eye height.
+/// checks; provisional: Java Edition default eye height. It explains every
+/// hit BDS 1.26.51's zombie, wither skeleton and spider landed or not past
+/// blocks (`bds-1.26.51-melee-sight.json`: 1.44 or more, 1.43 or more, 0.26
+/// to 1.31 blocks up) …
 pub const MOB_EYE_HEIGHT_RATIO: f64 = 0.85;
+/// … but not the silverfish's, whose eye sat 0.09 to 0.23 up its 0.3 blocks.
+/// Provisional: Java Edition's 0.13, for the endermite too.
+pub const CRAWLER_EYE_HEIGHT_RATIO: f64 = 0.13 / 0.3;
 /// `must_reach` re-checks reachability every `BASE + random(0..SPREAD)`
 /// ticks (confirmed) …
 pub const TARGET_REACH_CHECK_BASE: i32 = 10;
@@ -1063,10 +1073,10 @@ pub const SILVERFISH_WAKE_RANGE_XZ: i32 = 10;
 /// How far the wake-up scan reaches along y (BDS 1.26.51: 5 above broke, 6
 /// above never did).
 pub const SILVERFISH_WAKE_RANGE_Y: i32 = 5;
-/// A silverfish let out of an infested block stands at the block's corner
-/// moved this far along x (BDS 1.26.51: every released silverfish's
-/// `AddActor`).
-pub const SILVERFISH_RELEASE_OFFSET_X: f64 = -0.2;
+/// Half a silverfish's width: how far it is pushed out of the infested block
+/// that lets it out (BDS 1.26.51: every released silverfish's `AddActor`;
+/// `mob::life::infested::released_at`).
+pub const SILVERFISH_RELEASE_PUSH: f32 = 0.2;
 
 // --- Wall climbing (`minecraft:navigation.climb`, `systems::physics`) ---------------
 
@@ -1213,11 +1223,11 @@ pub const TELEPORT_TRAIL_EVENT: i32 = 2023;
 pub const TELEPORT_TRAIL_COUNT: i32 = 128;
 /// The trail's `DirScale` (BDS 1.26.51).
 pub const TELEPORT_TRAIL_SCALE: f32 = 0.2;
-/// The light teleport chance applies at a feet sky brightness of at least
-/// this, the dark chance below it; provisional, unmeasured threshold: the
-/// daylight-burning brightness (above 0.5 on the ramp). BDS 1.26.51's rates
-/// on the platform at noon (light) and under a roof or at midnight (dark)
-/// fit either side of it.
+/// A spot is bright for a teleporting mob from this light at its feet on, and
+/// dark below it; provisional, unmeasured threshold: the daylight-burning
+/// brightness (above 0.5 on the ramp). BDS 1.26.51's rates at light 12 to 15
+/// (light blocks three over the feet, the sky at noon) and at 0 to 4 (a roof,
+/// midnight) fit either side of it.
 pub const TELEPORT_LIGHT_BRIGHTNESS: u8 = 12;
 
 // --- Looked at (`minecraft:looked_at`, `mob::life::looked_at`) ----------------------
@@ -1236,10 +1246,10 @@ pub const LOOKED_AT_POINT_RATIO: f64 = 2.55 / 2.9;
 pub const HURT_TELEPORT_ATTEMPTS: u32 = 2;
 
 /// A projectile about to hit a mob with `teleports_on_projectile_hit` makes
-/// it try this many teleports; provisional: Java Edition's count. BDS
-/// 1.26.51 dodged 13 of 13 dispensed arrows on the superflat, where one
-/// attempt in two fails (so at least about 5), and none in the sealed room
-/// of `sweep.py enderman --items dodgesealed`.
+/// it try this many teleports. BDS 1.26.51's enderman dodged 166 of 300 and
+/// 171 of 179 arrows where one attempt landed 1.3 and 4.8 % of the time, which
+/// 63 attempts (50 to 77) explain (`bds-1.26.51-enderman-more.json`), and none
+/// in the sealed room of `sweep.py enderman --items dodgesealed`.
 pub const PROJECTILE_DODGE_ATTEMPTS: u32 = 64;
 
 /// A teleport toward a far target lands up to this far off its aim on each
@@ -1622,6 +1632,71 @@ pub const SWOOP_FIRST_TICKS: u32 = 10;
 /// Ticks between two looks for cats while diving; ours, often enough that no
 /// dive passes one unseen (Java Edition looks every 20).
 pub const SWOOP_CAT_TICKS: u64 = 5;
+
+// --- The wither, the breeze and the creaking (`mob::boss`, `mob::ai::{wither, breeze}`,
+// `server::game::creaking_heart`) ------------------------------------------------------
+
+/// Ticks a new wither grows (BDS 1.26.51's wither summon: `INV` and
+/// `SPAWNING_FRAMES` 200, health 1).
+pub const WITHER_GROWING_TICKS: u32 = 200;
+/// What the native wither adds to its definition's box height: the summon
+/// shows 3.5 where the definition says 3.
+pub const WITHER_EXTRA_HEIGHT: f32 = 0.5;
+/// The share of its definition's health a wither has at each difficulty. The
+/// easy half is measured (300 of 600, the wither summon); the others are
+/// provisional, from public references (450 on normal, 600 on hard).
+pub const WITHER_HEALTH_SHARE: [f32; 4] = [0.5, 0.5, 0.75, 1.0];
+/// Everything below about the wither is provisional: Java Edition's, whose
+/// wither also grows, bursts, flies above its target and turns its two side
+/// heads on others. The burst that ends its growth:
+pub const WITHER_BURST_POWER: f32 = 7.0;
+/// Ticks between two steps of its health while it grows, and between two
+/// points it regains later.
+pub const WITHER_GROWTH_STEP: u32 = 10;
+pub const WITHER_REGAIN_TICKS: u64 = 20;
+/// Ticks from a hurt to the breaking of the blocks around it.
+pub const WITHER_BREAK_DELAY: u32 = 20;
+/// How far it keeps a target, blocks: as far as its target goal looks.
+pub const WITHER_FOLLOW_RANGE: f32 = 70.0;
+/// How far above its target it hovers until it is armoured, blocks; how far
+/// off across it stops; and how fast it closes in, blocks a tick.
+pub const WITHER_HOVER_ABOVE: f64 = 5.0;
+pub const WITHER_NEAR: f64 = 3.0;
+pub const WITHER_FLIGHT_SPEED: f64 = 0.3;
+/// The share of its vertical speed it keeps a tick, and of the gap to
+/// [`WITHER_FLIGHT_SPEED`] it leaves.
+pub const WITHER_FLIGHT_DRAG: f64 = 0.6;
+/// Ticks between two skulls of the middle head, and its range.
+pub const WITHER_SKULL_INTERVAL: u32 = 40;
+pub const WITHER_SKULL_RANGE: f64 = 20.0;
+/// The side heads: ticks between two looks for a target (and a draw on top),
+/// the same after a shot, their range and how far around the wither they look.
+pub const WITHER_HEAD_LOOK_TICKS: (u32, u32) = (10, 10);
+pub const WITHER_HEAD_RELOAD_TICKS: (u32, u32) = (40, 20);
+pub const WITHER_HEAD_RANGE: f64 = 30.0;
+pub const WITHER_HEAD_SEARCH: (f64, f64) = (20.0, 8.0);
+/// Looks without a target after which a side head fires a blue skull at a
+/// random point within this of the wither (on normal and hard).
+pub const WITHER_IDLE_LOOKS: u32 = 15;
+pub const WITHER_RANDOM_AIM: (f64, f64) = (10.0, 5.0);
+/// One skull of the middle head in this many is a blue one.
+pub const WITHER_BLUE_CHANCE: f32 = 0.001;
+/// Wither skeletons that come as it falls to half its health on normal and
+/// hard, and how far off (provisional: public references for Bedrock).
+pub const WITHER_GUARDS: (u32, u32) = (3, 4);
+pub const WITHER_GUARD_DISTANCE: f64 = 2.5;
+/// The `creakingcrumble` particle, as the public protocol documentation
+/// numbers it.
+pub const CREAKING_CRUMBLE_PARTICLE: i32 = 94;
+/// Degrees a breeze turns its head a tick while it aims a jump.
+pub const BREEZE_HEAD_TURN: f32 = 30.0;
+/// The breeze's actor sounds; provisional: the vanilla resource pack defines
+/// them, no capture shows them sent.
+pub const BREEZE_INHALE_SOUND: &str = "charge";
+pub const BREEZE_JUMP_SOUND: &str = "jump";
+pub const BREEZE_LAND_SOUND: &str = "land";
+/// The creaking's sound as it hits; provisional like [`MOB_SHOOT_SOUND`].
+pub const MOB_ATTACK_SOUND: &str = "attack";
 
 // --- Foxes, pandas and sniffers (`mob::ai::{fox, pounce, panda, dig}`) -------
 // No BDS capture has one of them beyond its summon.

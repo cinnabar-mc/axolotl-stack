@@ -22,7 +22,7 @@ use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::swim::{RandomSwimGoal, SwimIdleGoal, SwimWanderGoal};
 use crate::entity::mob::components::{
-    AquaticChargeGoal, DashConfig, FreeCameraControlled, Home, HomeRestriction, KnockbackPower,
+    AquaticChargeGoal, DashConfig, FreeCameraControlled, Home, HomeRange, KnockbackPower,
     MountPathingGoal, NearestAttackableTargetGoal, Pushable, RideableConfig, TameableConfig,
     TemptGoal,
 };
@@ -238,7 +238,7 @@ fn a_pufferfish_bucket_tames_a_nautilus_and_leaves_the_bucket() {
             home.distance(there) < 1.0,
             "{reference} is at home at {home}"
         );
-        assert_eq!(world.get::<HomeRestriction>(mob).unwrap().radius, 32.0);
+        assert_eq!(world.get::<HomeRange>(mob).unwrap().radius, 32.0);
         assert!(world.get::<RideableConfig>(mob).is_some(), "{reference}");
         assert!(world.get::<MobInventory>(mob).is_some(), "{reference}");
         assert!(world.get::<TameableConfig>(mob).is_none(), "{reference}");
@@ -367,7 +367,7 @@ fn a_nautilus_wears_a_saddle_and_armour() {
         }
         assert!(flag(&mut a, mob, actor_flags::SADDLED), "{reference}");
         assert!(has::<FreeCameraControlled>(&mut a, mob), "{reference}");
-        let radius = a.world().get::<HomeRestriction>(mob).unwrap().radius;
+        let radius = a.world().get::<HomeRange>(mob).unwrap().radius;
         assert_eq!(radius, 16.0, "{reference}");
         for item in [SADDLE, ARMOUR] {
             feed(&mut a, mob, "minecraft:shears");
@@ -762,9 +762,9 @@ fn nautiluses_swim_about_near_their_home() {
         let parsed: ActorReference = reference.parse().unwrap();
         let mob = spawn_mob_as(world, &parsed, DEEP, 0.0, SpawnCause::Spawned).unwrap();
         apply_pending_definitions(world);
-        let home = world.get::<HomeRestriction>(mob).unwrap().clone();
+        let home = world.get::<HomeRange>(mob).unwrap().clone();
         assert_eq!(home.radius, 32.0, "{reference}");
-        world.entity_mut(mob).insert(HomeRestriction {
+        world.entity_mut(mob).insert(HomeRange {
             radius: 5.0,
             ..home
         });

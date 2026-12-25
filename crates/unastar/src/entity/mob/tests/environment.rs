@@ -33,7 +33,7 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 55] = [
+const BREATHERS: [(&str, bool); 57] = [
     ("minecraft:fox", false),
     ("minecraft:panda", false),
     ("minecraft:sniffer", false),
@@ -73,6 +73,8 @@ const BREATHERS: [(&str, bool); 55] = [
     ("minecraft:pufferfish", true),
     ("minecraft:squid", true),
     ("minecraft:glow_squid", true),
+    ("minecraft:wither", true),
+    ("minecraft:breeze", false),
     ("minecraft:axolotl", true),
     ("minecraft:turtle", true),
     ("minecraft:frog", true),
@@ -93,7 +95,7 @@ const BREATHERS: [(&str, bool); 55] = [
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 32] = [
+const CLIMBERS: [&str; 35] = [
     "minecraft:fox",
     "minecraft:panda",
     "minecraft:sniffer",
@@ -123,6 +125,9 @@ const CLIMBERS: [&str; 32] = [
     "minecraft:pig",
     "minecraft:polar_bear",
     "minecraft:sheep",
+    "minecraft:wither",
+    "minecraft:breeze",
+    "minecraft:creaking",
     "minecraft:dolphin",
     "minecraft:camel",
     "minecraft:camel_husk",
@@ -799,6 +804,7 @@ fn frozen_mobs_are_hurt_unless_immune_or_in_leather() {
         ("minecraft:skeleton", None, None),
         ("minecraft:stray", None, None),
         ("minecraft:polar_bear", None, None),
+        ("minecraft:creaking", None, None),
         (
             "minecraft:zombie",
             Some("minecraft:iron_chestplate"),

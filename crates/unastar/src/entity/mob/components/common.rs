@@ -85,9 +85,6 @@ fn is_colour_of(item: &str, family: &str) -> bool {
 /// The item a legacy `name` stands for; `None` when `name` is a current item
 /// or unknown.
 fn current_item(name: &str) -> Option<&'static str> {
-    if unastar_data::items::get(name).is_some() {
-        return None;
-    }
     unastar_data::item_identity::current_name(name).or_else(|| {
         constants::LEGACY_ITEM_NAMES
             .iter()

@@ -35,6 +35,7 @@ use crate::entity::components::{
 };
 use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
+    NotPickableFromInside,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
@@ -65,6 +66,34 @@ pub struct Hit {
     pub knockback_from: Option<DVec3>,
     /// Strength of that knockback (the attacker's knockback rules).
     pub knockback_power: KnockbackPower,
+}
+
+impl Hit {
+    /// The hit of `/kill` on an actor with `health` left: override damage of all
+    /// of it. `kill_mob` and `player_life::kill_player` deal it whole: nothing
+    /// worn, no effect and no absorption takes a share. BDS 1.26.51 was measured
+    /// with `/damage … override`, which Protection reduces, never with `/kill` on
+    /// an actor that something protects.
+    pub(crate) fn kill(health: f32) -> Self {
+        Self {
+            damage: health,
+            cause: ActorDamageCause::Override,
+            attacker: None,
+            by_player: false,
+            knockback_from: None,
+            knockback_power: KnockbackPower::DEFAULT,
+        }
+    }
+}
+
+/// How [`hurt_mob_with`] deals a hit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Manner {
+    Shown,
+    /// Without the hurt animation.
+    Quiet,
+    /// Whole, as [`Hit::kill`].
+    Whole,
 }
 
 /// The knockback `attacker` deals to `target`: its knockback rules, else the
@@ -127,6 +156,10 @@ pub fn player_attack(
                 .fold(distance_sq(&mob_box), f64::min)
         });
     if nearest_sq > constants::MELEE_REACH * constants::MELEE_REACH {
+        return;
+    }
+    let inside = eye.clamp(mob_box.min, mob_box.max) == eye;
+    if inside && world.get::<NotPickableFromInside>(target).is_some() {
         return;
     }
     let held = held_item(world, player).cloned();
@@ -199,18 +232,28 @@ fn attacker_eye(world: &World, player: Entity) -> Option<DVec3> {
 /// A fire-immune mob ignores the [`constants::FIRE_IMMUNE_CAUSES`], and a
 /// water-breathing one suffocation, before anything else looks at the hit.
 pub fn hurt_mob(world: &mut World, target: Entity, hit: Hit) -> f32 {
-    hurt_mob_with(world, target, hit, WeaponHit::default(), true)
+    hurt_mob_with(world, target, hit, WeaponHit::default(), Manner::Shown)
+}
+
+/// Kill `mob` as `/kill` does ([`Hit::kill`]); returns whether it died.
+pub(crate) fn kill_mob(world: &mut World, mob: Entity) -> bool {
+    let Some(health) = world.get::<Health>(mob).map(|health| health.current) else {
+        return false;
+    };
+    let hit = Hit::kill(health);
+    hurt_mob_with(world, mob, hit, WeaponHit::default(), Manner::Whole) > 0.0
+        && world.get::<Dead>(mob).is_some()
 }
 
 /// [`hurt_mob`] with what the attacker's weapon adds.
 pub(super) fn hurt_mob_by(world: &mut World, target: Entity, hit: Hit, weapon: WeaponHit) -> f32 {
-    hurt_mob_with(world, target, hit, weapon, true)
+    hurt_mob_with(world, target, hit, weapon, Manner::Shown)
 }
 
 /// [`hurt_mob`] without the hurt animation: instant health on an undead
 /// mob (BDS 1.26.51 sends the zombie's lower health and no hurt event).
 pub fn hurt_mob_quietly(world: &mut World, target: Entity, hit: Hit) -> f32 {
-    hurt_mob_with(world, target, hit, WeaponHit::default(), false)
+    hurt_mob_with(world, target, hit, WeaponHit::default(), Manner::Quiet)
 }
 
 fn hurt_mob_with(
@@ -218,7 +261,7 @@ fn hurt_mob_with(
     target: Entity,
     hit: Hit,
     weapon: WeaponHit,
-    animate: bool,
+    manner: Manner,
 ) -> f32 {
     if hit.damage < 0.0 || world.get::<Dead>(target).is_some() {
         return 0.0;
@@ -234,6 +277,9 @@ fn hurt_mob_with(
     {
         return 0.0;
     }
+    if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit) {
+        return 0.0;
+    }
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {
         Sensed::Hurt { hit, after } => (hit, after),
         Sensed::Cancelled => return 0.0,
@@ -244,9 +290,13 @@ fn hurt_mob_with(
     // What the mob wears takes its share before the hurt timer compares, in
     // the order measured on players (`player_life::hurt`).
     let unreduced = hit.damage;
-    let hit = Hit {
-        damage: enchant_armour::reduced(world, target, unreduced, hit.cause, weapon.breach),
-        ..hit
+    let hit = if manner == Manner::Whole {
+        hit
+    } else {
+        Hit {
+            damage: enchant_armour::reduced(world, target, unreduced, hit.cause, weapon.breach),
+            ..hit
+        }
     };
     let ignores_timer = matches!(
         hit.cause,
@@ -267,9 +317,13 @@ fn hurt_mob_with(
         _ => (hit.damage, now + u64::from(constants::HURT_TICKS), true),
     };
     // Resistance takes its share, then absorption what it can.
-    let resisted = crate::entity::effects::resisted(world, target, applied)
-        * native_share(world, target, hit.cause);
-    let to_health = crate::entity::effects::absorbed(world, target, resisted);
+    let to_health = if manner == Manner::Whole {
+        applied
+    } else {
+        let resisted = crate::entity::effects::resisted(world, target, applied)
+            * native_share(world, target, hit.cause);
+        crate::entity::effects::absorbed(world, target, resisted)
+    };
     let dead = {
         let mut entity = world.entity_mut(target);
         entity.insert((
@@ -291,6 +345,7 @@ fn hurt_mob_with(
         health.damage(to_health);
         health.is_dead()
     };
+    crate::entity::mob::boss::wither::hurt_by(world, target, hit.attacker, to_health);
     crate::entity::mob::ai::roost::wake_hurt(world, target);
     crate::entity::mob::ai::swim_squid::ink(world, target, hit.attacker);
     if !dead {
@@ -301,7 +356,7 @@ fn hurt_mob_with(
     if !dead {
         crate::entity::mob::life::teleport::teleport_on_hurt(world, target);
     }
-    if full && animate {
+    if full && manner != Manner::Quiet {
         // A killing hit shows only the death (`ActorEvent` death from
         // `begin_death`), still with its knockback (BDS 1.26.51 spear capture).
         if !dead {

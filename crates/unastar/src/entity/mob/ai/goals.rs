@@ -21,16 +21,17 @@ use crate::entity::mob::combat::ram::RamWork;
 use crate::entity::mob::components::{
     AdmireItemGoal, AquaticChargeGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal,
     BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal,
-    EquipItemGoal, FindMountGoal, FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal,
-    GoHomeGoal, GroupSize, GuardianAttackGoal, HomeRestrictionGoal, HopAttackGoal, HopFloatGoal,
-    HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, JumpToBlockGoal,
-    LeapAtTargetGoal, LeashableConfig, LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal,
-    MergeWithStoneGoal, MountPathingGoal, MoveToBlockGoal, MoveTowardsTargetGoal,
+    EquipItemGoal, FindMountGoal, FireAtTargetGoal, FleeSunGoal, FloatGoal, FloatWanderGoal,
+    FollowParentGoal, GoHomeGoal, GroupSize, GuardianAttackGoal, HighestDamageGoal,
+    HomeRestrictionGoal, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopRandomDirectionGoal,
+    HurtByTargetGoal, JumpAroundTargetGoal, JumpToBlockGoal, LeapAtTargetGoal, LeashableConfig,
+    LookAtEntityGoal, LookAtPlayerGoal, LookAtTargetGoal, MeleeAttackGoal, MergeWithStoneGoal,
+    MountPathingGoal, MoveAroundTargetGoal, MoveToBlockGoal, MoveTowardsTargetGoal,
     NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal, PlayerSteeredGoal,
     PrioritizedTargetGoal, RaidGardenGoal, RamAttackGoal, RandomFlyGoal, RandomHoverGoal,
     RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, SelfEvent, SendEventGoal,
     SummonEntityGoal, SwellGoal, TakeBlockGoal, TargetWhenPushedGoal, TemptGoal, WakeUpFriendsGoal,
-    WalkNavigationConfig,
+    WalkNavigationConfig, WitherSkullsGoal,
 };
 use crate::entity::mob::constants::{
     BREED_CHECK_TICKS, BREED_HEAD_TURN, BREED_MAX_PARTNER_DIST, BREED_SEARCH, BREED_TOUCH_DIST,
@@ -114,6 +115,12 @@ pub enum Goal {
     OwnerHurtTarget,
     Beg,
     OcelotAttack,
+    HighestDamage,
+    WitherSkulls,
+    LookAtTarget,
+    FireAtTarget,
+    JumpAroundTarget,
+    MoveAroundTarget,
     AvoidBlock,
     AdmireItem,
     Barter,
@@ -160,7 +167,7 @@ pub enum Goal {
 }
 
 impl Goal {
-    const ALL: [Goal; 102] = [
+    const ALL: [Goal; 108] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -222,6 +229,12 @@ impl Goal {
         Goal::OwnerHurtTarget,
         Goal::Beg,
         Goal::OcelotAttack,
+        Goal::HighestDamage,
+        Goal::WitherSkulls,
+        Goal::LookAtTarget,
+        Goal::FireAtTarget,
+        Goal::JumpAroundTarget,
+        Goal::MoveAroundTarget,
         Goal::AvoidBlock,
         Goal::AdmireItem,
         Goal::Barter,
@@ -306,6 +319,12 @@ impl Goal {
             | Goal::TeleportToOwner
             | Goal::Beg
             | Goal::OcelotAttack => GoalControls::NONE,
+            Goal::HighestDamage => GoalControls::TARGET,
+            Goal::WitherSkulls => GoalControls::NONE,
+            Goal::LookAtTarget => GoalControls::LOOK,
+            Goal::FireAtTarget => GoalControls::MOVE | GoalControls::LOOK,
+            Goal::JumpAroundTarget => GoalControls::MOVE | GoalControls::LOOK | GoalControls::JUMP,
+            Goal::MoveAroundTarget => GoalControls::MOVE,
             Goal::MeleeAttack | Goal::PickupItems => GoalControls::MOVE | GoalControls::LOOK,
             Goal::EquipItem => GoalControls::NONE,
             Goal::RangedAttack => GoalControls::MOVE | GoalControls::LOOK,
@@ -486,6 +505,10 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             entity
                 .get::<TargetWhenPushedGoal>()
                 .map(|g| g.base.priority),
+        ),
+        (
+            Goal::HighestDamage,
+            entity.get::<HighestDamageGoal>().map(|g| g.base.priority),
         ),
         (
             Goal::NearestPrioritizedTarget,
@@ -737,6 +760,38 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
                 .map(|g| (g.priority, g.controls)),
         ),
     ];
+    let fights = [
+        (
+            Goal::WitherSkulls,
+            entity
+                .get::<WitherSkullsGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::LookAtTarget,
+            entity
+                .get::<LookAtTargetGoal>()
+                .map(|g| (g.0.priority, Goal::LookAtTarget.controls())),
+        ),
+        (
+            Goal::FireAtTarget,
+            entity
+                .get::<FireAtTargetGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::JumpAroundTarget,
+            entity
+                .get::<JumpAroundTargetGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::MoveAroundTarget,
+            entity
+                .get::<MoveAroundTargetGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+    ];
     let hops = [
         (
             Goal::HopFloat,
@@ -767,6 +822,7 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
         armed
             .into_iter()
             .chain(hops)
+            .chain(fights)
             .filter_map(|(goal, authored)| {
                 let (priority, controls) = authored?;
                 Some(GoalSpec {
@@ -870,6 +926,11 @@ pub struct Effects {
     pub crossbow: Option<super::crossbow::CrossbowWork>,
     /// What a spell being cast does this tick (`super::spell`).
     pub spells: Vec<super::spell::SpellWork>,
+    /// What a wither's heads shoot and look at (`super::wither`).
+    pub skulls: Vec<super::wither::SkullShot>,
+    pub heads: Option<[Option<Entity>; 3]>,
+    /// The shot of `behavior.fire_at_target` (`super::breeze`).
+    pub aimed: Option<super::breeze::AimedShot>,
     /// The mob counted its group (`super::group`).
     pub group_size: Option<GroupSize>,
     /// What the mob does with an item it admires.
@@ -975,6 +1036,8 @@ pub struct GoalStates {
     pub(super) ram: super::ram::RamState,
     pub(super) jump: super::jump_to_block::JumpState,
     pub(super) timer_flags: super::timer_flags::TimerFlagStates,
+    pub(super) wither: super::wither::WitherState,
+    pub(super) breeze: super::breeze::BreezeState,
     pub(super) flee: super::avoid_block::FleeState,
     pub(super) shore: super::shore::ShoreState,
     pub(super) dolphin: super::dolphin::DolphinState,
@@ -1054,6 +1117,9 @@ impl<'a> GoalContext<'a> {
     /// Search a path to `goal` into the staging buffer. A rider's mount does
     /// the walking, so its goals only get the direction.
     pub(super) fn path_to(&mut self, goal: DVec3) -> bool {
+        if !self.within_home(goal, true) {
+            return false;
+        }
         if crate::entity::riding::mount_of(self.world, self.entity).is_some() {
             self.stage_straight(goal);
             return true;
@@ -1171,7 +1237,7 @@ impl<'a> GoalContext<'a> {
         let found = candidates
             .iter()
             .map(|(_, target)| *target)
-            .find(|target| self.home_allows(*target) && self.path_to(*target));
+            .find(|target| self.within_home(*target, false) && self.path_to(*target));
         self.states.candidates = candidates;
         found
     }
@@ -1211,7 +1277,7 @@ impl<'a> GoalContext<'a> {
         self.eye_in_view(goal, player.eye)
     }
 
-    fn eye_in_view(&self, goal: &LookAtPlayerGoal, eye: DVec3) -> bool {
+    pub(super) fn eye_in_view(&self, goal: &LookAtPlayerGoal, eye: DVec3) -> bool {
         let delta = eye - self.eye();
         if goal.half_angle_horizontal < 180.0 {
             let off = wrap_degrees(yaw_toward(delta) - self.yaw).abs();
@@ -1590,6 +1656,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::OwnerHurtTarget => self.owner_hurt_can_start(),
             Goal::Beg => self.beg_can_start(),
             Goal::OcelotAttack => self.ocelot_attack_can_run(),
+            goal @ (Goal::HighestDamage | Goal::WitherSkulls | Goal::LookAtTarget) => {
+                self.wither_can_start(goal)
+            }
+            goal @ (Goal::FireAtTarget | Goal::JumpAroundTarget | Goal::MoveAroundTarget) => {
+                self.breeze_can_start(goal)
+            }
             Goal::AvoidBlock => self.avoid_block_can_start(),
             Goal::AdmireItem => self.admire_can_start(),
             Goal::Barter => self.barter_can_start(),
@@ -1717,6 +1789,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToLiquid => self.to_liquid_can_continue(),
             Goal::LookAroundAndSit => self.sit_can_continue(),
             Goal::FollowCaravan => self.caravan_can_continue(),
+            goal @ (Goal::HighestDamage | Goal::WitherSkulls | Goal::LookAtTarget) => {
+                self.wither_can_continue(goal)
+            }
+            goal @ (Goal::FireAtTarget | Goal::JumpAroundTarget | Goal::MoveAroundTarget) => {
+                self.breeze_can_continue(goal)
+            }
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
@@ -1784,8 +1862,9 @@ impl GoalCallbacks for GoalContext<'_> {
         }
     }
 
-    fn interruptible(&mut self, _id: GoalId) -> bool {
-        true
+    fn interruptible(&mut self, id: GoalId) -> bool {
+        // A jump under way ends by itself.
+        Goal::from_id(id) != Goal::JumpAroundTarget || !self.states.breeze.jumping()
     }
 
     fn start(&mut self, id: GoalId) {
@@ -1900,6 +1979,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::OwnerHurtTarget => self.owner_hurt_start(),
             Goal::Beg => self.beg_start(),
             Goal::OcelotAttack => self.ocelot_attack_start(),
+            goal @ (Goal::HighestDamage | Goal::WitherSkulls | Goal::LookAtTarget) => {
+                self.wither_start(goal)
+            }
+            goal @ (Goal::FireAtTarget | Goal::JumpAroundTarget | Goal::MoveAroundTarget) => {
+                self.breeze_start(goal)
+            }
             Goal::AvoidBlock => self.avoid_block_start(),
             Goal::AdmireItem => self.admire_start(),
             Goal::Barter => self.effects.hand = Some(super::HandWork::Trade),
@@ -1974,6 +2059,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::OwnerHurtTarget => self.target_stop(super::targeting::TargetSource::OwnerHurt),
             Goal::Beg => self.beg_stop(),
             Goal::OcelotAttack => self.ocelot_attack_stop(),
+            goal @ (Goal::HighestDamage | Goal::WitherSkulls | Goal::LookAtTarget) => {
+                self.wither_stop(goal)
+            }
+            goal @ (Goal::FireAtTarget | Goal::JumpAroundTarget | Goal::MoveAroundTarget) => {
+                self.breeze_stop(goal)
+            }
             Goal::WakeUpFriends
             | Goal::Swell
             | Goal::HopFloat
@@ -2157,6 +2248,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FollowOwner => self.follow_owner_tick(),
             Goal::Beg => self.beg_tick(),
             Goal::OcelotAttack => self.ocelot_attack_tick(),
+            goal @ (Goal::HighestDamage | Goal::WitherSkulls | Goal::LookAtTarget) => {
+                self.wither_tick(goal)
+            }
+            goal @ (Goal::FireAtTarget | Goal::JumpAroundTarget | Goal::MoveAroundTarget) => {
+                self.breeze_tick(goal)
+            }
             Goal::WakeUpFriends => self.wake_tick(),
             Goal::Leash => self.leash_tick(),
             Goal::Swell => {

@@ -5,15 +5,18 @@
 //! player interactions ([`interaction`]), leads and name tags replayed
 //! against a BDS recording ([`leads`]), the other passive mobs
 //! ([`passive`]), the zombie ([`zombie`]), the other hostile mobs
-//! ([`hostile`]), door breaking ([`doors`]), environment sensors and
+//! ([`hostile`]), door breaking ([`doors`]), what mobs hit past blocks
+//! ([`sight`]), environment sensors and
 //! timers ([`sensors`]), anger replayed against BDS captures ([`anger`]),
 //! projectile actors replayed against BDS captures ([`projectiles`]), mobs
 //! and players riding mobs ([`riding`]), the
 //! silverfish replayed against BDS sweeps ([`silverfish`]), the polar bear
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
-//! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
-//! the golems ([`golems`]), the blaze, the ghast and their fireballs
+//! stare, teleports and carried blocks against BDS sweeps ([`enderman`],
+//! [`enderman_places`]), the wither and the breeze ([`bosses`]), the creaking
+//! and its heart ([`creaking`]), the golems ([`golems`]), the blaze, the
+//! ghast and their fireballs
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
@@ -37,13 +40,16 @@ mod aquatic_facets;
 mod armadillo;
 mod bat;
 mod bds_mob;
+mod bosses;
 mod cats;
 mod chicken;
+mod creaking;
 mod creeper;
 mod doors;
 mod drowned;
 mod eggs;
 mod enderman;
+mod enderman_places;
 mod environment;
 mod evoker;
 mod facets;
@@ -73,6 +79,7 @@ mod sensors;
 mod shooters;
 mod shore;
 mod shore_facets;
+mod sight;
 mod silverfish;
 mod slime;
 mod sniffer;

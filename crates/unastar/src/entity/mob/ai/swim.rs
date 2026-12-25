@@ -244,7 +244,7 @@ impl GoalContext<'_> {
             (offset != IVec3::ZERO
                 && !toward
                 && water_at(self.world, cell)
-                && self.home_allows(cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5))
+                && self.within_home(cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), false)
                 && (!avoid_surface || water_at(self.world, cell + IVec3::Y)))
             .then_some(cell)
         });
@@ -345,7 +345,7 @@ impl GoalContext<'_> {
                     [half, ahead(yaw)]
                         .iter()
                         .all(|point| water_at(self.world, point.floor().as_ivec3()))
-                        && self.home_allows(ahead(yaw))
+                        && self.within_home(ahead(yaw), false)
                 };
                 let way = WANDER_TURNS
                     .iter()

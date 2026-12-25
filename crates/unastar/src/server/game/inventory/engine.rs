@@ -178,9 +178,6 @@ pub struct Context<'a> {
     pub creative_item: &'a dyn Fn(u32) -> Option<ItemStack>,
     pub crafting: &'a CraftingExecutor,
     pub station: StationContext<'a>,
-    /// Recipe network ids of this packet the player may not craft yet
-    /// (`crate::crafting::unlocks::locked_crafts`).
-    pub locked_recipes: &'a [u32],
     /// What the slots of the open mount take.
     pub mount: &'a MountSlots,
 }
@@ -229,8 +226,6 @@ struct ExpectedConsumption {
     ui_slot: u8,
     stack: ItemStack,
     remaining: u8,
-    /// The request may leave it out.
-    optional: bool,
 }
 
 /// Unsupported native contracts stay distinct from a mismatching grid. In
@@ -556,10 +551,6 @@ impl Request<'_, '_> {
     }
 
     fn craft_recipe(&mut self, net_id: u32, num_crafts: u32) -> Result<(), Status> {
-        if self.ctx.locked_recipes.contains(&net_id) {
-            // [INFERENCE] BDS's status for a locked recipe is not measured.
-            return Err(Status::Actionrequestnotallowed);
-        }
         if let Some(result) = self.craft_station_recipe(net_id, num_crafts) {
             return result;
         }
@@ -615,7 +606,6 @@ impl Request<'_, '_> {
                         .get(self.stores, (Store::Ui, usize::from(ui_slot)))
                         .clone(),
                     remaining,
-                    optional: false,
                 }
             })
         });
@@ -644,7 +634,11 @@ impl Request<'_, '_> {
                     .as_ref()
                     .is_some_and(|expected| usize::from(expected.ui_slot) == index)
             })
-            .ok_or(Status::Consumeditemnotallowed)?;
+            .ok_or(match self.station_use {
+                // BDS 1.26.51 to a creative player who names lapis.
+                Some(StationUse::Enchant { .. }) => Status::Failedtomatchexpectedslotconsumeditem,
+                _ => Status::Consumeditemnotallowed,
+            })?;
         let expected = self.consumption[expected_index]
             .as_ref()
             .expect("matched expected input");
@@ -680,7 +674,7 @@ impl Request<'_, '_> {
             .consumption
             .iter()
             .flatten()
-            .any(|expected| expected.remaining != 0 && !expected.optional)
+            .any(|expected| expected.remaining != 0)
         {
             return Err(Status::Expecteditemslotnotfullyconsumed);
         }
@@ -951,7 +945,6 @@ mod tests {
                         creative_item: &no_creative,
                         crafting: &super::super::test_support::CRAFTING.1,
                         station: super::super::test_support::station_context(0),
-                        locked_recipes: &[],
                         mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
                     };
                     let outcome = process(&request, &mut stores, &mut cache, &ctx);
@@ -1054,7 +1047,6 @@ mod regressions {
                     creative_item: &|_| None,
                     crafting: &super::super::test_support::CRAFTING.1,
                     station: super::super::test_support::station_context(0),
-                    locked_recipes: &[],
                     mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
                 },
             )

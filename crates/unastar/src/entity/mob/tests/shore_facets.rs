@@ -522,7 +522,13 @@ fn shore_animals_share_the_common_components() {
         let mut a = pool(16, GameMode::Creative, false);
         for (feet, expected) in [(MIDDLE, wet), (DVec3::new(-4.5, SURFACE, 0.5), "ambient")] {
             let mob = calm_adult(&mut a, identifier, feet);
-            a.ticks(2);
+            // It first looks for the name 80 ticks after it spawned.
+            for _ in 0..90 {
+                a.world()
+                    .entity_mut(mob)
+                    .insert((Position(feet), Velocity(DVec3::ZERO)));
+                a.ticks(1);
+            }
             let world = a.world();
             let metadata = world.get::<EntityMetadata>(mob).unwrap();
             let Some(DataItemEntryPayload::DataItemStringPayload(name)) =

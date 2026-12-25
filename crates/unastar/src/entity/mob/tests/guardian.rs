@@ -19,9 +19,9 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::effects;
 use crate::entity::mob::components::swim::RandomSwimGoal;
 use crate::entity::mob::components::{
-    AvoidMobTypeGoal, DespawnConfig, GuardianAttackGoal, Home, HomeRestriction,
-    HomeRestrictionGoal, KnockbackPower, LookAtPlayerGoal, NearestAttackableTargetGoal, Pushable,
-    RandomBreachGoal, RandomLookAroundGoal,
+    AvoidMobTypeGoal, DespawnConfig, GuardianAttackGoal, Home, HomeRange, HomeRestrictionGoal,
+    KnockbackPower, LookAtPlayerGoal, NearestAttackableTargetGoal, Pushable, RandomBreachGoal,
+    RandomLookAroundGoal,
 };
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::state::{AttackTarget, Dead};
@@ -332,9 +332,9 @@ fn guardians_swim_about_near_their_home() {
         let mut a = quiet_pool(8, GameMode::Creative, ASIDE);
         let mob = a.adult(identifier, MIDDLE);
         assert_eq!(a.world().get::<Home>(mob), Some(&Home(MIDDLE)));
-        let home = a.world().get::<HomeRestriction>(mob).unwrap().clone();
+        let home = a.world().get::<HomeRange>(mob).unwrap().clone();
         assert_eq!(home.radius, 16.0, "{identifier}");
-        a.world().entity_mut(mob).insert(HomeRestriction {
+        a.world().entity_mut(mob).insert(HomeRange {
             radius: 3.0,
             ..home
         });
@@ -371,9 +371,10 @@ fn a_guardian_far_from_home_comes_back() {
         let home = DVec3::new(5.5, 66.0, 0.5);
         entity.insert((
             Home(home),
-            HomeRestriction {
+            HomeRange {
                 radius: 4.0,
                 blocks: None,
+                every_walk: false,
             },
         ));
         a.ticks(1000);
