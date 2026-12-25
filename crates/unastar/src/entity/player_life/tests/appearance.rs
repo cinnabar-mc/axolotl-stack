@@ -12,7 +12,7 @@ use crate::item::ItemStack;
 use crate::item::test_support::stack;
 use crate::server::game::appearance::equipment::MAX_SHOWN_USER_DATA;
 use crate::server::game::appearance::skin::{
-    CheckingSkin, NextSkinChange, SKIN_CHANGE_TICKS, SkinChecks, WaitingSkin,
+    NextSkinChange, SKIN_CHANGE_TICKS, SkinChecks, WaitingSkin,
 };
 use crate::server::game::client_packets::limits::RELAY_BURST;
 use crate::server::game::client_packets::permissions::{Ability, Access, access_of, set_access};
@@ -69,7 +69,7 @@ impl Harness {
         });
     }
 
-    /// Ticks until no skin of the player waits for its check or its result.
+    /// Ticks until no skin of the player waits and none is being checked.
     fn settle_skins(&mut self) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let player = self.player;
@@ -77,7 +77,7 @@ impl Harness {
             self.tick();
             let world = self.world();
             if world.get::<WaitingSkin>(player).is_none()
-                && world.get::<CheckingSkin>(player).is_none()
+                && !world.resource::<SkinChecks>().is_busy()
             {
                 return;
             }
@@ -680,6 +680,111 @@ fn skin_changes_are_rate_limited_and_the_newest_wins() {
     assert!(jobs.try_recv().is_err(), "only the newest");
     h.tick();
     assert_eq!(skins(&drain(&mut viewer)), ["later-9"]);
+}
+
+/// The id of the skin the others are shown for a player.
+fn shown_skin(h: &mut Harness, of: Entity) -> String {
+    let entry = h.world().get::<RosterEntry>(of).unwrap();
+    entry.0.serialized_skin.id.to_string()
+}
+
+/// Players join, change their skin and leave, again and again, while the thread
+/// is stuck on one. A skin waits on its player and goes with it, so what is held
+/// is one for each player online and the one the thread has.
+#[test]
+fn players_who_left_leave_no_skins_waiting() {
+    let mut h = harness(Difficulty::Normal);
+    let (checks, mut jobs, done) = SkinChecks::by_hand();
+    h.world().insert_resource(checks);
+    let waiting = |h: &mut Harness| {
+        let world = h.world();
+        world.query::<&WaitingSkin>().iter(world).count()
+    };
+    for round in 0..20 {
+        let guests = [VIEWER, VIEWER + 1].map(|session| {
+            let at = HOME + DVec3::X * (session - SESSION) as f64;
+            let guest = join(&mut h.server, session, &format!("Guest{session}"), at, None);
+            for change in 0..3 {
+                let skin = new_skin(&format!("{round}-{change}"));
+                h.route_as(session, skin_change(session, skin));
+            }
+            (session, guest)
+        });
+        h.tick();
+        assert!(waiting(&mut h) <= guests.len(), "round {round}");
+        for (session, _) in &guests {
+            h.server.despawn_player(*session);
+        }
+        // The runtime gives a leaver's place to another connection only now.
+        assert_eq!(waiting(&mut h), 0, "round {round}");
+        assert_eq!(
+            jobs.len(),
+            1,
+            "round {round}: the thread gets no second one"
+        );
+        h.tick();
+    }
+
+    // The skin the thread has is of a player long gone. Then it is free again.
+    assert!(done.send(jobs.try_recv().unwrap().check()).is_ok());
+    h.route(skin_change(SESSION, new_skin("after")));
+    h.tick();
+    assert!(
+        done.send(jobs.try_recv().expect("handed over").check())
+            .is_ok()
+    );
+    h.tick();
+    let player = h.player;
+    assert_eq!(shown_skin(&mut h, player), "after");
+}
+
+/// One skin is checked at a time. Whose player began to wait first is next, also
+/// when it has sent a newer one since.
+#[test]
+fn skins_are_checked_in_the_order_their_players_began_to_wait() {
+    let mut h = harness(Difficulty::Normal);
+    let viewer = h.viewer();
+    let third = join(&mut h.server, VIEWER + 1, "Third", HOME - DVec3::X, None);
+    let (checks, mut jobs, done) = SkinChecks::by_hand();
+    h.world().insert_resource(checks);
+    for (session, id) in [
+        (SESSION, "first"),
+        (VIEWER + 1, "third-old"),
+        (VIEWER, "viewer"),
+        (VIEWER + 1, "third-new"),
+    ] {
+        h.route_as(session, skin_change(session, new_skin(id)));
+        h.tick();
+    }
+    let order = [
+        (h.player, "first"),
+        (third.entity, "third-new"),
+        (viewer.entity, "viewer"),
+    ];
+    for checked in 1..=order.len() {
+        assert_eq!(jobs.len(), 1, "one at a time");
+        assert!(done.send(jobs.try_recv().unwrap().check()).is_ok());
+        h.tick();
+        for (index, (player, id)) in order.into_iter().enumerate() {
+            assert_eq!(shown_skin(&mut h, player) == id, index < checked, "{id}");
+        }
+    }
+}
+
+/// A thread that ended over a skin does not keep the others waiting.
+#[test]
+fn a_checking_thread_that_ended_is_replaced() {
+    let mut h = harness(Difficulty::Normal);
+    let viewer = h.viewer();
+    let (checks, jobs, done) = SkinChecks::by_hand();
+    h.world().insert_resource(checks);
+    h.route(skin_change(SESSION, new_skin("lost")));
+    h.tick();
+    assert_eq!(jobs.len(), 1);
+    drop((jobs, done));
+    h.route_as(VIEWER, skin_change(VIEWER, new_skin("next")));
+    h.settle_skins();
+    assert_eq!(shown_skin(&mut h, viewer.entity), "next");
 }
 
 fn large_skin(id: &str) -> SerializedSkinRef {

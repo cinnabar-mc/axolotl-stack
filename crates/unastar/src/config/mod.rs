@@ -124,10 +124,16 @@ impl UnastarConfig {
             .iter()
             .find(|entry| entry.is_empty() || !entry.bytes().all(|b| b.is_ascii_digit()))
         {
+            let kept = if self.server.online_mode {
+                "`permissions.json` then keeps its XUID"
+            } else {
+                "it is an operator until it leaves, because without `online_mode` no login proves \
+                 an XUID"
+            };
             return Err(format!(
                 "`server.operators` lists `{entry}`, which is not an XUID (digits only). Names give \
                  no rights, because somebody else can take one: type `op {entry}` on the server \
-                 console while the player is online, and `permissions.json` keeps the XUID"
+                 console while the player is online; {kept}"
             ));
         }
         if !(1..=9).contains(&self.server.compression_level) {
