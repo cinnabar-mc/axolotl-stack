@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 8 | 2807 | 1122 | 145 | 99.8% | 1122 | 28.5% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 9 | 2571 | 1357 | 145 | 99.8% | 1357 | 34.5% |
 | [Blocks](#blocks) | 1477 | 0 | 3 | 566 | 741 | 167 | 99.8% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
@@ -128,16 +128,16 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | is_collidable | 4 | 0 | 4 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
+| anger_level | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.swim_with_entity | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| interact | 32 | 0 | 1 | 29 | 1 | 1 | 96.8% | 1 | 3.2% |
+| interact | 32 | 0 | 1 | 28 | 2 | 1 | 96.8% | 2 | 6.5% |
 | navigation.generic | 14 | 0 | 1 | 13 | 0 | 0 | 92.9% | 0 | 0.0% |
 | spawn_rules | 59 | 0 | 1 | 58 | 0 | 0 | 98.3% | 0 | 0.0% |
 | addrider | 6 | 0 | 0 | 6 | 0 | 0 | 100.0% | 0 | 0.0% |
 | admire_item | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
-| ageable | 35 | 0 | 0 | 34 | 0 | 1 | 100.0% | 0 | 0.0% |
+| ageable | 35 | 0 | 0 | 2 | 32 | 1 | 100.0% | 32 | 94.1% |
 | air_drag_modifier | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | ambient_sound_interval | 32 | 0 | 0 | 27 | 5 | 0 | 100.0% | 5 | 15.6% |
-| anger_level | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | angry | 20 | 0 | 0 | 17 | 3 | 0 | 100.0% | 3 | 15.0% |
 | annotation.break_door | 6 | 0 | 0 | 5 | 0 | 1 | 100.0% | 0 | 0.0% |
 | annotation.open_door | 5 | 0 | 0 | 4 | 0 | 1 | 100.0% | 0 | 0.0% |

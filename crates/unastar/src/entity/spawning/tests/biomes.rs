@@ -54,7 +54,7 @@ fn played(biome: &str, ground: &str, time: i64) -> Groups {
 /// all is not compared: BDS's floors reached into other biomes, so how much
 /// ground its groups had is not known.
 fn places_of_part(part: usize) {
-    const PARTS: usize = 6;
+    const PARTS: usize = 14;
     let table: BTreeMap<String, BTreeMap<String, Groups>> =
         serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -113,31 +113,71 @@ fn places_of_part(part: usize) {
 }
 
 #[test]
-fn each_biome_brings_what_it_brings_on_bds_1_of_6() {
+fn each_biome_brings_what_it_brings_on_bds_1_of_14() {
     places_of_part(0);
 }
 
 #[test]
-fn each_biome_brings_what_it_brings_on_bds_2_of_6() {
+fn each_biome_brings_what_it_brings_on_bds_2_of_14() {
     places_of_part(1);
 }
 
 #[test]
-fn each_biome_brings_what_it_brings_on_bds_3_of_6() {
+fn each_biome_brings_what_it_brings_on_bds_3_of_14() {
     places_of_part(2);
 }
 
 #[test]
-fn each_biome_brings_what_it_brings_on_bds_4_of_6() {
+fn each_biome_brings_what_it_brings_on_bds_4_of_14() {
     places_of_part(3);
 }
 
 #[test]
-fn each_biome_brings_what_it_brings_on_bds_5_of_6() {
+fn each_biome_brings_what_it_brings_on_bds_5_of_14() {
     places_of_part(4);
 }
 
 #[test]
-fn each_biome_brings_what_it_brings_on_bds_6_of_6() {
+fn each_biome_brings_what_it_brings_on_bds_6_of_14() {
     places_of_part(5);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_7_of_14() {
+    places_of_part(6);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_8_of_14() {
+    places_of_part(7);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_9_of_14() {
+    places_of_part(8);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_10_of_14() {
+    places_of_part(9);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_11_of_14() {
+    places_of_part(10);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_12_of_14() {
+    places_of_part(11);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_13_of_14() {
+    places_of_part(12);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_14_of_14() {
+    places_of_part(13);
 }

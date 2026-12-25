@@ -421,7 +421,8 @@ fn falls_cost_what_they_cost_on_bds() {
     settle(found, "a fall of");
 }
 
-/// `loot` and `experience_reward`: twenty of each kind killed by the player.
+/// `loot` and `experience_reward` of what `super::measured_spoils` has no better
+/// recording of, the young of sixteen kinds: twenty of each killed by the player.
 /// What one side gives in more than a third of its kills and the other never
 /// is a difference, and so is experience outside of what BDS paid in more than a
 /// third of the kills: two dozen kills do not show the rarest pay.
@@ -432,22 +433,36 @@ fn falls_cost_what_they_cost_on_bds() {
 fn killed_mobs_leave_what_they_leave_on_bds() {
     const KILLS: u32 = 20;
     let mut found = Vec::new();
+    let compared = super::measured_spoils::kinds();
+    let mut kinds = 0;
     for (kind, ways) in census().spoils {
         let Some(bds) = ways.get("player") else {
             continue;
         };
-        if bds.leaves.get(&kind) == Some(&bds.kills) {
+        if bds.leaves.get(&kind) == Some(&bds.kills) || compared.contains(&kind) {
             continue;
         }
-        let identifier = format!("minecraft:{kind}");
+        // `/summon` turns the old names into these.
+        let (name, cause) = match kind.strip_suffix(" young") {
+            Some(name) => (name, SpawnCause::Born),
+            None => (&*kind, SpawnCause::Spawned),
+        };
+        let name = match name {
+            "villager" => "villager_v2",
+            "zombie_villager" => "zombie_villager_v2",
+            name => name,
+        };
+        let identifier = format!("minecraft:{name}");
         let mut a = floor(304, Difficulty::Normal, GameMode::Survival);
         let mut ours: BTreeMap<String, (u32, u32, u32)> = BTreeMap::new();
         let mut paid = Vec::new();
         let mut killed = 0;
         for _ in 0..KILLS {
-            let Some(mob) = summoned(&mut a, &identifier, DVec3::new(0.5, SURFACE, 0.5)) else {
-                break;
-            };
+            let world = a.world();
+            let feet = DVec3::new(0.5, SURFACE, 0.5);
+            let mob = spawn_mob(world, &identifier, feet, 0.0, cause)
+                .unwrap_or_else(|error| panic!("{kind}: {error}"));
+            apply_pending_definitions(world);
             if kind == "wandering_trader" {
                 // Its llamas come a tick after it.
                 a.ticks(3);
@@ -476,6 +491,7 @@ fn killed_mobs_leave_what_they_leave_on_bds() {
             paid.push(a.take_orbs().into_iter().sum::<u32>());
             despawn_mobs(&mut a);
         }
+        kinds += 1;
         if killed == 0 {
             continue;
         }
@@ -513,5 +529,6 @@ fn killed_mobs_leave_what_they_leave_on_bds() {
             ));
         }
     }
+    assert_eq!(kinds, 16, "the young of sixteen kinds");
     settle(found, "killed,");
 }

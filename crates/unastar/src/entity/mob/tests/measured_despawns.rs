@@ -144,23 +144,39 @@ fn despawns_in_ring(nth: usize) {
 
 const RINGS: usize = 7;
 
-macro_rules! rings {
-    ($($name:ident: $nth:literal,)*) => {
-        $(#[test]
-        fn $name() {
-            despawns_in_ring($nth);
-        })*
-    };
+#[test]
+fn every_kind_despawns_as_on_bds_ring_1_of_7() {
+    despawns_in_ring(0);
 }
 
-rings! {
-    every_kind_despawns_as_on_bds_ring_1_of_7: 0,
-    every_kind_despawns_as_on_bds_ring_2_of_7: 1,
-    every_kind_despawns_as_on_bds_ring_3_of_7: 2,
-    every_kind_despawns_as_on_bds_ring_4_of_7: 3,
-    every_kind_despawns_as_on_bds_ring_5_of_7: 4,
-    every_kind_despawns_as_on_bds_ring_6_of_7: 5,
-    every_kind_despawns_as_on_bds_ring_7_of_7: 6,
+#[test]
+fn every_kind_despawns_as_on_bds_ring_2_of_7() {
+    despawns_in_ring(1);
+}
+
+#[test]
+fn every_kind_despawns_as_on_bds_ring_3_of_7() {
+    despawns_in_ring(2);
+}
+
+#[test]
+fn every_kind_despawns_as_on_bds_ring_4_of_7() {
+    despawns_in_ring(3);
+}
+
+#[test]
+fn every_kind_despawns_as_on_bds_ring_5_of_7() {
+    despawns_in_ring(4);
+}
+
+#[test]
+fn every_kind_despawns_as_on_bds_ring_6_of_7() {
+    despawns_in_ring(5);
+}
+
+#[test]
+fn every_kind_despawns_as_on_bds_ring_7_of_7() {
+    despawns_in_ring(6);
 }
 
 /// Those that chance never takes on BDS: illagers outside a raid have no rule,

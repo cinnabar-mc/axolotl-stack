@@ -7590,6 +7590,41 @@
     }
    ]
   },
+  "mob_despawn_rates": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/despawn_rates.json",
+     "rows": 71,
+     "sha256": "abcc5154108d80ae2e987f0d19f72bb879e5a82b488928ea964152ff1012f117"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 506c379723967e20c79e11e83587de356e30fd02",
+   "method": "every kind with `minecraft:despawn`, 18 a session in glass pens 56 to 100 blocks from a still creative player at simulation distance 12: the tick each was gone, null for one still there after 2,600",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "gone_rates-20261225T222220Z",
+     "items": 71
+    },
+    {
+     "dir": "gone_rates-20261225T222511Z",
+     "items": 71
+    },
+    {
+     "dir": "gone_rates-20261225T222813Z",
+     "items": 71
+    },
+    {
+     "dir": "gone_rates-20261225T223059Z",
+     "items": 71
+    },
+    {
+     "dir": "gone_rates-20261225T223513Z",
+     "items": 71
+    }
+   ]
+  },
   "mob_despawns": {
    "bds_version": "1.26.51",
    "files": [
@@ -7786,6 +7821,37 @@
     {
      "dir": "records-20261225T172244Z",
      "items": 242
+    }
+   ]
+  },
+  "mob_spoils": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/spoils.json",
+     "rows": 87,
+     "sha256": "2e3b323259c14c5c11c3fdb4eb1531867fbe3cbc7bc2adb8fc38007007439730"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 506c379723967e20c79e11e83587de356e30fd02",
+   "method": "every mob with health that /summon makes, killed by a player's blow: how many of each item lay there after how many of the kills, and what each of 24 more kills paid once every orb was taken",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "drops_kinds-20261225T223807Z",
+     "items": 87
+    },
+    {
+     "dir": "drops_kinds-20261225T224251Z",
+     "items": 87
+    },
+    {
+     "dir": "spoils_orbs-20261225T220444Z",
+     "items": 87
+    },
+    {
+     "dir": "spoils_orbs-20261225T221307Z",
+     "items": 87
     }
    ]
   },

@@ -34,6 +34,11 @@ struct Drops {
     items: BTreeMap<String, BTreeMap<u32, u32>>,
 }
 
+/// The kinds whose kills are compared here.
+pub(super) fn kinds() -> BTreeSet<String> {
+    spoils().drops.into_keys().collect()
+}
+
 fn spoils() -> Spoils {
     serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -212,14 +217,14 @@ fn kills_leave_what_they_leave_on_bds_4_of_4() {
 /// They pay as much on average (a doubled or halved reward is found for every
 /// kind, one more or less in 5 is not always), a fixed reward exactly as much,
 /// and nothing where BDS mostly pays nothing.
-#[test]
-fn kills_pay_what_they_pay_on_bds() {
+fn pay_of_part(part: usize) {
     const KILLS: usize = 24;
+    const PARTS: usize = 6;
     let mut found = Vec::new();
     let mut a = floor(312, Difficulty::Normal, GameMode::Survival);
     let table = spoils().experience;
     assert!(table.len() >= 80, "{} kinds", table.len());
-    for (kind, bds) in table {
+    for (kind, bds) in table.into_iter().skip(part).step_by(PARTS) {
         let mut ours = Vec::new();
         for _ in 0..KILLS {
             let mob = summoned(&mut a, &kind, DVec3::new(0.5, SURFACE, 0.5));
@@ -251,4 +256,34 @@ fn kills_pay_what_they_pay_on_bds() {
         }
     }
     settle(found, "pays");
+}
+
+#[test]
+fn kills_pay_what_they_pay_on_bds_1_of_6() {
+    pay_of_part(0);
+}
+
+#[test]
+fn kills_pay_what_they_pay_on_bds_2_of_6() {
+    pay_of_part(1);
+}
+
+#[test]
+fn kills_pay_what_they_pay_on_bds_3_of_6() {
+    pay_of_part(2);
+}
+
+#[test]
+fn kills_pay_what_they_pay_on_bds_4_of_6() {
+    pay_of_part(3);
+}
+
+#[test]
+fn kills_pay_what_they_pay_on_bds_5_of_6() {
+    pay_of_part(4);
+}
+
+#[test]
+fn kills_pay_what_they_pay_on_bds_6_of_6() {
+    pay_of_part(5);
 }
