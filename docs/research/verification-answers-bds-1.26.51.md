@@ -96,6 +96,18 @@ the two worlds answered otherwise were clicked three times more. Fixture: `block
   block entities are in `bds_1_26_51_seed_{12345,1}_camps.json` (5 x 5 chunks, 9 x 9 for the ruins, some 40 blocks high), with the answers under `locate`. Only two of the 32 are
   within 40 blocks of the first predicted start, so the grid of `overworld_sites.py` is not BDS's for them.
 
+## W1. Every Bedrock feature on a ground of its own
+
+`run features`, `backlog_tables.py feature-plan` and `features`. A trial put each of our 366 feature names three times on each of 48 spots of 19 grounds; the main run put each on
+the spot where it was built most, 200 times in each of two worlds. Of 1,016 figures the worlds disagree on one. Fixture: `bedrock_features.json`; test:
+`features_build_what_bds_builds` (`crates/unastar/tests/bedrock_features.rs`).
+
+- **`/place feature` knows 286 names.** It refuses the 80 others, our built-in features among them: they can only be compared in natural chunks.
+- 254 features are measured. 32 built nothing in the trial: nests and cocoa that want a tree just so, carvers, what is built once in dozens of tries.
+- **Only the console may use `/place`**: a script and a function may not, whatever `function-permission-level` says.
+- BDS's console takes one line a tick.
+- The script API's block filter takes `stone` for granite, diorite and andesite as well.
+
 ## B3. Break every block
 
 `run breaking --repeat 2`, `backlog_tables.py breaks`: 1,249 blocks by hand and with the diamond tool of their kind, soft ones also with shears and a sword, 2,526 breaks.

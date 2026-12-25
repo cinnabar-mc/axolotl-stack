@@ -1,8 +1,10 @@
 """The `features` group (backlog W1): every Bedrock feature on prepared grounds. `PLAN=FILE` plays the spots `backlog_tables.py
 feature-plan` chose from a pilot, 200 tries each; without it every feature is tried 3 times on every spot of every ground.
-`ONLY=TEXT` plays the features with TEXT in the name."""
+`ONLY=TEXT` plays the features with TEXT in the name, `PART=0/4` every fourth: what some leave
+behind slows a long session down."""
 
 import json
+import math
 import os
 import tomllib
 from pathlib import Path
@@ -53,24 +55,40 @@ def names() -> list[str]:
 def extras() -> dict:
     grounds = {name: {**ground, 'kinds': sorted({'air', *(block for _, block in ground['blocks'])})} for name, ground in GROUNDS.items()}
     only = os.environ.get('ONLY', '')
+    part, parts = map(int, os.environ.get('PART', '0/1').split('/'))
+    every = [name for name in names() if only in name][part::parts]
     if plan := os.environ.get('PLAN'):
-        jobs = json.loads(Path(plan).read_text(encoding='utf-8'))
+        # [feature, ground, spot, tries]: the grounds with the most to do get several arenas, one crew a ground.
+        by_ground: dict[str, list] = {}
+        for name, ground, at, tries in json.loads(Path(plan).read_text(encoding='utf-8')):
+            if name in every:
+                by_ground.setdefault(ground, []).append([name, at, tries])
+        shares = {ground: 1 for ground in by_ground}
+        load = {ground: sum(job[2] for job in jobs) for ground, jobs in by_ground.items()}
+        while sum(shares.values()) < ARENAS:
+            shares[max(shares, key=lambda ground: load[ground] / shares[ground])] += 1
+        arenas, crews = [], []
+        for n, (ground, jobs) in enumerate(by_ground.items()):
+            crews.append({'name': f'c{n}', 'arenas': list(range(len(arenas), len(arenas) + shares[ground])),
+                          'jobs': [[name, math.ceil(tries / shares[ground]), [at] * shares[ground]] for name, at, tries in jobs]})
+            arenas += [{'ground': ground}] * shares[ground]
     else:
-        jobs = [[name, ground, at, 3] for ground, facts in GROUNDS.items() for at in facts['at'] for name in names()]
-    by_ground: dict[str, list] = {}
-    for name, ground, at, tries in jobs:
-        if only in name:
-            by_ground.setdefault(ground, []).append([name, at, tries])
-    # An arena keeps its ground; the grounds with the most to do get several.
-    shares = {ground: 1 for ground in by_ground}
-    load = {ground: sum(job[2] for job in jobs) for ground, jobs in by_ground.items()}
-    while sum(shares.values()) < ARENAS:
-        shares[max(shares, key=lambda ground: load[ground] / shares[ground])] += 1
-    arenas = [{'ground': ground, 'jobs': jobs[n::shares[ground]]} for ground, jobs in by_ground.items() for n in range(shares[ground])]
-    functions = {name.removeprefix('minecraft:').replace(':', '_'): [f'place feature {name} ~ ~ ~'] for name in names()}
-    return {'functions': functions, 'properties': {'function_permission_level': 4}, 'shared': {'size': SIZE, 'deep': DEEP, 'high': HIGH, 'grounds': grounds, 'arenas': arenas, 'ticks': 72000}}
+        # All grounds at once, a spot of each at a time.
+        arenas = [{'ground': ground} for ground in GROUNDS]
+        spots = [ground['at'] for ground in GROUNDS.values()]
+        rounds = [[at[k] if k < len(at) else None for at in spots] for k in range(max(map(len, spots)))]
+        crews = [{'name': 'c0', 'arenas': list(range(len(arenas))), 'jobs': [[name, 3, spot] for name in every for spot in rounds]}]
+    corner = lambda i: (i % 5 * (SIZE + 8), 40, i // 5 * (SIZE + 8))
+    functions = {}
+    for crew in crews:
+        x, y, z = corner(crew['arenas'][0])
+        for n, (name, _, spots) in enumerate(crew['jobs']):
+            places = [' '.join(str(a + b) for a, b in zip(corner(i), spot)) for i, spot in zip(crew['arenas'], spots) if spot]
+            functions[f"{crew['name']}_{n}"] = [*(f'place feature {name} {place}' for place in places), f'setblock {x + SIZE} {y} {z} stone']
+    return {'functions': functions, 'shared': {'size': SIZE, 'deep': DEEP, 'high': HIGH, 'grounds': grounds, 'arenas': arenas, 'crews': crews, 'ticks': 72000,
+                                               'strict': bool(os.environ.get('STRICT'))}}
 
 
 if __name__ == '__main__':
     shared = extras()['shared']
-    print(len(names()), 'features', len(shared['arenas']), 'arenas', sum(job[2] for arena in shared['arenas'] for job in arena['jobs']), 'tries')
+    print(len(names()), 'features', len(shared['arenas']), 'arenas', [(crew['name'], len(crew['arenas']), sum(job[1] for job in crew['jobs'])) for crew in shared['crews']], '(crew, arenas, rounds)')

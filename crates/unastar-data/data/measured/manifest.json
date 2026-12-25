@@ -168,6 +168,53 @@
     }
    ]
   },
+  "bedrock_features": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "bedrock_features.json",
+     "rows": 254,
+     "sha256": "eaa10e613348eb0eb2b8003465ad1e4d00544fecfada324e59fbe4c54458ffb8"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 96271856d4f8b027c5e05d007bc57410b9196594",
+   "method": "/place feature from the console, 200 tries a run on a ground of its own: how often BDS builds each feature, how many blocks of each kind the ground has not (in how many of the built ones, the sum, the sum of squares), and how far its highest and lowest block are from the spot and how wide it is. unbuilt: three tries on each of 48 spots of 19 grounds built nothing; refused: names /place does not know",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "features_0-20261225T160150Z",
+     "items": 254
+    },
+    {
+     "dir": "features_0-20261225T161140Z",
+     "items": 254
+    },
+    {
+     "dir": "features_1-20261225T162142Z",
+     "items": 254
+    },
+    {
+     "dir": "features_1-20261225T162955Z",
+     "items": 254
+    },
+    {
+     "dir": "features_2-20261225T163807Z",
+     "items": 254
+    },
+    {
+     "dir": "features_2-20261225T164603Z",
+     "items": 254
+    },
+    {
+     "dir": "features_3-20261225T165400Z",
+     "items": 254
+    },
+    {
+     "dir": "features_3-20261225T170317Z",
+     "items": 254
+    }
+   ]
+  },
   "block_breaks": {
    "bds_version": "1.26.51",
    "files": [
