@@ -8,6 +8,7 @@ use glam::{DVec3, IVec3};
 use tokio::sync::mpsc;
 
 use super::{NaturalSpawnRules, SurfaceMob};
+use crate::command::{CommandSource, execute};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -409,6 +410,61 @@ fn world_generation_places_herds_in_fresh_animal_chunks() {
     let (mut loaded, mut rx) = build_server(&Terrain::plains(4), 3);
     tick(&mut loaded, &mut rx, 2);
     assert!(mobs(&mut loaded).len() < placed.len());
+}
+
+/// A ticking area ticks chunks no player is near, where no mob can spawn:
+/// they keep their world-generation pass until one is.
+#[test]
+fn chunks_a_ticking_area_generates_get_their_herds_once_a_player_is_near() {
+    let terrain = Terrain {
+        generated: true,
+        ..Terrain::plains(4)
+    };
+    let (mut server, mut rx) = build_server(&terrain, 3);
+    let area = execute(
+        server.ecs.world_mut(),
+        CommandSource::server(),
+        "tickingarea add -64 0 -64 79 0 79 plains",
+    );
+    assert!(area.is_success(), "{area:?}");
+    let move_player = |server: &mut GameServer, by: DVec3| {
+        let world = server.ecs.world_mut();
+        let mut players = world.query_filtered::<&mut Position, With<Player>>();
+        players.single_mut(world).expect("one player").0 += by;
+    };
+    let waiting = |server: &mut GameServer| {
+        let world = server.ecs.world_mut();
+        let mut chunks = world.query::<(&ChunkPosition, &ChunkStateFlags)>();
+        let mut waiting: Vec<(i32, i32)> = chunks
+            .iter(world)
+            .filter(|(_, flags)| flags.is_ticking() && flags.needs_population())
+            .map(|(pos, _)| pos.as_tuple())
+            .collect();
+        waiting.sort_unstable();
+        waiting
+    };
+
+    // Far to the side, then far above the area.
+    for away in [DVec3::new(1000.0, 0.0, 0.0), DVec3::new(0.0, 200.0, 0.0)] {
+        move_player(&mut server, away);
+        tick(&mut server, &mut rx, 50);
+        assert_eq!(waiting(&mut server).len(), 81, "player {away} away");
+        assert!(mobs(&mut server).is_empty(), "player {away} away");
+        move_player(&mut server, -away);
+    }
+
+    // Each chunk asks once a second.
+    tick(&mut server, &mut rx, 25);
+    let edge: Vec<(i32, i32)> = (-4..=4)
+        .flat_map(|x| (-4..=4).map(move |z| (x, z)))
+        .filter(|&(x, z): &(i32, i32)| x.abs() == 4 || z.abs() == 4)
+        .collect();
+    assert_eq!(
+        waiting(&mut server),
+        edge,
+        "all but the chunks beside unloaded ones, where no mob can spawn"
+    );
+    assert!(!mobs(&mut server).is_empty(), "the pass placed herds");
 }
 
 /// The zombie spawn rule's targets.

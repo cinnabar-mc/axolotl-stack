@@ -434,6 +434,72 @@ fn a_held_chunk_backs_off_between_save_attempts() {
     assert_eq!(pending.failed_saves as usize, attempts);
 }
 
+/// Two copies of a mob that did not change are the same bytes, although every
+/// copy goes through new hash maps, which order their keys differently.
+#[test]
+fn a_mob_that_did_not_change_is_encoded_to_the_same_bytes() {
+    use crate::entity::components::Tags;
+    use crate::entity::mob::gear::{GearSlot, MobEquipment};
+    use crate::item::enchant::{with_custom_name, with_durability_damage, with_repair_cost};
+    use crate::server::game::world_stack;
+
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    });
+    let world = server.ecs.world_mut();
+    let guard = spawn_mob(
+        world,
+        "minecraft:zombie",
+        COW_FEET,
+        0.0,
+        SpawnCause::Spawned,
+    )
+    .unwrap();
+    let sword = world_stack(world, "minecraft:diamond_sword", 1).unwrap();
+    let sword = with_custom_name(&sword, Some("Doorkeeper"));
+    let sword = with_repair_cost(&with_durability_damage(&sword, 7), 3);
+    let helmet = world_stack(world, "minecraft:iron_helmet", 1).unwrap();
+    let mut gear = MobEquipment::default();
+    gear.set(GearSlot::Mainhand, sword, true);
+    gear.set(GearSlot::Head, helmet, false);
+    gear.set_drop_chance(GearSlot::Mainhand, Some(1.0));
+    world
+        .entity_mut(guard)
+        .insert((gear, Persistent, Tags(vec!["guard".into()])));
+
+    let first = encode_for_tests(world, guard);
+    for _ in 0..8 {
+        assert_eq!(encode_for_tests(world, guard), first);
+    }
+}
+
+/// Between taking an item and putting it on or paying for it, a mob has the
+/// item nowhere else.
+#[test]
+fn an_item_in_a_mobs_care_survives_a_reload() {
+    use crate::entity::mob::ai::admire::OwesTrade;
+    use crate::entity::mob::gear::PendingEquip;
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    });
+    let world = server.ecs.world_mut();
+    let cause = SpawnCause::Spawned;
+    let piglin = spawn_mob(world, "minecraft:piglin", COW_FEET, 0.0, cause).unwrap();
+    let helmet = crate::server::game::world_stack(world, "minecraft:golden_helmet", 1).unwrap();
+    world
+        .entity_mut(piglin)
+        .insert((PendingEquip(helmet), OwesTrade));
+    let nbt = encode_for_tests(world, piglin);
+    world.despawn(piglin);
+
+    let piglin = restore_mob(world, &nbt).expect("restores");
+    let PendingEquip(item) = world.get::<PendingEquip>(piglin).expect("the helmet");
+    assert_eq!((item.item_id(), item.count), ("minecraft:golden_helmet", 1));
+    assert!(world.get::<OwesTrade>(piglin).is_some());
+}
+
 #[test]
 fn a_dead_cow_is_deleted_from_storage_on_the_next_save() {
     let dir = TempDir::new();

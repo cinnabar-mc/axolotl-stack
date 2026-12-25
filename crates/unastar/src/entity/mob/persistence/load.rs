@@ -20,7 +20,7 @@ use crate::server::game::unpack_carried;
 
 use super::save::{KeptTags, current_tick};
 use super::{
-    FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE, LoadedActorIds,
+    ActorIds, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
     MobUniqueId, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
@@ -162,8 +162,8 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
     let fields = Fields(&root.0);
     let identifier = fields.string("identifier")?;
     let unique_id = fields.long("UniqueID")?;
-    world.init_resource::<LoadedActorIds>();
-    if world.resource::<LoadedActorIds>().0.contains(&unique_id) {
+    world.init_resource::<ActorIds>();
+    if world.resource::<ActorIds>().live.contains(&unique_id) {
         return Err(RestoreError::AlreadyLoaded(unique_id));
     }
     let [x, y, z] = fields

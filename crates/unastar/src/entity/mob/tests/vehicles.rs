@@ -36,7 +36,7 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::mounts::screen::{container_slots, store};
-use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+use crate::entity::mob::persistence::{Exchanged, encode_for_tests, restore_mob};
 use crate::entity::mob::*;
 use crate::entity::projectile::{LaunchSpec, launch_with};
 use crate::entity::riding::{Boarding, Leave, dismount, mount, mount_of, riders_of, seat_data};
@@ -589,6 +589,8 @@ fn a_boat_is_placed_and_broken_as_the_wood_it_is() {
         let kind = a.world().get::<MobKind>(boat).unwrap();
         assert_eq!(&*kind.0.identifier, actor, "{item}");
         assert_eq!(held(&mut a), 1, "{wood}: one used");
+        let marked = a.world().get::<Exchanged>(boat).is_some();
+        assert!(marked, "{wood}: saved with the player that placed it");
         assert_eq!(variant(&mut a, boat), Some(number as i32), "{wood}");
         let feet = a.feet(boat);
         assert!(feet.distance(DVec3::new(7.5, SURFACE, 8.5)) < 0.1, "{feet}");
@@ -617,6 +619,7 @@ fn a_minecart_is_placed_on_rails_only() {
         let kind = a.world().get::<MobKind>(placed[0]).unwrap();
         assert_eq!(&*kind.0.identifier, cart);
         assert_eq!(held(&mut a), 1);
+        assert!(a.world().get::<Exchanged>(placed[0]).is_some());
         let feet = a.feet(placed[0]);
         assert!(
             feet.distance(DVec3::new(7.5, ON_RAIL, 8.5)) < 1e-6,

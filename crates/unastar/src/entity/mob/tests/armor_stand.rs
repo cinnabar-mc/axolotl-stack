@@ -23,7 +23,7 @@ use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::interaction::interact::player_interact;
-use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+use crate::entity::mob::persistence::{Exchanged, encode_for_tests, restore_mob};
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
 use crate::server::game::explosion::{Blast, explode};
@@ -186,6 +186,8 @@ fn an_armor_stand_is_placed_facing_the_player() {
     let placed = actors(&mut a);
     assert_eq!(placed.len(), 1);
     assert_eq!(held(&mut a), 1, "one used");
+    let marked = a.world().get::<Exchanged>(placed[0]).is_some();
+    assert!(marked, "saved with the player that placed it");
     let feet = a.feet(placed[0]);
     assert!(
         feet.distance(DVec3::new(7.5, SURFACE, 5.5)) < 1e-6,

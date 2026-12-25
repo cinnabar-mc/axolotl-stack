@@ -9,6 +9,7 @@ use glam::{DVec3, IVec3};
 
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Rotation};
 use crate::entity::mob::net::sound::play_level_sound;
+use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::collides_with_blocks;
@@ -55,9 +56,13 @@ fn set_down(world: &mut World, pos: IVec3, yaw: f32) -> bool {
     {
         return false;
     }
-    if let Err(error) = spawn_mob(world, ITEM, feet, yaw, SpawnCause::Spawned) {
-        tracing::warn!(%error, "an armor stand could not be placed");
-        return false;
+    match spawn_mob(world, ITEM, feet, yaw, SpawnCause::Spawned) {
+        // It is saved in the same tick as whoever gave the item for it.
+        Ok(stand) => mark_exchanged(world, stand),
+        Err(error) => {
+            tracing::warn!(%error, "an armor stand could not be placed");
+            return false;
+        }
     }
     play_level_sound(world, None, feet, PLACED, -1);
     true
