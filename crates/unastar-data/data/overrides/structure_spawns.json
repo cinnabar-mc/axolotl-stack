@@ -1,0 +1,160 @@
+{
+ "source": {
+  "form": "Spawn rules in the packs' own format, for what BDS spawns inside a generated structure and no pack names.",
+  "minecraft:fortress": "BDS 1.26.51, docs/research/dimensions-bds-1.26.51.md Q18: on nether brick inside the fortress, next to what the biome spawns; blazes and wither skeletons in groups of 1 to 3, zombified piglins alone, every one 32 blocks from the player or farther. The weights are Java Edition's (Minecraft Wiki, 'Nether Fortress'), which the 82 counted mobs fit; the herds of skeletons and magma cubes are not measured."
+ },
+ "structures": {
+  "minecraft:fortress": [
+   {
+    "format_version": "1.8.0",
+    "minecraft:spawn_rules": {
+     "description": {
+      "identifier": "minecraft:blaze",
+      "population_control": "monster"
+     },
+     "conditions": [
+      {
+       "minecraft:spawns_underground": {},
+       "minecraft:spawns_on_block_filter": "minecraft:nether_brick",
+       "minecraft:difficulty_filter": {
+        "min": "easy",
+        "max": "hard"
+       },
+       "minecraft:distance_filter": {
+        "min": 32,
+        "max": 128
+       },
+       "minecraft:weight": {
+        "default": 10
+       },
+       "minecraft:herd": {
+        "min_size": 1,
+        "max_size": 3
+       }
+      }
+     ]
+    }
+   },
+   {
+    "format_version": "1.8.0",
+    "minecraft:spawn_rules": {
+     "description": {
+      "identifier": "minecraft:wither_skeleton",
+      "population_control": "monster"
+     },
+     "conditions": [
+      {
+       "minecraft:spawns_underground": {},
+       "minecraft:spawns_on_block_filter": "minecraft:nether_brick",
+       "minecraft:difficulty_filter": {
+        "min": "easy",
+        "max": "hard"
+       },
+       "minecraft:distance_filter": {
+        "min": 32,
+        "max": 128
+       },
+       "minecraft:weight": {
+        "default": 8
+       },
+       "minecraft:herd": {
+        "min_size": 1,
+        "max_size": 3
+       }
+      }
+     ]
+    }
+   },
+   {
+    "format_version": "1.8.0",
+    "minecraft:spawn_rules": {
+     "description": {
+      "identifier": "minecraft:zombie_pigman",
+      "population_control": "monster"
+     },
+     "conditions": [
+      {
+       "minecraft:spawns_underground": {},
+       "minecraft:spawns_on_block_filter": "minecraft:nether_brick",
+       "minecraft:difficulty_filter": {
+        "min": "easy",
+        "max": "hard"
+       },
+       "minecraft:distance_filter": {
+        "min": 32,
+        "max": 128
+       },
+       "minecraft:weight": {
+        "default": 5
+       },
+       "minecraft:herd": {
+        "min_size": 1,
+        "max_size": 1
+       }
+      }
+     ]
+    }
+   },
+   {
+    "format_version": "1.8.0",
+    "minecraft:spawn_rules": {
+     "description": {
+      "identifier": "minecraft:magma_cube",
+      "population_control": "monster"
+     },
+     "conditions": [
+      {
+       "minecraft:spawns_underground": {},
+       "minecraft:spawns_on_block_filter": "minecraft:nether_brick",
+       "minecraft:difficulty_filter": {
+        "min": "easy",
+        "max": "hard"
+       },
+       "minecraft:distance_filter": {
+        "min": 32,
+        "max": 128
+       },
+       "minecraft:weight": {
+        "default": 3
+       },
+       "minecraft:herd": {
+        "min_size": 1,
+        "max_size": 3
+       }
+      }
+     ]
+    }
+   },
+   {
+    "format_version": "1.8.0",
+    "minecraft:spawn_rules": {
+     "description": {
+      "identifier": "minecraft:skeleton",
+      "population_control": "monster"
+     },
+     "conditions": [
+      {
+       "minecraft:spawns_underground": {},
+       "minecraft:spawns_on_block_filter": "minecraft:nether_brick",
+       "minecraft:difficulty_filter": {
+        "min": "easy",
+        "max": "hard"
+       },
+       "minecraft:distance_filter": {
+        "min": 32,
+        "max": 128
+       },
+       "minecraft:weight": {
+        "default": 2
+       },
+       "minecraft:herd": {
+        "min_size": 1,
+        "max_size": 3
+       }
+      }
+     ]
+    }
+   }
+  ]
+ }
+}
