@@ -171,7 +171,7 @@ pub fn take(world: &mut World, player: Entity, target: Entity) -> bool {
     let Some(bucket) = world.get::<MobKind>(target).and_then(|kind| {
         FISH_BUCKETS
             .iter()
-            .find(|bucket| bucket.actor == kind.0.actor_type)
+            .find(|bucket| Some(bucket.actor) == kind.0.actor_type)
     }) else {
         return false;
     };

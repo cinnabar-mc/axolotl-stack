@@ -162,7 +162,7 @@ fn warn(world: &mut World, pos: IVec3, player: Entity) -> Option<u8> {
     let at = vibration::centre(pos);
     let mut mobs = world.query::<(&Position, &MobKind)>();
     let warden = mobs.iter(world).any(|(position, kind)| {
-        kind.0.actor_type == ActorType::Warden
+        kind.0.actor_type == Some(ActorType::Warden)
             && (position.0 - at).abs().max_element() <= WARDEN_NEAR
     });
     if warden {

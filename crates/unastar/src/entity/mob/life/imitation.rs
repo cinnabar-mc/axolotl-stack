@@ -70,7 +70,7 @@ pub fn imitate(
         let sounds: Vec<&'static str> = mobs
             .iter(world)
             .filter(|(_, position)| (position.0 - ear.0).abs().max_element() <= HEARING)
-            .filter_map(|(kind, _)| imitated(kind.0.actor_type))
+            .filter_map(|(kind, _)| imitated(kind.0.actor_type?))
             .collect();
         let random = &mut world.resource_mut::<EntityRandom>().0;
         let Some(sound) = sounds.choose(random).copied() else {

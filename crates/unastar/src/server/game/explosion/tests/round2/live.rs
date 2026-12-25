@@ -261,7 +261,7 @@ fn tnt_stays_while_tnt_explodes_is_off() {
         let primed = world
             .query::<&MobKind>()
             .iter(world)
-            .filter(|kind| kind.0.actor_type == PRIMED_TNT)
+            .filter(|kind| kind.0.actor_type == Some(PRIMED_TNT))
             .count();
         assert_eq!((stands, primed), (!on, usize::from(on)), "{by}, rule {on}");
     };

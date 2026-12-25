@@ -236,7 +236,7 @@ fn trodden(world: &World, actor: Entity, feet: DVec3) -> Option<IVec3> {
     }
     let may = match world.get::<MobKind>(actor) {
         Some(kind) => {
-            !matches!(kind.0.actor_type, ActorType::Turtle | ActorType::Bat)
+            !matches!(kind.0.actor_type, Some(ActorType::Turtle | ActorType::Bat))
                 && world
                     .get_resource::<GameRules>()
                     .is_none_or(|rules| rules.mob_griefing)

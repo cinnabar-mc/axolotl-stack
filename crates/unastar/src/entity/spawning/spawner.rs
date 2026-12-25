@@ -231,7 +231,7 @@ fn near_by(world: &mut World, around: f64) -> DVec3 {
 fn places(world: &mut World) -> Vec<(ActorType, DVec3)> {
     let mut mobs = world.query::<(&MobKind, &Position)>();
     mobs.iter(world)
-        .map(|(kind, position)| (kind.0.actor_type, position.0))
+        .filter_map(|(kind, position)| Some((kind.0.actor_type?, position.0)))
         .collect()
 }
 
@@ -270,8 +270,12 @@ pub(crate) fn bring_one(
     put(world, actor, feet).ok().flatten()
 }
 
-/// The spawner at `pos` holds `mob` from now on; whether there is one.
+/// The spawner at `pos` holds `mob` from now on; whether there is one, and `mob` is
+/// one of the game's: a pack's would leave it empty.
 pub(crate) fn hold(world: &mut World, pos: IVec3, mob: &str) -> bool {
+    if ActorType::from_name(mob).is_none() {
+        return false;
+    }
     let block = world
         .block_at(pos)
         .and_then(|state| world.registry().block_id(state));
