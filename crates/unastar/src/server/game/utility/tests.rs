@@ -24,8 +24,10 @@ use crate::entity::components::{ItemEntityStack, Rotation};
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::item::enchant::{item_tag, with_item_tag};
 use crate::registry::BlockRegistry;
-use crate::server::game::blocks::{commit_block_event, set_block};
+use crate::registry::block::LiquidKind;
+use crate::server::game::blocks::{commit_block_event, destroy_block, set_block};
 use crate::server::game::capture_replay::Replay;
+use crate::server::game::liquids::place_source;
 use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::world::ecs::ChunkData;
 
@@ -634,6 +636,68 @@ fn a_campfire_cooks_four_items_only_while_it_burns() {
     assert_eq!(arena.dropped_names()[0].0, "minecraft:cooked_chicken");
 }
 
+/// Both halves of a placed bed have the colour of its item, and whichever half
+/// is broken, one bed of that colour drops. One without a colour is red.
+#[test]
+fn a_bed_keeps_its_colour() {
+    for (broken, colour) in [(0, 11), (1, 11), (0, 0), (1, 14)] {
+        let mut arena = Arena(Replay::new());
+        let bed = crate::server::game::world_stack(arena.world(), "minecraft:bed", 1).unwrap();
+        arena.hold_stack(bed.with_damage(colour));
+        arena.click(AT - IVec3::Y, TOP);
+        let world = arena.world();
+        let around = (-1..=1).flat_map(|x| (-1..=1).map(move |z| AT + IVec3::new(x, 0, z)));
+        let halves: Vec<IVec3> = around
+            .filter(|pos| at(world, *pos).is_some_and(|(b, _)| b.block_id() == BlockId::BED))
+            .collect();
+        assert_eq!(halves.len(), 2);
+        for half in &halves {
+            let actor = block_actors::read(world, *half).expect("a bed's actor");
+            let expected = block_actors::byte(colour as u8);
+            assert_eq!(actor.0.get("color"), Some(&expected));
+        }
+        destroy_block(world, halves[broken]);
+        arena.ticks(2);
+        let dropped = arena.dropped();
+        assert_eq!(dropped.len(), 1, "{dropped:?}");
+        let (bed, _) = &dropped[0];
+        assert_eq!((bed.item_id(), bed.count), ("minecraft:bed", 1));
+        assert_eq!(bed.damage, colour);
+    }
+    let mut arena = Arena::with("minecraft:bed");
+    let bed = breaking(arena.world(), AT).own.expect("its item");
+    assert_eq!(bed.damage, 14);
+}
+
+/// Water poured into a burning campfire puts it out, what lies on it stays, and
+/// flint and steel do not light it in the water.
+#[test]
+fn water_puts_a_campfire_out() {
+    let mut arena = Arena::with("minecraft:campfire");
+    arena.hold("minecraft:beef", 1);
+    arena.click(AT, TOP);
+    arena.ticks(1);
+    let burns = |arena: &mut Arena| {
+        let state = arena.world().block_at(AT).unwrap();
+        let block = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+        assert_eq!(block.string_id, "minecraft:campfire");
+        block.state_value(state, "extinguished") == Some(StateValue::Byte(0))
+    };
+    assert!(burns(&mut arena));
+    assert!(place_source(arena.world(), AT, LiquidKind::Water).is_some());
+    assert!(!burns(&mut arena));
+    arena.ticks(700);
+    assert!(arena.dropped().is_empty(), "nothing cooks");
+    arena.hold("minecraft:flint_and_steel", 1);
+    arena.click(AT, TOP);
+    assert!(!burns(&mut arena));
+    let above = arena.world().block_at(AT + IVec3::Y);
+    assert_eq!(above, Some(*crate::world::chunk::blocks::AIR));
+    let lying = campfire::take_all(arena.world(), AT);
+    assert_eq!(lying.len(), 1);
+    assert_eq!(lying[0].item_id(), "minecraft:beef");
+}
+
 #[test]
 fn a_campfire_keeps_its_food_when_its_chunk_reloads_and_drops_it_when_broken() {
     let mut arena = Arena::with("minecraft:campfire");
@@ -1126,37 +1190,6 @@ fn a_banner_keeps_its_colour_and_patterns_through_placing_and_breaking() {
         ("minecraft:banner", 14)
     );
     assert_eq!(item_tag(&dropped), item_tag(&woven));
-}
-
-/// Both halves show the colour of the item, and each gives that item back; a bed
-/// nobody gave a colour is red.
-#[test]
-fn a_bed_keeps_its_colour_through_placing_and_breaking() {
-    let head = AT + IVec3::X;
-    for broken in [AT, head] {
-        let mut arena = Arena(Replay::new());
-        let bed = crate::server::game::world_stack(arena.world(), "minecraft:bed", 1).unwrap();
-        arena.hold_stack(bed.with_damage(3));
-        arena.0.drain();
-        arena.click(AT - IVec3::Y, TOP);
-        let sent = arena.0.drain();
-        assert!(actor_sizes(&sent).len() >= 2, "both halves are shown");
-        for half in [AT, head] {
-            let actor = block_actors::read(arena.world(), half).expect("half a bed");
-            assert_eq!(actor.0.get("color"), Some(&block_actors::byte(3)));
-        }
-        arena.break_block(broken);
-        arena.settle();
-        let dropped: Vec<_> = arena
-            .dropped()
-            .into_iter()
-            .map(|(stack, _)| (stack.item_id().to_owned(), stack.damage, stack.count))
-            .collect();
-        assert_eq!(dropped, [("minecraft:bed".to_owned(), 3, 1)]);
-    }
-    let mut arena = Arena(Replay::new());
-    arena.0.set(AT, "minecraft:bed");
-    assert_eq!(bed::colour(arena.world(), AT), Some(14));
 }
 
 #[test]

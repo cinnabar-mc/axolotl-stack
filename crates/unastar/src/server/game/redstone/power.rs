@@ -103,6 +103,20 @@ pub(crate) fn emits(view: &impl View, pos: IVec3, toward: Face) -> (u8, bool) {
     }
 }
 
+/// Whether what `pos` reads lies in a chunk that is not loaded: a block beside it, or
+/// the one behind a conductor beside it. Such a part of a circuit stays as it is.
+pub(crate) fn cut_off(view: &impl View, pos: IVec3) -> bool {
+    SIDES.into_iter().any(|side| {
+        let beside = pos + side.offset();
+        match view.state(beside) {
+            None => true,
+            Some(state) => {
+                view.table().get(state).conductor && view.state(beside + side.offset()).is_none()
+            }
+        }
+    })
+}
+
 /// Strong power of the block at `pos`: from components that strongly power
 /// it (a repeater or comparator facing it, a torch under it, a lever, button
 /// or hook on it, a plate on it, an observer's back).
@@ -214,7 +228,12 @@ pub(crate) fn dust(view: &impl View, positions: impl Iterator<Item = IVec3>) -> 
     let mut levels: HashMap<IVec3, u8> = HashMap::with_capacity(dust.len());
     let mut buckets: Vec<Vec<IVec3>> = vec![Vec::new(); 16];
     for &pos in &dust {
-        let mut base = 0u8;
+        // What a dust at the edge of the loaded chunks gets from beyond it is not
+        // known: it keeps the level it shows.
+        let mut base = match view.kind(pos) {
+            Kind::Dust { signal } if cut_off(view, pos) => signal,
+            _ => 0,
+        };
         for face in super::kinds::FACES {
             let neighbour = pos + face.offset();
             if dust.contains(&neighbour) {
@@ -402,6 +421,29 @@ pub(crate) fn side_signal(view: &impl View, dust: &Dust, pos: IVec3, from: Face)
             emits(view, neighbour, from.opposite()).0
         }
         _ => 0,
+    }
+}
+
+/// What the comparator at `pos` gives by its inputs.
+pub(crate) fn comparator(
+    view: &impl View,
+    dust: &Dust,
+    pos: IVec3,
+    (input, subtract): (Face, bool),
+    container: &impl Fn(IVec3) -> Option<u8>,
+) -> u8 {
+    let rear = rear_signal(view, dust, pos, input, container);
+    let side = super::beside(input)
+        .into_iter()
+        .map(|from| side_signal(view, dust, pos, from))
+        .max()
+        .unwrap_or(0);
+    if subtract {
+        rear.saturating_sub(side)
+    } else if side > rear {
+        0
+    } else {
+        rear
     }
 }
 

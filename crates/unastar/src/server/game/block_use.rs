@@ -177,6 +177,12 @@ fn is_iron(entry: &BlockEntry) -> bool {
     entry.string_id.starts_with("minecraft:iron_")
 }
 
+/// The ticks until the button `state` of `entry` pops up, if it is pressed.
+pub(super) fn button_wait(entry: &BlockEntry, state: u32) -> Option<u64> {
+    (entry.string_id.ends_with("_button") && byte(entry, state, "button_pressed_bit") == Some(true))
+        .then(|| button_ticks(entry))
+}
+
 /// Ticks a pressed button stays down: wooden buttons 30, stone ones 20.
 fn button_ticks(entry: &BlockEntry) -> u64 {
     match entry.string_id.as_str() {

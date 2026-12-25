@@ -91,6 +91,7 @@ pub(crate) mod trading;
 pub mod types;
 pub(crate) mod utility;
 pub(crate) mod vibration;
+pub(crate) mod waits;
 mod wither;
 
 use bevy_ecs::prelude::*;
@@ -717,7 +718,12 @@ impl GameServer {
         maps::install_dimension(ecs.world_mut());
         power::install(ecs.world_mut());
         redstone::install(ecs.world_mut());
-        ecs.world_mut().add_observer(scheduled::wake_chunk);
+        scheduled::install(ecs.world_mut());
+        ecs.world_mut().add_observer(waits::take_up);
+        ecs.world_mut()
+            .init_resource::<crate::world::weather::lightning::RodPulses>();
+        ecs.world_mut()
+            .add_observer(crate::world::weather::lightning::rods_loaded);
         ecs.world_mut()
             .init_resource::<crate::entity::mob::ai::FlightBudget>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
@@ -1662,6 +1668,7 @@ impl GameServer {
             Unsaved::Exchanged,
             Unsaved::Edited,
             Unsaved::Actors,
+            Unsaved::Waiting,
             Unsaved::Untouched,
         ] {
             self.save_chunks(&mut chunks, why).await;
@@ -1846,6 +1853,7 @@ impl GameServer {
         }
         self.save_chunks(&mut chunks, Unsaved::Edited).await;
         self.save_chunks(&mut chunks, Unsaved::Actors).await;
+        self.save_chunks(&mut chunks, Unsaved::Waiting).await;
         self.checkpoint_chunks().await;
         self.save_chunks(&mut chunks, Unsaved::Untouched).await;
         let mut closed = true;

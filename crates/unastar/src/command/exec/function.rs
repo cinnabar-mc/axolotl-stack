@@ -21,12 +21,14 @@
 //! drops earlier schedules of it); `on_area_loaded` queues it until every
 //! chunk of the area is loaded, with the mobs stored in it
 //! (`commands.schedule.functionQueued`), then runs it once. It does not load
-//! the area. An area named by its ticking area may be added later. Queued
-//! functions are not saved with the world.
+//! the area. An area named by its ticking area may be added later. What the
+//! console and command blocks queued is saved with the world ([`saved`]).
 //!
 //! A scheduled function runs with the rights the player who scheduled it has
 //! when it is due ([`CommandSource::resumed`]): not at all once that player
 //! has left or is no operator any more. What BDS does then is not measured.
+
+mod saved;
 
 use super::tickingarea::{Shape, TickingAreas, chunk_bounds};
 use crate::command::CommandSource;

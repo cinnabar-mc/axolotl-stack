@@ -22,7 +22,7 @@ use crate::entity::effects;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::village::{MingleGoal, SleepGoal, WorkComposterGoal, WorkGoal};
 use crate::entity::mob::components::{
-    EnvironmentSensorConfig, RandomStrollGoal, SelfEvent, TransformationDue,
+    EnvironmentSensorConfig, RandomStrollGoal, RangedAttackGoal, SelfEvent, TransformationDue,
 };
 use crate::entity::mob::events::{fire_named, is_family};
 use crate::entity::mob::gear::inventory::MobInventory;
@@ -509,8 +509,8 @@ fn comes_through_the_door(a: &mut Arena, mob: Entity) {
 }
 
 /// `annotation.open_door`: a villager on its way to bed opens the oak door of
-/// the wall between them and closes it behind it; so does a piglin brute after
-/// a player.
+/// the wall between them and closes it behind it; so do a piglin brute, a piglin,
+/// an evoker and a copper golem after a player.
 #[test]
 fn mobs_open_a_door_on_their_way_and_close_it_behind_them() {
     let mut a = house(11, GameMode::Creative);
@@ -528,6 +528,23 @@ fn mobs_open_a_door_on_their_way_and_close_it_behind_them() {
     let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
     hurt_mob(a.world(), brute, blow);
     comes_through_the_door(&mut a, brute);
+
+    // The other openers, sent after the player as the brute goes.
+    for identifier in [
+        "minecraft:piglin",
+        "minecraft:evocation_illager",
+        "minecraft:copper_golem",
+    ] {
+        let mut a = house(22, GameMode::Survival);
+        tough_player(&mut a);
+        a.move_player(DVec3::new(9.5, SURFACE, 0.5));
+        let mob = a.adult(identifier, GROUND);
+        a.world()
+            .entity_mut(mob)
+            .remove::<(EnvironmentSensorConfig, RangedAttackGoal)>();
+        super::row_facets::borrow_hunt(&mut a, mob, "minecraft:piglin_brute");
+        comes_through_the_door(&mut a, mob);
+    }
 }
 
 /// `behavior.move_towards_dwelling_restriction`: a villager far from its bed
