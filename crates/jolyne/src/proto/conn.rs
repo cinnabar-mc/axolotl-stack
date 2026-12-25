@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use bytes::{Bytes, BytesMut};
 
-use super::batch::{BatchCodec, BatchCompression};
+use super::batch::{BatchCodec, BatchCompression, BatchLimits};
 use super::crypto::BatchCipher;
 use super::custom::{CustomPacket, PacketFilter};
 use super::observe::{
@@ -114,6 +114,8 @@ pub struct Connection {
     outbound_bytes: usize,
     metrics: ConnectionMetrics,
     peer_closed: bool,
+    /// Whether inbound batches are held to `max_login_decompressed`.
+    login_pending: bool,
     /// Reliability of auto-sealed batches (false only inside `send_batch`).
     batch_reliable: bool,
 }
@@ -141,7 +143,31 @@ impl Connection {
             outbound_bytes: 0,
             metrics: ConnectionMetrics::default(),
             peer_closed: false,
+            login_pending: false,
             batch_reliable: true,
+        }
+    }
+
+    /// Holds inbound batches to [`ConnectionOptions::max_login_decompressed`]
+    /// (`true`, a server connection whose peer has not logged in yet) or to
+    /// [`ConnectionOptions::limits`] alone (`false`, the state of a new
+    /// connection).
+    #[cfg(feature = "server")]
+    pub(crate) fn set_login_pending(&mut self, pending: bool) {
+        self.login_pending = pending;
+    }
+
+    /// The limits the next inbound batch must meet.
+    fn inbound_limits(&self) -> BatchLimits {
+        let limits = self.options.limits;
+        if !self.login_pending {
+            return limits;
+        }
+        BatchLimits {
+            max_decompressed: limits
+                .max_decompressed
+                .min(self.options.max_login_decompressed),
+            ..limits
         }
     }
 
@@ -287,12 +313,10 @@ impl Connection {
             .then(|| body.first().copied())
             .flatten();
         let start = self.inbound.len();
-        let stats = self.codec.decode_raw_into(
-            body,
-            self.options.limits,
-            &self.filter,
-            &mut self.inbound,
-        )?;
+        let limits = self.inbound_limits();
+        let stats = self
+            .codec
+            .decode_raw_into(body, limits, &self.filter, &mut self.inbound)?;
         self.metrics.packets_in += stats.packets as u64;
         self.metrics.unknown_packets += (stats.skipped_unknown + stats.passed_unknown) as u64;
         if wire_trace_enabled() {
@@ -312,10 +336,12 @@ impl Connection {
         for packet in self.inbound.range(start..) {
             if packet.is(McpePacketName::PacketViolationWarningPacket) {
                 // The peer rejected one of our packets; the connection
-                // usually closes next without a reason.
+                // usually closes next without a reason. Any peer can send this, so a
+                // long report is not decoded and written out.
+                let short = packet.inner_frame().len() <= 4096;
                 tracing::warn!(
                     report = %HexPreview(packet.body()),
-                    decoded = ?packet.clone().decode().map(|packet| packet.data),
+                    decoded = ?short.then(|| packet.clone().decode().map(|packet| packet.data)),
                     "peer reported a packet violation"
                 );
             }
