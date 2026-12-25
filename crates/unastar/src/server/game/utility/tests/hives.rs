@@ -5,10 +5,11 @@ use super::*;
 use crate::entity::components::{Health, PhysicsBody};
 use crate::entity::mob::components::{GoHomeGoal, Home, PanicGoal};
 use crate::entity::mob::persistence::MobUniqueId;
-use crate::entity::mob::state::AttackTarget;
+use crate::entity::mob::state::{AttackTarget, BreedCooldown};
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::item::enchant::with_enchantments;
-use crate::world::rules::Difficulty;
+use crate::world::ecs::ChunkStateFlags;
+use crate::world::rules::{Difficulty, GameRules};
 use unastar_rules::ids::Enchantment;
 
 const HIVE: &str = "minecraft:beehive";
@@ -16,10 +17,11 @@ const NEST: &str = "minecraft:bee_nest";
 const MORNING: i64 = 1_000;
 
 /// A survival player beside an empty hive at [`AT`] with `honey`, in the
-/// morning. The player outlives any sting.
+/// morning. The player outlives any sting, and no monster comes by night.
 fn hive(honey: i32) -> Arena {
     let mut arena = Arena(Replay::with_difficulty(Difficulty::Normal));
     crate::world::clock::set_time(arena.world(), MORNING);
+    arena.world().resource_mut::<GameRules>().do_mob_spawning = false;
     let player = arena.0.player;
     *arena.world().get_mut::<Health>(player).unwrap() = Health::new(10_000.0);
     arena.put(AT, HIVE, "honey_level", StateValue::Int(honey));
@@ -107,6 +109,11 @@ fn a_bee_brings_honey_home_and_comes_out_again() {
     let world = arena.world();
     world.entity_mut(bee).insert(home);
     crate::entity::mob::events::fire_named(world, bee, &event, None, "test");
+    // It bred a moment ago, and must wait for it indoors as well.
+    let bred = world.resource::<crate::ecs::TickCounter>().current + 6_000;
+    world
+        .entity_mut(bee)
+        .insert(BreedCooldown { until_tick: bred });
     let indoors = until(&mut arena, 600, |arena| bees(arena).is_empty());
     assert!(indoors.is_some(), "the bee did not go home");
 
@@ -137,6 +144,60 @@ fn a_bee_brings_honey_home_and_comes_out_again() {
     let world = arena.world();
     assert_eq!(world.get::<Home>(bee), Some(&home));
     assert!(world.get::<GoHomeGoal>(bee).is_none(), "its nectar is gone");
+    let now = world.resource::<crate::ecs::TickCounter>().current;
+    let cooldown = world.get::<BreedCooldown>(bee).unwrap();
+    assert!((5_000..6_000).contains(&(cooldown.until_tick - now)));
+}
+
+/// The running stay is written now and then, not every tick, and never once it
+/// is over: bees that sleep through the night leave their chunk alone, or every
+/// autosave would write it.
+#[test]
+fn sleeping_bees_do_not_dirty_their_chunk() {
+    let mut arena = hive(0);
+    crate::world::clock::set_time(arena.world(), 14_000);
+    move_in(&mut arena, 1);
+    let chunk = block_actors::chunk_entity(arena.world(), AT).unwrap();
+    let written = |arena: &mut Arena| {
+        let world = arena.world();
+        let mut flags = world.get_mut::<ChunkStateFlags>(chunk).unwrap();
+        let dirty = flags.is_dirty();
+        flags.clear_dirty();
+        dirty
+    };
+    let stay = |arena: &mut Arena| match residents(arena, AT)[0].0.get("TicksLeftToStay") {
+        Some(NBTTag::Int(left)) => left.0,
+        other => panic!("stay {other:?}"),
+    };
+    written(&mut arena);
+    let mut writes = 0;
+    for _ in 0..1_300 {
+        arena.ticks(1);
+        writes += u32::from(written(&mut arena));
+    }
+    assert!((1..=2).contains(&writes), "{writes} writes in one stay");
+    assert_eq!(stay(&mut arena), 0);
+    for _ in 0..1_300 {
+        arena.ticks(1);
+        assert!(!written(&mut arena), "nothing changed");
+    }
+}
+
+/// The hives of a big farm are not all written in the same tick.
+#[test]
+fn hives_are_written_apart() {
+    let mut in_a_tick = std::collections::HashMap::<u64, u32>::new();
+    for x in 0..20 {
+        for y in 0..5 {
+            for z in 0..10 {
+                *in_a_tick
+                    .entry(beehive::phase(IVec3::new(x, y + 64, z)))
+                    .or_default() += 1;
+            }
+        }
+    }
+    let most = in_a_tick.values().max().unwrap();
+    assert!(*most <= 20, "{most} of 1000 hives in one tick");
 }
 
 /// Three bees fill a hive; a fourth stays out, and no bee is lost or doubled.
@@ -342,7 +403,7 @@ fn a_made_up_hive_item_holds_three_bees_at_most() {
     entries.extend((0..50).map(|_| occupant("minecraft:bee<minecraft:spawn_adult>")));
     let tag = compound(vec![("Occupants", NBTTag::List(tag::List(entries)))]);
     let stack = crate::server::game::world_stack(arena.world(), HIVE, 1).unwrap();
-    arena.hold_stack(with_item_tag(&stack, &tag));
+    arena.hold_stack(with_item_tag(&stack, tag));
     arena.click(AT - IVec3::Y, TOP);
     let living = residents(&mut arena, AT);
     assert_eq!(living.len(), 3);

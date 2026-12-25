@@ -7,9 +7,11 @@
 //! legs: at most [`GO_HOME_LEG`] blocks straight toward it, the next one
 //! made within `calculate_new_path_radius` of the leg's end. A leg without
 //! a path is tried shorter twice, then the goal fails (`on_failed`; the
-//! piglin brute gives up going home for good). `on_home` fires when it
-//! arrives; its filters are about the block the home is in. BDS's legs are
-//! not measured.
+//! piglin brute gives up going home for good). A flyer searches one path in a
+//! few ticks (`super::flight`), so its first leg without one fails the goal; a
+//! tick in which it may not search counts for nothing. `on_home` fires when
+//! the mob arrives, also when it is home already as its tick comes; its filters
+//! are about the block the home is in. BDS's legs are not measured.
 
 use glam::{DVec3, IVec3};
 use rand::Rng;
