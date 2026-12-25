@@ -8839,15 +8839,19 @@
     {
      "path": "technical/village_children.json",
      "rows": 4,
-     "sha256": "8523dfea3205484eb483732357aef0521e1619cb10a011f31ef3e71162a73832"
+     "sha256": "e9e4c8a27d9e95e961c6647a10afb113caeb04ecf10ab05ae7dfc7bf2bf47217"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 21698bf782bcff58af67667f2b050a2173511ada",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 892155b8819d0aed368cf27322f31c54e1e18f32",
    "method": "two villagers without a trade in a pen, 12 loaves each at 100, a village of their own; the ticks at which one more child was there and what every villager carried at 4,000, one entry a session (the first session looked every 200 ticks, the second every 10)",
    "source": "bds_sweep",
    "sweeps": [
     {
      "dir": "village_children-20261225T162222Z",
+     "items": 4
+    },
+    {
+     "dir": "village_children-20261225T165041Z",
      "items": 4
     }
    ]
