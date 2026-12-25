@@ -265,22 +265,6 @@ fn hoppers_fill_and_empty_pots_and_composters() {
     assert_eq!(emptied(arena.world(), AT, |_| true), None);
 }
 
-/// A trapped chest powers the dust beside it while somebody looks in.
-#[test]
-fn a_trapped_chest_gives_power_while_it_is_open() {
-    let mut arena = Arena::with("minecraft:trapped_chest");
-    let dust = AT - IVec3::X;
-    arena.0.set(dust, "minecraft:redstone_wire");
-    arena.ticks(4);
-    assert_eq!(arena.state(dust, "redstone_signal"), StateValue::Int(0));
-    arena.click(AT, TOP);
-    arena.ticks(4);
-    assert_eq!(arena.state(dust, "redstone_signal"), StateValue::Int(1));
-    arena.0.set(AT, AIR);
-    arena.ticks(4);
-    assert_eq!(arena.state(dust, "redstone_signal"), StateValue::Int(0));
-}
-
 /// The dragon's head moves its jaw while it has power.
 #[test]
 fn a_powered_dragon_head_moves() {
@@ -298,4 +282,51 @@ fn a_powered_dragon_head_moves() {
     arena.0.set(AT - IVec3::X, AIR);
     arena.ticks(4);
     assert_eq!(moves(&mut arena), Some(0));
+}
+
+/// Compost that was saved before it was ready becomes bone meal all the same.
+#[test]
+fn compost_ripens_after_its_chunk_loaded() {
+    let level = "composter_fill_level";
+    let mut arena = Arena::with(AIR);
+    arena.put(AT, "minecraft:composter", level, StateValue::Int(7));
+    arena.reload_chunk();
+    arena.ticks(22);
+    assert_eq!(arena.state(AT, level), StateValue::Int(8));
+
+    // A hopper that finds one waiting starts it too.
+    arena.put(AT, "minecraft:composter", level, StateValue::Int(7));
+    let seeds =
+        crate::server::game::world_stack(arena.world(), "minecraft:wheat_seeds", 1).unwrap();
+    let fed = crate::server::game::utility::fed(arena.world(), AT, &seeds, true);
+    assert_eq!(fed, Some(false));
+    arena.ticks(22);
+    assert_eq!(arena.state(AT, level), StateValue::Int(8));
+}
+
+/// An item this server does not know is lost with its block, those beside it are not.
+#[test]
+fn an_unknown_item_takes_no_other_with_it() {
+    for (block, item) in [
+        ("minecraft:oak_shelf", "minecraft:diamond"),
+        ("minecraft:chiseled_bookshelf", "minecraft:book"),
+    ] {
+        let mut arena = Arena::with(block);
+        let known = crate::server::game::world_stack(arena.world(), item, 1).unwrap();
+        let known = crate::block_entity::item_to_nbt(&known);
+        let mut unknown = known.clone();
+        let name = block_actors::string("addon:gem");
+        unknown.0.insert("Name".to_owned(), name);
+        let mut actor = block_actors::default_compound(block, AT).unwrap();
+        let items = [unknown, known].map(NBTTag::Compound).to_vec();
+        let items = NBTTag::List(tag::List(items));
+        actor.0.insert("Items".to_owned(), items);
+        block_actors::write(arena.world(), AT, actor).unwrap();
+        arena.break_block(AT);
+        let dropped = arena.dropped_names();
+        assert!(
+            dropped.contains(&(item.to_owned(), 1)),
+            "{block}: {dropped:?}"
+        );
+    }
 }

@@ -42,6 +42,8 @@ pub struct StationContext<'a> {
     pub new_maps: u32,
     /// The level of the beacon the player has open, 0 for none.
     pub beacon_level: u8,
+    /// The offers of the trader whose screen is open.
+    pub offers: Option<&'a [crate::server::game::trading::OpenOffer]>,
 }
 
 /// Inputs that make nothing, and anvil work the player cannot pay for.

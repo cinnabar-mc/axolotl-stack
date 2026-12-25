@@ -38,7 +38,8 @@ use crate::world::weather::WeatherLevels;
 const FOX: &str = "minecraft:fox";
 const CHICKEN: &str = "minecraft:chicken";
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
-const FAR: DVec3 = DVec3::new(-24.5, SURFACE, -24.5);
+/// Within the 32 blocks of [`GROUND`] beyond which a mob despawns by chance.
+const FAR: DVec3 = DVec3::new(-20.5, SURFACE, -20.5);
 const NOON: i64 = 6_000;
 const PLAYER: Uuid = Uuid::from_u128(0x3333);
 

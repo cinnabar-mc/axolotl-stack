@@ -46,6 +46,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::block_drops::{as_own, pop_resource, popped_drops};
+use super::client_packets::permissions::may_hurt;
 use super::containers;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Velocity};
@@ -61,6 +62,7 @@ use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::collision::Aabb;
+use crate::server::game::vibration::{GameEvent, Vibration, emit};
 use crate::world::rules::{Difficulty, GameRules};
 
 mod cells;
@@ -506,6 +508,13 @@ fn targets(world: &mut World, blast: &Blast) -> Vec<Target> {
     for (entity, position, body) in mobs.iter(world) {
         out.push(Target::mob(entity, position.0, body));
     }
+    // Actors are only looked for in a cube around the blast (one block over its
+    // reach: Java Edition's). A dragon is so wide that its feet less half its width
+    // can be in reach and its box far above that: BDS 1.26.51 does not hurt it then
+    // (`entity/dragon/testdata/bds-1.26.51-crystal-loss.json`).
+    let cube = DVec3::splat(blast.reach() + 1.0);
+    let cube = Aabb::new(blast.damage_centre - cube, blast.damage_centre + cube);
+    out.retain(|target| cube.intersects(&target.aabb));
     let source = blast.source.map(|source| source.entity);
     out.retain(|target| {
         source != Some(target.entity)
@@ -557,6 +566,12 @@ pub(crate) fn explode(world: &mut World, blast: &Blast) {
     {
         blocks.retain(|&pos| world.block_at(pos).is_none_or(|state| !ids.is_tnt(state)));
     }
+    let heard = Vibration {
+        event: GameEvent::Explode,
+        at: blast.centre,
+        source: None,
+    };
+    emit(world, heard, None);
     hurt_actors(world, blast);
     take_paintings_down(world, blast);
     viewers::explosion(world, blast, &blocks);
@@ -639,12 +654,23 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
     for (target, seen) in targets.into_iter().zip(exposures) {
         let distance = target.distance(blast.damage_centre);
         let (hit, impact) = hit_for(world, blast, distance, seen);
+        // It spares whom the player who lit it may not hurt.
+        let lit = hit.attacker.filter(|_| hit.by_player);
+        if lit.is_some_and(|igniter| !may_hurt(world, igniter, target.entity)) {
+            continue;
+        }
         let resistance = if target.player {
             if !spares_players {
                 if hit.attacker == Some(target.entity) {
                     hurt::hurt_player_by_own_act(world, target.entity, &hit);
                 } else {
-                    hurt::hurt_player(world, target.entity, &hit);
+                    // Beds and anchors: a dragon respawn has no actor either, but
+                    // lights nothing.
+                    let extras = hurt::PlayerHit {
+                        by_bed: blast.source.is_none() && blast.causes_fire,
+                        ..Default::default()
+                    };
+                    hurt::apply_player_hit(world, target.entity, &hit, extras);
                 }
             }
             hurt::worn_knockback_resistance(world, target.entity)
@@ -903,6 +929,12 @@ pub(crate) fn prime_tnt(world: &mut World, pos: IVec3, event: Option<&str>) -> O
         SpawnCause::Spawned
     };
     if handle.is_none() {
+        let heard = Vibration {
+            event: GameEvent::PrimeFuse,
+            at: feet,
+            source: None,
+        };
+        emit(world, heard, None);
         viewers::fuse(world, feet);
     }
     let tnt = match spawn_mob(world, PRIMED_TNT.name(), feet, 0.0, cause) {

@@ -4,16 +4,17 @@
 use unastar_data::actor_identifiers::ActorType;
 
 use super::constants::{
-    ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
-    BAT_REST_CHANCE, BAT_WAKE_RANGE, BEAM_TICKS, BLAZE_FALL_DRAG, BLAZE_HOVER,
-    CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER, CRAWLER_EYE_HEIGHT_RATIO,
-    DEFAULT_AMBIENT_SOUND_INTERVAL, ELDER_BEAM_TICKS, FOX_SAFE_FALL_BONUS,
-    GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
+    ALLAY_DANCE, ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER,
+    BAT_FLIGHT_VERTICAL_FACTOR, BAT_REST_CHANCE, BAT_WAKE_RANGE, BEAM_TICKS, BLAZE_FALL_DRAG,
+    BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER,
+    CRAWLER_EYE_HEIGHT_RATIO, DEFAULT_AMBIENT_SOUND_INTERVAL, ELDER_BEAM_TICKS,
+    FOX_SAFE_FALL_BONUS, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
     MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
     MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
-    NO_FALL_DAMAGE_MULTIPLIER, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN, VEX_ARRIVAL_SLOWDOWN,
-    VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y,
-    WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN,
+    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
+    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
+    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -114,9 +115,33 @@ pub struct NativeTraits {
     pub throws_target: bool,
     /// The guardian classes: see [`GuardianClass`].
     pub guardian: Option<GuardianClass>,
+    /// The allay class: see `mob::life::allay`.
+    pub allay: bool,
+    /// The class dances to jukeboxes (`mob::life::dancing`).
+    pub dance: Option<DanceClass>,
+    /// The parrot class imitates mobs near it (`mob::life::imitation`).
+    pub imitates: bool,
+    /// The happy ghast class heals by itself (`mob::life::happy_ghast`).
+    pub happy_ghast: bool,
+    /// The class lives in a shell on the side of a block (`mob::life::shulker`).
+    pub shell: bool,
+    /// Gravity does not move the class although its summon carries
+    /// `HAS_GRAVITY`: the shulker, whose summon alone among the living has no
+    /// spawn velocity either, and the end crystal (provisional).
+    pub floats: bool,
     /// Where the class sees from, as a share of its box height
     /// (`mob::ai::sensing`).
     pub eye_height_ratio: f64,
+}
+
+/// How a class dances to a jukebox.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DanceClass {
+    /// How far from the middle of the jukebox its feet may be.
+    pub range: f64,
+    /// It joins a disc that is already playing, not only one put in beside
+    /// it.
+    pub joins_late: bool,
 }
 
 /// The share of its box height the class's eyes sit at.
@@ -313,6 +338,16 @@ impl NativeTraits {
             _ => None,
         };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
+        let allay = matches!(actor_type, ActorType::Allay);
+        let imitates = matches!(actor_type, ActorType::Parrot);
+        let happy_ghast = matches!(actor_type, ActorType::HappyGhast);
+        let dance = match actor_type {
+            ActorType::Allay => Some(ALLAY_DANCE),
+            ActorType::Parrot => Some(PARROT_DANCE),
+            _ => None,
+        };
+        let shell = matches!(actor_type, ActorType::Shulker);
+        let floats = matches!(actor_type, ActorType::Shulker | ActorType::EnderCrystal);
         let eye_height_ratio = eye_height_ratio(actor_type);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
@@ -389,6 +424,12 @@ impl NativeTraits {
                 witch,
                 throws_target,
                 guardian,
+                allay,
+                dance,
+                imitates,
+                happy_ghast,
+                shell,
+                floats,
                 eye_height_ratio,
             },
             _ => Self {
@@ -399,14 +440,18 @@ impl NativeTraits {
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
-                    // The breeze's is measured (its BDS 1.26.51 summon), as is
-                    // the bee's.
+                    // Those of the bee, the breeze, the ender dragon, the happy
+                    // ghast and the parrot are measured (their BDS 1.26.51
+                    // summons).
                     ActorType::Bee
                     | ActorType::Blaze
                     | ActorType::Breeze
                     | ActorType::CopperGolem
+                    | ActorType::EnderDragon
                     | ActorType::Ghast
+                    | ActorType::HappyGhast
                     | ActorType::IronGolem
+                    | ActorType::Parrot
                     | ActorType::SnowGolem => NO_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Cat | ActorType::Ocelot => CAT_FALL_DAMAGE_MULTIPLIER,
                     _ => 1.0,
@@ -438,6 +483,12 @@ impl NativeTraits {
                 witch,
                 throws_target,
                 guardian,
+                allay,
+                dance,
+                imitates,
+                happy_ghast,
+                shell,
+                floats,
                 eye_height_ratio,
             },
         }
@@ -452,6 +503,7 @@ impl AttackSounds {
                 | ActorType::Breeze
                 | ActorType::Ghast
                 | ActorType::Llama
+                | ActorType::Shulker
                 | ActorType::SnowGolem
                 | ActorType::TraderLlama
                 | ActorType::Wither
@@ -545,23 +597,35 @@ impl SpawnClass {
             | A::Allay
             | A::Bat
             | A::CopperGolem
+            // The mobs of the Nether but for skeletons and endermen, and the
+            // silverfish: only pack rules ask for light (provisional: BDS
+            // 1.26.51's own checks for them are not measured). Blazes and
+            // silverfish have no pack rule and come from spawners.
+            | A::Blaze
+            | A::Ghast
             | A::Hoglin
+            | A::MagmaCube
+            | A::Piglin
+            | A::Silverfish
+            | A::Strider
+            | A::ZombiePigman
             | A::Npc
             // Provisional: it spawns in any light (Minecraft Wiki).
             | A::SulfurCube
             | A::SnowGolem
-            // The strider's check is not measured: taken to be the plain
-            // mob's, its rule asks for lava (provisional). So is the camel
-            // husk's, whose rule asks for the dark.
+            // So are the checks of the camel husk and the pillager, whose rules
+            // ask for the dark (provisional).
             | A::CamelHusk
-            | A::Strider
+            | A::Pillager
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's, camel's, mooshroom's, polar bear's and turtle's
-            // checks are not measured: taken to be the animals' (provisional).
+            // The armadillo's, camel's, mooshroom's, parrot's, polar bear's and
+            // turtle's checks are not measured: taken to be the animals'
+            // (provisional).
             | A::Armadillo
             | A::Mooshroom
             | A::PolarBear
+            | A::Parrot
             | A::Turtle
             | A::Camel
             | A::Cat
@@ -603,12 +667,13 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
-            // The axolotl's, the dolphin's and the nautilus' checks are not
-            // measured: taken to be the fish's (provisional).
+            // The axolotl's, the dolphin's, the guardian's and the nautilus'
+            // checks are not measured: taken to be the fish's (provisional).
             A::Axolotl
             | A::Cod
             | A::Dolphin
             | A::GlowSquid
+            | A::Guardian
             | A::Nautilus
             | A::Pufferfish
             | A::Salmon

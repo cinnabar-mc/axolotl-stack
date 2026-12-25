@@ -44,12 +44,12 @@ const ANIMALS: [(&str, &str, f64, f64); 8] = [
     (RABBIT, "minecraft:carrot", 0.816_666_66 * 0.6, 0.6 * 0.4),
     (GOAT, "minecraft:wheat", 0.9, 0.9 * 0.5),
     (ARMADILLO, "minecraft:spider_eye", 0.7, 0.7 * 0.6),
-    (STRIDER, "minecraft:warped_fungus", 0.9, 0.9 * 0.5),
-    (CAMEL, "minecraft:cactus", 1.7, 2.11 * 0.45),
     // The cub's box is 0.72 at half its size.
     (FOX, "minecraft:sweet_berries", 0.6, 0.72 * 0.5),
     (PANDA, "minecraft:bamboo", 1.3, 1.3 * 0.4),
     (SNIFFER, "minecraft:torchflower_seeds", 1.9, 1.9 * 0.45),
+    (STRIDER, "minecraft:warped_fungus", 0.9, 0.9 * 0.5),
+    (CAMEL, "minecraft:cactus", 1.7, 2.11 * 0.45),
 ];
 
 /// What `loot_tables/entities/fox_equipment.json` gives a fox.
@@ -411,8 +411,8 @@ fn wild_animals_die_as_their_definitions_say() {
                     assert!(FOX_ITEMS.contains(&drop.as_str()), "{drop}");
                 }
             }
-            PANDA => assert_eq!(Vec::from_iter(drops), ["minecraft:bamboo"]),
             STRIDER => assert_eq!(Vec::from_iter(drops), ["minecraft:string"]),
+            PANDA => assert_eq!(Vec::from_iter(drops), ["minecraft:bamboo"]),
             _ => assert!(drops.is_empty(), "{identifier}: {drops:?}"),
         }
     }

@@ -20,12 +20,14 @@ use thiserror::Error;
 use unastar_data::actor_components::body::{
     self, ActorDamageCause, ActorDefinitionTrigger, DealsDamage, DealsDamageMode, FilterSubject,
 };
-use unastar_rules::filter::Filter;
+use unastar_rules::filter::{BuiltinTest, Filter};
 
-use super::block_filter::block_filter;
-use super::common::{FilterError, insert};
+use super::common::{FilterError, filter_with, insert};
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use unastar_data::actor_components::FilterJson;
+
+/// The one value of the `has_damage` test a sensor answers: the hit kills.
+pub const HAS_DAMAGE_FATAL: &str = "fatal";
 
 /// Why a `minecraft:damage_sensor` body cannot be compiled.
 #[derive(Debug, Error)]
@@ -38,6 +40,8 @@ pub enum DamageSensorError {
     MixedTrigger,
     #[error("filter: {0}")]
     Filter(#[from] FilterError),
+    #[error("has_damage {0} is not implemented")]
+    HasDamage(String),
 }
 
 impl ComponentError for DamageSensorError {}
@@ -127,6 +131,19 @@ fn compile_trigger(t: body::DamageSensorTrigger) -> Result<SensorTrigger, Damage
         None => (t.filters, t.event.filter(|event| !event.is_empty())),
     };
     let filter = filters.as_ref().map(sensor_filter).transpose()?;
+    let mut unknown = None;
+    if let Some(filter) = &filter {
+        filter.for_each_test(&mut |test| {
+            if test.builtin() == Some(BuiltinTest::HasDamage)
+                && test.value.as_str() != Some(HAS_DAMAGE_FATAL)
+            {
+                unknown = Some(format!("{:?}", test.value));
+            }
+        });
+    }
+    if let Some(value) = unknown {
+        return Err(DamageSensorError::HasDamage(value));
+    }
     Ok(SensorTrigger {
         cause: (!matches!(t.cause, ActorDamageCause::All | ActorDamageCause::None))
             .then_some(t.cause),
@@ -148,7 +165,7 @@ fn compile_trigger(t: body::DamageSensorTrigger) -> Result<SensorTrigger, Damage
 /// skeleton given `minecraft:spring_trap` still took an `entity_attack` and
 /// a `fall` hit in full (`sweep.py ranged --items filters`).
 fn sensor_filter(json: &FilterJson) -> Result<Filter, FilterError> {
-    match block_filter(json) {
+    match filter_with(json, &[BuiltinTest::HasDamage, BuiltinTest::IsBlock]) {
         Err(FilterError::Diagnostics(diagnostics))
             if diagnostics.iter().all(|d| d.message == UNKNOWN_FILTER_KEY) =>
         {

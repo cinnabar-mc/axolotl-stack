@@ -251,7 +251,13 @@ fn replay(row: &Value, nether: bool) -> Result<(Vec<Change>, bool), Skip> {
         .bytes()
         .fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
     let mut liquids = Liquids::seeded(seed, super::LiquidStates::resolve(registry()).unwrap());
-    liquids.nether = nether;
+    let rules = unastar_data::dimensions::vanilla();
+    let rules = if nether {
+        &rules.nether
+    } else {
+        &rules.overworld
+    };
+    liquids.lava = rules.lava;
     let mut trace = Vec::new();
     let mut chunks = HashSet::new();
     for step in row[2].as_array().unwrap() {
@@ -693,8 +699,15 @@ fn harden_sheet(side: i32, block: &str, hardened: &str) {
             assert_eq!(grid.block_at(pos), Some(hardened), "{block} at {pos}");
         }
     }
+    // While powder hardens block by block, the water over it flows off the edge.
+    let sheet = IVec3::ZERO..IVec3::new(side, 1, side);
+    let in_sheet = |pos: &&IVec3| {
+        let at = **pos - CORNER;
+        at.cmpge(sheet.start).all() && at.cmplt(sheet.end).all()
+    };
+    let hardenings = grid.written.iter().filter(in_sheet).count();
     let blocks = usize::try_from(side * side).unwrap();
-    assert_eq!(grid.written.len(), blocks, "each block hardens once");
+    assert_eq!(hardenings, blocks, "each block hardens once");
 }
 
 /// Every lava block that hardens wakes the next one: 16,384 in a row here, up
@@ -818,11 +831,7 @@ fn a_bucket_of_water_beside_powder_hardens_it_and_viewers_are_told() {
     let concrete = id("minecraft:blue_concrete");
     set_block(world, powder, id("minecraft:blue_concrete_powder"), false);
     updates_of(&mut rx, powder);
-    assert!(super::place_source(
-        world,
-        powder + IVec3::X,
-        LiquidKind::Water
-    ));
+    assert!(super::place_source(world, powder + IVec3::X, LiquidKind::Water).is_some());
     assert_ne!(block_at(world, (8, 64, 8)), Some(concrete), "a tick later");
     let wire = crate::server::game::types::block_network_ids(world).to_wire(concrete);
     server.tick();
@@ -885,7 +894,7 @@ fn water_leaves_nothing_of_a_snow_layer() {
         let set = world.block_at(at);
         assert_ne!(set, Some(id("minecraft:air")), "{block}");
         let source = if poured { at } else { at + IVec3::X };
-        assert!(super::place_source(world, source, LiquidKind::Water));
+        assert!(super::place_source(world, source, LiquidKind::Water).is_some());
         let mut wet = false;
         for _ in 0..200 {
             server.tick();

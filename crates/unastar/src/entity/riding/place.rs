@@ -5,7 +5,8 @@
 //! valid position has room for the rider's box, ground at most [`MAX_DROP`]
 //! below, no lava, and a way to it from the mount's own space, so a ride
 //! never carries anyone through a wall or a roof. Which side is tried first
-//! is ours.
+//! is ours. With `on_top_center` the rider stands on the middle of the mount's
+//! box, or beside it where a ceiling leaves no room (ours).
 
 use glam::DVec3;
 
@@ -33,6 +34,13 @@ pub struct MountPlace {
     pub yaw: f32,
     pub width: f64,
     pub height: f64,
+    /// How far above its feet its seats are counted from: a player's from its
+    /// eyes, which are its position to clients. Its shoulders are authored 0.2
+    /// below that.
+    pub seat_rise: f64,
+    /// Its riders get off onto the middle of its top (`dismount_mode`
+    /// `on_top_center`).
+    pub top: bool,
 }
 
 /// Where a rider is put.
@@ -51,6 +59,15 @@ pub(crate) fn facing(yaw: f32) -> DVec3 {
 
 /// Where a rider with a box `width` by `height` that leaves `mount` goes.
 pub fn beside(blocks: &impl LayeredBlocks, mount: &MountPlace, width: f64, height: f64) -> Spot {
+    if mount.top {
+        let top = mount.feet + DVec3::Y * mount.height;
+        if !collides_with_blocks(blocks, Aabb::from_feet(top, width, height)) {
+            return Spot {
+                feet: top,
+                on_ground: true,
+            };
+        }
+    }
     // Between boxes, so a diagonal side is far enough too.
     let reach = (mount.width + width) / 2.0 + GAP;
     let ground = SIDES.iter().find_map(|side| {
@@ -90,6 +107,31 @@ pub fn beside(blocks: &impl LayeredBlocks, mount: &MountPlace, width: f64, heigh
     })
 }
 
+/// The feet of an actor `width` by `height` put on the ground straight below
+/// `feet`, or in the water there; `None` over lava and over nothing.
+pub fn ground_below(
+    blocks: &impl LayeredBlocks,
+    feet: DVec3,
+    width: f64,
+    height: f64,
+) -> Option<DVec3> {
+    let mut body = Aabb::from_feet(feet, width, height);
+    while body.min.y >= f64::from(blocks.build_range().start) {
+        match living_liquid(blocks, body) {
+            Some(LiquidKind::Water) => return Some(body.feet()),
+            Some(LiquidKind::Lava) => return None,
+            None => {}
+        }
+        let moved = move_aabb(blocks, body, DVec3::NEG_Y, 0.0, false);
+        body = moved.aabb;
+        if moved.on_ground {
+            let burns = living_liquid(blocks, body) == Some(LiquidKind::Lava);
+            return (!burns).then(|| body.feet());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,6 +145,8 @@ mod tests {
         yaw: 0.0,
         width: 0.9,
         height: 0.9,
+        seat_rise: 0.0,
+        top: false,
     };
 
     /// The feet of a player that leaves `mount`.

@@ -114,6 +114,23 @@ pub(super) fn read_list<const N: usize>(
     Some(slots)
 }
 
+/// What can be read of the `Items` of `actor`, a block that goes: an item of an
+/// add-on or another version takes none of the others with it.
+pub(super) fn readable(world: &World, actor: &tag::Compound) -> Vec<ItemStack> {
+    let (Some(NBTTag::List(list)), Some(items), Some(blocks)) = (
+        actor.0.get("Items"),
+        world.get_resource::<ItemRegistryResource>(),
+        world.get_resource::<BlockRegistryResource>(),
+    ) else {
+        return Vec::new();
+    };
+    let stacks = list.0.iter().filter_map(|entry| match entry {
+        NBTTag::Compound(entry) => item_from_nbt(entry, &items.0, &blocks.0),
+        _ => None,
+    });
+    stacks.filter(|stack| !stack.is_empty()).collect()
+}
+
 /// The list [`read_list`] reads: every place in its order, empty ones too.
 pub(super) fn list(held: &[ItemStack]) -> NBTTag {
     let entries = held
@@ -353,6 +370,6 @@ pub(crate) fn unpowered(world: &mut World, pos: IVec3) {
 /// The shelf at `pos` is about to go; what it held.
 pub(super) fn breaking(world: &mut World, pos: IVec3) -> Vec<ItemStack> {
     leave(world, pos);
-    let held = slots(world, pos).into_iter().flatten();
-    held.filter(|stack| !stack.is_empty()).collect()
+    let actor = block_actors::read(world, pos);
+    actor.map_or_else(Vec::new, |actor| readable(world, &actor))
 }

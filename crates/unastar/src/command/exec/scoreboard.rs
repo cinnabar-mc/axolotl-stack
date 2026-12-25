@@ -34,6 +34,7 @@
 //! data ([`crate::world::scoreboard::sync_score_tags`]).
 
 use crate::command::args::Operation;
+use crate::command::context::entity_name;
 use crate::command::prelude::*;
 use crate::entity::components::Player;
 use crate::entity::mob::MobKind;
@@ -413,12 +414,15 @@ fn holders(
 /// [`OFFLINE_PLAYER_NAME`].
 fn holder_name(ctx: &CommandContext<'_>, holder: &ScoreHolder) -> String {
     match holder {
-        ScoreHolder::Entity(entity) if ctx.world.get::<Player>(*entity).is_some() => {
-            ctx.name(*entity)
+        ScoreHolder::Entity(actor) => {
+            let world = actor.world(ctx.world).unwrap_or(ctx.world);
+            if world.get::<Player>(actor.entity()).is_some() {
+                return entity_name(world, actor.entity());
+            }
+            super::visuals::runtime_id(world, actor.entity())
+                .unwrap_or_default()
+                .to_string()
         }
-        ScoreHolder::Entity(entity) => super::visuals::runtime_id(ctx.world, *entity)
-            .unwrap_or_default()
-            .to_string(),
         ScoreHolder::Fake(name) => name.clone(),
         ScoreHolder::UnloadedActor(id) => id.to_string(),
         ScoreHolder::OfflinePlayer(_) => OFFLINE_PLAYER_NAME.to_owned(),
@@ -434,10 +438,10 @@ pub const OFFLINE_PLAYER_NAME: &str = "commands.scoreboard.players.offlinePlayer
 /// Sets a score and sends it when the objective is shown.
 fn set_score(ctx: &mut CommandContext<'_>, holder: &ScoreHolder, objective: &str, value: i32) {
     // The scores of a mob that unloads or dies stay under its unique id.
-    if let ScoreHolder::Entity(entity) = holder
-        && ctx.world.get::<MobKind>(*entity).is_some()
+    if let ScoreHolder::Entity(actor) = holder
+        && ctx.get::<MobKind>(*actor).is_some()
     {
-        crate::entity::mob::persistence::unique_id(ctx.world, *entity);
+        ctx.at(*actor, crate::entity::mob::persistence::unique_id);
     }
     let id = board_mut(ctx).set_score(holder, objective, value);
     if shown(ctx, objective)
@@ -814,9 +818,10 @@ fn change_entry(
                 fake_player_name: name.as_str().into(),
             })
         }
-        ScoreHolder::Entity(entity) => {
-            let unique_id = super::visuals::runtime_id(world, *entity).unwrap_or(-1);
-            if world.get::<Player>(*entity).is_some() {
+        ScoreHolder::Entity(actor) => {
+            let world = actor.world(world).unwrap_or(world);
+            let unique_id = super::visuals::runtime_id(world, actor.entity()).unwrap_or(-1);
+            if world.get::<Player>(actor.entity()).is_some() {
                 SetScorePacketScoreInfoItem::ChangePlayerScore(ChangePlayerScorejson {
                     action: "changeplayer".into(),
                     scoreboard_id,
@@ -862,7 +867,8 @@ mod tests {
             .into_iter()
             .find(|c| c.type_id == "minecraft:cow")
             .expect("the cow")
-            .entity;
+            .actor
+            .entity();
         let id = h
             .world()
             .get::<crate::entity::mob::persistence::MobUniqueId>(cow)

@@ -1,5 +1,5 @@
 //! What a dispenser does with items that act on the world in front as a player's
-//! would: spawn eggs, buckets with a mob, honeycomb, glass bottles, and what
+//! would: spawn eggs, honeycomb, glass bottles, and what
 //! lights a candle or a campfire.
 //!
 //! None of it is recorded on BDS 1.26.51; it follows public references of both
@@ -11,7 +11,7 @@ use super::{Fired, Shot, Used, in_world};
 use crate::entity::mob::interaction::interact;
 use crate::item::ItemStack;
 use crate::registry::block::LiquidKind;
-use crate::server::game::item_use::{fish_bucket, on_block};
+use crate::server::game::item_use::on_block;
 use crate::server::game::items::world_stack;
 
 /// What `stack` does; `None` for an item that is none of this module's.
@@ -22,13 +22,6 @@ pub(super) fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Option<F
     }
     let done = if interact::spawn_egg_actor(item).is_some() {
         interact::hatch_dispensed(world, item, shot.front)
-    } else if fish_bucket::is_fish_bucket(item) {
-        let bucket = world_stack(world, "minecraft:bucket", 1)?;
-        return Some(if fish_bucket::pour(world, stack, &[shot.front]) {
-            Used::leaving(bucket).into()
-        } else {
-            Fired::Popped
-        });
     } else if item == "minecraft:honeycomb" {
         on_block::wax_at(world, shot.front)
     } else {

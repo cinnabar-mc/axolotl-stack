@@ -15,20 +15,28 @@
 
 use bevy_ecs::prelude::*;
 
+use crate::dimension::{ActorRef, Dimension};
 pub use crate::storage::level::records::StoredScoreboard;
 use crate::storage::level::records::{StoredDisplay, StoredIdentity, StoredObjective};
 
 /// Whose score it is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ScoreHolder {
-    /// A player or another actor in the world.
-    Entity(Entity),
+    /// A player or another actor that is loaded, in whatever dimension.
+    Entity(ActorRef),
     /// A name with no entity behind it.
     Fake(String),
     /// A player who is not online, by its [`PlayerUniqueId`].
     OfflinePlayer(i64),
     /// An actor that is not loaded, by its saved unique id.
     UnloadedActor(i64),
+}
+
+impl ScoreHolder {
+    /// `entity` of `world`.
+    pub fn of(world: &World, entity: Entity) -> Self {
+        Self::Entity(ActorRef::of(world, entity))
+    }
 }
 
 /// The id a player's scores are saved under: BDS's player `UniqueID`, kept in
@@ -181,29 +189,29 @@ impl Scoreboard {
         id
     }
 
-    /// A player joined or an actor loaded: the stored holder becomes `entity`
+    /// A player joined or an actor loaded: the stored holder becomes `actor`
     /// and keeps its scoreboard id and scores.
-    pub fn bind(&mut self, stored: &ScoreHolder, entity: Entity) {
+    pub fn bind(&mut self, stored: &ScoreHolder, actor: ActorRef) {
         if let Some((_, holder)) = self.holders.iter_mut().find(|(_, h)| h == stored) {
-            *holder = ScoreHolder::Entity(entity);
+            *holder = ScoreHolder::Entity(actor);
         }
     }
 
-    /// `entity` left the world: its scores stay under `stored`.
-    pub fn unbind(&mut self, entity: Entity, stored: ScoreHolder) {
-        let held = ScoreHolder::Entity(entity);
+    /// `actor` left the world: its scores stay under `stored`.
+    pub fn unbind(&mut self, actor: ActorRef, stored: ScoreHolder) {
+        let held = ScoreHolder::Entity(actor);
         if let Some((_, holder)) = self.holders.iter_mut().find(|(_, h)| *h == held) {
             *holder = stored;
         }
     }
 
     /// The scoreboard as the `scoreboard` record stores it. `identity` gives
-    /// the stored identity of an entity holder, `None` for an entity that is
-    /// not saved (its scores are left out, as its entity will not come back).
+    /// the stored identity of an actor, `None` for one that is not saved (its
+    /// scores are left out, as it will not come back).
     /// Holders without a score are left out, as BDS does.
     pub fn to_stored(
         &self,
-        mut identity: impl FnMut(Entity) -> Option<StoredIdentity>,
+        mut identity: impl FnMut(ActorRef) -> Option<StoredIdentity>,
     ) -> StoredScoreboard {
         let mut entries = Vec::new();
         for (id, holder) in &self.holders {
@@ -211,7 +219,7 @@ impl Scoreboard {
                 continue;
             }
             let stored = match holder {
-                ScoreHolder::Entity(entity) => identity(*entity),
+                ScoreHolder::Entity(actor) => identity(*actor),
                 ScoreHolder::Fake(name) => Some(StoredIdentity::Fake(name.clone())),
                 ScoreHolder::OfflinePlayer(player) => Some(StoredIdentity::Player(*player)),
                 ScoreHolder::UnloadedActor(actor) => Some(StoredIdentity::Entity(*actor)),
@@ -348,6 +356,15 @@ impl Scoreboard {
         objective.scores.len() != before
     }
 
+    /// Removes every score of `holder`.
+    pub fn reset_scores(&mut self, holder: &ScoreHolder) {
+        if let Some(id) = self.id_of(holder) {
+            for objective in &mut self.objectives {
+                objective.scores.retain(|(held, _)| *held != id);
+            }
+        }
+    }
+
     /// The holder's scores, in objective order.
     pub fn scores_of(&self, holder: &ScoreHolder) -> Vec<(&Objective, i32)> {
         let Some(id) = self.id_of(holder) else {
@@ -398,12 +415,12 @@ impl Scoreboard {
 /// The score shown under a player's name: `"<score> <display name>"` of the
 /// objective in the `belowname` slot, or empty when the slot is clear or the
 /// player has no score there.
-pub fn score_tag(scoreboard: &Scoreboard, player: Entity) -> String {
+pub fn score_tag(scoreboard: &Scoreboard, player: &ScoreHolder) -> String {
     scoreboard
         .display(DisplaySlot::BelowName)
         .and_then(|display| scoreboard.objective(&display.objective))
         .and_then(|objective| {
-            let score = scoreboard.score(&ScoreHolder::Entity(player), &objective.name)?;
+            let score = scoreboard.score(player, &objective.name)?;
             Some(format!("{score} {}", objective.display_name))
         })
         .unwrap_or_default()
@@ -433,7 +450,7 @@ pub fn sync_score_tags(world: &mut World) {
     for player in players {
         let tag = world
             .get_resource::<Scoreboard>()
-            .map(|scoreboard| score_tag(scoreboard, player))
+            .map(|scoreboard| score_tag(scoreboard, &ScoreHolder::of(world, player)))
             .unwrap_or_default();
         if world
             .get::<SentScoreTag>(player)
@@ -466,14 +483,23 @@ pub fn sync_score_tags(world: &mut World) {
     }
 }
 
+/// `entity` in the world an observer runs in.
+fn actor(dimension: Option<Res<Dimension>>, entity: Entity) -> ActorRef {
+    ActorRef::new(dimension.as_deref().copied().unwrap_or_default(), entity)
+}
+
 /// Observer: a player came online with its saved id; it gets its scores back.
 pub fn player_joined(
     added: On<Insert, PlayerUniqueId>,
     ids: Query<&PlayerUniqueId>,
+    dimension: Option<Res<Dimension>>,
     board: Option<ResMut<Scoreboard>>,
 ) {
     if let (Ok(id), Some(mut board)) = (ids.get(added.entity), board) {
-        board.bind(&ScoreHolder::OfflinePlayer(id.0), added.entity);
+        board.bind(
+            &ScoreHolder::OfflinePlayer(id.0),
+            actor(dimension, added.entity),
+        );
     }
 }
 
@@ -481,10 +507,14 @@ pub fn player_joined(
 pub fn player_left(
     replaced: On<Replace, PlayerUniqueId>,
     ids: Query<&PlayerUniqueId>,
+    dimension: Option<Res<Dimension>>,
     board: Option<ResMut<Scoreboard>>,
 ) {
     if let (Ok(id), Some(mut board)) = (ids.get(replaced.entity), board) {
-        board.unbind(replaced.entity, ScoreHolder::OfflinePlayer(id.0));
+        board.unbind(
+            actor(dimension, replaced.entity),
+            ScoreHolder::OfflinePlayer(id.0),
+        );
     }
 }
 
@@ -492,10 +522,14 @@ pub fn player_left(
 pub fn actor_loaded(
     added: On<Insert, crate::entity::mob::persistence::MobUniqueId>,
     ids: Query<&crate::entity::mob::persistence::MobUniqueId>,
+    dimension: Option<Res<Dimension>>,
     board: Option<ResMut<Scoreboard>>,
 ) {
     if let (Ok(id), Some(mut board)) = (ids.get(added.entity), board) {
-        board.bind(&ScoreHolder::UnloadedActor(id.0), added.entity);
+        board.bind(
+            &ScoreHolder::UnloadedActor(id.0),
+            actor(dimension, added.entity),
+        );
     }
 }
 
@@ -504,10 +538,14 @@ pub fn actor_loaded(
 pub fn actor_unloaded(
     replaced: On<Replace, crate::entity::mob::persistence::MobUniqueId>,
     ids: Query<&crate::entity::mob::persistence::MobUniqueId>,
+    dimension: Option<Res<Dimension>>,
     board: Option<ResMut<Scoreboard>>,
 ) {
     if let (Ok(id), Some(mut board)) = (ids.get(replaced.entity), board) {
-        board.unbind(replaced.entity, ScoreHolder::UnloadedActor(id.0));
+        board.unbind(
+            actor(dimension, replaced.entity),
+            ScoreHolder::UnloadedActor(id.0),
+        );
     }
 }
 

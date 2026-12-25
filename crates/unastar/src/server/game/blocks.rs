@@ -11,8 +11,10 @@ use tracing::{debug, trace};
 use super::client_packets::permissions::{Ability, may};
 use super::nature::zones;
 use super::packet_queues::{BlockAction, BlockPacketQueue};
+use super::vibration::{GameEvent, caused_by, to_block};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{BreakingState, PlayerSession, PlayerUuid};
+use crate::item::ItemStack;
 use crate::protection::{Exploit, Protection, report};
 use crate::registry::block::BlockId;
 use crate::world::chunk::blocks;
@@ -20,6 +22,7 @@ use crate::world::ecs::{BlockBroadcastEvent, BlockChanged, ChunkManager, ChunkVi
 use crate::world::ecs::{world_to_chunk_coords, world_to_local_coords};
 use jolyne::valentine::types::{BlockPos, EnumsPlayerActionType, Vec3};
 use jolyne::valentine::{LevelEventPacket, McpePacket};
+use unastar_rules::ids::Enchantment;
 
 // LevelEvent ids, carried as canonical i32 values (the names gophertunnel and
 // Dragonfly use).
@@ -169,8 +172,10 @@ fn process_auth_input_block_actions(
                     });
                 }
                 let hit = IVec3::new(position.0, position.1, position.2);
-                if super::utility::punched(world, player_entity, hit) {
-                    trace!(pos = ?position, "The hit took what the block held");
+                if super::utility::punched(world, player_entity, hit)
+                    || super::dragon_egg::punched(world, player_entity, hit)
+                {
+                    trace!(pos = ?position, "The hit took what the block held, or an egg away");
                 } else if !creative {
                     super::block_update::stepped::touched(world, hit);
                     start_breaking(world, player_entity, position, face);
@@ -183,7 +188,16 @@ fn process_auth_input_block_actions(
             EnumsPlayerActionType::Crackblock | EnumsPlayerActionType::Continuedestroyblock
                 if !creative =>
             {
-                continue_breaking(world, player_entity, position, face);
+                // A break that goes on to an egg begins there.
+                let begins = world
+                    .get::<BreakingState>(player_entity)
+                    .is_none_or(|breaking| breaking.position != Some(position));
+                let hit = IVec3::new(position.0, position.1, position.2);
+                if begins && super::dragon_egg::punched(world, player_entity, hit) {
+                    trace!(pos = ?position, "The break that went on took an egg away");
+                } else {
+                    continue_breaking(world, player_entity, position, face);
+                }
             }
             EnumsPlayerActionType::Abortdestroyblock => {
                 debug!(pos = ?position, "Break aborted");
@@ -540,19 +554,23 @@ fn broadcast_level_event(
     }
 }
 
+/// Whether the chunk of `block` is loaded.
+pub(crate) fn chunk_loaded(world: &World, block: IVec3) -> bool {
+    let (cx, cz) = world_to_chunk_coords(block.x, block.z);
+    world
+        .get_resource::<ChunkManager>()
+        .is_some_and(|chunks| chunks.contains_coords(cx, cz))
+}
+
 /// Runtime id of the block at `position`; `None` outside the world or an unloaded chunk.
 pub(crate) fn block_at(world: &World, position: (i32, i32, i32)) -> Option<u32> {
     let (x, y, z) = position;
-    if !(crate::world::chunk::MIN_Y
-        ..crate::world::chunk::MIN_Y + i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16)
-        .contains(&y)
-    {
+    let chunks = world.get_resource::<ChunkManager>()?;
+    if !chunks.build_range().contains(&y) {
         return None;
     }
     let (cx, cz) = world_to_chunk_coords(x, z);
-    let chunk = world
-        .get_resource::<ChunkManager>()?
-        .get_by_coords(cx, cz)?;
+    let chunk = chunks.get_by_coords(cx, cz)?;
     let (x, y, z) = world_to_local_coords(x, y, z);
     Some(
         world
@@ -798,6 +816,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
                 });
             let held_item = held_item(world, *entity).map(|stack| stack.item_id().to_owned());
             set_block(world, pos, *block_id, false);
+            to_block(world, pos, *block_id, GameEvent::BlockPlace, Some(*entity));
             if let Some((above, upper_state)) = upper {
                 set_block(world, above, upper_state, false);
             }
@@ -1119,6 +1138,13 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     }
 
     super::falling::schedule_gravity_checks(world, IVec3::new(x, y, z));
+    to_block(
+        world,
+        IVec3::new(x, y, z),
+        original_block_id,
+        GameEvent::BlockDestroy,
+        Some(breaking_player),
+    );
     crate::entity::mob::life::block_sensor::broken_by_player(
         world,
         breaking_player,
@@ -1140,7 +1166,6 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
 
     // Survival breaks drop the block's items as real item entities and wear
     // the tool.
-    let mut melts = false;
     let mut primes = false;
     if original_block_id != *blocks::AIR
         && !world
@@ -1148,7 +1173,6 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
             .is_some_and(|mode| mode.instant_break())
     {
         let tool = held_item(world, breaking_player);
-        melts = leaves_water(world, IVec3::new(x, y, z), original_block_id, tool.as_ref());
         held.broken_with(world, tool.as_ref());
         primes = super::explosion::goes_off_broken(world, original_block_id);
         if !primes && !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
@@ -1173,6 +1197,10 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
             tool.as_ref(),
         );
         wear_held_tool(world, breaking_player, original_block_id);
+        let silk = |tool: &ItemStack| tool.enchantment_level(Enchantment::SilkTouch) > 0;
+        if !tool.as_ref().is_some_and(silk) {
+            super::liquids::evaporate::ice_broke(world, IVec3::new(x, y, z), original_block_id);
+        }
         super::hunger::exhaust_player(world, breaking_player, |values| values.mine);
     }
     if let Some(broken) = broken {
@@ -1188,37 +1216,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     }
     // Neighbours react after the break itself (the other half of a door, a
     // torch that stood on the block).
-    if melts {
-        set_block(world, IVec3::new(x, y, z), BlockId::WATER.0, false);
-    } else {
-        super::block_update::world_changed(world, IVec3::new(x, y, z), false);
-    }
-}
-
-/// Whether ice of `state` that a player mined with `tool` at `pos` leaves water:
-/// over ground or a liquid, not by Silk Touch (Java Edition; not measured on
-/// BDS).
-fn leaves_water(
-    world: &World,
-    pos: IVec3,
-    state: u32,
-    tool: Option<&crate::item::ItemStack>,
-) -> bool {
-    use unastar_rules::ids::Enchantment;
-    let Some(registry) = world.get_resource::<super::types::BlockRegistryResource>() else {
-        return false;
-    };
-    let is_ice = matches!(
-        registry.0.block_id(state),
-        Some(BlockId::ICE | BlockId::FROSTED_ICE)
-    );
-    let below = pos - IVec3::Y;
-    is_ice
-        && tool.is_none_or(|tool| tool.enchantment_level(Enchantment::SilkTouch) == 0)
-        && block_at(world, (below.x, below.y, below.z)).is_some_and(|state| {
-            registry.0.liquid_state(state).is_some()
-                || !super::placement::placed_boxes(&registry.0, below, state).is_empty()
-        })
+    super::block_update::world_changed(world, IVec3::new(x, y, z), false);
 }
 
 /// What a break shows its viewers right away: the destroy particles (whose
@@ -1558,8 +1556,13 @@ fn interact_with_block(
     super::signs::used(world, entity, clicked, held_id.as_deref())
         .or_else(|| super::flower_pots::used(world, entity, clicked, face))
         .or_else(|| super::operator_blocks::used(world, entity, clicked))
-        .or_else(|| super::block_use::used(world, entity, clicked))
-        .or_else(|| super::utility::used(world, entity, clicked, (face, point)))
+        .or_else(|| {
+            caused_by(world, entity, |world| {
+                super::block_use::used(world, entity, clicked)
+                    .or_else(|| super::dragon_egg::used(world, clicked))
+                    .or_else(|| super::utility::used(world, entity, clicked, (face, point)))
+            })
+        })
         .or_else(|| crate::entity::mob::interaction::leash::use_fence(world, entity, clicked))
         .or_else(|| crate::entity::player_life::sleep::used(world, entity, clicked))
 }
@@ -1705,6 +1708,18 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
     super::block_update::world_changed(world, pos, true);
 }
 
+/// [`set_block`] over whatever is there: what a block gone this way held (a
+/// chest, a furnace, a lectern) falls as items, the block itself drops nothing.
+pub(crate) fn replace_block(world: &mut World, pos: IVec3, block_runtime_id: u32) {
+    let broken = super::containers::breaking(world, pos);
+    let held = super::utility::breaking(world, pos);
+    set_block(world, pos, block_runtime_id, false);
+    if let Some(broken) = broken {
+        super::containers::drop_contents(world, pos, broken);
+    }
+    held.spill(world, pos);
+}
+
 /// [`set_block`] as a command writes a block (`/setblock`): only the block
 /// layer is sent, even when the liquid layer changed. BDS 1.26.51 sends no
 /// liquid-layer update when a command sets a block that keeps water into
@@ -1713,6 +1728,7 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
 /// block brings into a dry place is sent: the client cannot know of it.
 pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_id: u32) {
     let block_runtime_id = super::liquids::soaked_state(world, pos, block_runtime_id);
+    let block_runtime_id = super::liquids::evaporate::dried(world, pos, block_runtime_id);
     let was_dry = is_dry(world, pos);
     let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
         return;
@@ -1749,6 +1765,7 @@ pub(crate) fn write_block_by_command(
     block_runtime_id: u32,
     flags: u32,
 ) {
+    let block_runtime_id = super::liquids::evaporate::dried(world, pos, block_runtime_id);
     let was_dry = is_dry(world, pos);
     let stored = store_block_flagged(world, pos, block_runtime_id, true, flags);
     if stored.is_some_and(|stored| stored.layer.is_some()) && was_dry {
@@ -1777,6 +1794,7 @@ pub(crate) fn queue_update(world: &mut World, pos: IVec3, layer: u8, flags: u32)
 /// [`set_block`] without block updates: store the block, broadcast it and
 /// schedule gravity checks.
 pub(crate) fn write_block(world: &mut World, pos: IVec3, block_runtime_id: u32, place_sound: bool) {
+    let block_runtime_id = super::liquids::evaporate::dried(world, pos, block_runtime_id);
     let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
         return;
     };
@@ -1866,6 +1884,10 @@ fn store_block_flagged(
 
     let chunk_entity = {
         let chunk_manager = world.get_resource::<ChunkManager>()?;
+        // Nothing is stored or shown above or below the dimension's blocks.
+        if !chunk_manager.build_range().contains(&y) {
+            return None;
+        }
         chunk_manager.get_by_coords(cx, cz)
     };
 
@@ -2002,9 +2024,14 @@ pub(crate) fn store_layer(world: &mut World, pos: IVec3, state: u32) -> Option<E
     let mut data = world.get_mut::<crate::world::ecs::ChunkData>(chunk)?;
     let block = data.inner.get_block(x, y, z);
     data.inner.set_block_layers(x, y, z, block, Some(state));
+    let by_itself = world.contains_resource::<crate::world::ecs::ByItself>();
     if let Some(mut flags) = world.get_mut::<crate::world::ecs::ChunkStateFlags>(chunk) {
         // No `BlockChanged` marks the chunk for saving: the block is the same.
-        flags.mark_dirty();
+        if by_itself {
+            flags.mark_changed_by_itself();
+        } else {
+            flags.mark_dirty();
+        }
         flags.mark_needs_rebroadcast();
     }
     Some(chunk)
@@ -2013,16 +2040,12 @@ pub(crate) fn store_layer(world: &mut World, pos: IVec3, state: u32) -> Option<E
 /// The liquid-layer block at `pos` (air when empty); `None` outside the
 /// world or in an unloaded chunk.
 pub(crate) fn layer_at(world: &World, pos: IVec3) -> Option<u32> {
-    if !(crate::world::chunk::MIN_Y
-        ..crate::world::chunk::MIN_Y + i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16)
-        .contains(&pos.y)
-    {
+    let chunks = world.get_resource::<ChunkManager>()?;
+    if !chunks.build_range().contains(&pos.y) {
         return None;
     }
     let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
-    let chunk = world
-        .get_resource::<ChunkManager>()?
-        .get_by_coords(cx, cz)?;
+    let chunk = chunks.get_by_coords(cx, cz)?;
     let (x, y, z) = world_to_local_coords(pos.x, pos.y, pos.z);
     Some(
         world
@@ -2061,6 +2084,7 @@ fn break_loose(
     drops: fn(&mut World, u32) -> Vec<crate::item::ItemStack>,
 ) {
     break_particles(world, pos, state);
+    to_block(world, pos, state, GameEvent::BlockDestroy, None);
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
     write_block(world, pos, *blocks::AIR, false);
@@ -2162,6 +2186,7 @@ fn destroy(
         return;
     }
     break_particles(world, pos, original);
+    to_block(world, pos, original, GameEvent::BlockDestroy, None);
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
     clear(world);
@@ -2169,6 +2194,23 @@ fn destroy(
         super::block_drops::drop_block_items_as(world, pos, original, tool, held.own.as_ref());
     }
     destroyed(world, pos, original);
+    if let Some(broken) = broken {
+        super::containers::drop_contents(world, pos, broken);
+    }
+    held.spill(world, pos);
+    break_other_half(world, pos, original);
+    super::block_update::world_changed(world, pos, false);
+}
+
+/// Take away the block at `pos` as the ender dragon does: without its drops, but
+/// with what a container held.
+pub(crate) fn crush_block(world: &mut World, pos: IVec3) {
+    let Some(original) = block_at(world, (pos.x, pos.y, pos.z)) else {
+        return;
+    };
+    let broken = super::containers::breaking(world, pos);
+    let held = super::utility::breaking(world, pos);
+    write_block(world, pos, *blocks::AIR, false);
     if let Some(broken) = broken {
         super::containers::drop_contents(world, pos, broken);
     }

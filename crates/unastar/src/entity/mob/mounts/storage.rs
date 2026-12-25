@@ -16,6 +16,7 @@ use super::screen;
 use crate::entity::components::{ActorViewers, PlayerSession, Position, RuntimeId};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::{EquippableConfig, ItemMatcher, SelfEvent};
+use crate::entity::mob::gear::body::BodyGear;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::interaction::fire_self_event;
 use crate::entity::spawn_item_drop;
@@ -31,8 +32,11 @@ pub const BODY_SLOT: usize = 1;
 /// What a mount with `minecraft:is_chested` was given.
 const CHEST: &str = "minecraft:chest";
 
-/// The horse armour or carpet `mob` wears.
+/// The horse armour, carpet or harness `mob` wears.
 pub fn body_armour(world: &World, mob: Entity) -> Option<&ItemStack> {
+    if let Some(gear) = world.get::<BodyGear>(mob) {
+        return Some(&gear.0);
+    }
     let equip = world
         .get::<EquippableConfig>(mob)?
         .numbered(BODY_SLOT as i32)?;
@@ -165,7 +169,7 @@ fn equipment_events(
     events
 }
 
-/// The horse armour viewers were last shown, and which viewers.
+/// The horse armour or harness viewers were last shown, and which viewers.
 #[derive(Component, Debug, Default)]
 #[component(storage = "SparseSet")]
 pub struct ArmourShown {
@@ -174,14 +178,16 @@ pub struct ArmourShown {
 }
 
 type ArmourWearer = (Entity, &'static ActorViewers, Option<&'static ArmourShown>);
+/// Who wears something on its body, can, or did.
+type MayWear = Or<(With<EquippableConfig>, With<BodyGear>, With<ArmourShown>)>;
 
 /// System (exclusive, after the mobs were shown to their new viewers): send
-/// the horse armour of each mount to the viewers that do not know it, as
+/// the horse armour or harness of each mount to the viewers that do not know it, as
 /// `MobArmorEquipment` with only the body slot filled. Provisional: that BDS
 /// sends it this way.
 pub fn show_body_armour(
     world: &mut World,
-    mounts: &mut QueryState<ArmourWearer, With<EquippableConfig>>,
+    mounts: &mut QueryState<ArmourWearer, MayWear>,
     mut stale: Local<Vec<Entity>>,
 ) {
     stale.extend(

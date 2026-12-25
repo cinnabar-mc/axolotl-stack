@@ -499,6 +499,8 @@ pub enum ScreenKind {
     Block(BlockScreen),
     /// A station's window (anvil, grindstone, enchanting table, ...).
     Station(StationScreen),
+    /// The trade screen of this mob (`server::game::trading`).
+    Trade(Entity),
     /// What an actor carries: a mount's saddle, armour and chest, or the
     /// chest of a minecart or boat (`mob::mounts::screen`).
     Mount(MountScreen),

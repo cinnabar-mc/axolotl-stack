@@ -25,6 +25,7 @@ use jolyne::valentine::{McpePacket, RequestAbilityPacket, RequestPermissionsPack
 use super::limits;
 use crate::command::Operator;
 use crate::command::exec::{PermissionLevel, give_level, same_account};
+use crate::dimension::{self, ActorRef};
 use crate::entity::components::{
     ContainerWindows, GameMode, Player, PlayerSession, PlayerState, RuntimeEntityId, ScreenKind,
 };
@@ -32,6 +33,7 @@ use crate::entity::mob::leash;
 use crate::entity::player_life::sleep::{WakeCause, wake};
 use crate::entity::riding;
 use crate::server::game::join::player_abilities;
+use crate::world::rules::GameRules;
 
 /// An ability, by its bit in `UpdateAbilities` and its number in
 /// `RequestAbility`.
@@ -132,9 +134,22 @@ pub fn may(world: &World, player: Entity, ability: Ability) -> bool {
     access_of(world, player).has(ability)
 }
 
-/// Whether `attacker`, when it is a player, may hurt `target` or give it an
-/// effect with what it shot or threw. Itself it may.
+/// Whether `attacker`, when it is a player, may do `target` harm: hurt it, push it,
+/// unseat it, in whatever way. Itself it may; another player only with the `pvp`
+/// game rule on.
 pub fn may_hurt(world: &World, attacker: Entity, target: Entity) -> bool {
+    let spared = attacker != target
+        && world.get::<Player>(attacker).is_some()
+        && world.get::<Player>(target).is_some()
+        && !world
+            .get_resource::<GameRules>()
+            .is_none_or(|rules| rules.pvp);
+    !spared && may_affect(world, attacker, target)
+}
+
+/// Whether `attacker`, when it is a player, may give `target` an effect that does it
+/// no harm with what it threw. Itself it may.
+pub fn may_affect(world: &World, attacker: Entity, target: Entity) -> bool {
     let ability = if world.get::<Player>(target).is_some() {
         Ability::AttackPlayers
     } else {
@@ -202,34 +217,32 @@ fn write_access(world: &mut World, player: Entity, access: Access) {
 }
 
 /// Sends `of`'s abilities to `to`.
-fn show_abilities(world: &World, to: Entity, of: Entity) {
-    if let (Some(session), Some(abilities)) =
-        (world.get::<PlayerSession>(to), player_abilities(world, of))
-    {
+fn show_abilities(world: &World, to: Entity, of: ActorRef) {
+    let abilities = of
+        .world(world)
+        .and_then(|world| player_abilities(world, of.entity()));
+    if let (Some(session), Some(abilities)) = (world.get::<PlayerSession>(to), abilities) {
         let _ = session.send(McpePacket::from(abilities));
     }
 }
 
 /// Sends `player`'s abilities to every player, as BDS does after `/op`.
-pub fn announce_abilities(world: &mut World, player: Entity) {
-    let Some(abilities) = player_abilities(world, player) else {
-        return;
-    };
-    let packet = McpePacket::from(abilities);
-    let mut sessions = world.query::<&PlayerSession>();
-    for session in sessions.iter(world) {
-        let _ = session.send(packet.clone());
+pub fn announce_abilities(world: &World, player: Entity) {
+    if let Some(abilities) = player_abilities(world, player) {
+        dimension::broadcast(world, &McpePacket::from(abilities));
     }
 }
 
 /// The online player with the unique id `id` (players use one id as unique
 /// and runtime id).
-fn player_with_id(world: &mut World, id: i64) -> Option<Entity> {
-    world
-        .query_filtered::<(Entity, &RuntimeEntityId), With<Player>>()
-        .iter(world)
-        .find(|(_, runtime_id)| runtime_id.0 == id)
-        .map(|(player, _)| player)
+fn player_with_id(world: &World, id: i64) -> Option<ActorRef> {
+    dimension::worlds(world).find_map(|world| {
+        let mut players = world.try_query_filtered::<(Entity, &RuntimeEntityId), With<Player>>()?;
+        players
+            .iter(world)
+            .find(|(_, runtime_id)| runtime_id.0 == id)
+            .map(|(player, _)| ActorRef::of(world, player))
+    })
 }
 
 /// The access a `RequestPermissions` asks for, by the numbers of the
@@ -281,7 +294,7 @@ pub fn permissions_requested(
         return;
     };
     let operator = access_of(world, sender).level == EnumsPlayerPermissionLevel::Operator;
-    let own = same_account(world, sender, target);
+    let own = same_account(world, ActorRef::of(world, sender), target);
     let Some((access, kept)) = requested(request)
         .filter(|(access, _)| operator && !own && access.abilities & OPERATOR_ABILITIES == 0)
     else {
@@ -289,9 +302,11 @@ pub fn permissions_requested(
         show_abilities(world, sender, target);
         return;
     };
-    give_level(world, target, kept);
-    set_access(world, target, access);
-    announce_abilities(world, target);
+    target.within(world, |world, target| {
+        give_level(world, target, kept);
+        set_access(world, target, access);
+        announce_abilities(world, target);
+    });
 }
 
 /// A client asks for an ability. Only flying is a player's to switch, in a
@@ -312,6 +327,29 @@ pub fn ability_requested(world: &mut World, player: Entity, request: &RequestAbi
     };
     match (allowed, world.get_mut::<PlayerState>(player)) {
         (Some(flying), Some(mut state)) => state.flying = flying,
-        _ => show_abilities(world, player, player),
+        _ => show_abilities(world, player, ActorRef::of(world, player)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_pvp_a_player_harms_mobs_and_itself_alone() {
+        let mut world = World::new();
+        let [one, other] = [0; 2].map(|_| world.spawn(Player).id());
+        let mob = world.spawn_empty().id();
+        for pvp in [true, false] {
+            let rules = GameRules {
+                pvp,
+                ..GameRules::default()
+            };
+            world.insert_resource(rules);
+            assert_eq!(may_hurt(&world, one, other), pvp);
+            assert!(may_affect(&world, one, other), "a potion that heals");
+            assert!(may_hurt(&world, one, one) && may_hurt(&world, one, mob));
+            assert!(may_hurt(&world, mob, one));
+        }
     }
 }

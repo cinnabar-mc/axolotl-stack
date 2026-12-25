@@ -426,6 +426,7 @@ pub(crate) fn default_compound(block: &str, pos: IVec3) -> Option<tag::Compound>
     } else {
         block
     };
+    let block = super::golem_statue::recorded_as(block);
     let template = unastar_data::block_updates::block_actor_default(block)?;
     let template = jolyne::valentine::bedrock::codec::Nbt(template.to_vec().into());
     let Ok(mut compound) = BlockEntity::from_network_nbt(template)

@@ -5,6 +5,7 @@
 use super::GameServer;
 use super::client_packets::permissions::{Access, access_of};
 use super::roster;
+use crate::dimension::ActorRef;
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, Health, HeldSlot, Hunger, MainInventory, OffhandSlot,
     PlayerSession, PlayerUi, RuntimeEntityId,
@@ -155,11 +156,11 @@ impl GameServer {
         // abilities in the same order.
         let own = world.get::<roster::RosterEntry>(entity);
         let _ = session.send(McpePacket::from(roster::join_list(
-            online.iter().map(|(_, entry)| *entry),
+            online.iter().map(|other| other.entry),
             own.map(roster::RosterEntry::uuid),
         )));
-        for (player, _) in &online {
-            if let Some(abilities) = player_abilities(world, *player) {
+        for other in &online {
+            if let Some(abilities) = player_abilities(other.world, other.player) {
                 let _ = session.send(McpePacket::from(abilities));
             }
         }
@@ -242,11 +243,9 @@ impl GameServer {
         let online = roster::online(world);
         let count = crate::entity::player_life::sleep::sleeping_players_event(world, None);
         let abilities = player_abilities(world, entity);
-        for (other, _) in &online {
-            if *other == entity {
-                continue;
-            }
-            if let Some(session) = world.get::<PlayerSession>(*other) {
+        let joined = ActorRef::of(world, entity);
+        for other in online.iter().filter(|other| other.actor() != joined) {
+            if let Some(session) = other.world.get::<PlayerSession>(other.player) {
                 let _ = session.send(McpePacket::from(count.clone()));
                 let _ = session.send(McpePacket::from(roster::join_list([entry], None)));
                 let _ = session.send(McpePacket::from(roster::adventure_settings()));
@@ -268,11 +267,9 @@ impl GameServer {
         let online = roster::online(world);
         let count = crate::entity::player_life::sleep::sleeping_players_event(world, Some(entity));
         let remove = roster::remove_packet(entry.uuid());
-        for (other, _) in &online {
-            if *other == entity {
-                continue;
-            }
-            if let Some(session) = world.get::<PlayerSession>(*other) {
+        let left = ActorRef::of(world, entity);
+        for other in online.iter().filter(|other| other.actor() != left) {
+            if let Some(session) = other.world.get::<PlayerSession>(other.player) {
                 let _ = session.send(McpePacket::from(count.clone()));
                 let _ = session.send(McpePacket::from(remove.clone()));
             }

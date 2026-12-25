@@ -130,8 +130,8 @@ on_violation = "correct"
 [autosave]
 # Seconds between saves of what changed (chunks with their containers and mobs,
 # players, level data) while the server runs. A crash or a kill loses at most
-# the changes since the last save. 0 turns it off: chunks are then saved when
-# they unload, players when they leave, and everything at a clean shutdown.
+# the changes since the last save. 0 turns it off: a save then only runs when a
+# player leaves or a chunk that was built in unloads, and at a clean shutdown.
 interval_seconds = 60
 # Chunks copied for saving per tick (at least 1). The writes run in the
 # background; a higher number finishes a save sooner and costs more tick time.
@@ -142,14 +142,11 @@ saves_per_tick = 4
 # Where Unastar stores per-player files (e.g. last known position).
 data_dir = "playerdata"
 
-# If true, Unastar writes a player's last known position on disconnect (legacy TOML format).
+# If true, Unastar writes a player's last known position with its data (legacy TOML format).
 save_previous_position = true
 
 # Enable LevelDB-based player persistence (recommended).
 leveldb_enabled = true
-
-# Save player data on disconnect (requires leveldb_enabled).
-save_on_disconnect = true
 
 # Spawn rules.
 #

@@ -66,7 +66,7 @@ use crate::server::game::waits::{Wait, Waiting};
 use kinds::{Consumer, FACES, Kind, Table};
 pub(crate) use live::{
     give_out, hook_gone, install, left, look_again, note_change, press_plates, push_actors, resume,
-    signal_at, strength_at, string_cut, tick_redstone,
+    signal_at, signal_into, strength_at, string_cut, tick_redstone,
 };
 use power::View;
 
@@ -88,6 +88,10 @@ pub(crate) trait Circuit: BlockSource {
     /// The comparator reading of the container at `pos` from its contents
     /// ([`container_reading`]).
     fn container_signal(&mut self, pos: IVec3) -> Option<u8>;
+    /// The power of the active sculk sensor at `pos`.
+    fn sensor_power(&self, _pos: IVec3) -> u8 {
+        0
+    }
     /// Power reached or left the dragon or piglin head at `pos`.
     fn head(&mut self, _pos: IVec3, _powered: bool) {}
     /// A note block at `pos` was powered.
@@ -237,6 +241,10 @@ impl<W: Circuit + ?Sized> View for Seen<'_, W> {
         self.observers.get(&pos).copied().unwrap_or(false)
     }
 
+    fn sensor(&self, pos: IVec3) -> u8 {
+        self.world.sensor_power(pos)
+    }
+
     fn told(&self, pos: IVec3) -> u8 {
         self.told.get(&pos).copied().unwrap_or(0)
     }
@@ -285,6 +293,12 @@ impl Redstone {
             table: Some(table),
             ..Self::default()
         }
+    }
+
+    /// The tick of the last step; even ones update.
+    #[cfg(test)]
+    pub(crate) fn ticks(&self) -> u64 {
+        self.now
     }
 
     /// A circuit whose next step is tick `now + 1`.
@@ -664,6 +678,36 @@ impl Redstone {
     /// What the piston moves of the last step do to actors.
     pub(crate) fn actor_pushes(&self) -> Vec<piston_actors::ActorPush> {
         self.pistons.actor_pushes(self.now)
+    }
+
+    /// The signal the block on side `from` of `pos` gives it, as the blocks
+    /// stand between two updates: what a calibrated sculk sensor has at its
+    /// input. Dust counts with the level it shows, whichever way it points,
+    /// and through a conductor only from its top.
+    fn signal_into(&self, world: &(impl Circuit + ?Sized), pos: IVec3, from: Face) -> u8 {
+        let Some(table) = self.table.as_deref() else {
+            return 0;
+        };
+        let view = Seen {
+            world,
+            pending: &self.pending,
+            table,
+            comparators: &self.comparators,
+            observers: &self.observers,
+            told: &self.told,
+        };
+        let dust = |pos| match view.kind(pos) {
+            Kind::Dust { signal } => signal,
+            _ => 0,
+        };
+        let behind = pos + from.offset();
+        let through = if view.facts(behind).conductor {
+            power::strong(&view, behind).max(dust(behind + IVec3::Y))
+        } else {
+            0
+        };
+        let (given, _) = power::emits(&view, behind, from.opposite());
+        given.max(dust(behind)).max(through)
     }
 
     /// One game tick.

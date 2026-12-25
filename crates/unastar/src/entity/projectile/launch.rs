@@ -23,10 +23,13 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::events::held_item;
 use crate::entity::mob::net::sound::play_level_sound;
+use crate::entity::mob::persistence::Exchanged;
+use crate::entity::mob::persistence::loose::remember_owner;
 use crate::entity::mob::{MobSpawnError, SpawnCause, spawn_mob};
 use crate::entity::systems::physics::move_aabb;
 use crate::registry::collision::Aabb;
 use crate::server::game::send_slot;
+use crate::world::scoreboard::PlayerUniqueId;
 
 /// Why a throw produced no projectile.
 #[derive(Debug, Error)]
@@ -147,6 +150,9 @@ fn throw_held(world: &mut World, player: Entity) {
             actor = actor.name(),
             "Throwing an actor that cannot spawn yet"
         );
+        return;
+    }
+    if actor == ActorType::EnderPearl && super::pearl::has_enough(world, player) {
         return;
     }
     let cooldown = stack
@@ -467,6 +473,10 @@ pub fn launch_with(
             feet + DVec3::Y * half,
         );
     }
+    let pearl_thrower = world
+        .get::<PlayerUniqueId>(thrower)
+        .copied()
+        .filter(|_| rules.teleport_owner);
     let mut entity = world.entity_mut(projectile);
     // A projectile's head yaw stays 0 (its BDS 1.26.51 `AddActor`).
     entity.insert((
@@ -478,8 +488,14 @@ pub fn launch_with(
         flight.owner = Some(thrower);
         flight.critical = spec.critical;
     }
+    remember_owner(world, projectile, thrower);
+    let mut entity = world.entity_mut(projectile);
     if let Some(item) = spec.item {
         entity.insert(super::ProjectileItem(item));
+    }
+    // The pearl left the thrower's inventory: a save has it on one side.
+    if let Some(player) = pearl_thrower {
+        entity.insert((super::pearl::Pearl::thrown_by(player), Exchanged));
     }
     if let Some(potion) = spec.potion {
         // As a mob's tipped shot carries it (`mob::combat::ranged`).

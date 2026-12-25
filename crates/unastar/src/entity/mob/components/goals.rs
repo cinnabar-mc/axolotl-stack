@@ -6,11 +6,12 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use thiserror::Error;
 use unastar_data::actor_components::body::{self, ActorDamageCause, EventTrigger};
+use unastar_rules::filter::Filter;
 use unastar_rules::molang::Expr;
 
 use super::common::{
-    ItemMatcher, ItemNameError, MolangError, SelfEvent, SelfEventError, UnknownBlock, block_entry,
-    insert, insert_infallible, molang, self_event,
+    FilterError, ItemMatcher, ItemNameError, MolangError, SelfEvent, SelfEventError, UnknownBlock,
+    block_entry, filter, insert, insert_infallible, molang, self_event,
 };
 use super::equipment::{EquipmentError, matchers};
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
@@ -31,9 +32,8 @@ pub enum GoalError {
     Molang(#[from] MolangError),
     #[error(transparent)]
     Event(#[from] SelfEventError),
-    /// Only the filterless goal is measured (the vex's).
-    #[error("behavior.look_at_entity filters are not implemented")]
-    LookFilters,
+    #[error(transparent)]
+    Filter(#[from] FilterError),
 }
 
 impl ComponentError for GoalError {}
@@ -137,9 +137,10 @@ pub struct LookAtPlayerGoal {
 /// `minecraft:behavior.look_at_entity`: the [`LookAtPlayerGoal`] rules
 /// over the nearby mobs instead of the players (BDS 1.26.51: a vex looked
 /// at a frozen cow within 6 blocks, `sweep.py vex --items look`). Whether
-/// players count is not measured; the vex also authors `look_at_player`.
+/// players count is not measured; the vex also authors `look_at_player`. The
+/// ravager's has a filter the other mob must pass.
 #[derive(Component, Debug, Clone, PartialEq)]
-pub struct LookAtEntityGoal(pub LookAtPlayerGoal);
+pub struct LookAtEntityGoal(pub LookAtPlayerGoal, pub Option<Filter>);
 
 /// `minecraft:behavior.random_look_around`.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -234,10 +235,7 @@ pub fn register_component_kinds(
         ),
     })?;
     insert(builder, |b: body::BehaviorLookAtEntity| {
-        if b.filters.is_some() {
-            return Err(GoalError::LookFilters);
-        }
-        Ok(LookAtEntityGoal(LookAtPlayerGoal {
+        let look = LookAtPlayerGoal {
             priority: b.priority,
             look_distance: b.look_distance,
             probability: b.probability,
@@ -247,7 +245,9 @@ pub fn register_component_kinds(
                 (b.look_time.min * 20.0) as i32,
                 (b.look_time.max * 20.0) as i32,
             ),
-        }))
+        };
+        let wanted = b.filters.as_ref().map(filter).transpose()?;
+        Ok::<_, GoalError>(LookAtEntityGoal(look, wanted))
     })?;
     insert_infallible(builder, |b: body::BehaviorRandomLookAround| {
         RandomLookAroundGoal {
@@ -270,7 +270,10 @@ pub fn register_component_kinds(
     insert(builder, compile_eat_block)
 }
 
-fn compile_tempt(b: body::BehaviorTempt, items: &ItemRegistry) -> Result<TemptGoal, GoalError> {
+pub(super) fn compile_tempt(
+    b: body::BehaviorTempt,
+    items: &ItemRegistry,
+) -> Result<TemptGoal, GoalError> {
     let event = |trigger: Option<body::ActorDefinitionTrigger>| {
         trigger
             .filter(|trigger| !trigger.event.is_empty())

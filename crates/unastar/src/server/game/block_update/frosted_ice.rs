@@ -19,6 +19,7 @@ use crate::entity::EntityRandom;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::blocks::{set_block, write_block};
+use crate::server::game::liquids::evaporate::melted_ice;
 use crate::server::game::scheduled::{is_scheduled, schedule};
 use crate::world::light::brightness;
 
@@ -113,7 +114,8 @@ fn melt(world: &mut World, pos: IVec3) {
             continue;
         }
         gone += 1;
-        set_block(world, pos, BlockId::WATER.0, false);
+        let left = melted_ice(world);
+        set_block(world, pos, left.0, false);
         for offset in NEIGHBOURS {
             let beside = pos + offset;
             if is_frosted(world, beside) && frosted_beside(world, beside) < ALONE {

@@ -1,5 +1,5 @@
-//! Respawn anchors, as BDS 1.26.51 does them in the overworld
-//! (`crates/unastar-data/data/measured/explosions/tnt_anchor.json`, the
+//! Respawn anchors, as BDS 1.26.51 does them (measured in the overworld,
+//! `crates/unastar-data/data/measured/explosions/tnt_anchor.json`, the
 //! `tnt_anchor` family of `tools/bds-sweep/tnt.py`):
 //!
 //! - glowstone on an anchor with fewer than four charges adds one (the
@@ -9,10 +9,9 @@
 //!   `respawnBlocksExplode` is on, removes the anchor and explodes at the
 //!   block's centre: power 5, breaking blocks and setting fire, with no
 //!   source actor (a block explosion that keeps one drop in five);
+//! - in the Nether (`DimensionRules::anchors`) that click makes it the
+//!   player's respawn point instead (`player_life::anchor_spawn`);
 //! - an empty anchor ignores everything but glowstone.
-//!
-//! unastar runs only the overworld (`command::context::Dimension`), so an
-//! anchor never sets a spawn point here.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -21,7 +20,9 @@ use jolyne::valentine::{LevelSoundEventPacket, McpePacket, Vec3};
 use super::block_actors;
 use super::explosion::{Blast, explode};
 use super::item_use::{held, set_slot};
+use crate::dimension::{self, AnchorRule};
 use crate::entity::components::GameMode;
+use crate::entity::player_life::anchor_spawn;
 use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::registry::block::StateValue;
@@ -71,16 +72,47 @@ fn holds_glowstone(world: &World, player: Entity, ids: &AnchorIds) -> bool {
     held(world, player).is_some_and(|(_, stack)| stack.comparable(&ids.glowstone))
 }
 
+/// How charged the respawn anchor at `pos` is; `None` when there is none.
+pub(crate) fn charge_at(world: &mut World, pos: IVec3) -> Option<i32> {
+    let ids = AnchorIds::of(world)?;
+    let state = world.block_at(pos).filter(|state| ids.is_anchor(*state))?;
+    charge_of(world, state)
+}
+
+/// Takes a charge from the anchor at `pos`; whether it had one.
+pub(crate) fn spend_charge(world: &mut World, pos: IVec3) -> bool {
+    let Some(charge) = charge_at(world, pos).filter(|charge| *charge > 0) else {
+        return false;
+    };
+    let spent = world.block_at(pos).and_then(|state| {
+        world.registry().get_by_runtime_id(state)?.with_state_value(
+            state,
+            CHARGE,
+            StateValue::Int(charge - 1),
+        )
+    });
+    let Some(spent) = spent else {
+        return false;
+    };
+    super::blocks::set_block(world, pos, spent, false);
+    true
+}
+
+fn charge_of(world: &World, state: u32) -> Option<i32> {
+    let entry = world.registry().get_by_runtime_id(state)?;
+    match entry.state_value(state, CHARGE) {
+        Some(StateValue::Int(charge)) => Some(charge),
+        _ => None,
+    }
+}
+
 /// A player clicked `pos`: `Some(false)` when it is a respawn anchor that
-/// reacted (charged or exploded), `None` otherwise (the click goes on).
+/// reacted (charged, set the player's point or exploded), `None` otherwise (the click goes on).
 pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     let ids = AnchorIds::of(world)?;
     let state = world.block_at(pos).filter(|state| ids.is_anchor(*state))?;
     let entry = world.registry().get_by_runtime_id(state)?.clone();
-    let charge = match entry.state_value(state, CHARGE) {
-        Some(StateValue::Int(charge)) => charge,
-        _ => return None,
-    };
+    let charge = charge_of(world, state)?;
     if charge < MAX_CHARGE && holds_glowstone(world, player, &ids) {
         let charged = entry.with_state_value(state, CHARGE, StateValue::Int(charge + 1))?;
         super::blocks::set_block(world, pos, charged, false);
@@ -91,6 +123,10 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
             set_slot(world, player, slot, stack.grow(-1));
         }
         return Some(false);
+    }
+    if charge > 0 && dimension::rules(world).anchors == AnchorRule::SetSpawn {
+        anchor_spawn::set(world, player, pos);
+        return Some(true);
     }
     let explodes = world
         .get_resource::<GameRules>()

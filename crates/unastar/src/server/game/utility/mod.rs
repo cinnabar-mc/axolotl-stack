@@ -55,13 +55,14 @@ use crate::item::user_data::{MAX_SHOWN_BYTES, fits};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::world::block_entity::BlockEntity;
-use crate::world::chunk::{Chunk, MIN_Y, SUBCHUNK_COUNT};
+use crate::world::chunk::Chunk;
 use crate::world::ecs::{BlockChanged, ChunkData, world_to_chunk_coords, world_to_local_coords};
 
 pub(crate) use banner::dress as dress_banner;
 pub(crate) use bell::ring_powered as ring_powered_bell;
 pub(crate) use brushable::{brush, is_suspicious};
 pub(crate) use cauldron::is_mixed as is_mixed_cauldron;
+pub(crate) use composter::{empty_composter, fill_composter};
 pub(crate) use lectern::turn_page;
 pub(crate) use note_block::play as play_note_block;
 pub(crate) use pot::{dress as dress_pot, shattered};
@@ -93,7 +94,7 @@ pub(crate) fn install(world: &mut World) {
     world.add_observer(forget_reading);
 }
 
-/// Campfires, lecterns and hives of chunks loaded since the last tick, and the
+/// Campfires, lecterns, hives and rotting composters of chunks loaded since the last tick, and the
 /// blocks that became a hive in it.
 #[derive(Resource, Debug, Default)]
 struct Loaded {
@@ -109,19 +110,29 @@ fn is_hive(blocks: &BlockRegistry, state: u32) -> bool {
         .any(|hive| (hive.min_state_id..=hive.max_state_id).contains(&state))
 }
 
-/// Every hive of `chunk`: the generators leave nests without an actor, so
-/// they are found by their block, in the sections whose palette has one.
-fn hives_of(chunk: &Chunk, blocks: &BlockRegistry, out: &mut Vec<IVec3>) {
-    let sections = (MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16).step_by(16);
+/// Whether the block state `state` is a hive or a composter that rots.
+fn waits_without_actor(blocks: &BlockRegistry, state: u32) -> bool {
+    is_hive(blocks, state)
+        || blocks
+            .get(BlockId::COMPOSTER.0)
+            .filter(|block| (block.min_state_id..=block.max_state_id).contains(&state))
+            .is_some_and(|block| composter::is_rotting(block, state))
+}
+
+/// Every hive and rotting composter of `chunk`: the generators leave nests without
+/// an actor and composters have none, so they are found by their block, in the
+/// sections whose palette has one.
+fn waiting_of(chunk: &Chunk, blocks: &BlockRegistry, out: &mut Vec<IVec3>) {
+    let sections = chunk.block_bounds().step_by(16);
     for bottom in sections {
-        if !chunk.section_may_contain(bottom, |state| is_hive(blocks, state)) {
+        if !chunk.section_may_contain(bottom, |state| waits_without_actor(blocks, state)) {
             continue;
         }
         for y in bottom..bottom + 16 {
             for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
                 let pos = IVec3::new(chunk.x * 16 + x, y, chunk.z * 16 + z);
                 let (local_x, local_y, local_z) = world_to_local_coords(pos.x, pos.y, pos.z);
-                if is_hive(blocks, chunk.get_block(local_x, local_y, local_z)) {
+                if waits_without_actor(blocks, chunk.get_block(local_x, local_y, local_z)) {
                     out.push(pos);
                 }
             }
@@ -143,7 +154,8 @@ fn watch_hives(
     }
 }
 
-/// Observer: note the campfires, lecterns and hives of a chunk that loads.
+/// Observer: note the campfires, lecterns, hives and rotting composters of a chunk
+/// that loads.
 fn watch_loaded(
     add: On<Add, ChunkData>,
     chunks: Query<&ChunkData>,
@@ -164,7 +176,7 @@ fn watch_loaded(
             loaded.blocks.push(IVec3::new(x, y, z));
         }
     }
-    hives_of(&chunk.inner, &blocks.0, &mut loaded.blocks);
+    waiting_of(&chunk.inner, &blocks.0, &mut loaded.blocks);
 }
 
 /// The group of a block of this module.
@@ -243,7 +255,7 @@ pub(crate) fn used(
         state,
         held: super::item_use::held(world, player).map(|(_, stack)| stack),
     };
-    match kind {
+    let used = match kind {
         Kind::Campfire => campfire::used(world, &click),
         Kind::Lectern => lectern::used(world, &click),
         Kind::Frame => frame::used(world, &click),
@@ -256,7 +268,17 @@ pub(crate) fn used(
         Kind::Bookshelf => bookshelf::used(world, &click),
         Kind::Pot => pot::used(world, &click),
         Kind::Banner => None,
+    };
+    let changed = match kind {
+        Kind::Campfire | Kind::Composter | Kind::Cauldron => used.is_some(),
+        Kind::Shelf | Kind::Bookshelf | Kind::Pot => used == Some(true),
+        _ => false,
+    };
+    if changed {
+        use super::vibration::{GameEvent, at_block};
+        at_block(world, pos, GameEvent::BlockChange, Some(player));
     }
+    used
 }
 
 /// What the item frame at `pos` shows.
@@ -401,6 +423,34 @@ pub(crate) fn dispensed_at_hive(
     }
 }
 
+/// The composter at `pos` was filled or emptied by nobody.
+fn composter_heard(world: &mut World, pos: IVec3) {
+    use super::vibration::{GameEvent, at_block};
+    at_block(world, pos, GameEvent::BlockChange, None);
+}
+
+/// A hopper or dropper puts one of `stack` into the composter or pot at `pos`,
+/// `from_above` or from a side; `None` when neither stands there, else whether it
+/// took it. A composter is fed from above alone.
+pub(crate) fn fed(
+    world: &mut World,
+    pos: IVec3,
+    stack: &ItemStack,
+    from_above: bool,
+) -> Option<bool> {
+    match at(world, pos).and_then(|(block, _)| Kind::of(&block))? {
+        Kind::Composter => {
+            let taken = from_above && composter::insert(world, pos, stack);
+            if taken {
+                composter_heard(world, pos);
+            }
+            Some(taken)
+        }
+        Kind::Pot => Some(pot::insert(world, pos, stack)),
+        _ => None,
+    }
+}
+
 /// A hopper takes one item out of the composter or pot at `pos`, if `takes` has
 /// room for it; `None` when neither stands there, else whether it did.
 pub(crate) fn emptied(
@@ -409,7 +459,13 @@ pub(crate) fn emptied(
     takes: impl FnOnce(&ItemStack) -> bool,
 ) -> Option<bool> {
     match at(world, pos).and_then(|(block, _)| Kind::of(&block))? {
-        Kind::Composter => Some(composter::extract(world, pos, takes)),
+        Kind::Composter => {
+            let taken = composter::extract(world, pos, takes);
+            if taken {
+                composter_heard(world, pos);
+            }
+            Some(taken)
+        }
         Kind::Pot => Some(pot::extract(world, pos, takes)),
         _ => None,
     }
@@ -626,6 +682,7 @@ pub(crate) fn tick(world: &mut World) {
             Some(Kind::Campfire) => campfire::loaded(world, pos),
             Some(Kind::Lectern) => lectern::loaded(world, pos),
             Some(Kind::Hive) => beehive::loaded(world, pos),
+            Some(Kind::Composter) => composter::loaded(world, pos),
             _ => brushable::loaded(world, pos),
         }
     }

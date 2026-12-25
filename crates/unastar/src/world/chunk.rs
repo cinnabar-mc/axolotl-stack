@@ -26,11 +26,12 @@ pub mod request_mode {
     pub const LEGACY: i32 = -1;
 }
 
-/// Number of sub-chunks in a full world height (-64 to 320 = 384 blocks = 24 subchunks).
-pub const SUBCHUNK_COUNT: u16 = 24;
+/// Sub-chunks a chunk stores ([`Chunk::SECTIONS`] outside this module).
+pub(in crate::world) const SUBCHUNK_COUNT: u16 = 24;
 
-/// Minimum Y coordinate for the overworld.
-pub const MIN_Y: i32 = -64;
+/// The lowest block a chunk stores. Where a dimension's blocks begin is for
+/// [`build_range`](crate::dimension::build_range) to say, not for this.
+pub(in crate::world) const MIN_Y: i32 = -64;
 
 /// Blocks per subchunk dimension.
 pub const SUBCHUNK_SIZE: usize = 16;
@@ -460,6 +461,19 @@ pub struct Chunk {
     /// Cells whose light changed, for `world::light`; off until the chunk is
     /// loaded into the world.
     light_log: LightLog,
+    /// What its stored record has outside `bounds` ([`Self::confine_stored`]).
+    outside: Option<Box<Outside>>,
+}
+
+/// What a column was stored with outside the heights its dimension has blocks
+/// at: from a world that once ran that dimension alone, with the Overworld's
+/// heights. No client can be shown it, so nothing in the game sees it, but it is
+/// saved again as it was.
+#[derive(Debug, Clone)]
+struct Outside {
+    /// The records of the sections, by y index.
+    sections: Vec<(i8, Vec<u8>)>,
+    block_entities: Vec<BlockEntity>,
 }
 
 /// A section's liquid storage (Bedrock's second block layer).
@@ -630,6 +644,14 @@ pub struct PalettedStorage {
 }
 
 impl Chunk {
+    /// The heights a chunk has memory for, whatever its dimension. Which
+    /// heights blocks can be at is the dimension's to say
+    /// ([`DimensionRules::build`](crate::dimension::DimensionRules)).
+    pub const STORAGE: Range<i32> = MIN_Y..MIN_Y + SUBCHUNK_COUNT as i32 * 16;
+
+    /// The sections a chunk has memory for.
+    pub const SECTIONS: usize = SUBCHUNK_COUNT as usize;
+
     /// Create a new empty chunk at the given coordinates.
     pub fn new(x: i32, z: i32) -> Self {
         Self::new_in_space(x, z, BlockStateSpace::Bedrock)
@@ -681,6 +703,7 @@ impl Chunk {
             recalculate_height_map: false,
             revision: RevisionCounter::new(),
             light_log: LightLog::default(),
+            outside: None,
         }
     }
 
@@ -750,6 +773,7 @@ impl Chunk {
             recalculate_height_map: false,
             revision: RevisionCounter::new(),
             light_log: LightLog::default(),
+            outside: None,
         }
     }
 
@@ -794,6 +818,57 @@ impl Chunk {
                 && bounds.end % 16 == 0,
             "logical chunk bounds {bounds:?} exceed physical storage"
         );
+    }
+
+    /// Leaves only the heights `build` of the dimension the chunk is in, as
+    /// it is generated: blocks and block entities outside go.
+    pub fn confine(&mut self, build: &Range<i32>) {
+        if self.bounds != *build {
+            self.set_block_bounds(build.clone());
+        }
+    }
+
+    /// [`Self::confine`] for a chunk that was stored: what goes is kept aside,
+    /// for its next save ([`Self::stored_sections`],
+    /// [`Self::stored_block_entities`]). Whether there was anything.
+    pub fn confine_stored(&mut self, build: &Range<i32>) -> bool {
+        let sections: Vec<_> = self
+            .section_y_indices()
+            .filter(|y| !build.contains(&(i32::from(*y) * 16)))
+            .filter_map(|y| Some((y, self.encode_subchunk_disk(i32::from(y))?)))
+            .collect();
+        let block_entities: Vec<_> = self
+            .block_entities
+            .iter()
+            .filter(|entity| !build.contains(&entity.position()[1]))
+            .cloned()
+            .collect();
+        self.confine(build);
+        if sections.is_empty() && block_entities.is_empty() {
+            return false;
+        }
+        self.outside = Some(Box::new(Outside {
+            sections,
+            block_entities,
+        }));
+        true
+    }
+
+    /// The record of each section this chunk is saved with, `None` for one
+    /// of air, which has none.
+    pub fn stored_sections(&self) -> impl Iterator<Item = (i8, Option<Vec<u8>>)> + '_ {
+        let outside = self.outside.iter().flat_map(|outside| &outside.sections);
+        self.section_y_indices()
+            .map(|y| (y, self.encode_subchunk_disk(i32::from(y))))
+            .chain(outside.map(|(y, record)| (*y, Some(record.clone()))))
+    }
+
+    /// The block entities this chunk is saved with.
+    pub fn stored_block_entities(&self) -> impl Iterator<Item = &BlockEntity> {
+        let outside = self.outside.iter();
+        self.block_entities
+            .iter()
+            .chain(outside.flat_map(|outside| &outside.block_entities))
     }
 
     /// Adopt a generator's build bounds without reallocating or copying blocks.
@@ -1096,15 +1171,29 @@ impl Chunk {
         }
     }
 
+    /// The biomes of every section there is memory for, in the network
+    /// format of [`Self::encode_own_biomes`].
+    pub fn encode_biomes(&self) -> Vec<u8> {
+        self.encode_biome_sections(&self.biomes)
+    }
+
     /// Encode biome data only for protocol 2168 request-mode LevelChunk
     /// packets. The caller supplies the zero sub-chunk count and optional
     /// limit; this payload contains the biome sections and border count.
-    pub fn encode_biomes(&self) -> Vec<u8> {
+    /// The sections are those inside [`Self::block_bounds`], from the bottom.
+    pub fn encode_own_biomes(&self) -> Vec<u8> {
+        let section = |y: i32| ((y - MIN_Y) / 16) as usize;
+        self.encode_biome_sections(
+            &self.biomes[section(self.bounds.start)..section(self.bounds.end)],
+        )
+    }
+
+    fn encode_biome_sections(&self, sections: &[PalettedStorage]) -> Vec<u8> {
         self.assert_bedrock();
-        let mut buf = BytesMut::with_capacity(SUBCHUNK_COUNT as usize * 2 + 1);
+        let mut buf = BytesMut::with_capacity(sections.len() * 2 + 1);
 
         // One network-format paletted storage per section, like block storage.
-        for section in &self.biomes {
+        for section in sections {
             section.encode(&mut buf, |biome| biome);
         }
 
@@ -2789,6 +2878,29 @@ mod tests {
         assert_eq!(biomes.len(), SUBCHUNK_COUNT as usize * 2 + 1);
         // Last byte should be 0 (no border blocks)
         assert_eq!(*biomes.last().unwrap(), 0);
+    }
+
+    /// A client counts biome sections from the lowest block of its dimension,
+    /// and reads as many as the dimension has.
+    #[test]
+    fn own_biomes_are_the_sections_of_the_dimension() {
+        let mut quarts = QuartBiomes::filled(1);
+        // The section from y 0 on.
+        for (qx, qz) in (0..16).map(|i| (i % 4, i / 4)) {
+            for qy in 16..20 {
+                quarts.set(qx, qy, qz, 8);
+            }
+        }
+        let mut chunk = Chunk::new(0, 0);
+        chunk.set_biomes_from_quarts(&quarts, u32::from);
+        let all = chunk.encode_biomes();
+        assert_eq!(chunk.encode_own_biomes(), all, "the Overworld's 24");
+        chunk.confine(&(0..128));
+        let own = chunk.encode_own_biomes();
+        assert_eq!(own.len(), 8 * 2 + 1);
+        assert_eq!(own[..16], all[4 * 2..12 * 2]);
+        assert_ne!(own[..2], own[2..4]);
+        assert_eq!(own[16], 0, "no border blocks");
     }
 
     /// Data3D value: section 0 single-value biome 1, section 1 a copy marker,

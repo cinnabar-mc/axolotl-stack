@@ -34,9 +34,11 @@ use crate::entity::components::{
     PhysicsBody, PhysicsModel, Player, PlayerSession, Position, Rotation, RuntimeEntityId,
     RuntimeId, Velocity, input_tick_of,
 };
+use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::item_drop::{EntityRandom, PLAYER_EYE_HEIGHT, next_actor_id};
+use crate::entity::mob::MobRegistry;
 use crate::entity::mob::components::BandwidthOptimization;
 use crate::entity::mob::constants;
 use crate::entity::mob::net::network::{MobNetState, quantized_degrees};
@@ -114,6 +116,27 @@ fn orb_bandwidth() -> Option<BandwidthOptimization> {
         .clone()
 }
 
+/// The families of the vanilla orb (`minecraft:type_family`), as filters and
+/// selectors read them.
+fn orb_families(world: &World) -> Option<ActorFamilies> {
+    let registry = world.get_resource::<MobRegistry>()?.families();
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        unastar_data::actor_definitions::get("minecraft:xp_orb")
+            .and_then(|definition| definition.components.get("minecraft:type_family"))
+            .and_then(|families| families["family"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    });
+    names
+        .iter()
+        .all(|name| registry.resolve(name).is_some())
+        .then(|| ActorFamilies::of(registry, names))
+}
+
 /// Spawn one orb worth `value` with a random scatter velocity and a random
 /// yaw.
 pub fn spawn_orb(world: &mut World, position: DVec3, value: u32) -> Entity {
@@ -127,8 +150,19 @@ pub fn spawn_orb(world: &mut World, position: DVec3, value: u32) -> Entity {
         );
         (velocity, rng.gen_range(0.0f32..360.0))
     };
+    place_orb(world, position, velocity, Rotation::new(yaw, 0.0), value)
+}
+
+/// Put an orb worth `value` into the world as given.
+pub(crate) fn place_orb(
+    world: &mut World,
+    position: DVec3,
+    velocity: DVec3,
+    rotation: Rotation,
+    value: u32,
+) -> Entity {
     let runtime_id = next_actor_id(world);
-    let rotation = Rotation::new(yaw, 0.0);
+    let families = orb_families(world);
     let mut orb = world.spawn((
         XpOrb { value },
         Position(position),
@@ -145,6 +179,9 @@ pub fn spawn_orb(world: &mut World, position: DVec3, value: u32) -> Entity {
     ));
     if let Some(bandwidth) = orb_bandwidth() {
         orb.insert(bandwidth);
+    }
+    if let Some(families) = families {
+        orb.insert(families);
     }
     orb.id()
 }

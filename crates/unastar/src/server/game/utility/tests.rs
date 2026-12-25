@@ -1291,6 +1291,44 @@ fn powder_snow_fills_a_cauldron_and_mixing_empties_it() {
     assert_eq!(arena.held().unwrap().item_id(), "minecraft:bucket");
 }
 
+/// Water washes the colour off a shulker box, which keeps what it holds, until
+/// none is left; the next box is placed.
+#[test]
+fn a_cauldron_washes_a_shulker_box() {
+    let mut arena = Arena(Replay::new());
+    let level = "fill_level";
+    arena.put(AT, "minecraft:cauldron", level, StateValue::Int(6));
+    let dirt = compound(vec![
+        ("Name", NBTTag::String("minecraft:dirt".into())),
+        ("Count", NBTTag::Byte(tag::Byte(7))),
+        ("Slot", NBTTag::Byte(tag::Byte(3))),
+    ]);
+    let held = compound(vec![(
+        "Items",
+        NBTTag::List(tag::List(vec![NBTTag::Compound(dirt)])),
+    )]);
+    let box_of = |arena: &mut Arena, name: &str| {
+        let stack = crate::server::game::world_stack(arena.world(), name, 1).unwrap();
+        with_item_tag(&stack, held.clone())
+    };
+    for left in (0..6).rev() {
+        let dyed = box_of(&mut arena, "minecraft:red_shulker_box");
+        arena.hold_stack(dyed);
+        arena.click(AT, TOP);
+        let washed = arena.held().unwrap();
+        assert_eq!(washed.item_id(), "minecraft:undyed_shulker_box");
+        let kept = item_tag(&washed).unwrap();
+        assert!(matches!(kept.0.get("Items"), Some(NBTTag::List(items)) if items.0.len() == 1));
+        assert_eq!(arena.state(AT, level), StateValue::Int(left));
+    }
+    let dyed = box_of(&mut arena, "minecraft:red_shulker_box");
+    arena.hold_stack(dyed);
+    arena.click(AT, TOP);
+    let block = at(arena.world(), AT + IVec3::Y).unwrap().0;
+    assert_eq!(block.string_id, "minecraft:red_shulker_box");
+    assert!(arena.held().is_none());
+}
+
 #[test]
 fn a_hive_that_is_not_full_keeps_its_honey() {
     let mut arena = Arena(Replay::new());

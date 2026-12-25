@@ -10,6 +10,7 @@ use jolyne::valentine::{StructureBlockUpdatePacket, StructureTemplateDataRequest
 use super::*;
 use crate::command::exec::Structures;
 use crate::server::game::client_packets::permissions::{Access, set_access};
+use crate::server::game::operator_blocks::runner::CIRCUIT_TICKS;
 use crate::server::game::operator_blocks::{Refusal, structure_block_update};
 
 /// An edit of the structure block at [`HERE`] for a box of two blocks along
@@ -223,7 +224,10 @@ fn a_loaded_command_block_runs_where_it_stands() {
     bench.0.set(HERE, "minecraft:air");
     let to = HERE + IVec3::new(0, 0, 2);
     bench.done(&format!("structure load clock {} {} {}", to.x, to.y, to.z));
-    bench.tick(2);
+    // It waits until the circuit has said whether it is powered here.
+    bench.tick(CIRCUIT_TICKS as usize);
+    assert_eq!(bench.block(to + IVec3::Y), "minecraft:air");
+    bench.tick(1);
     assert_eq!(bench.block(to + IVec3::Y), "minecraft:gold_block");
     assert_eq!(bench.block(HERE + IVec3::Y), "minecraft:air");
 }

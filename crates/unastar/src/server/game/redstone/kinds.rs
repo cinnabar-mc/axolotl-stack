@@ -119,6 +119,13 @@ pub(crate) enum Kind {
     Daylight {
         signal: u8,
     },
+    /// Sculk sensors: while active, what the vibration gave them
+    /// (`server::game::sculk`) to every neighbour but the one at a calibrated
+    /// sensor's input, strong power into the block below.
+    Sensor {
+        active: bool,
+        input: Option<Face>,
+    },
     /// Target blocks and trapped chests: to every neighbour the power that the
     /// circuit was told of ([`super::Redstone::give_out`]), which is in no block
     /// state; a chest's is strong power for the block below.
@@ -188,6 +195,7 @@ impl Kind {
             | Kind::Plate { .. }
             | Kind::Hook { .. }
             | Kind::Daylight { .. }
+            | Kind::Sensor { .. }
             | Kind::Told { .. }
             | Kind::Torch { .. }
             | Kind::Comparator { .. }
@@ -272,9 +280,10 @@ pub(crate) enum Analog {
     None,
     /// A reading from the block state.
     State(u8),
-    /// A container, lectern, item frame or command block: the reading comes
-    /// from its actor. On a pressed detector rail it is the chest or hopper of
-    /// the minecart (provisional, after public descriptions of both editions).
+    /// A container, lectern, item frame or command block, whose reading comes
+    /// from its actor, or a sculk sensor, whose reading is what it heard. On a
+    /// pressed detector rail it is the chest or hopper of the minecart
+    /// (provisional, after public descriptions of both editions).
     Container,
 }
 
@@ -432,6 +441,15 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                 signal: signal(entry, state),
             };
         }
+        "minecraft:sculk_sensor" | "minecraft:calibrated_sculk_sensor" => {
+            return Kind::Sensor {
+                active: int(entry, state, "sculk_sensor_phase") == Some(1),
+                // Its back: it faces away from its input.
+                input: text(entry, state, "minecraft:cardinal_direction")
+                    .and_then(Face::from_name)
+                    .map(Face::opposite),
+            };
+        }
         "minecraft:target" => return Kind::Told { chest: false },
         "minecraft:trapped_chest" => return Kind::Told { chest: true },
         "minecraft:redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: false }),
@@ -585,7 +603,9 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         | "minecraft:glow_frame"
         | "minecraft:command_block"
         | "minecraft:repeating_command_block"
-        | "minecraft:chain_command_block" => Analog::Container,
+        | "minecraft:chain_command_block"
+        | "minecraft:sculk_sensor"
+        | "minecraft:calibrated_sculk_sensor" => Analog::Container,
         _ if id.ends_with("shulker_box")
             || id.ends_with("copper_chest")
             || crate::server::game::utility::is_shelf(id) =>

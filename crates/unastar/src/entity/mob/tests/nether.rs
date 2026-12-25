@@ -863,10 +863,11 @@ fn hurt_adults_turn_on_their_attacker() {
 /// `on_target_acquired`, `angry`: a hurt adult is angry while it has its
 /// attacker, sounds so, and passes the anger on: a hoglin when it turns angry
 /// (`broadcast_anger`), a brute when it is hit
-/// (`broadcast_anger_on_being_attacked`). Both calm when the attacker is gone.
+/// (`broadcast_anger_on_being_attacked`). Without a target a brute, whose anger
+/// has `filters`, calms at once, and a hoglin when its 10 seconds are over.
 #[test]
 fn hurt_hoglins_and_brutes_are_angry_and_pass_it_on() {
-    for identifier in [HOGLIN, BRUTE] {
+    for (identifier, lasts) in [(HOGLIN, 200), (BRUTE, 5)] {
         let mut a = floor(230, Difficulty::Normal, GameMode::Creative);
         let mob = settled(&mut a, identifier, at(0.5));
         let kin = settled(&mut a, identifier, at(8.5));
@@ -890,7 +891,7 @@ fn hurt_hoglins_and_brutes_are_angry_and_pass_it_on() {
         assert_eq!(target(&mut a, kin), Some(cow), "{identifier}");
         assert!(sounded > 0, "{identifier} is silent");
         a.world().despawn(cow);
-        let calm = until(&mut a, 20, |a| angry(a) == [false, false]);
+        let calm = until(&mut a, lasts, |a| angry(a) == [false, false]);
         assert!(calm, "{identifier} stays angry");
     }
 }

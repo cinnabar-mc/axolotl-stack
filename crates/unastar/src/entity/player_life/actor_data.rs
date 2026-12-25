@@ -262,15 +262,15 @@ impl PlayerActorData {
 pub struct ExplicitGameMode;
 
 /// The player index a joining player gets: the lowest index from 1 that no
-/// player in the world has (BDS 1.26.51: 1, 2, 3, then 4 while the second
+/// player on the server has (BDS 1.26.51: 1, 2, 3, then 4 while the second
 /// player's connection was still open; a player rejoining an empty server
 /// is 1 again).
 pub fn next_index(world: &mut World) -> i32 {
-    let mut taken: Vec<i32> = world
-        .query::<&PlayerActorData>()
-        .iter(world)
-        .map(|data| data.index)
-        .collect();
+    let mut taken: Vec<i32> = Vec::new();
+    crate::dimension::each_world(world, |world| {
+        let mut players = world.query::<&PlayerActorData>();
+        taken.extend(players.iter(world).map(|data| data.index));
+    });
     taken.sort_unstable();
     let mut index = 1;
     for taken in taken {
@@ -842,9 +842,7 @@ pub fn leave_player_tick(world: &mut World) {
 /// A player just died: record where and, outside the player tick, send the
 /// death keys at once (the box follows at the end of the tick).
 pub fn died(world: &mut World, player: Entity) {
-    let dimension = world
-        .get_resource::<crate::server::game::ServerConfigResource>()
-        .map_or(0, |config| config.0.world.dimension);
+    let dimension = crate::dimension::Dimension::of(world).wire();
     let Some(position) = world.get::<Position>(player).map(|position| position.0) else {
         return;
     };

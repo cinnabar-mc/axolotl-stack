@@ -596,8 +596,8 @@ impl BlazeDBProvider {
 
         // Collect subchunks
         let mut subchunks = Vec::new();
-        for y_index in col.chunk.section_y_indices() {
-            if let Some(data) = col.chunk.encode_subchunk_disk(y_index as i32) {
+        for (y_index, record) in col.chunk.stored_sections() {
+            if let Some(data) = record {
                 subchunks.push((y_index, data));
             }
         }
@@ -618,7 +618,7 @@ impl BlazeDBProvider {
         }
         let length_offset = out.len();
         out.extend_from_slice(&0u32.to_le_bytes());
-        for entity in col.chunk.block_entities() {
+        for entity in col.chunk.stored_block_entities() {
             entity
                 .write_disk_nbt(&mut out)
                 .map_err(|e| StorageError::Serialization(format!("block entity: {e}")))?;
@@ -897,7 +897,7 @@ impl WorldProvider for BlazeDBProvider {
             )));
         }
 
-        for entity in col.chunk.block_entities() {
+        for entity in col.chunk.stored_block_entities() {
             let [x, _, z] = entity.position();
             if x.div_euclid(16) != pos.x || z.div_euclid(16) != pos.z {
                 return Err(StorageError::Serialization(format!(

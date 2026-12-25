@@ -6,21 +6,24 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use zuri_nbt::{NBTTag, tag};
 
+use crate::dimension::Dimension;
+use crate::dimension::portal::passers::CameThrough;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{Health, OnGround, Position, Rotation, Tags, Velocity};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
-use crate::entity::mob::components::{NameableConfig, Timer};
+use crate::entity::mob::components::{NameableConfig, Timer, TransformationDue};
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::item::nbt::write_sorted;
 
 use super::{
-    FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE, SPAWN_BONUS_MODIFIER,
-    SPAWN_BONUS_UUID, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
+    DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
+    PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, SPAWN_BONUS_UUID, TIMER_FIRED, TIMER_REMAINING,
+    TIMER_SPAN, TRANSFORMATION,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -30,17 +33,19 @@ pub(super) fn list<T: Into<NBTTag>>(values: impl IntoIterator<Item = T>) -> NBTT
 
 /// Tags a record goes without when the actor has nothing to put there: one
 /// that is missing was dropped, not forgotten, so [`KeptTags`] leaves it out.
-const OPTIONAL_TAGS: [&str; 15] = [
+const OPTIONAL_TAGS: [&str; 17] = [
     "Age",
     "BreedCooldown",
     "ChestItems",
     "CustomName",
     "CustomNameVisible",
+    DIMENSION,
     "GrowthPaused",
     "InLove",
     "InventoryVersion",
     "LeasherID",
     "LinksTag",
+    PORTAL_COOLDOWN,
     "Tags",
     "entries",
     TIMER_FIRED,
@@ -48,10 +53,11 @@ const OPTIONAL_TAGS: [&str; 15] = [
     TIMER_SPAN,
 ];
 
-/// What a vehicle's record says that this server does not run: the command of
-/// a command block minecart, the block a minecart shows, a loot table no
-/// pack here has. It is written back as it came, so that a world made on BDS
-/// loses none of it by being loaded here.
+/// What the record of a vehicle, an end crystal or a shulker says that this
+/// server does not run: the command of a command block minecart, the block a
+/// minecart shows, a loot table no pack here has, whatever holds a crystal's
+/// beam. It is written back as it came, so that a world made on BDS loses
+/// none of it by being loaded here.
 #[derive(Component, Debug, Clone)]
 #[component(storage = "SparseSet")]
 pub(super) struct KeptTags(HashMap<String, NBTTag>);
@@ -236,6 +242,12 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         put(TIMER_SPAN, NBTTag::Int(timer.span_ticks.into()));
         put(TIMER_FIRED, NBTTag::Byte(u8::from(timer.fired).into()));
     }
+    if let Some(due) = world.get::<TransformationDue>(mob) {
+        put(
+            TRANSFORMATION,
+            NBTTag::Int(remaining_ticks(due.0, now).into()),
+        );
+    }
     for (name, value) in crate::entity::mob::gear::persist::save(world, mob) {
         put(name, value);
     }
@@ -245,7 +257,22 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     if let Some((name, pose)) = crate::entity::mob::armor_stand::save(world, mob) {
         put(name, pose);
     }
+    if let Some((name, cooldown)) = crate::entity::mob::life::allay::save(world, mob) {
+        put(name, cooldown);
+    }
+    if let Some((name, nuisances)) = crate::entity::mob::life::suspicion::save(world, mob) {
+        put(name, nuisances);
+    }
+    for (name, value) in crate::entity::mob::trade::record::save(world, mob) {
+        put(name, value);
+    }
+    for (name, value) in crate::entity::mob::village::record::save(world, mob) {
+        put(name, value);
+    }
     for (name, value) in crate::entity::mob::life::shore_records::save(world, mob) {
+        put(name, value);
+    }
+    if let Some((name, value)) = crate::entity::mob::life::shulker::save(world, mob) {
         put(name, value);
     }
     if let Some((name, links)) = crate::entity::riding::persist::save(world, mob) {
@@ -275,6 +302,17 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     }
     for (name, value) in crate::entity::mob::npc::save(world, mob) {
         put(name, value);
+    }
+    for (name, value) in super::loose::projectile::save(world, mob) {
+        put(name, value);
+    }
+    for (name, value) in crate::entity::dragon::record::save(world, mob) {
+        put(name, value);
+    }
+    put(DIMENSION, NBTTag::Int(Dimension::of(world).wire().into()));
+    if let Some(came) = world.get::<CameThrough>(mob) {
+        let ticks = i32::try_from(came.cooldown).unwrap_or(i32::MAX);
+        put(PORTAL_COOLDOWN, NBTTag::Int(ticks.into()));
     }
     if let Some(tags) = world.get::<Tags>(mob).filter(|tags| !tags.0.is_empty()) {
         put("Tags", list(tags.0.iter().cloned().map(tag::String)));

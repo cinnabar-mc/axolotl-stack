@@ -258,6 +258,8 @@ fn a_chest_in_motion_outlasts_a_blast() {
             let output = execute(room.world(), CommandSource::server(), command);
             assert!(output.is_success(), "{command}");
         }
+        // `/setblock` turns it as BDS does, not as its first state.
+        let chest = room.block(AT + IVec3::Y);
         let moving = state("minecraft:moving_block");
         let above = AT + IVec3::Y * 2;
         for _ in 0..10 {
@@ -272,7 +274,7 @@ fn a_chest_in_motion_outlasts_a_blast() {
         for _ in 0..5 {
             room.tick();
         }
-        assert_eq!(room.block(above), state("minecraft:chest"));
+        assert_eq!(room.block(above), chest);
         assert_eq!(room.total("gold"), GOLD);
     });
 }

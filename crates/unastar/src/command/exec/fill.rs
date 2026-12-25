@@ -17,6 +17,7 @@ use super::setblock::{BlockSpec, volume};
 use crate::command::prelude::*;
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{block_at, destroy_block_with, write_block_by_command};
+use crate::server::game::liquids::evaporate::ice_broke;
 use crate::world::chunk::blocks::AIR;
 use crate::world::ecs::BlockBroadcastEvent;
 
@@ -190,6 +191,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: FillArgs) -> CommandResult {
                     written.push(pos);
                     changed += 1;
                 }
+                if matches!(mode, Mode::Destroy) && new == *AIR {
+                    ice_broke(ctx.world, pos, old);
+                }
             }
         }
     }
@@ -218,7 +222,6 @@ mod tests {
     /// answers `/setblock` there: the client keeps or drops the water itself.
     #[test]
     fn a_fill_into_water_sends_no_liquid_layer() {
-        use bevy_ecs::system::RunSystemOnce;
         use jolyne::valentine::McpePacketData;
         let mut h = Harness::new();
         let player = h.player("Op", true);
@@ -226,11 +229,11 @@ mod tests {
         for x in 1..=3 {
             place(&mut h, x, 63, 1, "minecraft:water");
         }
+        // The water is told in a tick of its own.
+        h.end_tick();
         h.sent(player);
         assert!(h.run(player, "/fill 1 63 1 3 63 1 oak_slab").is_success());
-        h.world()
-            .run_system_once(crate::server::broadcast::broadcast_block_updates)
-            .unwrap();
+        h.end_tick();
         let mut slabs = 0;
         for packet in h.sent(player) {
             match packet {

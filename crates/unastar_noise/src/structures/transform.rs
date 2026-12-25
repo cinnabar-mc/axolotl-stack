@@ -121,8 +121,8 @@ impl Mirror {
         };
         match self {
             Mirror::None => rotation,
-            Mirror::LeftRight => (count - j) % count,
-            Mirror::FrontBack => (half - j + count) % count,
+            Mirror::LeftRight => (half - j + count) % count,
+            Mirror::FrontBack => (count - j) % count,
         }
     }
 }
@@ -582,6 +582,28 @@ pub fn mirror_state(state: JavaState, mirror: Mirror) -> JavaState {
 mod tests {
     use super::*;
     use crate::features::java_blocks::states;
+
+    /// The sixteenths of a turn that signs, banners and skulls stand at (0 is
+    /// south, 4 west) mirror as the sides they point at do.
+    #[test]
+    fn sixteenths_mirror_as_the_sides_they_point_at() {
+        let sides = [
+            Direction::South,
+            Direction::West,
+            Direction::North,
+            Direction::East,
+        ];
+        for mirror in [Mirror::None, Mirror::LeftRight, Mirror::FrontBack] {
+            for (quarter, side) in (0..).zip(sides) {
+                let to = mirror.mirror_dir(side);
+                let to = (0..).zip(sides).find(|(_, side)| *side == to).unwrap().0;
+                assert_eq!(mirror.mirror_index(quarter * 4, 16), to * 4, "{mirror:?}");
+            }
+        }
+        // South by south west: over to the north, or over to the east.
+        assert_eq!(Mirror::LeftRight.mirror_index(1, 16), 7);
+        assert_eq!(Mirror::FrontBack.mirror_index(1, 16), 15);
+    }
 
     /// Mirroring turns a chest's facing but keeps which half it is, so a
     /// mirrored double chest stops pairing (native mansion room `1x2_a9`

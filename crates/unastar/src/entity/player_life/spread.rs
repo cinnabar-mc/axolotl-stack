@@ -35,7 +35,7 @@ const DRAWS: u32 = 32;
 /// Where a dead player without a point of its own comes back, once drawn.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 #[component(storage = "SparseSet")]
-pub(super) struct SpreadSpawn(pub DVec3);
+pub(crate) struct SpreadSpawn(pub DVec3);
 
 fn radius(world: &World) -> i32 {
     let rule = world

@@ -30,24 +30,33 @@ pub fn run(ctx: &mut CommandContext<'_>, args: EventArgs) -> CommandResult {
     let targets = ctx.entities(Some(&target))?;
     let mut fired = Vec::new();
     let mut failed = Vec::new();
+    let mut dimensions = Vec::new();
     for target in targets {
-        let ok = if ctx.world.get::<Player>(target).is_some() {
-            player_has_event(&event_name)
-        } else {
-            let handle = ctx
-                .world
-                .get::<MobKind>(target)
-                .and_then(|kind| kind.0.events.event(&event_name));
-            handle.is_some_and(|event| fire_event(ctx.world, target, &event, None).is_ok())
-        };
-        let kind = type_identifier(ctx.world, target);
-        if ok {
-            fired.push(kind);
-        } else {
-            failed.push(kind);
+        let answer = ctx.at(target, |world, target| {
+            let ok = if world.get::<Player>(target).is_some() {
+                player_has_event(&event_name)
+            } else {
+                let handle = world
+                    .get::<MobKind>(target)
+                    .and_then(|kind| kind.0.events.event(&event_name));
+                handle.is_some_and(|event| fire_event(world, target, &event, None).is_ok())
+            };
+            (ok, type_identifier(world, target))
+        });
+        match answer {
+            Some((true, kind)) => fired.push(kind),
+            Some((false, kind)) => failed.push(kind),
+            None => {}
+        }
+        if !dimensions.contains(&target.dimension()) {
+            dimensions.push(target.dimension());
         }
     }
-    crate::entity::definition::apply_pending_definitions(ctx.world);
+    for dimension in dimensions {
+        crate::dimension::within(ctx.world, dimension, |world| {
+            crate::entity::definition::apply_pending_definitions(world);
+        });
+    }
     // Measured: two cows answer one message naming `minecraft:cow` once,
     // success count 1. [INFERENCE] Several types are listed once each.
     let distinct = |kinds: Vec<String>| {

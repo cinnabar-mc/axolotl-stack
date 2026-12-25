@@ -61,6 +61,26 @@ type Boss = (
     Option<&'static CustomName>,
 );
 
+/// Send `viewer` the whole bar of a raid (`mob::raid`), in the form BDS 1.26.51
+/// sends a boss's: always `Add`, with an empty filtered name. Provisional: that
+/// it is red and hangs on the viewer's own id, as a raid is no actor.
+pub fn send_raid_bar(world: &World, viewer: Entity, name: &str, share: f32) {
+    let Some(session) = world.get::<PlayerSession>(viewer) else {
+        return;
+    };
+    let _ = session.send(McpePacket::from(BossEventPacket {
+        target_actor_id: ActorUniqueId {
+            actor_unique_id: crate::entity::mob::ai::wire_actor_id(world, viewer),
+        },
+        event_type: EnumsBossEventUpdateType::Add,
+        name: name.into(),
+        filtered_name: "".into(),
+        health_percent: share,
+        color: EnumsBossBarColor::Red,
+        overlay: EnumsBossBarOverlay::Progress,
+    }));
+}
+
 fn shown_name(config: &BossConfig, kind: &MobKind, custom: Option<&CustomName>) -> String {
     if !config.name.is_empty() {
         return config.name.clone();

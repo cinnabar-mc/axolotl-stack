@@ -19,10 +19,13 @@
 //! target keeps its permutation weight, and a herd member drawn as it
 //! spawns nothing.
 //!
+//! An entry with a `delay_filter` (the pillager patrols) is in no pool either:
+//! it has a clock of its own ([`super::delayed`]).
+//!
 //! Blocked entries, blocked targets and unsupported entries carry their
 //! reason and are logged once when the rules are installed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use unastar_data::actor_identifiers::ActorType;
@@ -32,12 +35,12 @@ use unastar_rules::filter::{
 };
 
 use super::spawn_check::NativeSpawnBlocks;
-use crate::entity::mob::MobRegistry;
 use crate::entity::mob::constants::{
     DEFAULT_SPAWN_DISTANCE_MAX, DEFAULT_SPAWN_DISTANCE_MIN, DEFAULT_SPAWN_WEIGHT,
-    LEGACY_BLOCK_NAMES, SNOW_TEMPERATURE, SPAWN_DISTANCE_CAP,
+    LEGACY_BLOCK_NAMES, SNOW_TEMPERATURE, SPAWN_DISTANCE_CAP, TICKS_PER_SECOND,
 };
 use crate::entity::mob::native::SpawnClass;
+use crate::entity::mob::{ActorReference, MobRegistry};
 use crate::registry::BlockRegistry;
 use crate::world::rules::Difficulty;
 
@@ -156,6 +159,8 @@ pub enum SpawnTarget {
         class: SpawnClass,
         /// The wither effect cannot affect the archetype's native class.
         immune_to_wither: bool,
+        /// The event it spawns with instead of `minecraft:entity_spawned`.
+        event: Option<Arc<str>>,
     },
     /// The target cannot spawn, and why; a herd member drawn as it spawns
     /// nothing.
@@ -163,13 +168,12 @@ pub enum SpawnTarget {
 }
 
 impl SpawnTarget {
-    fn resolve(name: &str, actor: Option<ActorType>, mobs: &MobRegistry) -> Self {
-        if name.contains('<') {
-            return Self::Blocked(format!(
-                "spawning {name} with a spawn event is not implemented"
-            ));
-        }
-        let Some(actor) = actor else {
+    pub(super) fn resolve(name: &str, mobs: &MobRegistry) -> Self {
+        let reference = name.parse::<ActorReference>().ok();
+        let actor = reference
+            .as_ref()
+            .and_then(|reference| ActorType::from_name(&reference.identifier));
+        let (Some(actor), Some(ActorReference { event, .. })) = (actor, reference) else {
             return Self::Blocked(format!("{name} is not an actor type"));
         };
         let Some(archetype) = mobs.get(actor.name()) else {
@@ -178,12 +182,18 @@ impl SpawnTarget {
                 None => format!("{name} is not a mob definition"),
             });
         };
+        if let Some(event) = &event
+            && archetype.events.event(event).is_none()
+        {
+            return Self::Blocked(format!("{name}: there is no such event"));
+        }
         let native = archetype.native;
         match native.spawn_class {
             Some(class) => Self::Mob {
                 actor,
                 class,
                 immune_to_wither: native.immune_to_wither,
+                event,
             },
             None => Self::Blocked(format!(
                 "the native spawn check of {name}'s class {} is not modelled",
@@ -198,6 +208,23 @@ impl SpawnTarget {
             Self::Blocked(reason) => Some(reason),
         }
     }
+}
+
+/// `minecraft:delay_filter`: when the entry's clock rings, and the chance in
+/// percent that something spawns then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Delay {
+    /// Ticks between two attempts, at least and at most.
+    pub ticks: (u32, u32),
+    pub chance: u32,
+}
+
+/// `minecraft:player_in_village_filter`: a player within `tolerance` blocks of a
+/// village keeps the entry `distance` away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InVillage {
+    pub distance: i32,
+    pub tolerance: i32,
 }
 
 /// Block runtime-id ranges a block descriptor matches.
@@ -270,6 +297,10 @@ pub struct SpawnEntry {
     /// Provisional: that it comes on top of `minecraft:entity_spawned`,
     /// without which a stray would have no bow attack.
     pub spawn_event: Option<String>,
+    pub delay: Option<Delay>,
+    /// `minecraft:mob_event_filter`: the `/mobevent` switch that must be on.
+    pub mob_event: Option<Arc<str>>,
+    pub in_village: Option<InVillage>,
     /// What the rule's own mob spawns as (permutations without an
     /// `entity_type`, or every member when there are no permutations).
     pub own: SpawnTarget,
@@ -303,6 +334,9 @@ pub struct NaturalSpawnRules {
     pub entries: Vec<SpawnEntry>,
     /// Bedrock biome id → indices into `entries`, in rule order.
     pub pools: HashMap<u32, Vec<usize>>,
+    /// The entries with a clock of their own (indices into `entries`) and the
+    /// biomes each spawns in.
+    pub delayed: Vec<(usize, HashSet<u32>)>,
     /// Mob type → population category (from its spawn rule, from the rule
     /// whose `permute_type` spawns it, or from its definition).
     pub categories: HashMap<ActorType, Category>,
@@ -380,14 +414,24 @@ impl NaturalSpawnRules {
                 rules.categories.entry(actor).or_insert(category);
             }
         }
+        rules.delayed = (0..rules.entries.len())
+            .filter(|&index| rules.entries[index].delay.is_some())
+            .map(|index| (index, HashSet::new()))
+            .collect();
         for biome in unastar_data::biomes::iter() {
             let facts = BiomeFacts(biome);
-            let pool: Vec<usize> = filters
+            let mut pool: Vec<usize> = filters
                 .iter()
                 .enumerate()
                 .filter(|(_, filter)| filter.as_ref().is_none_or(|f| f.evaluate(&facts)))
                 .map(|(index, _)| index)
                 .collect();
+            for (index, biomes) in &mut rules.delayed {
+                if pool.contains(index) {
+                    biomes.insert(biome.id);
+                }
+            }
+            pool.retain(|&index| rules.entries[index].delay.is_none());
             if !pool.is_empty() {
                 rules.pools.insert(biome.id, pool);
             }
@@ -438,14 +482,22 @@ fn compile_entry(
             "minecraft:is_experimental (experimental gameplay is off, the condition never applies)",
         ));
     }
+    let delay = condition.delay_filter.as_ref().map(|delay| {
+        let ticks = |seconds: i32| u32::try_from(seconds).unwrap_or(0) * TICKS_PER_SECOND as u32;
+        let least = ticks(delay.min);
+        Delay {
+            ticks: (least, ticks(delay.max).max(least)),
+            chance: u32::try_from(delay.spawn_chance).unwrap_or(0),
+        }
+    });
+    // Only entries with a clock of their own ask for these.
     for (present, name) in [
-        (condition.delay_filter.is_some(), "minecraft:delay_filter"),
         (
-            condition.mob_event_filter.is_some(),
+            delay.is_none() && condition.mob_event_filter.is_some(),
             "minecraft:mob_event_filter",
         ),
         (
-            condition.player_in_village_filter.is_some(),
+            delay.is_none() && condition.player_in_village_filter.is_some(),
             "minecraft:player_in_village_filter",
         ),
     ] {
@@ -542,7 +594,19 @@ fn compile_entry(
         permutations,
         persistent: condition.is_persistent.is_some(),
         spawn_event: text(&condition.spawn_event.event),
-        own: SpawnTarget::resolve(identifier, actor, mobs),
+        delay,
+        mob_event: condition
+            .mob_event_filter
+            .as_ref()
+            .map(|filter| Arc::from(filter.event.as_str())),
+        in_village: condition.player_in_village_filter.as_ref().map(|filter| {
+            let blocks = |blocks: u32| i32::try_from(blocks).unwrap_or(i32::MAX);
+            InVillage {
+                distance: blocks(filter.distance).min(SPAWN_DISTANCE_CAP),
+                tolerance: blocks(filter.village_border_tolerance).min(SPAWN_DISTANCE_CAP),
+            }
+        }),
+        own: SpawnTarget::resolve(identifier, mobs),
         blocked: None,
     };
     entry.blocked = blocked_reason(&entry);
@@ -617,11 +681,7 @@ fn herd(herd: &body::SpawnHerd) -> Herd {
 fn permutation(permutation: &body::SpawnPermuteType, mobs: &MobRegistry) -> Permutation {
     let entity_type: Option<Arc<str>> =
         (!permutation.entity_type.is_empty()).then(|| Arc::from(permutation.entity_type.as_str()));
-    let target = SpawnTarget::resolve(
-        &permutation.entity_type,
-        ActorType::from_name(&permutation.entity_type),
-        mobs,
-    );
+    let target = SpawnTarget::resolve(&permutation.entity_type, mobs);
     Permutation {
         weight: u32::try_from(permutation.weight).unwrap_or(0),
         min_guaranteed: u32::try_from(permutation.min_guaranteed).unwrap_or(0),

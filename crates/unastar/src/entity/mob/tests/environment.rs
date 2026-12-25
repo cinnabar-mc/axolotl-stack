@@ -12,8 +12,8 @@ use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, SURFACE, arena, block, floor};
 use crate::entity::components::{
-    ActiveEffect, AirSupply, EffectType, GameMode, Health, OnGround, PhysicsBody, Position,
-    RuntimeId, Velocity,
+    ActiveEffect, AirSupply, EffectType, Effects, GameMode, Health, OnGround, PhysicsBody,
+    Position, RuntimeId, Velocity,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::effects;
@@ -33,8 +33,10 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 70] = [
+const BREATHERS: [(&str, bool); 76] = [
     ("minecraft:sulfur_cube", false),
+    ("minecraft:allay", false),
+    ("minecraft:ravager", false),
     ("minecraft:fox", false),
     ("minecraft:panda", false),
     ("minecraft:sniffer", false),
@@ -48,6 +50,7 @@ const BREATHERS: [(&str, bool); 70] = [
     ("minecraft:husk", true),
     ("minecraft:magma_cube", false),
     ("minecraft:parched", true),
+    ("minecraft:parrot", false),
     ("minecraft:piglin", false),
     ("minecraft:phantom", true),
     ("minecraft:piglin_brute", false),
@@ -56,6 +59,7 @@ const BREATHERS: [(&str, bool); 70] = [
     ("minecraft:slime", false),
     ("minecraft:spider", false),
     ("minecraft:stray", true),
+    ("minecraft:warden", false),
     ("minecraft:wither_skeleton", true),
     ("minecraft:zoglin", true),
     ("minecraft:zombie", true),
@@ -68,6 +72,8 @@ const BREATHERS: [(&str, bool); 70] = [
     ("minecraft:pig", false),
     ("minecraft:polar_bear", false),
     ("minecraft:sheep", false),
+    ("minecraft:villager_v2", false),
+    ("minecraft:wandering_trader", false),
     ("minecraft:cod", true),
     ("minecraft:salmon", true),
     ("minecraft:tropicalfish", true),
@@ -108,7 +114,7 @@ const BREATHERS: [(&str, bool); 70] = [
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 50] = [
+const CLIMBERS: [&str; 53] = [
     "minecraft:copper_golem",
     "minecraft:sulfur_cube",
     "minecraft:fox",
@@ -129,6 +135,7 @@ const CLIMBERS: [&str; 50] = [
     "minecraft:slime",
     "minecraft:spider",
     "minecraft:stray",
+    "minecraft:warden",
     "minecraft:wither_skeleton",
     "minecraft:zoglin",
     "minecraft:zombie",
@@ -153,6 +160,8 @@ const CLIMBERS: [&str; 50] = [
     "minecraft:blaze",
     "minecraft:snow_golem",
     "minecraft:iron_golem",
+    "minecraft:villager_v2",
+    "minecraft:wandering_trader",
     "minecraft:wither",
     "minecraft:breeze",
     "minecraft:creaking",

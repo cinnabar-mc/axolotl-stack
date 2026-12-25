@@ -56,6 +56,12 @@ fn unhurt(h: &mut Replay) {
             max: HEALTH,
         });
     world.get_mut::<PlayerInput>(player).unwrap().velocity = RESTING;
+    if let Some(mut motion) =
+        world.get_mut::<crate::entity::player_life::authority::PlayerMotion>(player)
+    {
+        motion.push = None;
+        motion.body.velocity = RESTING.as_vec3().to_array();
+    }
     h.drain();
 }
 

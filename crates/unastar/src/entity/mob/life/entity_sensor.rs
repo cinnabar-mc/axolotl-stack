@@ -63,12 +63,16 @@ pub fn tick_entity_sensors(
     if looking.is_empty() {
         return;
     }
+    // Most sensors only ask for players.
+    let all = looking.iter().any(|(_, config, _)| !config.players_only);
     nearby.rebuild(
         players
             .iter(world)
             .filter(|(.., mode)| *mode != Some(&GameMode::Spectator))
             .map(|(entity, position, rotation, _)| PlayerView::new(entity, position.0, rotation)),
-        mobs.iter(world)
+        all.then(|| mobs.iter(world))
+            .into_iter()
+            .flatten()
             .filter(|(.., dead)| !dead)
             .map(|(entity, position, body, flags, _)| MobView {
                 entity,

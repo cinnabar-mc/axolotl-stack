@@ -20,7 +20,7 @@
 //! ([`COLUMNS`]) for all of them in a tick, and maps read at once ([`data`]).
 //!
 //! [`Maps`], [`Budget`] and [`NewMaps`] belong to the whole server, the rest to one dimension
-//! ([`install`], [`install_dimension`]).
+//! ([`install`], [`install_dimension`]). A player takes its [`MapViews`] along.
 //!
 //! No capture shows BDS drawing or sending a map; the parity row `player.maps`
 //! lists the values that are ours.
@@ -46,8 +46,10 @@ use unastar_data::structure_names;
 
 pub use data::{Maps, UnsavedMaps, Wanted};
 pub(crate) use explorer::explorer_map;
+pub(crate) use views::{MapViews, NewMaps};
 
 use super::inventory::stations::StationRules;
+use crate::dimension::ActorRef;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
     GameMode, HeldSlot, MainInventory, OffhandSlot, PlayerSession, PlayerUi, PlayerUuid, Position,
@@ -59,7 +61,7 @@ use data::MapData;
 use draw::Terrain;
 use frames::FramedMaps;
 use items::{NewMap, Shown, shown};
-use views::{MapViews, Marker, NewMaps};
+use views::Marker;
 use watch::{Markers, Watch};
 
 /// Blocks looked at in a tick for all maps held; further holders wait for the
@@ -166,13 +168,13 @@ pub(crate) fn new_maps_left(world: &World, player: Entity) -> u32 {
     new.left(account.0, now(world))
 }
 
-/// Start `map` as `id`, against the allowance of `who` if it is a player's doing.
-/// Which map it is since the server started; `None` when the player started too
-/// many.
-fn begin(world: &mut World, who: Option<Entity>, id: i64, map: MapData) -> Option<i32> {
+/// Start `map` as `id`, against the allowance of `who` if it is a player's doing,
+/// in whatever dimension that is. Which map it is since the server started;
+/// `None` when the player started too many.
+fn begin(world: &mut World, who: Option<ActorRef>, id: i64, map: MapData) -> Option<i32> {
     let tick = now(world);
     if let Some(player) = who {
-        let account = world.get::<PlayerUuid>(player)?.0;
+        let account = player.get(world)?.get::<PlayerUuid>()?.0;
         if !world.get_resource_or_init::<NewMaps>().take(account, tick) {
             return None;
         }
@@ -205,7 +207,8 @@ pub(crate) fn start(world: &mut World, player: Entity, slot: u8, stack: &ItemSta
     };
     let id = world.get_resource_or_init::<Maps>().free_id();
     let map = around(world, at);
-    let Some(index) = begin(world, Some(player), id, map) else {
+    let who = ActorRef::of(world, player);
+    let Some(index) = begin(world, Some(who), id, map) else {
         return;
     };
     let filled = items.started(stack, id, index);
@@ -227,7 +230,8 @@ pub(crate) fn start(world: &mut World, player: Entity, slot: u8, stack: &ItemSta
 pub(crate) fn make(world: &mut World, player: Entity, new: NewMap) {
     let made = world.get_resource::<Maps>().and_then(|maps| new.data(maps));
     if let Some((id, map)) = made {
-        begin(world, Some(player), id, map);
+        let who = ActorRef::of(world, player);
+        begin(world, Some(who), id, map);
     }
 }
 
@@ -240,7 +244,7 @@ pub(crate) struct TooMany;
 /// nothing.
 pub(crate) fn start_given(
     world: &mut World,
-    who: Option<Entity>,
+    who: Option<ActorRef>,
     stack: &ItemStack,
     at: DVec3,
 ) -> Result<(), TooMany> {

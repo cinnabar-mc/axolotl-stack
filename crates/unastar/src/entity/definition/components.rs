@@ -382,10 +382,44 @@ mod tests {
             let _ = compile_error(json!({"minecraft:health": body}));
         }
         for component in ["minecraft:movement", "minecraft:scale"] {
-            let _ = compile_error(json!({(component): {"value": [0.5, 1.0]}}));
             let _ = compile_error(json!({(component): {"value": 1, "max": 2}}));
         }
+        let _ = compile_error(json!({"minecraft:scale": {"value": [0.5, 1.0]}}));
+        // A range is empty the wrong way round.
+        for component in ["minecraft:movement", "minecraft:health"] {
+            let _ = compile_error(json!({(component): {"value": [4, 1]}}));
+        }
         let _ = compile_error(json!({"minecraft:physics": {"has_gravity": null}}));
+    }
+
+    #[test]
+    fn a_range_of_health_or_movement_is_drawn_and_remembered() {
+        let definition = CompiledDefinition::compile(
+            &source(
+                json!({
+                    "minecraft:health": {"value": {"range_min": 15, "range_max": 30}},
+                    "minecraft:movement": {"value": [0.5, 1.0]}
+                }),
+                json!({}),
+            ),
+            kinds(),
+        )
+        .unwrap();
+        let mut world = World::new();
+        let speeds: Vec<f32> = (0..20)
+            .map(|_| {
+                let actor = spawn(&mut world, Arc::clone(&definition));
+                let health = world.get::<Health>(actor).unwrap();
+                assert!((15.0..=30.0).contains(&health.current));
+                assert_eq!(health.max, health.current);
+                let ranges = world.get::<StatRanges>(actor).unwrap();
+                assert_eq!(ranges.health, Some((15.0, 30.0)));
+                assert_eq!(ranges.movement, Some((0.5, 1.0)));
+                world.get::<MovementConfig>(actor).unwrap().value
+            })
+            .collect();
+        assert!(speeds.iter().all(|speed| (0.5..=1.0).contains(speed)));
+        assert!(speeds.iter().any(|speed| *speed != speeds[0]));
     }
 
     #[test]

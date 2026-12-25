@@ -117,6 +117,16 @@ impl BlobCache {
         self.remember(&[(blob, None)], now)
     }
 
+    /// The client goes to another dimension. It is still given the blobs it asks
+    /// for, but what changes in their old sub-chunks is nothing to it now.
+    pub fn leave_places(&mut self) {
+        for blob in self.waiting.values_mut() {
+            blob.places.clear();
+        }
+        self.places = 0;
+        self.late.clear();
+    }
+
     /// [`Self::offer`] for sub-chunks, all or none of them.
     pub fn offer_sub_chunks(&mut self, blobs: &[(Blob, Place)], now: Instant) -> bool {
         let blobs: Vec<_> = blobs

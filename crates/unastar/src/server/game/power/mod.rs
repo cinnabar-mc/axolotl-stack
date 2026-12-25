@@ -26,7 +26,6 @@ use crate::entity::player_life::Dead;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::{BlockChanged, ChunkData};
 
 pub(crate) mod beacon;
@@ -139,8 +138,7 @@ fn watch_chunks(
         return;
     };
     let chunk = &chunk.inner;
-    let top = MIN_Y + i32::from(SUBCHUNK_COUNT) * 16;
-    for base in (MIN_Y..top).step_by(16) {
+    for base in chunk.block_bounds().step_by(16) {
         if !chunk.section_may_contain(base, |state| gives_power(&registry.0, state)) {
             continue;
         }

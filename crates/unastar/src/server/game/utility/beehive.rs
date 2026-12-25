@@ -483,7 +483,9 @@ pub(super) fn tick(world: &mut World) {
         return;
     }
     let (levels, tick) = crate::world::weather::levels(world);
-    let asleep = !crate::world::clock::is_daytime(world) || levels.rain_falls(tick);
+    // Without a sky there is no night (Java Edition).
+    let night = crate::dimension::rules(world).sky && !crate::world::clock::is_daytime(world);
+    let asleep = night || levels.rain_falls(tick);
     // In the resource again before a bee leaves: leaving reads and writes it.
     let homes: Vec<[i32; 3]> = living.keys().copied().collect();
     world.resource_mut::<Hives>().living = living;

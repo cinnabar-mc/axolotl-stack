@@ -594,14 +594,15 @@ fn head_off(a: &mut Arena, mob: Entity, yaw: f32) -> f32 {
     ((rotation.head_yaw - yaw + 540.0).rem_euclid(360.0) - 180.0).abs()
 }
 
-/// `physics`: dropped from six blocks up each lands on the floor and stays.
+/// `physics`: dropped from two and a half blocks up, which hurts none (a
+/// creaking has one health), each lands on the floor and stays.
 /// `behavior.random_stroll`, `navigation.walk`, `movement`: left alone it walks
 /// somewhere.
 #[test]
 fn bosses_and_the_creaking_land_and_stroll() {
     for identifier in [WITHER, BREEZE, CREAKING] {
         let mut a = quiet(20, Difficulty::Normal, GameMode::Creative);
-        let mob = a.adult(identifier, GROUND + DVec3::Y * 6.0);
+        let mob = a.adult(identifier, GROUND + DVec3::Y * 2.5);
         a.world()
             .entity_mut(mob)
             .remove::<(RandomStrollGoal, RandomLookAroundGoal)>();
