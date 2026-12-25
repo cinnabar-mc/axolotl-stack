@@ -791,7 +791,7 @@ A chunk SHALL carry the names and boxes of the generated structures that reach i
 Evidence: crates/unastar/src/world/known_structures.rs, crates/unastar/src/storage/leveldb_world.rs, crates/unastar/src/storage/blazedb.rs, crates/unastar/src/world/generator/pipeline.rs (`complete`)
 
 ### Requirement: BDS finds the structures of our chunks
-In LevelDB, the structures of the kinds seen in BDS's own record (tag 119) SHALL be saved in that record as BDS lays it out, cut to the chunk, and the other kinds in a record of ours that BDS ignores. No structure SHALL be written to both; where both name one, BDS's counts. BDS's record MUST keep its bytes when what the chunk knows is what it says. In BlazeDB, all are at the end of the chunk's entry.
+In LevelDB, the structures of the kinds seen in BDS's own record (tag 119) SHALL be saved in that record as BDS lays it out, cut to the chunk, and the other kinds in a record of ours that BDS ignores. No structure SHALL be written to both; where both name one, BDS's counts. BDS's record MUST keep its bytes when what the chunk knows is what it says, in whatever order. In BlazeDB, all are at the end of the chunk's entry.
 
 #### Scenario: A fortress of ours
 - **WHEN** a chunk our generator made with a fortress and a mineshaft is saved in LevelDB
@@ -800,6 +800,15 @@ In LevelDB, the structures of the kinds seen in BDS's own record (tag 119) SHALL
 #### Scenario: BDS changed its record
 - **WHEN** BDS took a structure out of its record
 - **THEN** the chunk does not know it any more
+
+Evidence: crates/unastar/src/storage/bds_structures.rs, crates/unastar/src/storage/leveldb_world.rs
+
+### Requirement: BDS adds no structures to our chunks
+BDS adds the structures of its own seed to a saved chunk without a record. A chunk of the Overworld or the Nether that BDS never saved and that has none of the kinds of BDS's record SHALL be saved with one whose only box is inside out, which BDS keeps. It MUST read as no structure.
+
+#### Scenario: BDS opens a world of ours
+- **WHEN** a chunk our generator made without a fortress is saved, and BDS loads it under a seed that has one there
+- **THEN** the chunk has a record, so that BDS adds no fortress to it
 
 Evidence: crates/unastar/src/storage/bds_structures.rs, crates/unastar/src/storage/leveldb_world.rs
 

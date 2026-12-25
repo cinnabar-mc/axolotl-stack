@@ -11,7 +11,8 @@
 //! 4. which box is of which structure, for the ones the packs define: a count, then
 //!    box, name and whether it is the box around the whole structure;
 //! 5. the same for the ones built in code, with a kind before the last number: 0 for
-//!    fortresses, -3 for pillager outposts. No other was in those worlds.
+//!    fortresses and monuments (which have one piece, as large as the whole), -3 for
+//!    pillager outposts. No other was in those worlds or one with a monument.
 //!
 //! No record named a mineshaft or a shipwreck. BDS spawns a fortress's mobs by the
 //! record, also by one it did not write, so ours are written this way too: the kinds
@@ -32,6 +33,14 @@ const MOST_NAMES: usize = 32;
 const MOST_BOXES: usize = MOST_NAMES * 256;
 const LONGEST_NAME: usize = 128;
 
+/// The record of a chunk that has none of the structures BDS lists: a fortress whose
+/// one box is inside out. To a saved chunk with no record BDS adds what its own seed
+/// has there, with its mobs and without its blocks; an empty record it deletes at the
+/// next save, and this one stays (`mobs/structure_record.json` of the measured data).
+pub const NOTHING: &[u8] = b"\x01\0\0\0\x01\0\0\0\0\0\0\0\x12\0minecraft:fortress\
+    \x01\0\0\0\0\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
+    \0\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0";
+
 /// In which list a structure's boxes are.
 enum Form {
     /// Of the packs.
@@ -44,7 +53,7 @@ impl Form {
     /// The form of the structure `name`, for those seen in BDS's records.
     fn of(name: &str) -> Option<Self> {
         match name.strip_prefix("minecraft:")? {
-            "fortress" => Some(Self::Code(0)),
+            "fortress" | "monument" => Some(Self::Code(0)),
             "pillager_outpost" => Some(Self::Code(-3)),
             "trail_ruins" | "trial_chambers" => Some(Self::Packs),
             camp if camp.starts_with("abandoned_camp_") => Some(Self::Packs),
@@ -154,6 +163,20 @@ pub fn decode(pos: ChunkPos, record: &[u8]) -> Option<Vec<KnownStructure>> {
         }
     }
     Some(known)
+}
+
+/// What `record` says of the kinds we write, in one order for all: BDS turns the
+/// boxes round at every save. Nothing when it is unreadable.
+pub fn content(pos: ChunkPos, record: &[u8]) -> Vec<KnownStructure> {
+    let mut known = decode(pos, record).unwrap_or_default();
+    known.retain(lists);
+    for structure in &mut known {
+        structure
+            .pieces
+            .sort_by_key(|piece| (piece.min.to_array(), piece.max.to_array()));
+    }
+    known.sort_by(|a, b| a.name.cmp(&b.name));
+    known
 }
 
 /// The record of those of `known`, the structures of the chunk at `pos`, that BDS
@@ -272,6 +295,7 @@ pub(super) mod tests {
                 one("abandoned_camp_extreme_hills_plus_trees", 1),
                 one("trial_chambers", 0),
                 one("pillager_outpost", 1),
+                one("monument", 1),
             ]
         );
     }
@@ -289,6 +313,31 @@ pub(super) mod tests {
             same += usize::from(written == bytes);
         }
         assert_eq!(same, 3, "two of a fortress, one of trial chambers");
+    }
+
+    /// Records before and after BDS saved a chunk nothing had changed in.
+    #[test]
+    fn a_record_bds_saved_again_says_the_same() {
+        #[derive(serde::Deserialize)]
+        struct Fixture {
+            saved_again: Vec<[Recorded; 2]>,
+        }
+        let fixture = include_str!("testdata/bds-1.26.51-chunk-structures.json");
+        let fixture: Fixture = serde_json::from_str(fixture).unwrap();
+        assert!(fixture.saved_again.len() > 2);
+        for [before, after] in fixture.saved_again {
+            let (pos, before, after) = (before.pos(), before.bytes(), after.bytes());
+            assert_ne!(before, after);
+            assert!(!content(pos, &before).is_empty());
+            assert_eq!(content(pos, &before), content(pos, &after));
+        }
+    }
+
+    #[test]
+    fn the_record_of_nothing_names_nothing_here() {
+        let pos = ChunkPos::new(-68, 13);
+        assert_eq!(decode(pos, NOTHING), Some(Vec::new()));
+        assert_eq!(content(pos, NOTHING), Vec::new());
     }
 
     #[test]
