@@ -1090,3 +1090,50 @@ pub const VEX_CHARGE_AIM_DROP: f64 = 0.1;
 /// the native bat summon; its definition's fall damage sensor deals none
 /// either way).
 pub const BAT_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
+
+// --- Swimmers (`mob::ai::swim`) ---------------------------------------------
+
+/// A swimmer's push up or down is its forward push x this x the height left
+/// to its point (at most [`SWIM_LIFT_REACH`]). BDS 1.26.51's tadpole pushed
+/// 0.049 per block with a forward push of 0.0098
+/// (`docs/research/tadpole-and-vex-bds-1.26.51.md`); that the factor follows
+/// the forward push for faster fish is provisional.
+pub const SWIM_LIFT_FACTOR: f64 = 5.0;
+/// The height difference past which that push no longer grows (same runs).
+pub const SWIM_LIFT_REACH: f64 = 0.25;
+/// A swimmer searches at most one path in this many ticks. A bound on search
+/// work, not a behaviour value.
+pub const SWIM_SEARCH_TICKS: u64 = 4;
+/// ... and waits this long after a search that found nothing.
+pub const SWIM_RETRY_TICKS: u64 = 20;
+/// Upward speed of a fish flopping on land; provisional: Java Edition's fish.
+pub const FLOP_JUMP: f64 = 0.4;
+/// Largest sideways speed a flop adds on each axis; provisional: as above.
+pub const FLOP_DRIFT: f64 = 0.05;
+/// A swimmer looks for its school again every this many ticks. A bound on
+/// search work, not a behaviour value.
+pub const FLOCK_SENSE_TICKS: u64 = 10;
+/// An effect aura (`minecraft:mob_effect`) renews an effect that has lost
+/// this many ticks; provisional: how often BDS renews it is not measured.
+pub const AURA_RENEW_TICKS: u32 = 20;
+
+// --- Squids (`mob::ai::swim_squid`) -----------------------------------------
+// Provisional throughout: BDS's squids are not measured; the values are Java
+// Edition's squid.
+
+/// Chance per tick that a drifting squid picks a new course.
+pub const SQUID_TURN_CHANCE: f32 = 1.0 / 50.0;
+/// Chance that a squid's stroke rate changes after a full stroke.
+pub const SQUID_RATE_CHANGE_CHANCE: f32 = 0.1;
+/// The fastest stroke, radians a tick (drawn between half of it and this).
+pub const SQUID_STROKE_RATE: f32 = 0.2;
+/// The share of the closing half stroke after which the squid shoots off.
+pub const SQUID_THRUST_POINT: f32 = 0.75;
+/// The thrust kept per tick while the tentacles open.
+pub const SQUID_THRUST_DECAY: f64 = 0.9;
+/// The share of the way to its course a squid's body turns per tick.
+pub const SQUID_TURN_SHARE: f32 = 0.1;
+/// A hurt squid flees for this many ticks after the hit...
+pub const SQUID_FLEE_TICKS: u64 = 100;
+/// ... while its attacker is within this many blocks.
+pub const SQUID_FLEE_RANGE: f64 = 10.0;

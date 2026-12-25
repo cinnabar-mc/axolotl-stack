@@ -1864,6 +1864,84 @@ defaults! {
     area_attack_play_attack_sound -> bool = p::AREA_ATTACK_PLAY_ATTACK_SOUND;
 }
 
+/// One sensor of `minecraft:entity_sensor`: `event` fires while the number of
+/// nearby actors passing `event_filters` is within the two counts.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EntitySubsensor {
+    /// Seconds between two senses, on top of the sensor's own tick (negative:
+    /// none).
+    #[serde(default = "entity_sensor_cooldown")]
+    pub cooldown: f32,
+    pub event: EventTrigger,
+    pub event_filters: Option<FilterJson>,
+    /// Negative: no upper bound.
+    #[serde(default = "entity_sensor_maximum_count")]
+    pub maximum_count: i32,
+    #[serde(default = "entity_sensor_minimum_count")]
+    pub minimum_count: i32,
+    /// Horizontal and vertical reach, blocks.
+    #[serde(default = "entity_sensor_range")]
+    pub range: [f32; 2],
+    /// Every nearby actor must pass the filter.
+    #[serde(default)]
+    pub require_all: bool,
+    /// Added to the actor's height when distances are measured.
+    #[serde(default)]
+    pub y_offset: f32,
+}
+
+/// `minecraft:entity_sensor`: events fired by how many matching actors are
+/// near.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EntitySensor {
+    #[serde(default)]
+    pub find_players_only: bool,
+    /// The ranges are added to the actor's size.
+    #[serde(default = "entity_sensor_relative_range")]
+    pub relative_range: bool,
+    #[serde(default)]
+    pub subsensors: Vec<EntitySubsensor>,
+}
+
+/// How long `minecraft:mob_effect` gives its effect.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum MobEffectTime {
+    Seconds(f32),
+    /// `"infinite"`.
+    Named(String),
+}
+
+/// `minecraft:mob_effect`: an effect given to matching actors that come
+/// close.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobEffect {
+    #[serde(default)]
+    pub ambient: bool,
+    /// Seconds between two applications.
+    #[serde(default)]
+    pub cooldown_time: f32,
+    #[serde(default = "mob_effect_range")]
+    pub effect_range: f32,
+    #[serde(default = "mob_effect_time")]
+    pub effect_time: MobEffectTime,
+    pub entity_filter: Option<FilterJson>,
+    pub mob_effect: String,
+}
+
+defaults! {
+    entity_sensor_cooldown -> f32 = p::ENTITY_SENSOR_COOLDOWN;
+    entity_sensor_maximum_count -> i32 = p::ENTITY_SENSOR_MAXIMUM_COUNT;
+    entity_sensor_minimum_count -> i32 = p::ENTITY_SENSOR_MINIMUM_COUNT;
+    entity_sensor_range -> [f32; 2] = p::ENTITY_SENSOR_RANGE;
+    entity_sensor_relative_range -> bool = p::ENTITY_SENSOR_RELATIVE_RANGE;
+    mob_effect_range -> f32 = p::MOB_EFFECT_RANGE;
+    mob_effect_time -> MobEffectTime = MobEffectTime::Seconds(p::MOB_EFFECT_TIME);
+}
+
 macro_rules! dynamic_bodies {
     ($($name:ident),* $(,)?) => {
         $(impl ComponentBody for $name {
@@ -1905,6 +1983,7 @@ dynamic_bodies!(
     CustomHitTest,
     DamageSensor,
     Despawn,
+    EntitySensor,
     EnvironmentSensor,
     EquipItem,
     Equipment,
@@ -1920,6 +1999,7 @@ dynamic_bodies!(
     Loot,
     LookedAt,
     MarkVariant,
+    MobEffect,
     MobEffectImmunity,
     Movement,
     MovementBasic,

@@ -93,6 +93,9 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
         "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:powder_snow_bucket" => {
             empty_bucket(world, &ctx)
         }
+        id if super::fish_bucket::is_fish_bucket(id) => {
+            super::fish_bucket::empty(world, player, slot, &stack, [clicked, ctx.target()])
+        }
         _ => false,
     }
 }

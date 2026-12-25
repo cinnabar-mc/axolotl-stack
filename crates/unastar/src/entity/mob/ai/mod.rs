@@ -15,6 +15,7 @@ pub(crate) mod carry;
 mod climb;
 mod control;
 mod eat_block;
+mod entity_sensor;
 mod flee_sun;
 pub mod fly;
 mod goals;
@@ -28,6 +29,9 @@ mod ranged;
 pub mod roost;
 pub mod sensing;
 pub mod silverfish;
+mod swim;
+mod swim_flock;
+pub(crate) mod swim_squid;
 mod targeting;
 
 pub(crate) use targeting::{Candidate, untargetable_player};
@@ -51,6 +55,7 @@ use self::goals::{Effects, GoalContext, GoalStates, goal_specs};
 use self::nearby::{ItemView, MobView, Nearby, PlayerView};
 use self::path::WalkPolicy;
 use super::MobKind;
+use super::components::swim::{FlockingConfig, SwimMovement};
 use super::components::{
     BasicMovementConfig, FloatNavigation, HopMovementConfig, JumpConfig, Pushable,
     WalkNavigationConfig,
@@ -258,6 +263,7 @@ pub fn tick_mob_ai(
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
     }
+    entity_sensor::tick_nearby_actors(world, &scratch.mobs, &scratch.nearby, tick);
     break_door::tick_door_breakers(
         world,
         scratch
@@ -295,7 +301,7 @@ fn think(
     let kind = mob.get::<MobKind>()?;
     let feet = mob.get::<Position>()?.0;
     let rotation = *mob.get::<Rotation>()?;
-    let velocity = mob.get::<Velocity>()?.0;
+    let mut velocity = mob.get::<Velocity>()?.0;
     let on_ground = mob.get::<OnGround>().is_some_and(|g| g.0);
     let physics = mob.get::<PhysicsBody>()?;
     let baby = mob
@@ -307,7 +313,7 @@ fn think(
     let max_turn = mob
         .get::<BasicMovementConfig>()
         .map_or(DEFAULT_MAX_TURN, |m| m.max_turn);
-    let body = Body {
+    let mut body = Body {
         feet,
         width: physics.width,
         height: physics.height,
@@ -333,6 +339,12 @@ fn think(
         movement,
         look,
     } = brain;
+    let swims = mob.contains::<SwimMovement>();
+    if swims || kind.0.native.squid {
+        states
+            .swimmer
+            .undo_air(world, &mut body, physics.gravity, &mut velocity);
+    }
     let mut effects = Effects::default();
     // The vex's move control steers before its goals think, whatever its
     // navigation says (`vex`): a course a goal sets is first flown on the
@@ -446,6 +458,22 @@ fn think(
         });
     }
 
+    if kind.0.native.squid {
+        // A squid never paths: it swims in strokes along its course.
+        let stroke = states
+            .swimmer
+            .squid
+            .stroke(&body, rotation.yaw, velocity, &mut rng.0);
+        effects.pitch = Some(stroke.pitch);
+        return Some(Output {
+            yaw: stroke.yaw,
+            head_yaw: stroke.yaw,
+            velocity: stroke.velocity,
+            swimming: stroke.in_water,
+            effects,
+        });
+    }
+
     if let Some(hop) = mob.get::<HopMovementConfig>() {
         // A hopping mob never paths: its control turns, waits and jumps.
         // A slime class jumps higher the bigger it is.
@@ -518,6 +546,45 @@ fn think(
         )
     });
     nav.tick(&body, movement, door_hold);
+    if swims {
+        // A swimmer has its own control (`swim`), bent to its school.
+        let flocking = mob.get::<FlockingConfig>();
+        let motion = swim::Motion {
+            yaw: rotation.yaw,
+            velocity,
+            max_turn,
+            gravity: physics.gravity,
+            flops: kind.0.native.flops,
+        };
+        let flock = &mut states.swimmer.flock;
+        let stroke =
+            swim::SwimState::stroke(
+                &body,
+                movement,
+                motion,
+                &mut rng.0,
+                |way, rng| match flocking {
+                    Some(config) => {
+                        flock.course(world, nearby, entity, config, &body, way, tick, rng)
+                    }
+                    None => way,
+                },
+            );
+        effects.pitch = Some(stroke.pitch);
+        effects.flopped = stroke.flopped;
+        effects.swimming = states
+            .swimmer
+            .flag_change(stroke.in_water && movement.wanted.is_some());
+        let mut head_yaw = rotation.head_yaw;
+        look.tick(feet + DVec3::Y * body.height, stroke.yaw, &mut head_yaw);
+        return Some(Output {
+            yaw: stroke.yaw,
+            head_yaw,
+            velocity: stroke.velocity,
+            swimming: stroke.in_water,
+            effects,
+        });
+    }
     let mut yaw = rotation.yaw;
     let move_jump = movement.tick(&body, &mut yaw, max_turn);
     let mut head_yaw = rotation.head_yaw;
@@ -602,6 +669,12 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
         rotation.yaw = yaw;
         rotation.head_yaw = head_yaw;
     }
+    if let Some(pitch) = effects.pitch
+        && let Some(mut rotation) = mob.get_mut::<Rotation>()
+        && rotation.pitch != pitch
+    {
+        rotation.pitch = pitch;
+    }
     if let Some(mut current) = mob.get_mut::<Velocity>()
         && current.0 != velocity
     {
@@ -658,6 +731,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(resting) = effects.resting {
         set_flag(&mut mob, actor_flags::RESTING, resting);
     }
+    if let Some(swimming) = effects.swimming {
+        set_flag(&mut mob, actor_flags::SWIMMING, swimming);
+    }
     if let Some(request) = effects.mate
         && let Some(mut messages) = world.get_resource_mut::<Messages<MateRequest>>()
     {
@@ -695,6 +771,12 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     }
     if let Some(work) = effects.carry {
         deferred.carry.push((entity, work));
+    }
+    if effects.flopped
+        && let Some(feet) = world.get::<Position>(entity).map(|p| p.0)
+    {
+        // At its feet (BDS 1.26.51, the buckets-eggs capture).
+        super::net::sound::play_level_sound(world, Some(entity), feet, "flop", -1);
     }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)

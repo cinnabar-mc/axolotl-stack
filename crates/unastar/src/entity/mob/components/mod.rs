@@ -23,6 +23,7 @@ pub mod common;
 pub mod damage_sensor;
 pub mod despawn;
 pub mod doors;
+pub mod entity_sensor;
 pub mod equipment;
 pub mod explode;
 pub mod flight;
@@ -42,6 +43,7 @@ pub mod silverfish;
 pub mod slime;
 pub mod spawn_entity;
 pub mod stats;
+pub mod swim;
 pub mod target_triggers;
 pub mod teleport;
 pub mod transformation;
@@ -260,5 +262,7 @@ pub fn register_component_kinds(
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
+    entity_sensor::register_component_kinds(builder)?;
+    swim::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

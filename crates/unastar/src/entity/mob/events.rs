@@ -19,7 +19,7 @@ use unastar_rules::molang::eval::{MolangContext, Value as MolangValue};
 use super::MobKind;
 use super::archetype::MobArchetype;
 use crate::entity::EntityRandom;
-use crate::entity::components::{PhysicsBody, Player, PlayerState, Position};
+use crate::entity::components::{GameMode, PhysicsBody, Player, PlayerState, Position};
 use crate::entity::definition::events::{
     EventContext, EventEffect, EventEvaluationError, EventHandle, EventOutcome, FilterBinding,
     TriggerEvent,
@@ -319,6 +319,26 @@ pub(crate) fn under_water_at(world: &World, point: DVec3) -> Option<bool> {
     Some(point.y < surface)
 }
 
+/// Whether the `has_ability` filter's ability is one [`has_ability`] knows.
+pub(super) fn known_ability(test: &FilterTest) -> bool {
+    matches!(test.value.as_str(), Some("instabuild" | "invulnerable"))
+}
+
+/// `has_ability`: whether `actor` is a player with `ability`. Its game mode
+/// decides: creative players build instantly, and neither they nor
+/// spectators can be hurt.
+fn has_ability(world: &World, actor: Entity, ability: &str) -> Option<bool> {
+    let mode = world.get::<GameMode>(actor).copied();
+    match ability {
+        "instabuild" => Some(mode == Some(GameMode::Creative)),
+        "invulnerable" => Some(matches!(
+            mode,
+            Some(GameMode::Creative | GameMode::Spectator)
+        )),
+        _ => None,
+    }
+}
+
 impl FilterContext for MobFacts<'_> {
     fn fact(&self, subject: Subject, test: &FilterTest) -> Option<Fact> {
         let entity = self.subject(subject)?;
@@ -383,6 +403,9 @@ impl FilterContext for MobFacts<'_> {
                     .get::<PlayerState>(entity)
                     .is_some_and(|state| state.sneaking),
             ),
+            BuiltinTest::HasAbility => {
+                Fact::Matches(has_ability(self.world, entity, test.value.as_str()?)?)
+            }
             BuiltinTest::IsDifficulty => {
                 let want = test.value.as_str()?;
                 Fact::Matches(world_difficulty(self.world)? == want)

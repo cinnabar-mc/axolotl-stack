@@ -74,10 +74,18 @@ pub enum Goal {
     LeapAtTarget,
     TakeBlock,
     PlaceBlock,
+    RandomSwim,
+    SwimWander,
+    SwimIdle,
+    SquidLeaveGround,
+    SquidIdle,
+    SquidDive,
+    SquidStranded,
+    SquidFlee,
 }
 
 impl Goal {
-    const ALL: [Goal; 30] = [
+    const ALL: [Goal; 38] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -108,6 +116,14 @@ impl Goal {
         Goal::LeapAtTarget,
         Goal::TakeBlock,
         Goal::PlaceBlock,
+        Goal::RandomSwim,
+        Goal::SwimWander,
+        Goal::SwimIdle,
+        Goal::SquidLeaveGround,
+        Goal::SquidIdle,
+        Goal::SquidDive,
+        Goal::SquidStranded,
+        Goal::SquidFlee,
     ];
 
     pub fn id(self) -> GoalId {
@@ -144,6 +160,12 @@ impl Goal {
             Goal::FloatWander => GoalControls::NONE,
             Goal::ChargeAttack => GoalControls::MOVE | GoalControls::LOOK,
             Goal::LeapAtTarget => GoalControls::MOVE | GoalControls::JUMP,
+            Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle => GoalControls::MOVE,
+            Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee => GoalControls::NONE,
         }
     }
 }
@@ -370,6 +392,7 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             controls,
         })
     }));
+    super::swim::goal_specs(entity, out);
 }
 
 /// A mob's eyes, as the look goals see them.
@@ -413,6 +436,12 @@ pub struct Effects {
     pub charging: Option<bool>,
     /// The leap goal started: the mob's velocity after this tick's travel.
     pub leap: Option<DVec3>,
+    /// The body pitch a swimmer turns to (`super::swim`).
+    pub pitch: Option<f32>,
+    /// The `SWIMMING` flag changes.
+    pub swimming: Option<bool>,
+    /// The mob flopped on land: its `flop` sound plays.
+    pub flopped: bool,
 }
 
 #[derive(Debug, Default)]
@@ -463,6 +492,7 @@ pub struct GoalStates {
     pub(super) hop: super::hop::HopState,
     pub(super) fly: super::fly::FlyState,
     pub(super) charge: super::vex::ChargeState,
+    pub(super) swimmer: super::swim::SwimState,
     /// Ticks the swell goal has run.
     swell_ticks: u32,
 }
@@ -515,6 +545,9 @@ impl<'a> GoalContext<'a> {
 
     /// Search a path to `goal` into the staging buffer.
     pub(super) fn path_to(&mut self, goal: DVec3) -> bool {
+        if self.swims_only() && !self.swimming() {
+            return false;
+        }
         if self.swimming() {
             return super::path::find_swim(
                 self.world,
@@ -593,6 +626,9 @@ impl<'a> GoalContext<'a> {
         y: i32,
         away: Option<DVec3>,
     ) -> Option<DVec3> {
+        if self.swims_only() {
+            return self.prepare_swim_path(xz, y, away, false);
+        }
         let mut candidates = std::mem::take(&mut self.states.candidates);
         random_targets(
             self.world,
@@ -951,6 +987,14 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::LeapAtTarget => self.leap_can_start(),
             Goal::TakeBlock => self.take_can_start(),
             Goal::PlaceBlock => self.place_can_start(),
+            goal @ (Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle) => {
+                self.swim_can_start(goal)
+            }
+            goal @ (Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee) => self.squid_can_start(goal),
         }
     }
 
@@ -971,6 +1015,14 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::LeapAtTarget => !self.body.on_ground,
             // Taking and placing are done the tick they start.
             Goal::TakeBlock | Goal::PlaceBlock => false,
+            goal @ (Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle) => {
+                self.swim_can_continue(goal)
+            }
+            goal @ (Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee) => self.squid_can_continue(goal),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
@@ -1121,6 +1173,12 @@ impl GoalCallbacks for GoalContext<'_> {
             }
             Goal::LeapAtTarget => self.leap_start(),
             Goal::TakeBlock | Goal::PlaceBlock => {}
+            goal @ (Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle) => self.swim_start(goal),
+            goal @ (Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee) => self.squid_start(goal),
         }
     }
 
@@ -1169,6 +1227,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::EquipItem => {}
             Goal::RangedAttack => self.ranged_stop(),
             Goal::AvoidMobType => self.avoid_stop(),
+            Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle => self.swim_stop(),
+            Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee => {}
         }
     }
 
@@ -1225,6 +1289,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::EquipItem => self.equip_tick(),
             Goal::RangedAttack => self.ranged_tick(),
             Goal::AvoidMobType => self.avoid_tick(),
+            goal @ (Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle) => self.swim_tick(goal),
+            goal @ (Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee) => self.squid_tick(goal),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return;

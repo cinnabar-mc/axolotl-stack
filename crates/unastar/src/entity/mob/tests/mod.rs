@@ -11,11 +11,12 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
-//! and
+//! the water mobs ([`aquatic`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`]).
 
 mod anger;
+mod aquatic;
 mod bat;
 mod bds_mob;
 mod chicken;

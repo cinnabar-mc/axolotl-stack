@@ -52,6 +52,7 @@ struct Derived {
     gravity: bool,
     collision: bool,
     can_walk: bool,
+    can_swim: bool,
     health: Option<(f32, f32)>,
     movement: Option<f32>,
     /// The authored underwater speed; `None` keeps the native one.
@@ -113,6 +114,9 @@ fn derive(
         gravity,
         collision: has_collision,
         can_walk: walk.is_some_and(|w| w.can_walk) || floats.is_some_and(|f| f.can_walk),
+        // Every one of the 110 retained BDS 1.26.51 summons has the flag
+        // exactly when its navigation can swim.
+        can_swim: walk.is_some_and(|w| w.can_swim),
         health: health.map(|h| (h.current, h.max)),
         movement: movement.map(|m| m.value),
         underwater: underwater.map(|u| u.value),
@@ -138,6 +142,7 @@ fn store(
         (actor_flags::HAS_GRAVITY, derived.gravity),
         (actor_flags::HAS_COLLISION, derived.collision),
         (actor_flags::CANWALK, derived.can_walk),
+        (actor_flags::CANSWIM, derived.can_swim),
     ] {
         flags.update(flag, on).expect("catalogue flag index");
     }

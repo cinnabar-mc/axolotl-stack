@@ -28,7 +28,9 @@ use crate::entity::navigation::{
     NavigationScratch, WalkBlockRole, WalkNavigation, WalkPathOutcome, WalkPathRequest,
     find_walk_path,
 };
-use crate::entity::systems::physics::{BlockSource, collect_block_boxes, collides_with_blocks};
+use crate::entity::systems::physics::{
+    BlockSource, LayeredBlocks, collect_block_boxes, collides_with_blocks,
+};
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::{LiquidKind, StateValue};
@@ -284,10 +286,11 @@ pub fn find_path(
 }
 
 /// Search a swim path from `start` to the target's feet `goal` into `out`
-/// (`navigation::swim`): lava and damaging blocks count as solid.
+/// (`navigation::swim`): lava and damaging blocks count as solid, and water
+/// in the second layer (kelp, seagrass) as water.
 #[allow(clippy::too_many_arguments)]
 pub fn find_swim(
-    blocks: &impl BlockSource,
+    blocks: &impl LayeredBlocks,
     table: &PathBlockTable,
     body: &PhysicsBody,
     policy: WalkPolicy,
@@ -312,7 +315,11 @@ pub fn find_swim(
         };
         if table.get(state) & DAMAGING != 0 || solid(blocks, pos) {
             SwimCell::Solid
-        } else if table.is_water(state) {
+        } else if table.is_water(state)
+            || blocks
+                .second_layer_at(pos)
+                .is_some_and(|layer| table.is_water(layer))
+        {
             SwimCell::Water
         } else {
             SwimCell::Air

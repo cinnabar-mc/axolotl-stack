@@ -62,7 +62,7 @@ pub fn rotate_towards(from: f32, to: f32, max: f32) -> f32 {
 }
 
 /// Unit forward vector of a body yaw.
-fn forward(yaw: f32) -> DVec3 {
+pub(super) fn forward(yaw: f32) -> DVec3 {
     let radians = f64::from(yaw).to_radians();
     DVec3::new(-radians.sin(), 0.0, radians.cos())
 }

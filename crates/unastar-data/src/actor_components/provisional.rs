@@ -579,3 +579,23 @@ pub const AREA_ATTACK_DAMAGE_RANGE: f32 = 0.2;
 pub const AREA_ATTACK_DAMAGE_COOLDOWN: f32 = 0.0;
 /// `play_attack_sound` true.
 pub const AREA_ATTACK_PLAY_ATTACK_SOUND: bool = true;
+
+// minecraft:entity_sensor (Mojang form `minecraft_entity_sensor.form.json`)
+
+/// Subsensor `cooldown` -1.
+pub const ENTITY_SENSOR_COOLDOWN: f32 = -1.0;
+/// Subsensor `maximum_count` -1.
+pub const ENTITY_SENSOR_MAXIMUM_COUNT: i32 = -1;
+/// Subsensor `minimum_count` 1.
+pub const ENTITY_SENSOR_MINIMUM_COUNT: i32 = 1;
+/// Subsensor `range` [10, 10].
+pub const ENTITY_SENSOR_RANGE: [f32; 2] = [10.0, 10.0];
+/// `relative_range` true.
+pub const ENTITY_SENSOR_RELATIVE_RANGE: bool = true;
+
+// minecraft:mob_effect (Mojang form `minecraft_mob_effect.form.json`)
+
+/// `effect_range` 0.2.
+pub const MOB_EFFECT_RANGE: f32 = 0.2;
+/// `effect_time` 10 seconds.
+pub const MOB_EFFECT_TIME: f32 = 10.0;

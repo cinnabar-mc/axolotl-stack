@@ -67,6 +67,10 @@ pub fn player_interact(
     let Some(held) = held_item(world, player).cloned() else {
         return;
     };
+    // The bucket takes the mob with it.
+    if crate::server::game::item_use::fish_bucket::take(world, player, target, &held) {
+        return;
+    }
     let used = apply_dye(world, player, target, &held)
         || spawn_baby_from_egg(world, player, target, &held)
         || ageable_interaction(world, player, target, &held)
@@ -108,9 +112,30 @@ fn apply_dye(world: &mut World, player: Entity, target: Entity, held: &ItemStack
 /// The actor a spawn egg item creates: `minecraft:cow_spawn_egg` →
 /// `minecraft:cow`.
 pub fn spawn_egg_actor(item_id: &str) -> Option<&str> {
+    // The tropical fish and its egg are spelled differently; the measured
+    // pick table names the actor.
+    if let Some(actor) = renamed_egg_actor(item_id) {
+        return Some(actor);
+    }
     let actor = item_id.strip_suffix("_spawn_egg")?;
     let (namespace, name) = actor.split_once(':')?;
     (!namespace.is_empty() && !name.is_empty()).then_some(actor)
+}
+
+/// The actor of a spawn egg whose name is not the actor's: the actor a
+/// creative pick gives that egg for (`data/measured/actor_pick_items.json`),
+/// when no actor has the egg's own name.
+fn renamed_egg_actor(item_id: &str) -> Option<&'static str> {
+    use unastar_data::actor_identifiers::ActorType;
+    let own = item_id.strip_suffix("_spawn_egg")?;
+    if ActorType::from_name(own).is_some() {
+        return None;
+    }
+    unastar_data::actor_picks::vanilla()
+        .items
+        .iter()
+        .find(|(_, pick)| pick.item == item_id)
+        .map(|(actor, _)| actor.name())
 }
 
 /// A spawn egg used on a block face: the mob spawns standing at the bottom
@@ -545,7 +570,7 @@ fn is_baby(world: &World, entity: Entity) -> bool {
 }
 
 /// Use one of the held item (kept in creative).
-fn use_held_item(world: &mut World, player: Entity, result: Option<ItemStack>) {
+pub(crate) fn use_held_item(world: &mut World, player: Entity, result: Option<ItemStack>) {
     use_held_item_with(world, player, true, result.into_iter().collect());
 }
 
