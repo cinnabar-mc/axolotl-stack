@@ -145,3 +145,17 @@ Fixture: `crates/unastar-data/data/measured/mobs/census.json` (`technical.py run
 
 Ours: the camels, the frog and the goat are spared by the `damage_modifier` of their `minecraft:damage_sensor` (-4, -5 and -10), the seven horses and llamas by a rule of
 their class (`mob/native.rs`). The fox falls like the others; its five safe blocks of the Minecraft Wiki are not BDS's.
+
+## M2, second part. Saved records, what spawns draw, how often a viewer hears of a mob
+
+`technical.py run records cadence --repeat 2` and `MANY=drawn TIMES=250 ... run records --label records_many --repeat 2`, then `census_tables.py cadence | records | drawn`.
+Tests: `crates/unastar/src/entity/mob/tests/measured_records.rs`.
+
+- **Cadence** (`mobs/cadence.json`): 107 kinds at 20 to 80 blocks, summonable or not. Each follows `floor(min(d, D) / D x M)` with the numbers of its own definition, without exception.
+- **Records** (`mobs/records.json`): 242 actors, tag by tag with NBT types. The groups in `definitions` explain every attribute but these: the warden's follow range is saved as 2048, the greatest
+  there is; a mob without `minecraft:movement` has 0.7; of a range of attack damage the least is saved.
+- **Names we had guessed** are right for homes (`HomePos`, a list of floats, and `HomeDimensionId`), chests (`ChestItems`, `InventoryVersion`), genes, tempers and NPCs. A rider's seat is `linkID`; ours was
+  `LinkID` and refused the record of every ridden mob of a BDS world (mended). `TimeStamp` is the world tick a timer runs out in.
+- **`/summon` makes a mob persistent**, named or not; a script's spawn does not (mended).
+- **Draws** (`mobs/draws.json`): 500 spawns of each of 60 kinds. A drawn health is a real number that is rounded: 15 and 30 come half as often as 16 to 29 (177 of 2,500 for five kinds; mended).
+- What a body wears besides the four armour slots (horse, wolf and nautilus armour, a llama's carpet) is the fifth entry of `Armor`.

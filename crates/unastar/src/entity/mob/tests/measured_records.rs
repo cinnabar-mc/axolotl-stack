@@ -26,6 +26,7 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{AttackConfig, TeleportConfig};
+use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{SpawnCause, spawn_mob};
@@ -403,12 +404,20 @@ fn a_record_of_bds_is_written_back_as_it_came() {
 fn summons_are_as_large_as_on_bds() {
     let folder = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../bds-extractor/captures/1.26.51/operator/summons"
+        "/../bds-extractor/captures/1.26.51/operator/"
     );
-    let mut files: Vec<_> = std::fs::read_dir(folder)
-        .expect("the summons")
-        .map(|file| file.expect("a file").path())
-        .filter(|path| path.extension().is_some_and(|kind| kind == "bin"))
+    let manifest: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../bds-extractor/captures/1.26.51/operator/manifest.json"
+    )))
+    .expect("the manifest reads");
+    let mut files: Vec<String> = manifest["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .filter_map(|file| file["path"].as_str())
+        .filter(|path| path.starts_with("summons/") && path.ends_with(".bin"))
+        .map(|path| format!("{folder}{path}"))
         .collect();
     files.sort();
     let mut a = floor(315, Difficulty::Normal, GameMode::Creative);
@@ -466,7 +475,7 @@ fn alike(ours: u32, of_ours: u32, bds: u32, of_bds: u32) -> bool {
 }
 
 /// What a spawn draws comes as often as on BDS: babies, coats, patterns,
-/// strength, size, health and speed.
+/// strength, size, health, speed and the gear of its equipment table.
 #[test]
 fn spawns_draw_what_they_draw_on_bds() {
     const SPAWNS: u32 = 500;
@@ -520,6 +529,24 @@ fn spawns_draw_what_they_draw_on_bds() {
             if let Some(movement) = world.get::<MovementConfig>(mob) {
                 count("movement", movement.value.to_string());
             }
+            if let Some(gear) = world.get::<MobEquipment>(mob) {
+                for (what, slot) in [
+                    ("Mainhand", GearSlot::Mainhand),
+                    ("Offhand", GearSlot::Offhand),
+                    ("Armor 0", GearSlot::Head),
+                    ("Armor 1", GearSlot::Chest),
+                    ("Armor 2", GearSlot::Legs),
+                    ("Armor 3", GearSlot::Feet),
+                ] {
+                    let stack = &gear.item(slot).stack;
+                    let item = if stack.is_empty() {
+                        "nothing"
+                    } else {
+                        stack.item_id().trim_start_matches("minecraft:")
+                    };
+                    count(what, item.to_owned());
+                }
+            }
             world.despawn(mob);
         }
         if spawned == 0 {
@@ -530,10 +557,14 @@ fn spawns_draw_what_they_draw_on_bds() {
             let Some(Value::Object(bds)) = bds.get(*what) else {
                 continue;
             };
-            let bds: BTreeMap<&str, u32> = bds
-                .iter()
-                .map(|(value, n)| (value.as_str(), n.as_u64().expect("a count") as u32))
-                .collect();
+            // With and without an enchantment it is the same item.
+            let mut counts: BTreeMap<&str, u32> = BTreeMap::new();
+            for (value, n) in bds {
+                *counts
+                    .entry(value.trim_end_matches(" enchanted"))
+                    .or_default() += n.as_u64().expect("a count") as u32;
+            }
+            let bds = counts;
             let values: BTreeSet<&str> = ours
                 .keys()
                 .map(String::as_str)
