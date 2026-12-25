@@ -603,6 +603,35 @@ fn subchunk_flood(center: [i32; 3], entries: u32) -> jolyne::valentine::SubChunk
     }
 }
 
+/// Whether [`Player::handle`] reads this packet: the client decodes no other.
+fn player_reads(name: McpePacketName) -> bool {
+    matches!(
+        name,
+        McpePacketName::MovePlayerPacket
+            | McpePacketName::CorrectPlayerMovePredictionPacket
+            | McpePacketName::ChangeDimensionPacket
+            | McpePacketName::RespawnPacket
+            | McpePacketName::NetworkStackLatencyPacket
+            | McpePacketName::TextPacket
+            | McpePacketName::InventoryContentPacket
+            | McpePacketName::InventorySlotPacket
+            | McpePacketName::ItemStackResponsePacket
+            | McpePacketName::PlayerEnchantOptionsPacket
+            | McpePacketName::ContainerOpenPacket
+            | McpePacketName::ContainerClosePacket
+            | McpePacketName::SetActorMotionPacket
+            | McpePacketName::UpdateAttributesPacket
+            | McpePacketName::SetActorDataPacket
+            | McpePacketName::MobEffectPacket
+            | McpePacketName::LevelChunkPacket
+            | McpePacketName::SubChunkPacket
+            | McpePacketName::UpdateBlockPacket
+            | McpePacketName::UpdateSubChunkBlocksPacket
+            | McpePacketName::BlockActorDataPacket
+            | McpePacketName::AddActorPacket
+    )
+}
+
 /// A slot an item stack request names.
 fn slot_info(
     container_name: EnumsContainerEnumName,
@@ -1753,7 +1782,17 @@ impl Player {
                 })]);
             }
             Order::EnchantPut(put) => return Ok(vec![self.enchant_put_request(put)?]),
-            Order::Enchant(order) => return Ok(vec![self.enchant_request(order)?]),
+            Order::Enchant(order) => {
+                // Without offers there is nothing to ask for: BDS may have
+                // refused the item, which is an answer too.
+                return match self.enchant_request(order) {
+                    Ok(request) => Ok(vec![request]),
+                    Err(error) => {
+                        warn!("no enchantment asked for: {error:#}");
+                        Ok(Vec::new())
+                    }
+                };
+            }
             Order::Equip { slot, armour } => {
                 if self.inventory_window.is_some() {
                     return Ok(vec![self.equip_request(slot, armour)?]);
@@ -3258,31 +3297,7 @@ async fn run_session<T: Transport>(
                     }
                     Err(error) => return Err(error.into()),
                 };
-                if matches!(
-                    packet.name(),
-                    Some(
-                        McpePacketName::MovePlayerPacket
-                            | McpePacketName::CorrectPlayerMovePredictionPacket
-                            | McpePacketName::ChangeDimensionPacket
-                            | McpePacketName::RespawnPacket
-                            | McpePacketName::NetworkStackLatencyPacket
-                            | McpePacketName::TextPacket
-                            | McpePacketName::InventoryContentPacket
-                            | McpePacketName::InventorySlotPacket
-                            | McpePacketName::ContainerOpenPacket
-                            | McpePacketName::ContainerClosePacket
-                            | McpePacketName::SetActorMotionPacket
-                            | McpePacketName::UpdateAttributesPacket
-                            | McpePacketName::SetActorDataPacket
-                            | McpePacketName::MobEffectPacket
-                            | McpePacketName::LevelChunkPacket
-                            | McpePacketName::SubChunkPacket
-                            | McpePacketName::UpdateBlockPacket
-                            | McpePacketName::UpdateSubChunkBlocksPacket
-                            | McpePacketName::BlockActorDataPacket
-                            | McpePacketName::AddActorPacket
-                    )
-                ) {
+                if packet.name().is_some_and(player_reads) {
                     let data = packet.decode()?.data;
                     if let (McpePacketData::TextPacket(text), Some(scripts)) =
                         (&data, link.as_ref().and_then(|link| link.scripts.as_ref()))
@@ -3684,6 +3699,20 @@ there"
         // To free slots: not the result's (5), not those it took from (2, 3).
         assert_eq!((one.destination.slot, other.destination.slot), (0, 1));
         assert_eq!(player.next_request_id, undo.client_request_id.id - 2);
+    }
+
+    #[test]
+    fn the_client_decodes_what_an_enchant_needs() {
+        for name in [
+            McpePacketName::PlayerEnchantOptionsPacket,
+            McpePacketName::ItemStackResponsePacket,
+            McpePacketName::ContainerOpenPacket,
+            McpePacketName::InventorySlotPacket,
+        ] {
+            assert!(player_reads(name), "{name:?}");
+        }
+        // The largest definition packets stay undecoded.
+        assert!(!player_reads(McpePacketName::CraftingDataPacket));
     }
 
     #[test]
