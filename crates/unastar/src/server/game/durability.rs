@@ -87,7 +87,8 @@ pub fn attack_wear(entry: &ItemEntry) -> i32 {
     }
 }
 
-/// Whether an armour piece loses durability for a hit of `cause`.
+/// Whether an armour piece loses durability for a hit of `cause`: fire and lava wear it,
+/// burning, magic and a fall do not (BDS 1.26.51, `technical/armour_hurts.json`).
 pub fn armour_wears_from(cause: ActorDamageCause) -> bool {
     matches!(
         cause,
@@ -101,6 +102,8 @@ pub fn armour_wears_from(cause: ActorDamageCause) -> bool {
             | ActorDamageCause::Anvil
             | ActorDamageCause::MaceSmash
             | ActorDamageCause::Stalactite
+            | ActorDamageCause::Fire
+            | ActorDamageCause::Lava
     )
 }
 
