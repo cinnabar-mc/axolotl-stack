@@ -229,8 +229,9 @@ Not tried: a knockback, a jump, a glide or an item thrown while a speed is claim
 | by the recipe book (`auto`), paid from the slots called hotbar | `Consumeditemnotallowed`; called hotbar and inventory in one, `Success` |
 | a stack is swapped with an empty slot | `Failedtovalidatedstslot`; an empty slot with a stack `Failedtovalidatesrcslot` |
 
-**A closed screen gives nothing back.** What is left in the player's own grid (slots 28 to 31), in a table's (32 to 40) or on the cursor stays in these
-slots, unseen, until the same screen is opened again; then it can be taken. A client clears the grid itself before it closes. `/clear` empties the
+**A closed screen gives nothing back.** What is left in the player's own grid (slots 28 to 31), in a table's (32 to 40), in the slots of a trade or on the cursor
+stays in these slots, unseen, until the same screen is opened again; then it can be taken. 64 sticks on a trade screen lasted there over 44 blocks of distance, the
+villager's death, the next villager and the player's own death with `keepInventory` on [`trade_left`]. A client clears the grid itself before it closes. `/clear` empties the
 cursor and not the grids.
 
 Ours does the same, but swaps with empty slots.
@@ -254,6 +255,36 @@ seventy pairs, put on with the ride component; `wire` holds the seat BDS sends a
 
 Ours: the same (`entity/riding/seats.rs`).
 
+## Mounts that jump, camels and caravans (for #169)
+
+**How long the jump key is held** [`camel`: a ridden camel and a ridden horse, the key held 1, 2, 5, 8, 9, 10, 11, 14, 20 and 40 inputs, two sessions]. With
+`n` = the inputs held less one, the charge is `10 n` for `n` below 10 and `80 + 20 / (n - 9)` from 10 on, whole numbers; the jump has the share
+`0.4 + 0.4 × charge / 90` of its full strength, and all of it from a charge of 90. So 1 input gives 0.40, 2 give 0.44, 9 give 0.76, **10 and 11 all of it, 14 only 0.78
+and 40 only 0.76**: who holds on too long jumps lower. The jump comes in the input after the key was let go, two or three ticks later by the server's clock.
+
+| | Full strength | How it is added |
+|---|---|---|
+| Camel, dash | 1.8 ahead (20 × its movement of 0.09) and 0.6 up | on top of its speed: from a stand the first step is 1.8 and 0.5216 (0.6 less the 0.0784 it rests with), out of a walk 1.998 |
+| Horse, jump | its `horse.jump_strength` up | its speed upwards becomes that: 0.854 for one horse, 0.614 for the other |
+
+A full dash carries a standing camel 10.15 blocks in 25 ticks. It walks 0.198 a tick under a rider that holds forward. In the air the flat speed drops to 0.91 a tick, 0.546 in the
+first one, with 0.009 of steering.
+
+**The rest** after a dash is 55 ticks (`cooldown_time` 2.75). A key held during it charges only from its end on: a camel asked every 12 ticks for ten inputs dashed at
+tick 62, 122 and 182, the second and third time with the charge of 5 or 6 inputs instead of all ten.
+
+**A caravan** [`caravan`: twelve grown llamas, the first on a player's lead, two sessions] is ten llamas long (`entity_count`), the led one included; the other two stayed where they were. The
+row stands 2 blocks apart (1.9 to 2.2), and mostly 2.4 to 2.9 while it walks with the player; the led llama stays 7.4 to 7.9 behind. Nobody joins in the order they stood in.
+
+**A llama's slots** [`llama_chest`: tame llamas of strength 1, 3 and 5 with a rider that opens the screen, two sessions]. The container has 16 slots at every strength. Slot 0
+(`HorseEquipContainer`) takes a carpet and nothing else, a saddle neither; without a chest nothing goes into the others. With one, slots 1 to 3 × strength (`LevelEntityContainer`) take
+anything, and slot 3 × strength + 1 is refused. The rider is sent `UpdateEquip` (type 12, `size` 0) with one entry, slot 0 and the carpet, and an `InventoryContent` of 2 slots without a chest and
+of **2 + 3 × strength** with one, the last of which nobody can use. A refused place is answered `Cannotplaceitem`. (The first `UpdateEquip` of a server also has `Aux` 32767 in the
+accepted item, the later ones do not.)
+
+Ours (`entity/mob/mounts/steer.rs`): the share is `0.4 + 0.5 × charge / 90`, counts one input more, and stays full however long the key is held; a key held during the rest charges as well.
+Caravans and what a llama's slots take agree. Ours sends all of a llama's slots in the `InventoryContent`, BDS 2 or 2 + 3 × strength.
+
 ## R1. Two pistons, one gap
 
 Two pistons that push into the same block in the same tick: one moves, the other stays put (its push is blocked) [`races`]. **Which
@@ -264,6 +295,16 @@ were given one item every 10 ticks won 960 contests like a tossed coin, neighbou
 Observers, dust and repeaters have one: L1, step 3. What the committed circuit sweeps show stays as it is
 (`measured/redstone/`). The five observers there that pulsed early stood across the border of two chunks, by the sweep's layout: what they
 watched changed in the turn of the chunk before theirs, whose clock was a tick behind.
+
+## TNT that is broken as it gets power
+
+[`technical/tnt_race.json`: a block of redstone set, or a lever turned on, beside TNT by a script, and a client in survival or creative that breaks the TNT at nearly the same time; 392 tries in two sessions]
+
+- TNT lights **3 ticks after the power**, always (56 of 56), from either.
+- Broken before that there is the item (survival, 42 of 42) or nothing (creative, 45 of 45), and it no longer lights.
+- In the tick it lights **one of the two happens, never both and never neither** (survival: 31 items, 95 lit; creative: 29 with nothing left, 94 lit): whoever comes first takes the block, the other finds none.
+
+Not tried: a lever pulled by a player, whose packet comes in between the two.
 
 ## R5. Hoppers
 
@@ -307,6 +348,20 @@ villagers walk, find beds and sleep, but take no job.
 
 The bed's `occupied_bit` never changes, and no bed position is sent.
 
+**What a village thinks of a player** [`village_standings`: seven players, each with a villager or child of its own in a cell; read from the `PLAYERS` record of the saved village; two sessions, the same]:
+
+- A blow at a grown villager costs 1, at a child 3; a deadly blow costs 2, **at a child too**, and does not count as a blow besides (two blows and a deadly one: -4). It stops at **-30** (14 blows at a child).
+- It **does not fade**: the same after 40 and after 280 seconds.
+- A golem that was summoned is no member of the village: hitting and killing it costs nothing, and it goes for nobody, not even at -30.
+
+**Its bounds** [`village_bounds`: read from the `INFO` record; two sessions, the same]: 65 blocks from west to east and north to south and 25 high around the head of its first bed. **A bed joins up to 64 blocks outside the bounds**: 65, 80 and 96
+blocks from the only bed joined, and the bounds grew by just enough to hold the new bed (32 west of the first one, 96 east), with no margin beyond it. At 98 and 110 the bed began a village of its own, 65 wide around itself. **At 97 it did
+neither, both times**: one village, and the second bed and its villager in none. A first village of two beds changes nothing at 64 and 65.
+
+**Children** [`village_children`: two villagers with 12 loaves each in a pen and a village of their own, 5,000 ticks; two sessions]: none with 2 beds, one with 3, two with 4, none without bread. A child costs each parent 3 loaves, and is
+born with nothing. The first came 330 to 940 ticks after the bread. **There is no long rest**: the second came 330 and about 400 ticks after the first, hardly longer than one courting takes. In an earlier session whose four pens BDS had made into two
+villages a couple with 2 beds of its own had a child too: free beds count for the whole village.
+
 **The trade screen** [`trading`: a fletcher and one customer, twice; `screens` holds every `UpdateTrade` whole, `answers` every
 answer to a request]:
 
@@ -316,12 +371,17 @@ answer to a request]:
 - An offer holds `buyA`, `buyB`, `sell` (item compounds with `Damage` 32767 for what is bought), `buyCountA` and `buyCountB` (the price
   of the pack), `demand`, `maxUses`, `netId`, both price multipliers, `rewardExp`, `tier`, `traderExp`, `uses`. `TierExpRequirements`
   stands beside them. `buyA.Count` is the price now.
+- **BDS sells the offers of tiers the villager has not reached** [`locked_offers`: a fresh fletcher, asked for seven offers of all five tiers and paid in full, sold every
+  one, two sessions]. Only the client's screen locks them. The trades count for its experience: the next screen shows tier 2.
 - Uses count up at once (1, 6, 16); at 16 of 16 the offer is refused (`Invalidcraftresult`). The tier the screen shows follows the
   trader's experience: 0 up to 5 trades of 2, 1 from 10 points on, 2 from 70.
 - **After a restock** uses are 0 and `demand` is the uses less what was left (16 of 16: 16; 2 of 12: 0, never below).
 - **Price** = floor(base + base × demand × multiplier): 32 sticks at demand 16 cost 57.
 - **Hero of the Village** at level I to V takes off floor(base × (0.3 + 0.0625 × (level - 1))), at least 1, and leaves at least 1: 32 without demand costs
   23, 21, 19, 17, 15; an offer for 2 or 3 emeralds costs 1 or 2 at every level.
+- **A cured villager** [`cure`: a fletcher killed by a zombie, risen, given Weakness and a golden apple by the player, two sessions] asks 6 less for the first thing of every
+  offer, whatever its price, and at least 1: 32 sticks become 26, 14 string 8, 8 hooks 2, 3 emeralds 1. (6 is the multiplier 0.05 × 125, cut off.) Its trade, tier, offers and uses are those
+  it had. The cure took 4,597 and 5,349 ticks from the apple on.
 - How a trade is asked for: from the slots, `Place` into `trade2_ingredient1` slot 4, then `CraftRecipe` with the offer's `netId`, `Consume`
   from that slot and `Take` from the created output (slot 50); by a click on the offer, `CraftRecipeAuto`, `Consume` from the inventory and
   `Take`. Both `Success`. Two trades in one request work from the slots and not with `CraftRecipeAuto` (`Consumedtoomuchfromslot`).
@@ -458,11 +518,11 @@ Ours: the same, blow by blow (`vehicle/damage.rs`).
 
 [`vehicle_falls`]
 
-A husk, a pig and a survival player dropped from 5, 10 and 20 blocks, the floor taken from under them:
+A husk and a survival player dropped from 5, 10 and 20 blocks and a pig from 5 and 10, the floor taken from under them:
 
 | | in a boat | in a minecart | alone |
 |---|---|---|---|
-| loses health | never | never | 2, 7 and 16 of 20 (a pig of 10 dies from 20) |
+| loses health | never | never | 2, 7 and 16 |
 | the vehicle | stays whole | stays whole | |
 | lands after (5, 10, 20 blocks) | 17, 24 and 36 ticks | 16, 23 and 33 ticks | 12, 17 and 24 ticks |
 
@@ -494,6 +554,48 @@ boat summoned at whole coordinates, whose middle is 0.5. Outside of 0.3 to 0.7, 
 the same, minecarts, pigs and armor stands stand where they were asked to.
 
 `/kill` leaves the item of every minecart (chest minecarts too) and nothing of a boat or an armor stand.
+
+## The structures saved with a chunk (tag 119)
+
+What the record is and how it is laid out: `dimensions-bds-1.26.51.md`. Whether BDS goes by it was asked by changing it while the server was down [`structure_record`; `mobs/structure_record.json`: two creative
+players in the Nether of seed 12345, one on a plain floor of nether brick 1,200 blocks from any known fortress, one in a real fortress; every mob taken away as it came. The control, the seed and
+the quarters runs back each other up; the records that keep BDS out were played twice].
+
+- **BDS spawns by the record.** The floor without one had 2,200 mobs in 2,400 ticks and not one blaze or wither skeleton; with a fortress's record written onto its chunks 298, and in 6,000 ticks 795.
+- **It goes by the pieces.** Where the record had only the box around the structure nothing of a fortress came (0 against 188 in the same run), and what came stood in the middle column of the piece. The floor may be anything: netherrack 99,
+  nether brick 89. The nearest was 25 blocks away, herds of 2 or 3.
+- **A record that is missing is worked out again from the seed.** Nine deleted records of the real fortress were there again after the next session, with the same bytes. Under another seed (`level.dat`) none of them came
+  back, and those that had been left alone stayed.
+- **So BDS adds fortresses of its own seed to chunks somebody else made**: 6 of 53 saved chunks, 5 of 14 in another place, had one after a session under a seed that puts a fortress there, and its mobs came.
+  Blocks are not touched.
+- **What keeps it from doing that**, in chunks where the other seed has a fortress:
+
+| Given to a saved chunk | After one session | After two |
+|---|---|---|
+| nothing (14 chunks) | 5 and 5 have a fortress | the same |
+| a record that names nothing: version 1, four counts of 0 (13; 53 in another run) | none has one, but 11 and 10 of 13 and 46 of 53 records are deleted | 4 and 4 have a fortress |
+| a name and no box (14) | none has one, 11 and 12 records are deleted | 3 and 4 have a fortress |
+| **a name with one box that is inside out** (11) | all 11 as given, twice | all 11 as given, twice |
+
+  The last one, for any chunk: `0100000001000000 00000000 1200 "minecraft:fortress" 01000000 00000000 010000000100000001000000 000000000000000000000000 00000000 01000000 00000000000000000000000001000000`. BDS has records with such
+  boxes of its own.
+- **In the Overworld** [`structure_seeds.json`: chunks of one seed where another seed has a structure, played two sessions under that one, all of it twice] BDS added its own **trial chambers** (6 of 25 chunks without a record, 8 of the same 25 when played again: it is not the seed alone; 4 of 25 for a
+  fortress in both runs) and none in the 24 with the box inside out. It added nothing for a monument, an outpost, trail ruins, a swamp hut and three abandoned camps, at one place each and 14 to 25 chunks without a record: why not is
+  not known (the biome of the chunk as it is saved may count).
+- **Which kinds have one** [`structure_records.json`: raw records of each, seed 12345; for every kind without one the blocks that show it stands in the saved chunks]:
+
+| Kind | List | Its boxes |
+|---|---|---|
+| `minecraft:fortress` | built in code, kind 0 | the whole and every piece, cut to the chunk |
+| `minecraft:monument` | code, kind 0 | the whole and one piece of the same size, 58 x 58, y 39 to 61 |
+| `minecraft:swamp_hut` | code, kind **-3** | the whole and one piece of the same size (7 x 7 x 9) |
+| `minecraft:pillager_outpost` | code, kind **-3** | the whole, y 63 to 319, and the pieces |
+| `minecraft:desert_pyramid`, `minecraft:jungle_pyramid`, `minecraft:igloo` | code, kind 0 | the whole and one piece of the same size, but the piece where it was built and the whole still at y 64: a jungle pyramid's at 73 to 82 and 64 to 73 |
+| `minecraft:trail_ruins`, `minecraft:trial_chambers`, the abandoned camps | of the packs | the whole and the pieces |
+| **none**: village, mansion, mineshaft, stronghold, ancient city, shipwreck, ocean ruins, buried treasure, ruined portal, bastion remnant, end city | | |
+
+  `/locate` knows the hut, both pyramids and the igloo only as `temple`.
+- When BDS saves a record it did not change, the boxes and the parts come in the reverse order, every time (23 of 23). Compare what a record says, not its bytes.
 
 ## Raids, ravagers and bells (for #204 and #214)
 
@@ -592,6 +694,14 @@ Ours: the same in waves, times, places, bell, bar and villagers (`mob/raid/`).
   left.
 
 Ours (#204): nobody joins, a raid is not saved, the horn sounds once a wave, and the bar of a lost raid stands at 0 for 200 ticks.
+
+### Who sees the bar, and who is a hero
+
+[`raid_watchers`, `raid_heroes`: five players at a raid of a village whose beds are 11 blocks west of its bell, two sessions each]
+
+- **The bar is sent again every 20 ticks**, whole, as a `BossEvent` that adds it, to every player in reach, and never taken away. **The reach is a box around the village's middle**: 64 blocks to each side (52 east of the bell and 74 west still get it, 56 and 76
+  do not; 52 east and 52 south at once do) and 42 upwards, not 43. A player 100 blocks away never got it, though it killed a raider.
+- **A hero is who killed a raider**, one is enough and it may be 100 blocks away: Hero of the Village I came to the one with the omen, who killed most, and to the far one. Who only hit raiders, or stood beside, got nothing.
 
 ### A bell without a raid
 

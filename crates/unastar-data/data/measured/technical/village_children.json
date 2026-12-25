@@ -1,8 +1,8 @@
 {
  "scenes": {
-  "two villagers, 2 beds": [{"children at": [], "loaves left": [12, 12]}],
-  "two villagers, 3 beds": [{"children at": [800], "loaves left": [9, 9, 0]}],
-  "two villagers, 4 beds": [{"children at": [600, 1000], "loaves left": [6, 6, 0, 0]}],
-  "two villagers, 4 beds, no bread": [{"children at": [], "loaves left": [0, 0]}]
+  "two villagers, 2 beds": [{"children at": [], "loaves left": [12, 12]}, {"children at": [], "loaves left": [12, 12]}],
+  "two villagers, 3 beds": [{"children at": [800], "loaves left": [9, 9, 0]}, {"children at": [1040], "loaves left": [9, 9, 0]}],
+  "two villagers, 4 beds": [{"children at": [600, 1000], "loaves left": [6, 6, 0, 0]}, {"children at": [430, 760], "loaves left": [6, 6, 0, 0]}],
+  "two villagers, 4 beds, no bread": [{"children at": [], "loaves left": [0, 0]}, {"children at": [], "loaves left": [0, 0]}]
  }
 }

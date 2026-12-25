@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | living | surroundings | mobs | pushed | handled
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | living | surroundings | mobs | pushed | handled | meeting | swimmers | natural | structures | village-records | village-children
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -495,6 +495,209 @@ def living() -> None:
     print(len(table), 'mobs')
 
 
+def swum(rows: list) -> dict | str:
+    """What a minute in the pool says of a swimmer: how fast, how much, how deep, how steep, and where it leaves the water."""
+    paths: dict[str, dict] = {}
+    targets = []
+    for tick, what, value in rows:
+        if what == 'target':
+            targets.append(value)
+        elif what.startswith('at '):
+            paths.setdefault(what[3:], {})[tick] = value
+    if not paths or any('gone' in path.values() for path in paths.values()):
+        return 'gone'
+    # Those of a group are seen every fourth tick.
+    apart = 4 if len(paths) > 1 else 1
+    ticks = range(min(min(path) for path in paths.values()), max(max(path) for path in paths.values()) + 1, apart)
+    steps, heights, pitches, near = [], [], [], []
+    for path in paths.values():
+        place, whole = None, []
+        for tick in ticks:
+            now = path.get(tick, place)
+            if place is not None:
+                steps.append(sum((a - b) ** 2 for a, b in zip(now[:3], place[:3])) ** 0.5 / apart)
+            place = now
+            whole.append(now)
+            heights.append(now[1])
+            pitches.append(now[3])
+        path['whole'] = whole
+    if len(paths) > 1:
+        whole = [path['whole'] for path in paths.values()]
+        for at in zip(*whole):
+            near += [min(sum((a - b) ** 2 for a, b in zip(one[:3], other[:3])) ** 0.5 for other in at if other is not one) for one in at]
+    share = lambda values, part: round(sorted(values)[int(part * (len(values) - 1))], 3)  # noqa: E731
+    moving = [step for step in steps if step > 0.004]
+    return {
+        'step': [share(moving, part) for part in (0.5, 0.95, 1)] if moving else [0, 0, 0],
+        'moving': round(len(moving) / len(steps), 2),
+        'height': [share(heights, part) for part in (0, 0.05, 0.5, 0.95, 1)],
+        'pitch': [min(pitches), max(pitches)],
+        **({'to the nearest': share(near, 0.5)} if near else {}),
+        **({'targets': sorted(set(targets) - {'none'})} if targets else {}),
+    }
+
+
+def swimmers() -> None:
+    """M7: every water mob alone, ten of a kind, and one beside a player."""
+    sources = runs('pool') + runs('pool_player')
+    table: dict[str, list] = {}
+    for path in sources:
+        for kind, case in json.loads(path.read_text(encoding='utf-8')).items():
+            table.setdefault(kind, []).append(swum(case['rows']))
+    text = '{\n' + lines('mobs', table) + '\n}\n'
+    commit('mob_swims', 'mobs/swims.json', text, len(table), sources,
+           'every water mob in a pool of 16 x 16, 8 deep, with a shore to the south; once a run for 1,200 ticks, 500 beside a player: '
+           'step in blocks a tick (middle, 95th of 100, longest) of the ticks it moved, the share of ticks it did, its height over the floor (least, 5th, middle, 95th, most; the water ends at 8), '
+           'its pitch, for ten of a kind how far the nearest other is, and what it went for')
+    print(len(table), 'scenes')
+
+
+def natural() -> None:
+    """M5: what BDS spawned by itself around a still player: how much, how near, in which groups."""
+    labels = ['grass_block_midnight', 'grass_block_noon', 'sand_midnight', 'mycelium_midnight', 'stone_midnight', 'roof', 'kept']
+    sources, table = [], {}
+    for label in labels:
+        path, = runs(f'spawning_{label}', 1)
+        sources.append(path)
+        (_, case), = json.loads(path.read_text(encoding='utf-8')).items()
+        kinds: dict[str, list] = {}
+        counts = []
+        for tick, what, value in case['rows']:
+            if what == 'there are':
+                counts.append([tick, value])
+            else:
+                kinds.setdefault(what, []).append((tick, *value))
+        entry = {}
+        for kind, all_of in sorted(kinds.items()):
+            away = [round(((x - 0.5) ** 2 + (y - 1) ** 2 + (z - 0.5) ** 2) ** 0.5, 1) for _, _, x, y, z, *_ in all_of]
+            ticks = [one[0] for one in all_of]
+            entry[kind] = {
+                'spawned': len(all_of), 'groups': sorted((ticks.count(tick) for tick in set(ticks)), reverse=True),
+                'away': [min(away), max(away)], 'on': sorted({one[5] for one in all_of}),
+                **({'babies': babies} if (babies := sum('baby' in one for one in all_of)) else {}),
+            }
+        table[label] = {'mobs': entry, **({'there are': counts} if counts else {})}
+    text = '{\n' + lines('platforms', table) + '\n}\n'
+    commit('mob_spawning', 'mobs/spawning.json', text, len(table), sources,
+           'a still creative player in the middle of a platform of 113 x 113 blocks, 15 over the glass that covers the flat world, 6,000 ticks each: every mob that came by itself, how many in one tick, '
+           'how far from the player and on which block; taken away at once, but for `kept`, which counts them every 200 ticks')
+    for label, entry in table.items():
+        print(label, {kind: one['spawned'] for kind, one in entry['mobs'].items()})
+
+
+def structures() -> None:
+    """Whether a fortress's mobs come by the record BDS saved with the chunk (tag 119)."""
+    sources, table = [], {}
+    for edit in ('none', 'swap', 'floor', 'fortress', 'seed', 'seed-fortress', 'seed-empty', 'quarters', 'kinds'):
+        path = runs(f'record_{edit}', 1)[-1]
+        sources.append(path)
+        run = json.loads(path.read_text(encoding='utf-8'))
+        came: dict[str, dict] = {'floor': {}, 'fortress': {}}
+        for _, what, value in run['mobs@2']['rows']:
+            if ': ' not in what:
+                continue
+            place, kind = what.split(': ')
+            _, _, on, *at = value
+            if kind in ('wither_skeleton', 'blaze'):
+                counts = came[place].setdefault(kind, {})
+                if edit == 'quarters' and place == 'floor':
+                    on = f"{on}, {'a piece' if at[0] < 0 else 'only the box'}"
+                counts[on] = counts.get(on, 0) + 1
+            else:
+                came[place]['others'] = came[place].get('others', 0) + 1
+        world = {(f'{what}, third session' if name == 'world@3' else what): value for name in ('world@1', 'world@2', 'world@3') for _, what, value in run.get(name, {}).get('rows', [])
+                 if what not in ('edit', 'saved with other bytes', 'of those taken away') or what == 'of those taken away' and value['deleted']}
+        table['seed-kinds' if edit == 'kinds' else edit] = {'ticks': max(tick for tick, *_ in run['mobs@2']['rows']) - 199, **came, **world}
+        print(edit, {place: {kind: sum(on.values()) if isinstance(on, dict) else on for kind, on in mobs.items()} for place, mobs in came.items()})
+    text = '{\n' + lines('edits', table) + '\n}\n'
+    commit('mob_structure_record', 'mobs/structure_record.json', text, len(table), sources,
+           'a plain floor of nether brick far from any fortress and a real fortress of seed 12345, a creative player at each; the records of tag 119 changed while the server was down '
+           '(tools/bds-sweep/technical/scenarios/structure_record.py says how); then everything that came by itself within the ticks, by the block under it, taken away as it came. '
+           'records: [chunks near the player that have one, those that name a fortress]')
+
+
+def sessions(label: str) -> list[Path]:
+    """The last one or two runs called `label`, the older first."""
+    return runs(label, 1) if len(list((bds_runtime.RUNTIME / 'captures' / 'technical').glob(f'{label}-2*Z.json'))) < 2 else runs(label)
+
+
+def village_records() -> None:
+    """What BDS saved of the villages of `village_life`: standings and bounds, one value a session."""
+    sources, table = [], {}
+    # player: [whom, blows, whether the last one kills]
+    acts = {'Hits1': ['grown', 1, False], 'Hits2': ['grown', 2, False], 'Hits5': ['grown', 5, False], 'Hits10': ['grown', 10, False], 'Hits14': ['grown', 14, False],
+            'Hits15': ['grown', 15, False], 'Hits20': ['grown', 20, False], 'Kills': ['grown', 1, True], 'Kills3': ['grown', 3, True], 'Child1': ['child', 1, False],
+            'Child4': ['child', 4, False], 'KillsChild': ['child', 1, True], 'Golem3': ['summoned golem', 3, False], 'KillsGolem': ['summoned golem', 1, True], 'Watches': [None, 0, False]}
+    for part in (0, 1, 2):
+        for n, path in enumerate(sessions(f'village_players_{part}')):
+            sources.append(path)
+            run = json.loads(path.read_text(encoding='utf-8'))
+            scene = next(rows['rows'] for name, rows in run.items() if name.startswith('players'))
+            who = {int(id_): name for name, id_ in next(value for _, what, value in scene if what == 'who is who').items()}
+            children = next(value for _, what, value in scene if what == 'villagers, children')[1]
+            stand = {who[one['ID']]: one['S'] for _, what, record in run['world']['rows'] if what.endswith('PLAYERS') for one in record['Players']}
+            for name in who.values():
+                whom, blows, kills = acts[name]
+                # A villager summoned as a grown one is now and then a child: then 14 blows went to one.
+                if part != 1 and children and stand.get(name, 0) < -blows:
+                    whom = 'child'
+                key = f'{blows} at a {whom}{", the last one deadly" if kills else ""}' if whom else 'nothing'
+                row = table.setdefault(key, {}).setdefault('280 seconds later' if part == 2 else '40 seconds later', [])
+                row.append(stand.get(name))
+    text = '{\n "sessions": ' + json.dumps({f'part {part}': len(sessions(f'village_players_{part}')) for part in (0, 1, 2)}) + ',\n' + lines('standings', table) + '\n}\n'
+    commit('technical_village_standings', 'technical/village_standings.json', text, len(table), sources,
+           'a player each does one thing to a villager, child or golem of its own; its standing (S of the PLAYERS record) in the village as BDS saved it, one value a session, that long after the first blow, null where the village has no entry for it')
+    print(text)
+    sources, table = [], {}
+    for part in (0, 1, 2, 3, 4, 5):
+        for path in sessions(f'village_bounds_{part}') if list((bds_runtime.RUNTIME / 'captures' / 'technical').glob(f'village_bounds_{part}-2*Z.json')) else []:
+            sources.append(path)
+            run = json.loads(path.read_text(encoding='utf-8'))
+            villages: dict[str, dict] = {}
+            for _, what, record in run['world']['rows']:
+                if match := re.match(r'village (\d+) (INFO|POI)', what):
+                    villages.setdefault(match[1], {})[match[2]] = record
+            for index, name in enumerate(name for name in run if ' from the ' in name):
+                far = int(name.split()[0])
+                # A bed is saved by its head, a block east of its foot.
+                x, z = 9 - far // 2, 8 + (62 if index else -62)
+                found = []
+                for village in villages.values():
+                    info = village['INFO']
+                    if abs((info['Z0'] + info['Z1']) / 2 - z) > 40:
+                        continue
+                    beds = sorted(one['X'] - x for owner in village.get('POI', {}).get('POI', []) for one in owner['instances'] if one.get('Name') == 'villager')
+                    found.append({'west to east': [info['X0'] - x, info['X1'] - x], 'down to up': [info['Y0'] + 60, info['Y1'] + 60], 'north to south': [info['Z0'] - z, info['Z1'] - z], 'claimed beds at': beds})
+                table.setdefault(name, []).append(sorted(found, key=lambda one: one['west to east']))
+    text = '{\n' + lines('last bed', table) + '\n}\n'
+    commit('technical_village_bounds', 'technical/village_bounds.json', text, len(table), sources,
+           'a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds and claimed beds as blocks from the head of the first bed; '
+           'one list a session')
+    print(text)
+
+
+def village_children() -> None:
+    """How many children two villagers have by beds and bread, when, and what each costs."""
+    sources, table = sessions('village_children'), {}
+    for path in sources:
+        run = json.loads(path.read_text(encoding='utf-8'))
+        for name, scene in run.items():
+            if name == 'world':
+                continue
+            born, before = [], 0
+            for tick, what, value in scene['rows']:
+                if what == 'villagers, children' and value[1] > before:
+                    born.append(tick)
+                    before = value[1]
+            carried = [sorted(value, reverse=True) for tick, what, value in scene['rows'] if what == 'carry' and tick][-1]
+            table.setdefault(name, []).append({'children at': born, 'loaves left': carried})
+    text = '{\n' + lines('scenes', table) + '\n}\n'
+    commit('technical_village_children', 'technical/village_children.json', text, len(table), sources,
+           'two villagers without a trade in a pen, 12 loaves each at 100, a village of their own; the ticks at which one more child was there and what every villager carried at 4,000, one entry a session '
+           '(the first session looked every 200 ticks, the second every 10)')
+    print(text)
+
+
 def met(path: list, told: list) -> dict:
     """What one mob did beside a player: how far off it was, how fast, its blows."""
     at = lambda tick: next(place for place in reversed(path) if place[0] <= tick)  # noqa: E731
@@ -634,9 +837,10 @@ def mobs() -> None:
     first, second = (json.loads(path.read_text(encoding='utf-8')) for path in pair)
     for name in first:
         kind, height = name.split(' from ')
-        found = [next((value for _, what, value in run[name]['rows'] if what == 'health'), None) for run in (first, second)]
+        found = [next((value for _, what, value in run[name]['rows'] if what == 'fell'), None) for run in (first, second)]
         if found[0] and found[1]:
-            lost = [value[0] - value[1] if value[2] != 'dead' else 'dead' for value in found]
+            # The damage of the first landing: some hop on afterwards.
+            lost = [value['damage'][0] if value['damage'] else 0 for value in found]
             drops.setdefault(kind, {})[height] = lost[0] if lost[0] == lost[1] else lost
     spoils: dict[str, dict] = {}
     pair = runs('spoils')
@@ -764,4 +968,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()
