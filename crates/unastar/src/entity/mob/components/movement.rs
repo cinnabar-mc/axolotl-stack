@@ -39,6 +39,9 @@ pub struct WalkNavigationConfig {
     pub can_swim: bool,
     /// A swimming body may rise out of the water up to its lowest row.
     pub can_breach: bool,
+    /// Lava carries the mob where its `behavior.rise_to_liquid_level` keeps
+    /// it (`mob::derive`).
+    pub can_walk_in_lava: bool,
 }
 
 impl From<&body::NavigationWalk> for WalkNavigationConfig {
@@ -56,6 +59,7 @@ impl From<&body::NavigationWalk> for WalkNavigationConfig {
             climbs_walls: false,
             can_swim: b.can_swim,
             can_breach: b.can_breach,
+            can_walk_in_lava: b.can_walk_in_lava,
         }
     }
 }

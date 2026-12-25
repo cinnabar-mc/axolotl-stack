@@ -33,6 +33,23 @@ pub struct WaterMovement {
     pub drag_factor: f32,
 }
 
+/// `minecraft:lava_movement`: the movement speed in lava (the
+/// `minecraft:lava_movement` attribute).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LavaMovement {
+    pub value: f32,
+}
+
+/// `minecraft:movement_sound_distance_offset`: how far apart a mob's step
+/// sounds are; the higher, the fewer.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementSoundDistanceOffset {
+    #[serde(default = "movement_sound_distance_offset")]
+    pub value: f32,
+}
+
 /// An event reference: a bare event name or a trigger object.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
@@ -169,6 +186,7 @@ defaults! {
     sway_amplitude -> f32 = p::MOVEMENT_SWAY_AMPLITUDE;
     sway_frequency -> f32 = p::MOVEMENT_SWAY_FREQUENCY;
     drag_factor -> f32 = p::WATER_MOVEMENT_DRAG_FACTOR;
+    movement_sound_distance_offset -> f32 = p::MOVEMENT_SOUND_DISTANCE_OFFSET;
     allow_name_tag_renaming -> bool = p::NAMEABLE_ALLOW_NAME_TAG_RENAMING;
     always_show -> bool = p::NAMEABLE_ALWAYS_SHOW;
     avoid_damage_blocks -> bool = p::NAVIGATION_AVOID_DAMAGE_BLOCKS;
@@ -2195,6 +2213,7 @@ dynamic_bodies!(
     IsDyeable,
     ItemControllable,
     KnockbackResistance,
+    LavaMovement,
     Leashable,
     LeashableTo,
     Loot,
@@ -2207,6 +2226,7 @@ dynamic_bodies!(
     MovementGeneric,
     MovementJump,
     MovementSkip,
+    MovementSoundDistanceOffset,
     MovementSway,
     Nameable,
     NavigationClimb,

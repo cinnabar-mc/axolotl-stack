@@ -1,5 +1,6 @@
 //! Shared behaviour of the wild land animals ([`rabbit`](super::rabbit),
-//! [`goat`](super::goat), [`armadillo`](super::armadillo)), checked animal by
+//! [`goat`](super::goat), [`armadillo`](super::armadillo),
+//! [`strider`](super::strider)), checked animal by
 //! animal with the values of its vanilla definition, so a parity sub-row
 //! `<mob>/<component>` names a test that exercises that mob.
 
@@ -28,15 +29,17 @@ use crate::entity::xp_orb::XpOrb;
 const RABBIT: &str = "minecraft:rabbit";
 const GOAT: &str = "minecraft:goat";
 const ARMADILLO: &str = "minecraft:armadillo";
+const STRIDER: &str = "minecraft:strider";
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 const FAR: DVec3 = DVec3::new(-20.5, SURFACE, -20.5);
 
 /// Each animal, what it eats, its adult box width and its baby's scale over
 /// its own.
-const ANIMALS: [(&str, &str, f64, f64); 3] = [
+const ANIMALS: [(&str, &str, f64, f64); 4] = [
     (RABBIT, "minecraft:carrot", 0.816_666_66 * 0.6, 0.0),
     (GOAT, "minecraft:wheat", 0.9, 0.5),
     (ARMADILLO, "minecraft:spider_eye", 0.7, 0.6),
+    (STRIDER, "minecraft:warped_fungus", 0.9, 0.5),
 ];
 
 /// A plain field with the player in `mode` far from its middle.
@@ -128,11 +131,12 @@ fn wild_animals_look_at_players_and_around() {
     }
 }
 
-/// `behavior.float`: it rises from the floor of a pool.
+/// `behavior.float`: it rises from the floor of a pool. (The strider has none:
+/// water hurts it.)
 #[test]
 fn wild_animals_float() {
     let water = block("minecraft:water");
-    for (identifier, ..) in ANIMALS {
+    for (identifier, ..) in ANIMALS.into_iter().filter(|(id, ..)| *id != STRIDER) {
         let mut a = field(42, GameMode::Creative, 1, |pos| {
             (64..=69).contains(&pos.y).then_some(water)
         });
@@ -180,8 +184,8 @@ fn wild_animals_follow_their_food() {
     }
 }
 
-/// `jump.static`: a goat and an armadillo jump a block to reach their food
-/// (the rabbit's jump is in `rabbit`).
+/// `jump.static`: a goat, an armadillo and a strider jump a block to reach
+/// their food (the rabbit's jump is in `rabbit`).
 #[test]
 fn goats_and_armadillos_jump_up_a_block() {
     let stone = block("minecraft:stone");
@@ -299,9 +303,10 @@ fn wild_animals_have_babies_that_follow_and_grow_up() {
     }
 }
 
-/// `type_family`; `health` and `hurt_on_condition`: lava kills it.
-/// `experience_reward` and `loot`: killed by a player it leaves 1 to 3
-/// experience, and the rabbit hide, meat and rarely its foot.
+/// `type_family`; `health` and `hurt_on_condition`: lava kills it, but not the
+/// strider. `experience_reward` and `loot`: killed by a player it leaves 1 to
+/// 3 experience, the rabbit also hide, meat and rarely its foot, the strider
+/// 2 to 5 string.
 #[test]
 fn wild_animals_die_as_their_definitions_say() {
     for (identifier, ..) in ANIMALS {
@@ -313,6 +318,7 @@ fn wild_animals_die_as_their_definitions_say() {
         let families: (&[&str], &str) = match identifier {
             RABBIT => (&["rabbit", "mob"], "animal"),
             GOAT => (&["goat", "animal"], "mob"),
+            STRIDER => (&["strider", "strider_adult", "mob"], "animal"),
             _ => (&["armadillo", "mob"], "animal"),
         };
         for family in families.0 {
@@ -323,7 +329,7 @@ fn wild_animals_die_as_their_definitions_say() {
             a.ticks(1);
             a.world().get::<Dead>(mob).is_some()
         });
-        assert!(burned, "{identifier} survived lava");
+        assert_eq!(burned, identifier != STRIDER, "{identifier} in lava");
 
         let mut a = quiet_field(49, GameMode::Survival);
         a.move_player(GROUND + DVec3::X * 2.0);
@@ -335,7 +341,11 @@ fn wild_animals_die_as_their_definitions_say() {
             world.get_mut::<Health>(mob).unwrap().current = 1.0;
             combat::player_attack(world, player, mob, &Default::default());
             assert!(world.get::<Dead>(mob).is_some(), "{identifier}");
-            drops.extend(a.take_drops().into_iter().map(|(name, _)| name));
+            let dropped = a.take_drops();
+            if identifier == STRIDER {
+                assert!(matches!(&*dropped, [(_, 2..=5)]), "{dropped:?}");
+            }
+            drops.extend(dropped.into_iter().map(|(name, _)| name));
         }
         a.ticks(21);
         let world = a.world();
@@ -346,6 +356,8 @@ fn wild_animals_die_as_their_definitions_say() {
             assert!(drops.contains("minecraft:rabbit_hide"), "{drops:?}");
             drops.remove("minecraft:rabbit_foot");
             assert_eq!(drops.len(), 2, "{drops:?}");
+        } else if identifier == STRIDER {
+            assert_eq!(drops, ["minecraft:string".to_owned()].into());
         } else {
             assert!(drops.is_empty(), "{identifier}: {drops:?}");
         }

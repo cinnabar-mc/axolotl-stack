@@ -429,6 +429,9 @@ impl SpawnClass {
             | A::Hoglin
             | A::Npc
             | A::SnowGolem
+            // The strider's check is not measured: taken to be the plain
+            // mob's, its rule asks for lava (provisional).
+            | A::Strider
             | A::Villager => Self::Mob,
             A::Bee
             // The armadillo's check is not measured: taken to be the

@@ -71,6 +71,7 @@ const SNOW_GOLEM: &str = "minecraft:snow_golem";
 const IRON_GOLEM: &str = "minecraft:iron_golem";
 const BLAZE: &str = "minecraft:blaze";
 const GHAST: &str = "minecraft:ghast";
+const STRIDER: &str = "minecraft:strider";
 const SMALL_FIREBALL: &str = "minecraft:small_fireball";
 const FIREBALL: &str = "minecraft:fireball";
 const WITHER_SKULL: &str = "minecraft:wither_skull";
@@ -268,6 +269,7 @@ fn mobs_die_of_exactly_their_authored_health() {
         (IRON_GOLEM, 100.0),
         (BLAZE, 20.0),
         (GHAST, 10.0),
+        (STRIDER, 20.0),
     ] {
         let mut a = floor(101, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -311,11 +313,11 @@ fn mobs_kept_in_lava_die_of_it() {
     }
 }
 
-/// `fire_immune`: the vex, magma cube, blaze and ghast take no damage from the causes
-/// BDS's fire-immune mobs ignore, and never catch fire.
+/// `fire_immune`: the vex, magma cube, blaze, ghast and strider take no damage
+/// from the causes BDS's fire-immune mobs ignore, and never catch fire.
 #[test]
 fn fire_immune_mobs_ignore_fire_and_never_burn() {
-    for identifier in [VEX, MAGMA_CUBE, BLAZE, GHAST] {
+    for identifier in [VEX, MAGMA_CUBE, BLAZE, GHAST, STRIDER] {
         let mut a = floor(103, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         let world = a.world();
@@ -1709,6 +1711,7 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:rabbit",
         "minecraft:goat",
         "minecraft:armadillo",
+        STRIDER,
         "minecraft:cod",
         "minecraft:salmon",
         "minecraft:tropicalfish",

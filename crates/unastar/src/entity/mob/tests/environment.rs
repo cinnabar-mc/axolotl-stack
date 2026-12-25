@@ -764,6 +764,7 @@ fn frozen_mobs_are_hurt_unless_immune_or_in_leather() {
     for (identifier, chest, damage) in [
         ("minecraft:pig", None, Some(1.0)),
         ("minecraft:magma_cube", None, Some(5.0)),
+        ("minecraft:strider", None, Some(5.0)),
         ("minecraft:skeleton", None, None),
         ("minecraft:stray", None, None),
         ("minecraft:polar_bear", None, None),

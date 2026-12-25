@@ -41,6 +41,7 @@ use crate::entity::mob::events::held_item;
 use crate::entity::mob::state::{InLove, LastHurt, MateRequest};
 use crate::entity::mob::{MobArchetype, MobKind};
 use crate::entity::navigation::{NavigationScratch, WalkMovement, WalkNavigation, WalkWaypoint};
+use crate::entity::systems::physics::contact::lava_feet;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 
@@ -100,10 +101,12 @@ pub enum Goal {
     ChargeHeldItem,
     SummonEntity,
     SendEvent,
+    RiseToLiquidLevel,
+    MoveToLiquid,
 }
 
 impl Goal {
-    const ALL: [Goal; 53] = [
+    const ALL: [Goal; 55] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -157,6 +160,8 @@ impl Goal {
         Goal::ChargeHeldItem,
         Goal::SummonEntity,
         Goal::SendEvent,
+        Goal::RiseToLiquidLevel,
+        Goal::MoveToLiquid,
     ];
 
     pub fn id(self) -> GoalId {
@@ -211,6 +216,8 @@ impl Goal {
             Goal::ChargeHeldItem | Goal::SummonEntity | Goal::SendEvent => {
                 GoalControls::MOVE | GoalControls::LOOK
             }
+            // The liquid goals carry their controls (`liquid::goal_specs`).
+            Goal::RiseToLiquidLevel | Goal::MoveToLiquid => GoalControls::NONE,
         }
     }
 }
@@ -549,6 +556,7 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             }),
     );
     super::swim::goal_specs(entity, out);
+    super::liquid::goal_specs(entity, out);
 }
 
 /// A mob's eyes, as the look goals see them.
@@ -595,6 +603,9 @@ pub struct Effects {
     pub charging: Option<bool>,
     /// The leap goal started: the mob's velocity after this tick's travel.
     pub leap: Option<DVec3>,
+    /// The mob rises or sinks this much toward its level in a liquid, without
+    /// gravity (`super::liquid`).
+    pub float: Option<f64>,
     /// Actor flags a goal raised or lowered, in order.
     pub flags: Vec<(u32, bool)>,
     /// Level sounds the mob makes at the middle of its body.
@@ -621,6 +632,13 @@ pub struct Effects {
     pub spells: Vec<super::spell::SpellWork>,
 }
 
+impl Effects {
+    /// `velocity`, at the pace the mob rises or sinks to its level.
+    pub(super) fn floating(&self, velocity: DVec3) -> DVec3 {
+        velocity.with_y(self.float.unwrap_or(velocity.y))
+    }
+}
+
 #[derive(Debug, Default)]
 struct TemptState {
     player: Option<Entity>,
@@ -641,6 +659,8 @@ struct BreedState {
 pub struct GoalStates {
     panic_target: DVec3,
     panic_repath: u32,
+    /// The panicking mob is silent until this tick.
+    panic_cry: u64,
     /// The covered block `behavior.flee_sun` walks to.
     pub(super) flee_target: DVec3,
     tempt: TemptState,
@@ -676,6 +696,7 @@ pub struct GoalStates {
     pub(super) crossbow: super::crossbow::CrossbowState,
     pub(super) summon: super::spell::SpellState,
     pub(super) send_event: super::spell::SpellState,
+    pub(super) liquid: super::liquid::LiquidState,
     /// Ticks the swell goal has run.
     swell_ticks: u32,
     pub(super) skip: super::skip::SkipState,
@@ -765,13 +786,17 @@ impl<'a> GoalContext<'a> {
                 &mut self.states.staging,
             );
         }
+        // A mob still rising in lava leaves from where it will float.
+        let feet = self.body.feet;
+        let start = lava_feet(self.world, self.physics, feet.floor().as_ivec3())
+            .map_or(feet, |level| feet.with_y(level));
         find_path(
             self.world,
             self.table,
             self.physics,
             self.policy,
             self.body.liquid == Some(LiquidKind::Water),
-            self.body.feet,
+            start,
             goal,
             &mut self.states.scratch,
             &mut self.states.staging,
@@ -833,6 +858,7 @@ impl<'a> GoalContext<'a> {
         random_targets(
             self.world,
             self.table,
+            self.physics,
             self.rng,
             self.body.feet,
             xz,
@@ -966,6 +992,23 @@ impl<'a> GoalContext<'a> {
                     .total_cmp(&b.feet.distance_squared(self.body.feet))
             })
             .map(|m| m.entity)
+    }
+
+    /// `behavior.panic`'s `panic_sound`: as the mob panics, and again after
+    /// each `sound_interval` while it does.
+    fn cry(&mut self) {
+        let Some(cry) = self
+            .config::<PanicGoal>()
+            .and_then(|goal| goal.cry.as_ref())
+        else {
+            return;
+        };
+        if self.tick < self.states.panic_cry {
+            return;
+        }
+        self.effects.sounds.push(cry.sound.clone());
+        let wait = view_range(cry.ticks, self.rng).max(1);
+        self.states.panic_cry = self.tick + u64::from(wait.unsigned_abs());
     }
 
     /// Whether the mob's fuse is lit (`IGNITED`).
@@ -1217,6 +1260,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_start(),
             Goal::SendEvent => self.send_event_can_start(),
+            Goal::RiseToLiquidLevel => self.rise_can_run(),
+            Goal::MoveToLiquid => self.to_liquid_can_start(),
         }
     }
 
@@ -1260,6 +1305,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_continue(),
             Goal::SendEvent => self.send_event_can_continue(),
+            Goal::RiseToLiquidLevel => self.rise_can_run(),
+            Goal::MoveToLiquid => self.to_liquid_can_continue(),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
@@ -1430,6 +1477,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::ChargeHeldItem => self.load_start(),
             Goal::SummonEntity => self.summon_start(),
             Goal::SendEvent => self.send_event_start(),
+            Goal::RiseToLiquidLevel => {}
+            Goal::MoveToLiquid => self.to_liquid_start(),
         }
     }
 
@@ -1500,6 +1549,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::ChargeHeldItem => self.load_stop(),
             Goal::SummonEntity => self.summon_stop(),
             Goal::SendEvent => self.send_event_stop(),
+            Goal::RiseToLiquidLevel => {}
+            Goal::MoveToLiquid => self.to_liquid_stop(),
         }
     }
 
@@ -1514,6 +1565,7 @@ impl GoalCallbacks for GoalContext<'_> {
                 }
             }
             Goal::Panic => {
+                self.cry();
                 self.states.panic_repath = self.states.panic_repath.saturating_sub(1);
                 if self.states.panic_repath == 0 {
                     self.states.panic_repath = PANIC_REPATH_TICKS;
@@ -1533,9 +1585,11 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::TakeBlock
             | Goal::PlaceBlock
             | Goal::MoveTowardsTarget
+            | Goal::MoveToLiquid
             | Goal::TimerFlag1
             | Goal::TimerFlag2
             | Goal::TimerFlag3 => {}
+            Goal::RiseToLiquidLevel => self.rise_tick(),
             Goal::RaidGarden => self.raid_tick(),
             Goal::RamAttack => self.ram_tick(),
             Goal::JumpToBlock => self.jump_tick(),

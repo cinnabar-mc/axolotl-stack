@@ -25,6 +25,7 @@ pub mod hop;
 mod hover;
 mod jump_to_block;
 mod leap;
+mod liquid;
 mod melee;
 mod mount;
 pub(crate) mod nearby;
@@ -85,6 +86,7 @@ use crate::entity::components::{
     DroppedItem, OnGround, PhysicsBody, Player, Position, Rotation, Velocity,
 };
 use crate::entity::definition::DefinitionState;
+use crate::entity::definition::attributes::AttributeId;
 use crate::entity::definition::components::MovementConfig;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -382,7 +384,9 @@ fn think(
         on_ground,
         liquid: living_liquid(world, Aabb::from_feet(feet, physics.width, physics.height)),
         movement: (movement_speed(mob, kind) + brain.states.potion.speed_modifier()).max(0.0),
-        underwater: underwater_speed(mob, kind),
+        underwater: liquid_speed(mob, kind.0.underwater_attribute.as_ref()),
+        lava: liquid_speed(mob, kind.0.lava_attribute.as_ref()),
+        lava_walker: physics.blocks.lava_depth.is_some(),
         climb_speed: climb_speed(world, physics, feet),
         jump_scale: jump_scale(world, feet),
     };
@@ -513,8 +517,8 @@ fn think(
         return Some(Output {
             yaw: steer.yaw,
             head_yaw: steer.yaw,
-            velocity,
-            swimming: false,
+            velocity: effects.floating(velocity),
+            swimming: effects.float.is_some(),
             effects,
         });
     }
@@ -708,8 +712,8 @@ fn think(
     Some(Output {
         yaw,
         head_yaw,
-        velocity,
-        swimming,
+        velocity: effects.floating(velocity),
+        swimming: swimming || effects.float.is_some(),
         effects,
     })
 }
@@ -742,18 +746,15 @@ fn climb_speed(world: &World, body: &PhysicsBody, feet: DVec3) -> Option<f64> {
     }
 }
 
-/// The mob's underwater speed: its `minecraft:underwater_movement`
-/// attribute, else the native default.
-fn underwater_speed(mob: EntityRef<'_>, kind: &MobKind) -> f32 {
-    kind.0
-        .underwater_attribute
-        .as_ref()
-        .and_then(|(id, _)| {
-            mob.get::<crate::entity::definition::attributes::ActorAttributes>()?
-                .get(id)
-                .ok()
-        })
-        .map_or(WATER_MOVE_SPEED, |value| value.current)
+/// The mob's speed in a liquid: its `minecraft:underwater_movement` or
+/// `minecraft:lava_movement` attribute `row`, else the native default.
+fn liquid_speed(mob: EntityRef<'_>, row: Option<&(AttributeId, f32)>) -> f32 {
+    row.and_then(|(id, _)| {
+        mob.get::<crate::entity::definition::attributes::ActorAttributes>()?
+            .get(id)
+            .ok()
+    })
+    .map_or(WATER_MOVE_SPEED, |value| value.current)
 }
 
 /// A change of a mob's target this tick.

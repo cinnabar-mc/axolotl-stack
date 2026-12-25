@@ -39,6 +39,7 @@ pub mod interact;
 pub mod jump_to_block;
 pub mod knockback;
 pub mod leap;
+pub mod liquid;
 pub mod looked_at;
 pub mod loot;
 pub mod movement;
@@ -104,6 +105,7 @@ pub use interact::{
 pub use jump_to_block::JumpToBlockGoal;
 pub use knockback::{KnockbackPower, KnockbackRules};
 pub use leap::LeapAtTargetGoal;
+pub use liquid::{LavaMovementConfig, MoveToLiquidGoal, RiseToLiquidLevelGoal};
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
@@ -295,6 +297,7 @@ pub fn register_component_kinds(
     equipment::register_component_kinds(builder, items)?;
     knockback::register_component_kinds(builder)?;
     leap::register_component_kinds(builder)?;
+    liquid::register_component_kinds(builder)?;
     variant::register_component_kinds(builder)?;
     target_triggers::register_component_kinds(builder)?;
     stats::register_component_kinds(builder)?;

@@ -351,6 +351,12 @@ pub const MOVEMENT_SWAY_AMPLITUDE: f32 = 0.05;
 /// ML `minecraftcomponent_movement.sway`: `sway_frequency` 0.5.
 pub const MOVEMENT_SWAY_FREQUENCY: f32 = 0.5;
 
+// minecraft:movement_sound_distance_offset
+
+/// Mojang form `minecraft_movement_sound_distance_offset.form.json`: `value`
+/// 1, which every other mob's native summon carries too.
+pub const MOVEMENT_SOUND_DISTANCE_OFFSET: f32 = 1.0;
+
 // minecraft:water_movement
 
 /// ML `minecraftcomponent_water_movement`: `drag_factor` 0.8.

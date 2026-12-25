@@ -16,7 +16,7 @@
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
-//! ([`armadillo`]),
+//! ([`armadillo`]), the strider ([`strider`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]), and
@@ -56,6 +56,7 @@ mod spawn;
 mod spawnable_facets;
 mod spider;
 mod storm;
+mod strider;
 mod vex;
 mod wild_facets;
 mod witch;

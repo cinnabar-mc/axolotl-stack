@@ -118,7 +118,6 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasBiomeTag
         | BuiltinTest::IsBiome
-        | BuiltinTest::InLava
         | BuiltinTest::IsBaby
         | BuiltinTest::IsDifficulty
         | BuiltinTest::BoolProperty
@@ -147,6 +146,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::HasEquipment
         | BuiltinTest::HasRangedWeapon
         | BuiltinTest::EnumProperty
+        | BuiltinTest::InLava
         | BuiltinTest::InWater
         | BuiltinTest::IsUnderwater
         | BuiltinTest::IsVehicleFamily
@@ -262,6 +262,8 @@ pub struct MobArchetype {
     /// `minecraft:underwater_movement`, with the native class's value
     /// (the summon's row) used when the definition authors none.
     pub underwater_attribute: Option<(AttributeId, f32)>,
+    /// `minecraft:lava_movement`, likewise.
+    pub lava_attribute: Option<(AttributeId, f32)>,
     /// Indexed by [`FilterBinding`].
     pub filters: Box<[Filter]>,
     /// The definition predates the 1.26.20 friction change; BDS marks such
@@ -351,6 +353,13 @@ impl MobArchetype {
             ));
         }
         let attributes = Arc::new(attributes);
+        let native_row = |name: &str| {
+            let index = attributes
+                .names()
+                .iter()
+                .position(|row| row.as_ref() == name)?;
+            Some((attributes.resolve(name)?, attribute_seed[index].current))
+        };
         Ok(Self {
             identifier: Arc::from(identifier),
             actor_type,
@@ -366,12 +375,8 @@ impl MobArchetype {
             properties: layout,
             health_attribute: attributes.resolve("minecraft:health"),
             movement_attribute: attributes.resolve("minecraft:movement"),
-            underwater_attribute: attributes
-                .names()
-                .iter()
-                .position(|name| name.as_ref() == "minecraft:underwater_movement")
-                .zip(attributes.resolve("minecraft:underwater_movement"))
-                .map(|(index, id)| (id, attribute_seed[index].current)),
+            underwater_attribute: native_row("minecraft:underwater_movement"),
+            lava_attribute: native_row("minecraft:lava_movement"),
             attributes,
             attribute_seed,
             filters: bindings.filters.into_boxed_slice(),
