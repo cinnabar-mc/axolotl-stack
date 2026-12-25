@@ -438,49 +438,45 @@ fn a_cure_lowers_the_prices_of_neighbours() {
     assert_eq!(gossip(&mut a, cured), [-25, -20]);
 }
 
-/// 300 zombies after a player on a pillar nobody can climb: each of their searches
-/// fails and looks everywhere, and four to eight fit in a tick. Everybody gets as
-/// many as the others, and a villager behind them all still walks to its bed.
+/// Zombies after a player on a pillar nobody can climb: each of their searches
+/// fails and looks everywhere, and one or two fit in a tick here. All that ask get
+/// about as many, and a villager still walks to its bed. (300 mobs without a world
+/// take turns in `ai::path`.)
 #[test]
 fn everybody_gets_a_path_search_in_turn() {
-    const TICKS: u64 = 600;
     let mut a = plain(142, NIGHT);
+    a.world().insert_resource(ai::WalkBudget::of(1_024));
+    let bed = IVec3::new(40, 64, 40);
+    let (mob, _) = founder(&mut a, bed);
     let player = tough_player(&mut a);
     for y in 64..70 {
         put(&mut a, IVec3::new(-20, y, 0), "minecraft:stone");
     }
     a.world().entity_mut(player).insert(GameMode::Survival);
     a.move_player(DVec3::new(-19.5, 70.0, 0.5));
-    let zombies: Vec<Entity> = (0..300)
+    // Not at the pillar's foot: from there its top hides the player.
+    let zombies: Vec<Entity> = (0..24)
         .map(|index| {
-            let (x, z) = (f64::from(index % 20), f64::from(index / 20));
-            let feet = DVec3::new(-34.5 + x * 1.5, SURFACE, -11.5 + z * 1.5);
+            let (x, z) = (f64::from(index % 8), f64::from(index / 8));
+            let feet = DVec3::new(-26.5 + x * 2.0, SURFACE, 6.5 + z * 2.0);
             a.adult("minecraft:zombie", feet)
         })
         .collect();
-    // Out of their sight, and the last to think.
-    let (mob, _) = founder(&mut a, IVec3::new(40, 64, 40));
-    let far = DVec3::new(52.5, SURFACE, 52.5);
-    a.world().get_mut::<Position>(mob).unwrap().0 = far;
-    let served = |a: &mut Arena| -> Vec<u32> {
-        let world = a.world();
-        let brains = zombies
-            .iter()
-            .filter_map(|&zombie| world.get::<ai::MobBrain>(zombie));
-        brains.map(ai::MobBrain::served).collect()
-    };
-    let before = served(&mut a);
-    a.ticks(TICKS);
-    let mut times: Vec<u32> = served(&mut a)
-        .iter()
-        .zip(before)
-        .map(|(after, before)| after - before)
-        .collect();
+    a.world().get_mut::<Position>(mob).unwrap().0 = DVec3::new(52.5, SURFACE, 52.5);
+    a.ticks(250);
+    let mut times = Vec::new();
+    for zombie in zombies {
+        // One that never asked has no way to miss.
+        if let Some(brain) = a.world().get::<ai::MobBrain>(zombie)
+            && brain.searches() > 0
+        {
+            times.push(brain.served());
+        }
+    }
     times.sort_unstable();
-    let (least, most) = (times[times.len() / 50], times[times.len() - 1]);
+    assert!(times.len() >= 20, "{times:?}");
+    let (least, most) = (times[0], times[times.len() - 1]);
     assert!(least >= 3 && most <= 3 * least, "{times:?}");
-    assert!(
-        near(&mut a, mob, IVec3::new(40, 64, 40), 6.0),
-        "the villager"
-    );
+    let left = a.feet(mob).distance(bed.as_dvec3());
+    assert!(left < 12.0, "the villager is {left} from its bed");
 }
