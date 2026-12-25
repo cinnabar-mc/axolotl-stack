@@ -2,13 +2,17 @@
 //! `minecraft:cannot_be_attacked` and
 //! `minecraft:pushable_by_entity`/`minecraft:pushable_by_block`.
 
+use std::sync::Arc;
+
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityWorldMut;
 use thiserror::Error;
 use unastar_data::actor_components::body;
 
 use super::blocks::NamedBlocks;
-use super::common::{UnknownBlock, insert, insert_infallible};
+use super::common::{
+    SelfEvent, SelfEventError, UnknownBlock, insert, insert_infallible, self_event,
+};
 use crate::entity::components::AirSupply;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::constants::TICKS_PER_SECOND;
@@ -16,8 +20,8 @@ use crate::entity::mob::constants::TICKS_PER_SECOND;
 /// Why a body component cannot be compiled.
 #[derive(Debug, Error)]
 pub enum BodyError {
-    #[error("name actions are not implemented")]
-    NameActions,
+    #[error(transparent)]
+    NameEvent(#[from] SelfEventError),
     #[error("breathable {field} {seconds} s is not a time an air supply can have")]
     BreathTime { field: &'static str, seconds: f32 },
     #[error("breathable can_dehydrate is not implemented")]
@@ -50,10 +54,26 @@ pub struct BreathableConfig {
 }
 
 /// `minecraft:nameable`.
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[derive(Component, Debug, Clone, PartialEq)]
 pub struct NameableConfig {
     pub allow_name_tag_renaming: bool,
     pub always_show: bool,
+    /// Events of special names: the names and the event of each
+    /// `name_actions` entry ("Johnny" on the vindicator).
+    pub name_events: Arc<[(Arc<[String]>, SelfEvent)]>,
+    /// Fired for any other name.
+    pub default_event: Option<SelfEvent>,
+}
+
+impl NameableConfig {
+    /// The event of being named `name`.
+    pub fn event(&self, name: &str) -> Option<&SelfEvent> {
+        self.name_events
+            .iter()
+            .find(|(names, _)| names.iter().any(|special| special == name))
+            .map(|(_, event)| event)
+            .or(self.default_event.as_ref())
+    }
 }
 
 /// `minecraft:pushable_by_entity` / `minecraft:pushable_by_block` presence.
@@ -81,12 +101,17 @@ pub fn register_component_kinds(
         },
     )?;
     insert(builder, |b: body::Nameable| {
-        if b.name_actions.is_some() || b.default_trigger.is_some() {
-            return Err(BodyError::NameActions);
+        let mut name_events: Vec<(Arc<[String]>, SelfEvent)> = Vec::new();
+        for action in b.name_actions.into_iter().flatten() {
+            if let (Some(names), Some(event)) = (action.name_filter, &action.on_named) {
+                name_events.push((names.into(), self_event(event)?));
+            }
         }
-        Ok(NameableConfig {
+        Ok::<_, BodyError>(NameableConfig {
             allow_name_tag_renaming: b.allow_name_tag_renaming,
             always_show: b.always_show,
+            name_events: name_events.into(),
+            default_event: b.default_trigger.as_ref().map(self_event).transpose()?,
         })
     })?;
     insert_infallible(builder, |_: body::CannotBeAttacked| CannotBeAttacked)?;

@@ -172,10 +172,10 @@ pub(crate) fn play(
     for _ in 0..if sound.repeat { 2 } else { 1 } {
         super::block_actors::broadcast(world, placed, &packet, None);
     }
-    // A turtle egg added to a clutch also sends level event 2005 at its corner.
+    // A turtle egg added to a clutch also sends the crop growth level event at its corner.
     if item == "minecraft:turtle_egg" && onto.is_some() {
         let event = McpePacket::from(jolyne::valentine::LevelEventPacket {
-            event_id: 2005,
+            event_id: crate::entity::mob::constants::LEVEL_EVENT_PARTICLES_CROP_GROWTH,
             position: WireVec3 {
                 x: placed.x as f32,
                 y: placed.y as f32,

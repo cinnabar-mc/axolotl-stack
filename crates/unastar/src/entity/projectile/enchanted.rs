@@ -101,7 +101,7 @@ pub(super) fn douse(world: &mut World, arrow: Entity) {
 }
 
 /// Show `arrow` burning or not to its viewers.
-pub(super) fn show_fire(world: &mut World, arrow: Entity, burning: bool) {
+pub(crate) fn show_fire(world: &mut World, arrow: Entity, burning: bool) {
     let mut entity = world.entity_mut(arrow);
     let Some(mut flags) = entity.get_mut::<ActorFlags>() else {
         return;

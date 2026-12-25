@@ -14,7 +14,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use tracing::warn;
 
-use super::{CanPickUpLoot, GearSlot, MobEquipment, worn_slot};
+use super::{CanPickUpLoot, GearSlot, MobEquipment, banner_slot, worn_slot};
 use crate::entity::EntityRandom;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::EquipmentConfig;
@@ -23,12 +23,13 @@ use crate::item::ItemStack;
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{LootContext, LootLevel, loot_stacks};
 
-/// The slot a stack rolled from a gear table goes to.
-fn table_slot(stack: &ItemStack) -> GearSlot {
+/// The slot a stack rolled from a gear table goes to: a captain's banner is
+/// worn beside its weapon.
+pub(crate) fn table_slot(stack: &ItemStack) -> GearSlot {
     let Some(item) = stack.item() else {
         return GearSlot::Mainhand;
     };
-    if let Some(slot) = worn_slot(item) {
+    if let Some(slot) = worn_slot(item).or_else(|| banner_slot(item)) {
         return slot;
     }
     if item.allows_offhand() {

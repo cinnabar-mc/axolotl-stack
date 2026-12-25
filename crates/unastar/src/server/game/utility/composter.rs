@@ -15,6 +15,7 @@ use rand::Rng;
 
 use super::{Click, Due, Kind, at, centre, exchange, int, level_event, schedule, set_state, sound};
 use crate::entity::EntityRandom;
+use crate::entity::mob::constants::LEVEL_EVENT_PARTICLES_CROP_GROWTH;
 use crate::item::ItemStack;
 use crate::registry::block::StateValue;
 
@@ -24,7 +25,6 @@ const COMPOST: i32 = 7;
 /// Bone meal lies on top.
 const READY: i32 = 8;
 const READY_TICKS: u64 = 20;
-const LEVEL_EVENT_CROP_GROWTH: i32 = 2005;
 
 /// The percent chance that `stack` raises the level; `None` when it does not
 /// compost.
@@ -71,7 +71,7 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     };
     sound(world, centre(click.pos), heard, -1);
     let above = click.pos.as_dvec3() + DVec3::new(0.0, 0.75, 0.0);
-    level_event(world, above, LEVEL_EVENT_CROP_GROWTH, 0);
+    level_event(world, above, LEVEL_EVENT_PARTICLES_CROP_GROWTH, 0);
     exchange(world, click.player, None);
     Some(true)
 }

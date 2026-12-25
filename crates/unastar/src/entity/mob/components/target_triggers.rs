@@ -55,11 +55,12 @@ pub struct OnTargetEscape(pub TargetTrigger);
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct OnFriendlyAnger(pub TargetTrigger);
 
-/// `minecraft:on_hurt`: fired when the mob takes damage.
+/// `minecraft:on_hurt`: fired when a hit lands on the mob, with the
+/// attacker as `other` (`mob::combat::on_hurt`).
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct OnHurt(pub TargetTrigger);
 
-/// `minecraft:on_hurt_by_player`: fired when a player hurts the mob.
+/// `minecraft:on_hurt_by_player`: [`OnHurt`] for a player's hit.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct OnHurtByPlayer(pub TargetTrigger);
 
