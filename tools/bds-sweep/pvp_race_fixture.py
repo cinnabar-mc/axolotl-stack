@@ -1,6 +1,6 @@
 """Cuts `order_probe` captures into the committed `pvp-race-*` fixtures.
 
-    python pvp_race_fixture.py OUT_DIR CASE=CAPTURE_DIR [CASE=CAPTURE_DIR ...]
+    python pvp_race_fixture.py OUT_DIR CASE=CAPTURE_DIR[,CAPTURE_DIR ...] [CASE=... ...]
 
 For every case it writes `OUT_DIR/pvp-race-CASE.jsonl`: for the first trial
 of each variant, every client packet and the server packets that show the
@@ -12,7 +12,10 @@ the race tick (more for cases that set up earlier) to fifteen after. One JSON ob
 batch of a sent packet), `name` and `hex` (header included, no batch
 length). The first line of each file is a header: the runtime ids, the
 server properties and every variant's outcome distribution over all trials
-(`pvp_race_summary.py`), which is the determinism evidence.
+(`pvp_race_summary.py`), which is the determinism evidence. Of several
+captures the packets are the first one's and the outcomes those of all. The
+cases of batch 8 (`ORDERED`) also say each outcome without ticks and sounds
+(`short`, from `packet_order_table.py --short`).
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import packet_order_table  # noqa: E402
 import pvp_race_summary as summary  # noqa: E402
 
 KEEP_S2C = {
@@ -67,9 +71,10 @@ def kept(record, case) -> bool:
     return who == 'C'
 
 
-def cut(case: str, capture: Path, out: Path) -> int:
+def cut(case: str, captures: list[Path], out: Path) -> int:
+    capture = captures[0]
     events = capture / 'events.jsonl'
-    trials = summary.parse(events)
+    trials = [trial for one in captures for trial in summary.parse(one / 'events.jsonl')]
     if case in ORDERED:
         # Such a capture holds several cases.
         trials = [trial for trial in trials if trial['case'] == case]
@@ -139,6 +144,10 @@ def cut(case: str, capture: Path, out: Path) -> int:
               'join_order': join_order,
               'server_properties': session['server_properties'], 'runtime_ids': runtime_ids,
               'trials_per_variant': {v: len(g) for v, g in groups.items()}, 'outcomes': outcomes}
+    if case in ORDERED:
+        header |= {'sessions': len(captures), 'short': packet_order_table.short(case, [one / 'events.jsonl' for one in captures])}
+        # The long outcomes differ in ticks that say nothing here.
+        del header['outcomes']
     path = out / f'pvp-race-{case}.jsonl'
     with path.open('w', encoding='utf-8', newline='\n') as f:
         f.write(json.dumps(header, separators=(',', ':')) + '\n')
@@ -151,8 +160,8 @@ def main() -> int:
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     for spec in sys.argv[2:]:
-        case, capture = spec.split('=', 1)
-        n = cut(case, Path(capture), out)
+        case, captures = spec.split('=', 1)
+        n = cut(case, [Path(capture) for capture in captures.split(',')], out)
         size = (out / f'pvp-race-{case}.jsonl').stat().st_size
         print(f'{case}: {n} packets, {size // 1024} KiB')
     return 0

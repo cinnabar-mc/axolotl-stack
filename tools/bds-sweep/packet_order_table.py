@@ -76,7 +76,8 @@ class Reader:
                 return who, f'{whom} holds {item(debug)}'
             # The particles of a broken block; the block itself goes to viewers only sometimes.
             if name == 'LevelEvent' and re.search(r'event_id: \D*2001\b', debug):
-                return who, 'block breaks'
+                x, y, z = (float(v) for v in VEC.search(debug).groups())
+                return (who, 'block breaks') if abs(x + 0.5) < 1 and abs(y + 59.5) < 1 and abs(z - 0.5) < 1 else None
             if name == 'UpdateBlock':
                 at = re.search(r'BlockPos \{ x: (-?\d+), y: (-?\d+), z: (-?\d+) \}', debug)
                 return who, f'block {self.block(debug)}' if at.groups() == ('-1', '-60', '0') else None
@@ -142,6 +143,17 @@ def trials(path: Path):
 
 # What `--short` leaves out: it follows from the rest, or comes with every transaction.
 ASIDE = re.compile(r'whole inventory|sound |moves |xp_orb|corrected|told |slot ')
+
+
+def short(case: str, captures: list[Path]) -> dict[str, dict[str, int]]:
+    """Every variant's outcomes as `--short` prints them, with how often each came."""
+    table: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+    for path in captures:
+        for trial in list(trials(path)):
+            if trial['case'] == case:
+                words = [f'{who}: {what}' for _, _, who, what in trial['events'] if not ASIDE.search(what)]
+                table[trial['variant']]['STALLED' if trial['stalled'] else ' | '.join(words) or 'nothing'] += 1
+    return {variant: dict(outcomes.most_common()) for variant, outcomes in table.items()}
 
 
 def main() -> None:
