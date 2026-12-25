@@ -3,10 +3,12 @@ name: Lane check
 # The server's type-check for a lane whose pull request goes into a staging branch, where the
 # full checks do not run (docs/guides/agent-workflow.md): push the lane's head to `check/<lane>`.
 # One job on one system; `check-tests/<lane>` runs the server's library tests as well, for the few
-# branches that need them before they are joined. Delete the branch when you have read the result.
+# branches that need them before they are joined. `check-crates/<lane>` checks and tests the crates
+# beside the server instead, for a lane that changes the transports, the protocol or a tool.
+# Delete the branch when you have read the result.
 on:
   push:
-    branches: ["check/**", "check-tests/**"]
+    branches: ["check/**", "check-tests/**", "check-crates/**"]
 
 concurrency:
   group: lane-check-${{ github.ref }}
@@ -25,6 +27,7 @@ defaults:
 
 jobs:
   lint:
+    if: ${{ !startsWith(github.ref, 'refs/heads/check-crates/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,3 +65,34 @@ jobs:
 
       - name: Test
         run: cargo test -p unastar --lib
+
+  crates:
+    if: startsWith(github.ref, 'refs/heads/check-crates/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: test-crates
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: >-
+          cargo clippy -p tokio-raknet -p tokio-nethernet -p jolyne -p axolotl-xbl -p axelerator
+          -p bds-sweep --all-targets --keep-going -- -D warnings
+
+      - name: Test
+        # As test-crates of test.yml, but for the generated protocol and the worldgen toolchains.
+        # Every step also after one that fails.
+        run: |
+          failed=0
+          cargo test --no-fail-fast -p tokio-raknet -p axolotl-xbl -p axelerator -p unastar-rules -p unastar-packs -p unastar-data -p parity -p bds-sweep || failed=1
+          cargo test --no-fail-fast -p jolyne --all-features || failed=1
+          cargo test --no-fail-fast -p tokio-nethernet || failed=1
+          cargo test --no-fail-fast -p tokio-nethernet --all-features || failed=1
+          exit $failed

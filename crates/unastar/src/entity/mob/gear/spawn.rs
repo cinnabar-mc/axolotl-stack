@@ -17,6 +17,7 @@ use tracing::warn;
 use super::{CanPickUpLoot, GearSlot, MobEquipment, banner_slot, worn_slot};
 use crate::entity::EntityRandom;
 use crate::entity::definition::flags::ActorFlags;
+use crate::entity::mob::MobKind;
 use crate::entity::mob::components::EquipmentConfig;
 use crate::entity::mob::constants::PICKUP_LOOT_CHANCE;
 use crate::item::ItemStack;
@@ -47,6 +48,14 @@ pub fn equip_from_table(world: &mut World, mob: Entity, config: &EquipmentConfig
         .entity_mut(mob)
         .take::<MobEquipment>()
         .unwrap_or_default();
+    if world
+        .get::<MobKind>(mob)
+        .is_some_and(|kind| kind.0.native.vex.is_some())
+    {
+        // None of 24 vexes a player killed on BDS 1.26.51 left its sword
+        // (`mobs/census.json`), which its definition says nothing about.
+        equipment.set_drop_chance(GearSlot::Mainhand, Some(0.0));
+    }
     for slot in GearSlot::ALL {
         if let Some(chance) = config.drop_chances[slot as usize] {
             equipment.set_drop_chance(slot, Some(chance));

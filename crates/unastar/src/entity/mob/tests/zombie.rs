@@ -461,11 +461,18 @@ fn zombie_drops_rotten_flesh_and_rare_drops_only_when_killed_by_a_player() {
 
 mod equipment {
     use super::*;
-    use crate::entity::mob::gear::{CanPickUpLoot, PendingEquip, equipment_count};
+    use crate::entity::mob::gear::{CanPickUpLoot, PendingEquip};
     use crate::entity::mob::state::Persistent;
     use crate::entity::spawn_item_drop;
     use crate::item::enchant::{durability_damage, with_durability_damage, with_enchantments};
     use unastar_rules::ids::Enchantment;
+
+    /// How many items `mob` wears and holds.
+    fn carried(world: &World, mob: Entity) -> u32 {
+        world
+            .get::<MobEquipment>(mob)
+            .map_or(0, MobEquipment::count)
+    }
 
     impl Harness {
         fn stack(&mut self, item: &str) -> crate::item::ItemStack {
@@ -511,7 +518,7 @@ mod equipment {
             let world = h.world();
             let mob = spawn_mob(world, "minecraft:zombie", feet, 0.0, SpawnCause::Spawned).unwrap();
             apply_pending_definitions(world);
-            if equipment_count(world, mob) > 0 {
+            if carried(world, mob) > 0 {
                 equipped = Some(mob);
                 break;
             }
@@ -592,7 +599,7 @@ mod equipment {
             )
             .unwrap();
             apply_pending_definitions(world);
-            assert_eq!(equipment_count(world, mob), 0);
+            assert_eq!(carried(world, mob), 0);
             assert_eq!(world.get::<CanPickUpLoot>(mob), Some(&CanPickUpLoot(false)));
             world.despawn(mob);
         }

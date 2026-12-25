@@ -56,7 +56,10 @@ parity rows ─► lane + claim ─► measure BDS ─► build ─► independe
   target the staging branch, where CI does not run, and CI is spent on the staging branch's own PR.
   A lane's own type-check runs on GitHub too: push its head to `check/<lane>` and read the one job of
   `.github/workflows/lane-check.yml`; `check-tests/<lane>` adds the server's library tests, only when the
-  coordinator says so. Delete the branch afterwards.
+  coordinator says so, and `check-crates/<lane>` checks and tests the transports, the protocol engine and
+  the tools instead of the server. Delete the branch afterwards. Do not poll GitHub from every lane: the
+  hourly allowance of its API is one for the whole account, and `gh run watch` asks every three seconds.
+  One watcher asks once a minute for all of them and writes a file the lanes read.
 - **The parity tool is the exception.** The coordinator builds it once. Builders run that binary on
   their own checkout: `<main-checkout>/target/debug/parity --root . generate`. Rebuild it when
   `crates/parity`, `crates/unastar-data` or the worldgen toolchains change.

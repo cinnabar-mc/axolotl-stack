@@ -209,7 +209,8 @@ fn a_coral_fan_dies_without_its_water() {
         &json!({"coral_fan_direction": 1}),
     );
     set_block_by_command(h.world(), CELL, fan);
-    assert_eq!(layer_at(h.world(), CELL), Some(*WATER));
+    let own = *crate::world::chunk::blocks::FLOWING_WATER;
+    assert_eq!(layer_at(h.world(), CELL), Some(own));
     assert!(crate::server::game::liquids::take_source(h.world(), CELL).is_some());
     ticks(&mut h, coral::PLANT_TICKS - 1);
     assert_eq!(h.world().block_at(CELL), Some(fan));

@@ -57,6 +57,27 @@ pub struct StateFacts {
     pub movement: Movement,
     /// The loot table it drops, by its key; without one it drops itself.
     pub loot: Option<String>,
+    /// Another block may be placed in its place.
+    pub replaceable: bool,
+    pub redstone: Conductivity,
+}
+
+/// What a block is to redstone beside it (`minecraft:redstone_conductivity`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Conductivity {
+    /// It can be powered.
+    pub conductor: bool,
+    /// Dust on it powers dust one lower beside it.
+    pub steps_down: bool,
+}
+
+impl Default for Conductivity {
+    fn default() -> Self {
+        Self {
+            conductor: false,
+            steps_down: true,
+        }
+    }
 }
 
 /// How a placed block turns (its `minecraft:placement_*` traits).

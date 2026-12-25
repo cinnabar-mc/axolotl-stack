@@ -209,6 +209,11 @@ pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
         .collect()
 }
 
+/// Whether `state` is a fire that has turns: not soul fire, which only stays.
+pub(super) fn is_fire(state: u32) -> bool {
+    BLOCKS.fire.contains(&state)
+}
+
 /// Have the fires of a chunk that loaded tick once those ticks are over.
 pub(super) fn resume(world: &mut World, waiting: &[(IVec3, u64)]) {
     for &(pos, ticks) in waiting {

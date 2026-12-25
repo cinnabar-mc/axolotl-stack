@@ -14,7 +14,7 @@ use crate::world::ecs::ChunkData;
 /// The corner of the site, in the first of four chunks.
 const SITE: IVec3 = IVec3::new(0, 20, 0);
 
-async fn open(directory: &Path) -> Live {
+pub(super) async fn open(directory: &Path) -> Live {
     let mut live = Live::on_disk(directory).await;
     live.run("gamerule randomtickspeed 0");
     live.run("gamerule domobspawning false");
@@ -43,7 +43,7 @@ async fn restart(live: Live, directory: &Path) -> Live {
     open(directory).await
 }
 
-async fn stop(mut live: Live) {
+pub(super) async fn stop(mut live: Live) {
     before_final_save(live.world()).await;
     let saved = live.server.save_and_close_storage().await;
     assert!(saved.is_clean(), "{saved:?}");
