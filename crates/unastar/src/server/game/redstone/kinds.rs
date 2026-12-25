@@ -61,9 +61,10 @@ pub(crate) enum Consumer {
         activator: bool,
         powered: bool,
     },
-    /// TNT and note blocks: act on a rising edge only.
+    /// TNT, note blocks and bells: act on a rising edge only.
     Tnt,
     NoteBlock,
+    Bell,
     /// Pistons: powered from any side but their face, they push the blocks
     /// in front of them (`super::pistons`).
     Piston {
@@ -230,7 +231,7 @@ pub(crate) enum Analog {
     None,
     /// A reading from the block state.
     State(u8),
-    /// A container: the reading comes from its contents.
+    /// A container, lectern or item frame: the reading comes from its actor.
     Container,
 }
 
@@ -418,6 +419,14 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
         }
         "minecraft:tnt" => return Kind::Consumer(Consumer::Tnt),
         "minecraft:noteblock" => return Kind::Consumer(Consumer::NoteBlock),
+        "minecraft:bell" => return Kind::Consumer(Consumer::Bell),
+        // A turned page: like a switch on the block below (public reference).
+        "minecraft:lectern" => {
+            return Kind::Switch {
+                attached: Face::Down,
+                on: byte(entry, state, "powered_bit") == Some(true),
+            };
+        }
         _ => {}
     }
     if id.ends_with("_button") {
@@ -497,7 +506,10 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         | "minecraft:lit_blast_furnace"
         | "minecraft:smoker"
         | "minecraft:lit_smoker"
-        | "minecraft:brewing_stand" => Analog::Container,
+        | "minecraft:brewing_stand"
+        | "minecraft:lectern"
+        | "minecraft:frame"
+        | "minecraft:glow_frame" => Analog::Container,
         _ if id.ends_with("shulker_box") => Analog::Container,
         _ => Analog::None,
     }

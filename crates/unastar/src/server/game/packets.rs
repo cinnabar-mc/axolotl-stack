@@ -246,6 +246,9 @@ impl GameServer {
             McpePacketData::BookEditPacket(pk) => {
                 super::books::apply_book_edit(world, entity, &pk);
             }
+            McpePacketData::LecternUpdatePacket(pk) => {
+                super::utility::turn_page(world, entity, &pk);
+            }
             McpePacketData::ClientCacheBlobStatusPacket(pk) => {
                 super::client_packets::answer_blob_status(world, entity, &pk);
             }

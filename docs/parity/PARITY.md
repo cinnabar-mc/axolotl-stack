@@ -14,13 +14,13 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 850 | 2354 | 663 | 169 | 46 | 20.6% |
-| [Blocks](#blocks) | 1477 | 0 | 296 | 579 | 435 | 167 | 77.4% |
+| [Blocks](#blocks) | 1477 | 0 | 288 | 587 | 435 | 167 | 78.0% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 244 | 1072 | 787 | 175 | 85.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
-| [Protocol](#protocol) | 231 | 89 | 39 | 44 | 43 | 16 | 40.5% |
+| [Protocol](#protocol) | 231 | 88 | 39 | 45 | 43 | 16 | 40.9% |
 | [World generation](#world-generation) | 1275 | 87 | 406 | 666 | 9 | 107 | 57.8% |
-| [Gameplay systems](#gameplay-systems) | 72 | 17 | 48 | 6 | 1 | 0 | 9.7% |
+| [Gameplay systems](#gameplay-systems) | 72 | 17 | 46 | 8 | 1 | 0 | 12.5% |
 
 ## Where to help
 
@@ -45,11 +45,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 38 |
 
-**Blocks**: 179 open rows free, 117 claimed.
+**Blocks**: 173 open rows free, 115 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| functional (part claimed) | 56 | 0 | 56 |
+| functional (part claimed) | 52 | 0 | 52 |
 | surface_dynamic (part claimed) | 31 | 0 | 31 |
 | building_blocks | 27 | 0 | 27 |
 | coral | 20 | 0 | 20 |
@@ -57,14 +57,14 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | saplings | 10 | 0 | 10 |
 | technical | 8 | 0 | 8 |
 | ores | 4 | 0 | 4 |
-| 3 more families | 6 | 0 | 6 |
+| 2 more families | 4 | 0 | 4 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 104 |
+| Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 103 |
 | Respawn anchors and candles | lane BLOCKS | 2026-11-17 | 1 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
-| Workstation blocks | lane ITEMS | 2026-10-29 | 7 |
+| Workstation blocks | lane ITEMS | 2026-10-29 | 6 |
 
 **Items**: 0 open rows free, 313 claimed.
 
@@ -78,12 +78,12 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 37 |
 
-**Protocol**: 128 open rows free, 0 claimed.
+**Protocol**: 127 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | clientbound | 74 | 51 | 23 |
-| bidirectional | 54 | 38 | 16 |
+| bidirectional | 53 | 37 | 16 |
 
 Nothing in this domain is claimed.
 
@@ -94,11 +94,11 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 491 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
-**Gameplay systems**: 46 open rows free, 19 claimed.
+**Gameplay systems**: 45 open rows free, 18 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| player (part claimed) | 13 | 3 | 10 |
+| player (part claimed) | 12 | 3 | 9 |
 | mobs | 10 | 8 | 2 |
 | world (part claimed) | 10 | 3 | 7 |
 | interface | 6 | 0 | 6 |
@@ -109,7 +109,7 @@ Nothing in this domain is claimed.
 |---|---|---|---:|
 | Gravity, fire, redstone, explosions, block updates and random ticks | lane BLOCKS | 2026-10-29 | 7 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 1 |
-| Workstations: crafting, smelting, anvil, grindstone, smithing, brewing, enchanting | lane ITEMS | 2026-10-29 | 5 |
+| Workstations: crafting, smelting, anvil, grindstone, smithing, brewing, enchanting | lane ITEMS | 2026-10-29 | 4 |
 | Sleeping in beds, the night skip and respawning | lane SYSTEMS | 2026-11-17 | 3 |
 | Survival block breaking | lane ITEMS | 2026-11-10 | 1 |
 | Generation speed | lane PERF | 2026-10-29 | 1 |
@@ -231,7 +231,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 |---|---:|---:|---:|---:|---:|---:|---:|
 | air | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
 | attached_lights | 25 | 0 | 3 | 19 | 3 | 0 | 88.0% |
-| banners | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
+| banners | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% |
 | beds | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
 | building_blocks | 230 | 0 | 27 | 200 | 3 | 0 | 88.3% |
 | buttons | 15 | 0 | 0 | 0 | 15 | 0 | 100.0% |
@@ -245,7 +245,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | falling | 5 | 0 | 2 | 3 | 0 | 0 | 60.0% |
 | fence_gates | 13 | 0 | 0 | 0 | 13 | 0 | 100.0% |
 | fences | 14 | 0 | 0 | 0 | 14 | 0 | 100.0% |
-| functional | 83 | 0 | 64 | 12 | 7 | 0 | 22.9% |
+| functional | 83 | 0 | 59 | 17 | 7 | 0 | 28.9% |
 | leaves | 14 | 0 | 3 | 8 | 3 | 0 | 78.6% |
 | liquids | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% |
@@ -254,7 +254,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | plants | 54 | 0 | 17 | 19 | 18 | 0 | 68.5% |
 | pressure_plates | 17 | 0 | 17 | 0 | 0 | 0 | 0.0% |
 | rails | 4 | 0 | 3 | 0 | 1 | 0 | 25.0% |
-| redstone | 39 | 0 | 17 | 4 | 18 | 0 | 56.4% |
+| redstone | 39 | 0 | 16 | 5 | 18 | 0 | 59.0% |
 | saplings | 10 | 0 | 10 | 0 | 0 | 0 | 0.0% |
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% |
 | slabs | 202 | 0 | 0 | 136 | 66 | 0 | 100.0% |
@@ -269,11 +269,6 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 **attached_lights**
 
 - `minecraft:copper_torch`, `minecraft:soul_torch`, `minecraft:torch`: placement refusal and fallback-face rules only partly match BDS
-
-**banners**
-
-- `minecraft:standing_banner`: no banner block actor (colour, patterns); placement not compared with a BDS capture
-- `minecraft:wall_banner`: no banner block actor (colour, patterns); its support check (the measured wall-banner holders) is not replayed against the support sweep; placement not compared with a BDS capture
 
 **beds**
 
@@ -328,9 +323,9 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more: not a container (no inventory, lid or kept contents in the dropped item)
 - `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more: no shelf storage or hotbar swap; no redstone
 - `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`: landing does not damage entities or the anvil
-- `minecraft:bee_nest`, `minecraft:beehive`: no bees, honey harvest or block actor
-- `minecraft:dragon_head`, `minecraft:piglin_head`: no redstone animation
-- 27 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:bee_nest`, `minecraft:beehive`: no bees: none live in it, make honey, get angry at a harvest or keep the block when it is broken; dispensers do not harvest it
+- `minecraft:campfire`, `minecraft:soul_campfire`: does not crackle (BDS played block.campfire.crackle 16 times in about 610 lit ticks); mobs standing in it are not hurt; water, rain and projectiles do not put it out or light it
+- 22 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **leaves**
 
@@ -375,7 +370,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:piston`, `minecraft:sticky_piston`: players are not pushed (their client moves them); changes are sent as one UpdateBlock each where BDS batches them (UpdateSubChunkBlocks, flags 19 on landing)
 - `minecraft:crafter`: not a container; no crafting; its partial block actor is not sent (power sets triggered_bit only)
 - `minecraft:daylight_detector`: does not measure daylight (its signal powers circuits as stored); cannot be inverted on use
-- 9 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- 8 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **saplings**
 
@@ -403,11 +398,35 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- LecternUpdate names a page from 0 and pages the book lacks are refused: `minecraft:lectern`
+- LevelEvents 1040, 1043 and 1044 at the block's corner: `minecraft:frame`, `minecraft:glow_frame`
+- a comparator reads 1 + 14 * page / (pages - 1): `minecraft:lectern`
+- a comparator reads 1 to 8 by the turn, 0 when empty (minecraft.wiki): `minecraft:frame`, `minecraft:glow_frame`
+- a hit takes the book, in creative too; it drops above the lectern: `minecraft:lectern`
+- a lit campfire deals 1 damage a hit and a soul campfire 2, without setting alight (minecraft.wiki): `minecraft:campfire`, `minecraft:soul_campfire`
+- a turned page powers the lectern for 2 ticks, strongly into the block below: `minecraft:lectern`
+- a water bottle adds two levels with event 3506: `minecraft:cauldron`
+- actor id GlowItemFrame: `minecraft:glow_frame`
+- actor keys Item, ItemRotation (degrees) and ItemDropChance 1: `minecraft:frame`, `minecraft:glow_frame`
+- another liquid poured in empties the cauldron with event 3501: `minecraft:cauldron`
+- cooking stands still over a put-out campfire: `minecraft:campfire`, `minecraft:soul_campfire`
 - grows only with a light of 9 at its own block: the brighter of the undarkened sky light and the block light: `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`
+- hanging bells ring from all four sides and wall bells from the two across their axis (minecraft.wiki); captured on a standing bell only: `minecraft:bell`
+- no ContainerOpen is sent: the client opens the reading screen from the block actor: `minecraft:lectern`
 - no silverfish comes out when a creative player, an explosion or a command's destroy mode breaks an infested block: `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`
+- pages can be turned from up to 8 blocks away: `minecraft:lectern`
+- pattern ids, the pattern item each needs, the dye colours and the limit of 6 patterns follow minecraft.wiki; captured are the ids bo and flo in two colours: `minecraft:loom`
 - powder placed or landing with water above or beside it hardens in that tick: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
+- powder snow goes like the captured water and lava buckets: `minecraft:cauldron`
 - powder that takes the place of the only water there stays powder: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
+- silent unless air is above: `minecraft:noteblock`
 - spreads only with a light of 9 above it: the brighter of the undarkened sky light and the block light: `minecraft:grass_block`
+- the chances of every item but wheat seeds follow minecraft.wiki; the capture shows seeds used up on a failed roll, not the rate: `minecraft:composter`
+- the hit that takes the item does not begin to break the frame, in creative too: `minecraft:frame`, `minecraft:glow_frame`
+- the instrument of every block below but dirt follows minecraft.wiki: `minecraft:noteblock`
+- the item a banner drops carries Type and its Patterns, and nothing else: `minecraft:standing_banner`, `minecraft:wall_banner`
+- the note is kept in an actor with id Music: `minecraft:noteblock`
+- the sound item.book.put at the centre: `minecraft:lectern`
 - water arriving above or beside powder, also inside a waterlogged block, hardens it in that tick: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
 - water below powder does not harden it: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
 - which bookshelf positions count beyond the four captured layouts: `minecraft:enchanting_table`
@@ -599,7 +618,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 38 | 16 | 14 | 6 | 6 | 27.0% |
+| bidirectional | 80 | 37 | 16 | 15 | 6 | 6 | 28.4% |
 | clientbound | 146 | 51 | 23 | 30 | 32 | 10 | 45.6% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% |
 
@@ -613,13 +632,13 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `BlockActorDataPacket`: sent for containers and jukeboxes (matching the BDS chest and jukebox captures); client edits such as signs are not handled
 - `BookEditPacket`: the attribute and full actor-data resend BDS sends on every use of a book on air is not sent (unastar's player actor data does not match BDS's whole list)
 - 11 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `AnvilDamagePacket`, `AutomationClientConnectPacket`, `BossEventPacket`, `ClientCacheStatusPacket`, `ClientCameraAimAssistPacket`, `ClientMovementPredictionSyncPacket`, `CommandBlockUpdatePacket`, `DebugInfoPacket`, `LecternUpdatePacket`, `MapCreateLockedCopyPacket`, `MapInfoRequestPacket`, `ModalFormResponsePacket` and 26 more
+- missing: `AnvilDamagePacket`, `AutomationClientConnectPacket`, `BossEventPacket`, `ClientCacheStatusPacket`, `ClientCameraAimAssistPacket`, `ClientMovementPredictionSyncPacket`, `CommandBlockUpdatePacket`, `DebugInfoPacket`, `MapCreateLockedCopyPacket`, `MapInfoRequestPacket`, `ModalFormResponsePacket`, `NetworkStackLatencyPacket` and 25 more
 
 **clientbound**
 
 - `SetCommandsEnabledPacket`, `SetHealthPacket`: the test compares a hand-built packet with the capture; the value and timing the server sends are not compared
 - `AddPlayerPacket`: sent to the players in send range like BDS (when and to whom are verified) with the feet position, game type and actor data of the BDS player-data capture and the player's abilities (protocol/relay captures); device id, build platform and held item differ from BDS
-- `BlockEventPacket`: chest lid open/close only; note blocks, pistons, bells and other block events missing
+- `BlockEventPacket`: chest lids and note blocks only; pistons and other block events missing
 - `CameraAimAssistPacket`: only /aimassist clear sends it: /aimassist set always answers unsupportedCameraType, because unastar does not learn the camera a client uses, so no aim assist is ever set
 - `CameraInstructionPacket`: no spline is ever played: unastar loads no camera splines from packs, so /camera play_spline always fails (as on BDS without any)
 - 17 more partial rows with other gaps (see [protocol.toml](protocol.toml))
@@ -634,6 +653,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an item that is not a block item (doors, hoppers, cakes, ...) is named by its native name key; measured for the flower pot, the oak sign, five minecarts and the end crystal only: `GuiDataPickItemPacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
 - standing signs of every wood give their sign item, as the oak one does: `GuiDataPickItemPacket`
+- the page counts from 0; the total the client sends is ignored: `LecternUpdatePacket`
 
 ## World generation
 
@@ -749,12 +769,12 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| crafting | 12 | 2 | 7 | 2 | 1 | 0 | 25.0% |
+| crafting | 12 | 2 | 6 | 3 | 1 | 0 | 33.3% |
 | interface | 6 | 0 | 6 | 0 | 0 | 0 | 0.0% |
 | mobs | 10 | 8 | 2 | 0 | 0 | 0 | 0.0% |
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
 | platform | 6 | 0 | 3 | 3 | 0 | 0 | 50.0% |
-| player | 17 | 3 | 13 | 1 | 0 | 0 | 5.9% |
+| player | 17 | 3 | 12 | 2 | 0 | 0 | 11.8% |
 | world | 19 | 4 | 15 | 0 | 0 | 0 | 0.0% |
 
 ### Gameplay systems gaps
@@ -766,7 +786,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `crafting.enchantments`: efficiency, aqua affinity, silk touch, fortune, looting, unbreaking, infinity and feather falling (fall damage, as in the BDS movement capture) act; sharpness (melee on mobs and players), knockback and protection (melee on players) act as in the BDS PvP sweep; smite, bane of arthropods, fire aspect, mending, power, punch, flame and the other armour, trident and crossbow enchantments have no effect, and protection against other causes is unmeasured
 - `crafting.loot_tables`: block, mob and generated-chest tables roll; missing functions enchant_randomly, enchant_with_levels, enchant_book_for_trading, exploration_map, random_aux_value, set_armor_trim, set_banner_details, set_damage, set_ominous_bottle_amplifier, set_potion, set_stew_effect, specific_enchants and conditions biome_has_tag, bool_property, damaged_by_entity, entity_killed, entity_properties, has_mark_variant, has_variant fail the roll; no fishing loot
 - `crafting.recipe_book`: recipe-book auto-craft requests are rejected; the used_contexts number of BDS's player record is not kept, and players are not saved as BDS records yet (the recipe list itself has the same content)
-- 2 more partial rows with other gaps (see [systems.toml](systems.toml))
+- 1 more partial rows with other gaps (see [systems.toml](systems.toml))
 - missing: `crafting.brewing`, `crafting.trading`
 
 **interface**
@@ -800,9 +820,9 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `player.abilities_permissions`: abilities follow the game mode; configured operators get operator commands, member/operator command levels answer like BDS and /op, /deop change them until restart (not saved); no visitor or custom permission levels, RequestAbility/RequestPermissions or UpdateAdventureSettings
 - `player.block_breaking`: breaking runs no neighbour updates (attached blocks and door halves stay); in creative, a PredictDestroyBlock without a StartDestroyBlock in its input is refused like one on air, which BDS was not seen doing; of the block action types BDS cannot read in an input only CreativeDestroyBlock was measured; this server sends the block changes of a tick after the next inputs' corrections, BDS before them
 - `player.block_placing`: how each block is placed, connects and is supported is in its own row (blocks) and its item's block_placer row (items), which list what is missing; bone meal follows public references
-- `player.books`: writing, signing and the interact text of a held book answer as in the BDS 1.26.51 book capture; no books on lecterns and no copying of a written book
 - `player.combat`: melee against mobs and mob attacks on players with hurt timer, armour and knockback; bows, crossbows and snowballs; hits wear the weapon. Player-versus-player melee matches the BDS PvP sweep (710 trials, three lockstep clients) when the hits are applied in BDS's order: reach 6.7 / 12 between positions, the claimed position within 6, the held item, the pvp rule, immune modes and dead attackers, weapon damage with Sharpness, Strength and Weakness, critical hits (no Blindness or Slow Falling), armour, Protection and Resistance before the hurt window, the excess hit's push and hurt event, the window counted from packet arrival, the sprint and Knockback second push, knockback resistance, the hit particles, last-hurt-by and sound. unastar applies every input of a tick before every attack, with the attacker's state from before its first input, and attacks in arrival order: an attack sent after its own input, different players' attacks in one tick, and the victim moving between two hits of a tick follow BDS only once packets are applied in BDS's order (decision 0045; ignored tests). The victim's velocity is the one its client reported. Shields and totems have rows of their own (items shield/shield, totem_of_undying). No thrown tridents, mace smash, strict entity-interaction facing check or crits on climbables, in water or riding (unmeasured)
-- 8 more partial rows with other gaps (see [systems.toml](systems.toml))
+- `player.damage_sources`: falls are measured on the server's own copy of the player, so a client claiming the ground through a fall or descending slowly takes BDS's damage (BDS authority capture); falls (3 to 12.5 blocks, into water, onto hay, slime, a bed, into powder snow, a glide that slowed down and Feather Falling boots), a fire block and the burning after it (a 1-point burn 20, 40, ... ticks before the fire runs out) match the BDS movement capture; lava, void, mob attacks and drowning (air supply, BREATHING flag, a 2-damage hit every 20 ticks without air, the refill, Respiration, bubble columns and the air saved across a rejoin) match the BDS breath and player-data captures; a killing hit sends only the death event and other hits knock back before the hurt event; a hit inside the hurt window that exceeds it knocks back, shows the hurt and restarts the window (BDS PvP sweep); the damage game rules gate their causes from every source; explosions hurt as world.explosions says; starvation, and the magic and wither damage of effects, hurt but were not compared with BDS here; no suffocation, freezing, cactus or lightning damage; of the protection enchantments only Feather Falling and, against melee, Protection count; in a fire block BDS's hurts alternate between fire (6) and fire_tick (7) with its input timing where unastar's are fire; how long lava sets a player alight (15 s) and the descent under which a glide restarts the fall (0.5 a tick) are unmeasured; block identities resolved by name string for fall damage
+- 7 more partial rows with other gaps (see [systems.toml](systems.toml))
 - missing: `player.achievements`, `player.fishing`, `player.maps`
 
 **world**
@@ -836,14 +856,17 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an item with a curse is refused: `crafting.grindstone`
 - an offer that costs less than its position is refused below its position in levels: `crafting.enchanting`
 - an offer without enchantments is refused: `crafting.enchanting`
+- banner patterns, their items and dye colours follow minecraft.wiki: `crafting.stonecutter_loom_cartography`
 - bodies pass a door whose lower half alone is stored open, at head height too: read from the halves BDS stores and its shape table, no capture has a body crossing one: `mobs.pathfinding`
 - bookshelves count two blocks out on the table's level and the one above unless a block stands between; four layouts are captured, other positions and blockers are not: `crafting.enchanting`
 - bubble columns side by side each push, and one under another block pushes as below its top: no BDS run has either, so the copy follows its client between one push and all of them: `player.movement`
 - combining adds 5 % durability, as in the captured crafting-grid repair: `crafting.grindstone`
 - combining two items adds 5 % durability, as in the captured crafting-grid repair; the anvil captures repair to full either way: `crafting.anvil`
+- cooking stands still over a put-out campfire: `crafting.smelting`
 - crops grow at a light of 9 at their block and grass spreads at 9 above it, both counting the undarkened sky (BDS's fields were measured under the open sky only): `world.random_ticks`
 - doLimitedCrafting also refuses locked stonecutter and cartography table recipes; smithing recipes have no unlock condition: `crafting.recipe_book`
 - doLimitedCrafting applies in every game mode, and recipes without an unlock condition stay craftable under it: `crafting.recipe_book`
+- everything about lecterns (minecraft:lectern in blocks.toml): `player.books`
 - experience is half the removed enchantments' lowest enchanting costs plus a draw below that half; two captured grinds of Sharpness III paid 16 and 18: `crafting.grindstone`
 - in creative an enchant needs neither levels nor lapis, and lapis a request pays anyway is taken: `crafting.enchanting`
 - items that arrive while recipesUnlock is off unlock nothing when it is turned on; at the next join everything held counts as arriving: `crafting.recipe_book`
@@ -855,6 +878,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the boat and raft recipes (their data names only being in water) unlock when the player gets into water, that is when a block its 0.6 x 1.8 box touches holds water, listed before the recipes of that tick's items; one taken with /recipe returns with the next time in; no capture has a player unlock them: `crafting.recipe_book`
 - the payment slot takes only lapis lazuli: `crafting.enchanting`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
+- what a client sends to copy a banner in the grid: the original is not consumed: `crafting.stonecutter_loom_cartography`
+- what a client sends to copy a book in the grid: the original stays and is not consumed, each book and quill makes one copy of the next generation: `player.books`
 - with doTileDrops off a block drops no items either when it pops, is washed away, is broken by an explosion or by a mob, or is snow dug with a shovel (BDS: only a survival player's breaks and the destroy mode of /setblock and /fill are measured): `world.game_rules`
 - with doTileDrops off a container that is mined, destroyed, popped or exploded still drops what it holds (BDS: only a chest replaced by /setblock or /fill with air is measured, and nothing falls out of it): `world.game_rules`
 - with doTileDrops off a falling block that cannot land still drops as an item: `world.game_rules`

@@ -6,7 +6,8 @@ use std::time::Instant;
 use glam::IVec3;
 use jolyne::valentine::{
     EnumsContainerEnumName as Name, EnumsItemStackNetResult as Status,
-    ItemStackRequestCerealCraftResultsActionData, ItemStackRequestCerealItemNameDescriptorData,
+    ItemStackRequestCerealCraftLoomActionData, ItemStackRequestCerealCraftResultsActionData,
+    ItemStackRequestCerealItemNameDescriptorData,
     ItemStackRequestCerealNetworkItemInstanceDescriptorData as ClaimedResult,
     ItemStackRequestCerealNetworkItemInstanceDescriptorDataItemDescriptor as ClaimedItem,
 };
@@ -465,6 +466,167 @@ fn a_grindstone_request_names_and_takes_both_items() {
     assert_eq!(used, Some(StationUse::Grindstone { value: 0 }));
     assert_eq!(durability_damage(bench.main.item(0).unwrap()), 0);
     assert!(bench.held(16).is_empty() && bench.held(17).is_empty());
+}
+
+// ── Loom ────────────────────────────────────────────────────────────────────
+
+/// Weave `pattern` on `count` banners into hotbar slot 0.
+fn weave(pattern: &str, count: u8, banner: i32, dye: i32) -> impl Fn(i32) -> Vec<Action> {
+    let pattern = pattern.to_owned();
+    move |id| {
+        vec![
+            Action::CraftLoomActionData(ItemStackRequestCerealCraftLoomActionData {
+                pattern_name_id: pattern.as_str().into(),
+                num_crafts: count,
+                ..Default::default()
+            }),
+            consume(Name::Loominputcontainer, 9, banner, count),
+            consume(Name::Loomdyecontainer, 10, dye, count),
+            take_output(id, count, 0),
+        ]
+    }
+}
+
+fn pattern_count(banner: &ItemStack) -> usize {
+    match item_tag(banner).and_then(|design| design.0.get("Patterns").cloned()) {
+        Some(zuri_nbt::NBTTag::List(patterns)) => patterns.0.len(),
+        _ => 0,
+    }
+}
+
+#[test]
+fn a_loom_stops_at_six_patterns_and_needs_the_pattern_item() {
+    let mut bench = Bench::new(StationKind::Loom);
+    let mut banner = bench.put(9, stack("minecraft:banner", 2));
+    let dye = bench.put(10, stack("minecraft:red_dye", 64));
+    for patterns in 1..=6 {
+        bench.succeed(&[], weave("bs", 2, banner, dye));
+        let woven = bench.main.item(0).unwrap().clone();
+        assert_eq!((woven.count, pattern_count(&woven)), (2, patterns));
+        bench.main.set_item(0, ItemStack::empty()).unwrap();
+        banner = bench.put(9, woven);
+    }
+    bench.refuse(Status::Invalidcraftresult, &[], weave("bs", 2, banner, dye));
+
+    let banner = bench.put(9, stack("minecraft:banner", 2));
+    for pattern in ["cre", "no such pattern", ""] {
+        let craft = weave(pattern, 1, banner, dye);
+        bench.refuse(Status::Invalidcraftresult, &[], craft);
+    }
+    // More than there are.
+    bench.refuse(Status::Invalidcraftresult, &[], weave("bs", 3, banner, dye));
+    bench.refuse(Status::Invalidnumcrafts, &[], weave("bs", 0, banner, dye));
+    bench.put(11, stack("minecraft:creeper_banner_pattern", 1));
+    bench.succeed(&[], weave("cre", 1, banner, dye));
+    assert_eq!(bench.held(11).count, 1, "the pattern item stays");
+
+    // Only a banner takes a pattern, and only a dye colours it.
+    let shield = bench.put(9, stack("minecraft:shield", 1));
+    bench.refuse(Status::Invalidcraftresult, &[], weave("bs", 1, shield, dye));
+    let banner = bench.put(9, stack("minecraft:banner", 1));
+    let stick = bench.put(10, stack("minecraft:stick", 1));
+    bench.refuse(
+        Status::Invalidcraftresult,
+        &[],
+        weave("bs", 1, banner, stick),
+    );
+}
+
+// ── Copying in the crafting grid ────────────────────────────────────────────
+
+fn multi_recipe(uuid: &str) -> u32 {
+    let uuid: uuid::Uuid = uuid.parse().unwrap();
+    let recipes = &CRAFTING.0.packet().multi_recipes;
+    let recipe = recipes.iter().find(|r| r.multi_recipe_uuid == uuid);
+    recipe.expect("advertised").net_id.raw_id
+}
+
+const COPY_BOOK: &str = "d1ca6b84-338e-4f2f-9c6b-76cc8b4bd98d";
+const COPY_BANNER: &str = "b5c5d105-75a2-4076-af2b-923ea2bf4bf0";
+
+fn book(generation: i32) -> ItemStack {
+    use zuri_nbt::{NBTTag, tag};
+    let text = |text: &str| NBTTag::String(tag::String(text.to_owned()));
+    let entries = [
+        ("title".to_owned(), text("Notes")),
+        ("generation".to_owned(), NBTTag::Int(tag::Int(generation))),
+    ];
+    let written = stack("minecraft:written_book", 1);
+    crate::item::enchant::with_item_tag(&written, tag::Compound(entries.into_iter().collect()))
+}
+
+fn generation(book: &ItemStack) -> Option<zuri_nbt::NBTTag> {
+    item_tag(book)?.0.get("generation").cloned()
+}
+
+/// Take from the grid cells of `used` (UI slot, stack network ID) and put
+/// `count` copies into hotbar slot 0.
+fn copy(recipe: u32, used: Vec<(u8, i32)>, count: u8) -> impl Fn(i32) -> Vec<Action> {
+    move |id| {
+        let grid = Name::Craftinginputcontainer;
+        std::iter::once(craft(recipe, 1))
+            .chain(used.iter().map(|(slot, id)| consume(grid, *slot, *id, 1)))
+            .chain([take_output(id, count, 0)])
+            .collect()
+    }
+}
+
+#[test]
+fn a_written_book_is_copied_twice_removed_and_stays_in_the_grid() {
+    let recipe = multi_recipe(COPY_BOOK);
+    let mut bench = Bench::new(StationKind::Anvil);
+    bench.screen = ScreenKind::Inventory;
+    let original = bench.put(28, book(0));
+    let first = bench.put(29, stack("minecraft:writable_book", 1));
+    let second = bench.put(31, stack("minecraft:writable_book", 1));
+    let blanks = vec![(29, first), (31, second)];
+
+    // The original is not for taking, and every quill makes one copy.
+    let greedy = copy(recipe, vec![(28, original), (29, first), (31, second)], 2);
+    bench.refuse(Status::Consumeditemnotallowed, &[], greedy);
+    let short = copy(recipe, vec![(29, first)], 2);
+    bench.refuse(Status::Expecteditemslotnotfullyconsumed, &[], short);
+    bench.succeed(&[], copy(recipe, blanks, 2));
+    let copies = bench.main.item(0).unwrap().clone();
+    assert_eq!(
+        (copies.item_id(), copies.count),
+        ("minecraft:written_book", 2)
+    );
+    assert_eq!(generation(&copies), generation(&book(1)));
+    assert_eq!(bench.held(28), &book(0));
+    assert!(bench.held(29).is_empty() && bench.held(31).is_empty());
+
+    // A copy of a copy is the last; so is a grid with anything else in it.
+    bench.put(28, book(2));
+    let quill = bench.put(29, stack("minecraft:writable_book", 1));
+    let last = Status::Mismatchedrecipeforinputgriditems;
+    bench.refuse(last, &[], copy(recipe, vec![(29, quill)], 1));
+    bench.put(28, book(0));
+    bench.put(30, stack("minecraft:stick", 1));
+    bench.refuse(last, &[], copy(recipe, vec![(29, quill)], 1));
+}
+
+#[test]
+fn a_banner_is_copied_onto_a_blank_one_of_its_colour() {
+    let recipe = multi_recipe(COPY_BANNER);
+    let mut bench = Bench::new(StationKind::Loom);
+    let blank = |colour| stack("minecraft:banner", 1).with_damage(colour);
+    let banner = bench.put(9, blank(4));
+    let dye = bench.put(10, stack("minecraft:red_dye", 1));
+    bench.succeed(&[], weave("bs", 1, banner, dye));
+    let woven = bench.main.item(0).unwrap().clone();
+
+    bench.screen = ScreenKind::Inventory;
+    bench.put(28, woven.clone());
+    let other = bench.put(29, blank(5));
+    let mismatch = Status::Mismatchedrecipeforinputgriditems;
+    bench.refuse(mismatch, &[], copy(recipe, vec![(29, other)], 1));
+    let same = bench.put(29, blank(4));
+    bench.main.set_item(0, ItemStack::empty()).unwrap();
+    bench.succeed(&[], copy(recipe, vec![(29, same)], 1));
+    let copied = bench.main.item(0).unwrap();
+    assert_eq!((copied.damage, item_tag(copied)), (4, item_tag(&woven)));
+    assert_eq!(bench.held(28), &woven, "the original stays");
 }
 
 // ── Screens ─────────────────────────────────────────────────────────────────

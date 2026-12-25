@@ -42,6 +42,7 @@ use crate::item::enchant::{custom_name, durability_damage};
 use crate::item::{ItemStack, fresh_net_id};
 use crate::server::game::durability::max_durability;
 
+mod copying;
 mod stations;
 
 pub use stations::StationContext;
@@ -525,6 +526,9 @@ impl Request<'_, '_> {
             return result;
         }
         let executor = self.ctx.crafting;
+        if let Some(copying) = executor.copying(net_id) {
+            return self.craft_copies(copying, num_crafts);
+        }
         let large = executor
             .requires_3x3(net_id)
             .map_err(|error| GridCraftError::Validation(error).status())?;
@@ -706,6 +710,10 @@ impl Request<'_, '_> {
             {
                 self.crafted = true;
                 self.craft_grindstone(craft.recipe_net_id)
+            }
+            Action::CraftLoomActionData(craft) if self.station() == Some(StationKind::Loom) => {
+                self.crafted = true;
+                self.craft_loom(&craft.pattern_name_id, craft.num_crafts)
             }
             Action::CraftRecipeOptionalActionData(_)
             | Action::CraftRepairAndDisenchantActionData(_)

@@ -2,6 +2,10 @@
 //! whether it was confirmed against BDS or is provisional, with its public
 //! source.
 
+use unastar_data::actor_components::body::ActorDamageCause;
+
+use crate::registry::block::BlockId;
+
 /// A fall death of more than this many blocks is reported as
 /// `death.fell.accident.generic`, a shorter one as `death.attack.fall`
 /// (confirmed).
@@ -18,6 +22,13 @@ pub const VOID_DAMAGE: f32 = 4.0;
 /// (confirmed).
 pub const BURNING_BLOCKS: [(&str, f32); 2] =
     [("minecraft:fire", 1.0), ("minecraft:soul_fire", 2.0)];
+/// Damage per tick of standing in a lit campfire and soul campfire, under the
+/// hurt timer; neither sets a player alight (provisional: public reference,
+/// minecraft.wiki "Campfire").
+pub const CAMPFIRES: [(BlockId, f32, ActorDamageCause); 2] = [
+    (BlockId::CAMPFIRE, 1.0, ActorDamageCause::Campfire),
+    (BlockId::SOUL_CAMPFIRE, 2.0, ActorDamageCause::SoulCampfire),
+];
 /// The block whose overlap resets a player's fall (confirmed: BDS 1.26.51,
 /// 10 blocks into 2-deep powder snow did no damage).
 pub const POWDER_SNOW: &str = "minecraft:powder_snow";

@@ -502,7 +502,7 @@ pub struct RecipeRegistry {
     recipes: Vec<PackRecipe>,
     by_identifier: HashMap<String, usize>,
     /// Input lookup per smelting station, indexed by [`SmeltingStation`].
-    smelting: [HashMap<String, FurnaceInputs>; 3],
+    smelting: [HashMap<String, FurnaceInputs>; 5],
 }
 
 /// A block that smelts `minecraft:recipe_furnace` rows carrying its tag.
@@ -511,10 +511,18 @@ pub enum SmeltingStation {
     Furnace,
     BlastFurnace,
     Smoker,
+    Campfire,
+    SoulCampfire,
 }
 
 impl SmeltingStation {
-    pub const ALL: [Self; 3] = [Self::Furnace, Self::BlastFurnace, Self::Smoker];
+    pub const ALL: [Self; 5] = [
+        Self::Furnace,
+        Self::BlastFurnace,
+        Self::Smoker,
+        Self::Campfire,
+        Self::SoulCampfire,
+    ];
 
     /// The recipe tag BDS looks results up with for this block.
     pub const fn tag(self) -> &'static str {
@@ -522,6 +530,8 @@ impl SmeltingStation {
             Self::Furnace => "furnace",
             Self::BlastFurnace => "blast_furnace",
             Self::Smoker => "smoker",
+            Self::Campfire => "campfire",
+            Self::SoulCampfire => "soul_campfire",
         }
     }
 
@@ -654,7 +664,7 @@ impl RecipeRegistry {
         for recipe in &mut recipes {
             legacy.recipe(recipe)?;
         }
-        let mut smelting: [HashMap<String, FurnaceInputs>; 3] = Default::default();
+        let mut smelting: [HashMap<String, FurnaceInputs>; 5] = Default::default();
         // Lower numeric priority wins, then registry load order. Inserting the
         // first candidate preserves a deterministic tie without per-tick sorting.
         let mut order: Vec<_> = (0..recipes.len()).collect();

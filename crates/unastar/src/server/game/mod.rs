@@ -60,6 +60,7 @@ pub(crate) mod signs;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod types;
+pub(crate) mod utility;
 
 use bevy_ecs::prelude::*;
 pub(crate) use block_drops::{block_drops, drop_block_items, loot_stacks, tile_drops};
@@ -547,6 +548,9 @@ impl GameServer {
         ecs.world_mut().add_observer(containers::forget_replaced);
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
+        ecs.world_mut().init_resource::<utility::Campfires>();
+        ecs.world_mut()
+            .add_observer(utility::watch_loaded_campfires);
         register_chunk_systems(ecs.schedule_mut());
 
         // Domain systems in PacketApplySet (movement, inventory, chunks run parallel)
@@ -774,6 +778,14 @@ impl GameServer {
         // Jukeboxes: ticks playing and the actor data changed last tick.
         ecs.schedule_mut()
             .add_systems(jukebox::tick_jukeboxes.in_set(EntityLogicSet));
+        // Campfires cooking, composters, lecterns and bells (exclusive: edits
+        // chunks), before the circuit sees what they power.
+        ecs.schedule_mut().add_systems(
+            utility::tick
+                .in_set(EntityLogicSet)
+                .after(containers::tick_block_containers)
+                .before(block_use::tick_scheduled_blocks),
+        );
         // Pressed buttons popping back up (exclusive: edits chunks).
         ecs.schedule_mut().add_systems(
             block_use::tick_scheduled_blocks

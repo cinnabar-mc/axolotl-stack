@@ -15,6 +15,7 @@ use tracing::warn;
 use zuri_nbt::{NBTTag, tag};
 
 use crate::entity::components::PlayerSession;
+use crate::registry::block::BlockId;
 use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::{
     ChunkData, ChunkManager, ChunkStateFlags, ChunkViewers, world_to_chunk_coords,
@@ -177,6 +178,13 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
             "Rotation".into(),
             NBTTag::Float(tag::Float(skull_rotation(world, player, &entry, state))),
         );
+    }
+    if matches!(
+        entry.block_id(),
+        BlockId::STANDING_BANNER | BlockId::WALL_BANNER
+    ) && let Some((_, held)) = super::item_use::held(world, player)
+    {
+        super::utility::dress_banner(&mut compound, &held);
     }
     if let Some(stored) = write(world, pos, compound) {
         broadcast(world, pos, &data_packet(pos, &stored), None);

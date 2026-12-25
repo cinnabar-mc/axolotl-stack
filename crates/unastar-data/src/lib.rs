@@ -46,6 +46,7 @@ pub mod source;
 pub mod spawn_rules;
 pub mod stations;
 pub mod types;
+pub mod utility_blocks;
 
 pub use pmmp::*;
 pub use source::*;

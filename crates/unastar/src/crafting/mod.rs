@@ -1,5 +1,6 @@
 //! Frozen recipe catalog: one source of network ids for advertisement/execution.
 
+pub mod copying;
 pub mod execution;
 pub mod unlocks;
 

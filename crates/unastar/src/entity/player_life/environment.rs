@@ -24,6 +24,7 @@
 //!   (under the hurt timer, so lava's 4 lands every 10 ticks);
 //! - lava sets the player alight for [`LAVA_IGNITE_TICKS`] and fire blocks
 //!   deal their damage and set it alight for [`FIRE_BLOCK_IGNITE_TICKS`];
+//! - a lit campfire deals its damage ([`CAMPFIRES`]) without setting it alight;
 //! - a burning player takes [`BURN_DAMAGE`] on every tick its remaining
 //!   fire time is a multiple of [`BURN_INTERVAL_TICKS`] (under the hurt
 //!   timer). In a fire block the remaining time stays at the block's 8 s, so
@@ -41,7 +42,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
 
 use super::constants::{
-    BURN_DAMAGE, BURN_INTERVAL_TICKS, BURNING_BLOCKS, FEATHER_FALLING_POINTS,
+    BURN_DAMAGE, BURN_INTERVAL_TICKS, BURNING_BLOCKS, CAMPFIRES, FEATHER_FALLING_POINTS,
     FIRE_BLOCK_IGNITE_TICKS, GLIDE_SAFE_DESCENT, LAVA_IGNITE_TICKS, POWDER_SNOW, PROTECTION_POINT,
     VOID_DAMAGE, VOID_DEPTH,
 };
@@ -58,7 +59,7 @@ use crate::entity::mob::combat::fall::{
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
-use crate::registry::block::LiquidKind;
+use crate::registry::block::{LiquidKind, StateValue};
 use jolyne::valentine::types::EnumsActorEvent;
 use unastar_rules::ids::Enchantment;
 
@@ -109,6 +110,8 @@ enum Contact {
     PowderSnow,
     /// A fire block and its damage per tick.
     Fire(f32),
+    /// A lit campfire and its damage per tick.
+    Campfire(f32, ActorDamageCause),
 }
 
 /// [`Contact`] per block runtime ID.
@@ -124,8 +127,13 @@ impl ContactTable {
                 .iter()
                 .find(|(name, _)| *name == entry.string_id)
                 .map(|(_, damage)| *damage);
+            let campfire = CAMPFIRES
+                .iter()
+                .find(|(block, ..)| *block == entry.block_id())
+                .map(|(_, damage, cause)| Contact::Campfire(*damage, *cause));
             for id in entry.min_state_id..=entry.max_state_id {
                 let index = id as usize;
+                let put_out = entry.state_value(id, "extinguished") == Some(StateValue::Byte(1));
                 if contacts.len() <= index {
                     contacts.resize(index + 1, Contact::None);
                 }
@@ -134,7 +142,7 @@ impl ContactTable {
                     (Some(LiquidKind::Lava), _) => Contact::Lava,
                     (None, Some(damage)) => Contact::Fire(damage),
                     (None, None) if entry.string_id == POWDER_SNOW => Contact::PowderSnow,
-                    (None, None) => Contact::None,
+                    (None, None) => campfire.filter(|_| !put_out).unwrap_or(Contact::None),
                 };
             }
         }
@@ -157,6 +165,8 @@ struct Overlap {
     powder_snow: bool,
     /// The strongest fire block's damage.
     fire: Option<f32>,
+    /// The strongest lit campfire's damage and its cause.
+    campfire: Option<(f32, ActorDamageCause)>,
 }
 
 fn overlap(world: &World, table: &ContactTable, feet: DVec3, rules: &PlayerRules) -> Overlap {
@@ -180,6 +190,11 @@ fn overlap(world: &World, table: &ContactTable, feet: DVec3, rules: &PlayerRules
                     Contact::PowderSnow => found.powder_snow = true,
                     Contact::Fire(damage) => {
                         found.fire = Some(found.fire.map_or(damage, |other| other.max(damage)));
+                    }
+                    Contact::Campfire(damage, cause) => {
+                        if found.campfire.is_none_or(|(other, _)| damage > other) {
+                            found.campfire = Some((damage, cause));
+                        }
                     }
                 }
             }
@@ -358,6 +373,11 @@ pub fn hurt_players_by_environment(
                 player,
                 &environment_hit(damage, ActorDamageCause::Fire),
             );
+        }
+        if let Some((damage, cause)) = overlap.campfire
+            && hurtable(world, player)
+        {
+            hurt_player(world, player, &environment_hit(damage, cause));
         }
         if !overlap.water {
             let ignite = if overlap.lava {
