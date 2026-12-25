@@ -8,7 +8,9 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::types::{DataItemEntryPayload, EnumsBossEventUpdateType as BarEvent};
+use jolyne::valentine::types::{
+    DataItemEntryPayload, EnumsActorEvent, EnumsBossEventUpdateType as BarEvent,
+};
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 
@@ -448,6 +450,126 @@ fn a_wither_is_saved_growing_and_armoured() {
     a.ticks(5);
     let now = all(&mut a, "minecraft:wither_skeleton").len();
     assert_eq!(now, guards, "no second guard");
+}
+
+/// A killed wither fades as the ones of BDS did: its counter, its two looks, its three
+/// sounds, its last burst with the second death, and then its star and its experience,
+/// once. Saved and loaded on the way it goes on where it was.
+#[test]
+fn a_wither_fades_as_on_bds() {
+    let bds: serde_json::Value =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-wither-death.json")).unwrap();
+    let number = |value: &serde_json::Value| value.as_i64().unwrap();
+    let ends = number(&bds["ends"]);
+    let flickers: Vec<i64> = bds["flickers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(number)
+        .collect();
+    let sounds: Vec<(i64, String)> = bds["sounds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (number(&row[0]), row[1].as_str().unwrap().to_owned()))
+        .collect();
+    for reloaded in [None, Some(100)] {
+        let mut a = quiet(17, Difficulty::Easy, GameMode::Creative);
+        a.move_player(GROUND + DVec3::X * 30.0);
+        a.world().resource_mut::<GameRules>().mob_griefing = true;
+        let mut wither = a.adult(WITHER, GROUND);
+        a.ticks(2);
+        let feet = a.feet(wither);
+        combat::hurt_mob(
+            a.world(),
+            wither,
+            hit(10_000.0, ActorDamageCause::Override, None),
+        );
+        assert!(a.world().get::<Dead>(wither).is_some());
+        // The tick it dies in.
+        a.ticks(1);
+        let deaths = |packets: &[McpePacketData]| {
+            let deaths = packets.iter().filter(|packet| {
+                matches!(packet, McpePacketData::ActorEventPacket(event)
+                    if event.event_id == EnumsActorEvent::Death)
+            });
+            deaths.count()
+        };
+        assert_eq!(deaths(&a.packets()), 1);
+        let (mut heard, mut looks) = (Vec::new(), Vec::new());
+        let mut look = shown(&mut a, wither, ids::AERIAL_ATTACK);
+        assert_eq!(look, 1);
+        for tick in 1..=ends {
+            if reloaded == Some(tick) {
+                let world = a.world();
+                let record = persistence::encode_for_tests(world, wither);
+                world.despawn(wither);
+                wither = persistence::restore_mob(world, &record).unwrap();
+                assert!(world.get::<Dead>(wither).is_some());
+                // Its look is not saved.
+                look = shown(&mut a, wither, ids::AERIAL_ATTACK);
+                a.packets();
+            }
+            assert_eq!(all(&mut a, WITHER), [wither], "tick {tick}");
+            assert_eq!(stars(&mut a), 0, "tick {tick}");
+            a.ticks(1);
+            assert_eq!(shown(&mut a, wither, ids::INV), 199 - tick, "tick {tick}");
+            let now = shown(&mut a, wither, ids::AERIAL_ATTACK);
+            if now != look {
+                looks.push(tick);
+                look = now;
+            }
+            let packets = a.packets();
+            assert_eq!(deaths(&packets), usize::from(tick == ends), "tick {tick}");
+            for packet in packets {
+                match packet {
+                    McpePacketData::LevelSoundEventPacket(sound)
+                        if sound.sound_event.starts_with("death") =>
+                    {
+                        let up = f64::from(sound.position.y) - feet.y;
+                        assert!((up - bds["eyes"].as_f64().unwrap()).abs() < 1e-3, "{up}");
+                        heard.push((tick, sound.sound_event.to_string()));
+                    }
+                    McpePacketData::LevelEventPacket(event) if event.event_id == 2025 => {
+                        let up = f64::from(event.position.y) - feet.y;
+                        assert_eq!(tick, ends);
+                        assert!((up - bds["blast"]["up"].as_f64().unwrap()).abs() < 1e-3);
+                        assert_eq!(i64::from(event.data), number(&bds["blast"]["size"]));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(heard, sounds);
+        if reloaded.is_none() {
+            assert_eq!(looks, flickers);
+        }
+        let below = (feet - DVec3::Y * 0.5).floor().as_ivec3();
+        assert_eq!(block_name(&mut a, below), "minecraft:air", "it blew up");
+        assert_eq!(stars(&mut a), 1);
+        assert_eq!(experience(&mut a), 0);
+        a.ticks(1);
+        assert!(all(&mut a, WITHER).is_empty());
+        assert_eq!((stars(&mut a), experience(&mut a)), (1, 50));
+    }
+}
+
+fn stars(a: &mut Arena) -> u32 {
+    let world = a.world();
+    let mut items = world.query::<&crate::entity::components::ItemEntityStack>();
+    let stars = items
+        .iter(world)
+        .filter(|stack| stack.0.item_id() == "minecraft:nether_star");
+    stars.map(|stack| u32::from(stack.0.count)).sum()
+}
+
+fn experience(a: &mut Arena) -> u32 {
+    let world = a.world();
+    world
+        .query::<&XpOrb>()
+        .iter(world)
+        .map(|orb| orb.value)
+        .sum()
 }
 
 /// `behavior.fire_at_target`: a breeze shoots its wind charges at a player in
