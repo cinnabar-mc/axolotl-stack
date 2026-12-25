@@ -312,28 +312,18 @@ impl StructureBlock {
     }
 }
 
-/// The state a new structure block takes that is put down as `state`: one that is `data`,
-/// the state its item and `/setblock` name, saves, as BDS 1.26.51 has it
-/// (`measured/pistons/pistons_blocks.json`). `None` when it stays as it is.
+/// The state a new structure block takes that a command or a script puts down as `state`:
+/// one that is `data` saves, as BDS 1.26.51 has it (`measured/pistons/pistons_blocks.json`).
+/// `None` when it stays as it is.
 fn new_state(blocks: &BlockRegistry, state: u32) -> Option<u32> {
     let block = blocks.get_by_runtime_id(state)?;
     (block.state_value(state, MODE) == Some(StateValue::Str("data")))
         .then(|| block.with_state_value(state, MODE, StateValue::Str("save")))?
 }
 
-/// A player placed the structure block at `pos`, whose state is `state`. At once: its
-/// actor is written next, and one with an actor is not new any more ([`watch_new`]).
-pub(super) fn placed(world: &mut World, pos: IVec3, state: u32) {
-    let next = world
-        .get_resource::<BlockRegistryResource>()
-        .and_then(|blocks| new_state(&blocks.0, state));
-    if let Some(next) = next {
-        blocks::write_block(world, pos, next, false);
-    }
-}
-
 /// Observer: a structure block that a command or a plugin puts down and that has no
-/// actor takes the state of a new one ([`new_state`]).
+/// actor takes the state of a new one ([`new_state`]). One a player places has its actor
+/// by then and stays `data`, as BDS shows it (`every_block_item_places_what_bds_shows`).
 pub(super) fn watch_new(
     changed: On<BlockChanged>,
     blocks: Option<Res<BlockRegistryResource>>,

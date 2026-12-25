@@ -1909,6 +1909,13 @@ written by `tools/bds-sweep/subchunk_fixture.py`). Block names and states are
 not upgraded, so a sub-chunk an older Bedrock version wrote with a block or
 state renamed since fails its column too.
 
+A world keeps each chunk as the version that last saved it did. Of those from 1.0 on this
+server reads what older versions keep elsewhere: the version under its key from before
+1.16.100, one biome a column (before 1.18) and the actors in one record (before 1.18.30).
+Saving the chunk moves all three to today's records. A chunk from before 1.0, and one
+whose blocks are saved by number (before 1.2.13), fails its column, so it is never
+generated over.
+
 Sub-chunk records are saved as BDS writes them when a chunk unloads, byte for
 byte: palette entries in the order edits added them, the smallest width that holds them, a
 changed section's unused entries dropped only when that narrows the width, a
@@ -2060,6 +2067,10 @@ seed = 12345
 ```
 
 Startup rejects this configuration if `bedrock-worldgen` was not compiled in.
+
+A Bedrock-style world saved before 2026-12-25 keeps its chunks, and new ones beside them differ in snow, icebergs, badlands
+pillars, camps and two biomes (`sulfur_caves`, `dappled_forest`); with a seed below 0 or over 32 bits also in caves and features.
+
 Both editions use the same `Generator`/`ChunkPipeline` and bounded generation pool.
 Native Java retains chronological source-world decoration; Bedrock retains
 independent cached decoration replay. Bedrock's proto stage uses shared

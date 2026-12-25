@@ -17,8 +17,9 @@
 //! base is `hard_clay_material` and whose white bands are `clay_material`
 //! (the Bedrock data names the two colours vanilla hard-codes).
 //! `bryce_pillars` (eroded badlands) first raises spires of foundation from
-//! the surface: where `e = min(|noise × 8.25|, 15 pillar)` is positive they
-//! reach `sea_level + 1 + min(2.5 e², ceil(50 |roof|) + 14)`.
+//! the surface, on Java's noises: where `e = min(|noise × 8.25|, 15 pillar)` is
+//! positive they reach `sea_level + min(2.5 e², ceil(50 |roof|) + 24)`. Of 216
+//! tall ones of BDS 101 end there, and all but 27 within three blocks.
 //!
 //! [`SurfaceNoises`]: super::SurfaceNoises
 
@@ -138,14 +139,12 @@ pub(super) fn build<C: SurfaceColumn>(col: &mut C, c: &Column<'_>, p: &Mesa) -> 
 
 /// Height (exclusive) of the eroded badlands spire at the column, if any.
 fn pillar_top(c: &Column<'_>) -> Option<i32> {
-    let e = (c.noise * LEGACY_NOISE_SCALE)
-        .abs()
-        .min(c.noises.pillar(c.x, c.z) * 15.0);
+    let e = c.noises.pillar(c.x, c.z);
     if e <= 0.0 {
         return None;
     }
-    let roof = c.noises.pillar_roof(c.x, c.z).abs();
-    let height = (e * e * 2.5).min((roof * 50.0).ceil() + 14.0);
+    let roof = c.noises.pillar_roof(c.x, c.z);
+    let height = (e * e * 2.5).min((roof * 50.0).ceil() + 24.0);
     Some(c.sea_level + 1 + height as i32)
 }
 

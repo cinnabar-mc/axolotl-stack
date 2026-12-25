@@ -19,11 +19,18 @@ use super::generated;
 use super::molang_noise::MolangNoise;
 use super::rng::BedrockRandom;
 use super::world::{BlockPos, BlockWorld, Ctx};
-use super::{BiomeSet, Pass};
+use super::{BiomeSet, JavaDimension, Pass};
 
-/// Per-world decoration state.
+/// The population seed of one chunk, for what asks for it outside a
+/// [`Decorator`].
+pub(super) fn population_seed(seed: i64, chunk: crate::world::ChunkPos) -> u32 {
+    Decorator::new(seed).chunk_seed(chunk.x, chunk.z)
+}
+
+/// Per-world decoration state of one dimension.
 pub struct Decorator {
     seed: i64,
+    dimension: JavaDimension,
     level_seed: u32,
     population_x: u32,
     population_z: u32,
@@ -31,13 +38,20 @@ pub struct Decorator {
 }
 
 impl Decorator {
+    /// The Overworld's decorator.
     pub fn new(seed: i64) -> Self {
-        let level_seed = seed as u32 ^ (seed >> 32) as u32;
+        Self::for_dimension(seed, JavaDimension::Overworld)
+    }
+
+    /// The decorator that runs the feature rules of `dimension`.
+    pub fn for_dimension(seed: i64, dimension: JavaDimension) -> Self {
+        let level_seed = super::level_seed(seed);
         let mut population = BedrockRandom::new(level_seed);
         let population_x = population.next_non_negative_int() as u32 | 1;
         let population_z = population.next_non_negative_int() as u32 | 1;
         Self {
             seed,
+            dimension,
             level_seed,
             population_x,
             population_z,
@@ -78,6 +92,7 @@ impl Decorator {
                 Pass::Final => Stage::BedrockFinal,
             });
             generated::run_pass(
+                self.dimension,
                 pass,
                 world,
                 &self.noise,
@@ -132,6 +147,16 @@ impl Decorator {
         biomes: &BiomeSet,
     ) {
         self.run(world, chunk_x, chunk_z, biomes, &Pass::ALL[1..]);
+        if self.dimension == JavaDimension::Overworld {
+            let ctx = &mut Ctx {
+                world,
+                // Neither ice nor snow draws anything.
+                rng: &mut BedrockRandom::new(0),
+                noise: &self.noise,
+                seed: self.seed,
+            };
+            super::builtin::legacy_ice_feature(ctx, BlockPos::new(chunk_x * 16, 0, chunk_z * 16));
+        }
     }
 }
 
@@ -186,6 +211,50 @@ mod tests {
             let mut rng = BedrockRandom::new(rule_seed(&decorator, rule, x, z));
             let placed = (rng.next_int(16), rng.next_int(16));
             assert_eq!(placed, local, "{rule} in chunk {x},{z}");
+        }
+    }
+
+    /// Glow lichens of 22 natural BDS 1.26.51 chunks as (chunk, attempt, place
+    /// in it). The rule draws how many attempts it makes, but not from its own
+    /// stream: with the count drawn first none of them would lie on an attempt.
+    #[test]
+    fn a_drawn_count_does_not_shift_the_attempts_of_a_rule() {
+        let decorator = Decorator::new(12345);
+        for ((chunk_x, chunk_z), attempt, place) in [
+            ((2, -2), 8, (12, -42, 11)),
+            ((2, -2), 28, (0, 5, 10)),
+            ((2, -2), 46, (3, -35, 15)),
+            ((3, -2), 54, (6, 23, 14)),
+            ((3, -1), 1, (0, 3, 0)),
+            ((4, -3), 31, (14, 26, 12)),
+            ((5, -6), 37, (4, 77, 6)),
+            ((6, -3), 62, (4, 38, 7)),
+            ((6, -3), 92, (0, 112, 1)),
+            ((7, -3), 35, (14, 68, 12)),
+            ((7, 1), 68, (11, 25, 7)),
+            ((8, -2), 25, (13, 120, 1)),
+            ((8, -1), 20, (3, -48, 13)),
+            ((8, 0), 34, (13, 113, 1)),
+            ((8, 0), 91, (15, 28, 13)),
+            ((9, -2), 0, (12, 24, 15)),
+            ((9, -2), 10, (8, 27, 7)),
+            ((9, -2), 89, (14, 117, 9)),
+            ((9, -1), 0, (3, 95, 12)),
+            ((9, 0), 29, (1, 98, 14)),
+            ((9, 0), 55, (7, 67, 8)),
+            ((9, 0), 61, (11, 100, 15)),
+            ((9, 0), 85, (1, 30, 2)),
+            ((9, 0), 93, (10, 70, 9)),
+        ] {
+            let rule = "minecraft:overworld_underground_glow_lichen_feature";
+            let mut rng = BedrockRandom::new(rule_seed(&decorator, rule, chunk_x, chunk_z));
+            rng.skip(3 * attempt);
+            let (x, z) = (rng.next_int(16), rng.next_int(16));
+            let drawn = (x, rng.next_int(320) - 64, z);
+            assert_eq!(
+                drawn, place,
+                "attempt {attempt} in chunk {chunk_x},{chunk_z}"
+            );
         }
     }
 

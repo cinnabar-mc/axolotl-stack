@@ -9,7 +9,7 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 }
 
-pub use generated::{TEMPLATE_NAMES, TEMPLATES_EMBEDDED};
+pub use generated::{NETHER_AND_END_TEMPLATES, TEMPLATE_NAMES, TEMPLATES_EMBEDDED};
 
 /// One block of a template palette, relative to the template origin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,9 +226,10 @@ pub fn template_or_empty(name: &str) -> &'static Template {
 ///
 /// # Panics
 /// If templates were not embedded (build without `java-templates`); callers
-/// that run without them must check [`TEMPLATES_EMBEDDED`] first.
+/// that run without them must check [`TEMPLATES_EMBEDDED`] or
+/// [`NETHER_AND_END_TEMPLATES`] first.
 pub fn template(name: &str) -> Option<&'static Template> {
-    if !TEMPLATES_EMBEDDED {
+    if !NETHER_AND_END_TEMPLATES {
         panic!(
             "structure templates are not embedded: build unastar_noise with the `java-templates` \
              feature and UNASTAR_JAVA_SERVER_JAR set"

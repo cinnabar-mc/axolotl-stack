@@ -142,10 +142,10 @@ the Nether). Depends on: nothing; `Dimension` of 1 only at the end. Needs: Q23.
 
 - [ ] 8.1 Claims for the lane's rows
 - [ ] 8.2 The model keeps the Nether's and the End's biomes and rules (`OVERWORLD_TAGS` becomes a table by dimension); `run_pass` takes the dimension; the Overworld's generated code and output hash do not change
-- [ ] 8.3 Nether terrain from the Java-exact noise, biomes from `multinoise_generation_rules`, the capped and forest surfaces, the Nether carver
+- [ ] 8.3 Nether terrain from BDS's own random and the older height shape (Q23), biomes from `multinoise_generation_rules`, the capped and forest surfaces, the Nether carver
 - [ ] 8.4 The 19 feature rules and their built-ins (delta, basalt columns and pillars, huge fungi, vines, fossils); each places blocks in a generated chunk of its biome
 - [ ] 8.5 What the packs do not list, from the Java-style features and structures, each one a `provisional` entry
-- [ ] 8.6 The End: the Java-style End with Bedrock's one biome
+- [ ] 8.6 The End on BDS's own random (Q23): islands, pillars, Bedrock's one biome
 - [ ] 8.7 A ratchet like `tests/bedrock_worldgen.rs` against the Q23 columns: biome and surface match, heights, bedrock
 
 ## 9. The End in play

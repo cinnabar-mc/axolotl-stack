@@ -14,6 +14,29 @@ use super::generated::bb;
 use super::rng::BedrockRandom;
 use crate::world::chunk::MIN_Y;
 use crate::world::generator::proto::DenseBlocks;
+use std::ops::Range;
+
+/// Keeps the stream of the base rocks apart from the surfaces' stream.
+pub(super) const SALT: u32 = 0x6261_7365;
+
+/// Bedrock at the bottom and at the top of the Nether.
+///
+/// Unbroken columns of 2 to 5 blocks below and 1 to 5 above, each as common as
+/// the others: counted in 100 BDS chunks
+/// (`tests/fixtures/bds_1_26_51_seed_12345_nether.json`).
+///
+/// **unmeasured: to confirm by BDS fixture**: which column gets which.
+pub(super) fn nether(blocks: &mut DenseBlocks, bounds: Range<i32>, rng: &mut BedrockRandom) {
+    for z in 0..16 {
+        for x in 0..16 {
+            let floor = bounds.start..bounds.start + 2 + rng.next_int(4);
+            let roof = bounds.end - 1 - rng.next_int(5)..bounds.end;
+            for y in floor.chain(roof) {
+                blocks.set_block(x, y as i16, z, bb::BEDROCK);
+            }
+        }
+    }
+}
 
 pub(super) fn apply(blocks: &mut DenseBlocks, rng: &mut BedrockRandom) {
     for z in 0..16 {

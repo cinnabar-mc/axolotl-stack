@@ -1,6 +1,6 @@
 //! `minecraft:frozen_ocean`: the overworld builder plus icebergs.
 //!
-//! Vanilla iceberg shape (classic frozen ocean builder): where both the
+//! Java's iceberg shape on Java's noises, which is BDS's: where both the
 //! surface noise (|noise × 8.25|) and the iceberg noise (× 15) exceed 1.8,
 //! their minimum `e` gives a spire of height `min(1.2 e², ceil(40 |roof|) + 14)`
 //! above sea level (2 lower where the local temperature is above 0.1), reaching
@@ -13,7 +13,7 @@
 
 use super::super::generated::bb;
 use super::super::rng::BedrockRandom;
-use super::{Column, LEGACY_NOISE_SCALE, Materials, SurfaceColumn, overworld};
+use super::{Column, Materials, SurfaceColumn, overworld};
 
 /// Run the frozen ocean builder; returns the lowest y it dressed.
 pub(super) fn build<C: SurfaceColumn>(
@@ -40,13 +40,11 @@ struct Iceberg {
 
 /// Iceberg extent at the column, if one rises here.
 fn iceberg(c: &Column<'_>) -> Option<Iceberg> {
-    let e = (c.noise * LEGACY_NOISE_SCALE)
-        .abs()
-        .min(c.noises.iceberg(c.x, c.z) * 15.0);
+    let e = c.noises.iceberg(c.x, c.z);
     if e <= 1.8 {
         return None;
     }
-    let roof = c.noises.iceberg_roof(c.x, c.z).abs();
+    let roof = c.noises.iceberg_roof(c.x, c.z);
     let mut height = (e * e * 1.2).min((roof * 40.0).ceil() + 14.0);
     if c.temperature > 0.1 {
         height -= 2.0;

@@ -6,6 +6,7 @@
 //! reachable, which built-in features must exist in Rust).
 
 use crate::blocks::BlockPalette;
+use crate::builtin::all_builtin_features;
 use crate::error::{Error, Result};
 use crate::ir::{Biome, Feature, FeatureRule, Pass, SpawnRule};
 use crate::structures::StructureData;
@@ -30,6 +31,36 @@ pub struct Model {
 
 /// Biome tags that mark a biome as part of overworld generation.
 pub const OVERWORLD_TAGS: [&str; 2] = ["overworld", "overworld_generation"];
+
+/// A dimension the generator compiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dimension {
+    Overworld,
+    Nether,
+    End,
+}
+
+impl Dimension {
+    pub const ALL: [Self; 3] = [Self::Overworld, Self::Nether, Self::End];
+
+    /// Biome tags that put a biome into this dimension.
+    pub fn tags(self) -> &'static [&'static str] {
+        match self {
+            Self::Overworld => &OVERWORLD_TAGS,
+            Self::Nether => &["nether"],
+            Self::End => &["the_end"],
+        }
+    }
+
+    /// The dimension's variant name in the emitted code.
+    pub fn variant(self) -> &'static str {
+        match self {
+            Self::Overworld => "Overworld",
+            Self::Nether => "Nether",
+            Self::End => "End",
+        }
+    }
+}
 
 impl Model {
     /// Load from a BDS server directory and protocolgen's native 1.26.51 data.
@@ -100,9 +131,14 @@ impl Model {
 
     /// Biomes that take part in overworld generation.
     pub fn overworld_biomes(&self) -> impl Iterator<Item = &Biome> {
+        self.biomes_in(Dimension::Overworld)
+    }
+
+    /// Biomes that take part in the generation of `dimension`.
+    pub fn biomes_in(&self, dimension: Dimension) -> impl Iterator<Item = &Biome> {
         self.biomes
             .iter()
-            .filter(|b| OVERWORLD_TAGS.iter().any(|t| b.tags.contains(*t)))
+            .filter(move |b| dimension.tags().iter().any(|t| b.tags.contains(*t)))
     }
 
     /// Rules that run for `biome` in `pass`, in execution order.
@@ -123,14 +159,21 @@ impl Model {
 
     /// Rules that can run in at least one overworld biome.
     pub fn active_rules(&self) -> Vec<&FeatureRule> {
-        let biomes: Vec<&Biome> = self.overworld_biomes().collect();
+        self.active_rules_in(Dimension::Overworld)
+    }
+
+    /// Rules that can run in at least one biome of `dimension`.
+    ///
+    /// A rule without a biome filter counts for the Overworld alone. BDS
+    /// ships one, for magma under water, which no other dimension has.
+    pub fn active_rules_in(&self, dimension: Dimension) -> Vec<&FeatureRule> {
+        let biomes: Vec<&Biome> = self.biomes_in(dimension).collect();
         self.rules
             .values()
             .filter(|r| !r.is_disabled())
-            .filter(|r| {
-                biomes
-                    .iter()
-                    .any(|b| r.biome_filter.as_ref().is_none_or(|f| f.matches(&b.tags)))
+            .filter(|r| match &r.biome_filter {
+                Some(f) => biomes.iter().any(|b| f.matches(&b.tags)),
+                None => dimension == Dimension::Overworld && !biomes.is_empty(),
             })
             .collect()
     }
@@ -161,18 +204,27 @@ impl Model {
     }
 
     /// Every feature the emitter compiles: all shipped JSON features, whether
-    /// an overworld rule reaches them or not (BDS uses the others in the Nether
-    /// and for saplings, bone meal and `/place feature`), and the built-ins.
+    /// a rule reaches them or not (BDS uses the others for saplings, bone meal
+    /// and `/place feature`), and the built-ins the rules of any dimension
+    /// reach.
     ///
     /// Fails like [`Self::reachable_features`].
-    pub fn compiled_features(&self, builtins: &[&str]) -> Result<BTreeSet<String>> {
-        let mut compiled = self.reachable_features(builtins)?;
-        let shipped = self
+    pub fn compiled_features(&self) -> Result<BTreeSet<String>> {
+        let builtins = all_builtin_features();
+        let mut compiled = self.reachable_features(&builtins)?;
+        let mut roots: Vec<(String, String)> = self
             .features
             .values()
             .map(|f| (f.identifier.clone(), f.source.clone()))
             .collect();
-        compiled.extend(self.closure(shipped, builtins)?);
+        for dimension in [Dimension::Nether, Dimension::End] {
+            roots.extend(
+                self.active_rules_in(dimension)
+                    .into_iter()
+                    .map(|r| (r.places_feature.clone(), r.source.clone())),
+            );
+        }
+        compiled.extend(self.closure(roots, &builtins)?);
         Ok(compiled)
     }
 
