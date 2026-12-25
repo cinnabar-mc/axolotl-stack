@@ -17,12 +17,12 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Entities](#entities): actor rows (summon and replication) | 137 | 2 | 10 | 50 | 71 | 4 | 91.0% | 71 | 53.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 23 | 153 | 3323 | 441 | 142 | 95.5% | 441 | 11.2% |
 | [Blocks](#blocks) | 1477 | 0 | 44 | 810 | 456 | 167 | 96.6% | 456 | 34.8% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 7 | 447 | 1718 | 175 | 99.7% | 1943 | 89.5% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 5 | 449 | 1718 | 175 | 99.8% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 16 | 27 | 38 | 1 | 80.2% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 22 | 43 | 85 | 45 | 36 | 66.7% | 45 | 23.1% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
-| [Gameplay systems](#gameplay-systems) | 72 | 1 | 42 | 27 | 1 | 1 | 39.4% | 1 | 1.4% |
+| [Gameplay systems](#gameplay-systems) | 72 | 1 | 39 | 30 | 1 | 1 | 43.7% | 1 | 1.4% |
 
 ## Where to help
 
@@ -64,11 +64,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Workstation blocks | lane ITEMS | 2026-10-29 | 0 |
 | The Nether in play: ice, sponges, magma, spawners ([`dimensions`](../../openspec/changes/dimensions/proposal.md)) | lane DIM-7 | 2026-12-25 | 1 |
 
-**Items**: 0 open rows free, 7 claimed.
+**Items**: 0 open rows free, 5 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 7 |
+| Item use | lane ITEMS | 2026-10-29 | 5 |
 
 **Commands**: 0 open rows free, 16 claimed.
 
@@ -92,16 +92,16 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 233 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
-**Gameplay systems**: 31 open rows free, 12 claimed.
+**Gameplay systems**: 28 open rows free, 12 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | mobs | 8 | 0 | 8 |
 | player (part claimed) | 7 | 0 | 7 |
-| interface | 5 | 0 | 5 |
 | world (part claimed) | 5 | 1 | 4 |
 | crafting (part claimed) | 3 | 0 | 3 |
 | platform | 3 | 0 | 3 |
+| interface | 2 | 0 | 2 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
@@ -1493,11 +1493,11 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | entity_placers | 57 | 0 | 0 | 31 | 24 | 2 | 100.0% | 24 | 43.6% |
 | food | 46 | 0 | 0 | 2 | 44 | 0 | 100.0% | 44 | 95.7% |
 | materials_misc | 40 | 0 | 0 | 0 | 40 | 0 | 100.0% | 40 | 100.0% |
-| melee_weapons | 17 | 0 | 1 | 0 | 16 | 0 | 94.1% | 16 | 94.1% |
+| melee_weapons | 17 | 0 | 0 | 1 | 16 | 0 | 100.0% | 16 | 94.1% |
 | other_tools | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% | 1 | 100.0% |
 | potions_drinks | 3 | 0 | 0 | 0 | 2 | 1 | 100.0% | 2 | 100.0% |
 | ranged_weapons | 8 | 0 | 0 | 4 | 4 | 0 | 100.0% | 4 | 50.0% |
-| spawn_eggs | 91 | 0 | 1 | 85 | 4 | 1 | 98.9% | 4 | 4.4% |
+| spawn_eggs | 91 | 0 | 0 | 86 | 4 | 1 | 100.0% | 4 | 4.4% |
 | throwables | 16 | 0 | 0 | 6 | 10 | 0 | 100.0% | 10 | 62.5% |
 | tools | 280 | 0 | 0 | 53 | 223 | 4 | 100.0% | 223 | 80.8% |
 
@@ -1506,8 +1506,6 @@ Sub-rows by facet, most incomplete first (25 of 25):
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | block_placer | 1504 | 0 | 5 | 260 | 1072 | 167 | 99.6% | 1297 | 97.0% |
-| spawn_egg | 91 | 0 | 1 | 85 | 4 | 1 | 98.9% | 4 | 4.4% |
-| weapon | 44 | 0 | 1 | 0 | 43 | 0 | 97.7% | 43 | 97.7% |
 | brush | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | bucket | 8 | 0 | 0 | 5 | 3 | 0 | 100.0% | 3 | 37.5% |
 | bundle | 17 | 0 | 0 | 17 | 0 | 0 | 100.0% | 0 | 0.0% |
@@ -1527,8 +1525,10 @@ Sub-rows by facet, most incomplete first (25 of 25):
 | repairable | 7 | 0 | 0 | 7 | 0 | 0 | 100.0% | 0 | 0.0% |
 | shield | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | shooter | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
+| spawn_egg | 91 | 0 | 0 | 86 | 4 | 1 | 100.0% | 4 | 4.4% |
 | spyglass | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% | 1 | 100.0% |
 | throwable | 8 | 0 | 0 | 3 | 5 | 0 | 100.0% | 5 | 62.5% |
+| weapon | 44 | 0 | 0 | 1 | 43 | 0 | 100.0% | 43 | 97.7% |
 | wearable | 30 | 0 | 0 | 2 | 28 | 0 | 100.0% | 28 | 93.3% |
 
 ### Items gaps
@@ -1540,14 +1540,6 @@ Sub-rows by facet, most incomplete first (25 of 25):
 - `minecraft:pale_moss_carpet/block_placer`: never places the upper part that climbs a wall
 - `minecraft:potent_sulfur/block_placer`: always stored `dry`; whether BDS gives a placed one another `potent_sulfur_state` is not captured
 - `minecraft:scaffolding/block_placer`: a click on scaffolding places beside it like any block: how BDS extends a column or a row is not captured
-
-**melee_weapons**
-
-- `minecraft:mace/weapon`: a smash raises no ground particles and sends the attacker nothing but its Wind Burst
-
-**spawn_eggs**
-
-- `minecraft:spawn_egg/spawn_egg`: the egg path is generic, but minecraft does not spawn on main (its definition does not compile to an archetype)
 
 ### Items provisional values
 
@@ -1576,6 +1568,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a rocket is loaded from the off hand only and before any arrow, flies straight at 1.6 blocks a tick, goes off at the first actor within 0.3 blocks and wears the crossbow by 3 (Minecraft Wiki, Java Edition): `minecraft:crossbow/shooter`
 - a shield blocks from the seventh input of a sneak (the sixth lands and the eighth is blocked on BDS): `minecraft:shield/shield`
 - a smash needs a fall of more than 1.5 blocks and adds 4 damage for each of the first 3 blocks, 2 for each of the next 5 and 1 for each after, before Strength and a critical hit; it ends the fall (Minecraft Wiki): `minecraft:mace/weapon`
+- a smash on a target on the ground sends level event 9815 (smash attack ground dust in Mojang's protocol docs) at its feet with data 0; the packs draw it 3.5 blocks wide: `minecraft:mace/weapon`
 - a smash pushes everybody within 3.5 blocks of its target but the attacker's pets away by 0.7 a tick for each block nearer, twice that above 5 blocks of fall, and 0.7 up (Minecraft Wiki, Java Edition's strength): `minecraft:mace/weapon`
 - a throw and a Riptide start wear it by 1; one with a single point left is not thrown (Minecraft Wiki): `minecraft:trident/durability`
 - a throw is spread by 1.0, an arrow's inaccuracy: `minecraft:trident/throwable`
@@ -1615,6 +1608,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the reach for taking a fish is the melee reach, and no line of sight is asked for: `minecraft:bucket/bucket`
 - the throw sound (the other thrown items'): `minecraft:wind_charge/throwable`
 - turned like the measured dispenser when close above or below the player: `minecraft:dropper/block_placer`
+- used on a block it spawns nothing and is kept: `minecraft:spawn_egg/spawn_egg`
 - what ends a fall ends the smash (player.damage_sources); sinking through lava does not (the rule recorded for mobs ends a fall in water only): `minecraft:mace/weapon`
 - what the burst does: see minecraft:wind_charge_projectile/explode: `minecraft:wind_charge/throwable`
 - where a painting hangs around the clicked block and its place and direction on the wire are those of public server software (two agree): `minecraft:painting/entity_placer`
@@ -2005,7 +1999,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | crafting | 12 | 0 | 4 | 7 | 1 | 0 | 66.7% | 1 | 8.3% |
-| interface | 6 | 0 | 5 | 1 | 0 | 0 | 16.7% | 0 | 0.0% |
+| interface | 6 | 0 | 2 | 4 | 0 | 0 | 66.7% | 0 | 0.0% |
 | mobs | 10 | 0 | 8 | 2 | 0 | 0 | 20.0% | 0 | 0.0% |
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | platform | 6 | 0 | 3 | 3 | 0 | 0 | 50.0% | 0 | 0.0% |
@@ -2024,10 +2018,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 **interface**
 
 - `interface.camera`: the join's camera presets and the /camera, /camerashake and /aimassist answers and instructions match the BDS captures; no camera splines, and aim assist is never applied (the client's camera type is not known)
-- `interface.chat`: plain chat is relayed (cancellable by plugins) and /tell, /me, /say, /tellraw and /list answer like BDS; plain chat formatting is not checked against BDS
-- `interface.player_list`: the player list, classic and persona skins and emotes match BDS; skins changed during play are shown and kept, but were not compared with BDS (protocol PlayerSkinPacket); the locator bar matches BDS among players in one dimension (protocol LocatorBarPacket)
-- `interface.sounds_particles`: block break/place, cracking, container, door-break, eating, drinking, throwing, item, landing and equip sounds and some mob sounds and particles; BDS sends no sound for a hurt player or a picked up item in the race and mining captures (clients play those themselves); no capture has a player walk more than a few steps, so whether BDS sends footsteps is not measured; nor is whether a creative player's landing sounds or BDS relays a client's own sounds
-- `interface.titles_hud`: titles, subtitles, the action bar and their times (/title, /titleraw) and HUD elements (/hud) send what BDS sends; boss bars show for the wither and the ender dragon as BDS sends the dragon's
+- `interface.sounds_particles`: many vanilla sounds are not sent (protocol LevelSoundEventPacket)
 
 **mobs**
 
@@ -2091,11 +2082,13 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a click with anything in hand ties the led mobs to a fence, unless the player sneaks with an item: `mobs.leads`
 - a client that asks for a map in the hand of another player it sees is sent it: `player.maps`
+- a client's own sounds are not passed on: `interface.sounds_particles`
 - a cobweb, a sweet berry bush, a bubble column, the side of honey, climbing and a teleport end a fall, and a slow-falling player counts none: measured are water and powder snow, and Slow Falling on a cow: `player.damage_sources`
 - a corrected position does not count for two round trips (at most 1 second each) and 500 ms after the server did something to the player; a client may be 20 inputs ahead of real time and catch up on 100: `platform.server_config`
 - a craft with more than one result (cake, honey block, sugar from a honey bottle) puts each into the output when the request creates it by index (public protocol descriptions): `crafting.crafting_grid`
 - a creative player is sent phantoms too, which leave it alone, a spectator none: `mobs.patrols_and_phantoms`
 - a creative player keeps the empty map it uses: `player.maps`
+- a creative player's landing sounds like a survival one's: `interface.sounds_particles`
 - a crystal on the exit portal that is destroyed ends the respawn and opens the portal again (Java Edition); it waits while nobody is in the End: `mobs.end_fight`
 - a dead or spectating holder, or one that leaves the game, drops the lead: `mobs.leads`
 - a dragon that is missing for 1,200 ticks while the arena is loaded is replaced under its id (Java Edition): `mobs.end_fight`
@@ -2118,6 +2111,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a look fills a cauldron by one of its six levels with chance 0.05 in rain and 0.1 in snow: `world.weather`
 - a map in the crafting grid: eight papers around it zoom out, each empty map is one more copy, a compass marks players (minecraft.wiki): `player.maps`
 - a map lies in a grid 128 pixels wide, offset by 64 blocks, and is blank when zoomed out: `player.maps`
+- a member's name ends in the same formatting reset as the recorded operator's, and a login that proved an XUID has it in its chat: `interface.chat`
 - a mob that no spawn rule names counts toward the cap of the spawn_category in its definition: creature as animal, monster, ambient, the water ones as water animal, misc toward none: `mobs.natural_spawning`
 - a mob's armour does not wear from Thorns, a mob that wears Frost Walker freezes nothing, and a killing hit with Fire Aspect does not cook the drop: `crafting.enchantments`
 - a mob's enchanted bow gives its arrows what a player's gives, as its crossbow does: `crafting.enchantments`
@@ -2145,6 +2139,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a request that leaves part of what it made is refused: `crafting.crafting_grid`
 - a respawn at the world spawn takes the first of 32 random columns within spawnRadius that has solid ground on top and room, in the middle of the block as BDS (one capture); only columns loaded by then count, and without one it is the spawn itself: `player.death_respawn`
 - a rider gets off to the mount's right, left, then behind and ahead, onto ground at most 1 up or 3 down, with a teleport of cause 0: `mobs.riding`
+- a skin changed during play is shown and kept as one of a login (protocol PlayerSkinPacket): `interface.player_list`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
 - a splash potion or tipped arrow of a player that may not hurt someone gives it no effect at all, a good one neither: `player.abilities_permissions`
 - a sprint, sneak, swim or glide ends in bed: `player.sleeping`
@@ -2159,6 +2154,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a visitor has none of the six member abilities: `player.abilities_permissions`
 - a visitor picks items up, hatches chicks from the eggs it throws and gets experience from bottles, but its water puts out no fire: `player.abilities_permissions`
 - a wait of 100 to 600 ticks before Lure (the four captured waits with Lure III, 80 and three times 20 ticks, fit it better than 100 to 900): `player.fishing`
+- a walking player makes no sound the server sends: no recording has one walk more than a few steps: `interface.sounds_particles`
 - a wave gives up after 6 times 20 columns; it stands 52 to 72 blocks from the middle of the village, where BDS counts from the bell: `mobs.raids`
 - adventure players count towards the sleepers needed, spectators do not: `player.sleeping`
 - after a snowfall snow in the cold thins to the least its biome has in the packs, one layer at least, by a layer at every look at its column: `world.weather`
@@ -2299,6 +2295,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the tridents' enchantments act with the numbers of minecraft:trident/throwable: `crafting.enchantments`
 - the walk to the holder ranks after priority 1 (panic), ends 2 blocks from the holder and searches a path every 10 ticks, up to every 160 while it finds none: `mobs.leads`
 - the wither appears 0.55 over the foot's bottom: `mobs.wither_summoning`
+- the wither's boss bar is the ender dragon's but for its name (protocol BossEventPacket): `interface.titles_hud`
 - the world's age is the time since the server started: `mobs.patrols_and_phantoms`
 - thorns answers a melee or projectile hit with 15 % a level for each piece, the strongest of draws of 1 to 5, pushes the attacker and wears a player's piece by 2 (Minecraft Wiki): `crafting.enchantments`
 - tntExplodes and respawnBlocksExplode while off, and the command block rules, are not compared with BDS: `world.game_rules`

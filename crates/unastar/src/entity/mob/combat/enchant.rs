@@ -285,6 +285,9 @@ fn end_smash(
         return;
     };
     play_level_sound(world, Some(attacker), at, sound, -1);
+    if grounded {
+        super::smash::raise_dust(world, at);
+    }
     super::smash::push_around(world, attacker, target, fall > HEAVY_SMASH_FALL);
     let burst = held.map_or(0, |held| weapon_level(held, Enchantment::WindBurst));
     if let Some(speed) = wind_burst_speed(burst) {

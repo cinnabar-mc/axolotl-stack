@@ -2436,3 +2436,35 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         assert_eq!(told, 1, "{name}: the player is told");
     }
 }
+
+/// `minecraft:spawn_egg`, the old egg `/give` still hands out, names no mob: used on
+/// a block it spawns nothing and is kept.
+#[test]
+fn the_old_spawn_egg_spawns_nothing() {
+    let mut a = floor(146, Difficulty::Easy, GameMode::Survival);
+    a.move_player(DVec3::new(5.5, SURFACE, 5.5));
+    let egg = world_stack(a.world(), "minecraft:spawn_egg", 2).unwrap();
+    let id = i16::try_from(egg.item().unwrap().network_id()).unwrap();
+    hold_item(&mut a, egg);
+    a.ticks(1);
+    let click = jolyne::valentine::ItemUseInventoryTransaction {
+        position: BlockPos { x: 7, y: 63, z: 8 },
+        face: 1,
+        slot: 0,
+        item: jolyne::valentine::CerealizerNetworkItemStackDescriptorSerializedData {
+            id,
+            stacksize: 2,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let player = a.player;
+    a.world()
+        .resource_mut::<BlockPacketQueue>()
+        .0
+        .push((player, BlockAction::BlockClick(click)));
+    a.ticks(1);
+    let world = a.world();
+    assert_eq!(world.query::<&MobKind>().iter(world).count(), 0);
+    assert_eq!(held_item(&mut a).count, 2);
+}
