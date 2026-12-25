@@ -923,8 +923,7 @@ fn a_menagerie_of_bds_is_written_back_as_it_came() {
         let record = unhex(record);
         let actor = restore_mob(world, &record).unwrap_or_else(|error| panic!("{name}: {error}"));
         let (came, went) = (read(&record), read(&encode_for_tests(world, actor)));
-        // Not `Attributes`: BDS lists all a mob has, with values that follow from its
-        // definition, and this server those that do not.
+        // `Attributes`: `every_attribute_goes_back_to_bds`.
         for tag in [
             "ActiveEffects",
             "CustomName",
@@ -1204,11 +1203,11 @@ fn a_bad_value_costs_the_value_and_not_the_mob() {
     assert_eq!(count(world), before, "nothing is left of a refused one");
 }
 
-/// `minecraft:timer` in a structure has the ticks that are left, whenever it is loaded.
-/// In a chunk it is a tick of the world: one from an older world waits no longer than a
-/// new timer could. A record of ours from before has what is left, too.
+/// The tick a `minecraft:timer` runs out in is one of the world, also in a structure, as
+/// on BDS 1.26.51: loaded later it is over at once, and in a younger world it waits for
+/// that tick. A record of ours from before has what is left.
 #[test]
-fn a_timer_goes_on_where_it_was() {
+fn a_timer_runs_out_in_its_tick_of_the_world() {
     use crate::ecs::resources::TickCounter;
     use crate::entity::mob::components::Timer;
     let bds: serde_json::Value =
@@ -1221,15 +1220,17 @@ fn a_timer_goes_on_where_it_was() {
 
     at(world, 1_000);
     let mob = restore_mob(world, &golem).unwrap();
-    let longest = world.get::<Timer>(mob).unwrap().config.span.longest();
-    assert!(deadline(world, mob) <= 1_000 + longest);
-    world.get_mut::<Timer>(mob).unwrap().deadline = 1_500;
+    assert_eq!(
+        deadline(world, mob),
+        506_208,
+        "the `TimeStamp` of its record"
+    );
     let copy = copy_record(world, mob).unwrap();
     world.despawn(mob);
     for now in [1_000_000, 10] {
         at(world, now);
         let mob = spawn_copy(world, &copy, COW_FEET, 0.0).unwrap();
-        assert_eq!(deadline(world, mob), now + 500);
+        assert_eq!(deadline(world, mob), 506_208);
         world.despawn(mob);
     }
 
@@ -1241,6 +1242,104 @@ fn a_timer_goes_on_where_it_was() {
     let mob = restore_mob(world, &bytes_of(old)).unwrap();
     assert_eq!(deadline(world, mob), 2_070);
     assert_eq!(world.get::<Timer>(mob).unwrap().span_ticks, 900);
+}
+
+/// The attributes in the record `fields`: by name `Base`, `Current`, `Min`, `Max`,
+/// `DefaultMin`, `DefaultMax`, and the amounts of its modifiers, if it lists any.
+fn attributes_of(
+    fields: &HashMap<String, NBTTag>,
+) -> std::collections::BTreeMap<String, ([f32; 6], Option<Vec<f32>>)> {
+    let Some(NBTTag::List(rows)) = fields.get("Attributes") else {
+        return Default::default();
+    };
+    let number = |fields: &HashMap<String, NBTTag>, name: &str| match fields.get(name) {
+        Some(NBTTag::Float(value)) => value.0,
+        other => panic!("{name}: {other:?}"),
+    };
+    let row = |row: &NBTTag| {
+        let NBTTag::Compound(row) = row else {
+            panic!("no compound: {row:?}");
+        };
+        let Some(NBTTag::String(name)) = row.0.get("Name") else {
+            panic!("an attribute without a name");
+        };
+        let numbers = ["Base", "Current", "Min", "Max", "DefaultMin", "DefaultMax"];
+        let modifiers = match row.0.get("Modifiers") {
+            Some(NBTTag::List(list)) => Some(
+                list.0
+                    .iter()
+                    .map(|modifier| match modifier {
+                        NBTTag::Compound(modifier) => number(&modifier.0, "Amount"),
+                        other => panic!("{other:?}"),
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        };
+        (
+            name.0.clone(),
+            (numbers.map(|name| number(&row.0, name)), modifiers),
+        )
+    };
+    rows.0.iter().map(row).collect()
+}
+
+/// BDS writes every attribute of a mob, and takes one that is missing for a bare
+/// default: a sheep without its movement runs at 0.7 there. Of every kind it was seen to
+/// save, ours go back as they came; and whether the mob appeared by itself, on the
+/// surface or below, and that nobody owns it.
+#[test]
+fn every_attribute_goes_back_to_bds() {
+    #[derive(serde::Deserialize)]
+    struct Mobs {
+        records: std::collections::BTreeMap<String, String>,
+    }
+    let read = |text: &str| serde_json::from_str::<Mobs>(text).unwrap().records;
+    let mut mobs = read(include_str!("testdata/bds-1.26.51-attributes.json"));
+    mobs.extend(read(include_str!("testdata/bds-1.26.51-menagerie.json")));
+    let mut server = void_server();
+    let world = server.ecs.world_mut();
+    let mut wrong = Vec::new();
+    let mut kinds = 0;
+    for (name, record) in &mobs {
+        let record = unhex(record);
+        let came = fields_of(&crate::item::nbt::without_storage_keys(&record));
+        let mob = restore_mob(world, &record).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let went = fields_of(&encode_for_tests(world, mob));
+        world.despawn(mob);
+        let (theirs, ours) = (attributes_of(&came), attributes_of(&went));
+        if theirs.is_empty() {
+            continue;
+        }
+        kinds += 1;
+        for tag in ["NaturalSpawn", "Surface", "OwnerNew"] {
+            if came.get(tag) != went.get(tag) {
+                wrong.push(format!(
+                    "{name}: {tag} {:?}, BDS {:?}",
+                    went.get(tag),
+                    came[tag]
+                ));
+            }
+        }
+        let near = |a: f32, b: f32| (a - b).abs() <= 1e-5 * b.abs().max(1.0);
+        for (attribute, (numbers, modifiers)) in &theirs {
+            let Some((here, given)) = ours.get(attribute) else {
+                wrong.push(format!("{name}: no {attribute}, BDS {numbers:?}"));
+                continue;
+            };
+            let same = here.iter().zip(numbers).all(|(a, b)| near(*a, *b));
+            if !same || given != modifiers {
+                wrong.push(format!(
+                    "{name}: {attribute} {here:?} {given:?}, BDS {numbers:?} {modifiers:?}"
+                ));
+            }
+        }
+        for attribute in ours.keys().filter(|name| !theirs.contains_key(*name)) {
+            wrong.push(format!("{name}: {attribute}, which BDS does not have"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(kinds >= 20, "{kinds}");
 }
 
 /// BDS 1.26.51 lists the actors of a chunk that nobody changed and does not save its

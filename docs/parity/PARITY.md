@@ -2210,7 +2210,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a map in the crafting grid: eight papers around it zoom out, each empty map is one more copy, a compass marks players (minecraft.wiki): `player.maps`
 - a map lies in a grid 128 pixels wide, offset by 64 blocks, and is blank when zoomed out: `player.maps`
 - a member's name ends in the same formatting reset as the recorded operator's, and a login that proved an XUID has it in its chat: `interface.chat`
-- a mob in a structure keeps the ticks its timer has left; what BDS does with one in a structure loaded much later is not measured: `world.structure_blocks`
 - a mob on a quad_dampened lead past the hard distance turns a tenth of the way to where its holder faces a tick, plus rotation_adjustment: `mobs.leads`
 - a mob that floats (the happy ghast) does not walk to its holder and is only pulled: `mobs.leads`
 - a mob that no spawn rule names counts toward the cap of the spawn_category in its definition: creature as animal, monster, ambient, the water ones as water animal, misc toward none: `mobs.natural_spawning`

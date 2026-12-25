@@ -14,7 +14,9 @@
 //! | `Motion` | List of 3 Float | velocity, blocks per tick |
 //! | `OnGround` | Byte | |
 //! | `definitions` | List of String | `+<identifier>`, then every component group added (`+group`) or removed (`-group`) in order of its latest change |
-//! | `Attributes` | List of Compound | `minecraft:health` with `Base`, `Current`, `Max`, `Min`, `DefaultMax`, `DefaultMin`; for a mob with a spawn knockback resistance (the zombie) also `minecraft:knockback_resistance` as BDS saves it: `Base` 0, `Current` the resistance, `Min` -2, `Max` 1 (and the same defaults), `Modifiers` holding one `RandomSpawnBonus` (`Amount` the resistance, `Operation` 0, `Operand` 2, fixed `UUIDMost`/`UUIDLeast`); for the zombie classes also `minecraft:follow_range` at `Base` 16 (`Max` 2048, `Min` 0, the same defaults), with a rolled follow-range bonus as one `RandomSpawnBonus` multiplier (`Amount` the bonus, `Operation` 2, `Operand` 2, the same id) and `Current` base × (1 + bonus); for a mob that drew its speed or jump from a range (the horse) also `minecraft:movement` and `minecraft:horse.jump_strength` ([`super::mounts::stats`]) |
+//! | `Attributes` | List of Compound | every attribute the mob has ([`attributes`]). Read back are its health, the bonuses it rolled, what is left of an Absorption, and the speed and jump it drew ([`super::mounts::stats`]); the others follow from its definition |
+//! | `NaturalSpawn`, `Surface` | Byte | it appeared by itself, and on the surface ([`crate::entity::spawning`]) |
+//! | `OwnerNew` | Long | the `UniqueID` of the player it belongs to, -1 for nobody ([`super::life::pets`]) |
 //! | `properties` | Compound | actor properties by name; enums by value name |
 //! | `Persistent` | Byte | never despawns |
 //! | `InLove` | Int | remaining love ticks, when in love |
@@ -74,6 +76,7 @@
 //! list names the same record.
 
 #[cfg(test)]
+mod attributes;
 mod bds_zombie;
 mod bucketed;
 mod copied;

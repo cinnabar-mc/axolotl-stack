@@ -22,6 +22,7 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
 use crate::entity::painting;
+use crate::entity::spawning::{NaturalMob, SurfaceMob};
 use crate::item::nbt::{DiskNbt, without_storage_keys};
 use crate::server::game::unpack_carried;
 
@@ -583,6 +584,8 @@ fn restore_state(
     let timer_fired = fields.flag(TIMER_FIRED)?;
     let shorn = fields.flag("Sheared")?;
     let name_shown = fields.flag("CustomNameVisible")?;
+    let natural = fields.flag("NaturalSpawn")?;
+    let surface = fields.flag("Surface")?;
     let transformation = fields.int(TRANSFORMATION)?;
     let color = match fields.0.get("Color") {
         None => None,
@@ -701,8 +704,9 @@ fn restore_state(
     if let Some(at) = timer_at
         && let Some(mut timer) = world.get_mut::<Timer>(mob)
     {
-        // The world may be younger than the one it was saved in.
-        timer.deadline = at.min(now + timer.config.span.longest());
+        // A tick of the world, also in a structure that is loaded much later, or in a
+        // younger world, where it waits (`docs/quirks/bds.md`).
+        timer.deadline = at;
         timer.fired = timer_fired;
     } else if let Some((remaining, span_ticks)) = timer
         && let Some(mut timer) = world.get_mut::<Timer>(mob)
@@ -729,6 +733,12 @@ fn restore_state(
     super::effects::restore(world, mob, fields.0, absorption.unwrap_or(0.0))?;
     if shorn {
         set_flag(&mut world.entity_mut(mob), actor_flags::SHEARED, true);
+    }
+    if natural {
+        world.entity_mut(mob).insert(NaturalMob);
+    }
+    if surface {
+        world.entity_mut(mob).insert(SurfaceMob);
     }
     if name_shown {
         show_name(&mut world.entity_mut(mob));

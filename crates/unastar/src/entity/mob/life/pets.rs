@@ -39,7 +39,7 @@ use crate::server::game::types::RecipeRegistryResource;
 use crate::world::scoreboard::PlayerUniqueId;
 
 /// `OwnerNew` of an actor nobody owns.
-const NO_OWNER: i64 = -1;
+pub(crate) const NOBODY: i64 = -1;
 
 /// The player a tamed mob belongs to.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,7 +103,7 @@ pub fn present_owner(world: &World, mob: Entity) -> Option<Entity> {
 fn native_id(world: &World, player: Entity) -> i64 {
     world
         .get::<PlayerUniqueId>(player)
-        .map_or(NO_OWNER, |id| id.0)
+        .map_or(NOBODY, |id| id.0)
 }
 
 /// Give `mob` to `player`: it stops fighting, sits down, never despawns and
@@ -184,7 +184,7 @@ pub fn set_sitting(world: &mut World, mob: Entity, sit: bool) {
 /// The `OWNER` actor data viewers receive: the owner's actor id, which the
 /// owner's client compares with its own.
 fn show_owner(world: &mut World, mob: Entity, owner: Option<Entity>) {
-    let id = owner.map_or(NO_OWNER, |owner| ai::wire_actor_id(world, owner));
+    let id = owner.map_or(NOBODY, |owner| ai::wire_actor_id(world, owner));
     if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {
         metadata.set_long(ids::OWNER, id);
     }
@@ -208,9 +208,9 @@ pub fn refresh_owners(
     online.clear();
     by_id.clear();
     for (player, uuid, id) in players.iter(world) {
-        let id = id.map_or(NO_OWNER, |id| id.0);
+        let id = id.map_or(NOBODY, |id| id.0);
         online.insert(uuid.0, (player, id));
-        if id != NO_OWNER {
+        if id != NOBODY {
             by_id.insert(id, uuid.0);
         }
     }
@@ -223,7 +223,7 @@ pub fn refresh_owners(
             player,
             native_id: here
                 .map(|(_, id)| id)
-                .filter(|id| *id != NO_OWNER)
+                .filter(|id| *id != NOBODY)
                 .unwrap_or(owner.native_id),
             online: here.map(|(player, _)| player),
         };
@@ -367,7 +367,7 @@ pub fn restore(
 ) -> Result<(), PetDecodeError> {
     let wrong = |name, kind| PetDecodeError::WrongType { name, kind };
     let native_id = match fields.get(OWNER_ID) {
-        None => NO_OWNER,
+        None => NOBODY,
         Some(NBTTag::Long(id)) => id.0,
         Some(_) => return Err(wrong(OWNER_ID, "a Long")),
     };
@@ -381,7 +381,7 @@ pub fn restore(
         Some(NBTTag::Byte(value)) => value.0 != 0,
         Some(_) => return Err(wrong(SITTING, "a Byte")),
     };
-    if player.is_some() || native_id != NO_OWNER {
+    if player.is_some() || native_id != NOBODY {
         world.entity_mut(mob).insert(PetOwner {
             player,
             native_id,

@@ -10,28 +10,25 @@ use zuri_nbt::{NBTTag, tag};
 use crate::dimension::Dimension;
 use crate::dimension::portal::passers::CameThrough;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{Effects, Health, OnGround, Position, Rotation, Tags, Velocity};
+use crate::entity::components::{OnGround, Position, Rotation, Tags, Velocity};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
-use crate::entity::effects::health_boost;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{NameableConfig, Timer, TransformationDue};
 use crate::entity::mob::interaction::naming::{CustomName, NameShown};
 use crate::entity::mob::life::ageing::BabyAge;
+use crate::entity::mob::life::pets;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
+use crate::entity::spawning::{NaturalMob, SurfaceMob};
 use crate::item::nbt::{COMPONENTS, write_sorted};
-use crate::server::game::attributes::MAX_ABSORPTION;
 
 use super::{
-    ABSORPTION_ATTRIBUTE, DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE,
-    KNOCKBACK_RESISTANCE_ATTRIBUTE, PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, SPAWN_BONUS_UUID,
-    TIMER_AT, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
+    DIMENSION, PORTAL_COOLDOWN, TIMER_AT, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
 };
-use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
 pub(super) fn list<T: Into<NBTTag>>(values: impl IntoIterator<Item = T>) -> NBTTag {
     NBTTag::List(tag::List(values.into_iter().map(Into::into).collect()))
@@ -169,43 +166,7 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
                 .map(tag::String),
         ),
     );
-    let mut attributes = Vec::new();
-    if let Some(health) = world.get::<Health>(mob) {
-        // BDS has a Health Boost in `Max` alone.
-        let boost = world.get::<Effects>(mob).map_or(0.0, health_boost);
-        let own = health.max - boost;
-        attributes.push(
-            tag::Compound::builder()
-                .with_string("Name", HEALTH_ATTRIBUTE)
-                .with_float("Base", own)
-                .with_float("Current", health.current)
-                .with_float("Max", health.max)
-                .with_float("Min", 0.0)
-                .with_float("DefaultMax", own)
-                .with_float("DefaultMin", 0.0)
-                .build(),
-        );
-    }
-    // The classes that roll spawn bonuses save both attributes (the follow
-    // range also without a bonus), as BDS 1.26.51 does.
-    if let Some(resistance) = world.get::<KnockbackResistance>(mob)
-        && let Some(bonus) = resistance.spawn_bonus
-    {
-        attributes.push(spawn_bonus_resistance(resistance.base, bonus));
-    }
-    if archetype.native.follow_range_bonus {
-        let range = world
-            .get::<FollowRange>(mob)
-            .copied()
-            .unwrap_or(FollowRange::DEFAULT);
-        attributes.push(follow_range(range));
-    }
-    // What a horse drew for itself.
-    attributes.extend(crate::entity::mob::mounts::stats::save(world, mob));
-    let absorption = crate::entity::effects::absorption(world, mob);
-    if absorption > 0.0 {
-        attributes.push(absorption_left(absorption));
-    }
+    let attributes = super::attributes::save(world, mob);
     if !attributes.is_empty() {
         put("Attributes", list(attributes));
     }
@@ -329,9 +290,17 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     if let Some(holder) = crate::entity::mob::leash::stored_holder(world, mob) {
         put("LeasherID", NBTTag::Long(holder.into()));
     }
-    for (name, value) in crate::entity::mob::life::pets::save(world, mob) {
+    // BDS writes who owns it into every record.
+    put("OwnerNew", NBTTag::Long(pets::NOBODY.into()));
+    for (name, value) in pets::save(world, mob) {
         put(name, value);
     }
+    let holds = |natural: bool| NBTTag::Byte(u8::from(natural).into());
+    put(
+        "NaturalSpawn",
+        holds(world.get::<NaturalMob>(mob).is_some()),
+    );
+    put("Surface", holds(world.get::<SurfaceMob>(mob).is_some()));
     for (name, value) in crate::entity::mob::life::home::save(world, mob) {
         put(name, value);
     }
@@ -373,70 +342,6 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     out
 }
 
-/// A spawn knockback resistance as BDS saves it: the attribute at its base
-/// (0 for every class that rolls one) with one `RandomSpawnBonus` addition.
-pub(super) fn spawn_bonus_resistance(base: f32, amount: f32) -> tag::Compound {
-    let modifier = tag::Compound::builder()
-        .with_string("Name", SPAWN_BONUS_MODIFIER)
-        .with_float("Amount", amount)
-        .with_int("Operation", 0)
-        .with_int("Operand", 2)
-        .with_long("UUIDMost", SPAWN_BONUS_UUID.0)
-        .with_long("UUIDLeast", SPAWN_BONUS_UUID.1)
-        .build();
-    tag::Compound::builder()
-        .with_string("Name", KNOCKBACK_RESISTANCE_ATTRIBUTE)
-        .with_float("Base", base)
-        .with_float("Current", base + amount)
-        .with_float("Max", 1.0)
-        .with_float("Min", -2.0)
-        .with_float("DefaultMax", 1.0)
-        .with_float("DefaultMin", -2.0)
-        .with_list("Modifiers", tag::List(vec![NBTTag::Compound(modifier)]))
-        .build()
-}
-
-/// A zombie class's follow range as BDS 1.26.51 saves it: its base (16, the
-/// default: these classes set none), and with a spawn bonus one
-/// `RandomSpawnBonus` multiplier (`Operation` 2: base × (1 + amount)) with
-/// the spawn-bonus modifier id.
-pub(super) fn follow_range(range: FollowRange) -> tag::Compound {
-    let (base, bonus) = (range.base, range.spawn_bonus);
-    let mut attribute = tag::Compound::builder()
-        .with_string("Name", FOLLOW_RANGE_ATTRIBUTE)
-        .with_float("Base", base)
-        .with_float("Current", base * (1.0 + bonus.unwrap_or(0.0)))
-        .with_float("Max", 2048.0)
-        .with_float("Min", 0.0)
-        .with_float("DefaultMax", 2048.0)
-        .with_float("DefaultMin", 0.0);
-    if let Some(amount) = bonus {
-        let modifier = tag::Compound::builder()
-            .with_string("Name", SPAWN_BONUS_MODIFIER)
-            .with_float("Amount", amount)
-            .with_int("Operation", 2)
-            .with_int("Operand", 2)
-            .with_long("UUIDMost", SPAWN_BONUS_UUID.0)
-            .with_long("UUIDLeast", SPAWN_BONUS_UUID.1)
-            .build();
-        attribute = attribute.with_list("Modifiers", tag::List(vec![NBTTag::Compound(modifier)]));
-    }
-    attribute.build()
-}
-
-/// What is left of the hearts of an Absorption, as BDS 1.26.51 saves the attribute.
-fn absorption_left(amount: f32) -> tag::Compound {
-    tag::Compound::builder()
-        .with_string("Name", ABSORPTION_ATTRIBUTE)
-        .with_float("Base", 0.0)
-        .with_float("Current", amount)
-        .with_float("Max", MAX_ABSORPTION)
-        .with_float("Min", 0.0)
-        .with_float("DefaultMax", MAX_ABSORPTION)
-        .with_float("DefaultMin", 0.0)
-        .build()
-}
-
 pub(super) fn current_tick(world: &World) -> u64 {
     world
         .get_resource::<TickCounter>()
@@ -444,6 +349,6 @@ pub(super) fn current_tick(world: &World) -> u64 {
 }
 
 /// Ticks from `now` until the deadline `until_tick`, as BDS stores timers.
-pub(super) fn remaining_ticks(until_tick: u64, now: u64) -> i32 {
+fn remaining_ticks(until_tick: u64, now: u64) -> i32 {
     i32::try_from(until_tick.saturating_sub(now)).unwrap_or(i32::MAX)
 }
