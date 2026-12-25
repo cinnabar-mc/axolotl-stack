@@ -45,7 +45,7 @@ use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::BlockChanged;
 
 pub(crate) use banner::dress as dress_banner;
-pub(crate) use bell::powered as bell_powered;
+pub(crate) use bell::ring_powered as ring_powered_bell;
 pub(crate) use campfire::{
     Campfires, announce as announce_campfire, watch_loaded as watch_loaded_campfires,
 };
@@ -231,7 +231,6 @@ pub(crate) fn comparator_signal(world: &mut World, pos: IVec3) -> Option<u8> {
 enum Due {
     ComposterReady,
     LecternOff,
-    BellRings,
 }
 
 #[derive(Resource, Debug, Default)]
@@ -240,7 +239,8 @@ struct Scheduled {
     due: BTreeMap<u64, Vec<(IVec3, Due)>>,
 }
 
-/// Do `due` at `pos` in the `ticks`th [`tick`] from now.
+/// Do `due` at `pos` in the `ticks`th [`tick`] from now; from a click, the one
+/// of its own tick is the first (captured on a composter, as on buttons).
 fn schedule(world: &mut World, pos: IVec3, ticks: u64, due: Due) {
     let mut scheduled = world.get_resource_or_init::<Scheduled>();
     let at = scheduled.now + ticks;
@@ -266,7 +266,6 @@ pub(crate) fn tick(world: &mut World) {
         match due {
             Due::ComposterReady => composter::ready(world, pos),
             Due::LecternOff => lectern::end_pulse(world, pos),
-            Due::BellRings => bell::ring_by_power(world, pos),
         }
     }
     campfire::tick(world);

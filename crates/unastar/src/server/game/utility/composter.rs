@@ -51,7 +51,7 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     let chance = chance(click.held.as_ref()?)?;
     if level == COMPOST {
         // One that filled before its chunk was last loaded forgot its tick.
-        schedule(world, click.pos, READY_TICKS + 1, Due::ComposterReady);
+        schedule(world, click.pos, READY_TICKS, Due::ComposterReady);
         return Some(false);
     }
     let rises = level == 0
@@ -63,7 +63,7 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     let heard = if rises {
         set_state(world, click.pos, LEVEL, StateValue::Int(level + 1));
         if level + 1 == COMPOST {
-            schedule(world, click.pos, READY_TICKS + 1, Due::ComposterReady);
+            schedule(world, click.pos, READY_TICKS, Due::ComposterReady);
         }
         "block.composter.fill_success"
     } else {

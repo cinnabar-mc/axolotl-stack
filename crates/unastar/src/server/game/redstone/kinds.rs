@@ -61,10 +61,14 @@ pub(crate) enum Consumer {
         activator: bool,
         powered: bool,
     },
-    /// TNT, note blocks and bells: act on a rising edge only.
+    /// TNT and note blocks: act on a rising edge only.
     Tnt,
     NoteBlock,
-    Bell,
+    /// Bells: a rising edge rings one a tick after the update, which flips
+    /// its `toggle_bit`.
+    Bell {
+        toggled: bool,
+    },
     /// Pistons: powered from any side but their face, they push the blocks
     /// in front of them (`super::pistons`).
     Piston {
@@ -419,7 +423,11 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
         }
         "minecraft:tnt" => return Kind::Consumer(Consumer::Tnt),
         "minecraft:noteblock" => return Kind::Consumer(Consumer::NoteBlock),
-        "minecraft:bell" => return Kind::Consumer(Consumer::Bell),
+        "minecraft:bell" => {
+            return Kind::Consumer(Consumer::Bell {
+                toggled: byte(entry, state, "toggle_bit") == Some(true),
+            });
+        }
         // A turned page: like a switch on the block below (public reference).
         "minecraft:lectern" => {
             return Kind::Switch {

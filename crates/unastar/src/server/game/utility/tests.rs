@@ -475,9 +475,11 @@ fn replay_step(arena: &mut Arena, group: &str, step: &Value) {
         .collect();
     let states = |list: &[(i64, String)]| list.iter().map(|c| c.1.clone()).collect::<Vec<_>>();
     assert_eq!(states(&changed), states(&captured), "{what}: changes");
-    for (ours, theirs) in changed.iter().zip(&captured) {
+    // BDS was read after a tick's packets and before the tick, this server is
+    // read after the tick: what a tick changed shows here one read earlier.
+    for (ours, theirs) in changed.iter().zip(&captured).skip(1) {
         let ours = ours.0 - changed[0].0;
-        let theirs = theirs.0 - captured[0].0;
+        let theirs = theirs.0 - captured[0].0 - 1;
         // The circuit runs every other tick, so a ring is a tick off or not.
         let slack = i64::from(group == "bell");
         assert!(

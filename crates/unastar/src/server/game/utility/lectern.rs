@@ -136,7 +136,7 @@ pub(crate) fn turn_page(world: &mut World, player: Entity, packet: &LecternUpdat
     store(world, pos, Some((&book, wanted)));
     if !bit(&block, state, POWERED) {
         set_state(world, pos, POWERED, StateValue::Byte(1));
-        schedule(world, pos, PULSE_TICKS + 1, Due::LecternOff);
+        schedule(world, pos, PULSE_TICKS, Due::LecternOff);
     }
 }
 

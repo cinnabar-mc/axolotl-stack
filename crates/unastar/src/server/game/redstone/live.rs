@@ -41,7 +41,7 @@ impl Circuit for Live<'_> {
     }
 
     fn bell(&mut self, pos: IVec3) {
-        crate::server::game::utility::bell_powered(self.0, pos);
+        crate::server::game::utility::ring_powered_bell(self.0, pos);
     }
 
     fn break_block(&mut self, pos: IVec3) {
