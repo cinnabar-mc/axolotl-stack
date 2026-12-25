@@ -21,6 +21,7 @@ pub mod melee;
 pub mod on_hurt;
 pub mod ram;
 pub mod ranged;
+mod regeneration;
 pub mod throw;
 
 #[cfg(test)]

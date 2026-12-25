@@ -13,9 +13,10 @@ use bevy_ecs::prelude::*;
 use tracing::warn;
 
 use crate::ecs::resources::TickCounter;
+use crate::entity::components::Position;
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::AgeableConfig;
+use crate::entity::mob::components::{AgeableConfig, ItemMatcher, SelfEvent};
 use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::entity::mob::state::Dead;
 
@@ -93,20 +94,45 @@ fn duration_ticks(config: &AgeableConfig) -> u64 {
     (config.duration.max(0.0) * TICKS_PER_SECOND) as u64
 }
 
+/// A baby that grows up, its `grow_up` event and its `drop_items`.
+type Grown = (Entity, Option<SelfEvent>, std::sync::Arc<[ItemMatcher]>);
+
+/// `drop_items`: a growing mob leaves one of each at its feet (the turtle its
+/// scute, which the pack still calls `turtle_shell_piece`).
+fn drop_grown(world: &mut World, mob: Entity, items: &[ItemMatcher]) {
+    let Some(feet) = world.get::<Position>(mob).map(|position| position.0) else {
+        return;
+    };
+    for item in items {
+        let name =
+            unastar_data::item_identity::current_name(&item.identifier).unwrap_or(&item.identifier);
+        match crate::server::game::world_stack(world, name, 1) {
+            Some(stack) => {
+                crate::entity::item_drop::spawn_item_drop(world, feet, stack, None);
+            }
+            None => warn!(item = %item.identifier, "a grown mob's item is not in the registry"),
+        }
+    }
+}
+
 /// System (exclusive, `EntityLogicSet`): fire `grow_up` on babies whose
 /// growth deadline has passed.
 pub fn tick_baby_growth(world: &mut World) {
     let now = world.resource::<TickCounter>().current;
-    let grown: Vec<(Entity, Option<crate::entity::mob::components::SelfEvent>)> = world
+    let grown: Vec<Grown> = world
         .query_filtered::<(Entity, &BabyAge, &AgeableConfig), Without<Dead>>()
         .iter(world)
         .filter(|(_, age, _)| matches!(age, BabyAge::Growing { grow_tick } if *grow_tick <= now))
-        .map(|(entity, _, config)| (entity, config.grow_up.clone()))
+        .map(|(entity, _, config)| {
+            let drops = std::sync::Arc::clone(&config.drop_items);
+            (entity, config.grow_up.clone(), drops)
+        })
         .collect();
     if grown.is_empty() {
         return;
     }
-    for (entity, grow_up) in grown {
+    for (entity, grow_up, drops) in grown {
+        drop_grown(world, entity, &drops);
         // Grown: nothing left to count even if the event keeps the component.
         world.entity_mut(entity).insert(BabyAge::Never);
         let Some(grow_up) = grow_up else {

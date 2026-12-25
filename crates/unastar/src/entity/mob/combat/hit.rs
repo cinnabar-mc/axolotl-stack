@@ -35,6 +35,7 @@ use crate::entity::components::{
 };
 use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
+    NotPickableFromInside,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
@@ -157,6 +158,10 @@ pub fn player_attack(
     if nearest_sq > constants::MELEE_REACH * constants::MELEE_REACH {
         return;
     }
+    let inside = eye.clamp(mob_box.min, mob_box.max) == eye;
+    if inside && world.get::<NotPickableFromInside>(target).is_some() {
+        return;
+    }
     let held = held_item(world, player).cloned();
     // An item with an attack cooldown (a spear) cannot hit while it runs,
     // and a hit on a living mob starts it (`item::cooldown`).
@@ -272,6 +277,9 @@ fn hurt_mob_with(
     {
         return 0.0;
     }
+    if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit) {
+        return 0.0;
+    }
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {
         Sensed::Hurt { hit, after } => (hit, after),
         Sensed::Cancelled => return 0.0,
@@ -337,8 +345,12 @@ fn hurt_mob_with(
         health.damage(to_health);
         health.is_dead()
     };
+    crate::entity::mob::boss::wither::hurt_by(world, target, hit.attacker, to_health);
     crate::entity::mob::ai::roost::wake_hurt(world, target);
     crate::entity::mob::ai::swim_squid::ink(world, target, hit.attacker);
+    if !dead {
+        crate::entity::mob::ai::play_dead::hurt(world, target, hit.damage, hit.cause);
+    }
     crate::entity::mob::life::pets::after_hit(world, target, &hit);
     // BDS sends the teleport before the hurt animation, in the same batch.
     if !dead {

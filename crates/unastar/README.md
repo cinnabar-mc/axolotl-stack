@@ -250,7 +250,11 @@ by 2 a tick and also pays for every 512 bytes (`client_packets/limits.rs`). A cl
 is dropped.
 
 Permission levels are visitor, member, operator and custom (`client_packets/permissions.rs`), given by
-`/op`, `/deop`, `/permission set` or an operator in the pause screen's player list. The server refuses
+the console's `/op`, `/deop` and `/permission set`; an operator can make others visitors, members or custom
+players in the pause screen's player list, never operators. A level belongs to the XUID the login proved, in
+all its sessions; without one, operator rights end when the player leaves ([decision
+0112](../../docs/decisions/0112-give-operator-rights-to-proven-accounts-only.md), every way in and what
+closes it: [privilege-audit.md](../../docs/research/privilege-audit.md)). The server refuses
 breaking, placing, using blocks, opening containers and hurting that a player's abilities do not
 include, and ends what a player was doing with one it loses. Difficulty and game mode can be changed from
 the settings screen by players who may run `/difficulty` and `/gamemode`.
@@ -825,6 +829,16 @@ carrot are provisional. Their parts are shared: the skip control (`mob::ai::skip
 Horns, alleles, coats and a full rabbit's appetite are saved in the tags of BDS's records
 (`mob::life::wild_records`).
 
+The fox, the panda and the sniffer (`src/entity/mob/tests/{fox,panda,sniffer,wild_facets}.rs`) equal
+their native summons; nothing else of them is captured, so the parity rows list much of what they do
+as provisional. A fox carries one item in its main hand and trusts the players who fed its parents,
+saved by UUID (`mob::life::trust`); a panda's food is in its hand too. A sniffer lays its egg as an
+item, and the placed egg keeps its cracks in the block and its time in memory
+(`server::game::growth::sniffer_egg`): one whose chunk was unloaded waits its current crack out again.
+Shared parts for later mobs: `giveable`, `scheduler`, `is_pregnant` with `breedable`'s
+`causes_pregnancy` and `environment_requirements`, `raid_garden` on plants with berries, and filters
+that ask about a block (`components::block_filter`).
+
 The wolf, the cat and the ocelot follow their definitions; only their summons are
 compared with BDS (`src/entity/mob/tests/{pets,cats}.rs`), as no capture has a
 tamed mob. A tamed mob carries `PetOwner` (`mob::life::pets`), which names the
@@ -875,6 +889,34 @@ poisons through `minecraft:mob_effect` (`mob::ai::effect_aura`). A water bucket
 used on a fish keeps its saved record in the item and gives the same fish back
 (`item_use::fish_bucket`). Schools, squids and flopping are not measured on BDS;
 `docs/research/mob-runtime-constants.md` lists the provisional values.
+
+The dolphin, axolotl, turtle and frog live on both sides of the shore. With
+`minecraft:movement.amphibious` a mob's paths lead over land and through water;
+the goals that look for water, land or a nest (`mob::ai::shore`) read a bounded
+number of blocks a tick. Out of water and rain `minecraft:drying_out_timer`
+(`mob::life::drying`) runs down. A turtle or frog that mates gets pregnant and
+lays eggs or spawn; `server::game::eggs` cracks, hatches and tramples them, and
+zombies seek turtle eggs out. The axolotl plays dead (`mob::ai::play_dead`), the
+frog eats small slimes and magma cubes (`mob::ai::frog`), the dolphin comes up
+for air, leaps and swims with players (`mob::ai::dolphin`). Their summons match
+BDS; none of what they do was swept, so their parity rows list it as provisional.
+
+Flyers with a path carry `minecraft:navigation.hover` (they stay up) or
+`minecraft:navigation.fly` (they come down when they have nowhere to go). Every
+goal that asks for a path then gets one through the air (`mob::ai::flight`): a
+straight line where nothing is in the way, else the swim search with the air as
+its water, bounded per search and per tick. A mob needs only the components:
+`behavior.random_hover` and `behavior.random_fly` give it places to go,
+`minecraft:home` keeps it near one (`mob::ai::go_home`), and
+`behavior.move_to_block` sends it to a block (`mob::ai::move_to_block`).
+
+The bee lives in its hive between flights. `server::game::utility::beehive` keeps
+the bees indoors in the block's actor, lets them out by day, takes the honey they
+bring and angers them at an unsmoked harvest or break; with silk touch they move
+with the block's item. The phantom glides instead of pathing (`mob::ai::glide`);
+`entity::spawning::insomnia` sends it to players who have not slept for the days
+the player definition gives `minecraft:insomnia`. No capture shows either of them
+flying: only their summons are compared with BDS.
 
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
@@ -1052,12 +1094,13 @@ Commands follow BDS 1.26.51 (`src/command/`):
   is parsed. Selectors read entity tags (`tag=`), the scoreboard (`scores=`) and
   input locks (`haspermission=`).
 - **Permissions:** players have BDS command level `any`; operators
-  (`server.operators` in the config, `permissions.json` by XUID, or `/op` and
-  `/permission` from the console) get `gamedirectors`, BDS's operator
+  (XUIDs in `server.operators` of the config or in `permissions.json`, or `/op`
+  and `/permission` from the console) get `gamedirectors`, BDS's operator
   abilities and permission level. Unknown commands answer
   `commands.generic.unknown`, commands above the source's level
   `commands.generic.error.permissions`. Client-supplied origins never grant
-  permissions. Other operators see a player's successful commands as BDS's grey
+  permissions, and a scheduled function has the rights its player still has when
+  it is due. Other operators see a player's successful commands as BDS's grey
   admin line.
 - **Server console:** lines typed on stdin run as commands with owner level
   (so `/stop`, `/op`, `/deop`, `/allowlist`, `/permission`, `/save` work there);
