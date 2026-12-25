@@ -31,9 +31,16 @@ KINDS = {
     'the_end': ['end_city'],
 }
 NUMBER = {'overworld': 0, 'nether': 1, 'the_end': 2}
+# Where `/locate` is asked from, one after the other, until it finds one.
+FROM = [(0, 0), *((x * reach, z * reach) for reach in (3000, 8000) for x, z in ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)))]
 # What no terrain has: proof that the structure stands in the chunks read.
-SIGNS = {'village': (b'minecraft:bell', b'minecraft:composter', b'_door', b'_bed'), 'monument': (b'minecraft:prismarine', b'minecraft:sea_lantern'),
-         'swamp_hut': (b'minecraft:cauldron', b'minecraft:crafting_table', b'spruce_planks')}
+SIGNS = {'village': (b'minecraft:bell', b'minecraft:composter', b'minecraft:bed'), 'monument': (b'minecraft:prismarine', b'minecraft:sea_lantern'),
+         'swamp_hut': (b'minecraft:cauldron', b'minecraft:crafting_table', b'minecraft:spruce_planks'), 'mansion': (b'minecraft:dark_oak_planks', b'minecraft:birch_planks'),
+         'ocean_ruin': (b'minecraft:suspicious_', b'minecraft:chest', b'stone_bricks'), 'shipwreck': (b'_planks', b'minecraft:chest'), 'mineshaft': (b'minecraft:rail', b'minecraft:web'),
+         'stronghold': (b'minecraft:end_portal_frame', b'minecraft:stone_bricks', b'minecraft:iron_bars'), 'ancient_city': (b'minecraft:reinforced_deepslate', b'minecraft:soul_lantern'),
+         'desert_pyramid': (b'minecraft:tnt', b'minecraft:orange_terracotta'), 'jungle_pyramid': (b'minecraft:mossy_cobblestone', b'minecraft:trip_wire'),
+         'igloo': (b'minecraft:snow', b'minecraft:white_carpet'), 'buried_treasure': (b'minecraft:chest',), 'ruined_portal': (b'minecraft:crying_obsidian',),
+         'fortress': (b'minecraft:nether_brick',), 'bastion_remnant': (b'minecraft:gilded_blackstone', b'minecraft:polished_blackstone_bricks'), 'end_city': (b'minecraft:purpur_block',)}
 
 
 def ask(bds: bds_runtime.Bds, line: str, answer: str, timeout: float = 60) -> re.Match:
@@ -62,6 +69,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('kinds', nargs='*')
     parser.add_argument('--seed', type=int, default=12345)
+    parser.add_argument('--skip', type=int, default=0, help='start with a later one of the places `/locate` is asked from')
     parser.add_argument('--out', type=Path)
     args = parser.parse_args()
     world = bds_runtime.SERVER / 'worlds' / LEVEL
@@ -76,8 +84,11 @@ def main() -> None:
                 for kind in kinds:
                     if args.kinds and kind not in args.kinds:
                         continue
-                    found = ask(bds, f'execute in {dimension} positioned 0 64 0 run locate structure {kind}',
-                                r'is at block (-?\d+), \(?[^,]*\)?, (-?\d+)|No valid structure|Syntax error|ould not')
+                    for x, z in FROM[args.skip:]:
+                        found = ask(bds, f'execute in {dimension} positioned {x} 64 {z} run locate structure {kind}',
+                                    r'is at block (-?\d+), \(?[^,]*\)?, (-?\d+)|No valid structure|Syntax error|ould not')
+                        if found[1] is not None or 'No valid' not in found[0]:
+                            break
                     if found[1] is None:
                         places[f'{dimension}/{kind}'] = {'answer': found[0]}
                         continue
@@ -98,13 +109,13 @@ def main() -> None:
             near = {(NUMBER[dimension], (place['at'][0] >> 4) + dx, (place['at'][1] >> 4) + dz) for dx in range(-RADIUS, RADIUS + 1) for dz in range(-RADIUS, RADIUS + 1)}
             place['records'] = {f'{at[1]},{at[2]}': value.hex() for key, value in db.items() if (at := chunk_of(key)) in near}
             place['names'] = sorted({text.decode() for value in db_values(db, near) for text in re.findall(rb'minecraft:[a-z_]+', value)})
-            if signs := SIGNS.get(kind):
-                size = 14 if NUMBER[dimension] else 10
-                sub = [value for key, value in db.items() if len(key) == size and key[size - 2] == 0x2F
-                       and (NUMBER[dimension], *struct.unpack_from('<ii', key)) in near]
-                place['blocks seen'] = sorted(sign.decode() for sign in signs if any(sign in value for value in sub))
+            size = 14 if NUMBER[dimension] else 10
+            sub = {key: value for key, value in db.items() if len(key) == size and key[size - 2] == 0x2F and (size == 10 or key[8:12] == struct.pack('<i', NUMBER[dimension]))
+                   and (NUMBER[dimension], *struct.unpack_from('<ii', key)) in near}
+            place['chunks saved'] = len({key[:8] for key in sub})
+            place['blocks seen'] = sorted(sign.decode() for sign in SIGNS.get(kind, ()) if any(sign in value for value in sub.values()))
             blocks[name] = len(place['records'])
-            print(name, place['at'], len(place['records']), 'records', place['names'], place.get('blocks seen', ''))
+            print(name, place['at'], len(place['records']), 'records in', place['chunks saved'], 'chunks', place['names'], place['blocks seen'])
     finally:
         shutil.rmtree(world, ignore_errors=True)
     text = json.dumps({'source': f'BDS 1.26.51, tools/bds-sweep/structure_records.py, seed {args.seed}', 'structures': places}, indent=1) + '\n'

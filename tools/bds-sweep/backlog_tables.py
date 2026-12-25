@@ -322,7 +322,7 @@ def natural() -> None:
 def structures() -> None:
     """Whether a fortress's mobs come by the record BDS saved with the chunk (tag 119)."""
     sources, table = [], {}
-    for edit in ('none', 'swap', 'floor', 'fortress', 'seed', 'seed-fortress', 'quarters'):
+    for edit in ('none', 'swap', 'floor', 'fortress', 'seed', 'seed-fortress', 'seed-empty', 'quarters', 'kinds'):
         path = runs(f'record_{edit}', 1)[-1]
         sources.append(path)
         run = json.loads(path.read_text(encoding='utf-8'))
@@ -339,8 +339,9 @@ def structures() -> None:
                 counts[on] = counts.get(on, 0) + 1
             else:
                 came[place]['others'] = came[place].get('others', 0) + 1
-        world = {what: value for name in ('world@1', 'world@2') for _, what, value in run[name]['rows'] if what != 'edit'}
-        table[edit] = {'ticks': max(tick for tick, *_ in run['mobs@2']['rows']) - 199, **came, **world}
+        world = {(f'{what}, third session' if name == 'world@3' else what): value for name in ('world@1', 'world@2', 'world@3') for _, what, value in run.get(name, {}).get('rows', [])
+                 if what not in ('edit', 'saved with other bytes', 'of those taken away') or what == 'of those taken away' and value['deleted']}
+        table['seed-kinds' if edit == 'kinds' else edit] = {'ticks': max(tick for tick, *_ in run['mobs@2']['rows']) - 199, **came, **world}
         print(edit, {place: {kind: sum(on.values()) if isinstance(on, dict) else on for kind, on in mobs.items()} for place, mobs in came.items()})
     text = '{\n' + lines('edits', table) + '\n}\n'
     commit('mob_structure_record', 'mobs/structure_record.json', text, len(table), sources,

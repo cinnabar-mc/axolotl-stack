@@ -7318,6 +7318,57 @@
     }
    ]
   },
+  "mob_structure_record": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/structure_record.json",
+     "rows": 9,
+     "sha256": "21b5641cf0edbebd8a0b7de15bed2928759bfb4f9c68dff32454b942c70f4797"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 74f7af3b997228dd299fa50b9f68b5d6dffb0b95",
+   "method": "a plain floor of nether brick far from any fortress and a real fortress of seed 12345, a creative player at each; the records of tag 119 changed while the server was down (tools/bds-sweep/technical/scenarios/structure_record.py says how); then everything that came by itself within the ticks, by the block under it, taken away as it came. records: [chunks near the player that have one, those that name a fortress]",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "record_none-20261225T130953Z",
+     "items": 9
+    },
+    {
+     "dir": "record_swap-20261225T130323Z",
+     "items": 9
+    },
+    {
+     "dir": "record_floor-20261225T131305Z",
+     "items": 9
+    },
+    {
+     "dir": "record_fortress-20261225T131620Z",
+     "items": 9
+    },
+    {
+     "dir": "record_seed-20261225T134715Z",
+     "items": 9
+    },
+    {
+     "dir": "record_seed-fortress-20261225T132246Z",
+     "items": 9
+    },
+    {
+     "dir": "record_seed-empty-20261225T135024Z",
+     "items": 9
+    },
+    {
+     "dir": "record_quarters-20261225T132559Z",
+     "items": 9
+    },
+    {
+     "dir": "record_kinds-20261225T135724Z",
+     "items": 9
+    }
+   ]
+  },
   "pistons": {
    "bds_version": "1.26.51",
    "files": [

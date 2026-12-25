@@ -3,7 +3,9 @@
 `EDIT=none` leaves the world as BDS saved it. `EDIT=swap` gives every chunk of the plain floor a record that names a fortress, as BDS writes
 one, and deletes those of the real fortress. `EDIT=floor` and `EDIT=fortress` do one half each. `EDIT=seed` gives the world another seed,
 under which no fortress belongs there, and `EDIT=seed-fortress` deletes the fortress's records too. `EDIT=seed-empty` changes the
-seed and gives every saved chunk near the floor that has no record one that names nothing. `EDIT=quarters` lays netherrack in the
+seed and gives every saved chunk near the floor that has no record one that names nothing. `EDIT=seed-kinds` gives those chunks
+in turn nothing, a record that names nothing, one that names a fortress without a box and one with a box that is inside out (as BDS has a few), and
+plays a third session. `FLOOR=X,Y,Z` moves the floor, onto a place where the other seed has a fortress. `EDIT=quarters` lays netherrack in the
 floor's south half and leaves the piece out of the records of its east half. `TICKS=6200` is the second session's
 length.
 """
@@ -19,13 +21,20 @@ import leveldb_read  # noqa: E402
 
 NETHER, TAG = 1, 119
 # The block the player stands in: on the plain floor, and on the bricks of a fortress of the seed.
-FLOOR, FORT = (-1040, 70, 240), (41, 70, 826)
+FLOOR, FORT = tuple(map(int, os.environ.get('FLOOR', '-1040,70,240').split(','))), (41, 70, 826)
 HALF, REACH = 48, 8
 SEED, OTHER_SEED = 12345, 987654321
 
 
 # A record that names nothing: the version and four counts of zero.
 EMPTY = struct.pack('<5i', 1, 0, 0, 0, 0)
+FORTRESS = b'minecraft:fortress'
+# One that names a fortress and has no box, and one whose only box is inside out.
+NAMED = struct.pack('<iiiH', 1, 1, 0, len(FORTRESS)) + FORTRESS + struct.pack('<3i', 0, 0, 0)
+INSIDE_OUT = (struct.pack('<iiiH', 1, 1, 0, len(FORTRESS)) + FORTRESS + struct.pack('<i', 1) + struct.pack('<7i', 0, 1, 1, 1, 0, 0, 0)
+              + struct.pack('<ii', 0, 1) + struct.pack('<4i', 0, 0, 0, 1))
+KINDS = {'nothing': None, 'empty': EMPTY, 'a name': NAMED, 'inside out': INSIDE_OUT}
+GIVEN: dict[tuple, str] = {}
 # The records taken away, to see whether BDS writes them again; and what every saved chunk had when the server started again.
 TAKEN: dict[bytes, bytes] = {}
 BEFORE: dict[str, dict] = {}
@@ -82,6 +91,12 @@ def compared(db: dict) -> dict:
     return out
 
 
+def rewritten(db: dict) -> list:
+    """Records BDS saved again with other bytes: `[chunk, before, after]`."""
+    return [[f'{cx},{cz}', was.hex(), now.hex()] for name in BEFORE for (cx, cz), was in BEFORE[name].items()
+            if was is not None and (now := db.get(key(cx, cz))) is not None and now != was]
+
+
 def between(world: Path) -> dict:
     """What happens while the server is down."""
     edit = os.environ.get('EDIT', 'none')
@@ -95,6 +110,11 @@ def between(world: Path) -> dict:
         changes |= dict.fromkeys(TAKEN)
     if edit == 'seed-empty':
         changes |= {key(*chunk): EMPTY for chunk, had in saved(db, FLOOR).items() if had is None}
+    if edit == 'seed-kinds':
+        for chunk, had in saved(db, FLOOR).items():
+            if had is None:
+                GIVEN[chunk] = list(KINDS)[(chunk[0] + 2 * chunk[1]) % 4]
+        changes |= {key(*chunk): KINDS[kind] for chunk, kind in GIVEN.items() if KINDS[kind]}
     if changes:
         leveldb_append.write(world / 'db', changes)
     now = leveldb_read.read_db(world / 'db')
@@ -108,13 +128,31 @@ def between(world: Path) -> dict:
     return {'edit': edit, 'records saved': before, 'records after the edit': records(world)}
 
 
+def has_box(record: bytes) -> bool:
+    """Whether a record that names one structure has a box that is not inside out."""
+    at = 14 + struct.unpack_from('<H', record, 12)[0]
+    boxes = [struct.unpack_from('<7i', record, at + 4 + 28 * n) for n in range(struct.unpack_from('<i', record, at)[0])]
+    return any(all(low <= high for low, high in zip(box[1:4], box[4:])) for box in boxes)
+
+
+def became(db: dict) -> dict:
+    """For `seed-kinds`: what the chunks that got each kind of record have now."""
+    out: dict[str, dict] = {}
+    for chunk, kind in GIVEN.items():
+        now = db.get(key(*chunk))
+        what = 'as given' if now is not None and now == KINDS[kind] else 'a real fortress' if now and told(now) == 'fortress' and has_box(now) else told(now)
+        counts = out.setdefault(kind, {})
+        counts[what] = counts.get(what, 0) + 1
+    return out
+
+
 def after(world: Path) -> dict:
     db = leveldb_read.read_db(world / 'db')
-    return {'records at the end': records(world), 'chunk by chunk': compared(db),
+    return {'records at the end': records(world), 'chunk by chunk': compared(db), 'saved with other bytes': rewritten(db), **({'given and now': became(db)} if GIVEN else {}),
             'of those taken away': {'deleted': len(TAKEN), 'there again': sum(one in db for one in TAKEN), 'the same bytes': sum(db.get(one) == was for one, was in TAKEN.items())}}
 
 
 def extras() -> dict:
-    return {'players': ['OnFloor', 'InFortress'], 'restart': True, 'back': True, 'between': between, 'after': after,
+    return {'players': ['OnFloor', 'InFortress'], 'sessions': 3 if os.environ.get('EDIT') == 'seed-kinds' else 2, 'restart': True, 'back': True, 'between': between, 'after': after,
             'properties': {'level_type': 'DEFAULT', 'level_seed': str(SEED), 'gamemode': 'creative', 'tick_distance': 6, 'view_distance': 8},
             'shared': {'quarters': os.environ.get('EDIT') == 'quarters', 'floor': FLOOR, 'fort': FORT, 'ticks': int(os.environ.get('TICKS', '6200'))}}

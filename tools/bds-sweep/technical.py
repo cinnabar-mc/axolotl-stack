@@ -288,14 +288,16 @@ def play(group: str, timeout: float, overrides: dict | None = None, label: str =
     cases: dict = {}
     try:
         if more.get('restart'):
-            for session, until in [(1, r'"stop":true'), (2, r'"(done|failed)":')]:
-                more['shared'] = {**more.get('shared', {}), 'session': session}
+            # Sessions after the second one are the second one again.
+            for session in range(1, more.get('sessions', 2) + 1):
+                until = r'"stop":true' if session == 1 else r'"(done|failed)":'
+                more['shared'] = {**more.get('shared', {}), 'session': min(session, 2)}
                 install(world, plan, more)
                 part = log.with_name(f'{name}-{stamp}-{session}.log')
                 serve(properties, part, more if session == 1 or more.get('back') else {}, until, timeout, f'{name}@{session}' if more.get('back') else name, stamp)
                 gather(cases, part, f'@{session}')
                 # What a group does to the world while the server is down, and what it reads out of it in the end.
-                if hook := more.get({1: 'between', 2: 'after'}[session]):
+                if hook := more.get('between' if session == 1 else 'after'):
                     cases[f'world@{session}'] = {'rows': [[0, what, value] for what, value in hook(world).items()]}
         else:
             serve(properties, log, more, r'"(done|failed)":', timeout, name, stamp)

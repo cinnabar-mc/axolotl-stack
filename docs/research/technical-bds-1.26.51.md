@@ -534,6 +534,32 @@ the same, minecarts, pigs and armor stands stand where they were asked to.
 
 `/kill` leaves the item of every minecart (chest minecarts too) and nothing of a boat or an armor stand.
 
+## The structures saved with a chunk (tag 119)
+
+What the record is and how it is laid out: `dimensions-bds-1.26.51.md`. Whether BDS goes by it was asked by changing it while the server was down [`structure_record`; `mobs/structure_record.json`: two creative
+players in the Nether of seed 12345, one on a plain floor of nether brick 1,200 blocks from any known fortress, one in a real fortress; every mob taken away as it came. The control, the seed and
+the quarters runs back each other up; each case was played once or twice].
+
+- **BDS spawns by the record.** The floor without one had 2,200 mobs in 2,400 ticks and not one blaze or wither skeleton; with a fortress's record written onto its chunks 298, and in 6,000 ticks 795.
+- **It goes by the pieces.** Where the record had only the box around the structure nothing of a fortress came (0 against 188 in the same run), and what came stood in the middle column of the piece. The floor may be anything: netherrack 99,
+  nether brick 89. The nearest was 25 blocks away, herds of 2 or 3.
+- **A record that is missing is worked out again from the seed.** Nine deleted records of the real fortress were there again after the next session, with the same bytes. Under another seed (`level.dat`) none of them came
+  back, and those that had been left alone stayed.
+- **So BDS adds fortresses of its own seed to chunks somebody else made**: 6 of 53 saved chunks, 5 of 14 in another place, had one after a session under a seed that puts a fortress there, and its mobs came.
+  Blocks are not touched.
+- **What keeps it from doing that**, in chunks where the other seed has a fortress:
+
+| Given to a saved chunk | After one session | After two |
+|---|---|---|
+| nothing (14 chunks) | 5 have a fortress | the same 5 |
+| a record that names nothing: version 1, four counts of 0 (13; 53 in another run) | none has one, but 11 of 13 and 46 of 53 records are deleted | 4 have a fortress |
+| a name and no box (14) | none has one, 11 records are deleted | 3 have a fortress |
+| **a name with one box that is inside out** (11) | all 11 as given | all 11 as given |
+
+  The last one, for any chunk: `0100000001000000 00000000 1200 "minecraft:fortress" 01000000 00000000 010000000100000001000000 000000000000000000000000 00000000 01000000 00000000000000000000000001000000`. BDS has records with such
+  boxes of its own. Not tried: whether it also holds back the structures of the Overworld, and whether a name BDS does not know does the same.
+- When BDS saves a record it did not change, the boxes and the parts come in the reverse order, every time (23 of 23). Compare what a record says, not its bytes.
+
 ## Raids, ravagers and bells (for #204 and #214)
 
 ### The ravager's blow, a shield, the stun and the roar
