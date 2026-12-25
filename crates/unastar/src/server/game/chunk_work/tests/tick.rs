@@ -708,3 +708,55 @@ fn an_observer_waits_by_the_clock_of_its_chunk() {
         assert_eq!(pulse - lit, wait, "{lamp:?}");
     }
 }
+
+/// A fire has its turn in that of its chunk: the next chunk sees what it did in the same
+/// tick, and its own chunk's command blocks, which come before, do not. The first turn is
+/// in the tick it is lit (`technical/order_fire.json`, every age of two sessions).
+#[test]
+fn fire_has_its_turn_in_that_of_its_chunk_as_on_bds() {
+    let cases = cases("order_fire");
+    let case = &cases["fires"];
+    let mut ages = 0;
+    let runs = case["only"].as_array().unwrap().iter();
+    for rows in runs.chain([&case["rows"]]) {
+        let rows = rows.as_array().unwrap();
+        for row in rows {
+            let Some(fire) = row[1].as_str().unwrap().strip_suffix(" script") else {
+                continue;
+            };
+            let seen = |who: &str| {
+                let name = format!("{fire} {who}");
+                let row = rows.iter().find(|row| row[1] == *name);
+                row.map(|row| row[2].as_u64().unwrap())
+            };
+            let made = seen("function").unwrap();
+            assert_eq!(seen("block_east"), Some(made), "{fire}");
+            assert_eq!(seen("block_here"), Some(made + 1), "{fire}");
+            ages += 1;
+        }
+    }
+    assert!(ages >= 3, "{ages}");
+
+    // One in three ages in its first turn: of 30 fires some do.
+    let mut scene = on_a_floor(1);
+    let spots: Vec<Offset> = (0..30).map(|i| [2 * (i % 6), 0, 2 * (i / 6)]).collect();
+    for spot in &spots {
+        put(scene.world(), *spot, state("fire", &[]));
+    }
+    scene.do_blocks();
+    let age = Some(("age", StateValue::Int(1)));
+    let aged = |scene: &mut Scene| {
+        let world = scene.world();
+        let aged = spots
+            .iter()
+            .filter(|spot| stands(world, **spot, "fire", age));
+        aged.count()
+    };
+    let first = aged(&mut scene);
+    assert!((1..30).contains(&first), "{first}");
+    // The next turns are 30 ticks off.
+    for _ in 0..20 {
+        scene.do_blocks();
+        assert_eq!(aged(&mut scene), first);
+    }
+}

@@ -1482,7 +1482,6 @@ impl GameServer {
                 dimension::portal::end::close,
                 dimension::portal::end::tick,
                 dimension::portal::gateway::search,
-                fire::tick_fires,
                 growth::sniffer_egg::tick_eggs,
                 crate::world::weather::ground::tick_ground,
                 crate::world::weather::lightning::tick_lightning,

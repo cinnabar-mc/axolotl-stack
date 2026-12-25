@@ -12,7 +12,7 @@
 //! as scaffolding does; the queue is as long as the blocks that wait.
 //!
 //! Liquids and falling blocks keep queues of their own, which take turns with this
-//! one ([`chunk_work`]); so do redstone and fire, which run apart.
+//! one ([`chunk_work`]), and so does fire; redstone runs apart.
 
 use std::collections::{HashMap, HashSet};
 
