@@ -15,6 +15,7 @@ pub mod armour_causes;
 pub mod bds_packets;
 pub mod biomes;
 pub mod block_names;
+pub mod block_picks;
 pub mod block_updates;
 pub mod blocks;
 pub mod commands;

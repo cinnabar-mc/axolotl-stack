@@ -122,6 +122,16 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
             false,
         )?,
     ];
+    sources.push(source_from_path(
+        "bds_creative_inventory_1_26_51",
+        "measured_creative_inventory",
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../data/measured")
+            .join(crate::creative::SOURCE),
+        Some("BDS-1.26.51;protocol-2193".into()),
+        "high",
+        false,
+    )?);
     for name in [
         "canonical_block_states.nbt",
         "block_properties_table.json",

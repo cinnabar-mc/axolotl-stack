@@ -73,7 +73,12 @@ const step = (c, player, jobs) => {
   if (job.state === 'mine') {
     const hit = events[player]?.find(([what]) => what === 'hit');
     const broken = events[player]?.find(([what]) => what === 'break');
-    if (!broken && system.currentTick - job.since < job.limit + WAIT && (there(c, job.block) || system.currentTick - job.since < 8)) return;
+    if (!broken && system.currentTick - job.since < job.limit + WAIT) {
+      // The block goes before the game says who broke it.
+      if (there(c, job.block)) return;
+      job.gone ??= system.currentTick;
+      if (system.currentTick - Math.max(job.gone, job.since + 5) < 4) return;
+    }
     c.order(player, 'stop');
     job.state = 'rest';
     job.wait = 3;
