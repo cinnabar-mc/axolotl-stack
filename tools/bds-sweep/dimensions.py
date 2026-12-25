@@ -2347,31 +2347,32 @@ def gateway(args: argparse.Namespace) -> None:
             s.cmd(f'{here} 86.5 75 -28.5 {yaw}')
             time.sleep(4)
 
-        for label, yaw in (('player-1', '-90 0'), ('player-2', '30 20')):
-            beside(yaw)
-            s.mark(label)
-            s.cmd(f'{here} 91.5 75 -28.5')
+        if args.what == 'all':
+            for label, yaw in (('player-1', '-90 0'), ('player-2', '30 20')):
+                beside(yaw)
+                s.mark(label)
+                s.cmd(f'{here} 91.5 75 -28.5')
+                time.sleep(8)
+                print(label, pose(s, f'@a[name={PLAYER}]'), flush=True)
+                s.mark(f'{label}-stay')
+                time.sleep(6)
+            out = pose(s, f'@a[name={PLAYER}]')
+            partner = next((actor for actor in args.partner), None)
+            s.mark('back')
+            s.cmd(f'{here} {partner}')
             time.sleep(8)
-            print(label, pose(s, f'@a[name={PLAYER}]'), flush=True)
-            s.mark(f'{label}-stay')
-            time.sleep(6)
-        out = pose(s, f'@a[name={PLAYER}]')
-        partner = next((actor for actor in args.partner), None)
-        s.mark('back')
-        s.cmd(f'{here} {partner}')
-        time.sleep(8)
-        print('from the partner', partner, 'to', pose(s, f'@a[name={PLAYER}]'), 'was at', out, flush=True)
-        beside()
-        s.mark('cow')
-        s.cmd(f'execute in the_end run summon cow gatecow {gate[0]} {gate[1]} {gate[2]}')
-        time.sleep(4)
-        print('cow', where(s, '@e[name=gatecow]'), flush=True)
+            print('from the partner', partner, 'to', pose(s, f'@a[name={PLAYER}]'), 'was at', out, flush=True)
+            beside()
+            s.mark('cow')
+            s.cmd(f'execute in the_end run summon cow gatecow {gate[0]} {gate[1]} {gate[2]}')
+            time.sleep(4)
+            print('cow', where(s, '@e[name=gatecow]'), flush=True)
         for number in range(3):
             beside()
             s.cmd(f'clear {PLAYER}', f'give {PLAYER} ender_pearl 16')
             time.sleep(0.7)
             s.order(PLAYER, 'select 0')
-            s.order(PLAYER, 'look -90 3')
+            s.order(PLAYER, 'look -90 16')  # under the bedrock above the gateway
             time.sleep(0.2)
             s.mark(f'pearl-{number}')
             s.order(PLAYER, 'use')
@@ -2385,38 +2386,50 @@ def shulker(args: argparse.Namespace) -> None:
     is hurt below half health, its colour, what it drops."""
     x, y, z = PLATE['the_end']
     run = IN['the_end']
+    here = f'execute as {PLAYER} in the_end run tp @s {x - 4}.5 {y + 1} {z}.5 -90 0'
+    box = '@e[type=shulker]'
     with Session('shulker', args.out, difficulty='normal') as s:
         s.cmd(*QUIET, 'gamerule naturalregeneration false')
         plates(s, height=16)
         s.join(PLAYER)
-        s.cmd(f'effect {PLAYER} resistance 100000 4 true', f'effect {PLAYER} health_boost 100000 20 true', f'effect {PLAYER} instant_health 1 20 true')
-        s.cmd(f'execute as {PLAYER} in the_end run tp @s {x - 5}.5 {y + 1} {z}.5 -90 0')
+        s.order(PLAYER, 'loading-screen off')
+        # A bay of glass, open towards the shulker: levitation would carry the player away.
+        s.cmd(f'{run}fill {x - 6} {y + 1} {z - 2} {x - 3} {y + 5} {z + 2} glass', f'{run}fill {x - 5} {y + 1} {z - 1} {x - 3} {y + 4} {z + 1} air')
+        s.cmd(f'effect {PLAYER} health_boost 100000 40 true', here, f'effect {PLAYER} instant_health 1 20 true')
         time.sleep(4)
         s.mark('shoots')
-        s.cmd(f'{run}summon shulker box {x + 3} {y + 1} {z}')
-        time.sleep(70)
-        s.mark('hurt')
-        for number in range(14):
-            s.cmd('damage @e[type=shulker] 1 entity_attack')
+        s.cmd(f'{run}summon shulker {x + 3} {y + 1} {z}')
+        time.sleep(30)
+        s.mark('alone')
+        s.cmd(f'gamemode creative {PLAYER}', f'effect {PLAYER} clear', here)
+        time.sleep(25)
+        # Hurt while shut and while open: the health of each hit is in the packets.
+        for number in range(6):
+            s.mark(f'hurt-{number}')
+            s.cmd(f'{run}damage @e[type=shulker] 2 entity_attack entity {PLAYER}')
             time.sleep(1.2)
-        print('after 14 hits', where(s, '@e[type=shulker]'), flush=True)
-        for number in range(12):
+        s.mark('low')
+        s.cmd(f'{run}damage @e[type=shulker] 18 override')
+        time.sleep(2)
+        for number in range(16):
+            before = pose(s, box)
             s.mark(f'low-{number}')
-            before = where(s, '@e[type=shulker]')
-            s.cmd('damage @e[type=shulker] 1 entity_attack')
-            time.sleep(1.2)
-            print('hurt at', before, 'then', where(s, '@e[type=shulker]'), flush=True)
+            s.cmd(f'{run}effect @e[type=shulker] instant_health 1 0 true' if number % 3 == 2 else f'{run}damage @e[type=shulker] 1 override')
+            time.sleep(1)
+            print('hurt at', before, 'then', pose(s, box), flush=True)
         s.cmd('kill @e[type=shulker]')
         time.sleep(2)
         s.mark('drops')
         for number in range(40):
             s.cmd(f'{run}loot spawn {x} {y + 1} {z + 4} loot "entities/shulker"')
-        time.sleep(3)
-        s.cmd('testfor @e[type=item]')
+        time.sleep(2)
+        s.cmd('kill @e[type=item]')
         s.mark('colours')
-        for number in range(6):
-            s.cmd(f'{run}summon shulker c{number} {x - 6 + 2 * number} {y + 1} {z + 6} minecraft:turn_{["white", "red", "black", "purple", "lime", "blue"][number]}')
-        time.sleep(4)
+        for number, colour in enumerate(('white', 'red', 'black', 'purple', 'lime', 'blue')):
+            s.mark(f'colour-{colour}')
+            s.cmd(f'{run}summon shulker {x - 6 + 2 * number} {y + 1} {z + 6} 0 0 minecraft:turn_{colour}')
+            time.sleep(0.6)
+        time.sleep(2)
         s.mark('end')
 
 
@@ -2506,6 +2519,7 @@ def main() -> int:
             command.add_argument('--world', type=Path, required=True, help='the saved world of a run of `end`')
         if run is gateway:
             command.add_argument('--partner', action='append', default=[], help='x y z of the first gateway\'s partner')
+            command.add_argument('--what', choices=['all', 'pearls'], default='all')
         if run is fight_record:
             command.add_argument('--wait', type=float, default=8, help='seconds from the last crystal to the stop')
         if run in (end, dragon):
