@@ -155,6 +155,40 @@ fn a_sniffer_digs_up_a_seed_and_remembers_the_place() {
     assert_eq!(dug(&mut a, sniffer), blocks);
 }
 
+/// It digs the block it chose. Every other block both ways is dirt, so no
+/// neighbour of a dirt block is, straight or across: a search that finds one
+/// ends in digging it, whichever way the sniffer comes.
+#[test]
+fn a_sniffer_digs_the_block_it_chose() {
+    let (stone, dirt) = (block("minecraft:stone"), block("minecraft:dirt"));
+    let is_dirt = |pos: IVec3| pos.x.rem_euclid(2) == 1 && pos.z.rem_euclid(2) == 1;
+    for seed in 10..14 {
+        let mut a = quiet(seed, move |pos| {
+            (pos.y == 64).then(|| if is_dirt(pos) { dirt } else { stone })
+        });
+        let sniffer = a.adult(SNIFFER, GROUND + DVec3::Y);
+        a.world().entity_mut(sniffer).remove::<RandomStrollGoal>();
+        a.ticks(5);
+        // Five tries mostly find no dirt: it has to scent again.
+        wait(&mut a, 800, "a search", |a| {
+            if !searching(a, sniffer) {
+                scent(a, sniffer);
+            }
+            flag(a, sniffer, actor_flags::SEARCHING)
+        });
+        wait(&mut a, 600, "the end of the search", |a| {
+            !flag(a, sniffer, actor_flags::SEARCHING)
+        });
+        assert!(flag(&mut a, sniffer, actor_flags::DIGGING), "seed {seed}");
+        let place = a.feet(sniffer);
+        wait(&mut a, 130, "a seed", |a| !dug(a, sniffer).is_empty());
+        let spot = dug(&mut a, sniffer)[0];
+        assert!(is_dirt(spot), "{spot} is stone, seed {seed}");
+        let ahead = (spot.as_dvec3() + DVec3::new(0.5, 1.0, 0.5)).distance(place);
+        assert!((1.5..=2.1).contains(&ahead), "{ahead} blocks away");
+    }
+}
+
 /// The last twenty places are remembered, the oldest goes first.
 #[test]
 fn a_sniffer_forgets_its_oldest_dig() {

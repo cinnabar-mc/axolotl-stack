@@ -265,6 +265,11 @@ pub struct SpawnEntry {
     pub above_blocks: Option<(BlockSet, i32)>,
     pub permutations: Vec<Permutation>,
     pub persistent: bool,
+    /// `minecraft:spawn_event`: fired on every member after the herd's own
+    /// events (the stray's turns one in five back into a skeleton).
+    /// Provisional: that it comes on top of `minecraft:entity_spawned`,
+    /// without which a stray would have no bow attack.
+    pub spawn_event: Option<String>,
     /// What the rule's own mob spawns as (permutations without an
     /// `entity_type`, or every member when there are no permutations).
     pub own: SpawnTarget,
@@ -443,10 +448,6 @@ fn compile_entry(
             condition.player_in_village_filter.is_some(),
             "minecraft:player_in_village_filter",
         ),
-        (
-            !condition.spawn_event.event.is_empty(),
-            "minecraft:spawn_event",
-        ),
     ] {
         if present {
             return Err(RuleError::Unimplemented(name));
@@ -540,6 +541,7 @@ fn compile_entry(
         above_blocks: (!above_set.is_empty()).then_some((above_set, above.distance)),
         permutations,
         persistent: condition.is_persistent.is_some(),
+        spawn_event: text(&condition.spawn_event.event),
         own: SpawnTarget::resolve(identifier, actor, mobs),
         blocked: None,
     };
@@ -597,8 +599,11 @@ fn compile_biome_filter(json: &serde_json::Value) -> Result<Filter, RuleError> {
     }
 }
 
+fn text(authored: &str) -> Option<String> {
+    (!authored.is_empty()).then(|| authored.to_owned())
+}
+
 fn herd(herd: &body::SpawnHerd) -> Herd {
-    let text = |s: &str| (!s.is_empty()).then(|| s.to_owned());
     Herd {
         min_size: herd.min_size,
         max_size: herd.max_size,

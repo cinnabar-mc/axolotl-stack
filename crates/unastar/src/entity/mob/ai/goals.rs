@@ -1145,9 +1145,11 @@ impl<'a> GoalContext<'a> {
             movement: WalkMovement::Walk,
             lift_height: 0.0,
         };
-        let staging = &mut self.states.staging.waypoints;
+        let staging = &mut self.states.staging;
         staging.clear();
-        staging.extend([waypoint(self.body.feet), waypoint(point)]);
+        staging
+            .waypoints
+            .extend([waypoint(self.body.feet), waypoint(point)]);
     }
 
     /// Search a path to `goal` into the staging buffer. A rider's mount does

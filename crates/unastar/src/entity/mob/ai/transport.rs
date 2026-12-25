@@ -220,7 +220,7 @@ impl GoalContext<'_> {
             return false;
         };
         if self.within_reach_of(chest) && self.sees_chest(chest) {
-            self.states.staging.waypoints.clear();
+            self.states.staging.clear();
             return true;
         }
         let place = self

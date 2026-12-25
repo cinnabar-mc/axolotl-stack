@@ -305,8 +305,8 @@ fn a_pufferfish_puffs_up_beside_a_player_and_deflates_after() {
 /// flee goal only squirts ink. Neither drifts: that alone may take it as far.
 #[test]
 fn a_hurt_squid_squirts_ink_and_flees() {
-    for flees in [true, false] {
-        let (mut a, squid) = in_pool(70, SQUID);
+    for (identifier, flees) in [(SQUID, true), (SQUID, false), (GLOW_SQUID, true)] {
+        let (mut a, squid) = in_pool(70, identifier);
         // Before its first tick, which reads its goals.
         a.world()
             .entity_mut(squid)
@@ -334,7 +334,7 @@ fn a_hurt_squid_squirts_ink_and_flees() {
         assert_eq!(
             to.distance(eye) > from.distance(eye) + 1.5,
             flees,
-            "{from} to {to}, hit from {eye}"
+            "{identifier}: {from} to {to}, hit from {eye}"
         );
     }
 }

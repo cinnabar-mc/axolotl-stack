@@ -379,7 +379,7 @@ fn spawn_cluster(
         }
         count -= 1;
     }
-    send_herd_events(world, &herd, &spawned);
+    send_herd_events(world, &herd, entry.spawn_event.as_deref(), &spawned);
     if entry.persistent {
         for &mob in &spawned {
             world.entity_mut(mob).insert(Persistent);
@@ -539,9 +539,10 @@ fn spawn_one(
 }
 
 /// `initial_event` on the first `initial_event_count` members, `event` on
-/// every member from `event_skip_count` on.
-fn send_herd_events(world: &mut World, herd: &Herd, spawned: &[Entity]) {
-    if herd.event.is_none() && herd.initial_event.is_none() {
+/// every member from `event_skip_count` on, then the rule's `spawn_event` on
+/// all of them.
+fn send_herd_events(world: &mut World, herd: &Herd, spawn_event: Option<&str>, spawned: &[Entity]) {
+    if herd.event.is_none() && herd.initial_event.is_none() && spawn_event.is_none() {
         return;
     }
     for (index, &mob) in spawned.iter().enumerate() {
@@ -553,6 +554,9 @@ fn send_herd_events(world: &mut World, herd: &Herd, spawned: &[Entity]) {
         if index >= herd.event_skip_count
             && let Some(name) = &herd.event
         {
+            fire(world, mob, name);
+        }
+        if let Some(name) = spawn_event {
             fire(world, mob, name);
         }
     }
