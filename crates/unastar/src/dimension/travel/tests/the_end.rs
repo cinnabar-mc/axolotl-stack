@@ -432,6 +432,13 @@ fn a_gateway_of_the_dragon_has_its_exit_at_once() {
         let end = worlds(room.server.ecs.world()).find(|world| Dimension::of(world) == TheEnd);
         exit(end.unwrap(), GATE).is_some()
     });
+    // Nobody is there, so its chunk goes again.
+    let out = room.end(|world| exit(world, GATE)).unwrap();
+    assert!(room.end(|world| {
+        let back = out + IVec3::Y * 9;
+        let state = world.block_at(back).unwrap();
+        world.registry().is(state, BlockId::END_GATEWAY)
+    }));
     let age = |room: &mut Room| {
         room.end(|world| {
             let actor = block_actors::read(world, GATE).unwrap();
@@ -446,12 +453,6 @@ fn a_gateway_of_the_dragon_has_its_exit_at_once() {
         room.turn();
     }
     assert_eq!(age(&mut room), 200);
-    let out = room.end(|world| exit(world, GATE)).unwrap();
-    assert!(room.end(|world| {
-        let back = out + IVec3::Y * 9;
-        let state = world.block_at(back).unwrap();
-        world.registry().is(state, BlockId::END_GATEWAY)
-    }));
 }
 
 /// A gateway saved while its beam showed, or by a server that never counted, is grown up

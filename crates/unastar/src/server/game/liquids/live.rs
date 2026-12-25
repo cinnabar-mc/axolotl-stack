@@ -702,7 +702,8 @@ mod tests {
             let mut h = Replay::new();
             let at = IVec3::new(3, -60, 0);
             h.set(at, name);
-            note_change(h.world(), at);
+            // It lies still until something beside it changes.
+            note_change(h.world(), at + IVec3::Y);
             for _ in 0..95 {
                 h.tick();
             }
