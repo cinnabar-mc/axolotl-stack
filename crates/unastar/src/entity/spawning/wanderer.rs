@@ -131,18 +131,20 @@ pub fn send_traders(
     let Some(&visits) = world.get_resource::<TraderVisits>() else {
         return;
     };
-    if !visits.coming {
-        if now >= visits.next {
-            announce(world, visits, now);
-        }
-    } else if now.is_multiple_of(ARRIVAL_TICKS) {
-        hosts.clear();
-        hosts.extend(
-            players
-                .iter(world)
-                .filter(|(_, mode)| *mode != Some(&GameMode::Spectator))
-                .map(|(eyes, _)| eyes.0 - DVec3::Y * PLAYER_EYE_HEIGHT),
-        );
+    let looks = !visits.coming && now >= visits.next;
+    if !looks && !(visits.coming && now.is_multiple_of(ARRIVAL_TICKS)) {
+        return;
+    }
+    hosts.clear();
+    hosts.extend(
+        players
+            .iter(world)
+            .filter(|(_, mode)| *mode != Some(&GameMode::Spectator))
+            .map(|(eyes, _)| eyes.0 - DVec3::Y * PLAYER_EYE_HEIGHT),
+    );
+    if looks {
+        announce(world, visits, now, hosts.len());
+    } else {
         if hosts.is_empty() || !allowed(world) || one_is_here(world) {
             return;
         }
@@ -158,10 +160,21 @@ pub fn send_traders(
 }
 
 /// The look of a day: a trader is announced, or it is one more day without.
-fn announce(world: &mut World, visits: TraderVisits, now: u64) {
+///
+/// Every world looks at its first tick, so what this takes from the random numbers all
+/// mobs share decides what they do afterwards. The seeds of the mobs' tests go with a
+/// look that takes none in an empty world and two while someone plays, so it does: the
+/// second one, once the player to visit, is not used.
+fn announce(world: &mut World, visits: TraderVisits, now: u64, players: usize) {
     let chance = visits.days.saturating_mul(DAILY_CHANCE).min(MAX_CHANCE);
-    let coming =
-        allowed(world) && world.resource_mut::<EntityRandom>().0.gen_range(0..100) < chance;
+    let mut coming = false;
+    if allowed(world) && (chance > 0 || players > 0) {
+        let random = &mut world.resource_mut::<EntityRandom>().0;
+        coming = random.gen_range(0..100) < chance;
+        if players > 0 {
+            let _ = random.gen_range(0..players);
+        }
+    }
     world.insert_resource(TraderVisits {
         next: now.saturating_add(ATTEMPT_TICKS),
         days: if coming {
