@@ -1065,16 +1065,14 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 
 | Command | Difference | Why |
 |---|---|---|
-| `/give`, `/clear`, `/setblock`, `/fill`, `/clone` | Legacy names with old block states map only for the colour families (and `/give`'s data values also for log, log2 and planks); other legacy names fail with "not implemented" | No full legacy item/block upgrade table yet |
+| Old block and item names (`unastar_data::legacy_names`) | A data value no item has answers `commands.give.item.invalid`; `/clear` does not map old names | Not measured |
 | `/give` | `PlayerHotbar` sent with `shouldselectslot=true` | Shared inventory resync |
-| `/gamemode` | `default` puts the player in the configured mode instead of keeping it on `default` | No `default` player mode |
 | `/weather` without a duration | Lasts 6000 to 18000 ticks | Not measured |
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
-| `/scoreboard` | `belowname` sends no score actor data | Not built |
 | `/tickingarea` | Areas do not keep their chunks loaded or ticking | Chunk loading follows players only |
-| `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; `/clone` copies no block-entity data; `/structure` neither turns block states with the box nor saves block entities or entities | Block update path |
+| `/clone`, `/structure` | `/clone` copies no block-entity data; `/structure` sends one `UpdateBlock` per block instead of `UpdateSubChunkBlocks`, and neither turns block states with the box nor saves block entities or entities | Not built |
 | `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
-| `/replaceitem` | The turtle helmet makes no equip sound; a mob's sounds above its feet, not at its snout | Not measured; no head offset per mob |
+| `/replaceitem` | What a mob puts on its head sounds above its feet, not at its snout | No head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
 | `/place`, `/locate` | `/place` answers only an unknown structure name; `/locate` finds no structure in flat and void worlds; placing, structure search in generated terrain and biome search answer "not implemented" | No command-driven placement; BDS's search order is not measured |

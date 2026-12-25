@@ -17,7 +17,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Blocks](#blocks) | 1477 | 0 | 199 | 679 | 432 | 167 | 84.8% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 61 | 187 | 1135 | 789 | 175 | 88.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
-| [Commands](#commands) | 82 | 0 | 37 | 7 | 37 | 1 | 54.3% |
+| [Commands](#commands) | 82 | 0 | 22 | 19 | 40 | 1 | 72.8% |
 | [Protocol](#protocol) | 231 | 83 | 37 | 54 | 41 | 16 | 44.2% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% |
 | [Gameplay systems](#gameplay-systems) | 72 | 12 | 50 | 9 | 1 | 0 | 13.9% |
@@ -71,11 +71,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Item use | lane ITEMS | 2026-10-29 | 248 |
 
-**Commands**: 0 open rows free, 37 claimed.
+**Commands**: 0 open rows free, 22 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Commands | lane COMMANDS | 2026-10-29 | 37 |
+| Commands | lane COMMANDS | 2026-10-29 | 22 |
 
 **Protocol**: 120 open rows free, 0 claimed.
 
@@ -908,33 +908,28 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| admin | 7 | 0 | 4 | 1 | 2 | 0 | 42.9% |
+| admin | 7 | 0 | 3 | 2 | 2 | 0 | 57.1% |
 | any | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% |
-| gamedirectors | 60 | 0 | 30 | 3 | 27 | 0 | 50.0% |
-| host | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% |
+| gamedirectors | 60 | 0 | 17 | 13 | 30 | 0 | 71.7% |
+| host | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
 | owner | 10 | 0 | 2 | 1 | 6 | 1 | 77.8% |
 
 ### Commands gaps
 
 **admin**
 
-- `permission`: with an XUID the answer of set is not measured (unastar prints nothing, as BDS does without one)
 - `place`: nothing is placed: jigsaw structures, jigsaw pools, features and feature rules answer a not-implemented failure
 - `script`: unastar runs no behaviour-pack scripts: diagnostics stopcapture (which writes and names a capture file on BDS) answers a not-implemented failure
 - `wsserver`: no websocket connection is made
 
 **gamedirectors**
 
-- `aimassist`: set never applies aim assist: BDS checks the camera type the client reports and unastar learns none, so it always answers unsupportedCameraType (as BDS did for the capture's client); the join does not send BDS's aim assist definitions
-- `camera`: no camera splines exist (play_spline always fails, as on BDS without any); BDS's join also sends its aim assist definitions, which unastar does not
-- `clone`: block entity data (container contents, sign text) is not cloned; legacy block names with old block states are refused; changes are sent as one UpdateBlock per block instead of UpdateSubChunkBlocks
+- `aimassist`: set never applies aim assist: BDS checks the camera type the client reports and unastar learns none, so it always answers unsupportedCameraType (as BDS did for the capture's client)
+- `clone`: block entity data (container contents, sign text) is not cloned
 - `dialogue`: no actor has the NPC component and no dialogue scenes are loaded, so open and change always answer noNpcComponent (or noTargetMatch and npcNotFound without a target)
-- `effect`: invisibility given with particles is left out of a player's visible-effects actor data, where BDS packs it like any other effect (28; crates/unastar/src/entity/effects/testdata/bds-1.26.51-effects.json, item player|invisibility)
-- 25 more partial rows with other gaps (see [commands.toml](commands.toml))
-
-**host**
-
-- `setmaxplayers`: the server list status keeps advertising the configured maximum
+- `execute`: unastar runs the overworld only: in nether and in the_end run testfor, setblock, testforblock, fill, clone, summon and if block as BDS answers where nothing is loaded (compared), and answer a not-implemented failure for every other command and for if blocks; @p and selectors without position arguments other than @s and @a are not measured there; a chain is refused past 640 subcommands where BDS 1.26.51 exits (decision 0058), so positioned, align and if block chains of 641 to about 710 that BDS still answers are refused
+- `gametest`: there is no GameTest framework (tests come from behaviour-pack scripts, which unastar does not run): every subcommand answers as BDS does for a world without tests; create answers a not-implemented failure (not measured)
+- 12 more partial rows with other gaps (see [commands.toml](commands.toml))
 
 **owner**
 
@@ -946,12 +941,32 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - /weather rain in a thunderstorm also sends 3004: `weather`
+- a bare old name in a filter is only its first variant (wool is white wool, as /clear @s wool leaves red wool alone on BDS): `clone`, `fill`, `testforblock`
+- a block is called by the key of its default state whatever state it is in: `testforblock`
+- a block that brings water into a dry place is sent with its liquid layer: `fill`
+- a block without states is placed in the state its item describes, as measured for the chest; 22 other blocks whose first state differs are not measured: `setblock`
+- a data value that names nothing answers commands.give.item.invalid: `give`
+- a found block no command can name is called tile.<name>.name: `testforblock`
+- a mob that dies keeps its scores, listed by its unique id: `scoreboard`
+- a player who follows the world default is saved as such, and takes a default that changed while it was away: `gamemode`
+- a queued function runs as who queued it, with the permission that player has by then if it is lower, and not at all once its source is gone: `schedule`
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
+- an old block name takes the states of the last game version that had it, and a state or value it never had answers the block-state error with the old name: `clone`, `fill`, `setblock`, `testforblock`
+- data values other than wool's and log's (measured) give what BDS's recipes and the 1.16 item upgrade make of them (stone 1 is granite): `give`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`
+- filtered copies a liquid layer only when it is not empty, as masked does: `clone`
+- mob heads other than the skeleton skull make the generic sound: `replaceitem`
+- nested calls share one functionCommandLimit budget and stop at depth 64: `function`
 - no_ride_change summons the ride and leaves the rider where it is: `ride`
+- set of a player with an XUID prints nothing, as BDS does for one without: `permission`
 - success and refusal messages other than the captured startRiding.failure, summonRide.notRideable and empty answers, their order and success counts: `ride`
 - the abilities of a visitor: none of the six a member has: `permission`
+- the answer of a run is commands.function.success with the number of its lines that ran, a nested /function counting as one: `function`
+- the answer of queuing a function (the captured world has none), commands.schedule.delay.functionQueued with the tick it is due: `schedule`
+- the largest area is 524288 blocks: `testforblocks`
+- the server list shows the new maximum at once: `setmaxplayers`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `me`, `tell`, `say`
+- when the targets do not fit spreadDistance apart in 10000 tries nobody moves and the answer is commands.spreadplayers.failure.players with twice maxRange over the root of the targets as the spread that fits: `spreadplayers`
 - which causes worn armour reduces, apart from entity_attack and entity_explosion, and which ones Protection does, apart from melee: `damage`
 - without a duration the weather lasts 6000 to 18000 ticks: `weather`
 

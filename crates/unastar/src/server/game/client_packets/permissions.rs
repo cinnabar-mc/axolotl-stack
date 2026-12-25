@@ -155,6 +155,9 @@ pub fn set_access(world: &mut World, player: Entity, access: Access) {
     let before = access_of(world, player);
     write_access(world, player, access);
     let lost = |ability| before.has(ability) && !access.has(ability);
+    if lost(Ability::OperatorCommands) {
+        crate::command::exec::cap_scheduled_functions(world, player);
+    }
     if lost(Ability::OpenContainers) {
         crate::server::game::inventory::close_block_window(world, player);
     }

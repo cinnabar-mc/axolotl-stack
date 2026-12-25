@@ -67,6 +67,7 @@ pub use admin::{
 };
 pub use camera::{CameraState, join_packets as camera_join_packets};
 pub(crate) use difficulty::set_difficulty;
+pub(crate) use function::cap_scheduled_functions;
 pub use function::{FunctionRegistry, run_due as run_scheduled_functions};
 pub(crate) use gamemode::follow_default_game_mode;
 pub use gamemode::set_game_mode;

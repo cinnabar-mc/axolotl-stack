@@ -28,7 +28,7 @@ pub(crate) const WRITTEN: u32 = BLOCK_UPDATE_NETWORK;
 /// Flags of a block a command clears or breaks.
 pub(crate) const CLEARED: u32 = BLOCK_UPDATE_NEIGHBOURS | BLOCK_UPDATE_NETWORK;
 /// Flags `/clone` sends every block it copied with, once all are written.
-pub(crate) const COPIED: u32 = 1 << 4 | BLOCK_UPDATE_NEIGHBOURS | BLOCK_UPDATE_NETWORK;
+pub(crate) const COPIED: u32 = (1 << 4) | BLOCK_UPDATE_NEIGHBOURS | BLOCK_UPDATE_NETWORK;
 
 /// The unique id BDS sends with a block that is synchronised with no actor.
 const NO_ACTOR: u64 = u64::MAX;
