@@ -27,6 +27,7 @@ pub mod elytra;
 pub(crate) mod explosion;
 mod falling;
 mod flower_pots;
+mod growth;
 pub mod hunger;
 mod inventory;
 pub mod item_use;

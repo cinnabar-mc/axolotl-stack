@@ -12,18 +12,19 @@
 //!   them and their neighbours (3 moist, 1 dry; a quarter for the eight
 //!   around) and halved when the same crop stands on both axes or on a
 //!   diagonal. Beetroots grow as fast as wheat.
-//! - Sugar cane and cacti age one step per random tick on the top block of
-//!   a column under three tall and grow a block at age 15.
+//! - Sugar cane ages one step per random tick on the top block of a column
+//!   under three tall and grows a block at age 15.
 //! - Farmland away from water (four blocks around, the same level or one
 //!   up) loses one moisture step per random tick and turns to dirt at 0
 //!   unless a crop stands on it; near water it is moist (7).
 //! - Grass spreads to dirt (four tries in a 3 x 5 x 3 box) where the block
-//!   above lets light through.
+//!   above lets light through; mycelium by the same rule (not measured).
 //! - Leaves waiting for their update (`update_bit`, not persistent) with
 //!   no log near them decay; with a log near they stop waiting.
 //! - Copper oxidises one stage with chance 0.0569 x (the share of nearby
 //!   copper that is not younger)^2 (x 0.75 for fresh copper); copper
 //!   younger nearby holds it back.
+//! - Every other plant grows by [`super::growth`].
 //!
 //! Crops grow and grass spreads only in light ([`CROP_MIN_LIGHT`],
 //! [`GRASS_SPREAD_MIN_LIGHT`]). BDS's fields were measured under the open sky
@@ -53,7 +54,7 @@ const MAX_PICKS: u32 = 16 * 16 * 16;
 /// block needs above it to spread. Not measured on BDS 1.26.51: both levels,
 /// where the light is read and that the sky counts undarkened (crops grow at
 /// night under the open sky) are provisional.
-const CROP_MIN_LIGHT: u8 = 9;
+pub(super) const CROP_MIN_LIGHT: u8 = 9;
 const GRASS_SPREAD_MIN_LIGHT: u8 = 9;
 
 /// A world random ticks run in: one that also knows its light.
@@ -68,7 +69,6 @@ enum Rule {
     None,
     Crop,
     Cane,
-    Cactus,
     Farmland,
     Grass,
     Leaves,
@@ -79,6 +79,8 @@ enum Rule {
     },
     /// Oxidised copper: counts as age 3 for its neighbours.
     Oxidised,
+    /// A plant of [`super::growth`].
+    Growth(super::growth::Kind),
 }
 
 struct Rules {
@@ -107,9 +109,8 @@ impl Rules {
                 } else {
                     match id {
                         "minecraft:reeds" => Rule::Cane,
-                        "minecraft:cactus" => Rule::Cactus,
                         "minecraft:farmland" => Rule::Farmland,
-                        "minecraft:grass_block" => Rule::Grass,
+                        "minecraft:grass_block" | "minecraft:mycelium" => Rule::Grass,
                         _ if id.ends_with("_leaves")
                             || id == "minecraft:azalea_leaves_flowered" =>
                         {
@@ -123,7 +124,7 @@ impl Rules {
                                     age,
                                     next: older.state_like(entry, state),
                                 }),
-                            None => Rule::None,
+                            None => super::growth::kind(entry).map_or(Rule::None, Rule::Growth),
                         },
                     }
                 };
@@ -148,25 +149,30 @@ fn rules(registry: &BlockRegistry) -> Option<&'static Rules> {
     (registry.len() == BlockRegistry::vanilla().len()).then(|| &*VANILLA)
 }
 
-fn entry(blocks: &impl BlockSource, state: u32) -> Option<&BlockEntry> {
+pub(super) fn entry(blocks: &impl BlockSource, state: u32) -> Option<&BlockEntry> {
     blocks.registry().get_by_runtime_id(state)
 }
 
-fn int(blocks: &impl BlockSource, state: u32, property: &str) -> Option<i32> {
+pub(super) fn int(blocks: &impl BlockSource, state: u32, property: &str) -> Option<i32> {
     match entry(blocks, state)?.state_value(state, property)? {
         StateValue::Int(value) => Some(value),
         _ => None,
     }
 }
 
-fn byte(blocks: &impl BlockSource, state: u32, property: &str) -> Option<bool> {
+pub(super) fn byte(blocks: &impl BlockSource, state: u32, property: &str) -> Option<bool> {
     match entry(blocks, state)?.state_value(state, property)? {
         StateValue::Byte(value) => Some(value != 0),
         _ => None,
     }
 }
 
-fn with(blocks: &impl BlockSource, state: u32, property: &str, value: StateValue) -> u32 {
+pub(super) fn with(
+    blocks: &impl BlockSource,
+    state: u32,
+    property: &str,
+    value: StateValue,
+) -> u32 {
     entry(blocks, state)
         .and_then(|entry| entry.with_state_value(state, property, value))
         .unwrap_or(state)
@@ -178,7 +184,7 @@ fn named(blocks: &impl BlockSource, pos: IVec3) -> Option<&str> {
 }
 
 /// The block type at `pos`.
-fn block_id(blocks: &impl BlockSource, pos: IVec3) -> Option<BlockId> {
+pub(super) fn block_id(blocks: &impl BlockSource, pos: IVec3) -> Option<BlockId> {
     blocks.registry().block_id(blocks.block_at(pos)?)
 }
 
@@ -186,7 +192,7 @@ fn default_state(blocks: &impl BlockSource, name: &str) -> Option<u32> {
     blocks.registry().default_state_id_by_name(name)
 }
 
-fn set<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
+pub(super) fn set<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
     world.write(pos, state);
     changed(world, pos, false);
 }
@@ -199,16 +205,17 @@ pub(crate) fn random_tick<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, r
     match rules.get(state) {
         Rule::None | Rule::Oxidised => {}
         Rule::Crop => crop(world, pos, state, rng),
-        Rule::Cane | Rule::Cactus => column(world, pos, state),
+        Rule::Cane => column(world, pos, state),
         Rule::Farmland => farmland(world, pos, state),
         Rule::Grass => grass(world, pos, rng),
         Rule::Leaves => leaves(world, pos, state),
         Rule::Copper { age, next } => copper(world, pos, age, next, rng),
+        Rule::Growth(kind) => super::growth::tick(world, pos, state, kind, rng),
     }
 }
 
 /// The growth factor of the crop at `pos` (see the module docs).
-fn growth_speed(world: &impl BlockSource, pos: IVec3, crop: BlockId) -> f32 {
+pub(super) fn growth_speed(world: &impl BlockSource, pos: IVec3, crop: BlockId) -> f32 {
     let mut f = 1.0f32;
     let below = pos - IVec3::Y;
     for dx in -1..=1 {
@@ -259,8 +266,8 @@ fn crop<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, rng: &mut impl Rng)
     }
 }
 
-/// Sugar cane and cacti: the top block of a column under three tall ages,
-/// and grows a block at age 15.
+/// Sugar cane: the top block of a column under three tall ages, and grows a
+/// block at age 15.
 fn column<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
     let above = pos + IVec3::Y;
     if block_id(world, above) != Some(BlockId::AIR) {
@@ -322,8 +329,12 @@ fn farmland<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
         return;
     }
     let above = named(world, pos + IVec3::Y).unwrap_or("minecraft:air");
-    let planted =
-        CROPS.contains(&above) || above.ends_with("_stem") || above == "minecraft:torchflower_crop";
+    let planted = CROPS.contains(&above)
+        || above.ends_with("_stem")
+        || matches!(
+            above,
+            "minecraft:torchflower_crop" | "minecraft:pitcher_crop"
+        );
     if !planted && let Some(dirt) = default_state(world, "minecraft:dirt") {
         set(world, pos, dirt);
     }
@@ -331,13 +342,14 @@ fn farmland<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
 
 /// Whether grass can be on the block at `pos`: the block above lets light
 /// through.
-fn grass_can_live(world: &impl BlockSource, pos: IVec3) -> bool {
+pub(super) fn grass_can_live(world: &impl BlockSource, pos: IVec3) -> bool {
     world
         .block_at(pos + IVec3::Y)
         .and_then(|state| entry(world, state))
         .is_none_or(|above| above.is_transparent)
 }
 
+/// Grass or mycelium: dies where it gets no light, spreads where it does.
 fn grass<T: LitTarget>(world: &mut T, pos: IVec3, rng: &mut impl Rng) {
     if !grass_can_live(world, pos) {
         if let Some(dirt) = default_state(world, "minecraft:dirt") {
@@ -348,7 +360,11 @@ fn grass<T: LitTarget>(world: &mut T, pos: IVec3, rng: &mut impl Rng) {
     if world.light_at(pos + IVec3::Y) < GRASS_SPREAD_MIN_LIGHT {
         return;
     }
-    let Some(grass) = default_state(world, "minecraft:grass_block") else {
+    let Some(grass) = world
+        .block_at(pos)
+        .and_then(|state| entry(world, state))
+        .map(|entry| entry.default_state_id)
+    else {
         return;
     };
     for _ in 0..4 {
@@ -499,7 +515,7 @@ pub(crate) fn tick_subchunk<T: LitTarget>(
 
 /// The live world: random tick changes go through the chunk store with
 /// block updates; pops break with drops.
-struct Live<'w>(&'w mut bevy_ecs::prelude::World);
+pub(super) struct Live<'w>(pub(super) &'w mut bevy_ecs::prelude::World);
 
 impl BlockSource for Live<'_> {
     fn block_at(&self, pos: IVec3) -> Option<u32> {
@@ -595,4 +611,4 @@ impl Default for RandomTickRandom {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

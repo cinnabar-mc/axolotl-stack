@@ -174,7 +174,7 @@ fn held_empty(world: &World, player: Entity) -> bool {
 }
 
 /// The identifier of what `player` holds, if anything.
-fn held_id(world: &World, player: Entity) -> Option<String> {
+pub(super) fn held_id(world: &World, player: Entity) -> Option<String> {
     use crate::entity::components::{HeldSlot, MainInventory};
     let slot = world.get::<HeldSlot>(player)?.0;
     let stack = world.get::<MainInventory>(player)?.hotbar(slot)?;
@@ -274,6 +274,9 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
         return Some(used);
     }
     let (entry, state) = entry_at(world, pos)?;
+    if let Some(used) = super::growth::harvest::used(world, player, pos, &entry, state) {
+        return Some(used);
+    }
     let id = entry.string_id.as_str();
     if entry.state_value(state, "door_hinge_bit").is_some() {
         if is_iron(&entry) {

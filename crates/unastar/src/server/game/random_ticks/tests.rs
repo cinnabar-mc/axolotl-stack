@@ -34,16 +34,16 @@ const HEIGHT: i32 = 24;
 /// A superflat world: grass at y = 0, dirt below, bedrock at -3; dense
 /// storage around the ticked sub-chunk (0..16)^3 so the millions of random
 /// picks of a field stay cheap.
-struct Field {
+pub(in crate::server::game) struct Field {
     dense: Vec<u32>,
     outside: HashMap<IVec3, u32>,
     air: u32,
     /// The light everywhere (15: the open sky the fields were measured under).
-    light: u8,
+    pub(in crate::server::game) light: u8,
 }
 
 impl Field {
-    fn new() -> Self {
+    pub(in crate::server::game) fn new() -> Self {
         let air = id("minecraft:air");
         let mut dense = vec![air; (SPAN * SPAN * HEIGHT) as usize];
         for x in 0..SPAN {
@@ -287,7 +287,7 @@ const REPLICATES: u64 = 4;
 
 /// A small fast generator (SplitMix64) for the millions of picks a field
 /// takes; seeded, so the test is deterministic.
-struct Mix(u64);
+pub(in crate::server::game) struct Mix(pub(in crate::server::game) u64);
 
 impl RngCore for Mix {
     fn next_u32(&mut self) -> u32 {
@@ -442,14 +442,11 @@ fn check_spreading_family(family: &str) {
     assert!(failures.is_empty(), "{family}:\n{}", failures.join("\n"));
 }
 
-/// Replay every field of `family` but `skip` (name prefixes, with a reason).
-fn check_family(family: &str, skip: &[(&str, &str)]) {
+/// Replay every field of `family`.
+fn check_family(family: &str) {
     let mut failures = Vec::new();
     for (index, row) in rows(family).iter().enumerate() {
         let name = row[0].to_string();
-        if skip.iter().any(|(prefix, _)| name.contains(prefix)) {
-            continue;
-        }
         let ours = run(row, index as u64 + 1);
         let theirs = measured(row);
         let tested: Vec<(usize, f64)> = theirs
@@ -478,18 +475,12 @@ fn check_family(family: &str, skip: &[(&str, &str)]) {
 
 #[test]
 fn crops_grow_like_bds() {
-    check_family("random_crops", &[]);
+    check_family("random_crops");
 }
 
 #[test]
-fn sugar_cane_grows_like_bds() {
-    check_family(
-        "random_cane",
-        &[(
-            "cactus",
-            "BDS grows cactus flowers on cacti; unastar does not",
-        )],
-    );
+fn sugar_cane_and_cacti_grow_like_bds() {
+    check_family("random_cane");
 }
 
 /// Farmland dries cell by cell, but the dirt it leaves turns to grass from
@@ -506,14 +497,14 @@ fn grass_spreads_like_bds() {
 
 #[test]
 fn leaves_decay_like_bds() {
-    check_family("random_leaves", &[]);
-    check_family("random_leaves_logs", &[]);
+    check_family("random_leaves");
+    check_family("random_leaves_logs");
 }
 
 #[test]
 fn copper_oxidises_like_bds() {
-    check_family("random_copper", &[]);
-    check_family("random_copper_more", &[]);
+    check_family("random_copper");
+    check_family("random_copper_more");
 }
 
 #[test]

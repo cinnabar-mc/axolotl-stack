@@ -207,7 +207,10 @@ fn react(blocks: &impl BlockSource, pos: IVec3, state: u32, update: Update) -> R
     if !support::stays_after(blocks, pos, entry, state, check) {
         return Reaction::Pop;
     }
-    let shaped = shape::shaped(blocks, pos, entry, state);
+    let mut shaped = shape::shaped(blocks, pos, entry, state);
+    if let Update::Neighbour { from } = update {
+        shaped = super::growth::stem_after(blocks, pos, entry, shaped, from);
+    }
     if shaped == state {
         Reaction::Keep
     } else {
