@@ -19,7 +19,8 @@
 //! provisional: over 9 blocks ours lands after 11 ticks, the slowest BDS
 //! throw after 10, as one aimed 0.3 to 0.75 above the target's feet would.)
 //! A loaded crossbow gives its arrows its enchantments as a player's does
-//! ([`ArrowEnchants`], Multishot).
+//! ([`ArrowEnchants`], Multishot). A homing projectile (the shulker's bullet)
+//! starts and flies by rules of its own (`entity::projectile::homing`).
 //!
 //! The projectile carries the shooter as its owner and the shooter's `aux_val` (a tipped arrow's potion) as `CUSTOM_DISPLAY`. The
 //! shot sounds the unnamed [`RANGED_SHOT_SOUND`] and then the shooter's own
@@ -38,7 +39,7 @@ use tracing::warn;
 use crate::entity::EntityRandom;
 use crate::entity::components::{Position, Rotation, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::mob::ai::wire_actor_id;
+use crate::entity::mob::ai::{SkullShot, wire_actor_id};
 use crate::entity::mob::components::ShooterConfig;
 use crate::entity::mob::constants::{
     CROSSBOW_SHOT_SOUND, RANGED_SHOT_CREATED_CENTRE, RANGED_SHOT_EYE_RATIO, RANGED_SHOT_FORWARD,
@@ -51,7 +52,7 @@ use crate::entity::mob::{MobKind, MobRegistry, spawn_mob_by};
 use crate::entity::projectile::enchanted::{ArrowEnchants, show_fire};
 use crate::entity::projectile::launch::set_potion;
 use crate::entity::projectile::{
-    Anchor, ArrowPotion, ProjectileConfig, ProjectileFlight, ProjectileRules, heading,
+    Anchor, ArrowPotion, ProjectileConfig, ProjectileFlight, ProjectileRules, heading, homing,
 };
 use crate::server::game::item_use::ranged::shot_yaws;
 use crate::world::rules::Difficulty;
@@ -83,7 +84,9 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
         feet,
         height,
         aim,
+        target: Some(target),
         power: config.power,
+        from: None,
     };
     let mut launched = None;
     for &yaw in yaws {
@@ -124,9 +127,66 @@ struct Muzzle {
     height: f64,
     /// The centre of the target's box.
     aim: DVec3,
+    /// Whom a homing projectile follows.
+    target: Option<Entity>,
     /// The shooter's launch speed, if it names one.
     power: Option<f64>,
+    /// Where the shot starts, instead of where the projectile's anchor says.
+    from: Option<DVec3>,
 }
+
+/// `shooter` launches `projectile` from `from` at `at` (a goal that aims by
+/// itself: the breeze's, the wither's heads), with its class's shot sound.
+pub fn shoot_from(
+    world: &mut World,
+    shooter: Entity,
+    projectile: &Arc<str>,
+    from: DVec3,
+    at: DVec3,
+) {
+    if world.get::<Dead>(shooter).is_some() {
+        return;
+    }
+    let (Some(feet), Some(height)) = (
+        world.get::<Position>(shooter).map(|p| p.0),
+        world
+            .get::<crate::entity::components::PhysicsBody>(shooter)
+            .map(|body| body.height),
+    ) else {
+        return;
+    };
+    let shot = Shot {
+        projectile: Arc::clone(projectile),
+        aux: None,
+        lose_target: false,
+    };
+    let muzzle = Muzzle {
+        feet,
+        height,
+        aim: at,
+        target: None,
+        power: None,
+        from: Some(from),
+    };
+    if launch_shot(world, shooter, &shot, &muzzle, 0.0, None).is_none() {
+        return;
+    }
+    let sound = world
+        .get::<MobKind>(shooter)
+        .and_then(|kind| kind.0.native.sounds.shot);
+    if let Some(sound) = sound {
+        play_level_sound(world, Some(shooter), from, sound, -1);
+    }
+}
+
+/// A wither's head shoots a black or a blue skull.
+pub(in crate::entity::mob) fn shoot_skull(world: &mut World, wither: Entity, skull: &SkullShot) {
+    let name = if skull.blue { BLUE_SKULL } else { BLACK_SKULL };
+    shoot_from(world, wither, &Arc::from(name), skull.from, skull.at);
+}
+
+const BLACK_SKULL: &str = "minecraft:wither_skull";
+const BLUE_SKULL: &str = "minecraft:wither_skull_dangerous";
 
 /// Launch one projectile of `shot`, turned `yaw` degrees from its target,
 /// with what the weapon's enchantments give an arrow. Returns its rules.
@@ -142,7 +202,9 @@ fn launch_shot(
         feet,
         height,
         aim,
+        target,
         power,
+        from,
     } = muzzle;
     let projectile = match create(world, &shot.projectile, feet, shooter) {
         Ok(projectile) => projectile,
@@ -176,8 +238,10 @@ fn launch_shot(
         Anchor::Middle => RANGED_SHOT_MIDDLE_RATIO,
     };
     let power = power.unwrap_or(rules.power);
-    let start = feet + forward + DVec3::Y * (height * anchor + rules.offset.y);
-    let straight = aim_direction(feet, start, aim, power, rules.gravity);
+    let start =
+        from.unwrap_or_else(|| feet + forward + DVec3::Y * (height * anchor + rules.offset.y));
+    // A shot with a start of its own leaves from there, not from the feet.
+    let straight = aim_direction(from.unwrap_or(feet), start, aim, power, rules.gravity);
     let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
     let mut direction = DVec3::new(
         straight.x * cos - straight.z * sin,
@@ -228,6 +292,11 @@ fn launch_shot(
         if flaming {
             show_fire(world, projectile, true);
         }
+    }
+    if rules.homing
+        && let Some(target) = target
+    {
+        homing::begin(world, projectile, shooter, target);
     }
     // Its first viewers see it as shot, not as it was created.
     crate::entity::mob::net::network::record_spawn_state(world, projectile, Some(false));

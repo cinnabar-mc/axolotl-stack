@@ -259,7 +259,8 @@ fn a_ghast_only_flies_where_it_fits() {
 
 /// `follow_range`: a mob whose target goal authors no `within_radius` keeps
 /// its target within its follow range (the blaze's 48, the ghast's, iron
-/// golem's and enderman's 64), one without the component within 16. (BDS
+/// golem's and enderman's 64, the dolphin's 48 and the 1,024 of the bee and the
+/// turtle), one without the component within 16. (BDS
 /// 1.26.51's enderman kept chasing a player 17 to 40 blocks away.)
 #[test]
 fn mobs_keep_their_target_within_their_follow_range() {
@@ -269,6 +270,9 @@ fn mobs_keep_their_target_within_their_follow_range() {
         (GHAST, 52.0, true),
         (IRON_GOLEM, 52.0, true),
         (ENDERMAN, 52.0, true),
+        ("minecraft:bee", 52.0, true),
+        ("minecraft:dolphin", 40.0, true),
+        ("minecraft:turtle", 52.0, true),
         (SKELETON, 24.0, false),
     ] {
         let mut a = quiet(14, Difficulty::Normal, GameMode::Creative);
@@ -622,8 +626,8 @@ fn hits_that_may_not_reflect_leave_the_projectile_alone() {
 
 /// A fireball that hits nothing is removed once it leaves the loaded chunks
 /// or the sky; one still over them flies on. An arrow, which gravity brings
-/// down, waits for its chunk however long that takes
-/// (`mob::persistence::snapshot_chunks`).
+/// down, waits for its chunk however long that takes; with a loaded chunk
+/// beside it, it is saved with that one (`mob::persistence::home_chunk`).
 #[test]
 fn a_fireball_that_misses_does_not_fly_for_ever() {
     let over = DVec3::new(0.5, 90.0, 0.5);
@@ -656,7 +660,13 @@ fn a_fireball_that_misses_does_not_fly_for_ever() {
 fn unsummonable_projectiles_have_no_attributes() {
     let mut a = quiet(13, Difficulty::Normal, GameMode::Creative);
     let registry = a.world().resource::<MobRegistry>().clone();
-    for identifier in [SMALL_FIREBALL, FIREBALL].into_iter().chain(WITHER_SKULLS) {
+    let shots = [
+        SMALL_FIREBALL,
+        FIREBALL,
+        "minecraft:dragon_fireball",
+        "minecraft:shulker_bullet",
+    ];
+    for identifier in shots.into_iter().chain(WITHER_SKULLS) {
         let archetype: &Arc<MobArchetype> = registry
             .get(identifier)
             .unwrap_or_else(|| panic!("{:?}", registry.unsupported_reason(identifier)));

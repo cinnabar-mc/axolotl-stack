@@ -113,7 +113,7 @@ pub fn seat_restored_riders(
             match loaded.get(&id) {
                 // One that may not ride any more stays on its feet.
                 Some(rider) => {
-                    let _ = mount(world, *rider, on, Boarding::Placed);
+                    let _ = mount(world, *rider, on, Boarding::Belongs);
                 }
                 None => missing.push(id),
             }

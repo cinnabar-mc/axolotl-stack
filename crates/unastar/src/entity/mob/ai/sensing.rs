@@ -1,42 +1,54 @@
-//! Line of sight: whether a mob's eye sees a point (the native sensing
-//! check behind `must_see` targets and item pickup).
+//! Line of sight: whether a mob's eye sees a point (the check behind every
+//! hit, `must_see` targets and item pickup).
+//!
+//! A block stops a line where the line meets its collision boxes, but no
+//! higher than its own cell: BDS 1.26.51's spider hits over a single fence on
+//! a line 1.2 to 1.4 up, below the 1.5 blocks that stop a body
+//! (`testdata/bds-1.26.51-melee-sight.json`). An explosion keeps the whole
+//! collision boxes (`server::game::explosion`), which nobody compared.
 
 use glam::{DVec3, IVec3};
 
 use crate::entity::systems::physics::{BlockSource, collect_block_boxes};
-use crate::registry::collision::Aabb;
+use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
 
 /// What a segment meets first along its way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sight {
-    /// No block collision box.
+    /// No block in the way.
     Clear,
-    /// A collision box of the block at this position.
+    /// The block at this position.
     Block(IVec3),
     /// An unloaded block, which blocks sight.
     Unloaded,
 }
 
-/// Whether the segment `from`–`to` passes no block collision box.
+/// Whether no block stands in the segment `from`–`to`.
 pub fn can_see(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> bool {
     first_hit(blocks, from, to) == Sight::Clear
 }
 
-/// The first block whose collision boxes the segment `from`–`to` meets:
-/// blocks are visited along the segment (voxel traversal) and each block's
-/// boxes are tested against it.
+/// The first block the segment `from`–`to` meets: blocks are visited along
+/// the segment (voxel traversal) and each block's boxes, cut off at the top
+/// of its cell, are tested against it.
 pub fn first_hit(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> Sight {
     let delta = to - from;
-    let mut boxes = Vec::new();
+    let registry = blocks.registry();
     let mut hit = Sight::Unloaded;
     let clear = segment_clear(from, to, |cell| {
-        boxes.clear();
-        if !cell_boxes(blocks, cell, &mut boxes) {
+        let Some(state) = blocks.block_at(cell) else {
             hit = Sight::Unloaded;
             return true;
+        };
+        if registry.get_by_runtime_id(state).is_none() {
+            return false;
         }
         hit = Sight::Block(cell);
-        boxes.iter().any(|b| segment_hits(from, delta, b))
+        let state = collision_state(registry, cell, state, |at| blocks.block_at(at));
+        block_collision_aabbs(state).any(|mut part| {
+            part.max.y = part.max.y.min(1.0);
+            segment_hits(from, delta, &part.offset(cell.as_dvec3()))
+        })
     });
     if clear { Sight::Clear } else { hit }
 }

@@ -1,0 +1,17 @@
+# The long run from seed 12, cut down: a player dies in a boat. Its seat has its feet
+# under the floor, and all it carried fell from there out of the world.
+format 1
+seed 12
+players Player1 Player2
+0 server /summon chest_boat chestboat 7.5 64 7.5
+0 server /give Player1 gold_ingot 12
+0 server /give Player1 dandelion 3
+0 server /give Player2 stick 1
+1 Player1 run /tp Player1 8.5 64 8.5
+1 Player2 run /tp Player2 2.5 64 2.5
+1 Player1 select 5
+2 Player1 use-on chestboat
+3 Player2 open
+4 Player2 request drop all inv:0
+10 Player1 run /kill Player1
+170 server settle

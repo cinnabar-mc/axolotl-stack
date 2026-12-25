@@ -1,0 +1,147 @@
+//! The ravager's roar (`minecraft:behavior.knockback_roar`) and what a shield
+//! does to its hit (`minecraft:ravager_blocked`).
+//!
+//! The roar hurts who is within `knockback_range` of the mob's box and passes
+//! `damage_filters`, and throws back who passes `knockback_filters`. A blocked
+//! hit pushes the one behind the shield and draws one of the reactions: half the
+//! time the ravager is stunned, and roars after that.
+//!
+//! Provisional, nothing of it is captured: the strengths scale the knockback of
+//! an ordinary hit (`KnockbackPower`), and a player nothing can hurt is not
+//! thrown either.
+
+use bevy_ecs::prelude::*;
+use glam::DVec3;
+use rand::Rng;
+use unastar_data::actor_components::body::ActorDamageCause;
+use unastar_rules::filter::Filter;
+
+use super::{Hit, hurt_mob};
+use crate::entity::components::{GameMode, PhysicsBody, Player, Position};
+use crate::entity::mob::components::KnockbackPower;
+use crate::entity::mob::components::ravager::{BlockedConfig, KnockbackRoarGoal};
+use crate::entity::mob::constants::{KNOCKBACK_RETAIN, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
+use crate::entity::mob::events::{MobFacts, fire_named};
+use crate::entity::mob::state::Dead;
+use crate::entity::player_life::hurt::{hurt_player, knock_player};
+use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
+use crate::registry::collision::Aabb;
+
+/// Push `target` away from `from`.
+fn push(world: &mut World, target: Entity, from: DVec3, power: KnockbackPower) {
+    if world.get::<Player>(target).is_some() {
+        knock_player(world, target, from, power);
+    } else {
+        super::hit::apply_knockback(world, target, from, power);
+    }
+}
+
+/// The actors whose box is within `range` of `mob`'s.
+fn around(world: &mut World, mob: Entity, feet: DVec3, range: f64) -> Vec<(Entity, bool)> {
+    let Some(body) = world.get::<PhysicsBody>(mob) else {
+        return Vec::new();
+    };
+    let reach = Aabb::from_feet(feet, body.width, body.height).inflate(DVec3::splat(range));
+    let mut actors = world.query_filtered::<(
+        Entity,
+        &Position,
+        Option<&PhysicsBody>,
+        Option<&GameMode>,
+        Has<Player>,
+    ), Without<Dead>>();
+    actors
+        .iter(world)
+        .filter(|(actor, ..)| *actor != mob)
+        .filter_map(|(actor, position, body, mode, player)| {
+            let aabb = if player {
+                if !mode.copied().unwrap_or_default().allows_damage() {
+                    return None;
+                }
+                let feet = position.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
+                Aabb::from_feet(feet, PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT)
+            } else {
+                let body = body?;
+                Aabb::from_feet(position.0, body.width, body.height)
+            };
+            reach.intersects(&aabb).then_some((actor, player))
+        })
+        .collect()
+}
+
+/// The blow of `mob`'s roar.
+pub fn roar(world: &mut World, mob: Entity) {
+    let (Some(goal), Some(feet)) = (
+        world.get::<KnockbackRoarGoal>(mob).cloned(),
+        world.get::<Position>(mob).map(|position| position.0),
+    ) else {
+        return;
+    };
+    if world.get::<Dead>(mob).is_some() {
+        return;
+    }
+    for (target, player) in around(world, mob, feet, goal.range) {
+        let passes = |world: &World, filter: &Option<Filter>| {
+            filter.as_ref().is_none_or(|filter| {
+                filter.evaluate(&MobFacts {
+                    world,
+                    entity: mob,
+                    other: Some(target),
+                })
+            })
+        };
+        let thrown = passes(world, &goal.throws);
+        if passes(world, &goal.hurts) {
+            let hit = Hit {
+                damage: goal.damage,
+                cause: ActorDamageCause::EntityAttack,
+                attacker: Some(mob),
+                by_player: false,
+                knockback_from: None,
+                knockback_power: KnockbackPower::DEFAULT,
+            };
+            if player {
+                hurt_player(world, target, &hit);
+            } else {
+                hurt_mob(world, target, hit);
+            }
+        }
+        if thrown && world.get_entity(target).is_ok() {
+            let power = KnockbackPower {
+                horizontal: goal.horizontal,
+                vertical: goal.vertical,
+                vertical_cap: goal.height_cap,
+                retain: KNOCKBACK_RETAIN,
+            };
+            push(world, target, feet, power);
+        }
+    }
+}
+
+/// `player`'s shield stopped `mob`'s hit.
+pub fn blocked(world: &mut World, mob: Entity, player: Entity) {
+    let (Some(config), Some(feet)) = (
+        world.get::<BlockedConfig>(mob).cloned(),
+        world.get::<Position>(mob).map(|position| position.0),
+    ) else {
+        return;
+    };
+    let power = KnockbackPower {
+        horizontal: config.strength,
+        ..KnockbackPower::DEFAULT
+    };
+    push(world, player, feet, power);
+    let total: u32 = config.reactions.iter().map(|(weight, _)| weight).sum();
+    if total == 0 {
+        return;
+    }
+    let mut roll = world.resource_mut::<EntityRandom>().0.gen_range(0..total);
+    for (weight, reaction) in &config.reactions {
+        if roll < *weight {
+            if let Some(event) = reaction {
+                fire_named(world, mob, event, Some(player), "ravager_blocked");
+            }
+            return;
+        }
+        roll -= weight;
+    }
+}

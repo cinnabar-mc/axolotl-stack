@@ -108,6 +108,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           cargo test -p parity
+          python3 -m unittest discover -s tools/parity-backlog -p "test_*.py"
           cargo test -p unastar-packs -p unastar-data
           # The movement differential: unastar against the committed BDS
           # traces, the known answers and the other BDS runs.

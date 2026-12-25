@@ -12,8 +12,8 @@
 //! `/inputpermission` turned off (players only).
 
 use super::parser::{Coordinate, Cursor, ErrorAt, IntRange, parse_range};
+use crate::dimension::ActorRef;
 use crate::entity::components::InputPermission;
-use bevy_ecs::prelude::*;
 use glam::DVec3;
 
 /// Which entities a selector starts from.
@@ -29,7 +29,8 @@ pub enum SelectorKind {
     AllEntities,
     /// `@s`
     Executor,
-    /// `@initiator`: the player who talked to an NPC; never set by chat commands.
+    /// `@initiator`: the player who talked to an NPC; never set by chat
+    /// commands (`CommandContext` puts it in the place of `@s`).
     Initiator,
 }
 
@@ -358,7 +359,7 @@ fn split_groups(text: &str) -> Vec<&str> {
 /// What a selector is resolved against: one row per selectable entity.
 #[derive(Debug, Clone)]
 pub struct Candidate {
-    pub entity: Entity,
+    pub actor: ActorRef,
     pub is_player: bool,
     /// Namespaced type (`minecraft:player`, `minecraft:cow`, `minecraft:item`).
     pub type_id: String,
@@ -429,9 +430,9 @@ impl Selector {
         &self,
         candidates: &[Candidate],
         origin: DVec3,
-        source: Option<Entity>,
+        source: Option<ActorRef>,
         random: &mut impl FnMut(usize) -> usize,
-    ) -> Result<Vec<Entity>, SelectorError> {
+    ) -> Result<Vec<ActorRef>, SelectorError> {
         let kind = self.kind();
         if matches!(kind, SelectorKind::AllPlayers | SelectorKind::NearestPlayer)
             && self
@@ -472,7 +473,7 @@ impl Selector {
             .iter()
             // `@a` includes dead players; every other selector skips the dead.
             .filter(|c| match kind {
-                SelectorKind::Executor => Some(c.entity) == source,
+                SelectorKind::Executor => Some(c.actor) == source,
                 SelectorKind::Initiator => false,
                 SelectorKind::AllPlayers => c.is_player,
                 SelectorKind::NearestPlayer => c.is_player && c.alive,
@@ -510,7 +511,7 @@ impl Selector {
                 }
             }
         }
-        Ok(matched.into_iter().map(|c| c.entity).collect())
+        Ok(matched.into_iter().map(|c| c.actor).collect())
     }
 
     fn matches(&self, c: &Candidate, origin: DVec3) -> bool {
@@ -640,6 +641,7 @@ fn has_item(c: &Candidate, wanted: &HasItem) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_ecs::prelude::Entity;
 
     fn parse(text: &str) -> Result<Selector, ErrorAt> {
         parse_selector(&mut Cursor::new(text))
@@ -647,7 +649,10 @@ mod tests {
 
     fn candidate(index: u32, player: bool, type_id: &str, name: &str, feet: DVec3) -> Candidate {
         Candidate {
-            entity: Entity::from_raw_u32(index).unwrap(),
+            actor: ActorRef::new(
+                crate::dimension::Dimension::Overworld,
+                Entity::from_raw_u32(index).unwrap(),
+            ),
             is_player: player,
             type_id: type_id.into(),
             name: name.into(),
@@ -697,15 +702,15 @@ mod tests {
         let candidates = world();
         let mut first = |_: usize| 0;
         let number =
-            |entity: Entity| candidates.iter().position(|c| c.entity == entity).unwrap() as u32 + 1;
+            |actor: ActorRef| candidates.iter().position(|c| c.actor == actor).unwrap() as u32 + 1;
         selector
             .resolve(
                 &candidates,
                 DVec3::ZERO,
-                Some(candidates[0].entity),
+                Some(candidates[0].actor),
                 &mut first,
             )
-            .map(|entities| entities.into_iter().map(number).collect())
+            .map(|actors| actors.into_iter().map(number).collect())
     }
 
     #[test]

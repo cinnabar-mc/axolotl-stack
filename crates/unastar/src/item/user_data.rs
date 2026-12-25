@@ -143,13 +143,12 @@ fn payload(input: &mut &[u8], kind: u8) -> Option<Option<Open>> {
     Some(None)
 }
 
-fn within_limits(mut nbt: &[u8]) -> Option<()> {
-    let input = &mut nbt;
-    let mut tags = 1;
-    let root = byte(input)?;
-    string(input)?;
+/// Step over the payload of one tag of type `kind` with all that is in it.
+/// `tags` counts every tag passed; past [`MAX_TAGS`] or [`MAX_DEPTH`] it is
+/// `None`, as for data that is cut short.
+fn step_over(input: &mut &[u8], kind: u8, tags: &mut usize) -> Option<()> {
     let mut open = Vec::new();
-    open.extend(payload(input, root)?);
+    open.extend(payload(input, kind)?);
     while let Some(top) = open.last_mut() {
         let kind = match top {
             Open::Compound => match byte(input)? {
@@ -171,8 +170,8 @@ fn within_limits(mut nbt: &[u8]) -> Option<()> {
                 *kind
             }
         };
-        tags += 1;
-        if tags > MAX_TAGS {
+        *tags += 1;
+        if *tags > MAX_TAGS {
             return None;
         }
         if let Some(inner) = payload(input, kind)? {
@@ -183,6 +182,63 @@ fn within_limits(mut nbt: &[u8]) -> Option<()> {
         }
     }
     Some(())
+}
+
+fn within_limits(mut nbt: &[u8]) -> Option<()> {
+    let input = &mut nbt;
+    let root = byte(input)?;
+    string(input)?;
+    step_over(input, root, &mut 1)
+}
+
+/// User data whose NBT is that of `buffer` without its top-level entry `hidden`
+/// and with the `Int` entry `name` set to `value`, or gone without one. Copies
+/// the other entries as they are, without decoding them. `None` when `buffer`'s
+/// NBT is not whole or is no compound.
+pub(super) fn with_int(
+    buffer: &[u8],
+    hidden: &str,
+    name: &str,
+    value: Option<i32>,
+) -> Option<Bytes> {
+    let (entries, tail) = match buffer {
+        [0xff, 0xff, 1, 10, nbt @ ..] => {
+            let mut rest = nbt;
+            string(&mut rest)?;
+            let mut entries = Vec::new();
+            loop {
+                let entry = rest;
+                let kind = byte(&mut rest)?;
+                if kind == 0 {
+                    break;
+                }
+                let key = rest;
+                string(&mut rest)?;
+                let key = &key[2..key.len() - rest.len()];
+                step_over(&mut rest, kind, &mut 1)?;
+                if key != name.as_bytes() && key != hidden.as_bytes() {
+                    entries.extend_from_slice(&entry[..entry.len() - rest.len()]);
+                }
+            }
+            (entries, rest)
+        }
+        [0, 0, tail @ ..] => (Vec::new(), tail),
+        [] => (Vec::new(), &DEFAULT[2..]),
+        _ => return None,
+    };
+    let len = u16::try_from(name.len()).ok()?;
+    let mut out = Vec::with_capacity(entries.len() + tail.len() + name.len() + 16);
+    out.extend_from_slice(&[0xff, 0xff, 1, 10, 0, 0]);
+    if let Some(value) = value {
+        out.push(3);
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out.extend_from_slice(&entries);
+    out.push(0);
+    out.extend_from_slice(tail);
+    Some(out.into())
 }
 
 #[cfg(test)]
@@ -234,6 +290,48 @@ mod tests {
     fn default_user_data_matches_bds() {
         assert_eq!(network_user_data("minecraft:oak_planks", None)[..], [0; 10]);
         assert_eq!(network_user_data(SHIELD, None)[..], [0; 18]);
+    }
+
+    /// The other entries and what follows the NBT stay byte for byte.
+    #[test]
+    fn an_entry_is_hidden_and_an_int_set_without_decoding() {
+        let entry = |kind: u8, name: &str, value: &[u8]| {
+            let mut out = vec![kind, name.len() as u8, 0];
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(value);
+            out
+        };
+        let whole = |entries: &[Vec<u8>]| {
+            let mut out = vec![0xff, 0xff, 1, 10, 0, 0];
+            out.extend(entries.concat());
+            out.push(0);
+            out.extend([7; 8]);
+            out
+        };
+        // A list of two empty compounds, one of them with a list inside.
+        let mut held = vec![10, 2, 0, 0, 0, 0];
+        held.extend(entry(9, "l", &[1, 1, 0, 0, 0, 9]));
+        held.push(0);
+        let (list, name) = (entry(9, "held", &held), entry(8, "name", &[1, 0, b'x']));
+        let stored = whole(&[list, name.clone(), entry(3, "id", &[5, 0, 0, 0])]);
+        let shown = with_int(&stored, "held", "id", Some(9)).unwrap();
+        assert_eq!(
+            shown[..],
+            whole(&[entry(3, "id", &[9, 0, 0, 0]), name.clone()])
+        );
+        assert_eq!(
+            with_int(&stored, "held", "id", None).unwrap()[..],
+            whole(&[name])
+        );
+        let fresh = with_int(&[0; 10], "held", "id", Some(1)).unwrap();
+        assert_eq!(fresh[fresh.len() - 8..], [0; 8]);
+        assert!(super::fits(&fresh, 64));
+        for cut in 3..stored.len() - 9 {
+            assert!(
+                with_int(&stored[..cut], "held", "id", Some(9)).is_none(),
+                "{cut}"
+            );
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@ use jolyne::{JolyneError, WorldTemplate};
 use p384::SecretKey;
 
 use crate::config::{PlayerDataStore, SpawnLocation, UnastarConfig};
+use crate::dimension::Dimension;
 use crate::storage::{PlayerData, PlayerProvider, StorageError, StorageResult};
 
 /// Why a join sequence stopped. The client has been sent a disconnect.
@@ -60,6 +61,7 @@ pub struct JoinWorld<'a> {
 pub struct AcceptedJoin {
     pub play: ServerPlayStream,
     pub identity: ValidatedIdentity,
+    pub dimension: Dimension,
     pub position: Vec3,
     pub saved_data: Option<PlayerData>,
     /// The enchanting seed sent in StartGame.
@@ -125,8 +127,8 @@ pub async fn accept_join_sequence(
     // 4. Resource packs (from the listener config)
     let start_game_state = reasoned(packs.negotiate_packs()).await?;
 
-    // 5. The account first: until the session that has it was saved, its
-    // record is not what the player carries.
+    // 5. The account first: while another session has it, no record is what
+    // the player carries.
     let Some(lease) = world.roster.lease(session_id, identity.uuid()) else {
         let _ = start_game_state
             .disconnect(
@@ -138,7 +140,9 @@ pub async fn accept_join_sequence(
     };
     // Then the spawn, before StartGame.
     let uuid = identity.uuid().to_string();
-    let mut saved_data = match load_player_data(player_provider, Some(&uuid)).await {
+    let left = lease.left_behind();
+    let mut saved_data = match player_data(left.as_deref(), player_provider, identity.uuid()).await
+    {
         Ok(saved) => saved,
         Err(error) => {
             tracing::warn!(
@@ -158,13 +162,18 @@ pub async fn accept_join_sequence(
             return Err(JoinError::SavedPlayerData(error));
         }
     };
-    let spawn = resolve_spawn_in_world(
+    let world_spawn = world.state.world_spawn();
+    let JoinPlace {
+        dimension,
+        location: spawn,
+    } = resolve_join_place(
         config,
         Some(&uuid),
         world.template,
         player_data_store,
-        saved_data.as_ref(),
-        world.state.world_spawn(),
+        // Without a player database it still comes back where it left.
+        saved_data.as_ref().or(left.as_deref()),
+        world_spawn,
     )
     .await;
     if let Some(saved) = &mut saved_data {
@@ -183,6 +192,7 @@ pub async fn accept_join_sequence(
     let mut join_params = world.template.to_join_params(session_id as i64);
     join_params.max_chunk_radius = Some(config.server.max_chunk_radius);
     join_params.start_game.position = initial_position.clone();
+    join_params.start_game.settings.spawn_settings.dimension = dimension.wire();
     // The seed the player's enchanting offers are drawn from: BDS sends it to
     // the client here (the enchanting captures' offers follow from it).
     let enchanting_seed = saved_data
@@ -195,30 +205,34 @@ pub async fn accept_join_sequence(
     world.state.apply(&mut join_params.start_game);
     // The player's game mode travels in StartGame only: BDS sends no
     // SetPlayerGameType during the join.
-    join_params.start_game.game_type =
-        crate::server::game::join::game_type(config.server.default_gamemode);
-    if let Some(saved) = &saved_data {
-        join_params.start_game.game_type = match saved.game_mode {
-            0 => jolyne::valentine::EnumsGameType::Survival,
-            1 => jolyne::valentine::EnumsGameType::Creative,
-            2 => jolyne::valentine::EnumsGameType::Adventure,
-            6 => jolyne::valentine::EnumsGameType::Spectator,
-            _ => unreachable!("player state validated on load"),
-        };
-    }
+    // Their own, then the default an operator chose, then the configured one.
+    join_params.start_game.game_type = crate::server::game::join::game_type(
+        saved_data
+            .as_ref()
+            .and_then(|saved| crate::server::game::join::own_game_mode(saved.game_mode))
+            .or_else(|| world.state.default_game_mode())
+            .unwrap_or(config.server.default_gamemode),
+    );
     // The world spawn when one is set (BDS sends it even to a player who
-    // spawns elsewhere), else where this player spawns.
-    join_params.start_game.settings.default_spawn_block_position = match world.state.world_spawn() {
-        Some(block) => BlockPos {
-            x: block.x,
-            y: block.y,
-            z: block.z,
-        },
-        None => BlockPos {
-            x: spawn.x.floor() as i32,
-            y: spawn.y.floor() as i32,
-            z: spawn.z.floor() as i32,
-        },
+    // spawns elsewhere), else where this player spawns, or would in the home
+    // dimension.
+    let world_spawn = match world_spawn {
+        Some(block) => block,
+        None => {
+            let place = if dimension.wire() == config.world.dimension {
+                spawn
+            } else {
+                resolve_spawn_location(config, None, world.template, player_data_store, None).await
+            };
+            glam::Vec3::new(place.x, place.y, place.z)
+                .floor()
+                .as_ivec3()
+        }
+    };
+    join_params.start_game.settings.default_spawn_block_position = BlockPos {
+        x: world_spawn.x,
+        y: world_spawn.y,
+        z: world_spawn.z,
     };
     join_params.start_game.rotation = Vec2 {
         x: spawn.pitch,
@@ -270,6 +284,7 @@ pub async fn accept_join_sequence(
     Ok(AcceptedJoin {
         play,
         identity,
+        dimension,
         position: initial_position,
         saved_data,
         enchanting_seed,
@@ -277,6 +292,23 @@ pub async fn accept_join_sequence(
         reservation,
         lease,
     })
+}
+
+/// What a joining player carries: what its account `left` with while no save has
+/// written that yet, else its stored record ([`load_player_data`]). Without a
+/// player database everybody starts afresh.
+pub async fn player_data(
+    left: Option<&PlayerData>,
+    provider: Option<&dyn PlayerProvider>,
+    uuid: uuid::Uuid,
+) -> StorageResult<Option<PlayerData>> {
+    match left {
+        Some(left) if provider.is_some() => {
+            left.validate(uuid)?;
+            Ok(Some(left.clone()))
+        }
+        _ => load_player_data(provider, Some(&uuid.to_string())).await,
+    }
 }
 
 /// Load validated player state once, before StartGame and ECS spawning.
@@ -313,6 +345,13 @@ pub async fn load_player_data(
     }
 }
 
+/// Where a player joins.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JoinPlace {
+    pub dimension: Dimension,
+    pub location: SpawnLocation,
+}
+
 /// Resolves the spawn location for a player based on config rules.
 ///
 /// IMPORTANT: This function trusts user-configured spawn locations directly. Without a
@@ -325,26 +364,33 @@ pub async fn resolve_spawn_location(
     player_data_store: &PlayerDataStore,
     saved_data: Option<&PlayerData>,
 ) -> SpawnLocation {
-    resolve_spawn_in_world(config, uuid, template, player_data_store, saved_data, None).await
+    resolve_join_place(config, uuid, template, player_data_store, saved_data, None)
+        .await
+        .location
 }
 
 /// [`resolve_spawn_location`] in a world whose spawn a command set or the
 /// level data holds (`world_spawn`, a block): a player no rule places
 /// (previous position, `always_at_location`) spawns standing in it, before
 /// any fallback location or the generator's spawn.
-pub async fn resolve_spawn_in_world(
+///
+/// Only the previous position can be outside of the home dimension. The rule
+/// does not answer when the server does not run the dimension it names (any
+/// more), so the player spawns at home.
+pub async fn resolve_join_place(
     config: &UnastarConfig,
     uuid: Option<&str>,
     template: &WorldTemplate,
     player_data_store: &PlayerDataStore,
     saved_data: Option<&PlayerData>,
     world_spawn: Option<glam::IVec3>,
-) -> SpawnLocation {
-    let world_dimension = template
-        .start_game_template
-        .settings
-        .spawn_settings
-        .dimension;
+) -> JoinPlace {
+    let runs = config.world.runs();
+    let run = |wire: i32| runs.iter().copied().find(|runs| runs.wire() == wire);
+    let at_home = |location| JoinPlace {
+        dimension: runs[0],
+        location,
+    };
 
     let mut last_position = None;
     if config.spawn_rules.iter().any(|rule| rule.previous_position)
@@ -362,49 +408,56 @@ pub async fn resolve_spawn_in_world(
         // Check for previous position first if enabled
         if rule.previous_position {
             if let Some(saved) = saved_data
-                && saved.dimension == world_dimension
+                && let Some(dimension) = run(saved.dimension)
                 && let Some([x, y, z]) = saved.place()
             {
-                return SpawnLocation {
+                let location = SpawnLocation {
                     x: x as f32,
                     y: y as f32,
                     z: z as f32,
                     yaw: saved.rotation[0],
                     pitch: saved.rotation[1],
                 };
+                return JoinPlace {
+                    dimension,
+                    location,
+                };
             }
             // A record that lost its position answers for the file too: the
             // two are saved together.
             if let Some(last) = &last_position
-                && last.dimension == world_dimension
+                && let Some(dimension) = run(last.dimension)
                 && saved_data.is_none_or(|saved| saved.place().is_some())
                 && last.location.is_finite()
             {
-                return last.location;
+                return JoinPlace {
+                    dimension,
+                    location: last.location,
+                };
             }
         }
         // Use configured location directly (trust the user's config)
         if rule.always_at_location
             && let Some(location) = rule.location
         {
-            return location;
+            return at_home(location);
         }
     }
 
     if let Some(block) = world_spawn {
         let at = crate::world::level_data::standing_in(block);
-        return SpawnLocation {
+        return at_home(SpawnLocation {
             x: at.x as f32,
             y: at.y as f32,
             z: at.z as f32,
             yaw: 0.0,
             pitch: 0.0,
-        };
+        });
     }
 
     // Fallback: if any rule has a location, use it directly
     if let Some(location) = config.spawn_rules.iter().find_map(|r| r.location) {
-        return location;
+        return at_home(location);
     }
 
     // Final fallback: template spawn (flat/void) or the generator's spawn search
@@ -414,22 +467,22 @@ pub async fn resolve_spawn_in_world(
         let spawn = tokio::task::spawn_blocking(move || generator.spawn(bounds))
             .await
             .expect("spawn search panicked");
-        return SpawnLocation {
+        return at_home(SpawnLocation {
             x: spawn.x as f32 + 0.5,
             y: spawn.y as f32,
             z: spawn.z as f32 + 0.5,
             yaw: 0.0,
             pitch: 0.0,
-        };
+        });
     }
 
-    SpawnLocation {
+    at_home(SpawnLocation {
         x: template.start_game_template.position.x,
         y: template.start_game_template.position.y,
         z: template.start_game_template.position.z,
         yaw: template.start_game_template.rotation.y,
         pitch: template.start_game_template.rotation.x,
-    }
+    })
 }
 
 /// Convert a spawn location to a DVec3 position.
@@ -511,22 +564,73 @@ mod tests {
         store: &PlayerDataStore,
         saved_data: Option<&PlayerData>,
     ) -> f32 {
+        let world = crate::world::WorldConfig::void_spawn_platform(1);
+        let place = resolve_in(world, rules, store, saved_data).await;
+        assert_eq!(place.dimension, Dimension::Overworld);
+        place.location.x
+    }
+
+    async fn resolve_in(
+        world: crate::world::WorldConfig,
+        rules: Vec<SpawnRule>,
+        store: &PlayerDataStore,
+        saved_data: Option<&PlayerData>,
+    ) -> JoinPlace {
         let config = UnastarConfig {
-            world: crate::world::WorldConfig::void_spawn_platform(1),
+            world,
             spawn_rules: rules,
             ..UnastarConfig::default()
         };
         let template = WorldTemplate::default();
-        resolve_spawn_location(&config, Some(UUID), &template, store, saved_data)
-            .await
-            .x
+        resolve_join_place(&config, Some(UUID), &template, store, saved_data, None).await
+    }
+
+    /// The previous position counts in every dimension the server runs, from
+    /// the record and from the last-position file, and in no other.
+    #[tokio::test]
+    async fn a_player_joins_in_the_dimension_it_left_if_the_server_runs_it() {
+        let store = Store::new("dimensions");
+        let all = crate::world::WorldConfig::void_spawn_platform(1);
+        let without_the_nether = crate::world::WorldConfig {
+            nether: Some(crate::world::OtherDimensionConfig {
+                enabled: false,
+                ..Default::default()
+            }),
+            ..all
+        };
+        let only_the_end = crate::world::WorldConfig {
+            dimension: 2,
+            ..all
+        };
+        let rules = || vec![previous(), fixed(1.0)];
+        let in_the_nether = saved(44.0, 1);
+        for (world, expected) in [
+            (all, (Dimension::Nether, 44.0)),
+            (without_the_nether, (Dimension::Overworld, 1.0)),
+            (only_the_end, (Dimension::TheEnd, 1.0)),
+        ] {
+            let record = resolve_in(world, rules(), &store.0, Some(&in_the_nether)).await;
+            assert_eq!((record.dimension, record.location.x), expected, "{world:?}");
+        }
+
+        let last = PlayerLastPosition {
+            dimension: 1,
+            location: at(55.0),
+        };
+        store.0.save_last_position(UUID, &last).await.unwrap();
+        for (world, expected) in [
+            (all, (Dimension::Nether, 55.0)),
+            (without_the_nether, (Dimension::Overworld, 1.0)),
+        ] {
+            let file = resolve_in(world, rules(), &store.0, None).await;
+            assert_eq!((file.dimension, file.location.x), expected, "{world:?}");
+        }
     }
 
     #[tokio::test]
     async fn spawn_rules_are_evaluated_top_to_bottom() {
         let store = Store::new("order");
         let in_world = saved(33.25, 0);
-        let other_dimension = saved(44.0, 1);
 
         // The saved record answers the previous-position rule...
         assert_eq!(
@@ -536,16 +640,6 @@ mod tests {
         // ...but only when listed before a fixed rule.
         assert_eq!(
             resolve(vec![fixed(1.0), previous()], &store.0, Some(&in_world)).await,
-            1.0
-        );
-        // A record from another dimension is skipped; the next rule answers.
-        assert_eq!(
-            resolve(
-                vec![previous(), fixed(1.0), fixed(2.0)],
-                &store.0,
-                Some(&other_dimension)
-            )
-            .await,
             1.0
         );
 

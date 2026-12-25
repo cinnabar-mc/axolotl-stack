@@ -38,6 +38,7 @@ pub mod melee;
 pub mod molang;
 pub mod movement;
 pub mod plants;
+pub mod trade;
 
 use std::fmt;
 

@@ -16,6 +16,14 @@
 //! field's published meaning, checked as Java Edition's ghast does, one block
 //! at a time.
 //!
+//! The happy ghast authors three more, read as published and as Java Edition's
+//! happy ghast does them (provisional). `navigate_around_surface`: a point with
+//! no solid block within the surface distances along the axes is drawn below
+//! the mob instead of above it, so one far up comes down.
+//! `additional_collision_buffer`: a block of room around the mob's box at the
+//! point. `use_home_position_restriction`: the point is within
+//! `minecraft:home`'s radius, or nearer home than the mob is.
+//!
 //! The control pushes the mob by its movement speed straight at the point,
 //! from its feet before the move, on every tick it has one:
 //! `v += speed × (point − feet) / |point − feet|`, walls and floors
@@ -119,6 +127,11 @@ impl FlyState {
         Flight { yaw, velocity }
     }
 
+    /// Fly at `point` this tick.
+    pub(super) fn fly_at(&mut self, point: DVec3) {
+        self.wanted = Some(point);
+    }
+
     /// Whether the vex's control has no course.
     pub fn idle(&self) -> bool {
         self.course.is_none()
@@ -161,7 +174,7 @@ impl FlyState {
 
 /// Whether `block` has a collision box; `None` when its chunk is not
 /// loaded. Above and below the world the block is air.
-pub(super) fn solid(blocks: &impl BlockSource, block: IVec3) -> Option<bool> {
+pub(crate) fn solid(blocks: &impl BlockSource, block: IVec3) -> Option<bool> {
     blocks
         .block_at(block)
         .map(|id| block_collision_aabbs(id).next().is_some())
@@ -183,6 +196,22 @@ fn reaches(blocks: &impl BlockSource, body: Aabb, offset: DVec3) -> bool {
     })
 }
 
+/// Whether a solid block is within `xz` blocks of `point` on x or z, or within
+/// `y` above or below it.
+fn near_surface(blocks: &impl BlockSource, point: DVec3, (xz, y): (i32, i32)) -> bool {
+    let cell = point.floor().as_ivec3();
+    [
+        (IVec3::X, xz),
+        (IVec3::NEG_X, xz),
+        (IVec3::Z, xz),
+        (IVec3::NEG_Z, xz),
+        (IVec3::Y, y),
+        (IVec3::NEG_Y, y),
+    ]
+    .into_iter()
+    .any(|(way, reach)| (1..=reach).any(|step| solid(blocks, cell + way * step) == Some(true)))
+}
+
 impl GoalContext<'_> {
     pub(super) fn float_wander_can_start(&self) -> bool {
         self.config::<FloatWanderGoal>().is_some()
@@ -198,27 +227,40 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<FloatWanderGoal>() else {
             return;
         };
-        let feet = self.body.feet;
-        let body = self.aabb();
+        if self.states.fly.ticks_left == 0 {
+            self.states.fly.ticks_left = goal.duration(self.rng.r#gen::<f32>());
+            self.states.fly.point = None;
+        }
+        if self.states.fly.point.is_none() {
+            self.states.fly.point = self.draw_float_point(goal);
+        }
         let state = &mut self.states.fly;
-        if state.ticks_left == 0 {
-            state.ticks_left = goal.duration(self.rng.r#gen::<f32>());
-            state.point = None;
-        }
-        if state.point.is_none() {
-            let offset = DVec3::new(
-                self.rng.gen_range(-goal.xz_dist..goal.xz_dist),
-                goal.y_offset + self.rng.gen_range(-goal.y_dist..goal.y_dist),
-                self.rng.gen_range(-goal.xz_dist..goal.xz_dist),
-            );
-            let point = feet + offset;
-            if !blocked(self.world, point)
-                && (!goal.must_reach || reaches(self.world, body, offset))
-            {
-                state.point = Some(point);
-            }
-        }
         state.wanted = state.point;
         state.ticks_left -= 1;
+    }
+
+    /// A point around the mob, if the one drawn is one it may fly to.
+    fn draw_float_point(&mut self, goal: &FloatWanderGoal) -> Option<DVec3> {
+        let (feet, body) = (self.body.feet, self.aabb());
+        let mut offset = DVec3::new(
+            self.rng.gen_range(-goal.xz_dist..goal.xz_dist),
+            goal.y_offset + self.rng.gen_range(-goal.y_dist..goal.y_dist),
+            self.rng.gen_range(-goal.xz_dist..goal.xz_dist),
+        );
+        if let Some(reach) = goal.near_surface
+            && !near_surface(self.world, feet + offset, reach)
+        {
+            offset.y = -offset.y.abs();
+        }
+        let point = feet + offset;
+        let roomy = |buffer: f64| {
+            let there = body.offset(offset).inflate(DVec3::splat(buffer));
+            !collides_with_blocks(self.world, there)
+        };
+        (!blocked(self.world, point)
+            && (!goal.keeps_home || self.within_home(point, false))
+            && goal.buffer.is_none_or(roomy)
+            && (!goal.must_reach || reaches(self.world, body, offset)))
+        .then_some(point)
     }
 }

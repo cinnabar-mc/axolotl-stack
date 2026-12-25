@@ -1,7 +1,9 @@
 //! Target triggers: `minecraft:on_target_acquired` and
 //! `minecraft:on_target_escape`; and the hurt triggers `minecraft:on_hurt` and
 //! `minecraft:on_hurt_by_player`, fired by `mob::combat::hurt_mob` on a mob
-//! that lives through a hit, with the attacker as `other`.
+//! that lives through a hit, with the attacker as `other`; and the triggers of
+//! the ender dragon, `minecraft:on_death`, `minecraft:on_start_landing` and
+//! `minecraft:on_start_takeoff` (`entity::dragon`).
 //!
 //! The target goals (`mob::ai::targeting`) decide the mob's target; when the
 //! target they mirror to `AttackTarget` changes to a new actor the mob fires
@@ -64,6 +66,19 @@ pub struct OnHurt(pub TargetTrigger);
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct OnHurtByPlayer(pub TargetTrigger);
 
+/// `minecraft:on_death`: fired as the mob's death begins. Only the ender
+/// dragon's outlives it.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct OnDeath(pub TargetTrigger);
+
+/// `minecraft:on_start_landing`: fired as the ender dragon comes down to perch.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct OnStartLanding(pub TargetTrigger);
+
+/// `minecraft:on_start_takeoff`: fired as it leaves its perch.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct OnStartTakeoff(pub TargetTrigger);
+
 fn trigger(
     event: String,
     filters: Option<&unastar_data::actor_components::FilterJson>,
@@ -99,6 +114,15 @@ pub fn register_component_kinds(
     })?;
     insert(builder, |b: body::OnHurtByPlayer| {
         trigger(b.event, b.filters.as_ref(), b.target).map(OnHurtByPlayer)
+    })?;
+    insert(builder, |b: body::OnDeath| {
+        trigger(b.event, b.filters.as_ref(), b.target).map(OnDeath)
+    })?;
+    insert(builder, |b: body::OnStartLanding| {
+        trigger(b.event, b.filters.as_ref(), b.target).map(OnStartLanding)
+    })?;
+    insert(builder, |b: body::OnStartTakeoff| {
+        trigger(b.event, b.filters.as_ref(), b.target).map(OnStartTakeoff)
     })?;
     insert(builder, |b: body::OnFriendlyAnger| {
         trigger(b.event, b.filters.as_ref(), b.target).map(OnFriendlyAnger)

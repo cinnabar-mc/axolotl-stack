@@ -5,7 +5,10 @@
 //! biome; [`natural_spawning`] is the spawn cycle (see `cycle.rs` for the
 //! cycle, the world-generation pass and how brightness is derived), and
 //! `spawn_check.rs` the check each mob's native class runs at its spawn
-//! position.
+//! position. [`insomnia`] sends phantoms to players who do not sleep,
+//! [`wanderer`] the wandering trader; [`delayed`] has the rules with a clock of
+//! their own, the pillager patrols. Monster spawners ([`spawner`]) and Nether
+//! portals ([`portal`]) bring mobs of their own.
 //!
 //! Population caps count the mobs of each `population_control` category in
 //! the 9 × 9 chunks around the spawning chunk, separately for mobs the cycle
@@ -15,10 +18,15 @@
 //! `minecraft:is_persistent`), so they despawn like any other.
 
 mod cycle;
+pub mod delayed;
+pub mod insomnia;
+pub mod portal;
 mod position;
 pub mod rules;
 pub mod slime_chunk;
 pub mod spawn_check;
+pub mod spawner;
+pub mod wanderer;
 
 #[cfg(test)]
 mod tests;
@@ -100,5 +108,8 @@ pub fn install(world: &mut World) {
          (reasons at debug level)",
         active.len()
     );
+    world.insert_resource(insomnia::InsomniaClock::compile(&rules));
     world.insert_resource(rules);
+    world.init_resource::<delayed::DelayClocks>();
+    world.init_resource::<wanderer::TraderVisits>();
 }

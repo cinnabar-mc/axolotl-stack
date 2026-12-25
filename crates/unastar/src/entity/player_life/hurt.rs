@@ -34,9 +34,9 @@
 //! viewers. A killing hit sends neither: the death event is all the
 //! clients see of it (BDS 1.26.51: the drowning death of
 //! `testdata/bds-1.26.51-breath.json` and the slime kill of
-//! `testdata/bds-1.26.51-player-data.json`). A player's melee hit also sends
-//! `SetLastHurtBy` first and its particles last, a killing one too
-//! ([`super::pvp`]).
+//! `testdata/bds-1.26.51-player-data.json`). Before the push `SetLastHurtBy`
+//! names the type of the attacker, if there is one; a player's melee hit sends
+//! its particles last. A killing hit sends both too ([`super::pvp`]).
 //! The health change reaches the client through
 //! `server::game::attributes::sync_player_attributes`; at zero health the player dies
 //! (`death`).
@@ -62,11 +62,14 @@ use crate::entity::EntityRandom;
 use crate::entity::components::{
     ArmourInventory, GameMode, Health, Player, PlayerInput, Position, RuntimeEntityId,
 };
+use crate::entity::mob::MobKind;
 use crate::entity::mob::attributes::KnockbackResistance;
 use crate::entity::mob::combat::{Hit, HurtTimer, enchant_armour, knockback_velocity};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{HURT_TICKS, LIVING_GRAVITY, LIVING_VERTICAL_DRAG};
 use crate::entity::mob::state::LastHurt;
+use crate::entity::wire_type::wire_type;
+use crate::server::game::vibration::{GameEvent, by_actor};
 use crate::world::rules::{Difficulty, GameRules};
 
 /// Apply `hit` to `player`; returns the health actually removed (0 when the
@@ -137,6 +140,8 @@ pub struct PlayerHit {
     pub enchanted: bool,
     /// The fall a landing ends (death messages).
     pub fall_distance: Option<f64>,
+    /// The explosion of a bed or a respawn anchor (death messages).
+    pub by_bed: bool,
     /// A player's melee hit: the victim and its viewers get
     /// `SetLastHurtBy` (player) before the push.
     pub by_player_hit: bool,
@@ -147,6 +152,8 @@ pub struct PlayerHit {
     pub breach: u8,
     /// The hit goes through a raised shield (a Piercing arrow).
     pub ignores_shield: bool,
+    /// Nothing worn, no effect and no absorption takes a share ([`Hit::kill`]).
+    pub whole: bool,
 }
 
 /// Whether `player` would block `hit` with its shield
@@ -163,6 +170,7 @@ fn incoming_damage(world: &World, player: Entity, hit: &Hit) -> Option<f32> {
     if hit.damage < 0.0
         || world.get::<Player>(player).is_none()
         || world.get::<Dead>(player).is_some()
+        || crate::dimension::travel::exchange::protected(world, player)
     {
         return None;
     }
@@ -191,8 +199,10 @@ fn incoming_damage(world: &World, player: Entity, hit: &Hit) -> Option<f32> {
         return None;
     }
     if hit.attacker.is_some() && !hit.by_player {
+        // Peaceful spares the player what a mob deals. A hit that deals nothing
+        // to begin with still lands: a creeper in water knocks back.
         let scaled = scale_for_difficulty(*world.resource::<Difficulty>(), hit.damage);
-        (scaled > 0.0).then_some(scaled)
+        (scaled > 0.0 || hit.damage <= 0.0).then_some(scaled)
     } else {
         Some(hit.damage)
     }
@@ -205,7 +215,7 @@ pub(crate) fn apply_player_hit(
     hit: &Hit,
     extras: PlayerHit,
 ) -> Taken {
-    let fall_distance = extras.fall_distance;
+    let (fall_distance, by_bed) = (extras.fall_distance, extras.by_bed);
     let Some(damage) = incoming_damage(world, player, hit) else {
         return Taken::default();
     };
@@ -225,10 +235,14 @@ pub(crate) fn apply_player_hit(
     // window then compares and subtracts what is left (BDS 1.26.51 PvP
     // sweep: against four diamond pieces 4 leaves 0.96 and 7 leaves 1.89,
     // and the 7 two ticks after the 4 deals 0.93).
-    let damage = enchant_armour::reduced(world, player, damage, hit.cause, extras.breach);
-    // Resistance: BDS 1.26.51 PvP sweep, a diamond sword's 8 -> 6.4, 4.8,
-    // 3.2, 1.6, 0 at levels I to V.
-    let damage = crate::entity::effects::resisted(world, player, damage);
+    let damage = if extras.whole {
+        damage
+    } else {
+        let damage = enchant_armour::reduced(world, player, damage, hit.cause, extras.breach);
+        // Resistance: BDS 1.26.51 PvP sweep, a diamond sword's 8 -> 6.4, 4.8,
+        // 3.2, 1.6, 0 at levels I to V.
+        crate::entity::effects::resisted(world, player, damage)
+    };
     let now = world.resource::<TickCounter>().current;
     let at = extras.at_tick.unwrap_or(now);
     // A hit that exceeds the window restarts it (BDS 1.26.51 PvP sweep: 4,
@@ -242,7 +256,11 @@ pub(crate) fn apply_player_hit(
         }
         _ => damage,
     };
-    let to_health = crate::entity::effects::absorbed(world, player, dealt);
+    let to_health = if extras.whole {
+        dealt
+    } else {
+        crate::entity::effects::absorbed(world, player, dealt)
+    };
     // Damage wakes a sleeper before the hurt event (BDS 1.26.51:
     // `sleeping-5.txt`).
     super::sleep::wake(world, player, super::sleep::WakeCause::Woken);
@@ -268,6 +286,9 @@ pub(crate) fn apply_player_hit(
         (before - health.current, health.is_dead())
     };
     crate::entity::mob::life::pets::after_hit(world, player, hit);
+    if dealt > 0.0 {
+        by_actor(world, player, GameEvent::EntityDamage);
+    }
     // A held totem of undying saves the player (`item_use::totem`).
     if dead && crate::server::game::item_use::totem::revive(world, player, hit.cause) {
         dead = false;
@@ -277,14 +298,13 @@ pub(crate) fn apply_player_hit(
     // later pushes twice and sends two hurt events; a burst of rising hits
     // pushes once per hit).
     // A player's hit tells the victim and its viewers who hurt it, a
-    // killing one too (BDS 1.26.51 PvP sweep).
-    if extras.by_player_hit {
+    // killing one too (BDS 1.26.51 PvP sweep); that a mob's hit and a shot do
+    // is in Mojang's protocol docs.
+    if let Some(last_hurt_by) = hurt_by(world, player, hit, &extras) {
         send_to_player_and_viewers(
             world,
             player,
-            &McpePacket::from(SetLastHurtByPacket {
-                last_hurt_by: EnumsActorType::Player,
-            }),
+            &McpePacket::from(SetLastHurtByPacket { last_hurt_by }),
         );
     }
     if !dead {
@@ -317,6 +337,7 @@ pub(crate) fn apply_player_hit(
                 cause: hit.cause,
                 attacker: hit.attacker,
                 fall_distance,
+                by_bed,
             },
         );
     } else if dealt > 0.0 {
@@ -326,6 +347,18 @@ pub(crate) fn apply_player_hit(
         health: applied,
         damage: dealt,
     }
+}
+
+/// The type of the actor that `hit` comes from, other than `player` itself.
+fn hurt_by(world: &World, player: Entity, hit: &Hit, extras: &PlayerHit) -> Option<EnumsActorType> {
+    if extras.by_player_hit {
+        return Some(EnumsActorType::Player);
+    }
+    let attacker = hit.attacker.filter(|attacker| *attacker != player)?;
+    if world.get::<Player>(attacker).is_some() {
+        return Some(EnumsActorType::Player);
+    }
+    wire_type(&world.get::<MobKind>(attacker)?.0.identifier)
 }
 
 /// The particles of a player's melee hit on the actor `runtime_id`: a weapon
@@ -495,16 +528,29 @@ fn knock_back(
     set_pushed_velocity(world, player, velocity, count);
 }
 
+/// Push `player` away from `from` with `power`, without hurting it.
+pub(crate) fn knock_player(world: &mut World, player: Entity, from: DVec3, power: KnockbackPower) {
+    knock_back(world, player, from, std::iter::once(power));
+}
+
 /// Add `push` to `player`'s velocity, as an explosion pushes it after its
 /// hurt (`server::game::explosion`): one `SetActorMotion` with the new
 /// velocity.
+///
+/// What it adds to is the velocity of the server's copy, never the one a client
+/// claims: a push the server gives must not carry a made-up one along.
 pub(crate) fn push_player(world: &mut World, player: Entity, push: DVec3) {
-    let velocity = bounded_knockback(
-        world
+    let own = match world.get::<super::authority::PlayerMotion>(player) {
+        Some(motion) => {
+            let velocity = motion.push.unwrap_or(motion.body.velocity);
+            DVec3::from_array(velocity.map(f64::from))
+        }
+        // No world to simulate in.
+        None => world
             .get::<PlayerInput>(player)
-            .map_or(DVec3::ZERO, |input| input.velocity)
-            + push,
-    );
+            .map_or(DVec3::ZERO, |input| input.velocity),
+    };
+    let velocity = bounded_knockback(own + push);
     set_pushed_velocity(world, player, velocity, 1);
 }
 

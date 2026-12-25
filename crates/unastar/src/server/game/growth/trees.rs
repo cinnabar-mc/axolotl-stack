@@ -8,6 +8,7 @@
 //! every cell it looked at is loaded, do its blocks go into the world.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use glam::IVec3;
 use rand::Rng;
@@ -18,9 +19,9 @@ use unastar_noise::features::random::RegionRandom;
 use unastar_noise::features::{BlockPos, FeatureRandom, FeatureWorld, Heightmap, JavaState};
 
 use super::{BlockId, StateValue, advance, block_id, empty, is, one_in, roll, set, with};
+use crate::entity::systems::BlockSource;
 use crate::server::game::block_update::NEIGHBOURS;
 use crate::server::game::random_ticks::{CROP_MIN_LIGHT, LitTarget, byte};
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::java_states::{as_bedrock, as_java};
 
 /// A sapling grows on one random tick in this many.
@@ -144,6 +145,7 @@ impl Feature {
 trait Ground {
     fn state(&self, pos: IVec3) -> Option<u32>;
     fn light(&self, pos: IVec3) -> u8;
+    fn heights(&self) -> Range<i32>;
 }
 
 impl<T: LitTarget> Ground for T {
@@ -154,11 +156,15 @@ impl<T: LitTarget> Ground for T {
     fn light(&self, pos: IVec3) -> u8 {
         self.light_at(pos)
     }
+
+    fn heights(&self) -> Range<i32> {
+        self.build_range()
+    }
 }
 
 /// The world a feature runs on: the live blocks under what it wrote, in the
 /// Java states it works in.
-struct Plot<'a> {
+pub(super) struct Plot<'a> {
     ground: &'a dyn Ground,
     cells: HashMap<IVec3, JavaState>,
     /// The cells written, each once, in order.
@@ -187,21 +193,19 @@ impl<'a> Plot<'a> {
         state.map(as_java)
     }
 
-    /// The blocks to change, as Bedrock states; `None` when part of the
-    /// ground is not loaded. States of the block that is there already are
-    /// left out, and so are blocks the feature broke at its edge: the block
-    /// updates of the live world decide about those.
-    fn finish(self, cleared: &[IVec3]) -> Option<Vec<(IVec3, u32)>> {
-        if self.unloaded {
-            return None;
-        }
+    /// The blocks to change, as Bedrock states. States of the block that is
+    /// there already are left out, and, unless the feature `digs`, so are blocks
+    /// it broke at its edge: the block updates of the live world decide about
+    /// those.
+    fn finish(self, cleared: &[IVec3], digs: bool) -> Vec<(IVec3, u32)> {
         let changes = self.written.iter().filter_map(|&pos| {
             let now = *self.cells.get(&pos)?;
             let before = as_java(self.ground.state(pos)?);
-            let kept = now.block() == before.block() || (now.is_air() && !cleared.contains(&pos));
+            let broken = now.is_air() && !digs && !cleared.contains(&pos);
+            let kept = now.block() == before.block() || broken;
             (!kept).then(|| (pos, as_bedrock(now)))
         });
-        Some(changes.collect())
+        changes.collect()
     }
 }
 
@@ -211,11 +215,12 @@ fn cell(pos: BlockPos) -> IVec3 {
 
 impl FeatureWorld for Plot<'_> {
     fn min_y(&self) -> i32 {
-        MIN_Y
+        self.ground.heights().start
     }
 
     fn height(&self) -> i32 {
-        i32::from(SUBCHUNK_COUNT) * 16
+        let heights = self.ground.heights();
+        heights.end - heights.start
     }
 
     fn sea_level(&self) -> i32 {
@@ -242,7 +247,7 @@ impl FeatureWorld for Plot<'_> {
     }
 
     fn set_state(&mut self, pos: BlockPos, state: JavaState) -> bool {
-        // Bees and their nests are not implemented.
+        // A nest needs its bees: [`hang_nest`].
         if self.is_outside_build_height(pos.y) || state.is(java::BEE_NEST) {
             return false;
         }
@@ -280,8 +285,18 @@ impl FeatureWorld for Plot<'_> {
     fn set_block_entity(&mut self, _pos: BlockPos, _data: BlockEntityData) {}
 }
 
+/// Why a feature was not built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotBuilt {
+    /// It does not fit where it was to be, or a block that holds something is in
+    /// its way.
+    NoRoom,
+    /// It looked at blocks that are not loaded.
+    NotLoaded,
+}
+
 /// Grow `feature` at `origin` in place of the plants on `cleared`. Without
-/// room, or beside chunks that are not loaded, nothing changes.
+/// room, or beside chunks that are not loaded, nothing changes. Whether it grew.
 fn grow<T: LitTarget>(
     world: &mut T,
     feature: Feature,
@@ -289,18 +304,124 @@ fn grow<T: LitTarget>(
     cleared: &[IVec3],
     rng: &mut impl Rng,
 ) -> bool {
+    // A plant that did not grow is still there to try again.
+    let grown = build(
+        world,
+        |plot, random, at| feature.place(plot, random, at),
+        origin,
+        cleared,
+        false,
+        rng,
+    );
+    grown.is_ok()
+}
+
+/// Chance that a tree grown beside a flower has a bee nest.
+const NEST_CHANCE: f64 = 0.05;
+/// The highest trunk looked at for a nest.
+const TRUNK: i32 = 16;
+/// Bees a new nest has, at least and at most.
+const NEW_BEES: std::ops::RangeInclusive<usize> = 2..=3;
+
+/// Whether a flower that bees like is within two blocks of the sapling at `pos`,
+/// a block up or down.
+fn beside_flower(world: &impl BlockSource, pos: IVec3) -> bool {
+    (-2..=2)
+        .flat_map(|x| (-1..=1).flat_map(move |y| (-2..=2).map(move |z| IVec3::new(x, y, z))))
+        .filter_map(|offset| block_id(world, pos + offset))
+        .any(|block| FLOWERS.contains(&block))
+}
+
+/// The flowers that stand on the ground, as the vanilla bee lists them.
+const FLOWERS: &[BlockId] = &[
+    BlockId::POPPY,
+    BlockId::BLUE_ORCHID,
+    BlockId::ALLIUM,
+    BlockId::AZURE_BLUET,
+    BlockId::RED_TULIP,
+    BlockId::ORANGE_TULIP,
+    BlockId::WHITE_TULIP,
+    BlockId::PINK_TULIP,
+    BlockId::OXEYE_DAISY,
+    BlockId::CORNFLOWER,
+    BlockId::LILY_OF_THE_VALLEY,
+    BlockId::DANDELION,
+    BlockId::WITHER_ROSE,
+    BlockId::SUNFLOWER,
+    BlockId::LILAC,
+    BlockId::ROSE_BUSH,
+    BlockId::PEONY,
+    BlockId::PITCHER_PLANT,
+    BlockId::TORCHFLOWER,
+    BlockId::PINK_PETALS,
+    BlockId::OPEN_EYEBLOSSOM,
+    BlockId::WILDFLOWERS,
+];
+
+/// Hang a bee nest on the tree that just grew at `foot`: under its lowest
+/// leaves, on a side but the north, facing south into the open (Java Edition's
+/// places; not measured on BDS).
+fn hang_nest<T: LitTarget>(world: &mut T, foot: IVec3, rng: &mut impl Rng) {
+    const SIDES: [IVec3; 3] = [IVec3::X, IVec3::Z, IVec3::NEG_X];
+    let leaves = |at: IVec3| {
+        world
+            .block_at(at)
+            .and_then(|state| world.registry().get_by_runtime_id(state))
+            .is_some_and(|block| block.has_tag("minecraft:leaves"))
+    };
+    let Some(crown) = (1..TRUNK).find(|&up| {
+        let trunk = foot + IVec3::Y * up;
+        SIDES.iter().any(|&side| leaves(trunk + side))
+    }) else {
+        return;
+    };
+    let trunk = foot + IVec3::Y * (crown - 1).max(1);
+    let spots: Vec<IVec3> = SIDES
+        .into_iter()
+        .map(|side| trunk + side)
+        .filter(|&at| empty(world, at) && empty(world, at + IVec3::Z))
+        .collect();
+    if spots.is_empty() {
+        return;
+    }
+    let at = spots[rng.gen_range(0..spots.len())];
+    // `direction` 0 is south.
+    super::place(
+        world,
+        at,
+        BlockId::BEE_NEST,
+        &[("direction", StateValue::Int(0))],
+    );
+    world.house_bees(at, rng.gen_range(NEW_BEES));
+}
+
+/// Put what `place` makes at `origin` into the world, in place of the plants on
+/// `cleared`: all of it, or nothing. A feature that `digs` takes blocks away too.
+pub(super) fn build<T: LitTarget>(
+    world: &mut T,
+    place: impl FnOnce(&mut Plot<'_>, &mut FeatureRandom, BlockPos) -> bool,
+    origin: IVec3,
+    cleared: &[IVec3],
+    digs: bool,
+    rng: &mut impl Rng,
+) -> Result<(), NotBuilt> {
     let changes = {
         let mut plot = Plot::new(&*world, cleared, rng.next_u64() as i64);
         let mut random = FeatureRandom::new(rng.next_u64() as i64);
         let at = BlockPos::new(origin.x, origin.y, origin.z);
-        if !feature.place(&mut plot, &mut random, at) {
-            return false;
+        let fits = place(&mut plot, &mut random, at);
+        if plot.unloaded {
+            return Err(NotBuilt::NotLoaded);
         }
-        match plot.finish(cleared) {
-            Some(changes) => changes,
-            None => return false,
+        if !fits {
+            return Err(NotBuilt::NoRoom);
         }
+        plot.finish(cleared, digs)
     };
+    // What a chest or a sign in the way holds would be gone.
+    if changes.iter().any(|&(pos, _)| world.has_actor(pos)) {
+        return Err(NotBuilt::NoRoom);
+    }
     for &(pos, state) in &changes {
         world.write(pos, state);
     }
@@ -316,7 +437,7 @@ fn grow<T: LitTarget>(
             world.settle(pos);
         }
     }
-    true
+    Ok(())
 }
 
 /// The offsets of four saplings that grow together, from their north-west one.
@@ -355,7 +476,11 @@ fn grow_sapling<T: LitTarget>(
     {
         grow(world, giant, square[0], &square, rng);
     } else if let Some(single) = sapling.single(rng) {
-        grow(world, single, pos, &[pos], rng);
+        let nests = matches!(sapling, Sapling::Oak | Sapling::Birch | Sapling::Cherry)
+            && beside_flower(world, pos);
+        if grow(world, single, pos, &[pos], rng) && nests && roll(rng, NEST_CHANCE) {
+            hang_nest(world, pos, rng);
+        }
     }
 }
 

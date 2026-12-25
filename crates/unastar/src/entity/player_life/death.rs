@@ -52,8 +52,9 @@ use crate::entity::components::{
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::{Hit, HurtTimer};
-use crate::entity::mob::components::KnockbackPower;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT, spawn_item_drop};
+use crate::server::game::sculk::catalyst;
+use crate::server::game::vibration::{GameEvent, by_actor};
 use crate::world::rules::GameRules;
 
 /// What killed a player.
@@ -63,18 +64,20 @@ pub struct DeathCause {
     pub attacker: Option<Entity>,
     /// Blocks fallen, for a landing.
     pub fall_distance: Option<f64>,
+    /// A bed or a respawn anchor exploded.
+    pub by_bed: bool,
 }
 
 /// A death message: its translation key and parameters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeathMessage {
-    pub key: &'static str,
+    pub key: std::borrow::Cow<'static, str>,
     pub parameters: Vec<String>,
 }
 
-/// Kill `player` as `/kill` does: override damage of its whole health that
-/// ignores the hurt timer, armour and game-mode immunity, then the normal
-/// death. Returns whether the player was alive.
+/// Kill `player` as `/kill` does ([`Hit::kill`]): override damage of its whole
+/// health that ignores the hurt timer, what it wears, its effects, absorption and
+/// game-mode immunity, then the normal death. Returns whether it died.
 pub fn kill_player(world: &mut World, player: Entity) -> bool {
     let Some(health) = world.get::<Health>(player).map(|health| health.current) else {
         return false;
@@ -82,16 +85,13 @@ pub fn kill_player(world: &mut World, player: Entity) -> bool {
     if health <= 0.0 || world.get::<Dead>(player).is_some() {
         return false;
     }
-    super::hurt_player(
+    super::hurt::apply_player_hit(
         world,
         player,
-        &Hit {
-            damage: health,
-            cause: ActorDamageCause::Override,
-            attacker: None,
-            by_player: false,
-            knockback_from: None,
-            knockback_power: KnockbackPower::DEFAULT,
+        &Hit::kill(health),
+        super::hurt::PlayerHit {
+            whole: true,
+            ..Default::default()
         },
     );
     world.get::<Dead>(player).is_some()
@@ -110,11 +110,12 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
         *fall = PlayerFall::default();
     }
     super::hurt::send_player_event(world, player, EnumsActorEvent::Death);
+    by_actor(world, player, GameEvent::EntityDie);
 
     let message = death_message(world, player, cause);
     if let Some(session) = world.get::<PlayerSession>(player) {
         let _ = session.send(McpePacket::from(DeathInfoPacket {
-            death_cause_attack_name: message.key.into(),
+            death_cause_attack_name: message.key.as_ref().into(),
             death_cause_message_list: message
                 .parameters
                 .iter()
@@ -131,11 +132,17 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
     }
     super::actor_data::died(world, player);
     super::sleep::player_died(world, player);
-    crate::entity::projectile::pearl::forget_thrower(world, player);
     // With `doImmediateRespawn` on BDS still waits for the client's answer
     // (its client skips the screen): BDS 1.26.51 `respawn.txt` capture.
     respawn::open_respawn_screen(world, player);
+    super::spread::prepare(world, player);
 }
+
+/// What the death of a player says while the hit that sets this is dealt
+/// (`minecraft:area_attack` `death_message_override`).
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct DeathMessageOverride(pub std::sync::Arc<str>);
 
 /// The death message for `player` killed by `cause`.
 pub fn death_message(world: &World, player: Entity, cause: DeathCause) -> DeathMessage {
@@ -143,6 +150,12 @@ pub fn death_message(world: &World, player: Entity, cause: DeathCause) -> DeathM
         .get::<PlayerName>(player)
         .map(|name| name.0.clone())
         .unwrap_or_default();
+    if let Some(DeathMessageOverride(key)) = world.get::<DeathMessageOverride>(player) {
+        return DeathMessage {
+            key: key.to_string().into(),
+            parameters: vec![victim],
+        };
+    }
     let killer = cause
         .attacker
         .filter(|attacker| world.get_entity(*attacker).is_ok());
@@ -162,13 +175,13 @@ pub fn death_message(world: &World, player: Entity, cause: DeathCause) -> DeathM
         };
         if let Some(key) = key {
             return DeathMessage {
-                key,
+                key: key.into(),
                 parameters: vec![victim, actor_name(world, attacker)],
             };
         }
     }
     DeathMessage {
-        key: cause_key(cause),
+        key: cause_key(cause).into(),
         parameters: vec![victim],
     }
 }
@@ -185,6 +198,9 @@ fn cause_key(cause: DeathCause) -> &'static str {
         ActorDamageCause::FireTick => "death.attack.onFire",
         ActorDamageCause::Lava => "death.attack.lava",
         ActorDamageCause::Drowning => "death.attack.drown",
+        // For an anchor too (BDS 1.26.51,
+        // `docs/research/dimensions-bds-1.26.51.md`, Q9).
+        ActorDamageCause::BlockExplosion if cause.by_bed => "death.attack.explosion.by.bed",
         ActorDamageCause::BlockExplosion | ActorDamageCause::EntityExplosion => {
             "death.attack.explosion"
         }
@@ -206,7 +222,7 @@ fn cause_key(cause: DeathCause) -> &'static str {
 
 /// How a death message names an actor: a player's name, a mob's name tag,
 /// else the translation key of its type.
-fn actor_name(world: &World, actor: Entity) -> String {
+pub(crate) fn actor_name(world: &World, actor: Entity) -> String {
     if let Some(name) = world.get::<PlayerName>(actor) {
         return name.0.clone();
     }
@@ -236,12 +252,12 @@ fn actor_name(world: &World, actor: Entity) -> String {
 }
 
 /// Send the death message to every player's chat.
-fn broadcast_death_message(world: &mut World, message: &DeathMessage) {
+fn broadcast_death_message(world: &World, message: &DeathMessage) {
     let packet = McpePacket::from(TextPacket {
         localize: true,
         body: TextPacketBody::MessageAndParams(TextPacketPayloadMessageAndParams {
             message_type: TextPacketPayloadMessageAndParamsMessageType::Translate,
-            message: message.key.into(),
+            message: message.key.as_ref().into(),
             parameter_list: message
                 .parameters
                 .iter()
@@ -252,10 +268,7 @@ fn broadcast_death_message(world: &mut World, message: &DeathMessage) {
         platform_id: "".into(),
         filtered_message: None,
     });
-    let mut sessions = world.query_filtered::<&PlayerSession, With<Player>>();
-    for session in sessions.iter(world) {
-        let _ = session.send(packet.clone());
-    }
+    crate::dimension::broadcast(world, &packet);
 }
 
 /// Scatter every item `player` carries at its feet, drop its experience and
@@ -265,6 +278,7 @@ fn drop_everything(world: &mut World, player: Entity) {
     let Some(feet) = world
         .get::<Position>(player)
         .map(|position| position.0 - glam::DVec3::Y * PLAYER_EYE_HEIGHT)
+        .map(|feet| crate::entity::riding::above_floor(world, player, feet))
     else {
         return;
     };
@@ -304,11 +318,12 @@ fn drop_everything(world: &mut World, player: Entity) {
         };
         match evaluate_num(&expr, &mut ctx) {
             Ok(amount) => {
-                crate::entity::xp_orb::spawn_experience(
-                    world,
-                    feet,
-                    amount.round().max(0.0) as u32,
-                );
+                let amount = amount.round().max(0.0) as u32;
+                // A sculk catalyst near the player takes it.
+                match catalyst::near(world, feet) {
+                    Some(block) => catalyst::feed(world, block, feet, amount),
+                    None => crate::entity::xp_orb::spawn_experience(world, feet, amount),
+                }
             }
             Err(error) => warn!(%error, "Player experience reward cannot be evaluated"),
         }

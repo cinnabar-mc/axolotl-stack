@@ -1,5 +1,6 @@
 //! Projectile flight: one tick of movement, collision and hit resolution.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -10,6 +11,7 @@ use unastar_data::actor_identifiers::ActorType;
 use super::enchanted;
 use super::hit::on_hit;
 use super::launch::heading;
+use super::neighbours::Neighbours;
 use super::{ProjectileConfig, ProjectileFlight, ProjectileRules};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
@@ -19,6 +21,7 @@ use crate::entity::definition::components::RawCollisionBox;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::components::stats::CustomHitTest;
 use crate::entity::mob::constants::{
     DISAPPEARED_SOUND, PROJECTILE_HIT_INFLATE_DELAY, PROJECTILE_HIT_INFLATE_MAX,
     PROJECTILE_HIT_INFLATE_STEP, PROJECTILE_ROTATION_SMOOTHING, PROJECTILE_VISIBLE_TICK,
@@ -26,12 +29,14 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::net::sound::queue_synced_sound;
 use crate::entity::mob::state::Dead;
+use crate::entity::painting;
 use crate::entity::systems::OUT_OF_WORLD_DEPTH;
 use crate::entity::systems::physics::{collect_block_boxes, living_liquid};
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::may_hurt;
 use crate::server::game::player_box;
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
+use crate::server::game::vibration::{GameEvent, Vibration, emit};
 
 /// How far every target's box is grown on a projectile's `ticks`-th flight.
 fn target_growth(ticks: u64) -> f64 {
@@ -71,10 +76,27 @@ pub(super) enum Target {
     Actor(Entity),
 }
 
+/// A mob a projectile may hit.
+type MobTarget = (
+    Entity,
+    &'static Position,
+    &'static PhysicsBody,
+    &'static MobKind,
+    Option<&'static CustomHitTest>,
+);
+
 /// Reused per-tick buffers.
 #[derive(Default)]
 pub struct ProjectileScratch {
     due: Vec<(Entity, Arc<ProjectileRules>)>,
+    flight: FlightScratch,
+}
+
+/// What one flight fills.
+#[derive(Default)]
+struct FlightScratch {
+    neighbours: Neighbours,
+    near: Vec<Entity>,
     boxes: Vec<Aabb>,
     hits: Vec<(f64, Target)>,
 }
@@ -84,22 +106,39 @@ pub struct ProjectileScratch {
 #[allow(clippy::type_complexity)]
 pub fn tick_projectiles(
     world: &mut World,
-    projectiles: &mut QueryState<(Entity, &ProjectileConfig), With<Projectile>>,
-    mobs: &mut QueryState<
-        (Entity, &Position, &PhysicsBody, &MobKind),
-        (Without<Dead>, Without<Projectile>),
+    projectiles: &mut QueryState<
+        (Entity, &ProjectileConfig),
+        (With<Projectile>, Without<super::trident::Returning>),
     >,
+    mobs: &mut QueryState<MobTarget, (Without<Dead>, Without<Projectile>)>,
     players: &mut QueryState<(Entity, &Position, Option<&GameMode>, Option<&Health>), With<Player>>,
     mut scratch: Local<ProjectileScratch>,
 ) {
-    let ProjectileScratch { due, boxes, hits } = &mut *scratch;
+    let ProjectileScratch { due, flight } = &mut *scratch;
     due.extend(
         projectiles
             .iter(world)
             .map(|(entity, config)| (entity, Arc::clone(&config.0))),
     );
+    if due.is_empty() {
+        return;
+    }
+    flight
+        .neighbours
+        .gather(mobs.iter(world).map(|(mob, feet, body, _, hit_test)| {
+            // The boxes it is hit in may stick out of the one it collides with.
+            let sideways = |aabb: Aabb| {
+                let far = aabb.min.abs().max(aabb.max.abs());
+                2.0 * far.x.max(far.z)
+            };
+            let boxes = hit_test.iter().flat_map(|hit_test| hit_test.0.iter());
+            let width = boxes
+                .map(|hitbox| sideways(hitbox.at(DVec3::ZERO)))
+                .fold(body.width, f64::max);
+            (mob, feet.0, width)
+        }));
     for (projectile, rules) in due.drain(..) {
-        step(world, projectile, &rules, mobs, players, boxes, hits);
+        step(world, projectile, &rules, mobs, players, flight);
     }
 }
 
@@ -108,15 +147,17 @@ fn step(
     world: &mut World,
     projectile: Entity,
     rules: &ProjectileRules,
-    mobs: &mut QueryState<
-        (Entity, &Position, &PhysicsBody, &MobKind),
-        (Without<Dead>, Without<Projectile>),
-    >,
+    mobs: &mut QueryState<MobTarget, (Without<Dead>, Without<Projectile>)>,
     players: &mut QueryState<(Entity, &Position, Option<&GameMode>, Option<&Health>), With<Player>>,
-    boxes: &mut Vec<Aabb>,
-    hits: &mut Vec<(f64, Target)>,
+    scratch: &mut FlightScratch,
 ) {
     use crate::entity::systems::physics::BlockSource;
+    let FlightScratch {
+        neighbours,
+        near,
+        boxes,
+        hits,
+    } = scratch;
     let (Some(from), Some(velocity), Some(flight)) = (
         world.get::<Position>(projectile).map(|p| p.0),
         world.get::<Velocity>(projectile).map(|v| v.0),
@@ -127,7 +168,8 @@ fn step(
     // Frozen until its chunk loads, like every physics body; a stuck
     // projectile no longer flies.
     let loaded = world.block_at(from.floor().as_ivec3()).is_some();
-    if left_the_world(from.y, loaded, rules) {
+    let expected = super::pearl::waits(world, projectile, loaded);
+    if left_the_world(from.y, &world.build_range(), loaded || expected, rules) {
         world.despawn(projectile);
         return;
     }
@@ -136,12 +178,24 @@ fn step(
     }
     let now = world.resource::<TickCounter>().current;
     let ticks = now.saturating_sub(flight.launched_tick) + 1;
+    if rules.homing && ticks > super::homing::LIFETIME {
+        world.despawn(projectile);
+        return;
+    }
+    let velocity = if rules.homing {
+        super::homing::steer(world, projectile, rules, velocity)
+    } else {
+        velocity
+    };
 
     hits.clear();
     let to = from + velocity;
     let swept = Aabb::new(from.min(to), from.max(to)).inflate(DVec3::splat(1e-7));
     boxes.clear();
     collect_block_boxes(world, swept, boxes);
+    if rules.teleport_owner {
+        crate::dimension::portal::gateway::stop_pearl(world, &swept, boxes);
+    }
     if let Some(t) = boxes
         .iter()
         .filter_map(|b| segment_entry(b, from, velocity))
@@ -151,18 +205,39 @@ fn step(
     }
     let grow = target_growth(ticks);
     let pierced = enchanted::pierced(world, projectile);
+    let hits_shooter = super::homing::hits_shooter(world, projectile);
+    let spent = world.get::<super::trident::Spent>(projectile).is_some();
     let candidate = |entity: Entity, actor: ActorType| {
         entity != projectile
-            && Some(entity) != flight.owner
+            && !spent
+            && (Some(entity) != flight.owner || flight.bounced_off.is_some() || hits_shooter)
+            && Some(entity) != flight.bounced_off
             && !rules.ignored.contains(&actor)
             && !pierced.contains(&entity)
     };
-    for (entity, position, body, kind) in mobs.iter(world) {
+    let entry = |aabb: Aabb| segment_entry(&aabb.inflate(DVec3::splat(grow)), from, velocity);
+    neighbours.around(&swept.inflate(DVec3::splat(grow)), near);
+    for &mob in near.iter() {
+        // One that died or left since the flights began is met no more.
+        let Ok((entity, position, body, kind, hit_test)) = mobs.get(world, mob) else {
+            continue;
+        };
         if !candidate(entity, kind.0.actor_type) {
             continue;
         }
-        let aabb = Aabb::from_feet(position.0, body.width, body.height).inflate(DVec3::splat(grow));
-        if let Some(t) = segment_entry(&aabb, from, velocity) {
+        // The boxes of `minecraft:custom_hit_test` count beside the collision
+        // box, as for a player's hit. A dragon has parts instead.
+        let met = if kind.0.actor_type == ActorType::EnderDragon {
+            crate::entity::dragon::meets(world, entity, from, velocity, grow)
+        } else {
+            let own = entry(Aabb::from_feet(position.0, body.width, body.height));
+            let wider = hit_test
+                .iter()
+                .flat_map(|hit_test| hit_test.0.iter())
+                .filter_map(|hitbox| entry(hitbox.at(position.0)));
+            own.into_iter().chain(wider).min_by(f64::total_cmp)
+        };
+        if let Some(t) = met {
             hits.push((t, Target::Actor(entity)));
         }
     }
@@ -173,16 +248,57 @@ fn step(
         {
             continue;
         }
-        let aabb = player_box(eye.0).inflate(DVec3::splat(grow));
-        if let Some(t) = segment_entry(&aabb, from, velocity) {
+        if let Some(t) = entry(player_box(eye.0)) {
             hits.push((t, Target::Actor(entity)));
         }
     }
     // Fractions of one segment order like distances from its start.
     hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if ticks == 1 {
+        let shot = Vibration {
+            event: GameEvent::ProjectileShoot,
+            at: from,
+            source: flight.owner,
+        };
+        emit(world, shot, None);
+    }
+
+    // A painting it meets first comes off its wall and ends the flight; what a
+    // player shot or threw falls down there (not measured on BDS).
+    let painting = painting::touching(world, &swept)
+        .into_iter()
+        .filter_map(|(painting, aabb)| Some((segment_entry(&aabb, from, velocity)?, painting)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .filter(|&(t, _)| hits.first().is_none_or(|&(first, _)| t <= first));
+    if let Some((t, painting)) = painting
+        && flight
+            .owner
+            .is_none_or(|owner| may_hurt(world, owner, painting))
+    {
+        // What sticks in blocks has none to stick in there.
+        if rules.stick_in_ground.is_none() {
+            let at = from + velocity * t;
+            on_hit(
+                world,
+                projectile,
+                flight.owner,
+                rules,
+                from,
+                at,
+                Target::Block,
+            );
+        }
+        painting::take_down(world, painting, true);
+        if world.get_entity(projectile).is_ok() {
+            super::pickup::leave(world, projectile, from + velocity * t);
+        }
+        return;
+    }
 
     let mut removed = false;
-    for &(t, target) in hits.iter() {
+    let mut next_hit = 0;
+    while let Some(&(t, target)) = hits.get(next_hit) {
+        next_hit += 1;
         // A mob that teleports from projectiles dodges this one: it flies on.
         if let Target::Actor(actor) = target
             && crate::entity::mob::life::teleport::dodge_projectile(world, actor)
@@ -193,7 +309,43 @@ fn step(
         // 1.26.51 sends an xp bottle's splash event, orbs and hit sound at
         // the top of the block it fell on.
         let at = from + velocity * t;
+        if let Target::Actor(actor) = target
+            && super::reflect::bounce(world, projectile, actor, at)
+        {
+            return;
+        }
+        if let Target::Actor(actor) = target {
+            crate::entity::dragon::aim_shot(world, actor, at);
+        }
+        let landed = Vibration {
+            event: GameEvent::ProjectileLand,
+            at,
+            source: Some(projectile),
+        };
+        emit(world, landed, None);
         removed |= on_hit(world, projectile, flight.owner, rules, from, at, target);
+        // What sticks in blocks and did not stick broke this one (`breaks`): it goes
+        // on along the segment, to what is behind.
+        if target == Target::Block
+            && !removed
+            && rules.stick_in_ground.is_some()
+            && world
+                .get_entity(projectile)
+                .is_ok_and(|shot| !shot.contains::<super::Stuck>())
+        {
+            boxes.clear();
+            collect_block_boxes(world, swept, boxes);
+            let behind = boxes
+                .iter()
+                .filter_map(|b| segment_entry(b, from, velocity))
+                .filter(|&behind| behind > t)
+                .min_by(f64::total_cmp);
+            if let Some(behind) = behind {
+                let at = hits.partition_point(|&(hit, _)| hit <= behind);
+                hits.insert(at, (behind, Target::Block));
+            }
+            continue;
+        }
         // A piercing arrow flies on through an actor it hurt.
         let through = matches!(target, Target::Actor(actor)
             if enchanted::pierced(world, projectile).contains(&actor));
@@ -241,6 +393,13 @@ fn step(
             rules.inertia
         };
     next.y -= rules.gravity;
+    if rules.homing {
+        // `homing::steer` has what acts on it.
+        next = velocity;
+    }
+    if rules.teleport_owner {
+        next.y = super::pearl::lift(world, from, velocity.y, next.y);
+    }
     let (yaw, pitch) = heading(velocity);
     let mut entity = world.entity_mut(projectile);
     entity.insert((Position(to), Velocity(next)));
@@ -250,19 +409,21 @@ fn step(
         rotation.yaw = lerp_rotation(rotation.yaw, yaw);
         rotation.pitch = lerp_rotation(rotation.pitch, pitch);
     }
+    if rules.homing {
+        super::homing::moved(world, projectile, flight.owner, to);
+    }
     show_from_visible_tick(world, projectile, ticks);
 }
 
 /// Whether a projectile at height `y` never comes back: it fell out of the
 /// world like any other actor (`despawn_out_of_world`), or nothing pulls it
 /// down and it flew over the world or out of the loaded chunks. Without this
-/// each would stay in memory for good. A pearl ends where the loaded chunks
-/// do as well: waiting there, it would take its thrower along whenever that
-/// chunk loads (what BDS does with one is not measured).
-fn left_the_world(y: f64, loaded: bool, rules: &ProjectileRules) -> bool {
-    let bottom = f64::from(MIN_Y);
-    let top = bottom + f64::from(SUBCHUNK_COUNT) * 16.0;
-    let floats = rules.gravity <= 0.0;
+/// each would stay in memory for good. A pearl has its chunk loaded, so one that
+/// has waited too long for it ends there as well.
+fn left_the_world(y: f64, build: &Range<i32>, loaded: bool, rules: &ProjectileRules) -> bool {
+    let bottom = f64::from(build.start);
+    let top = f64::from(build.end);
+    let floats = rules.gravity <= 0.0 || rules.homing;
     y < bottom - OUT_OF_WORLD_DEPTH
         || (!loaded && (floats || rules.teleport_owner))
         || (floats && y > top + OUT_OF_WORLD_DEPTH)

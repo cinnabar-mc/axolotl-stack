@@ -61,6 +61,8 @@ use crate::world::rules::{Difficulty, GameRules};
 pub(super) const HAND_DROP: f64 = 0.1;
 /// `LevelEvent` of a wind charge's burst. Its data is not known; 0 is ours.
 const WIND_BURST_LEVEL_EVENT: i32 = 3614;
+/// The breeze's, as the public protocol documentation numbers it.
+const BREEZE_WIND_BURST_LEVEL_EVENT: i32 = 3610;
 /// The burst starts this far back along the flight, out of the face it hit.
 const BACK_OFF: f64 = 0.05;
 /// Ticks after a burst during which standing on the ground does not end the
@@ -127,9 +129,13 @@ pub(super) fn burst(world: &mut World, projectile: Entity, owner: Option<Entity>
         .get::<Velocity>(projectile)
         .map_or(DVec3::ZERO, |v| v.0.normalize_or_zero());
     let centre = at - flight * BACK_OFF;
-    // The breeze's burst has particles of its own, whose event is not known.
-    if config.look == ExplosionLook::WindBurst {
-        level_event(world, at, WIND_BURST_LEVEL_EVENT, 0);
+    let event = match config.look {
+        ExplosionLook::WindBurst => Some(WIND_BURST_LEVEL_EVENT),
+        ExplosionLook::BreezeWindBurst => Some(BREEZE_WIND_BURST_LEVEL_EVENT),
+        _ => None,
+    };
+    if let Some(event) = event {
+        level_event(world, at, event, 0);
     }
     play_level_sound(world, None, at, &config.sound, -1);
     push_actors(world, owner, &config, centre);

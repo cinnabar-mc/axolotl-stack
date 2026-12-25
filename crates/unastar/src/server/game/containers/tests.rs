@@ -19,8 +19,11 @@ use jolyne::valentine::{
 };
 use tokio::sync::mpsc::Receiver;
 
+mod actors;
 mod brewing;
+mod bundles;
 mod copper;
+mod crafter;
 mod dispenser;
 mod fuel;
 mod shulker;
@@ -181,28 +184,8 @@ impl Harness {
     fn take(&mut self, amount: u8, from: (Name, u8, i32), to: (Name, u8, i32)) -> Status {
         let id = self.next_request;
         self.next_request -= 2;
-        let slot = |(name, slot, net): (Name, u8, i32)| ItemStackRequestCerealSlotInfoData {
-            fullcontainername: FullContainerName {
-                container_name: name,
-                dynamic_id: None,
-            },
-            slot,
-            net_id_variant: net,
-        };
-        self.run_inventory(InventoryAction::ItemStackRequest(ItemStackRequestPacket {
-            requests: vec![ItemStackRequestPacketDataRequestData {
-                client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 { id },
-                actions: vec![Action::TakeActionData(
-                    ItemStackRequestCerealTakeActionData {
-                        amount,
-                        source: slot(from),
-                        destination: slot(to),
-                        ..Default::default()
-                    },
-                )],
-                ..Default::default()
-            }],
-        }));
+        let request = take_request(id, amount, from, to);
+        self.run_inventory(InventoryAction::ItemStackRequest(request));
         self.packets()
             .into_iter()
             .find_map(|packet| match packet {
@@ -251,6 +234,38 @@ impl Harness {
             .unwrap()
             .string_id
             .clone()
+    }
+}
+
+/// The request `id` to take `amount` from `from` to `to`, each a container,
+/// its slot and the net id of the stack there.
+fn take_request(
+    id: i32,
+    amount: u8,
+    from: (Name, u8, i32),
+    to: (Name, u8, i32),
+) -> ItemStackRequestPacket {
+    let slot = |(name, slot, net): (Name, u8, i32)| ItemStackRequestCerealSlotInfoData {
+        fullcontainername: FullContainerName {
+            container_name: name,
+            dynamic_id: None,
+        },
+        slot,
+        net_id_variant: net,
+    };
+    ItemStackRequestPacket {
+        requests: vec![ItemStackRequestPacketDataRequestData {
+            client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 { id },
+            actions: vec![Action::TakeActionData(
+                ItemStackRequestCerealTakeActionData {
+                    amount,
+                    source: slot(from),
+                    destination: slot(to),
+                    ..Default::default()
+                },
+            )],
+            ..Default::default()
+        }],
     }
 }
 
@@ -627,6 +642,29 @@ fn taking_furnace_output_pays_count_times_multiplier_plus_stored_xp() {
         grant_experience(world, player, 4);
         let experience = world.get::<Experience>(player).unwrap().clone();
         assert_eq!((experience.level, experience.progress), (1, 0.0));
+    });
+}
+
+/// A furnace that breaks gives the experience nobody came for: what hoppers left
+/// in it and what its output is worth; a chest none.
+#[test]
+fn a_broken_furnace_gives_the_experience_it_owes() {
+    use crate::entity::xp_orb::XpOrb;
+    with_world(GameMode::Survival, |h| {
+        let furnace = IVec3::new(6, 64, 6);
+        h.place(furnace, "minecraft:furnace", &[north()]);
+        let world = h.world();
+        let mut live = container_mut(world, furnace).unwrap();
+        live.furnace.stored_xp = 200;
+        live.items
+            .set_item(2, stack("minecraft:glass", 10).into_slot())
+            .unwrap();
+        crate::server::game::blocks::destroy_block(world, furnace);
+        let mut orbs = world.query::<&XpOrb>();
+        assert_eq!(orbs.iter(world).map(|orb| orb.value).sum::<u32>(), 3);
+        // Once: nothing is left to break.
+        crate::server::game::blocks::destroy_block(world, furnace);
+        assert_eq!(orbs.iter(world).map(|orb| orb.value).sum::<u32>(), 3);
     });
 }
 

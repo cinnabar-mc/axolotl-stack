@@ -331,3 +331,58 @@ fn soul_sand_grips_less_and_honey_lowers_a_jump() {
     assert_eq!(scale("minecraft:honey_block"), HONEY_JUMP);
     assert_eq!(scale("minecraft:slime"), 1.0);
 }
+
+/// A mob that falls onto slime goes back up nearly as fast as it came, lower
+/// each time, and comes to rest.
+#[test]
+fn a_mob_bounces_on_slime() {
+    let mut blocks = TestBlocks::floor("minecraft:stone", 62);
+    for x in -1..=1 {
+        for z in -1..=1 {
+            blocks.set(IVec3::new(x, 63, z), "minecraft:slime");
+        }
+    }
+    let mut mob = Mob::at(mob(), DVec3::new(0.5, 67.0, 0.5));
+    let (mut falling, mut heights) = (true, Vec::new());
+    for _ in 0..600 {
+        mob.step(&blocks);
+        if falling && mob.velocity.y > 0.0 {
+            falling = false;
+        } else if !falling && mob.velocity.y <= 0.0 {
+            falling = true;
+            heights.push(mob.feet.y - 64.0);
+        }
+    }
+    assert!(heights.len() > 2, "{heights:?}");
+    assert!(heights[0] > 1.5 && heights[0] < 3.0, "{heights:?}");
+    assert!(heights.is_sorted_by(|a, b| a >= b), "{heights:?}");
+    assert!(mob.velocity.y.abs() < 0.2 && mob.feet.y < 64.2);
+}
+
+/// An item sinks slowly through cobwebs, and slides less far on honey than on
+/// stone.
+#[test]
+fn items_hang_in_cobwebs_and_stick_to_honey() {
+    use super::super::step_body;
+    let body = PhysicsBody::ITEM;
+    let run = |blocks: &TestBlocks, start: DVec3, push: DVec3, ticks: u64| {
+        let (mut velocity, mut on_ground, mut feet) = (push, false, start);
+        for age in 0..ticks {
+            feet = step_body(blocks, &body, feet, &mut velocity, &mut on_ground, age);
+        }
+        feet
+    };
+    let above = DVec3::new(0.5, 67.5, 0.5);
+    let web = run(&pit("minecraft:web", 68), above, DVec3::ZERO, 20);
+    let air = run(&pit("minecraft:air", 68), above, DVec3::ZERO, 20);
+    assert!(above.y - web.y < 0.2 && above.y - web.y > 0.0, "{web}");
+    assert!(above.y - air.y > 3.0, "{air}");
+
+    let slide = |floor: &str| {
+        let blocks = TestBlocks::floor(floor, 63);
+        let start = DVec3::new(0.5, 64.0, 0.5);
+        run(&blocks, start, DVec3::X * 0.3, 40).x - start.x
+    };
+    let (honey, stone) = (slide("minecraft:honey_block"), slide("minecraft:stone"));
+    assert!(honey > 0.0 && honey < stone * 0.8, "{honey} {stone}");
+}

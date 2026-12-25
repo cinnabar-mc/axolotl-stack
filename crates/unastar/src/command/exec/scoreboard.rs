@@ -34,8 +34,10 @@
 //! data ([`crate::world::scoreboard::sync_score_tags`]).
 
 use crate::command::args::Operation;
+use crate::command::context::entity_name;
 use crate::command::prelude::*;
 use crate::entity::components::Player;
+use crate::entity::mob::MobKind;
 use crate::world::scoreboard::{Display, DisplaySlot, ScoreHolder, Scoreboard, SortOrder};
 use bevy_ecs::prelude::Mut;
 use jolyne::valentine::types::{
@@ -412,12 +414,15 @@ fn holders(
 /// [`OFFLINE_PLAYER_NAME`].
 fn holder_name(ctx: &CommandContext<'_>, holder: &ScoreHolder) -> String {
     match holder {
-        ScoreHolder::Entity(entity) if ctx.world.get::<Player>(*entity).is_some() => {
-            ctx.name(*entity)
+        ScoreHolder::Entity(actor) => {
+            let world = actor.world(ctx.world).unwrap_or(ctx.world);
+            if world.get::<Player>(actor.entity()).is_some() {
+                return entity_name(world, actor.entity());
+            }
+            super::visuals::runtime_id(world, actor.entity())
+                .unwrap_or_default()
+                .to_string()
         }
-        ScoreHolder::Entity(entity) => super::visuals::runtime_id(ctx.world, *entity)
-            .unwrap_or_default()
-            .to_string(),
         ScoreHolder::Fake(name) => name.clone(),
         ScoreHolder::UnloadedActor(id) => id.to_string(),
         ScoreHolder::OfflinePlayer(_) => OFFLINE_PLAYER_NAME.to_owned(),
@@ -432,6 +437,12 @@ pub const OFFLINE_PLAYER_NAME: &str = "commands.scoreboard.players.offlinePlayer
 
 /// Sets a score and sends it when the objective is shown.
 fn set_score(ctx: &mut CommandContext<'_>, holder: &ScoreHolder, objective: &str, value: i32) {
+    // The scores of a mob that unloads or dies stay under its unique id.
+    if let ScoreHolder::Entity(actor) = holder
+        && ctx.get::<MobKind>(*actor).is_some()
+    {
+        ctx.at(*actor, crate::entity::mob::persistence::unique_id);
+    }
     let id = board_mut(ctx).set_score(holder, objective, value);
     if shown(ctx, objective)
         && let Some(entry) = change_entry(ctx.world, id, holder, objective, value)
@@ -586,7 +597,7 @@ fn operation_(
                 "+=" => ours.wrapping_add(theirs),
                 "-=" => ours.wrapping_sub(theirs),
                 "*=" => ours.wrapping_mul(theirs),
-                // [INFERENCE] Division and remainder by zero leave the score.
+                // Measured: division and remainder by zero leave the score.
                 "/=" => ours.checked_div(theirs).unwrap_or(ours),
                 "%=" => ours.checked_rem(theirs).unwrap_or(ours),
                 "<" => ours.min(theirs),
@@ -807,9 +818,10 @@ fn change_entry(
                 fake_player_name: name.as_str().into(),
             })
         }
-        ScoreHolder::Entity(entity) => {
-            let unique_id = super::visuals::runtime_id(world, *entity).unwrap_or(-1);
-            if world.get::<Player>(*entity).is_some() {
+        ScoreHolder::Entity(actor) => {
+            let world = actor.world(world).unwrap_or(world);
+            let unique_id = super::visuals::runtime_id(world, actor.entity()).unwrap_or(-1);
+            if world.get::<Player>(actor.entity()).is_some() {
                 SetScorePacketScoreInfoItem::ChangePlayerScore(ChangePlayerScorejson {
                     action: "changeplayer".into(),
                     scoreboard_id,
@@ -833,6 +845,54 @@ fn change_entry(
         }
         ScoreHolder::OfflinePlayer(_) | ScoreHolder::UnloadedActor(_) => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::exec::test_support::Harness;
+
+    /// A mob that dies keeps its scores, listed by its unique id.
+    #[test]
+    fn a_dead_mob_keeps_its_scores() {
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        h.run(op, "/summon cow ~ ~ ~3");
+        h.run(op, "/scoreboard objectives add o dummy");
+        assert!(
+            h.run(op, "/scoreboard players set @e[type=cow] o 3")
+                .is_success()
+        );
+        let cow = crate::command::context::candidates(h.world())
+            .into_iter()
+            .find(|c| c.type_id == "minecraft:cow")
+            .expect("the cow")
+            .actor
+            .entity();
+        let id = h
+            .world()
+            .get::<crate::entity::mob::persistence::MobUniqueId>(cow)
+            .expect("a scored mob has a unique id")
+            .0;
+        assert!(h.run(op, "/kill @e[type=cow]").is_success());
+        for _ in 0..200 {
+            if h.world().get_entity(cow).is_err() {
+                break;
+            }
+            h.server.tick();
+        }
+        assert!(h.world().get_entity(cow).is_err(), "the cow is gone");
+        assert_eq!(
+            h.world()
+                .resource::<Scoreboard>()
+                .score(&ScoreHolder::UnloadedActor(id), "o"),
+            Some(3)
+        );
+        let list = h.run(op, "/scoreboard players list");
+        let id = id.to_string();
+        let mut params = list.messages.iter().flat_map(|message| &message.params);
+        assert!(params.any(|text| text.contains(&id)), "{list:?}");
+    }
 }
 
 /// Replays of the committed BDS 1.26.51 command capture

@@ -20,7 +20,8 @@
 //!     with an `UpdateBlock` that tick and again the next.
 //! - Any other item used on an empty jukebox does nothing here.
 //! - Breaking a jukebox drops its disc the same way.
-//! - Nothing is sent when a disc ends.
+//! - Nothing is sent when a disc ends. The mobs that dance to it
+//!   (`mob::life::dancing`) stop after its length ([`playing`]).
 //!
 //! The disc state lives in the jukebox's block actor in the chunk, as BDS
 //! saves it, so it persists; [`Jukeboxes`] keeps the live state of the
@@ -48,6 +49,9 @@ use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::{
     ChunkData, ChunkManager, ChunkStateFlags, ChunkViewers, world_to_chunk_coords,
 };
+
+mod playing;
+pub(crate) use playing::{Playing, playing};
 
 const JUKEBOX: &str = "minecraft:jukebox";
 
@@ -396,6 +400,15 @@ pub fn tick_jukeboxes(world: &mut World) {
         if is_jukebox(world, pos) {
             send_state(world, pos);
         }
+    }
+}
+
+/// The jukebox at `pos` was taken away with its record, or another one's actor
+/// was put there: what is known of it is read from the chunk again.
+pub(crate) fn forget(world: &mut World, pos: IVec3) {
+    if let Some(mut jukeboxes) = world.get_resource_mut::<Jukeboxes>() {
+        jukeboxes.live.remove(&pos);
+        jukeboxes.pending.remove(&pos.to_array());
     }
 }
 

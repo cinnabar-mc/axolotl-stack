@@ -1,4 +1,6 @@
-//! `minecraft:behavior.drink_potion`: the witch drinks what helps it.
+//! `minecraft:behavior.drink_potion`: the witch drinks what helps it, the
+//! wandering trader what hides it. `minecraft:behavior.drink_milk`: the trader
+//! drinks milk by day, which ends its effects.
 //!
 //! Measured on BDS 1.26.51 (`docs/research/witch-bds-1.26.51.md`): the mob
 //! holds the potion in its main hand for [`DRINK_TICKS`], then an empty
@@ -12,35 +14,52 @@
 //!
 //! Provisional: the `speed_modifier` is added to the movement speed, so a
 //! witch (0.25 − 0.25) stands still while it drinks (the swept witch was
-//! frozen); a witch killed as it drinks never drops the potion.
+//! frozen); a witch killed as it drinks never drops the potion. Milk takes as
+//! long as a potion and is looked for as often. A trader killed as it drinks
+//! drops the drink one time in four (Minecraft Wiki), and is heard to vanish and
+//! to come back: the vanilla resource pack gives it sounds for both.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_data_i_ds as ids;
+use jolyne::valentine::types::EnumsActorEvent;
 use rand::Rng;
 use tracing::warn;
 
 use super::goals::GoalContext;
-use crate::entity::components::{ActiveEffect, Age};
+use crate::entity::components::{ActiveEffect, Age, EffectType, Effects};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::DrinkPotionGoal;
+use crate::entity::mob::components::trader::DrinkMilkGoal;
+use crate::entity::mob::components::village::EconomyTradeConfig;
 use crate::entity::mob::constants::{
-    DRINK_SEARCH_INTERVAL_TICKS, DRINK_SEARCH_PHASE, DRINK_SOUND, DRINK_TICKS, POTION_ITEM,
+    APPEAR_SOUND, DRINK_SEARCH_INTERVAL_TICKS, DRINK_SEARCH_PHASE, DRINK_SOUND, DRINK_TICKS,
+    MILK_ITEM, MILK_SOUND, POTION_ITEM, TRADER_DRINK_DROP, VANISH_SOUND,
 };
-use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::gear::{GearSlot, MobEquipment, mainhand};
+use crate::entity::mob::interaction::interact::broadcast_actor_event;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::state::Dead;
 use crate::item::ItemStack;
 use crate::server::game::item_use::food::potion_effects;
 
-/// Runtime state of the drink goal.
+/// What a mob drinks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drink {
+    /// The potion of this data value.
+    Potion(i16),
+    Milk,
+}
+
+/// Runtime state of the drink goals.
 #[derive(Debug, Default)]
 pub struct DrinkState {
-    /// The potion `can_start` chose.
-    staged: Option<i16>,
-    /// The potion being drunk and the ticks left.
-    drinking: Option<(i16, u32)>,
+    /// The drink a goal chose.
+    staged: Option<Drink>,
+    /// What is being drunk and the ticks left.
+    drinking: Option<(Drink, u32)>,
     speed_modifier: f32,
+    /// The next tick the mob may look for milk.
+    milk_at: u64,
 }
 
 impl DrinkState {
@@ -61,39 +80,61 @@ impl DrinkState {
 /// What the drink goal asks of the world this tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PotionWork {
-    /// Take the potion in hand.
-    Hold(i16),
+    /// Take the drink in hand.
+    Hold(Drink),
+    /// Nearly empty: its viewers see a trader finish it.
+    Finishing(Drink),
     /// It is empty: put it away and feel its effects.
-    Drunk(i16),
+    Drunk(Drink),
     /// Interrupted: put it away.
     PutAway,
 }
 
 impl GoalContext<'_> {
+    /// Whether the mob, which drinks nothing yet, looks for a drink this tick.
+    fn looks_for_a_drink(&mut self) -> bool {
+        let age = self.config::<Age>().map_or(0, |age| age.0);
+        if self.states.potion.drinking() || age % DRINK_SEARCH_INTERVAL_TICKS != DRINK_SEARCH_PHASE
+        {
+            return false;
+        }
+        // A mob saved as it drank comes back with the drink in hand.
+        if mainhand(self.world, self.entity)
+            .is_some_and(|held| [POTION_ITEM, MILK_ITEM].contains(&held.item_id()))
+        {
+            self.effects.potion = Some(PotionWork::PutAway);
+        }
+        true
+    }
+
     pub(super) fn drink_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<DrinkPotionGoal>() else {
             return false;
         };
-        let age = self.config::<Age>().map_or(0, |age| age.0);
-        if age % DRINK_SEARCH_INTERVAL_TICKS != DRINK_SEARCH_PHASE {
+        if !self.looks_for_a_drink() {
             return false;
         }
-        // A mob saved as it drank comes back with the potion in hand.
-        if mainhand(self.world, self.entity).is_some_and(|held| held.item_id() == POTION_ITEM) {
-            self.effects.potion = Some(PotionWork::PutAway);
-        }
         for choice in goal.potions.iter() {
-            let wanted = choice.filter.evaluate(&MobFacts {
-                world: self.world,
-                entity: self.entity,
-                other: None,
-            });
-            if wanted && self.rng.r#gen::<f32>() < choice.chance {
-                self.states.potion.staged = Some(choice.potion);
+            if choice.filter.evaluate(&self.own_facts()) && self.rng.r#gen::<f32>() < choice.chance
+            {
+                self.states.potion.staged = Some(Drink::Potion(choice.potion));
                 return true;
             }
         }
         false
+    }
+
+    pub(super) fn milk_can_start(&mut self) -> bool {
+        let Some(goal) = self.config::<DrinkMilkGoal>() else {
+            return false;
+        };
+        let wants = self.tick >= self.states.potion.milk_at
+            && self.looks_for_a_drink()
+            && goal.filter.evaluate(&self.own_facts());
+        if wants {
+            self.states.potion.staged = Some(Drink::Milk);
+        }
+        wants
     }
 
     pub(super) fn drink_start(&mut self) {
@@ -101,27 +142,39 @@ impl GoalContext<'_> {
             .config::<DrinkPotionGoal>()
             .map_or(0.0, |goal| goal.speed_modifier);
         let state = &mut self.states.potion;
-        let Some(potion) = state.staged.take() else {
+        let Some(drink) = state.staged.take() else {
             return;
         };
-        state.drinking = Some((potion, DRINK_TICKS));
-        state.speed_modifier = modifier;
-        self.effects.potion = Some(PotionWork::Hold(potion));
+        state.drinking = Some((drink, DRINK_TICKS));
+        state.speed_modifier = match drink {
+            Drink::Potion(_) => modifier,
+            Drink::Milk => 0.0,
+        };
+        self.effects.potion = Some(PotionWork::Hold(drink));
     }
 
     pub(super) fn drink_can_continue(&self) -> bool {
-        self.states.potion.drinking() && self.config::<DrinkPotionGoal>().is_some()
+        matches!(self.states.potion.drinking, Some((Drink::Potion(_), _)))
+            && self.config::<DrinkPotionGoal>().is_some()
+    }
+
+    pub(super) fn milk_can_continue(&self) -> bool {
+        matches!(self.states.potion.drinking, Some((Drink::Milk, _)))
+            && self.config::<DrinkMilkGoal>().is_some()
     }
 
     pub(super) fn drink_tick(&mut self) {
-        let Some((potion, left)) = &mut self.states.potion.drinking else {
+        let Some((drink, left)) = &mut self.states.potion.drinking else {
             return;
         };
         if *left > 0 {
+            if *left == FINISH_TICKS {
+                self.effects.potion = Some(PotionWork::Finishing(*drink));
+            }
             *left -= 1;
             return;
         }
-        self.effects.potion = Some(PotionWork::Drunk(*potion));
+        self.effects.potion = Some(PotionWork::Drunk(*drink));
         self.states.potion.drinking = None;
     }
 
@@ -130,36 +183,87 @@ impl GoalContext<'_> {
             self.effects.potion = Some(PotionWork::PutAway);
         }
     }
+
+    pub(super) fn milk_stop(&mut self) {
+        self.drink_stop();
+        let rest = self
+            .config::<DrinkMilkGoal>()
+            .map_or(0, |goal| goal.cooldown_ticks);
+        self.states.potion.milk_at = self.tick + rest;
+    }
 }
 
-/// Do the drink goal's `work` for `mob`, after the AI tick that asked for it.
+/// A trader's drink sends its actor event this long before its effects (BDS
+/// 1.26.51: 29 for a potion 92 ms before the trader vanished, 78 for milk 92 ms
+/// before it was back, each recorded once). No recorded witch sent one.
+const FINISH_TICKS: u32 = 2;
+
+fn is_hidden(world: &World, mob: Entity) -> bool {
+    world
+        .get::<Effects>(mob)
+        .is_some_and(|effects| effects.has(EffectType::INVISIBILITY))
+}
+
+fn say(world: &World, mob: Entity, sound: &str) {
+    if let Some(centre) = body_centre(world, mob) {
+        play_level_sound(world, Some(mob), centre, sound, -1);
+    }
+}
+
+/// Do a drink goal's `work` for `mob`, after the AI tick that asked for it.
 pub(super) fn finish(world: &mut World, mob: Entity, work: PotionWork) {
+    if let PotionWork::Finishing(drink) = work {
+        if world.get::<EconomyTradeConfig>(mob).is_some() {
+            let event = match drink {
+                Drink::Potion(_) => EnumsActorEvent::DrinkPotion,
+                Drink::Milk => EnumsActorEvent::DrinkMilk,
+            };
+            broadcast_actor_event(world, mob, event, 0);
+        }
+        return;
+    }
     let (stack, using) = match work {
-        PotionWork::Hold(potion) => {
-            let Some(mut stack) = crate::server::game::world_stack(world, POTION_ITEM, 1) else {
-                warn!("{POTION_ITEM} is not in the item registry");
+        PotionWork::Hold(drink) => {
+            let (item, data) = match drink {
+                Drink::Potion(potion) => (POTION_ITEM, potion),
+                Drink::Milk => (MILK_ITEM, 0),
+            };
+            let Some(mut stack) = crate::server::game::world_stack(world, item, 1) else {
+                warn!("{item} is not in the item registry");
                 return;
             };
-            stack.damage = potion;
+            stack.damage = data;
             (stack, true)
         }
-        PotionWork::Drunk(_) | PotionWork::PutAway => (ItemStack::empty(), false),
+        PotionWork::Drunk(_) | PotionWork::PutAway | PotionWork::Finishing(_) => {
+            (ItemStack::empty(), false)
+        }
     };
+    let trades = world.get::<EconomyTradeConfig>(mob).is_some();
+    let drops = if trades { TRADER_DRINK_DROP } else { 0.0 };
     let mut entity = world.entity_mut(mob);
     let mut equipment = entity.take::<MobEquipment>().unwrap_or_default();
-    equipment.set_drop_chance(GearSlot::Mainhand, using.then_some(0.0));
+    equipment.set_drop_chance(GearSlot::Mainhand, using.then_some(drops));
     equipment.set(GearSlot::Mainhand, stack, false);
     entity.insert(equipment);
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
         metadata.set_byte(ids::USING_ITEM, i8::from(using));
     }
     match work {
-        PotionWork::Hold(_) => {
-            if let Some(centre) = body_centre(world, mob) {
-                play_level_sound(world, Some(mob), centre, DRINK_SOUND, -1);
-            }
+        PotionWork::Hold(Drink::Potion(_)) => say(world, mob, DRINK_SOUND),
+        PotionWork::Hold(Drink::Milk) => say(world, mob, MILK_SOUND),
+        PotionWork::Drunk(drink) if world.get::<Dead>(mob).is_none() => {
+            feel(world, mob, drink, trades);
         }
-        PotionWork::Drunk(potion) if world.get::<Dead>(mob).is_none() => {
+        PotionWork::Drunk(_) | PotionWork::PutAway | PotionWork::Finishing(_) => {}
+    }
+}
+
+/// `mob` has emptied `drink`.
+fn feel(world: &mut World, mob: Entity, drink: Drink, trades: bool) {
+    let hidden = is_hidden(world, mob);
+    match drink {
+        Drink::Potion(potion) => {
             for &(effect, level, ticks) in potion_effects(potion) {
                 crate::entity::effects::give_from_item(
                     world,
@@ -169,6 +273,13 @@ pub(super) fn finish(world: &mut World, mob: Entity, work: PotionWork) {
                 );
             }
         }
-        PotionWork::Drunk(_) | PotionWork::PutAway => {}
+        Drink::Milk => {
+            crate::entity::effects::clear(world, mob);
+        }
+    }
+    match (hidden, is_hidden(world, mob)) {
+        (false, true) if trades => say(world, mob, VANISH_SOUND),
+        (true, false) if trades => say(world, mob, APPEAR_SOUND),
+        _ => {}
     }
 }

@@ -25,6 +25,31 @@ pub enum PluginAction {
         position: (i32, i32, i32),
         block_id: u32,
     },
+    /// Shown when the plugin's call returned (`server::game::forms`).
+    ShowForm {
+        entity: Entity,
+        plugin_id: crate::plugin::PluginId,
+        form_id: u32,
+        form: crate::server::game::forms::Form,
+    },
+    CloseForms {
+        entity: Entity,
+    },
+}
+
+impl PluginAction {
+    /// The player it is about, if it is about one.
+    pub fn player_mut(&mut self) -> Option<&mut Entity> {
+        match self {
+            Self::SendMessage { entity, .. }
+            | Self::Teleport { entity, .. }
+            | Self::GiveItem { entity, .. }
+            | Self::Kick { entity, .. }
+            | Self::ShowForm { entity, .. }
+            | Self::CloseForms { entity } => Some(entity),
+            Self::SetBlock { .. } => None,
+        }
+    }
 }
 
 /// Event kind for subscription filtering (host-side only).
@@ -47,6 +72,7 @@ pub enum EventKind {
     PlayerInteractBlock,
     PlayerItemUse,
     PlayerSwing,
+    FormResponse,
 }
 
 /// Internal event representation carrying Entity references.
@@ -126,6 +152,14 @@ pub enum ServerEvent {
     PlayerSwing {
         entity: Entity,
     },
+    /// What became of a form a player was shown. Delivered only to
+    /// `plugin_id`, the plugin that showed it.
+    FormResponse {
+        entity: Entity,
+        plugin_id: crate::plugin::PluginId,
+        form_id: u32,
+        answer: crate::server::game::forms::Answer,
+    },
 }
 
 impl ServerEvent {
@@ -147,6 +181,7 @@ impl ServerEvent {
             ServerEvent::PlayerInteractBlock { .. } => EventKind::PlayerInteractBlock,
             ServerEvent::PlayerItemUse { .. } => EventKind::PlayerItemUse,
             ServerEvent::PlayerSwing { .. } => EventKind::PlayerSwing,
+            ServerEvent::FormResponse { .. } => EventKind::FormResponse,
         }
     }
 }
@@ -161,6 +196,10 @@ pub struct EventBuffer {
 impl EventBuffer {
     pub fn push(&mut self, event: ServerEvent) {
         self.events.push(event);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
     }
 
     pub fn drain(&mut self) -> Vec<ServerEvent> {
@@ -182,5 +221,14 @@ impl ActionQueue {
 
     pub fn drain(&mut self) -> Vec<PluginAction> {
         std::mem::take(&mut self.actions)
+    }
+
+    /// Takes the actions about `player` out, in order.
+    pub fn take_of(&mut self, player: Entity) -> Vec<PluginAction> {
+        self.actions
+            .extract_if(.., |action| {
+                action.player_mut().is_some_and(|named| *named == player)
+            })
+            .collect()
     }
 }

@@ -67,7 +67,8 @@ operators = []
 allow_list = false
 
 [world]
-# Dimension ID: 0 = Overworld, 1 = Nether, 2 = End
+# The dimension players join: 0 = Overworld, 1 = Nether, 2 = End. With 1 or 2 the
+# server runs only that dimension.
 dimension = 0
 
 # Storage provider: "level_db" (Bedrock-compatible) or "blaze_db".
@@ -100,20 +101,49 @@ seed = 12345
 # coords [-r..r]:
 # platform_radius_chunks = 1
 
+# The Nether and the End beside the Overworld (only with dimension = 0). Everything
+# is optional: they are on, "java" and "bedrock" worlds get the Java-style Nether and
+# End of their seed, "super_flat" ones those of seed 0 and void ones a platform. The
+# bounds of the End are [world.bounds], those of the Nether an eighth of them.
+# [world.nether]
+# enabled = true
+# generator = { kind = "java", seed = 12345 }
+# bounds = { mode = "radius", radius_chunks = 32 }
+# [world.the_end]
+# enabled = true
+
 [gameplay]
-# Survival block breaking:
-# - "guarded" (default): BDS's per-input breaking, but a client gets at most one
-#   input's worth of progress per server tick (flooding inputs does not break
-#   faster), and the progress begins again when the block being broken changes
-#   (progress built while aiming at air does not break a block placed there).
-# - "bds": exactly what BDS 1.26.51 does, both of the above included.
-block_breaking = "guarded"
+# Whose game this world plays: "bedrock" (what BDS 1.26.51 does). "java" is planned.
+rules = "bedrock"
+
+# How much of what players can get away with is closed:
+# - "vanilla": exactly what BDS does, its confirmed glitches included.
+# - "standard" (default): BDS's game without duplications and without what only a
+#   modified client can do, such as breaking blocks faster by flooding inputs.
+#   Honest players notice nothing.
+# - "competitive": also without glitches that give an edge, and judged tighter than BDS does.
+#   Not built yet: today it closes nothing more than "standard".
+# No tier and no exception gives anybody operator rights or lifts the limits that
+# protect the server itself.
+protection = "standard"
+
+# Single glitches and checks to treat otherwise than the tier does, as "allow:<name>"
+# or "block:<name>". docs/guides/protection.md lists every name, what it does and which
+# tier closes it. An unknown name stops the start.
+# exceptions = ["allow:fast_breaking", "block:air_breaking"]
+exceptions = []
+
+# What follows when a client does what only a modified one does. It always gets the
+# right result; besides that: "correct" (default): nothing. "log": a line in the log.
+# "kick": the line, and a kick for a client that goes on. Not recommended yet: the server
+# still corrects some movements of honest players, and those count.
+on_violation = "correct"
 
 [autosave]
 # Seconds between saves of what changed (chunks with their containers and mobs,
 # players, level data) while the server runs. A crash or a kill loses at most
-# the changes since the last save. 0 turns it off: chunks are then saved when
-# they unload, players when they leave, and everything at a clean shutdown.
+# the changes since the last save. 0 turns it off: a save then only runs when a
+# player leaves or a chunk that was built in unloads, and at a clean shutdown.
 interval_seconds = 60
 # Chunks copied for saving per tick (at least 1). The writes run in the
 # background; a higher number finishes a save sooner and costs more tick time.
@@ -124,14 +154,11 @@ saves_per_tick = 4
 # Where Unastar stores per-player files (e.g. last known position).
 data_dir = "playerdata"
 
-# If true, Unastar writes a player's last known position on disconnect (legacy TOML format).
+# If true, Unastar writes a player's last known position with its data (legacy TOML format).
 save_previous_position = true
 
 # Enable LevelDB-based player persistence (recommended).
 leveldb_enabled = true
-
-# Save player data on disconnect (requires leveldb_enabled).
-save_on_disconnect = true
 
 # Spawn rules.
 #

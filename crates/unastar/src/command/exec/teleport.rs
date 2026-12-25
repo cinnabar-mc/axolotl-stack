@@ -3,14 +3,19 @@
 //! Relative destination coordinates and rotations resolve against the command
 //! source, not each victim, as in Bedrock. Players are moved with a
 //! `MovePlayer` teleport (their chunk loader follows); other actors get a new
-//! position and rotation, which the actor sync broadcasts.
+//! position and rotation, which the actor sync broadcasts. A player sent to
+//! another dimension leaves its own ([`travel`]); other actors stay where they
+//! are, with a literal failure, until they can travel.
 //!
 //! Measured (BDS 1.26.51): the victim gets `commands.tp.successVictim` with
 //! the position; the source gets `commands.tp.success.coordinates [names, x, y,
 //! z]` with two decimals; the `MovePlayer` has cause 3, source actor type 1 and
 //! head yaw 0.
 
+use crate::command::output::translation_text;
 use crate::command::prelude::*;
+use crate::dimension::travel::{self, Arrival};
+use crate::dimension::{self, Dimension};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{Player, PlayerSession, RuntimeEntityId};
@@ -112,8 +117,8 @@ enum Facing {
     Entity(Target),
 }
 
-/// The overloads reduced to one plan. `force` only matters across
-/// dimensions, which unastar does not have yet.
+/// The overloads reduced to one plan. What `force` changes for a victim that
+/// goes to another dimension is not measured; it is not read.
 struct Plan {
     victim: Option<Target>,
     destination: Destination,
@@ -245,12 +250,14 @@ impl From<TeleportArgs> for Plan {
 pub fn run(ctx: &mut CommandContext<'_>, args: TeleportArgs) -> CommandResult {
     let plan = Plan::from(args);
     let victims = ctx.entities(plan.victim.as_ref())?;
-    let (position, to_entity) = match &plan.destination {
-        Destination::Position(p) => (ctx.position(Some(*p)), None),
+    // Measured: to coordinates in the dimension the command runs in, to an
+    // actor in the actor's.
+    let (position, to, to_entity) = match &plan.destination {
+        Destination::Position(p) => (ctx.position(Some(*p)), ctx.source.dimension, None),
         Destination::Entity(target) => {
             let entity = ctx.entity(Some(target))?;
             let feet = ctx.feet(entity).ok_or_else(CommandOutput::no_targets)?;
-            (feet, Some(entity))
+            (feet, entity.dimension(), Some(entity))
         }
     };
     let look_target = match &plan.facing {
@@ -262,7 +269,10 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TeleportArgs) -> CommandResult {
         Facing::Unchanged | Facing::Rotation(..) => None,
     };
 
-    if plan.check && !space_is_clear(ctx.world, position) {
+    let clear = |ctx: &mut CommandContext<'_>| {
+        dimension::within(ctx.world, to, |world| space_is_clear(world, position))
+    };
+    if plan.check && clear(ctx) == Some(false) {
         return failure!(
             "commands.tp.safeTeleportFail",
             ctx.names(&victims),
@@ -270,12 +280,10 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TeleportArgs) -> CommandResult {
         );
     }
 
+    let mut moved = Vec::new();
+    let mut refused = CommandOutput::default();
     for &victim in &victims {
-        let current = ctx
-            .world
-            .get::<Rotation>(victim)
-            .copied()
-            .unwrap_or_default();
+        let current = ctx.get::<Rotation>(victim).copied().unwrap_or_default();
         let (yaw, pitch) = match (&plan.facing, look_target) {
             // Measured: a facing position is turned to from the destination's
             // feet (`/tp @s 8 200 8 facing 8 200 0` keeps pitch 0), and a
@@ -284,32 +292,80 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TeleportArgs) -> CommandResult {
             (_, Some(at)) => look_at(position, at),
             (Facing::Rotation(yaw, pitch), _) => ctx.rotation(*yaw, *pitch),
             _ => to_entity
-                .and_then(|e| ctx.world.get::<Rotation>(e))
+                .and_then(|e| ctx.get::<Rotation>(e))
                 .map_or((current.yaw, current.pitch), |r| (r.yaw, r.pitch)),
         };
-        move_entity(ctx.world, victim, position, yaw, pitch);
+        let sent = send(ctx, victim, to, position, (yaw, pitch), SOURCE_ACTOR_TYPE);
+        let crosses = match sent {
+            Ok(crosses) => crosses,
+            Err(failure) => {
+                refused.messages.extend(failure.messages);
+                continue;
+            }
+        };
+        moved.push(victim);
         let shown = match to_entity {
             Some(entity) => ctx.name(entity),
             None => format::position(position),
         };
-        ctx.notify(victim, "commands.tp.successVictim", vec![shown]);
+        if crosses {
+            // Measured: the victim is told after it left.
+            let text = translation_text("commands.tp.successVictim", &[shown]);
+            ctx.at(victim, |world, victim| {
+                travel::send_afterwards(world, victim, text.into());
+            });
+        } else {
+            ctx.notify(victim, "commands.tp.successVictim", vec![shown]);
+        }
     }
 
-    let names = ctx.names(&victims);
-    let output = match to_entity {
+    if moved.is_empty() {
+        return Err(refused);
+    }
+    let names = ctx.names(&moved);
+    let mut output = match to_entity {
         // Measured: one player sent to an entity counts 2 (the destination
         // too, [INFERENCE] for several victims).
         Some(entity) => {
             CommandOutput::success("commands.tp.success", vec![names, ctx.name(entity)])
-                .with_count(victims.len() + 1)
+                .with_count(moved.len() + 1)
         }
         None => {
             let [x, y, z] = format::position_params(position);
             CommandOutput::success("commands.tp.success.coordinates", vec![names, x, y, z])
-                .with_count(victims.len())
+                .with_count(moved.len())
         }
     };
+    output.messages.extend(refused.messages);
     Ok(output)
+}
+
+/// Sends `victim` to `feet` in the dimension `to`: at once within its own,
+/// else once the place is loaded. Whether it crosses.
+pub(super) fn send(
+    ctx: &mut CommandContext<'_>,
+    victim: ActorRef,
+    to: Dimension,
+    feet: DVec3,
+    (yaw, pitch): (f32, f32),
+    source_actor_type: i32,
+) -> Result<bool, CommandOutput> {
+    let crosses = victim.dimension() != to;
+    let sent = ctx.at(victim, |world, victim| {
+        if crosses {
+            let arrival = Arrival::At { feet, yaw, pitch };
+            return travel::begin(world, victim, to, arrival);
+        }
+        move_entity_as(world, victim, feet, yaw, pitch, source_actor_type);
+        Ok(())
+    });
+    match sent {
+        Some(Err(refusal)) => Err(CommandOutput::failure(
+            format!("Unable to teleport {}: {refusal}", ctx.name(victim)),
+            vec![],
+        )),
+        _ => Ok(crosses),
+    }
 }
 
 /// Feet and head blocks at the destination do not block movement.

@@ -15,15 +15,19 @@
 //! | `scoreboard` | [`Scoreboard`] | restored |
 //! | `mobevents` | [`MobEvents`] | restored |
 //! | `tickingarea_<uuid>` | [`TickingAreas`] | restored, in key order |
+//! | `unastar_raids` (ours) | [`Raids`](crate::entity::mob::raid::Raids) | restored; each waits until its village is loaded |
 //! | `structuretemplate_<name>` | [`Structures`] (`disk` saves) | restored |
+//! | `portals` | [`PortalRecords`] | restored |
 //! | `WorldClocks` | [`WorldTime`] | written with the clock; other clocks kept |
+//! | maps (`crate::storage::maps`) | [`Maps`] | read when someone sees one; written when it changed |
+//! | `TheEnd` | [`dragon::fight::DragonFight`] of the End | kept until the End is entered, whose fight takes it over |
 //!
 //! Every other `level.dat` field and every other record is kept as it was,
 //! so a world BDS saved keeps its settings through unastar.
 //!
 //! Corrupt data is never replaced: an unreadable `level.dat`, `scoreboard`,
-//! `mobevents` or `WorldClocks` stops the server before it runs, and an
-//! unreadable ticking area or structure record is skipped with a warning
+//! `mobevents`, `portals`, `WorldClocks` or `TheEnd` stops the server before it runs, and an
+//! unreadable ticking area, structure or raid record is skipped with a warning
 //! and left on disk (unastar writes and deletes only records it loaded or
 //! made).
 
@@ -37,14 +41,19 @@ use parking_lot::Mutex;
 use unastar_data::game_rules::GameRuleValue;
 
 use crate::command::exec::{MobEvents, StructureTemplate, Structures, TickingArea, TickingAreas};
+use crate::dimension::portal::records::PortalRecords;
+use crate::dimension::{self, Dimension};
 use crate::ecs::resources::TickCounter;
+use crate::entity::dragon;
+use crate::entity::mob::raid;
 use crate::registry::BlockRegistry;
+use crate::server::game::maps::{Maps, UnsavedMaps};
 use crate::storage::StorageError;
 use crate::storage::level::dat::{LevelDat, LevelDatError, NewWorld, UNSET_SPAWN_Y};
 use crate::storage::level::nbt::Tag;
 use crate::storage::level::records::{
-    self, RecordError, StoredClocks, StoredMobEvents, StoredScoreboard, StoredStructure,
-    StoredTickingArea,
+    self, RecordError, StoredClocks, StoredEnd, StoredMobEvents, StoredPortals, StoredScoreboard,
+    StoredStructure, StoredTickingArea,
 };
 use crate::storage::level::{LevelFileError, LevelFiles, LevelRecordStore, RawRecord};
 use crate::world::rules::{Difficulty, GameRules, StartGameWorldState, WorldTime};
@@ -83,11 +92,93 @@ pub struct LevelStorage {
     records: Arc<dyn LevelRecordStore>,
     dat: LevelDat,
     clocks: StoredClocks,
-    /// Ticking area and structure records unastar loaded or wrote; one whose
-    /// area or structure is gone is deleted at the next save (and again, if
+    /// The dragon fight as it was loaded, or as [`copy_closing`] found it.
+    end: Option<StoredEnd>,
+    /// The portals' record as [`copy_closing`] found it, for the next
+    /// [`capture`]; the inner `None`: there are no portals.
+    portals: Option<Option<Vec<u8>>>,
+    /// Every dimension's raids as [`copy_closing`] found them, likewise.
+    closing_raids: Option<BTreeMap<Dimension, Vec<u8>>>,
+    /// The portals, ticking area, structure and raid records unastar loaded or
+    /// wrote; one that has nothing left to hold is deleted at the next save (and again, if
     /// that save fails: [`restore_deletes`]).
     owned: BTreeSet<Vec<u8>>,
+    /// The raids' records of the dimensions whose raids are not in their world
+    /// yet ([`raid::record::adopt`]).
+    raids: BTreeMap<Dimension, Vec<u8>>,
+    /// The dimensions whose raids' record is unreadable: it is neither written
+    /// nor deleted.
+    raids_unreadable: BTreeSet<Dimension>,
     written: WrittenRecords,
+}
+
+/// The record of `dimension`'s raids.
+const fn raids_key(dimension: Dimension) -> &'static [u8] {
+    match dimension {
+        Dimension::Overworld => records::RAIDS_KEY,
+        Dimension::Nether => records::RAIDS_NETHER_KEY,
+        Dimension::TheEnd => records::RAIDS_END_KEY,
+    }
+}
+
+/// The dimension whose raids the record `key` has.
+fn raids_of(key: &[u8]) -> Option<Dimension> {
+    Dimension::ALL
+        .into_iter()
+        .find(|dimension| raids_key(*dimension) == key)
+}
+
+impl LevelStorage {
+    /// Takes the saved raids of `dimension`, whose world has them from now on.
+    pub fn take_raids(&mut self, dimension: Dimension) -> Option<Vec<u8>> {
+        self.raids.remove(&dimension)
+    }
+
+    /// The dragon fight, if the world has a record of it.
+    pub fn end(&self) -> Option<&StoredEnd> {
+        self.end.as_ref()
+    }
+}
+
+/// Takes over the dragon fight, the portals and the raids for the next
+/// [`capture`]. For the tick in which a save copies the last chunks: a record from
+/// a later one could know of a death, a portal or a raider that the chunks do not.
+pub fn copy_closing(world: &mut World) {
+    let end = dragon::fight::record(world);
+    let portals = portals_record(world);
+    let raids = raids_records(world);
+    if let Some(mut storage) = world.get_resource_mut::<LevelStorage>() {
+        if end.is_some() {
+            storage.end = end;
+        }
+        storage.portals = Some(portals);
+        storage.closing_raids = Some(raids);
+    }
+}
+
+/// The records of the raids of every dimension. Every world has its own; a
+/// dimension that has not taken its over keeps the record it has.
+fn raids_records(world: &mut World) -> BTreeMap<Dimension, Vec<u8>> {
+    let mut raids = world
+        .get_resource::<LevelStorage>()
+        .map(|storage| storage.raids.clone())
+        .unwrap_or_default();
+    for dimension in dimension::opened(world) {
+        dimension::within(world, dimension, |world| {
+            if world.contains_resource::<raid::Raids>() {
+                raids.remove(&dimension);
+                raids.extend(raid::record::save(world).map(|record| (dimension, record)));
+            }
+        });
+    }
+    raids
+}
+
+fn portals_record(world: &World) -> Option<Vec<u8>> {
+    world
+        .get_resource::<PortalRecords>()
+        .filter(|portals| !portals.is_empty())
+        .map(|portals| portals.to_stored().encode())
 }
 
 /// What this server last wrote of each level record, as a hash: a save
@@ -106,6 +197,7 @@ pub struct LoadedLevel {
     weather: Weather,
     scoreboard: Option<StoredScoreboard>,
     mob_events: Option<StoredMobEvents>,
+    portals: PortalRecords,
     areas: Vec<(String, StoredTickingArea)>,
     structures: Vec<(String, StoredStructure)>,
 }
@@ -196,7 +288,12 @@ fn decode(
             records,
             dat,
             clocks: StoredClocks::default(),
+            end: None,
+            portals: None,
+            closing_raids: None,
             owned: BTreeSet::new(),
+            raids: BTreeMap::new(),
+            raids_unreadable: BTreeSet::new(),
             written: WrittenRecords::default(),
         },
         time,
@@ -207,6 +304,7 @@ fn decode(
         weather,
         scoreboard: None,
         mob_events: None,
+        portals: PortalRecords::default(),
         areas: Vec::new(),
         structures: Vec::new(),
     };
@@ -224,9 +322,30 @@ fn decode(
                 loaded.mob_events =
                     Some(StoredMobEvents::decode(&value).map_err(|e| single(&key, e))?);
             }
+            _ if let Some(dimension) = raids_of(&key) => {
+                if raid::record::load(&value, current_tick).is_some() {
+                    loaded.storage.owned.insert(key);
+                    loaded.storage.raids.insert(dimension, value);
+                } else {
+                    loaded.storage.raids_unreadable.insert(dimension);
+                    tracing::warn!(
+                        key = %key_text(&key),
+                        "The raids' record is unreadable; leaving it as it is and saving no raids"
+                    );
+                }
+            }
+            records::PORTALS_KEY => {
+                loaded.portals = StoredPortals::decode(&value)
+                    .and_then(|stored| PortalRecords::from_stored(&stored))
+                    .map_err(|e| single(&key, e))?;
+                loaded.storage.owned.insert(key);
+            }
             records::WORLD_CLOCKS_KEY => {
                 loaded.storage.clocks =
                     StoredClocks::decode(&value).map_err(|e| single(&key, e))?;
+            }
+            records::THE_END_KEY => {
+                loaded.storage.end = Some(StoredEnd::decode(&value).map_err(|e| single(&key, e))?);
             }
             _ if key.starts_with(records::TICKING_AREA_PREFIX) => {
                 let uuid = key_text(&key[records::TICKING_AREA_PREFIX.len()..]);
@@ -371,6 +490,7 @@ impl LoadedLevel {
                 ender_dragon: events.ender_dragon,
             });
         }
+        world.insert_resource(self.portals);
         world.insert_resource(TickingAreas::from_stored(
             self.areas
                 .iter()
@@ -380,11 +500,16 @@ impl LoadedLevel {
         world.insert_resource(Structures {
             templates: structures,
         });
+        if let Some(store) = self.storage.records.clone().maps() {
+            world.get_resource_or_init::<Maps>().keep_in(store);
+        }
         publish(world);
         world.insert_resource(LevelStorage {
             owned,
             ..self.storage
         });
+        // The other dimensions take theirs when they are opened.
+        raid::record::adopt(world);
         Ok(())
     }
 }
@@ -421,6 +546,8 @@ pub struct LevelSave {
     structures: Vec<(Vec<u8>, StructureTemplate)>,
     deletes: Vec<Vec<u8>>,
     written: WrittenRecords,
+    /// Encoded and written apart from the records, a few at a time.
+    maps: UnsavedMaps,
 }
 
 /// Takes the level data from the world for a save; `None` when the world
@@ -448,21 +575,32 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         .get_resource::<TickingAreas>()
         .cloned()
         .unwrap_or_default();
+    let portals = portals_record(world);
     let structures = world
         .get_resource::<Structures>()
         .cloned()
         .unwrap_or_default();
     let stored_board = board.map(|board| {
-        board.to_stored(|entity| {
-            if let Some(id) = world.get::<PlayerUniqueId>(entity) {
+        board.to_stored(|actor| {
+            let actor = actor.get(world)?;
+            if let Some(id) = actor.get::<PlayerUniqueId>() {
                 return Some(records::StoredIdentity::Player(id.0));
             }
-            world
-                .get::<crate::entity::mob::persistence::MobUniqueId>(entity)
+            actor
+                .get::<crate::entity::mob::persistence::MobUniqueId>()
                 .map(|id| records::StoredIdentity::Entity(id.0))
         })
     });
+    let maps = world
+        .get_resource::<Maps>()
+        .map(Maps::unsaved)
+        .unwrap_or_default();
+    let closing = world
+        .get_resource_mut::<LevelStorage>()
+        .and_then(|mut storage| storage.closing_raids.take());
+    let mut raids = closing.unwrap_or_else(|| raids_records(world));
     let mut storage = world.get_resource_mut::<LevelStorage>()?;
+    let portals = storage.portals.take().unwrap_or(portals);
 
     let dat = &mut storage.dat;
     dat.set("Time", Tag::Long(time.ticks));
@@ -506,6 +644,9 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
     let mut puts = Vec::new();
     storage.clocks.set_overworld(time.wire());
     puts.push((records::WORLD_CLOCKS_KEY.to_vec(), storage.clocks.encode()));
+    if let Some(end) = &storage.end {
+        puts.push((records::THE_END_KEY.to_vec(), end.encode()));
+    }
     if let Some(board) = stored_board {
         puts.push((records::SCOREBOARD_KEY.to_vec(), board.encode()));
     }
@@ -520,6 +661,16 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         .encode(),
     ));
     let mut owned = BTreeSet::new();
+    raids.retain(|dimension, _| !storage.raids_unreadable.contains(dimension));
+    for (dimension, record) in raids {
+        let key = raids_key(dimension).to_vec();
+        owned.insert(key.clone());
+        puts.push((key, record));
+    }
+    if let Some(portals) = portals {
+        owned.insert(records::PORTALS_KEY.to_vec());
+        puts.push((records::PORTALS_KEY.to_vec(), portals));
+    }
     for area in areas.areas() {
         let (uuid, stored) = area.to_stored();
         let key = StoredTickingArea::key(&uuid);
@@ -544,6 +695,7 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         structures,
         deletes,
         written: storage.written.clone(),
+        maps,
     })
 }
 
@@ -593,15 +745,16 @@ impl LevelSave {
                 })
                 .collect()
         };
-        if puts.is_empty() && self.deletes.is_empty() {
-            return Ok(());
+        if !(puts.is_empty() && self.deletes.is_empty()) {
+            self.records
+                .save_level_records(puts, self.deletes.clone())
+                .await?;
+            let mut written = self.written.lock();
+            written.retain(|key, _| !self.deletes.contains(key));
+            written.extend(changed);
         }
-        self.records
-            .save_level_records(puts, self.deletes.clone())
-            .await?;
-        let mut written = self.written.lock();
-        written.retain(|key, _| !self.deletes.contains(key));
-        written.extend(changed);
+        // A save of the maps that fails leaves the records written.
+        self.maps.write().await?;
         Ok(())
     }
 }

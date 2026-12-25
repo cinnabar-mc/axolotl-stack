@@ -18,7 +18,7 @@ use unastar::registry::BlockRegistry;
 use unastar::registry::block::StateValue;
 use unastar::world::ChunkPos;
 use unastar::world::block_entity::BlockEntity;
-use unastar::world::chunk::{BlockStateSpace, MIN_Y};
+use unastar::world::chunk::{BlockStateSpace, Chunk};
 use unastar::world::generator::bedrock::adapter::RegionWorld;
 use unastar::world::generator::bedrock::generated::{self, bb, props};
 use unastar::world::generator::bedrock::rng::BedrockRandom;
@@ -30,6 +30,8 @@ use unastar::world::generator::{DecorationRegion, JavaDimension, ProtoChunk, Qua
 use unastar_packs::nbt;
 use unastar_packs::packs::{Family, PackStack};
 
+/// The lowest block of the chunks these worlds are made of.
+const MIN_Y: i32 = Chunk::STORAGE.start;
 /// Placements tried per feature: chance gates go down to 1 in 80, and only
 /// some of the tried positions suit a feature.
 const FEATURE_ATTEMPTS: u32 = 20_000;

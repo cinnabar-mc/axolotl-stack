@@ -596,8 +596,8 @@ impl BlazeDBProvider {
 
         // Collect subchunks
         let mut subchunks = Vec::new();
-        for y_index in col.chunk.section_y_indices() {
-            if let Some(data) = col.chunk.encode_subchunk_disk(y_index as i32) {
+        for (y_index, record) in col.chunk.stored_sections() {
+            if let Some(data) = record {
                 subchunks.push((y_index, data));
             }
         }
@@ -618,7 +618,7 @@ impl BlazeDBProvider {
         }
         let length_offset = out.len();
         out.extend_from_slice(&0u32.to_le_bytes());
-        for entity in col.chunk.block_entities() {
+        for entity in col.chunk.stored_block_entities() {
             entity
                 .write_disk_nbt(&mut out)
                 .map_err(|e| StorageError::Serialization(format!("block entity: {e}")))?;
@@ -897,7 +897,7 @@ impl WorldProvider for BlazeDBProvider {
             )));
         }
 
-        for entity in col.chunk.block_entities() {
+        for entity in col.chunk.stored_block_entities() {
             let [x, _, z] = entity.position();
             if x.div_euclid(16) != pos.x || z.div_euclid(16) != pos.z {
                 return Err(StorageError::Serialization(format!(
@@ -909,6 +909,14 @@ impl WorldProvider for BlazeDBProvider {
             }
         }
         let raw_data = Self::serialize_chunk(col)?;
+        // Cache what a load returns: the whole column, also when it was cut to the
+        // heights of its dimension, and no removal list, which only a save has.
+        let mut cached = col.clone();
+        cached.removed_actors.clear();
+        cached
+            .chunk
+            .restore_stored()
+            .map_err(StorageError::Serialization)?;
 
         // Compress
         let compressed = if self.config.compression == Compression::Lz4 {
@@ -929,10 +937,6 @@ impl WorldProvider for BlazeDBProvider {
         self.write_tx
             .send(WriteCommand::Save(req))
             .map_err(|_| StorageError::Database("Write channel closed".to_string()))?;
-        // Cache what a load returns: actors live inside the entry, so the
-        // save-only removal list has nothing to address.
-        let mut cached = col.clone();
-        cached.removed_actors.clear();
         self.cache.put(morton, cached);
 
         Ok(())

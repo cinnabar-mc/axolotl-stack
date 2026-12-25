@@ -122,6 +122,42 @@ async fn listener_advertises_status_and_enforces_max_players() {
     }
 }
 
+/// A limit changed while the server runs shows in the server list without a
+/// join, a leave or the periodic refresh.
+#[tokio::test]
+async fn a_new_player_limit_is_advertised() {
+    let mut listener = BedrockListener::raknet()
+        .addr("127.0.0.1:0")
+        .config(BedrockListenerConfig {
+            online_mode: false,
+            max_players: 1,
+            status_refresh: Duration::from_secs(3600),
+            ..Default::default()
+        })
+        .bind()
+        .await
+        .unwrap();
+    let slots = listener.player_slots();
+    // Nobody connects: waiting for a connection publishes what changed.
+    let mut wait_for = async |numbers: &str| {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let accepting = listener.accept();
+                let _ = tokio::time::timeout(Duration::from_millis(20), accepting).await;
+                let pong = String::from_utf8(listener.inner().get_advertisement()).unwrap();
+                if pong.contains(numbers) {
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("the pong never named {numbers}"));
+    };
+    wait_for(";0;1;").await;
+    slots.set_max(5);
+    wait_for(";0;5;").await;
+}
+
 /// A server connection nobody reads from (a session waiting for room) keeps what its
 /// client sends up to `max_inbound_bytes`; over it the client is disconnected, however
 /// few messages it sent. Many small messages stay readable, in order.

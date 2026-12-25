@@ -35,7 +35,9 @@ blocks up to the top, and of an empty End column.
   lowest requested sub-chunk, height maps of the lowest and highest section.
 - Goes to `world/ecs/streaming.rs`, `world/chunk.rs`.
 
-**Q3. Clients that answer badly.** As Q1, but `A` (a) never answers, (b) answers after 200 ticks, (c) sends the
+**Q3. Clients that answer badly.** *Answered*, and built in `dimension/travel/exchange.rs`; left over: what a vanilla client
+itself sends around its loading screens (at the join, a travel and a respawn), and whether BDS drops more than inputs
+before the acknowledgement. As Q1, but `A` (a) never answers, (b) answers after 200 ticks, (c) sends the
 acknowledgement but no loading screen, (d) the other way round, (e) keeps sending inputs with its old position. And
 without any travel: (f) an acknowledgement, (g) a loading screen start.
 - Does BDS move `A` by its inputs, let mobs and `/damage` hurt it, show it to `B2`, or disconnect it? When does it give up?
@@ -137,13 +139,21 @@ in the Overworld: does it run, and does it after a restart with nobody online?
 recording has the ring). The platform: blocks, what it clears, whether a second arrival rebuilds it. Leaving through the
 exit portal: credits packet the first and the second time, where the player comes out with and without a spawn point.
 
-**Q21. The dragon.** From the first arrival: summoning, position, boss bar packets and their distance, crystals and what
+**Q21. The dragon.** *Answered*, and built in `entity/dragon/`; left over: which part of it an arrow at its head, neck and wing
+meets, and where those are; how often it turns on a player and comes down; the respawn when one of its four crystals is destroyed, when one is
+taken with `/kill`, and when everybody leaves the End; a crystal placed off the middle of a side; a dragon that is gone for minutes; what it loses to a
+crystal inside its box (once, about 20). As asked: from the first arrival: summoning, position, boss bar packets and their distance, crystals and what
 heals, damage by arrow, sword and bed, each phase with its actor data, breath and fireball clouds, the death (ticks,
 XP orbs and their sizes), exit portal, egg, gateway. The world database after a stop in the middle of the fight and after
 the death. Four crystals on the exit portal: the respawn, tick by tick.
 
 **Q22. Gateways and shulkers.** Walk into a gateway, throw a pearl through; where one comes out the first and the second time.
 A shulker: peek, bullet path and hit, teleport when hurt at half health, colour, the box it drops.
+Also, each as a scene with a control: a shulker on a slab, a fence, glass and mud; its holder broken; a block put in front
+of its lid; its health after an arrow and a punch while shut and while open; another shulker's bullet on an open one, 50
+times, alone and with five around. An end crystal: placed under a block one and two above, beside another, on crying
+obsidian; its block mined; walked into; hit by a snowball, an arrow, TNT, another crystal and `/kill` (which explode, and in
+which tick); 20 in a row.
 
 ## Terrain (lane 8)
 

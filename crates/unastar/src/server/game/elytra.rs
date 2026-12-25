@@ -12,16 +12,19 @@
 //! - A wear that finds 1 durability left stops the glide instead. An elytra
 //!   with 12 left wore 11 times and stopped gliding at the next 20-tick mark
 //!   (239 ticks after it started).
-//! - No slot update is sent while gliding (the client predicts the wear); the
-//!   chest slot shows it at the next inventory resync.
+//! - No slot update is sent while gliding: `PlayerArmorDamage` has the new
+//!   damage (Unbreaking sweep), and the chest slot shows it at the next
+//!   inventory resync.
 //! - Creative players do not wear it.
 
 use bevy_ecs::prelude::*;
 
 use crate::entity::components::{ArmourInventory, GameMode, PlayerState};
 use crate::item::ItemStack;
-use crate::server::game::durability::{max_durability, wear};
+use crate::server::game::durability::{max_durability, send_armour_damage, wear};
 
+/// The armour slot of the chest.
+const CHEST: usize = 1;
 const ELYTRA: &str = "minecraft:elytra";
 /// Gliding ticks per point of wear.
 pub const WEAR_INTERVAL: u32 = 20;
@@ -87,8 +90,12 @@ pub fn tick_gliding(world: &mut World, players: &mut QueryState<(Entity, &Player
                 .get_resource_or_init::<crate::entity::EntityRandom>()
                 .0,
         );
-        if let (Some(worn), Some(mut armour)) = (worn, world.get_mut::<ArmourInventory>(player)) {
-            let _ = armour.set_chestplate(worn);
+        if let Some(worn) = worn {
+            let damage = crate::item::enchant::durability_damage(&worn);
+            if let Some(mut armour) = world.get_mut::<ArmourInventory>(player) {
+                let _ = armour.set_chestplate(worn);
+            }
+            send_armour_damage(world, player, &[(CHEST, damage)]);
         }
     }
 }

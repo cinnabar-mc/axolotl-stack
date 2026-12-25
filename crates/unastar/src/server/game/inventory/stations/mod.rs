@@ -1,5 +1,6 @@
 //! The blocks whose window works on the player's own items: anvil, grindstone,
-//! smithing table, enchanting table, stonecutter, cartography table and loom.
+//! smithing table, enchanting table, stonecutter, cartography table, loom and
+//! beacon (whose powers are [`crate::server::game::power::beacon`]'s).
 //!
 //! A station has no storage: its input slots are slots of the player's UI
 //! container ([`super::containers`]), as the BDS 1.26.51 client addresses them,
@@ -7,8 +8,9 @@
 //! itself from those slots ([`super::engine`]); a request only says that the
 //! client wants it and which inputs it takes.
 //!
-//! - [`anvil`], [`grindstone`], [`smithing`], [`loom`] and [`crate::item::enchanting`]
-//!   say what the inputs make: functions of stacks, without the world.
+//! - [`anvil`], [`grindstone`], [`smithing`], [`loom`], [`crate::item::enchanting`]
+//!   and [`crate::server::game::maps::items`] say what the inputs make: functions
+//!   of stacks, without the world.
 //! - [`repair`] holds what repairs what, [`smithing::Trims`] the armour trims;
 //!   both are compiled once into [`StationRules`].
 //! - [`enchanting`] keeps a player's seed and the offers it was shown.
@@ -22,6 +24,8 @@
 use bevy_ecs::prelude::Resource;
 
 use crate::registry::ItemRegistry;
+use crate::server::game::maps::items::{MapItems, NewMap};
+use crate::server::game::power::beacon::Choice;
 
 pub mod anvil;
 pub mod enchanting;
@@ -41,6 +45,7 @@ pub(in crate::server::game) use window::{close_lost_stations, open};
 pub struct StationRules {
     pub repairs: repair::Repairs,
     pub trims: smithing::Trims,
+    pub maps: MapItems,
 }
 
 /// Station data that does not fit the item registry.
@@ -50,6 +55,8 @@ pub enum RuleError {
     Repair { item: String, reason: String },
     #[error("armour trim data names the unknown item {0}")]
     TrimItem(String),
+    #[error("there is no item {0} for the cartography table")]
+    MapItem(&'static str),
 }
 
 impl StationRules {
@@ -57,6 +64,7 @@ impl StationRules {
         Ok(Self {
             repairs: repair::Repairs::compile(items)?,
             trims: smithing::Trims::compile(&super::super::join_data::trim_data(), items)?,
+            maps: MapItems::resolve(items).map_err(RuleError::MapItem)?,
         })
     }
 }
@@ -74,6 +82,12 @@ pub enum StationUse {
     Enchant { levels: i32 },
     /// A stonecutter, cartography-table or loom craft.
     Crafted,
+    /// A filled map worked at the cartography table, and the map it started.
+    Map(Option<NewMap>),
+    /// Powers chosen and paid for at a beacon.
+    Beacon(Choice),
+    /// The offer at `index` of the open trade screen, used `times` times.
+    Trade { index: usize, times: u32 },
 }
 
 impl StationUse {
@@ -81,7 +95,12 @@ impl StationUse {
     pub fn levels(self) -> i32 {
         match self {
             Self::Anvil { levels } | Self::Enchant { levels } => levels,
-            Self::Grindstone { .. } | Self::Smithing | Self::Crafted => 0,
+            Self::Grindstone { .. }
+            | Self::Smithing
+            | Self::Crafted
+            | Self::Map(_)
+            | Self::Beacon(_)
+            | Self::Trade { .. } => 0,
         }
     }
 }

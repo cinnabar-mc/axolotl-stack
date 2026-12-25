@@ -32,6 +32,11 @@ pub fn write(out_dir: &Path) {
             (name, id)
         })
         .collect();
+    // The table was solved from what can be brewed, and the potion of decay cannot. Its value
+    // is the one BDS lets a player drink wither II of (`docs/quirks/bds.md`, Items / effects),
+    // its name the one the fletcher's trades use.
+    assert!(rows.iter().all(|&(_, id)| id != 36));
+    rows.push(("wither", 36));
     rows.sort_unstable();
     let rows = rows.iter().map(|(name, id)| {
         let id = Literal::i16_unsuffixed(*id);

@@ -10,6 +10,7 @@ use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use super::drowned::pool;
 use super::facets::{Arena, SURFACE, floor};
 use super::hostile::{assert_add_actor_matches, native};
+use crate::ecs::TickCounter;
 use crate::entity::components::{
     EffectType, Effects, GameMode, Health, MainInventory, Player, Position, RuntimeId,
 };
@@ -22,6 +23,7 @@ use crate::entity::mob::components::swim::{
 };
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{AvoidMobTypeGoal, Pushable};
+use crate::entity::mob::state::BreedCooldown;
 use crate::entity::mob::*;
 use crate::item::ItemStack;
 use crate::item::enchant::{custom_name, with_custom_name};
@@ -68,7 +70,7 @@ fn hold_still(a: &mut Arena, mob: Entity) {
 }
 
 /// A freshly spawned mob with exactly the component groups `groups`.
-fn with_groups(a: &mut Arena, identifier: &str, feet: DVec3, groups: &[&str]) -> Entity {
+pub(super) fn with_groups(a: &mut Arena, identifier: &str, feet: DVec3, groups: &[&str]) -> Entity {
     let world = a.world();
     let mob = spawn_mob(world, identifier, feet, 0.0, SpawnCause::Event).unwrap();
     let definition = world.get::<MobKind>(mob).unwrap().0.definition.clone();
@@ -223,7 +225,12 @@ fn cod_swim_in_schools() {
 /// its feet.
 #[test]
 fn a_fish_on_land_falls_and_flops() {
-    for (identifier, baby) in [(COD, false), (TADPOLE, true)] {
+    for (identifier, baby) in [
+        (COD, false),
+        (TADPOLE, true),
+        ("minecraft:guardian", false),
+        ("minecraft:elder_guardian", false),
+    ] {
         let mut a = floor(50, Difficulty::Easy, GameMode::Creative);
         a.move_player(DVec3::new(-10.5, SURFACE, -10.5));
         let mob = a.spawn(identifier, DVec3::new(0.5, SURFACE + 2.0, 0.5), baby);
@@ -298,8 +305,8 @@ fn a_pufferfish_puffs_up_beside_a_player_and_deflates_after() {
 /// flee goal only squirts ink. Neither drifts: that alone may take it as far.
 #[test]
 fn a_hurt_squid_squirts_ink_and_flees() {
-    for flees in [true, false] {
-        let (mut a, squid) = in_pool(70, SQUID);
+    for (identifier, flees) in [(SQUID, true), (SQUID, false), (GLOW_SQUID, true)] {
+        let (mut a, squid) = in_pool(70, identifier);
         // Before its first tick, which reads its goals.
         a.world()
             .entity_mut(squid)
@@ -327,21 +334,16 @@ fn a_hurt_squid_squirts_ink_and_flees() {
         assert_eq!(
             to.distance(eye) > from.distance(eye) + 1.5,
             flees,
-            "{from} to {to}, hit from {eye}"
+            "{identifier}: {from} to {to}, hit from {eye}"
         );
     }
 }
 
-/// `ageable`: a tadpole that grows up is a frog where frogs can spawn, and
-/// goes on living as a tadpole where they cannot.
+/// `ageable`, `transformation`: a tadpole that grows up is a frog.
 #[test]
 fn a_grown_tadpole_never_just_disappears() {
     let (mut a, tadpole) = in_pool(80, TADPOLE);
     let world = a.world();
-    let frogs = world
-        .resource::<MobRegistry>()
-        .get("minecraft:frog")
-        .is_some();
     let grow_up = world
         .get::<MobKind>(tadpole)
         .and_then(|kind| kind.0.events.event("ageable_grow_up"))
@@ -354,8 +356,7 @@ fn a_grown_tadpole_never_just_disappears() {
         .iter(world)
         .map(|kind| kind.0.identifier.to_string())
         .collect();
-    let expected = if frogs { "minecraft:frog" } else { TADPOLE };
-    assert_eq!(kinds, [expected]);
+    assert_eq!(kinds, ["minecraft:frog"]);
 }
 
 fn held(a: &mut Arena) -> ItemStack {
@@ -410,6 +411,7 @@ fn a_bucket_gives_back_the_fish_it_took() {
         (TROPICAL_FISH, "minecraft:tropical_fish_bucket", "fish"),
         (PUFFERFISH, "minecraft:pufferfish_bucket", "fish"),
         (TADPOLE, "minecraft:tadpole_bucket", "water"),
+        ("minecraft:axolotl", "minecraft:axolotl_bucket", "water"),
     ] {
         let mut a = floor(90, Difficulty::Easy, GameMode::Survival);
         a.move_player(DVec3::new(3.5, SURFACE, 0.5));
@@ -424,6 +426,10 @@ fn a_bucket_gives_back_the_fish_it_took() {
             .unwrap()
             .set_string(ids::NAME, "Bubbles".to_owned());
         world.get_mut::<Health>(fish).unwrap().current = 2.0;
+        let rested = BreedCooldown {
+            until_tick: world.resource::<TickCounter>().current + 900,
+        };
+        world.entity_mut(fish).insert(rested);
         let before = looks(&mut a, fish);
         a.hold("minecraft:water_bucket", 1);
         a.interact(fish);
@@ -438,6 +444,8 @@ fn a_bucket_gives_back_the_fish_it_took() {
         assert_eq!(looks(&mut a, back), before, "{identifier}");
         assert_eq!(a.feet(back), DVec3::new(1.5, SURFACE, 0.5));
         assert_eq!(a.world().get::<Health>(back).unwrap().current, 2.0);
+        let cooldown = a.world().get::<BreedCooldown>(back).map(|c| c.until_tick);
+        assert_eq!(cooldown, Some(rested.until_tick), "{identifier}");
         assert_eq!(held(&mut a).item_id(), "minecraft:bucket");
         let sounds: Vec<String> = a
             .packets()
@@ -455,6 +463,26 @@ fn a_bucket_gives_back_the_fish_it_took() {
                 format!("bucket.empty.{sound}")
             ]
         );
+    }
+}
+
+/// An axolotl tied to a fence leaves its lead behind when it goes into a
+/// bucket, in creative too.
+#[test]
+fn a_bucket_takes_a_tied_axolotl_off_its_lead() {
+    for mode in [GameMode::Survival, GameMode::Creative] {
+        let mut a = floor(94, Difficulty::Easy, mode);
+        a.move_player(DVec3::new(3.5, SURFACE, 0.5));
+        let axolotl = a.adult("minecraft:axolotl", DVec3::new(1.5, SURFACE, 0.5));
+        let fence = IVec3::new(1, 64, 2);
+        a.set_block(fence, "minecraft:oak_fence");
+        let world = a.world();
+        let knot = leash::knot::tie(world, fence);
+        assert!(leash::attach(world, axolotl, knot));
+        a.hold("minecraft:water_bucket", 1);
+        a.interact(axolotl);
+        assert!(a.world().get_entity(axolotl).is_err(), "it stayed");
+        assert_eq!(a.take_drops(), [("minecraft:lead".to_owned(), 1)]);
     }
 }
 
@@ -610,6 +638,20 @@ fn every_water_mob_has_a_working_spawn_egg() {
         ("minecraft:tadpole_spawn_egg", TADPOLE),
         ("minecraft:squid_spawn_egg", SQUID),
         ("minecraft:glow_squid_spawn_egg", GLOW_SQUID),
+        ("minecraft:dolphin_spawn_egg", "minecraft:dolphin"),
+        ("minecraft:axolotl_spawn_egg", "minecraft:axolotl"),
+        ("minecraft:turtle_spawn_egg", "minecraft:turtle"),
+        ("minecraft:frog_spawn_egg", "minecraft:frog"),
+        ("minecraft:guardian_spawn_egg", "minecraft:guardian"),
+        (
+            "minecraft:elder_guardian_spawn_egg",
+            "minecraft:elder_guardian",
+        ),
+        ("minecraft:nautilus_spawn_egg", "minecraft:nautilus"),
+        (
+            "minecraft:zombie_nautilus_spawn_egg",
+            "minecraft:zombie_nautilus",
+        ),
     ] {
         a.hold(egg, 1);
         let player = a.player;

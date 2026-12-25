@@ -58,10 +58,12 @@ pub mod prelude {
     pub(crate) use super::output::{failure, success};
     pub use super::parser::{CommandPosition, IntRange, Target};
     pub use super::{ArgEnum, CommandContext, CommandOutput, CommandResult, RelativeFloat};
+    pub use crate::dimension::ActorRef;
     pub use bevy_ecs::prelude::{Entity, World};
     pub use glam::{DVec3, IVec3};
 }
 
+use crate::dimension::{self, ActorRef};
 use bevy_ecs::prelude::*;
 use parser::ParseError;
 
@@ -73,7 +75,13 @@ pub const FLAG_NOT_CHEAT: u16 = 0x80;
 /// Unknown names answer `commands.generic.unknown`; commands above the
 /// source's permission level answer `commands.generic.error.permissions`, as
 /// BDS does. An output without messages (`/say`, `/me`) is not sent.
-pub fn execute(world: &mut World, source: CommandSource, line: &str) -> CommandOutput {
+///
+/// It runs in the source's dimension, whichever `world` is. The console's is
+/// the Overworld, or the one dimension the server runs.
+pub fn execute(world: &mut World, mut source: CommandSource, line: &str) -> CommandOutput {
+    if !dimension::runs(world, source.dimension) {
+        source.dimension = dimension::home(world);
+    }
     if !world.contains_resource::<CommandRegistry>() {
         world.insert_resource(CommandRegistry::vanilla());
     }
@@ -91,22 +99,71 @@ pub fn run_as_player(world: &mut World, player: Entity, line: &str) -> Option<Co
     let source = CommandSource::player(world, player)?;
     let name = source.name.clone();
     let output = execute(world, source, line);
-    if output.is_success() {
+    let player = ActorRef::of(world, player);
+    tell_operators(world, &name, &output, Some(player));
+    Some(output)
+}
+
+/// Shows every operator online but `except`, in whatever dimension, what the
+/// successful command of `name` answered ([`run_as_player`]).
+pub(crate) fn tell_operators(
+    world: &mut World,
+    name: &str,
+    output: &CommandOutput,
+    except: Option<ActorRef>,
+) {
+    if !output.is_success() {
+        return;
+    }
+    dimension::each_world(world, |world| {
         let mut operators = world.query_filtered::<
             (Entity, &crate::entity::components::PlayerSession),
             (With<Operator>, Without<exec::Kicked>),
         >();
         for (operator, session) in operators.iter(world) {
-            if operator == player {
+            if Some(ActorRef::of(world, operator)) == except {
                 continue;
             }
             for message in output.messages.iter().filter(|m| m.success) {
-                let _ =
-                    session.send(output::admin_text(&name, &message.key, &message.params).into());
+                let text = output::admin_text(name, &message.key, &message.params);
+                let _ = session.send(text.into());
             }
         }
+    });
+}
+
+/// Who waits for the answer of the command that runs. A command whose work goes
+/// on beside the ticks answers with nothing at first, takes this and gives it
+/// its answer later ([`answer_late`]). Nobody waits for the commands of a
+/// function.
+#[derive(Resource, Debug, Clone)]
+pub enum Asker {
+    Player {
+        player: ActorRef,
+        origin: jolyne::valentine::types::CommandOriginDatajson,
+    },
+    Console,
+}
+
+/// Give `asker` the answer of a command that ran in an earlier tick. A player
+/// that changed dimension meanwhile is gone, as one that left.
+pub fn answer_late(world: &mut World, asker: Asker, output: &CommandOutput) {
+    match asker {
+        Asker::Player { player, origin } => {
+            player.within(world, |world, player| {
+                let Some(source) = CommandSource::player(world, player) else {
+                    return;
+                };
+                if world.get::<exec::Kicked>(player).is_some() {
+                    return;
+                }
+                let except = ActorRef::of(world, player);
+                tell_operators(world, &source.name, output, Some(except));
+                crate::server::game::commands::answer_player(world, player, output, origin);
+            });
+        }
+        Asker::Console => crate::server::game::commands::answer_console(output),
     }
-    Some(output)
 }
 
 fn dispatch(
@@ -164,8 +221,13 @@ fn run_args(
     let Some(handler) = registry.handler(&definition.name) else {
         return CommandOutput::not_implemented(&definition.name);
     };
-    let mut context = CommandContext::new(world, source, registry);
-    handler
-        .run(&mut context, args)
-        .unwrap_or_else(|failure| failure)
+    // The registry is taken out of the world here, which `within` allows only
+    // because no command asks a world for it.
+    dimension::within(world, source.dimension, |world| {
+        let mut context = CommandContext::new(world, source, registry);
+        handler
+            .run(&mut context, args)
+            .unwrap_or_else(|failure| failure)
+    })
+    .expect("`execute` and `/execute in` refuse a dimension the server does not run")
 }

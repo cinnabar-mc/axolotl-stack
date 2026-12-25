@@ -3,26 +3,31 @@
 //! native `AddActor`s are compared in [`super::pets`].
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::drowned::summon;
-use super::facets::{Arena, SURFACE};
-use super::pets::{GROUND, flag, held_count, tame, target, wait, yard};
+use super::facets::{Arena, SURFACE, block};
+use super::pets::{GROUND, WOLF, flag, held_count, tame, target, wait, yard};
 use crate::entity::components::{GameMode, Health, Position};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
+use crate::entity::mob::components::block_seat::SitOnBlockGoal;
 use crate::entity::mob::components::color::color_of;
 use crate::entity::mob::components::{
-    AvoidMobTypeGoal, BreedableConfig, Gait, KnockbackPower, OcelotAttackGoal, RandomStrollGoal,
-    TameableConfig, TrustingConfig,
+    AvoidMobTypeGoal, BreedableConfig, FollowOwnerGoal, Gait, KnockbackPower, LeapAtTargetGoal,
+    MeleeAttackGoal, OcelotAttackGoal, RandomLookAroundGoal, RandomStrollGoal, TameableConfig,
+    TeleportToOwnerGoal, TrustingConfig,
 };
 use crate::entity::mob::life::pets;
 use crate::entity::mob::state::{Dead, InLove};
 use crate::entity::mob::*;
+use crate::registry::BlockRegistry;
+use crate::registry::block::StateValue;
 use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
+use crate::world::rules::GameRules;
 
 const CAT: &str = "minecraft:cat";
 const OCELOT: &str = "minecraft:ocelot";
@@ -192,6 +197,101 @@ fn cats_and_ocelots_stalk_and_kill_their_prey() {
     a.adult("minecraft:chicken", GROUND + DVec3::X * 4.0);
     a.ticks(60);
     assert_eq!(target(&mut a, cat), None, "cats hunt rabbits only");
+}
+
+/// `behavior.leap_at_target`: without its other ways to attack, each hunter
+/// leaps at the prey three blocks away, 0.4 blocks along and `yd` up in a tick.
+#[test]
+fn cats_ocelots_and_wolves_leap_at_their_prey() {
+    for (identifier, prey) in [
+        (CAT, "minecraft:rabbit"),
+        (OCELOT, "minecraft:chicken"),
+        (WOLF, "minecraft:sheep"),
+    ] {
+        let mut a = yard(52, GameMode::Creative);
+        a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+        let hunter = adult(&mut a, identifier, GROUND);
+        a.world()
+            .entity_mut(hunter)
+            .remove::<(OcelotAttackGoal, MeleeAttackGoal, RandomLookAroundGoal)>();
+        let yd = a.world().get::<LeapAtTargetGoal>(hunter).unwrap().yd;
+        let prey = a.adult(prey, GROUND + DVec3::X * 3.0);
+        a.world().entity_mut(prey).remove::<MobBrain>();
+        let leap = DVec3::new(0.4, f64::from(yd), 0.0);
+        let mut before = a.feet(hunter);
+        wait(&mut a, 1200, identifier, |a| {
+            let step = a.feet(hunter) - before;
+            before += step;
+            step.distance(leap) < 1.0e-3
+        });
+        assert_eq!(target(&mut a, hunter), Some(prey), "{identifier}");
+    }
+}
+
+/// `behavior.teleport_to_owner` of the cat: panicking more than 12 blocks from
+/// its owner it is beside it.
+#[test]
+fn a_panicking_cat_teleports_to_its_owner() {
+    for teleports in [true, false] {
+        let mut a = yard(53, GameMode::Creative);
+        let start = DVec3::new(-10.5, SURFACE, -10.5);
+        let cat = adult(&mut a, CAT, start);
+        tame(&mut a, cat, COD);
+        pets::set_sitting(a.world(), cat, false);
+        a.world().entity_mut(cat).remove::<FollowOwnerGoal>();
+        if !teleports {
+            a.world().entity_mut(cat).remove::<TeleportToOwnerGoal>();
+        }
+        let owner = DVec3::new(20.5, SURFACE, 20.5);
+        a.move_player(owner);
+        a.ticks(20);
+        assert!(a.feet(cat).distance(owner) > 30.0, "it came unhurt");
+        combat::hurt_mob(a.world(), cat, hit(ActorDamageCause::Magic, 1.0));
+        let came = (0..80).any(|_| {
+            a.ticks(1);
+            a.feet(cat).distance(owner) < 8.0
+        });
+        assert_eq!(came, teleports);
+    }
+}
+
+/// `behavior.breed`, `offspring` of the ocelot: two that trust and are fed
+/// have a kitten.
+#[test]
+fn two_trusting_ocelots_have_a_kitten() {
+    let mut a = yard(54, GameMode::Survival);
+    let parents = [0.0, 2.0].map(|z| {
+        let ocelot = adult(&mut a, OCELOT, GROUND + DVec3::Z * z);
+        let world = a.world();
+        let events = &world.get::<MobKind>(ocelot).unwrap().0.events;
+        let trust = events.event("minecraft:on_trust").unwrap();
+        crate::entity::mob::events::fire_event(world, ocelot, &trust, None).unwrap();
+        ocelot
+    });
+    a.ticks(3);
+    for ocelot in parents {
+        let feet = a.feet(ocelot);
+        a.move_player(feet + DVec3::X * 1.5);
+        a.hold(COD, 1);
+        a.interact(ocelot);
+        assert!(a.world().get::<InLove>(ocelot).is_some());
+    }
+    let kitten = |a: &mut Arena| -> Option<Entity> {
+        let world = a.world();
+        let mut query = world.query_filtered::<Entity, With<MobKind>>();
+        query.iter(world).find(|mob| !parents.contains(mob))
+    };
+    wait(&mut a, 590, "a kitten is born", |a| kitten(a).is_some());
+    let kitten = kitten(&mut a).unwrap();
+    let kind = a
+        .world()
+        .get::<MobKind>(kitten)
+        .unwrap()
+        .0
+        .identifier
+        .clone();
+    assert_eq!(&*kind, OCELOT);
+    assert!(flag(&mut a, kitten, actor_flags::BABY));
 }
 
 /// `behavior.panic`: a player's hit makes a cat or an ocelot run.
@@ -395,5 +495,100 @@ fn kittens_grow_up() {
             (body.height - height).abs() < 1e-6,
             "{identifier}: {body:?}"
         );
+    }
+}
+
+const SEAT: IVec3 = IVec3::new(4, 64, 0);
+
+/// A yard with `block` at [`SEAT`] and a tamed cat that may go where it likes.
+fn yard_with_a_seat(seed: u64, block: u32) -> (Arena, Entity) {
+    let mut a = yard(seed, GameMode::Survival);
+    a.world().resource_mut::<GameRules>().do_mob_spawning = false;
+    let cat = adult(&mut a, CAT, GROUND);
+    tame(&mut a, cat, COD);
+    pets::set_sitting(a.world(), cat, false);
+    a.set_state(SEAT, block);
+    (a, cat)
+}
+
+fn on_the_seat(a: &mut Arena, cat: Entity) -> bool {
+    let feet = a.feet(cat);
+    let cell = feet.floor().as_ivec3();
+    (cell.x, cell.z) == (SEAT.x, SEAT.z)
+        && feet.y > SURFACE + 0.4
+        && flag(a, cat, actor_flags::SITTING)
+}
+
+/// `behavior.ocelot_sit_on_block`: a tamed cat jumps onto a chest, a burning
+/// furnace and the foot of a bed and sits there; it gets up when the block is
+/// gone, and stays sitting when its owner says so.
+#[test]
+fn a_tamed_cat_sits_on_chests_furnaces_and_beds() {
+    for (seed, name) in [
+        (53, "minecraft:chest"),
+        (54, "minecraft:lit_furnace"),
+        // Its default state is a foot.
+        (55, "minecraft:bed"),
+    ] {
+        let (mut a, cat) = yard_with_a_seat(seed, block(name));
+        wait(&mut a, 1500, name, |a| on_the_seat(a, cat));
+        a.ticks(100);
+        assert!(on_the_seat(&mut a, cat), "{name}: it stays");
+        assert!(a.world().get::<pets::Sitting>(cat).is_none());
+        a.set_block(SEAT, "minecraft:air");
+        wait(&mut a, 5, "it gets up", |a| {
+            !flag(a, cat, actor_flags::SITTING)
+        });
+    }
+
+    let (mut a, cat) = yard_with_a_seat(56, block("minecraft:chest"));
+    wait(&mut a, 1500, "it sits", |a| on_the_seat(a, cat));
+    pets::set_sitting(a.world(), cat, true);
+    a.ticks(5);
+    assert!(flag(&mut a, cat, actor_flags::SITTING), "its owner's order");
+}
+
+/// It leaves alone a chest with a block on top, the head of a bed and a cold
+/// furnace; a wild cat has no such goal.
+#[test]
+fn a_cat_does_not_sit_on_everything() {
+    let registry = BlockRegistry::vanilla();
+    let bed = registry.get_by_name("minecraft:bed").unwrap();
+    let head = bed
+        .with_state_value(bed.default_state_id, "head_piece_bit", StateValue::Byte(1))
+        .unwrap();
+    for (seed, seat, on_top) in [
+        (57, block("minecraft:chest"), Some("minecraft:stone")),
+        (58, head, None),
+        (59, block("minecraft:furnace"), None),
+    ] {
+        let (mut a, cat) = yard_with_a_seat(seed, seat);
+        if let Some(on_top) = on_top {
+            a.set_block(SEAT + IVec3::Y, on_top);
+        }
+        for _ in 0..1000 {
+            a.ticks(1);
+            assert!(!flag(&mut a, cat, actor_flags::SITTING), "seed {seed}");
+        }
+    }
+    let mut a = yard(60, GameMode::Creative);
+    let wild = adult(&mut a, CAT, GROUND);
+    assert!(a.world().get::<SitOnBlockGoal>(wild).is_none());
+}
+
+/// A cat leaves a seat to the cat that is on it.
+#[test]
+fn a_second_cat_leaves_a_taken_seat_alone() {
+    let (mut a, first) = yard_with_a_seat(61, block("minecraft:chest"));
+    wait(&mut a, 1500, "it sits", |a| on_the_seat(a, first));
+    let second = adult(&mut a, CAT, GROUND);
+    tame(&mut a, second, COD);
+    pets::set_sitting(a.world(), second, false);
+    // Shorter than any cat stays on a seat.
+    for _ in 0..1000 {
+        a.ticks(1);
+        assert!(on_the_seat(&mut a, first), "it was pushed off");
+        let brain = a.world().get::<MobBrain>(second).unwrap();
+        assert!(!brain.seeks_a_seat(), "it wants the same seat");
     }
 }

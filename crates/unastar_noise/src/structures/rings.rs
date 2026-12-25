@@ -24,28 +24,66 @@ impl RingPositions {
     }
 
     pub fn contains(&self, set: usize, ctx: &dyn StructureContext, x: i32, z: i32) -> bool {
-        self.cells[set]
-            .get_or_init(
-                || match super::generated::STRUCTURE_SETS[set].placement.kind {
-                    PlacementKind::ConcentricRings {
-                        distance,
-                        spread,
-                        count,
-                        preferred_biomes,
-                    } => SetRings::new(ctx.seed(), distance, spread, count, preferred_biomes),
-                    PlacementKind::RandomSpread { .. } => {
-                        panic!("ring query for random-spread set")
-                    }
-                },
-            )
-            .contains(ctx, x, z)
+        self.set(set, ctx).contains(ctx, x, z)
+    }
+
+    /// Where the points of a ring set lie before each moves to a fitting
+    /// biome, by at most [`MOVED`] chunks along each axis.
+    pub fn unmoved(&self, set: usize, ctx: &dyn StructureContext) -> Vec<(i32, i32)> {
+        let rings = self.set(set, ctx);
+        rings.points.iter().map(|point| point.chunk).collect()
+    }
+
+    /// Where the `index`th point of a ring set lies.
+    pub fn position(&self, set: usize, ctx: &dyn StructureContext, index: usize) -> (i32, i32) {
+        let rings = self.set(set, ctx);
+        rings.points[index].position(ctx, rings.preferred)
+    }
+
+    /// The placement of `set` whose chunk's corner is nearest to a block.
+    pub fn nearest(
+        &self,
+        set: usize,
+        ctx: &dyn StructureContext,
+        x: i32,
+        z: i32,
+    ) -> Option<(i32, i32)> {
+        self.set(set, ctx).nearest(ctx, x, z)
+    }
+
+    fn set(&self, set: usize, ctx: &dyn StructureContext) -> &SetRings {
+        self.cells[set].get_or_init(
+            || match super::generated::STRUCTURE_SETS[set].placement.kind {
+                PlacementKind::ConcentricRings {
+                    distance,
+                    spread,
+                    count,
+                    preferred_biomes,
+                } => SetRings::new(ctx.seed(), distance, spread, count, preferred_biomes),
+                PlacementKind::RandomSpread { .. } => {
+                    panic!("ring query for random-spread set")
+                }
+            },
+        )
     }
 }
+
+/// How far a point moves to a fitting biome, in chunks along each axis (see
+/// the module docs).
+pub const MOVED: i32 = 7;
 
 struct RingPoint {
     chunk: (i32, i32),
     random: LegacyRandom,
     relocated: OnceLock<(i32, i32)>,
+}
+
+impl RingPoint {
+    fn position(&self, ctx: &dyn StructureContext, preferred: u128) -> (i32, i32) {
+        *self
+            .relocated
+            .get_or_init(|| relocate(ctx, self.chunk, preferred, &mut self.random.clone()))
+    }
 }
 
 struct SetRings {
@@ -87,12 +125,38 @@ impl SetRings {
 
     fn contains(&self, ctx: &dyn StructureContext, x: i32, z: i32) -> bool {
         self.points.iter().any(|point| {
-            x.abs_diff(point.chunk.0) <= 7
-                && z.abs_diff(point.chunk.1) <= 7
-                && *point.relocated.get_or_init(|| {
-                    relocate(ctx, point.chunk, self.preferred, &mut point.random.clone())
-                }) == (x, z)
+            x.abs_diff(point.chunk.0) <= MOVED as u32
+                && z.abs_diff(point.chunk.1) <= MOVED as u32
+                && point.position(ctx, self.preferred) == (x, z)
         })
+    }
+
+    /// Relocates as few points as it can: the nearest by their places before,
+    /// until no other can come nearer than the best.
+    fn nearest(&self, ctx: &dyn StructureContext, x: i32, z: i32) -> Option<(i32, i32)> {
+        let away = |chunk: (i32, i32)| {
+            let far = |chunk: i32, at: i32| f64::from(chunk) * 16.0 - f64::from(at);
+            far(chunk.0, x).hypot(far(chunk.1, z))
+        };
+        let mut points: Vec<(f64, &RingPoint)> = self
+            .points
+            .iter()
+            .map(|point| (away(point.chunk), point))
+            .collect();
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let moves = f64::from(MOVED) * 16.0 * std::f64::consts::SQRT_2;
+        let mut best: Option<(f64, (i32, i32))> = None;
+        for (before, point) in points {
+            if best.is_some_and(|(least, _)| before - moves > least) {
+                break;
+            }
+            let chunk = point.position(ctx, self.preferred);
+            let distance = away(chunk);
+            if best.is_none_or(|(least, _)| distance < least) {
+                best = Some((distance, chunk));
+            }
+        }
+        best.map(|(_, chunk)| chunk)
     }
 }
 
@@ -210,6 +274,32 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Looking at few points finds what looking at all of them does.
+    #[test]
+    fn the_nearest_ring_position_is_nearest_of_all() {
+        for seed in [0, 12345, -91827364] {
+            let ctx = Climate(seed);
+            let eager = SetRings::new(seed, 32, 3, 128, 1 << 1);
+            let all: Vec<(i32, i32)> = eager
+                .points
+                .iter()
+                .map(|point| point.position(&ctx, eager.preferred))
+                .collect();
+            for at in [(0, 0), (1500, -900), (-20_000, 7), (400_000, 400_000)] {
+                let away = |chunk: (i32, i32)| {
+                    let (x, z) = (chunk.0 * 16 - at.0, chunk.1 * 16 - at.1);
+                    i64::from(x).pow(2) + i64::from(z).pow(2)
+                };
+                let few = SetRings::new(seed, 32, 3, 128, 1 << 1);
+                let found = few.nearest(&ctx, at.0, at.1).unwrap();
+                let least = all.iter().map(|&chunk| away(chunk)).min().unwrap();
+                assert_eq!(away(found), least, "seed={seed}, at={at:?}");
+            }
+        }
+        let empty = SetRings::new(12345, 32, 3, 0, 1);
+        assert_eq!(empty.nearest(&Climate(12345), 0, 0), None);
     }
 
     #[test]

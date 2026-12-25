@@ -33,12 +33,13 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::constants::{
     DEFAULT_FOLLOW_RANGE, DISGUISED_PLAYER_RANGE_FACTOR, HURT_BY_TARGET_MEMORY_TICKS,
-    INVISIBLE_MIN_ARMOR_COVER, MOB_EYE_HEIGHT_RATIO, MOB_HEAD_DISGUISES, PLAYER_BOX_HEIGHT,
-    PLAYER_BOX_WIDTH, TARGET_REACH_CHECK_BASE, TARGET_REACH_CHECK_SPREAD, TARGET_REACH_DIST_SQ,
+    INVISIBLE_MIN_ARMOR_COVER, MOB_HEAD_DISGUISES, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH,
+    TARGET_REACH_CHECK_BASE, TARGET_REACH_CHECK_SPREAD, TARGET_REACH_DIST_SQ,
 };
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::state::{Dead, LastHurt};
+use crate::entity::player_life::actor_data::{LOW_EYE_HEIGHT, PlayerActorData};
 use crate::registry::collision::Aabb;
 use crate::world::rules::Difficulty;
 use jolyne::valentine::actor_flags;
@@ -50,11 +51,17 @@ pub enum TargetSource {
     Nearest,
     /// `behavior.target_when_pushed` (`super::golem`).
     Pushed,
+    /// `behavior.wither_target_highest_damage` (`super::wither`).
+    HighestDamage,
     OwnerHurtBy,
     OwnerHurt,
     /// `behavior.nearest_prioritized_attackable_target`
     /// (`super::prioritized`).
     Prioritized,
+    /// `behavior.defend_village_target` (`super::defend`).
+    Village,
+    /// `behavior.defend_trusted_target` (`super::fox`).
+    DefendTrusted,
 }
 
 /// Runtime state of the target goals.
@@ -96,8 +103,11 @@ pub struct TargetStates {
 #[derive(Debug, Clone, Copy)]
 pub struct Candidate {
     pub entity: Entity,
-    /// The native actor position: a player's eye, a mob's feet.
+    /// The native actor position: a player's eye when it stands, a mob's
+    /// feet.
     pub pos: DVec3,
+    /// Where it is seen: a player that crawls, swims or glides has its eye
+    /// low.
     pub eye: DVec3,
     pub aabb: Aabb,
     pub player: bool,
@@ -111,23 +121,30 @@ impl Candidate {
             return None;
         }
         if actor.contains::<Player>() {
-            let eye = actor.get::<Position>()?.0;
-            let feet = eye - DVec3::Y * PLAYER_EYE_HEIGHT;
+            let pos = actor.get::<Position>()?.0;
+            let feet = pos - DVec3::Y * PLAYER_EYE_HEIGHT;
+            let low = actor
+                .get::<PlayerActorData>()
+                .is_some_and(PlayerActorData::lies_low);
             return Some(Self {
                 entity,
-                pos: eye,
-                eye,
+                pos,
+                eye: if low {
+                    feet + DVec3::Y * LOW_EYE_HEIGHT
+                } else {
+                    pos
+                },
                 aabb: Aabb::from_feet(feet, PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT),
                 player: true,
             });
         }
-        actor.get::<MobKind>()?;
+        let kind = actor.get::<MobKind>()?;
         let feet = actor.get::<Position>()?.0;
         let body = actor.get::<PhysicsBody>()?;
         Some(Self {
             entity,
             pos: feet,
-            eye: feet + DVec3::Y * body.height * MOB_EYE_HEIGHT_RATIO,
+            eye: feet + DVec3::Y * body.height * kind.0.native.eye_height_ratio,
             aabb: Aabb::from_feet(feet, body.width, body.height),
             player: false,
         })
@@ -169,7 +186,7 @@ fn armour_cover(world: &World, entity: Entity) -> f32 {
 
 impl GoalContext<'_> {
     pub(super) fn self_eye(&self) -> DVec3 {
-        self.body.feet + DVec3::Y * self.body.height * MOB_EYE_HEIGHT_RATIO
+        self.body.feet + DVec3::Y * self.body.height * self.archetype.native.eye_height_ratio
     }
 
     pub(super) fn sees(&self, target: &Candidate) -> bool {
@@ -215,7 +232,7 @@ impl GoalContext<'_> {
     /// (`minecraft:follow_range`, else the native default). The spawn bonus
     /// of the zombie classes is kept but not applied: its effect on the AI
     /// is not measured.
-    fn follow_range(&self) -> f64 {
+    pub(super) fn follow_range(&self) -> f64 {
         if let Some(radius) = self
             .config::<NearestAttackableTargetGoal>()
             .and_then(|goal| goal.within_radius)
@@ -292,7 +309,9 @@ impl GoalContext<'_> {
         if target.player && self.untargetable_player(target.entity) {
             return None;
         }
-        if self.world.get::<CannotBeAttacked>(target.entity).is_some() {
+        if self.world.get::<CannotBeAttacked>(target.entity).is_some()
+            || super::play_dead::plays_dead(self.world, target.entity)
+        {
             return None;
         }
         if !base.attack_owner && super::owner::spares(self.world, self.entity, target.entity) {
@@ -323,9 +342,9 @@ impl GoalContext<'_> {
                     (target.aabb.max.z - target.aabb.min.z) / 2.0,
                 );
             let reached = self.path_toward(feet)
-                && self.states.staging.waypoints.last().is_some_and(|end| {
-                    let dx = end.feet.x.floor() - target.pos.x.floor();
-                    let dz = end.feet.z.floor() - target.pos.z.floor();
+                && self.states.staging.goal().is_some_and(|end| {
+                    let dx = end.x.floor() - target.pos.x.floor();
+                    let dz = end.z.floor() - target.pos.z.floor();
                     dx * dx + dz * dz < TARGET_REACH_DIST_SQ
                 });
             self.states.targets.reach = if reached { 1 } else { 2 };
@@ -421,6 +440,9 @@ impl GoalContext<'_> {
             let Some(index) = self.can_attack(&goal.base, &candidate, false) else {
                 continue;
             };
+            if self.too_near_for_beam(&candidate) {
+                continue;
+            }
             let entry = &goal.base.entries[index];
             if self
                 .states
@@ -615,7 +637,7 @@ impl GoalContext<'_> {
             return false;
         };
         // A mob admiring an item ignores attackable targets.
-        if self.admiring() || !self.scan_due(goal) {
+        if self.admiring() || self.beam_rests() || !self.scan_due(goal) {
             return false;
         }
         match self.select_target(goal, 0) {
@@ -779,14 +801,15 @@ impl TargetStates {
 }
 
 /// A player the native rules never target: invulnerable (creative,
-/// spectator) or the world is peaceful.
+/// spectator), still arriving from another dimension, or the world is peaceful.
 pub(crate) fn untargetable_player(world: &World, player: Entity) -> bool {
     matches!(
         world.get::<GameMode>(player),
         Some(GameMode::Creative | GameMode::Spectator)
-    ) || world
-        .get_resource::<Difficulty>()
-        .copied()
-        .unwrap_or_default()
-        == Difficulty::Peaceful
+    ) || crate::dimension::travel::exchange::protected(world, player)
+        || world
+            .get_resource::<Difficulty>()
+            .copied()
+            .unwrap_or_default()
+            == Difficulty::Peaceful
 }

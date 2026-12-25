@@ -48,6 +48,12 @@ pub fn apply_mob_actions(world: &mut World) {
                 }
                 continue;
             }
+            if let Some(painting) = crate::entity::painting::by_runtime_id(world, runtime_id) {
+                if transaction.action_type == ActionType::Attack {
+                    crate::entity::painting::hit(world, player, painting);
+                }
+                continue;
+            }
             if transaction.action_type == ActionType::Attack
                 && let Some(swing) = pvp::Swing::for_attack(world, player)
             {

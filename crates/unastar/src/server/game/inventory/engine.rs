@@ -18,7 +18,9 @@
 //! - Drop validates and stages a world throw; stale sources answer 59.
 //!   Destroy outside creative or off an inventory/workbench screen answers 60.
 //!
-//! Crafts at an anvil, grindstone and the other stations are in [`stations`].
+//! What a craft makes and crafts from the recipe book are in [`results`], the
+//! slots inside a bundle in [`bundle`], the multi recipes in [`special`], crafts at an anvil, grindstone and the other
+//! stations in [`stations`].
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -34,18 +36,25 @@ use jolyne::valentine::{
     TypedServerNetIdstructItemStackNetIdTagint32T0,
 };
 
-use super::containers::{CREATED_OUTPUT_SLOT, ContainerRule, ScreenKind, Store};
+use super::bundles::ShownBundles;
+use super::containers::{CREATED_OUTPUT_SLOT, ContainerRule, ScreenKind, SlotKind, Store};
 use super::stations::StationUse;
 use crate::crafting::execution::{CraftingExecutor, CraftingGrid, ValidationError};
 use crate::entity::components::{ArmourInventory, Inventory, StationKind};
+use crate::entity::mob::mounts::screen::MountSlots;
 use crate::item::enchant::{custom_name, durability_damage};
 use crate::item::{ItemStack, fresh_net_id};
 use crate::server::game::durability::max_durability;
 use unastar_rules::ids::Enchantment;
 
-mod copying;
+mod bundle;
+mod results;
+mod special;
 mod stations;
+mod trade;
 
+use bundle::OpenBundle;
+use results::{BookCraft, Results, counted, from_inputs};
 pub use stations::StationContext;
 
 /// The player's addressable storage.
@@ -54,7 +63,7 @@ pub struct Stores<'a> {
     pub armor: &'a mut ArmourInventory,
     pub offhand: &'a mut ItemStack,
     pub ui: &'a mut Inventory,
-    /// The open container block's window slots, when one is open.
+    /// The open container block's or mount's window slots, when one is open.
     pub block: Option<&'a mut Inventory>,
 }
 
@@ -68,8 +77,23 @@ impl Stores<'_> {
             Store::Offhand => Some(&*self.offhand),
             Store::Ui => self.ui.item(index),
             Store::Block => self.block.as_deref().and_then(|block| block.item(index)),
+            // Known to the request alone ([`bundle`]).
+            Store::Bundle(_) => None,
         }
         .unwrap_or(&EMPTY)
+    }
+
+    /// Every slot that holds an item of the player's or of the open window.
+    fn keys(&self) -> impl Iterator<Item = (Store, usize)> + use<> {
+        let block = self.block.as_deref().map_or(0, Inventory::size);
+        [
+            (Store::Main, self.main.size()),
+            (Store::Offhand, 1),
+            (Store::Ui, self.ui.size()),
+            (Store::Block, block),
+        ]
+        .into_iter()
+        .flat_map(|(store, size)| (0..size).map(move |index| (store, index)))
     }
 
     fn set(&mut self, store: Store, index: usize, stack: ItemStack) {
@@ -96,6 +120,7 @@ impl Stores<'_> {
                     .set_item(index, stack)
                     .expect("validated block slot");
             }
+            Store::Bundle(_) => unreachable!("a bundle's slots are stored in its item"),
         }
     }
 }
@@ -141,6 +166,8 @@ pub const REQUEST_ID_LIFETIME: Duration = Duration::from_secs(5);
 #[derive(bevy_ecs::component::Component, Debug, Default)]
 pub struct RequestIdAssignments {
     entries: VecDeque<(Instant, i32, SlotIds)>,
+    /// The bundles the client was shown the inside of, with the stack IDs there.
+    pub bundles: ShownBundles,
 }
 
 /// Stack IDs per slot one request left behind.
@@ -177,9 +204,8 @@ pub struct Context<'a> {
     pub creative_item: &'a dyn Fn(u32) -> Option<ItemStack>,
     pub crafting: &'a CraftingExecutor,
     pub station: StationContext<'a>,
-    /// Recipe network ids of this packet the player may not craft yet
-    /// (`crate::crafting::unlocks::locked_crafts`).
-    pub locked_recipes: &'a [u32],
+    /// What the slots of the open mount take.
+    pub mount: &'a MountSlots,
 }
 
 /// Slots of equipment containers a committed request changed; BDS follows
@@ -226,8 +252,6 @@ struct ExpectedConsumption {
     ui_slot: u8,
     stack: ItemStack,
     remaining: u8,
-    /// The request may leave it out.
-    optional: bool,
 }
 
 /// Unsupported native contracts stay distinct from a mismatching grid. In
@@ -237,8 +261,6 @@ enum GridCraftError {
     Validation(ValidationError),
     MultipleOutputs,
     UnrepresentableOutput,
-    AutomaticSources,
-    IngredientRemainders,
 }
 
 impl GridCraftError {
@@ -247,9 +269,9 @@ impl GridCraftError {
             Self::Validation(ValidationError::UnknownRecipe(_)) => {
                 Status::Failedtofindrecipebynetid
             }
-            Self::Validation(ValidationError::UnsupportedRecipe(_))
-            | Self::AutomaticSources
-            | Self::IngredientRemainders => Status::Invalidrequestcraftactiontype,
+            Self::Validation(ValidationError::UnsupportedRecipe(_)) => {
+                Status::Invalidrequestcraftactiontype
+            }
             Self::Validation(ValidationError::ZeroCrafts) => Status::Invalidnumcrafts,
             Self::Validation(ValidationError::RequiresThreeByThree) => {
                 Status::Mismatchedcraftingsize
@@ -257,8 +279,9 @@ impl GridCraftError {
             Self::Validation(
                 ValidationError::GridMismatch | ValidationError::InsufficientInput { .. },
             ) => Status::Mismatchedrecipeforinputgriditems,
-            // Native statuses for multi-result placement and totals above u8
-            // have not been measured. Fail the whole request, never truncate.
+            // Native statuses for a station recipe of several results and
+            // for totals above u8 have not been measured. Fail the whole
+            // request, never truncate.
             Self::Validation(ValidationError::OutputCountOverflow)
             | Self::MultipleOutputs
             | Self::UnrepresentableOutput => Status::Error,
@@ -274,13 +297,21 @@ struct Request<'s, 'a> {
     cache: &'s RequestIdAssignments,
     ctx: &'s Context<'s>,
     crafted: bool,
-    /// What it made is a creative player's pick.
-    picked: bool,
+    /// The craft took an item from the creative inventory: what is left of it
+    /// costs nobody anything.
+    from_creative: bool,
+    results: Results,
+    /// The recipe-book craft in progress.
+    book: Option<BookCraft<'s>>,
     drops: Vec<ItemStack>,
     consumption: [Option<ExpectedConsumption>; 9],
+    /// The bundles whose slots the request named.
+    bundles: Vec<OpenBundle>,
     /// The request's text fields (an anvil's new name).
     strings: &'s [BedrockString],
     station_use: Option<StationUse>,
+    /// What the trade of the request still takes.
+    owed: Vec<trade::Owed>,
 }
 
 /// Resolved slot address.
@@ -308,11 +339,15 @@ impl<'s, 'a> Request<'s, 'a> {
             cache,
             ctx,
             crafted: false,
-            picked: false,
+            from_creative: false,
+            results: Results::new(),
+            book: None,
             consumption: std::array::from_fn(|_| None),
             drops: Vec::new(),
+            bundles: Vec::new(),
             strings,
             station_use: None,
+            owed: Vec::new(),
         }
     }
 }
@@ -336,9 +371,9 @@ impl Request<'_, '_> {
         }
     }
 
-    fn resolve(&self, info: &ItemStackRequestCerealSlotInfoData) -> Option<Slot> {
-        if info.fullcontainername.dynamic_id.is_some() {
-            return None;
+    fn resolve(&mut self, info: &ItemStackRequestCerealSlotInfoData) -> Option<Slot> {
+        if let Some(id) = info.fullcontainername.dynamic_id {
+            return self.resolve_in_bundle(info.fullcontainername.container_name, id, info.slot);
         }
         let rule = self
             .ctx
@@ -357,9 +392,42 @@ impl Request<'_, '_> {
         })
     }
 
+    /// Whether `slot` takes `stack`.
+    fn accepts(&self, slot: &Slot, stack: &ItemStack) -> bool {
+        match slot.rule.kind {
+            SlotKind::Mount { .. } => slot
+                .key
+                .is_some_and(|(_, index)| self.ctx.mount.accepts(index, stack)),
+            SlotKind::Bundle => self.bundle_takes(slot, stack),
+            _ => slot.rule.accepts(slot.requested, stack),
+        }
+    }
+
+    /// The most of `stack` that fit in `slot`.
+    fn set_count(&self, slot: &Slot, stack: &ItemStack) -> u8 {
+        match (slot.rule.kind, slot.key) {
+            (SlotKind::Mount { .. }, Some((_, index))) => self.ctx.mount.set_count(index, stack),
+            _ => slot.rule.set_count(stack),
+        }
+    }
+
     fn stack(&self, slot: &Slot) -> &ItemStack {
-        slot.key
-            .map_or(&EMPTY, |key| self.staging.get(self.stores, key))
+        slot.key.map_or(&EMPTY, |key| self.at(key))
+    }
+
+    /// What the request made of the slot `key` so far.
+    fn at(&self, key: (Store, usize)) -> &ItemStack {
+        match key {
+            (Store::Bundle(id), index) => self.in_bundle(id, index),
+            _ => self.staging.get(self.stores, key),
+        }
+    }
+
+    fn put(&mut self, key: (Store, usize), stack: ItemStack) {
+        match key {
+            (Store::Bundle(id), index) => self.put_in_bundle(id, index, stack),
+            _ => self.staging.set(key, stack),
+        }
     }
 
     /// Whether Curse of Binding keeps the piece in `slot` on: worn armour
@@ -376,7 +444,7 @@ impl Request<'_, '_> {
         match client {
             0 => stack.is_empty(),
             id if id > 0 => !stack.is_empty() && stack.net_id == id,
-            id if id == self.id => slot.key.is_some_and(|key| self.staging.changed(key)),
+            id if id == self.id => slot.key.is_some_and(|key| self.changed(key)),
             id => slot
                 .key
                 .and_then(|key| self.cache.resolve(id, key))
@@ -389,6 +457,7 @@ impl Request<'_, '_> {
         if self.stack(&slot).is_empty() || !self.net_id_matches(info.net_id_variant, &slot) {
             return Err(Status::Failedtovalidatesrcslot);
         }
+        self.settle(&slot)?;
         self.touch(info, slot.key);
         Ok(slot)
     }
@@ -398,6 +467,7 @@ impl Request<'_, '_> {
         if !self.net_id_matches(info.net_id_variant, &slot) {
             return Err(Status::Failedtovalidatedstslot);
         }
+        self.settle(&slot)?;
         self.touch(info, slot.key);
         Ok(slot)
     }
@@ -429,12 +499,13 @@ impl Request<'_, '_> {
         let amount = amount.min(from.count);
         let dst = self.destination(destination)?;
         let to = self.stack(&dst).clone();
+        let amount = amount.min(self.bundle_room(&src, &dst, &from));
 
         let (moved, placed) = if !to.is_empty() {
             if !to.comparable(&from) {
                 return Err(Status::Cannotplaceitem);
             }
-            let room = dst.rule.set_count(&from).saturating_sub(to.count);
+            let room = self.set_count(&dst, &from).saturating_sub(to.count);
             let moved = amount.min(room);
             if moved == 0 {
                 return Err(Status::Cannotplaceitem);
@@ -442,18 +513,16 @@ impl Request<'_, '_> {
             let count = to.count + moved;
             (moved, to.with_count(count))
         } else {
-            if dst.key.is_none() || !dst.rule.accepts(dst.requested, &from) {
+            if dst.key.is_none() || !self.accepts(&dst, &from) {
                 return Err(Status::Cannotplaceitem);
             }
-            let moved = amount.min(dst.rule.set_count(&from));
+            let moved = amount.min(self.set_count(&dst, &from));
             if moved == 0 {
                 return Err(Status::Cannotplaceitem);
             }
             if moved == from.count {
-                self.staging
-                    .set(src.key.expect("source has storage"), ItemStack::empty());
-                self.staging
-                    .set(dst.key.expect("destination has storage"), from);
+                self.put(src.key.expect("source has storage"), ItemStack::empty());
+                self.put(dst.key.expect("destination has storage"), from);
                 return Ok(());
             }
             (
@@ -462,12 +531,11 @@ impl Request<'_, '_> {
             )
         };
         let remaining = from.count - moved;
-        self.staging.set(
+        self.put(
             src.key.expect("source has storage"),
             from.with_count(remaining),
         );
-        self.staging
-            .set(dst.key.expect("destination has storage"), placed);
+        self.put(dst.key.expect("destination has storage"), placed);
         Ok(())
     }
 
@@ -491,14 +559,13 @@ impl Request<'_, '_> {
         let b = self.stack(&dst).clone();
         let fits = |stack: &ItemStack, slot: &Slot| {
             stack.is_empty()
-                || (slot.rule.accepts(slot.requested, stack)
-                    && stack.count <= slot.rule.set_count(stack))
+                || (self.accepts(slot, stack) && stack.count <= self.set_count(slot, stack))
         };
-        if !fits(&a, &dst) || !fits(&b, &src) {
+        if !fits(&a, &dst) || !fits(&b, &src) || !self.bundles_take_swap(&src, &dst) {
             return Err(Status::Cannotswapitem);
         }
-        self.staging.set(src_key, b);
-        self.staging.set(dst_key, a);
+        self.put(src_key, b);
+        self.put(dst_key, a);
         Ok(())
     }
 
@@ -522,11 +589,11 @@ impl Request<'_, '_> {
         let remaining = from.count - amount;
         let key = src.key.expect("source has storage");
         let dropped = if remaining == 0 {
-            self.staging.set(key, ItemStack::empty());
+            self.put(key, ItemStack::empty());
             from
         } else {
             let dropped = from.clone().with_count(amount).with_net_id(fresh_net_id());
-            self.staging.set(key, from.with_count(remaining));
+            self.put(key, from.with_count(remaining));
             dropped
         };
         self.drops.push(dropped);
@@ -547,7 +614,7 @@ impl Request<'_, '_> {
             return Err(Status::Invalidadjustedamount);
         }
         let remaining = from.count - amount.min(from.count);
-        self.staging.set(
+        self.put(
             src.key.expect("source has storage"),
             from.with_count(remaining),
         );
@@ -560,7 +627,6 @@ impl Request<'_, '_> {
         }
         let stack =
             (self.ctx.creative_item)(creative_net_id).ok_or(Status::Failedtocraftcreative)?;
-        self.picked = true;
         let count = stack.max_stack_size();
         self.staging.set(
             (Store::Ui, CREATED_OUTPUT_SLOT),
@@ -570,20 +636,23 @@ impl Request<'_, '_> {
     }
 
     fn craft_recipe(&mut self, net_id: u32, num_crafts: u32) -> Result<(), Status> {
-        if self.ctx.locked_recipes.contains(&net_id) {
-            // [INFERENCE] BDS's status for a locked recipe is not measured.
-            return Err(Status::Actionrequestnotallowed);
+        if self.is_trading() {
+            return self.craft_trade(net_id, num_crafts);
         }
         if let Some(result) = self.craft_station_recipe(net_id, num_crafts) {
             return result;
         }
         let executor = self.ctx.crafting;
-        if let Some(copying) = executor.copying(net_id) {
-            return self.craft_copies(copying, num_crafts);
+        if executor.is_grid_map_recipe(net_id) {
+            return self.craft_map_in_grid(num_crafts);
         }
-        let large = executor
-            .requires_3x3(net_id)
-            .map_err(|error| GridCraftError::Validation(error).status())?;
+        if let Some(special) = executor.special(net_id) {
+            return self.craft_special(special, num_crafts);
+        }
+        let refused = |error| GridCraftError::Validation(error).status();
+        // A furnace's recipe would smelt here at once and without fuel.
+        executor.check_crafting_table(net_id).map_err(refused)?;
+        let large = executor.requires_3x3(net_id).map_err(refused)?;
         if large && self.ctx.screen != ScreenKind::Workbench {
             return Err(Status::Mismatchedcraftingsize);
         }
@@ -599,22 +668,8 @@ impl Request<'_, '_> {
         let plan = executor
             .validate(net_id, grid, num_crafts)
             .map_err(|error| GridCraftError::Validation(error).status())?;
-        let mut outputs = plan.outputs();
-        let output = outputs.next().ok_or(Status::Emptycraftresults)?;
-        if outputs.next().is_some() {
-            return Err(GridCraftError::MultipleOutputs.status());
-        }
-        let count = u8::try_from(output.count)
-            .ok()
-            .filter(|count| *count != 0)
-            .ok_or_else(|| GridCraftError::UnrepresentableOutput.status())?;
-        // Preserve the packet's aux, exact block state, NBT and registered
-        // item handle. Consume actions, not this validation step, remove input.
-        let output = output
-            .template
-            .clone()
-            .with_count(count)
-            .with_net_id(fresh_net_id());
+        // Consume actions, not this validation step, remove input.
+        let results = counted(plan.outputs())?;
         self.consumption = std::array::from_fn(|index| {
             let remaining = plan.consumption[index];
             (remaining != 0).then(|| {
@@ -629,14 +684,13 @@ impl Request<'_, '_> {
                         .get(self.stores, (Store::Ui, usize::from(ui_slot)))
                         .clone(),
                     remaining,
-                    optional: false,
                 }
             })
         });
         let inputs = self.consumption.iter().flatten();
-        let output = super::super::containers::dyed(output, inputs.map(|input| &input.stack));
-        self.staging.set((Store::Ui, CREATED_OUTPUT_SLOT), output);
-        Ok(())
+        let inputs = inputs.map(|input| &input.stack);
+        let results = from_inputs(executor, net_id, results, inputs);
+        self.offer(results)
     }
 
     fn consume(
@@ -644,6 +698,12 @@ impl Request<'_, '_> {
         amount: u8,
         source: &ItemStackRequestCerealSlotInfoData,
     ) -> Result<(), Status> {
+        if self.is_trading() {
+            return self.pay(amount, source);
+        }
+        if self.book.is_some() {
+            return self.pay_recipe(amount, source);
+        }
         let slot = self
             .resolve(source)
             .ok_or(Status::Consumeditemoutofallowedslotrange)?;
@@ -658,7 +718,11 @@ impl Request<'_, '_> {
                     .as_ref()
                     .is_some_and(|expected| usize::from(expected.ui_slot) == index)
             })
-            .ok_or(Status::Consumeditemnotallowed)?;
+            .ok_or(match self.station_use {
+                // BDS 1.26.51 to a creative player who names lapis.
+                Some(StationUse::Enchant { .. }) => Status::Failedtomatchexpectedslotconsumeditem,
+                _ => Status::Consumeditemnotallowed,
+            })?;
         let expected = self.consumption[expected_index]
             .as_ref()
             .expect("matched expected input");
@@ -694,17 +758,25 @@ impl Request<'_, '_> {
             .consumption
             .iter()
             .flatten()
-            .any(|expected| expected.remaining != 0 && !expected.optional)
+            .any(|expected| expected.remaining != 0)
+            || self.owes()
         {
             return Err(Status::Expecteditemslotnotfullyconsumed);
         }
-        if self.output_left() {
+        if !self.book_is_paid() {
+            return Err(Status::Expectedanywhereitemnotfullyconsumed);
+        }
+        if self.crafted && !self.from_creative && self.results_left() {
             return Err(Status::Error);
         }
         Ok(())
     }
 
     fn action(&mut self, action: &Action) -> Result<(), Status> {
+        if starts_craft(action) {
+            // A craft reads its ingredients from their slots.
+            self.store_bundles()?;
+        }
         match action {
             Action::TakeActionData(take) => {
                 self.transfer(take.amount, &take.source, &take.destination)
@@ -717,6 +789,12 @@ impl Request<'_, '_> {
             }
             Action::SwapActionData(_) => Err(Status::Actionrequestnotallowed),
             Action::DropActionData(drop) => self.drop_item(drop.amount, &drop.source),
+            // A beacon's payment is destroyed, not consumed.
+            Action::DestroyActionData(destroy)
+                if matches!(self.station_use, Some(StationUse::Beacon(_))) =>
+            {
+                self.consume(destroy.amount, &destroy.source)
+            }
             Action::DestroyActionData(destroy) => self.destroy(destroy.amount, &destroy.source),
             Action::CraftCreativeActionData(_)
             | Action::CraftRecipeActionData(_)
@@ -724,6 +802,7 @@ impl Request<'_, '_> {
             | Action::CraftRecipeOptionalActionData(_)
             | Action::CraftRepairAndDisenchantActionData(_)
             | Action::CraftLoomActionData(_)
+            | Action::BeaconPaymentActionData(_)
             | Action::CraftNonImplementedActionData(_)
                 if self.crafted =>
             {
@@ -731,6 +810,7 @@ impl Request<'_, '_> {
             }
             Action::CraftCreativeActionData(craft) => {
                 self.crafted = true;
+                self.from_creative = true;
                 self.craft_creative(craft.creative_item_net_id)
             }
             Action::CraftRecipeActionData(craft) => {
@@ -740,7 +820,17 @@ impl Request<'_, '_> {
                     u32::from(craft.numberofrequestedcrafts),
                 )
             }
-            Action::CraftRecipeAutoActionData(_) => Err(GridCraftError::AutomaticSources.status()),
+            Action::CraftRecipeAutoActionData(craft) if self.is_trading() => {
+                self.crafted = true;
+                self.craft_trade(
+                    craft.recipe_net_id.raw_id,
+                    u32::from(craft.numberofrequestedcrafts),
+                )
+            }
+            Action::CraftRecipeAutoActionData(craft) => {
+                self.crafted = true;
+                self.craft_from_book(craft)
+            }
             Action::ConsumeActionData(_)
             | Action::CreateActionData(_)
             | Action::CraftResultsActionData(_)
@@ -749,7 +839,7 @@ impl Request<'_, '_> {
                 Err(Status::Actionrequestnotallowed)
             }
             Action::ConsumeActionData(consume) => self.consume(consume.amount, &consume.source),
-            Action::CreateActionData(_) => Err(GridCraftError::IngredientRemainders.status()),
+            Action::CreateActionData(create) => self.create(create.results_index),
             // Deprecated client predictions are neither recipes nor authority
             // for output identity/count. The server's compiled plan owns both.
             Action::CraftResultsActionData(_) => Ok(()),
@@ -758,6 +848,16 @@ impl Request<'_, '_> {
             {
                 self.crafted = true;
                 self.craft_anvil(craft.filtered_string_index)
+            }
+            // Public reference: a client crafts with this action at the
+            // cartography table too, and may name what it makes.
+            Action::CraftRecipeOptionalActionData(craft)
+                if self.station() == Some(StationKind::CartographyTable) =>
+            {
+                self.crafted = true;
+                let recipe = craft.recipe_net_id.raw_id;
+                self.craft_tagged(StationKind::CartographyTable, recipe, 1)?;
+                self.name_output(craft.filtered_string_index)
             }
             Action::CraftRepairAndDisenchantActionData(craft)
                 if self.station() == Some(StationKind::Grindstone) =>
@@ -769,9 +869,16 @@ impl Request<'_, '_> {
                 self.crafted = true;
                 self.craft_loom(&craft.pattern_name_id, craft.num_crafts)
             }
+            Action::BeaconPaymentActionData(payment)
+                if self.station() == Some(StationKind::Beacon) =>
+            {
+                self.crafted = true;
+                self.pay_beacon(payment.primary_effect_id, payment.secondary_effect_id)
+            }
             Action::CraftRecipeOptionalActionData(_)
             | Action::CraftRepairAndDisenchantActionData(_)
             | Action::CraftLoomActionData(_)
+            | Action::BeaconPaymentActionData(_)
             | Action::CraftNonImplementedActionData(_) => {
                 Err(Status::Invalidrequestcraftactiontype)
             }
@@ -780,7 +887,7 @@ impl Request<'_, '_> {
     }
 
     fn slot_info(&self, requested: u8, key: Option<(Store, usize)>) -> ItemStackResponseSlotInfo {
-        let stack = key.map_or(&EMPTY, |key| self.staging.get(self.stores, key));
+        let stack = key.map_or(&EMPTY, |key| self.at(key));
         ItemStackResponseSlotInfo {
             requested_slot: requested,
             slot: requested,
@@ -800,6 +907,17 @@ impl Request<'_, '_> {
             },
         }
     }
+}
+
+fn starts_craft(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::CraftRecipeActionData(_)
+            | Action::CraftRecipeAutoActionData(_)
+            | Action::CraftRecipeOptionalActionData(_)
+            | Action::CraftRepairAndDisenchantActionData(_)
+            | Action::CraftLoomActionData(_)
+    )
 }
 
 /// Process one request against `stores`, committing it on success.
@@ -829,7 +947,7 @@ pub fn process(
             return Outcome::refused(Some(response(status, None)));
         }
     }
-    if let Err(status) = req.finish() {
+    if let Err(status) = req.store_bundles().and_then(|()| req.finish()) {
         return Outcome::refused(Some(response(status, None)));
     }
     // The created output only lives for the request that filled it.
@@ -849,11 +967,13 @@ pub fn process(
                 .collect(),
         })
         .collect();
+    let bundles = std::mem::take(&mut req.bundles);
     let assignments: SlotIds = req
         .staging
         .slots
         .iter()
         .map(|(key, stack)| (*key, stack.net_id))
+        .chain(bundles.iter().flat_map(OpenBundle::changed_ids))
         .collect();
     let drops = std::mem::take(&mut req.drops);
     let station_use = req.station_use;
@@ -863,10 +983,11 @@ pub fn process(
         match store {
             Store::Armor => equipment.armor.push(index),
             Store::Offhand => equipment.offhand = true,
-            Store::Main | Store::Ui | Store::Block => {}
+            Store::Main | Store::Ui | Store::Block | Store::Bundle(_) => {}
         }
         stores.set(store, index, stack);
     }
+    bundle::remember(bundles, stores, &mut cache.bundles);
     equipment.armor.sort_unstable();
     cache.entries.push_back((ctx.now, id, assignments));
     Outcome {
@@ -953,7 +1074,7 @@ mod tests {
                         creative_item: &no_creative,
                         crafting: &super::super::test_support::CRAFTING.1,
                         station: super::super::test_support::station_context(0),
-                        locked_recipes: &[],
+                        mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
                     };
                     let outcome = process(&request, &mut stores, &mut cache, &ctx);
                     pending = Some((request.client_request_id.id, outcome));
@@ -1055,7 +1176,7 @@ mod regressions {
                     creative_item: &|_| None,
                     crafting: &super::super::test_support::CRAFTING.1,
                     station: super::super::test_support::station_context(0),
-                    locked_recipes: &[],
+                    mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
                 },
             )
         }
@@ -1793,8 +1914,15 @@ mod regressions {
                 status(&h.run(-1, vec![craft(large.net_id.raw_id, 1)])),
                 Status::Mismatchedcraftingsize
             );
+            // Of the multi recipes the maps' are not crafted.
+            let map_cloning = packet
+                .multi_recipes
+                .iter()
+                .map(|recipe| recipe.net_id.raw_id)
+                .find(|id| test_support::CRAFTING.1.special(*id).is_none())
+                .unwrap();
             assert_eq!(
-                status(&h.run(-3, vec![craft(packet.multi_recipes[0].net_id.raw_id, 1)])),
+                status(&h.run(-3, vec![craft(map_cloning, 1)])),
                 Status::Invalidrequestcraftactiontype
             );
             assert_eq!(
@@ -1881,7 +2009,7 @@ mod regressions {
                 creative_item: &|_| None,
                 crafting: &test_support::CRAFTING.1,
                 station: test_support::station_context(0),
-                locked_recipes: &[],
+                mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
             };
             let mut trade = Request::new(-1, &stores, &h.cache, &context, &[]);
             trade.crafted = true;
@@ -1892,7 +2020,7 @@ mod regressions {
                 .set((Store::Ui, CREATED_OUTPUT_SLOT), bread.clone());
             assert_eq!(trade.finish(), Err(Status::Error));
             // A creative player's pick costs nothing.
-            trade.picked = true;
+            trade.from_creative = true;
             assert_eq!(trade.finish(), Ok(()));
         }
 
@@ -2045,7 +2173,7 @@ mod regressions {
         }
 
         #[test]
-        fn unrepresentable_output_auto_and_remainder_create_fail_closed() {
+        fn an_uncountable_output_and_a_second_result_fail_closed() {
             let mut h = Harness::new();
             seed(&mut h, 28, "minecraft:oak_log", 64);
             assert_eq!(status(&h.run(-1, vec![craft(planks(), 64)])), Status::Error);
@@ -2055,7 +2183,7 @@ mod regressions {
                     -3,
                     vec![Action::CraftRecipeAutoActionData(Default::default())]
                 )),
-                Status::Invalidrequestcraftactiontype
+                Status::Failedtofindrecipebynetid
             );
             assert_eq!(
                 status(&h.run(
@@ -2065,7 +2193,7 @@ mod regressions {
                         Action::CreateActionData(Default::default())
                     ]
                 )),
-                Status::Invalidrequestcraftactiontype
+                Status::Invalidcraftresultindex
             );
             assert_eq!(h.ui.item(28).unwrap().count, 64);
         }

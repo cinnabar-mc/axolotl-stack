@@ -9,7 +9,7 @@ use glam::DVec3;
 use jolyne::valentine::types::DataItemEntryPayload;
 use unastar_data::actor_components::body::ActorDamageCause;
 
-use super::facets::{Arena, SURFACE, arena, block, floor};
+use super::facets::{Arena, SURFACE, arena, arena_of, block, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use crate::entity::components::{
     ActiveEffect, EffectType, GameMode, Health, Position, Rotation, Velocity,
@@ -127,6 +127,7 @@ fn spawned_raiders_add_actor_matches_native_summons() {
         (VINDICATOR, summon!("vindicator")),
         (PILLAGER, summon!("pillager")),
         (EVOKER, summon!("evocation_illager")),
+        ("minecraft:ravager", summon!("ravager")),
     ] {
         let mut a = floor(300, Difficulty::Normal, GameMode::Creative);
         let native = native(bytes);
@@ -381,6 +382,136 @@ fn raiders_despawn_far_from_players_unless_persistent() {
         a.move_player(DVec3::new(200.5, SURFACE, 0.5));
         a.ticks(2);
         assert_eq!(a.world().get_entity(mob).is_ok(), stays, "{identifier}");
+    }
+}
+
+/// The raider of kind `identifier` that `minecraft:spawn_for_raid` makes.
+fn raiding(a: &mut Arena, identifier: &str) -> Entity {
+    super::drowned::summon(a, identifier, "minecraft:spawn_for_raid", GROUND, 0.0)
+}
+
+/// `despawn` of the raid groups: once `minecraft:raid_expired` takes away
+/// what keeps it, a raider far from every player goes at once.
+#[test]
+fn a_raider_goes_when_its_raid_is_over() {
+    for identifier in RAIDERS {
+        let mut a = floor(312, Difficulty::Normal, GameMode::Creative);
+        let mob = raiding(&mut a, identifier);
+        without::<MobBrain>(&mut a, mob);
+        let world = a.world();
+        let events = &world.get::<MobKind>(mob).unwrap().0.events;
+        let over = events.event("minecraft:raid_expired").unwrap();
+        crate::entity::mob::events::fire_event(world, mob, &over, None).unwrap();
+        a.ticks(2);
+        assert!(a.world().get_entity(mob).is_ok(), "{identifier} near");
+        a.move_player(DVec3::new(200.5, SURFACE, 0.5));
+        a.ticks(2);
+        assert!(a.world().get_entity(mob).is_err(), "{identifier} stays");
+    }
+}
+
+/// `ambient_sound_interval`: a raider in a raid sounds every 2 to 6 seconds
+/// and by another name than one at home.
+#[test]
+fn raiders_sound_like_a_raid_while_they_are_in_one() {
+    use DataItemEntryPayload::{DataItemFloatPayload, DataItemStringPayload};
+    use jolyne::valentine::actor_data_i_ds as ids;
+    let ambient = |a: &mut Arena, mob: Entity| {
+        let metadata = a.world().get::<EntityMetadata>(mob).unwrap();
+        let seconds = |key| match metadata.get(key) {
+            Some(DataItemFloatPayload(row)) => row.value,
+            other => panic!("{key}: {other:?}"),
+        };
+        let name = match metadata.get(ids::AMBIENT_SOUND_EVENT_NAME) {
+            Some(DataItemStringPayload(row)) => row.value.to_string(),
+            other => panic!("{other:?}"),
+        };
+        let interval = seconds(ids::AMBIENT_SOUND_INTERVAL);
+        let range = seconds(ids::AMBIENT_SOUND_INTERVAL_RANGE);
+        (name, interval, range)
+    };
+    for identifier in RAIDERS {
+        let mut a = floor(313, Difficulty::Normal, GameMode::Creative);
+        let home = a.adult(identifier, GROUND);
+        assert_eq!(ambient(&mut a, home).0, "ambient", "{identifier}");
+        let mob = raiding(&mut a, identifier);
+        a.ticks(2);
+        let raid = ("ambient.in.raid".to_owned(), 2.0, 4.0);
+        assert_eq!(ambient(&mut a, mob), raid, "{identifier}");
+    }
+}
+
+/// `loot` of the raid groups: beside its own, a pillager or vindicator killed
+/// in a raid leaves what `raider_drops` lists, emeralds most often.
+#[test]
+fn raiders_killed_in_a_raid_leave_the_raids_loot() {
+    let mut a = floor(314, Difficulty::Normal, GameMode::Creative);
+    let player = a.player;
+    a.move_player(GROUND - DVec3::X * 2.0);
+    for (identifier, own) in [
+        (PILLAGER, "minecraft:arrow"),
+        (VINDICATOR, "minecraft:emerald"),
+    ] {
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..60 {
+            let mob = raiding(&mut a, identifier);
+            without::<MobEquipment>(&mut a, mob);
+            let world = a.world();
+            world.get_mut::<Health>(mob).unwrap().current = 0.1;
+            combat::player_attack(world, player, mob, &Default::default());
+            assert!(world.get::<Dead>(mob).is_some(), "{identifier}");
+            seen.extend(a.take_drops().into_iter().map(|(item, _)| item));
+        }
+        assert!(seen.contains(own) && seen.contains("minecraft:emerald"));
+        // The iron and the books of `raider_drops`, which neither has at home.
+        let raid = |item: &String| item.starts_with("minecraft:iron_") || item.contains("book");
+        assert!(seen.iter().any(raid), "{identifier}: {seen:?}");
+    }
+}
+
+/// `follow_range` (64): an illager keeps the player that hit it 60 blocks away
+/// and lets it go beyond 64. The `within_radius` of a target goal (12 blocks for
+/// the vindicator, 16 for the pillager) goes before it, so that goal is out.
+#[test]
+fn illagers_keep_their_target_within_their_follow_range() {
+    for identifier in [VINDICATOR, PILLAGER, EVOKER] {
+        for (distance, kept) in [(60.0, true), (68.0, false)] {
+            let mut a = arena_of(315, Difficulty::Normal, GameMode::Survival, 5, |_| None);
+            let player = tough_player(&mut a);
+            a.move_player(GROUND + DVec3::Z * distance);
+            let mob = a.adult(identifier, GROUND);
+            without::<RandomStrollGoal>(&mut a, mob);
+            without::<NearestAttackableTargetGoal>(&mut a, mob);
+            a.ticks(1);
+            let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
+            combat::hurt_mob(a.world(), mob, blow);
+            a.ticks(10);
+            let found = target(&mut a, mob);
+            assert_eq!(found, kept.then_some(player), "{identifier}, {distance}");
+        }
+    }
+}
+
+/// `behavior.look_at_entity`: with no player to look at, an evoker turns its
+/// head to the cow beside it.
+#[test]
+fn an_evoker_looks_at_the_mob_beside_it() {
+    for goal in [true, false] {
+        let mut a = floor(316, Difficulty::Normal, GameMode::Creative);
+        a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+        let mob = a.adult(EVOKER, GROUND);
+        without::<RandomStrollGoal>(&mut a, mob);
+        if !goal {
+            without::<crate::entity::mob::components::LookAtEntityGoal>(&mut a, mob);
+        }
+        still(&mut a, "minecraft:cow", GROUND + DVec3::X * 3.0);
+        // East is yaw -90.
+        let turned = (0..1200).any(|_| {
+            a.ticks(1);
+            let rotation = *a.world().get::<Rotation>(mob).unwrap();
+            (rotation.head_yaw + 90.0).abs() < 1.0
+        });
+        assert_eq!(turned, goal);
     }
 }
 

@@ -21,10 +21,12 @@ use jolyne::valentine::types::{ActorRuntimeId, AttributeData};
 use jolyne::valentine::{McpePacket, UpdateAttributesPacket};
 
 use crate::entity::components::{
-    ActorViewers, Health, Hunger, Player, PlayerInput, PlayerSession, PlayerState, RuntimeEntityId,
+    ActorViewers, Experience, Health, Hunger, Player, PlayerInput, PlayerSession, PlayerState,
+    RuntimeEntityId,
 };
 use crate::entity::definition::attributes::WireModifier;
 use crate::entity::effects::EffectModifiers;
+use crate::entity::mob::environment::exposure::Freezing;
 
 /// Maximum food level.
 pub const MAX_FOOD: f32 = 20.0;
@@ -139,6 +141,46 @@ pub fn exhaustion(hunger: &Hunger) -> AttributeData {
     )
 }
 
+/// Everything BDS 1.26.51 tells a player of its own attributes when it resends
+/// them, in its order (`protocol/book-held`, the use of a book). The six at the
+/// default values are what no effect or item here changes.
+pub fn every_attribute(world: &World, player: Entity) -> Vec<AttributeData> {
+    let health = world.get::<Health>(player).cloned().unwrap_or_default();
+    let hunger = world.get::<Hunger>(player).cloned().unwrap_or_default();
+    let xp = world.get::<Experience>(player).cloned().unwrap_or_default();
+    let effects = world
+        .get::<EffectModifiers>(player)
+        .cloned()
+        .unwrap_or_default()
+        .with_cold(world.get::<Freezing>(player).copied());
+    let sprinting = world
+        .get::<PlayerState>(player)
+        .is_some_and(|state| state.sprinting);
+    let absorbs = world.get::<Absorption>(player).map_or(0.0, |a| a.0);
+    let [level, progress] = crate::entity::xp_orb::experience_attributes(&xp);
+    let luck = AttributeData {
+        min_value: -1024.0,
+        default_min_value: -1024.0,
+        ..attr("minecraft:luck", 0.0, 1024.0, 0.0)
+    };
+    vec![
+        food(&hunger),
+        saturation(&hunger),
+        exhaustion(&hunger),
+        level,
+        progress,
+        boosted_health(&health, &effects),
+        movement(&effects, sprinting),
+        attr("minecraft:underwater_movement", 0.02, f32::MAX, 0.02),
+        attr("minecraft:lava_movement", 0.02, f32::MAX, 0.02),
+        absorption(absorbs),
+        luck,
+        attr("minecraft:friction_modifier", 1.0, 256.0, 1.0),
+        attr("minecraft:bounciness", 0.0, 1.0, 0.0),
+        attr("minecraft:air_drag_modifier", 1.0, 256.0, 1.0),
+    ]
+}
+
 /// Extra health from the absorption effect, drained before health.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
 pub struct Absorption(pub f32);
@@ -243,7 +285,7 @@ pub fn sync_player_attributes(
         &Health,
         &Hunger,
         Option<&Absorption>,
-        Option<&EffectModifiers>,
+        (Option<&EffectModifiers>, Option<&Freezing>),
         Option<&PlayerState>,
         Option<&ActorViewers>,
         &mut SentAttributes,
@@ -251,15 +293,27 @@ pub fn sync_player_attributes(
     others: Query<&PlayerSession, With<Player>>,
 ) {
     let none = EffectModifiers::default();
-    for (runtime_id, session, input, health, hunger, absorb, effects, state, shown_to, mut sent) in
-        &mut players
+    for (
+        runtime_id,
+        session,
+        input,
+        health,
+        hunger,
+        absorb,
+        (effects, cold),
+        state,
+        shown_to,
+        mut sent,
+    ) in &mut players
     {
+        let effects = effects.unwrap_or(&none);
+        let chilled = cold.map(|cold| effects.clone().with_cold(Some(*cold)));
         let sprinting = state.is_some_and(|state| state.sprinting);
         let changed = sent.diff(
             health,
             hunger,
             absorb.map_or(0.0, |a| a.0),
-            effects.unwrap_or(&none),
+            chilled.as_ref().unwrap_or(effects),
             sprinting,
         );
         if changed.is_empty() {

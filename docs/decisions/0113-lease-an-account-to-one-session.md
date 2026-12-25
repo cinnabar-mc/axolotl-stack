@@ -4,7 +4,7 @@ date: 2026-12-24
 decision-makers: [project owner]
 ---
 
-# Lease an account to one session, from before its record is read until its last save is written
+# Lease an account to one session, from before its record is read until its record is taken
 
 ## Context and Problem Statement
 
@@ -23,14 +23,16 @@ record, and what happens to a second login?
 ## Decision Outcome
 
 Chosen option: the first. The lease is taken in `accept_join_sequence` before the record is read and given back by the game
-loop when it despawns the player, which is after the leave save. It lives in the `OnlineRoster` beside the player's place,
+loop when it despawns the player. By then what the player left with is in the `OnlineRoster`, where the next join finds it
+through its lease, until an autosave pass has written it (decision 0073). The lease lives there too, beside the player's place,
 which has the same life: a join that fails drops it, a player that leaves gives it back. A refused login is told
 `LoggedInOtherLocation`.
 
 ### Consequences
 
-- Good, because a record is never read while an older session can still change it, whatever saves it (the leave save, the
-  autosave of decision 0073, the final save).
+- Good, because a record is never read while an older session can still change it, whatever saves it (the autosave of
+  decision 0073, the final save).
+- Good, because a player can join again at once, although its record is written up to a minute after it left.
 - Good, because nothing waits: neither the tick loop nor a connection task holds anything while it waits for the other.
 - Bad, because a player whose connection broke is refused until the server notices that the old one is gone.
 - Bad, because we do not know which of the two sessions BDS ends (question D10 in
@@ -39,8 +41,8 @@ which has the same life: a join that fails drops it, a player that leaves gives 
 
 ### Confirmation
 
-`an_account_belongs_to_one_session_at_a_time` (the lease), `a_leavers_account_stays_taken_until_its_save_is_written` (the
-tick loop) and `crates/unastar/tests/account_lease.rs` (two real logins).
+`an_account_belongs_to_one_session_at_a_time` (the lease), `a_leaver_is_written_by_the_next_pass_and_found_before_it` (what
+it left with), `a_leavers_account_stays_taken_until_its_save_is_written` (a server without an autosave) and `crates/unastar/tests/account_lease.rs` (two real logins).
 
 ## Pros and Cons of the Options
 

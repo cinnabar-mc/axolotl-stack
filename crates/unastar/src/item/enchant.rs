@@ -16,7 +16,6 @@ use std::io::Cursor;
 
 use unastar_rules::enchanting::EnchantmentInstance;
 use unastar_rules::ids::{Enchantment, Enchantments};
-use zuri_nbt::encoding::LittleEndian;
 use zuri_nbt::{NBTTag, tag};
 
 use super::ItemStack;
@@ -38,7 +37,7 @@ fn split_user_data(buffer: &[u8]) -> Option<(Option<tag::Compound>, &[u8])> {
         return None;
     }
     let mut cursor = Cursor::new(buffer.get(3..)?);
-    let NBTTag::Compound(compound) = NBTTag::read(&mut cursor, LittleEndian).ok()? else {
+    let NBTTag::Compound(compound) = NBTTag::read(&mut cursor, super::nbt::DiskNbt).ok()? else {
         return None;
     };
     let consumed = 3 + cursor.position() as usize;
