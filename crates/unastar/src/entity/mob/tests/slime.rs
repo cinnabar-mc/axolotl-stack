@@ -252,12 +252,15 @@ fn draw_intervals(samples: &[(bool, f32)]) -> Vec<u32> {
         }
         let delta = (yaw - before + 540.0).rem_euclid(360.0) - 180.0;
         if delta.abs() > 1e-3 && !turning {
-            if let Some(l) = last
-                && ground_ticks - l >= 10
-            {
-                out.push(ground_ticks - l);
+            match last {
+                // A turn a hop interrupted goes on.
+                Some(l) if ground_ticks - l < 10 => {}
+                Some(l) => {
+                    out.push(ground_ticks - l);
+                    last = Some(ground_ticks);
+                }
+                None => last = Some(ground_ticks),
             }
-            last = Some(ground_ticks);
         }
         turning = delta.abs() > 1e-3;
     }

@@ -1586,7 +1586,6 @@ impl GameServer {
                 appearance::skin::change_skins,
                 appearance::equipment::sync_player_equipment,
                 appearance::equipment::show_reported_hands,
-                exchange::fade_afterimages,
                 crate::server::player_view::sync_player_viewers,
                 locator::sync_locator_bars,
                 broadcast_block_updates,

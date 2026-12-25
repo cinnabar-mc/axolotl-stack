@@ -166,6 +166,8 @@ impl Pond {
     fn cast(&mut self, cast: &Cast) -> Entity {
         self.look(cast.look_at);
         self.click(&cast.cast);
+        // It is announced and flies from the next tick on.
+        self.0.tick();
         self.hook().expect("a hook is out")
     }
 

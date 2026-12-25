@@ -14,6 +14,11 @@
 //! tick, and the systems that move or age actors leave those alone. Made
 //! between two ticks, an actor is announced and has its first tick in the next.
 //!
+//! A falling block is the exception: it was a block of the tick, and falls in
+//! that tick already (its recorded `AddActor` is 0.04 below the block and at
+//! 0.0392 a tick, `falling/testdata/bds-falling-block.json`). It is announced a
+//! tick late as all others are.
+//!
 //! A world without [`Departures`] (tests of single systems) runs no ticks and
 //! tells both at once.
 
@@ -23,6 +28,7 @@ use bevy_ecs::world::DeferredWorld;
 use jolyne::valentine::McpePacket;
 
 use super::components::{Player, PlayerSession};
+use super::definition::DefinitionState;
 use super::evocation_fang::EvocationFang;
 use super::projectile::ProjectileFlight;
 use super::projectile::cloud::AreaEffectCloud;
@@ -73,6 +79,16 @@ pub(in crate::entity) fn went(world: &mut DeferredWorld<'_>, unique_id: i64, vie
     }
 }
 
+/// The actor `unique_id` is already gone; `viewers` hear of it in the next tick.
+pub(crate) fn depart(world: &mut World, unique_id: i64, viewers: Vec<Entity>) {
+    if !viewers.is_empty() {
+        world
+            .get_resource_or_init::<Departures>()
+            .0
+            .push((unique_id, viewers));
+    }
+}
+
 /// System (first in the tick, after the newborn were announced): take the
 /// actors gone in the last tick from the clients.
 pub fn tell_departures(mut departures: ResMut<Departures>, sessions: Query<&PlayerSession>) {
@@ -100,11 +116,16 @@ pub fn begin_lives(
         &Newborn,
         Option<&mut ProjectileFlight>,
         Option<&mut EvocationFang>,
+        Option<&mut DefinitionState>,
         // Counts from the tick it was made in.
         Has<AreaEffectCloud>,
     )>,
 ) {
-    for (actor, newborn, flight, fang, cloud) in &mut newborn {
+    for (actor, newborn, flight, fang, definition, cloud) in &mut newborn {
+        // Its AI has not run since it was made: it still has to build its goals.
+        if let Some(mut definition) = definition {
+            definition.set_changed();
+        }
         let waited = tick.current.saturating_sub(newborn.since);
         if waited > 0 {
             if let Some(mut flight) = flight.filter(|_| !cloud) {

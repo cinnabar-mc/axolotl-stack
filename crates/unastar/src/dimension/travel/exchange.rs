@@ -101,10 +101,6 @@ pub(super) enum Way {
     Home,
 }
 
-/// What others still see of a player that left their dimension, for a tick.
-#[derive(Component, Debug)]
-pub struct Afterimage;
-
 fn send(world: &World, player: Entity, packet: impl Into<McpePacket>) {
     if let Some(session) = world.get::<PlayerSession>(player) {
         let _ = session.send(packet.into());
@@ -130,26 +126,6 @@ pub(super) fn forget_actors(world: &mut World, player: Entity) {
     for actor_unique_id in seen {
         let target_actor_id = ActorUniqueId { actor_unique_id };
         send(world, player, RemoveActorPacket { target_actor_id });
-    }
-}
-
-/// Leaves something in the old world that those who saw the player lose a tick
-/// later ([`fade_afterimages`]).
-pub(super) fn leave_afterimage(
-    world: &mut World,
-    runtime_id: RuntimeEntityId,
-    viewers: ActorViewers,
-) {
-    if !viewers.viewers.is_empty() {
-        world.spawn((Afterimage, runtime_id, viewers));
-    }
-}
-
-/// System, before the players' viewers are told anything: the players that left
-/// in the last tick go from the clients of those who saw them.
-pub fn fade_afterimages(mut commands: Commands, afterimages: Query<Entity, With<Afterimage>>) {
-    for afterimage in &afterimages {
-        commands.entity(afterimage).despawn();
     }
 }
 

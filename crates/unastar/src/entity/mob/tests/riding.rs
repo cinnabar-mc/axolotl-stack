@@ -110,6 +110,8 @@ fn spider_jockeys_spawn_with_their_rider() {
             assert_seated(&mut a, riders[0], mob);
             let flags = a.world().get::<ActorFlags>(riders[0]).unwrap();
             assert!(flags.get(actor_flags::RIDING).unwrap());
+            // The rider is announced, and with it the ride, a tick later.
+            a.ticks(1);
             let packets = a.packets();
             let linked = packets
                 .iter()

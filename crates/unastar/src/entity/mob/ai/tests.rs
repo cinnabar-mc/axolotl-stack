@@ -523,6 +523,7 @@ fn pushing_matches_bds_reach_strength_and_minimum_distance() {
     for &mob in &mobs {
         world.get_mut::<Velocity>(mob).unwrap().0 = DVec3::ZERO;
     }
+    crate::entity::births::begin_tick(world);
     let mut schedule = Schedule::default();
     schedule.add_systems(super::push_mobs);
     schedule.run(world);

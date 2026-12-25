@@ -237,8 +237,9 @@ fn a_pillager_loads_its_crossbow_before_every_shot() {
     }
     assert!(shots.len() >= 4, "{started:?} {loaded:?} {shots:?}");
     for (shot, ready) in shots.iter().zip(&loaded) {
-        // An interval of one second, a tick to reload and one to begin.
-        assert_eq!(shot - ready, 23, "{loaded:?} {shots:?}");
+        // An interval of one second, a tick to reload and one to begin; its
+        // viewers see the arrow a tick later.
+        assert_eq!(shot - ready, 22, "{loaded:?} {shots:?}");
     }
     for (ready, begun) in loaded.iter().zip(&started) {
         assert_eq!(ready - begun, CROSSBOW_LOAD_TICKS);

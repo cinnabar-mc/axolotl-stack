@@ -386,9 +386,7 @@ fn a_click_picks_sweet_and_glow_berries() {
                 .filter(|packet| matches!(packet, McpePacketData::AddItemActorPacket(_)))
                 .count()
         };
-        assert_eq!(drops(&sent), 0, "{sound}: shown a tick later");
-        h.tick();
-        assert!(drops(&h.drain()) > 0, "{sound}: no berries");
+        assert!(drops(&sent) > 0, "{sound}: no berries");
         // There is nothing left to pick.
         let sent = click(&mut h, SPOT);
         assert_eq!(drops(&sent), 0, "{sound}");

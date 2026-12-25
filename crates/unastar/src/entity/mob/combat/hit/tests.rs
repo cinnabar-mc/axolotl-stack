@@ -379,6 +379,8 @@ fn a_killed_cow_dies_drops_loot_and_after_twenty_ticks_leaves_experience() {
         assert!(h.world().get_entity(cow).is_ok(), "death animation runs");
         h.server.tick();
         assert!(h.world().get_entity(cow).is_err(), "body removed");
+        // Its viewers hear of it a tick later.
+        h.server.tick();
         let packets = h.drain();
         assert!(packets.iter().any(|p| matches!(p,
             McpePacketData::RemoveActorPacket(remove)

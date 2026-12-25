@@ -995,7 +995,8 @@ pub fn tick_physics(
         (
             Without<Riding>,
             Without<Vehicle>,
-            Without<crate::entity::births::Newborn>,
+            // A falling block falls in the tick it is made.
+            Or<(Without<crate::entity::births::Newborn>, With<FallingBlock>)>,
         ),
     >,
 ) {

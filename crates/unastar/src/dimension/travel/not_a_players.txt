@@ -18,7 +18,6 @@ ActorProperties
 AdmireItemConfig
 AdmireItemGoal
 Admiring
-Afterimage
 Age
 AgeableConfig
 AirNavigation
@@ -308,7 +307,6 @@ MovingIn
 NameableConfig
 NapGoal
 NearestAttackableTargetGoal
-Newborn
 NextAmbientName
 NextBeat
 NextLook

@@ -487,6 +487,10 @@ fn launch_named(
     ) else {
         return Err(LaunchError::NoThrowerPosition);
     };
+    // Heard before the projectile that turns invisible.
+    if spec.throw_sound {
+        hear_throw(world, thrower, eye, look.yaw);
+    }
     let projectile =
         spawn_mob(world, actor, eye, look.yaw, SpawnCause::Spawned).map_err(LaunchError::Spawn)?;
     let Some(rules) = world
@@ -598,9 +602,6 @@ fn launch_named(
     }
     if flaming {
         super::enchanted::show_fire(world, projectile, true);
-    }
-    if spec.throw_sound {
-        hear_throw(world, thrower, eye, look.yaw);
     }
     // Its first viewers see it as launched, not as `spawn_mob` placed it.
     crate::entity::mob::net::network::record_spawn_state(world, projectile, Some(false));
