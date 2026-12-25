@@ -147,6 +147,7 @@ fn decode(fields: &Compound, now: u64) -> Option<(Raid, Vec<(i64, f32)>)> {
                 .map(|pair| Uuid::from_u64_pair(pair[0] as u64, pair[1] as u64))
                 .collect(),
             beat: 0,
+            toll: 0,
         };
         (raid, raiders)
     })
@@ -234,6 +235,7 @@ mod tests {
             strength: 24.0,
             heroes: vec![Uuid::from_u128(7)],
             beat: 0,
+            toll: 0,
         };
         let Some(Tag::Compound(fields)) = encode(&raid, &[(9, 24.0)], vec![5]) else {
             panic!("a raid is a compound");

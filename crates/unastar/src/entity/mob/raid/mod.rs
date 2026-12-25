@@ -1,9 +1,10 @@
 //! Raids on villages (decision 0131).
 //!
 //! A raid begins where a player's Raid Omen runs out inside a village
-//! ([`omen`]). A village has at most one. It gathers for 30 seconds, then sends
-//! wave after wave of raiders ([`WAVES`]): three on easy, five on normal, seven
-//! on hard. Each comes 15 seconds after the last raider of the one before fell.
+//! ([`omen`]). A village has at most one. It sends wave after wave of raiders
+//! ([`WAVES`]): three on easy, five on normal, seven on hard. The first comes 15
+//! seconds after it began, each other so long after the last raider of the one
+//! before fell.
 //!
 //! The raiders are ordinary mobs: `minecraft:spawn_for_raid` gives them what
 //! makes them raid (`behavior.move_to_village`, more loot, doors they break).
@@ -28,20 +29,24 @@
 //! [`FOUND_TICKS`] to make a village again: a village has no name that outlives
 //! it, so the raid goes on with the one that lies there.
 //!
-//! As a raid begins, a bell of the village rings. Villagers hide while raiders
-//! are there (`village::alarm`), and celebrate when they are beaten
+//! A bell of the village rings as a raid begins and until each wave is there.
+//! Villagers hide from the first to the last tick of it (`village::alarm`), and
+//! celebrate when the raiders are beaten
 //! (`minecraft:start_celebrating`). A mob with `minecraft:can_join_raid` that
 //! comes into the village joins the wave.
 //!
-//! Provisional, no raid of BDS is captured: the waves, times, distances and
-//! ends are the Minecraft Wiki's for Bedrock; the level and length of Hero of
-//! the Village are Java Edition's lowest; what the bar says is made of the
-//! vanilla texts.
+//! Measured (BDS 1.26.51, `docs/research/differences-found.md`; the recordings
+//! are not in the repository yet): the five waves of a normal raid, the times,
+//! where a wave stands, the bar's texts, the bell and Hero of the Village I for
+//! 48,000 ticks. Provisional, the Minecraft Wiki's for Bedrock: the last two
+//! waves of a hard raid, how long a raid lasts at most, and what a raid does
+//! that finds no place.
 
 pub mod omen;
 pub mod record;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::{Range, RangeInclusive};
 
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
@@ -109,14 +114,19 @@ const WAVES: [&[(&str, &str, u32)]; 7] = [
     ],
 ];
 /// Ticks until the first wave and from one to the next.
-pub const GATHERING_TICKS: u32 = 600;
+pub const GATHERING_TICKS: u32 = 300;
 pub const PAUSE_TICKS: u32 = 300;
 /// The longest a raid lasts, and how long its end is shown.
 const LONGEST_TICKS: u64 = 48_000;
-const END_TICKS: u32 = 200;
-/// Where a wave comes: this far from the middle of the village, sideways and up
-/// or down, on one of so many random columns, and the room it needs.
-const WAVE_REACH: (i32, i32) = (64, 16);
+const END_TICKS: u32 = 600;
+/// Ticks between two rings of the bell while a wave gathers.
+const TOLL_TICKS: RangeInclusive<u32> = 60..=160;
+/// Where a wave comes: this far from the middle of the village and up or down,
+/// on one of so many random columns, and the room it needs. Each raider has a
+/// block of its own at most so far from there.
+const WAVE_DISTANCE: Range<f64> = 50.0..70.0;
+const WAVE_HEIGHT: i32 = 16;
+const WAVE_SPREAD: i32 = 4;
 const COLUMNS: usize = 20;
 const ROOM: DVec3 = DVec3::new(2.0, 2.4, 2.0);
 /// A wave without a place tries again after this many ticks, so many times.
@@ -243,6 +253,8 @@ pub struct Raid {
     heroes: Vec<Uuid>,
     /// Ticks until the bar is sent again.
     beat: u32,
+    /// Ticks until the bell rings again.
+    toll: u32,
 }
 
 /// The raids of this world.
@@ -322,9 +334,9 @@ pub fn begin(world: &mut World, feet: IVec3) -> bool {
         strength: 0.0,
         heroes: Vec::new(),
         beat: 0,
+        toll: 0,
     };
     raids.raids.insert(id, raid);
-    ring_bell(world, village);
     true
 }
 
@@ -412,9 +424,14 @@ impl Raid {
         }
         match self.attend(world) {
             Attendance::Here(village) => {
-                if self.phase == Phase::Fighting && now.is_multiple_of(LOOK_TICKS) {
-                    self.recruit(world, id);
+                if now.is_multiple_of(LOOK_TICKS) {
+                    if self.phase == Phase::Fighting {
+                        self.recruit(world, id);
+                    }
                     hide(world, village);
+                }
+                if matches!(self.phase, Phase::Gathering { .. }) {
+                    self.toll_bell(world, village);
                 }
             }
             Attendance::Asleep => return true,
@@ -443,6 +460,7 @@ impl Raid {
                 self.muster(world, id);
                 let cleared = self.raiders.is_empty() && self.away.0 == 0;
                 if cleared && self.wave < self.waves {
+                    self.toll = 0;
                     self.phase = Phase::Gathering {
                         left: PAUSE_TICKS,
                         of: PAUSE_TICKS,
@@ -491,6 +509,16 @@ impl Raid {
         Attendance::Asleep
     }
 
+    /// The bell rings when it is due.
+    fn toll_bell(&mut self, world: &mut World, village: VillageId) {
+        if self.toll > 0 {
+            self.toll -= 1;
+            return;
+        }
+        self.toll = world.resource_mut::<EntityRandom>().0.gen_range(TOLL_TICKS);
+        ring_bell(world, village);
+    }
+
     /// Who can join a raid and is in the village does.
     fn recruit(&mut self, world: &mut World, id: RaidId) {
         type Free = (With<CanJoinRaid>, Without<Raider>, Without<Dead>);
@@ -512,13 +540,15 @@ impl Raid {
 
     /// The next wave stands at `feet`.
     fn send_wave(&mut self, world: &mut World, id: RaidId, feet: DVec3) {
+        let mut taken = Vec::new();
         for (identifier, event, count) in WAVES[self.wave] {
             let reference = ActorReference {
                 identifier: (*identifier).into(),
                 event: Some((*event).into()),
             };
             for _ in 0..*count {
-                match spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned) {
+                let place = own_place(world, feet, &mut taken);
+                match spawn_mob_as(world, &reference, place, 0.0, SpawnCause::Spawned) {
                     Ok(raider) => {
                         world.entity_mut(raider).insert(Raider(id));
                         self.raiders.push(raider);
@@ -679,20 +709,37 @@ fn health_of(world: &World, raider: Entity) -> f32 {
 /// Where a wave can stand around `centre`: on the highest whole block of a
 /// random column, in the dry and with room for a ravager.
 fn wave_place(world: &mut World, centre: IVec3) -> Option<DVec3> {
-    let (sideways, up) = WAVE_REACH;
     (0..COLUMNS).find_map(|_| {
         let random = &mut world.resource_mut::<EntityRandom>().0;
-        let top = centre
-            + IVec3::new(
-                random.gen_range(-sideways..=sideways),
-                up,
-                random.gen_range(-sideways..=sideways),
-            );
-        let ground = highest_floor(world, top, 2 * up + 1)?;
-        let feet = ground.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
-        let half = ROOM.with_y(0.0) / 2.0;
-        let room = Aabb::new(feet - half, feet + half + DVec3::Y * ROOM.y);
-        let free = !collides_with_blocks(&*world, room) && living_liquid(&*world, room).is_none();
-        free.then_some(feet)
+        let way = random.gen_range(0.0..std::f64::consts::TAU);
+        let distance = random.gen_range(WAVE_DISTANCE);
+        let aside = DVec3::new(way.cos(), 0.0, way.sin()) * distance;
+        let top = centre + aside.round().as_ivec3() + IVec3::Y * WAVE_HEIGHT;
+        standing(world, top, 2 * WAVE_HEIGHT + 1)
     })
+}
+
+/// A place beside `feet` for one raider that is not `taken`, or `feet` itself.
+fn own_place(world: &mut World, feet: DVec3, taken: &mut Vec<DVec3>) -> DVec3 {
+    let middle = feet.floor().as_ivec3();
+    let place = (0..COLUMNS).find_map(|_| {
+        let random = &mut world.resource_mut::<EntityRandom>().0;
+        let mut aside = || random.gen_range(-WAVE_SPREAD..=WAVE_SPREAD);
+        let top = middle + IVec3::new(aside(), WAVE_SPREAD, aside());
+        standing(world, top, 2 * WAVE_SPREAD + 1).filter(|place| !taken.contains(place))
+    });
+    let place = place.unwrap_or(feet);
+    taken.push(place);
+    place
+}
+
+/// The feet of who stands on the highest block from `top` down, if it is dry
+/// there and there is room.
+fn standing(world: &World, top: IVec3, depth: i32) -> Option<DVec3> {
+    let ground = highest_floor(world, top, depth)?;
+    let feet = ground.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
+    let half = ROOM.with_y(0.0) / 2.0;
+    let room = Aabb::new(feet - half, feet + half + DVec3::Y * ROOM.y);
+    let free = !collides_with_blocks(world, room) && living_liquid(world, room).is_none();
+    free.then_some(feet)
 }

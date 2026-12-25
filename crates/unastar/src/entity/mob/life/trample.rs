@@ -2,8 +2,9 @@
 //! box touches, unless `mobGriefing` is off. They drop what they drop when
 //! nobody breaks them by hand.
 //!
-//! Provisional: [`REACH`], Java Edition's; it breaks them whether it moves or
-//! not, and looks for no way through leaves.
+//! Measured on BDS 1.26.51 (`docs/research/differences-found.md`): [`REACH`],
+//! and that it breaks them standing still, too. It looks for no way through
+//! leaves.
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -15,8 +16,8 @@ use crate::entity::systems::BlockSource;
 use crate::server::game::blocks::destroy_block;
 use crate::world::weather::rule_on;
 
-/// How far beside its box it breaks blocks.
-const REACH: f64 = 0.2;
+/// It breaks what is less than this beside its box.
+const REACH: f64 = 0.1;
 /// The widest and highest box that is looked at, in blocks.
 const MOST: i32 = 8;
 

@@ -1,15 +1,16 @@
 //! What enchanted boots do to the ground when a player walks on.
 //!
 //! - **Frost Walker** freezes the still water on the level a player walks on,
-//!   under open air, as far as 2 blocks and one more for each level around it.
-//!   What stands in the way of the ice keeps its water.
+//!   under open air, 2 blocks and one more for each level to each side of the
+//!   block it stands in: a square, 7 by 7 at level I (BDS 1.26.51,
+//!   `docs/research/differences-found.md`). What stands in the way of the ice keeps its water.
 //! - **Soul Speed** wears the boots by 1 in one of 25 blocks walked on soul
 //!   sand or soul soil.
 //!
 //! The speed that Soul Speed, Depth Strider and Swift Sneak give is the movement
 //! simulation's (`player_life::authority`). Both rules act when a player on the
-//! ground, by the server's own copy of it, comes into another block. Not
-//! measured on BDS 1.26.51: the numbers are Java Edition's.
+//! ground, by the server's own copy of it, comes into another block. The
+//! wear of Soul Speed is Java Edition's, not measured on BDS.
 //!
 //! **Cost.** A player that wears neither costs a look at its boots each tick;
 //! one that freezes water reads at most 11 x 11 blocks per block walked.
@@ -137,15 +138,10 @@ fn bodies_in_the_world(world: &mut World) -> Vec<Aabb> {
 fn freeze_water(world: &mut World, feet: DVec3, level: u8, bodies: &[Aabb]) {
     let reach = FROST_REACH + i32::from(level.min(MAX_FROST_LEVEL));
     let under = feet.floor().as_ivec3() - IVec3::Y;
-    let edge = f64::from(reach);
     for x in -reach..=reach {
         for z in -reach..=reach {
             let cell = under + IVec3::new(x, 0, z);
-            let middle = cell.as_dvec3() + DVec3::splat(0.5);
-            if middle.distance_squared(feet) >= edge * edge
-                || !is_still_water(world, cell)
-                || !is_air(world, cell + IVec3::Y)
-            {
+            if !is_still_water(world, cell) || !is_air(world, cell + IVec3::Y) {
                 continue;
             }
             let ice = Aabb::new(cell.as_dvec3(), cell.as_dvec3() + DVec3::ONE);

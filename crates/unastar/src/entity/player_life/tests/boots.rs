@@ -8,6 +8,7 @@ use crate::entity::components::ArmourInventory;
 use crate::item::enchant::{durability_damage, with_enchantments};
 use crate::item::test_support::stack;
 use crate::registry::BlockRegistry;
+use crate::server::game::boots::LastStep;
 use crate::world::clock::set_time;
 
 const NOON: i64 = 6_000;
@@ -67,19 +68,31 @@ fn frost_walker_freezes_the_water_around_a_walker() {
     spawn_mob(h.world(), "minecraft:cow", cow, 0.0, SpawnCause::Spawned).unwrap();
     h.set_block(pond_cell(5) + IVec3::Y, id("minecraft:waterlily"));
     h.idle();
-    // Three blocks from the feet at 4.5.
-    assert!(frozen(&mut h).is_empty());
+    // Three blocks from the one it stands in.
+    assert_eq!(frozen(&mut h), [7]);
     let beside = h.world().block_at(IVec3::new(5, 15, 3));
     assert_eq!(beside, Some(id("minecraft:frosted_ice")));
 
     let mut h = beside_a_pond();
     wear(&mut h, Enchantment::FrostWalker, 1);
     h.idle();
-    assert_eq!(frozen(&mut h), [5, 6]);
+    assert_eq!(frozen(&mut h), [5, 6, 7]);
+    // Corners, too: it is a square.
+    for z in 6..=7 {
+        for x in POND.0..=POND.1 {
+            h.set_block(IVec3::new(x, 15, z), id("minecraft:water"));
+        }
+    }
+    let player = h.player;
+    h.world().entity_mut(player).remove::<LastStep>();
+    h.idle();
+    let corner = h.world().block_at(IVec3::new(7, 15, 7));
+    assert_eq!(corner, Some(id("minecraft:frosted_ice")));
+
     let mut h = beside_a_pond();
     wear(&mut h, Enchantment::FrostWalker, 2);
     h.idle();
-    assert_eq!(frozen(&mut h), [5, 6, 7]);
+    assert_eq!(frozen(&mut h), [5, 6, 7, 8]);
 }
 
 /// In the air nobody freezes water, whatever the client says of the ground.
@@ -101,7 +114,7 @@ fn frosted_ice_melts_in_the_light_only() {
         set_time(h.world(), time);
         wear(&mut h, Enchantment::FrostWalker, 1);
         h.idle();
-        assert_eq!(frozen(&mut h), [5, 6]);
+        assert_eq!(frozen(&mut h), [5, 6, 7]);
         let gone = (0..1_000).any(|_| {
             h.tick();
             frozen(&mut h).is_empty()

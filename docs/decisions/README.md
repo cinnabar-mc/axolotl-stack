@@ -91,7 +91,7 @@ documents and still appear in code comments and research docs; the table maps th
 | [0096](0096-show-viewers-the-servers-view-of-a-player.md) | Show viewers the server's view of a player, when its client reports a change | 2026-12-24 | accepted | |
 | [0104](0104-step-a-driven-mount-once-a-server-tick.md) | A driven mount is stepped once a server tick, and a client that predicts it is corrected | 2026-12-24 | proposed | |
 | [0097](0097-compile-every-shipped-bedrock-feature.md) | Compile every shipped Bedrock feature, not only those the overworld reaches | 2026-12-24 | proposed | |
-| [0101](0101-bound-what-a-steering-client-reports-of-its-boat.md) | Bound what a steering client reports of its boat, and move minecarts on the server alone | 2026-12-24 | proposed | |
+| [0101](0101-bound-what-a-steering-client-reports-of-its-boat.md) | Bound what a steering client reports of its boat, and move minecarts on the server alone | 2026-12-24 | superseded by 0148 | |
 | [0102](0102-give-every-dimension-its-own-ecs-world.md) | Give every dimension its own ECS world, and carry the server-wide state into the one that runs | 2026-12-24 | proposed | |
 | [0103](0103-know-villages-by-what-villagers-claim.md) | Know a village by the beds, job sites and bells its villagers claim | 2026-12-24 | proposed | |
 | [0109](0109-a-mounts-equipment-takes-its-first-slots.md) | A mount's equipment takes the first slots of its inventory, whatever its slots are numbered | 2026-12-24 | proposed | |
@@ -110,5 +110,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0134](0134-keep-block-breaking-as-an-old-name.md) | Keep reading `block_breaking` as an old name of two exceptions | 2026-12-25 | proposed | |
 | [0136](0136-search-for-places-on-a-thread-of-its-own.md) | Search for structures and biomes on a thread of its own | 2026-12-25 | proposed | |
 | [0140](0140-search-for-sky-light-from-the-side.md) | Search for sky light from the side when it is read, and store only how low each column is lit | 2026-12-25 | proposed | |
+| [0148](0148-row-a-boat-on-the-server-from-its-drivers-keys.md) | Row a boat on the server from its driver's keys, and take the place its client reports only within a tenth of a block | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

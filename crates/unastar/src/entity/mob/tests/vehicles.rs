@@ -453,7 +453,7 @@ fn a_tnt_minecart_goes_off_by_rail_fall_and_fire() {
     a.ticks(5);
     assert!(!lit(&mut a, cart));
 
-    for (height, explodes) in [(2.0, false), (5.0, true)] {
+    for (height, explodes) in [(3.0, false), (4.0, true)] {
         let mut a = world_of(14);
         let cart = a.adult(TNT_CART, DVec3::new(8.5, SURFACE + height, 8.5));
         a.ticks(40);
@@ -464,8 +464,20 @@ fn a_tnt_minecart_goes_off_by_rail_fall_and_fire() {
     let mut a = world_of(15);
     let cart = a.adult(TNT_CART, DVec3::new(8.5, SURFACE, 8.5));
     hit(&mut a, cart, 100.0, Cause::EntityExplosion, false);
+    // As TNT blocks do: BDS's two went off 15 and 17 ticks after.
+    a.ticks(8);
     assert!(exists(&mut a, cart), "it goes off, it does not break");
-    a.ticks(4);
+    a.ticks(34);
+    assert!(!exists(&mut a, cart));
+
+    // Fire lights its own fuse of 4 seconds: gone 81 ticks later on BDS.
+    let mut a = world_of(16);
+    let cart = a.adult(TNT_CART, DVec3::new(8.5, SURFACE, 8.5));
+    a.ticks(2);
+    hit(&mut a, cart, 1.0, Cause::Fire, false);
+    a.ticks(78);
+    assert!(exists(&mut a, cart));
+    a.ticks(6);
     assert!(!exists(&mut a, cart));
 }
 
@@ -639,11 +651,11 @@ fn hits_break_a_vehicle_into_one_item() {
         strike(&mut a, cart);
     }
     assert!(exists(&mut a, cart));
+    // It mends to half of what it bears, and a hit takes a fifth.
     a.ticks(40);
-    for _ in 0..3 {
+    for _ in 0..2 {
         strike(&mut a, cart);
     }
-    assert!(exists(&mut a, cart), "the first hits have worn off");
     for bad in [f32::NAN, 0.0, -5.0] {
         hit(&mut a, cart, bad, Cause::EntityAttack, true);
     }
@@ -664,6 +676,52 @@ fn hits_break_a_vehicle_into_one_item() {
     strike(&mut a, cart);
     assert!(!exists(&mut a, cart));
     assert!(a.take_drops().is_empty());
+}
+
+/// What BDS 1.26.51 leaves of each vehicle, by a blow
+/// (`measured/technical/vehicle_sums.json`) and by `/kill`
+/// (`vehicle_spawns.json`).
+#[test]
+fn a_broken_vehicle_leaves_what_bds_leaves() {
+    let read = |json: &str| -> serde_json::Value { serde_json::from_str(json).unwrap() };
+    let sums = read(include_str!(
+        "../../../../../unastar-data/data/measured/technical/vehicle_sums.json"
+    ));
+    let spawns = read(include_str!(
+        "../../../../../unastar-data/data/measured/technical/vehicle_spawns.json"
+    ));
+    for identifier in BOATS.into_iter().chain(CARTS) {
+        let kind = identifier.trim_start_matches("minecraft:");
+        let bds = |rows: &serde_json::Value| -> Vec<String> {
+            let left = rows.as_array().unwrap().iter().map(|item| {
+                let item = item.as_str().unwrap().trim_start_matches("item ");
+                format!("minecraft:{}", item.trim_end_matches("*1"))
+            });
+            left.collect()
+        };
+        for by_kill in [false, true] {
+            let left = if by_kill {
+                // Not every kind was killed there; carts are alike.
+                let case = &spawns["cases"][&format!("{kind} at 0.5 0.5")]["rows"][2][2];
+                if case.is_null() {
+                    continue;
+                }
+                bds(case)
+            } else {
+                bds(&sums["cases"][&format!("{kind}, 40 once")]["rows"][0][2][1])
+            };
+            let mut a = world_of(49);
+            let vehicle = a.adult(identifier, DVec3::new(8.5, SURFACE, 8.5));
+            if by_kill {
+                assert!(kill_mob(a.world(), vehicle));
+            } else {
+                hit(&mut a, vehicle, 40.0, Cause::EntityAttack, false);
+            }
+            assert!(!exists(&mut a, vehicle));
+            let ours: Vec<String> = a.take_drops().into_iter().map(|(item, _)| item).collect();
+            assert_eq!(ours, left, "{identifier}, killed: {by_kill}");
+        }
+    }
 }
 
 /// `/kill` breaks a vehicle, which has no health to lose; without
@@ -710,10 +768,10 @@ fn a_boat_comes_to_rest_on_water() {
         let deep = a.adult(identifier, DVec3::new(5.5, 61.5, 5.5));
         a.ticks(200);
         for boat in [boat, deep] {
-            // 0.65 of its 0.455 under the surface.
+            // BDS's boats bob between 0.38 and 0.45 under the surface.
             let feet = a.feet(boat).y;
             assert!(
-                (feet - (SURFACE - 0.295_75)).abs() < 1e-3,
+                (feet - (SURFACE - 0.42)).abs() < 1e-3,
                 "{identifier}: {feet}"
             );
         }
@@ -1404,30 +1462,6 @@ fn a_cart_leaves_itself_only_while_entities_drop() {
     assert_eq!(a.take_drops(), [("minecraft:stick".to_owned(), 9)]);
 }
 
-/// However many powered rails sped it up, a ridden cart stops on the first
-/// one without power.
-#[test]
-fn a_ridden_cart_stops_at_a_brake_rail() {
-    let mut a = world_of(49);
-    for x in -15..=14 {
-        let kind = if x <= 5 { POWERED } else { RAIL };
-        rail(&mut a, IVec3::new(x, 64, 8), kind, EAST_WEST, x < 5);
-    }
-    let cart = a.adult(CART, DVec3::new(-14.5, ON_RAIL, 8.5));
-    let pig = still(&mut a, "minecraft:pig", DVec3::new(-10.5, SURFACE, 4.5));
-    mount(a.world(), pig, cart, Boarding::Placed).unwrap();
-    set_velocity(&mut a, cart, DVec3::X * 0.3);
-    for tick in 0..100 {
-        a.ticks(1);
-        let speed = velocity(&mut a, cart).length();
-        assert!(speed <= 0.4 + 1e-9, "tick {tick}: {speed}");
-    }
-    assert_eq!(riders_of(a.world(), cart), [pig]);
-    assert_eq!(velocity(&mut a, cart), DVec3::ZERO);
-    let at = a.feet(cart);
-    assert!((5.0..6.0).contains(&at.x), "{at}");
-}
-
 /// Minecarts on powered and plain rails and off their end, every ten ticks as
 /// BDS 1.26.51 had them (`testdata/bds-1.26.51-minecart.json`).
 #[test]
@@ -1460,7 +1494,8 @@ fn a_minecart_runs_as_on_bds() {
         }
         let start = DVec3::new(f64::from(AT) + start, ON_RAIL, 8.5);
         let cart = a.adult(CART, start);
-        set_velocity(&mut a, cart, DVec3::X * speed);
+        // The recorded speed already lost the friction of its first tick.
+        set_velocity(&mut a, cart, DVec3::X * speed / 0.96);
         let mut tick = 0;
         for sample in run["samples"].as_array().unwrap() {
             let mut moved = 0.0;

@@ -75,11 +75,17 @@ fn vehicle_of(item: &str) -> Option<(ActorType, i32)> {
         .map(|actor| (actor, 0))
 }
 
-/// The item `vehicle` breaks into.
+/// The item `vehicle` breaks into. A minecart with a command block leaves a
+/// plain one (BDS 1.26.51,
+/// `unastar-data/data/measured/technical/vehicle_sums.json`).
 pub(super) fn item_of(world: &World, vehicle: Entity) -> Option<&'static str> {
     let actor = world.get::<MobKind>(vehicle)?.0.actor_type;
     if VehicleClass::of(actor)? == VehicleClass::Minecart {
-        return Some(actor.name());
+        let left = match actor {
+            ActorType::CommandBlockMinecart => ActorType::Minecart,
+            other => other,
+        };
+        return Some(left.name());
     }
     let variant = world
         .get::<EntityMetadata>(vehicle)

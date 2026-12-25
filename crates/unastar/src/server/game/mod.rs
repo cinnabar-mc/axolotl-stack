@@ -11,7 +11,7 @@ pub(crate) mod block_update;
 pub(crate) mod block_use;
 pub(crate) mod blocks;
 pub(crate) mod books;
-mod boots;
+pub(crate) mod boots;
 #[cfg(test)]
 pub(crate) mod capture_replay;
 mod chunks;

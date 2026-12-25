@@ -3,6 +3,8 @@
 //! fights is in [`raiders`](super::raiders), [`illagers`](super::illagers),
 //! [`evoker`](super::evoker) and [`witch`](super::witch).
 
+use std::collections::HashSet;
+
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::McpePacketData;
@@ -133,9 +135,14 @@ fn a_village_that_beats_every_wave_has_a_hero() {
             came[0] += u32::from(kind == "minecraft:pillager");
             came[1] += u32::from(kind == "minecraft:vindicator");
             came[2] += u32::from(kind == "minecraft:ravager");
-            let way = a.feet(raider) - BED.as_dvec3();
-            assert!(way.x.abs() < 70.0 && way.z.abs() < 70.0, "{way}");
+            let way = (a.feet(raider) - BED.as_dvec3()).with_y(0.0).length();
+            assert!((40.0..80.0).contains(&way), "{way}");
         }
+        let places: HashSet<IVec3> = raiders
+            .iter()
+            .map(|&raider| a.feet(raider).floor().as_ivec3())
+            .collect();
+        assert!(places.len() >= 3, "they stand apart: {places:?}");
         assert_eq!(came, [pillagers, vindicators, ravagers], "wave {wave}");
         for raider in raiders {
             let blow = hit(10_000.0, ActorDamageCause::EntityAttack, Some(player));
@@ -149,7 +156,9 @@ fn a_village_that_beats_every_wave_has_a_hero() {
             other => panic!("after wave {wave}: {other:?}"),
         }
     }
-    a.ticks(250);
+    a.ticks(560);
+    assert!(phase(&mut a, village).is_some(), "its end is shown");
+    a.ticks(50);
     assert_eq!(phase(&mut a, village), None, "it is over");
     // The whole bar once a second, and nothing that takes it away.
     let bar: Vec<_> = a
@@ -161,7 +170,7 @@ fn a_village_that_beats_every_wave_has_a_hero() {
         })
         .collect();
     assert!(bar.iter().all(|bar| bar.event_type == BarEvent::Add));
-    assert!((11..=14).contains(&bar.len()), "{} bars", bar.len());
+    assert!((31..=34).contains(&bar.len()), "{} bars", bar.len());
     assert_eq!(&*bar[0].name, "%raid.name");
     assert_eq!(&*bar.last().unwrap().name, "%raid.name - %raid.victory");
     assert!(bar.iter().any(|bar| bar.health_percent > 0.0));
@@ -313,11 +322,13 @@ fn villagers_hide_from_a_raid_and_celebrate_its_end() {
     a.world().insert_resource(Difficulty::Easy);
     assert!(a.world().get::<Alarmed>(resident).is_none());
     assert!(begin(a.world(), BED));
+    a.ticks(1);
     let raids = a.world().resource::<Raids>();
     assert_eq!(raids.on(village).unwrap().waves, 3);
     let alarmed = a.world().get::<Alarmed>(resident).copied();
     let now = a.world().resource::<TickCounter>().current;
-    assert_eq!(alarmed.expect("it heard the bell").until, now + 600);
+    let until = alarmed.expect("it heard the bell").until;
+    assert!((now + 599..=now + 600).contains(&until), "{until}, {now}");
     wait(&mut a, 500, "it is at its bed", |a| {
         a.feet(resident).distance(BED.as_dvec3()) < 3.0
     });

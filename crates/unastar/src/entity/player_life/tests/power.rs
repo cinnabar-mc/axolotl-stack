@@ -186,11 +186,35 @@ fn a_paid_beacon_gives_its_power_to_who_is_near() {
     assert_eq!(emeralds(&mut h), 0);
     assert_eq!(gets(&mut h, EffectType::SPEED, 81), Some(0));
 
-    // One layer reaches 20 blocks.
-    h.put(DVec3::new(26.9, GROUND, 4.5));
-    assert_eq!(gets(&mut h, EffectType::SPEED, 81), Some(0));
-    h.put(DVec3::new(27.1, GROUND, 4.5));
-    assert_eq!(gets(&mut h, EffectType::SPEED, 81), None);
+    // One layer reaches 21 blocks from its corner to all four sides.
+    let corner = BEACON.as_dvec3();
+    for side in [DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z] {
+        for (distance, reaches) in [(20.9, true), (21.1, false)] {
+            h.put(corner + side * distance);
+            let power = gets(&mut h, EffectType::SPEED, 81);
+            assert_eq!(power.is_some(), reaches, "{distance} along {side}");
+        }
+    }
+}
+
+/// On four layers any second power is taken as paid, and only regeneration and
+/// the first one again are given; regeneration is a first power, too.
+#[test]
+fn a_whole_pyramid_takes_more_powers_than_it_gives() {
+    for (powers, speed, regeneration) in [
+        ([SPEED, REGENERATION], Some(0), Some(0)),
+        ([SPEED, STRENGTH], Some(0), None),
+        ([REGENERATION, 0], None, Some(0)),
+    ] {
+        let mut h = beside_a_beacon(4);
+        click(&mut h, BEACON);
+        assert_eq!(pay(&mut h, -1, powers, 1), Status::Success, "{powers:?}");
+        assert_eq!(emeralds(&mut h), 0);
+        assert_eq!(gets(&mut h, EffectType::SPEED, 81), speed, "{powers:?}");
+        let healed = gets(&mut h, EffectType::REGENERATION, 81);
+        assert_eq!(healed, regeneration, "{powers:?}");
+        assert_eq!(gets(&mut h, EffectType::STRENGTH, 81), None, "{powers:?}");
+    }
 }
 
 /// Requests for powers the pyramid does not give, or without the payment,
