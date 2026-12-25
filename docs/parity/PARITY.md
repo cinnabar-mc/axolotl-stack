@@ -248,6 +248,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a lamb's wool is the dye its parents' two colours craft into, else a random parent's: `minecraft:sheep/offspring`
 - a leap adds 1.2 times its own horizontal velocity: measured on one leap of one spider: `minecraft:cave_spider/behavior.leap_at_target`, `minecraft:cat/behavior.leap_at_target`, `minecraft:ocelot/behavior.leap_at_target`, `minecraft:wolf/behavior.leap_at_target`
 - a line's fangs stand at equal steps, the last one `size` away; both rings start at the target's side: `minecraft:evocation_illager/behavior.summon_entity`
+- a llama that left a caravan is not angered by hits any more: the group it loses then has a damage_sensor of its own, and takes the base one along (measured on another definition: docs/quirks/bds.md, `shadowed_base_remove`): `minecraft:llama/damage_sensor`, `minecraft:trader_llama/damage_sensor`
 - a mob gives one interaction a tick, whoever clicks: `minecraft:pig/interact`
 - a mob is outnumbered when the other group is larger, not when it is as large: `minecraft:hoglin/behavior.avoid_mob_type`
 - a mob keeps its name, its tags and that it never despawns when it transforms; no capture has such a mob transform: `minecraft:piglin/transformation`, `minecraft:piglin_brute/transformation`, `minecraft:hoglin/transformation`, `minecraft:pig/transformation`
@@ -337,7 +338,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it works blocks behind a wall one block thick, whatever the wall is made of: its rays pay no resistance (max_resistance 0): `minecraft:wind_charge_projectile/explode`
 - its actor data beyond the definition's box and flags: `minecraft:eye_of_ender_signal`
 - its angry filter also refuses a mob in its attack cooldown; here that only keeps the anger from spreading, because ending it would leave every fresh piglin harmless: which of the two BDS does is not measured: `minecraft:piglin/angry`
-- its carpet is slot 1 for the client and the first slot of its inventory (decision 0109): `minecraft:llama/equippable`, `minecraft:trader_llama/equippable`
+- its carpet is slot 1 for the client and the first slot of its inventory (decision 0109); to ask BDS: record the InventoryContent of the screen of a tame llama with a carpet and a chest: `minecraft:llama/equippable`, `minecraft:trader_llama/equippable`
 - its event runs after the impact damage and explodes it where it hit: `minecraft:fireball/explode`, `minecraft:fireball/projectile`, `minecraft:wither_skull/explode`, `minecraft:wither_skull/projectile`
 - its fireball starts 0.5 above its feet (the middle of its box plus the authored offset of -1.5), one block ahead: `minecraft:ghast/shooter`
 - its flight (drawn to 8 blocks above the throw), 80 ticks of life, one in five shattering, and LevelEvent 2003 for that: `minecraft:eye_of_ender_signal`
