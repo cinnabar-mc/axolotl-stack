@@ -1229,7 +1229,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `world.chunk_ticking`: chunks load around players in a view disk (nearest first with look-ahead; storage reads, generation and network encoding off the tick; spawning loaded columns, restoring their actors and unloading take at most 4 ms of a tick each; sending paced by acknowledgements and the transport's queue; timings in tools/perf/README.md) and entities tick in loaded chunks; the disk is centred on the player's chunk, BDS appears to centre it on the block position (153 columns at radius 6 against our 149); the chunks of ticking areas load, stay loaded and tick without a player (what is not measured: the tickingarea command row), and ticking chunks get random block ticks (which blocks: world.random_ticks)
 - `world.day_cycle`: the darkening at night and what the moon phase changes are tested against hand-written values only, not against BDS
 - `world.difficulty`: mob damage scaling, peaceful monsters, regional difficulty and hard-only door breaking; no hunger effects (starvation floors, peaceful regeneration) and effects of unimplemented mobs
-- `world.dimensions`: no portals, gateways or End platform; only players change dimension; beds, anchors, water and lava have no rules of their own in the Nether and the End; LocatorBar and PlayerLocation are not sent; biome records are written as for the Overworld
+- `world.dimensions`: no portals, gateways or End platform; only players change dimension; beds do nothing in the Nether and the End (they should explode), and anchors, water and lava have no rules of their own there; LocatorBar and PlayerLocation are not sent; biome records are written as for the Overworld
 - 12 more partial rows with other gaps (see [systems.toml](systems.toml))
 - missing: `world.structures_hardcoded`, `world.world_border`
 
@@ -1364,7 +1364,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
 - the walk to the holder ranks after priority 1 (panic), ends 2 blocks from the holder and searches a path every 10 ticks, up to every 160 while it finds none: `mobs.leads`
 - thorns answers a melee or projectile hit with 15 % a level for each piece, the strongest of draws of 1 to 5, pushes the attacker and wears a player's piece by 2 (Minecraft Wiki): `crafting.enchantments`
-- until the client acknowledges, what else it does in the world is dropped like its inputs (BDS was asked about inputs only): `world.dimensions`
+- until the client acknowledges, what else it does to blocks and actors is dropped like its inputs, while its own inventory works (BDS was asked about inputs only): `world.dimensions`
 - using an item on an actor needs the doors-and-switches ability, and a crafting table or another station the open-containers one: `player.abilities_permissions`
 - using or hitting a knot without leading a mob breaks it; a knot whose last mob is gone stays: `mobs.leads`
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `world.falling_blocks`

@@ -23,18 +23,25 @@ use crate::command::Operator;
 use crate::config::{PlayerDataStore, SpawnRule, UnastarConfig};
 use crate::dimension::tests::{HOME, command, inbound, server, succeed};
 use crate::dimension::{ActorRef, OnlinePlayers, worlds};
+use crate::ecs::events::PluginAction;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     ArmourInventory, ContainerWindows, Health, ItemEntityStack, MainInventory, OffhandSlot,
     PlayerUi, Position, Rotation, RuntimeEntityId, ScreenKind,
 };
+use crate::entity::mob::components::{RideableConfig, riding::Seat};
+use crate::entity::mob::life::pets::LastPetHit;
+use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::player_life::respawn::{WorldSpawn, standing_in};
+use crate::entity::player_life::sleep::Sleeping;
+use crate::entity::projectile::wind::{ThrownUp, throw_up};
+use crate::entity::riding::{Boarding, Riding, Seated, mount};
 use crate::item::ItemStack;
 use crate::server::connect::resolve_join_place;
-use crate::server::game::blocks::block_at;
+use crate::server::game::blocks::{block_at, store_block};
 use crate::server::game::capture_replay::decode;
 use crate::server::game::types::{ItemRegistryResource, PlayerDataStoreResource};
-use crate::server::game::{command_container_slots, containers, player_record};
+use crate::server::game::{command_container_slots, containers, player_record, queue_actions};
 use crate::server::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::storage::{
     ChunkColumn, LevelDBWorldProvider, PlayerData, StorageError, StorageResult, WorldProvider,
@@ -502,6 +509,126 @@ fn a_travelling_player_loses_nothing() {
         assert_eq!(players, 1, "it is in one world");
     }
     assert!(left.get(room.server.ecs.world()).is_none());
+}
+
+/// What is about the place a player leaves stays there, and who rides it gets
+/// off, whatever it was doing.
+#[test]
+fn a_player_leaves_its_riders_and_what_happened_to_it() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    // With somebody there the Nether is in memory: the crossing takes no tick.
+    room.join(2, "Alex", HOME);
+    room.go(2, Nether);
+    room.settle();
+    let rider = room.with(1, |world, player| {
+        let shoulder = Seat {
+            position: DVec3::Y,
+            lock_degrees: None,
+            min_riders: 0,
+            max_riders: 1,
+        };
+        world.entity_mut(player).insert((
+            LastPetHit { tick: 0 },
+            RideableConfig {
+                seats: [shoulder].into(),
+                seat_count: 1,
+                families: [].into(),
+                crouching_skip_interact: false,
+                passenger_max_width: None,
+                interact_text: "".into(),
+                on_enter: None,
+                on_exit: None,
+            },
+        ));
+        throw_up(world, player, HOME.y);
+        let cause = SpawnCause::Spawned;
+        let chicken = spawn_mob(world, "minecraft:chicken", HOME, 0.0, cause).unwrap();
+        mount(world, chicken, player, Boarding::Placed).expect("room on the shoulder");
+        ActorRef::of(world, chicken)
+    });
+    room.run("execute as Steve in nether run tp @s 4 16 8");
+    room.server.travel();
+    assert_eq!(room.actor(1).dimension(), Nether, "at once");
+    let rider = rider.get(room.server.ecs.world()).expect("it stays");
+    assert!(!rider.contains::<Riding>() && !rider.contains::<Seated>());
+    assert!(room.get::<RideableConfig>(1).is_some());
+    assert!(room.get::<LastPetHit>(1).is_none());
+    assert!(room.get::<ThrownUp>(1).is_none());
+}
+
+/// What a plugin asked for in the tick a player leaves reaches it, but for a
+/// place, which was one of the old dimension.
+#[test]
+fn a_plugins_actions_follow_the_player() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.join(2, "Alex", HOME);
+    room.go(2, Nether);
+    room.settle();
+    room.got(1);
+    room.run("execute as Steve in nether run tp @s 4 16 8");
+    room.with(1, |world, entity| {
+        let actions = vec![
+            PluginAction::GiveItem {
+                entity,
+                item_id: "minecraft:diamond".into(),
+                count: 3,
+            },
+            PluginAction::Teleport {
+                entity,
+                position: (90.0, 90.0, 90.0),
+            },
+            PluginAction::Kick {
+                entity,
+                reason: "over".into(),
+            },
+        ];
+        queue_actions(world, actions);
+    });
+    room.server.travel();
+    assert_eq!(room.actor(1).dimension(), Nether, "at once");
+    room.turn();
+    assert!(room.feet(1).distance(DVec3::new(4.5, 16.0, 8.5)) < 1.0);
+    assert_eq!(room.count("minecraft:diamond"), 3);
+    let told = room
+        .got(1)
+        .into_iter()
+        .any(|(_, packet)| matches!(packet, McpePacketData::DisconnectPacket(_)));
+    assert!(told, "it hears that it was kicked");
+}
+
+/// A bed outside the Overworld does nothing yet: no night passes and no spawn
+/// point is set there.
+#[test]
+fn a_bed_in_the_nether_does_nothing() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.run("spawnpoint Steve 8 16 8");
+    room.run("time set midnight");
+    room.go(1, Nether);
+    room.settle();
+    let point = |room: &Room| room.get::<PlayerSpawnPoint>(1).map(|point| point.position);
+    let before = point(&room);
+    let used = room.with(1, |world, player| {
+        // The head of a bed is enough to lie down.
+        let head = glam::IVec3::new(5, 16, 8);
+        let registry = crate::registry::BlockRegistry::vanilla();
+        let foot = registry.default_state_id_by_name("minecraft:bed").unwrap();
+        let bed = registry.get_by_runtime_id(foot).unwrap();
+        let one = crate::registry::block::StateValue::Byte(1);
+        let state = bed.with_state_value(foot, "head_piece_bit", one).unwrap();
+        store_block(world, head, state, false).expect("a loaded place");
+        crate::entity::player_life::sleep::used(world, player, head)
+    });
+    assert_eq!(used, Some(false), "it is a bed");
+    assert!(room.with(1, |world, player| world.get::<Sleeping>(player).is_none()));
+    for _ in 0..150 {
+        room.turn();
+    }
+    assert_eq!(point(&room), before);
+    let world = room.server.ecs.world();
+    assert!(!crate::world::clock::is_daytime(world));
 }
 
 /// A window closes before the player leaves. What was in the cursor and the

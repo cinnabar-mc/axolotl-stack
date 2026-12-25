@@ -13,13 +13,16 @@ pub mod exchange;
 mod player;
 
 #[cfg(test)]
+pub(super) use player::{CARRIED, LEFT_BEHIND};
+
+#[cfg(test)]
 mod tests;
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::McpePacket;
 
-use super::{Dimension, awake, home, runs, within};
+use super::{ActorRef, Dimension, home, runs, within, worlds};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::Player;
 use crate::entity::player_life::respawn::PlayerSpawnPoint;
@@ -115,25 +118,59 @@ pub fn respawn_dimension(world: &World) -> Dimension {
 
 /// Moves everybody whose destination is ready. Between two ticks, after the
 /// plugins had the tick's events: those still name the actor in its old world.
+///
+/// However many wait, it enters each destination once a tick to ask for their
+/// columns, and nothing when nobody does. Who goes costs two more switches.
 pub fn run(world: &mut World) {
-    let mut moves = 0;
-    for from in awake(world) {
-        let departing = within(world, from, |world| {
-            let mut departing = world.query::<(Entity, &Departing)>();
-            let mut all: Vec<_> = departing
-                .iter(world)
-                .map(|(player, departing)| (departing.since, player))
-                .collect();
-            all.sort_unstable();
-            all
-        });
-        for (_, player) in departing.unwrap_or_default() {
-            if moves == MOVES_PER_TICK {
-                return;
+    let mut waiting = waiting(world);
+    waiting.sort_by_key(|one| (one.since, one.actor.dimension(), one.actor.entity()));
+    for to in Dimension::ALL {
+        if !waiting.iter().any(|one| one.to == to) {
+            continue;
+        }
+        within(world, to, |world| {
+            for one in waiting.iter_mut().filter(|one| one.to == to) {
+                one.columns = one
+                    .blocks
+                    .iter()
+                    .map(|block| request_column(world, world_to_chunk_coords(block.x, block.z)))
+                    .fold(ColumnRequest::Loaded, Ord::max);
             }
-            moves += usize::from(step(world, from, player));
+        });
+    }
+    let mut moves = 0;
+    for one in waiting {
+        match one.verdict() {
+            Verdict::Wait => {}
+            Verdict::Stay => {
+                if let Some(mut player) = one.actor.get_mut(world) {
+                    player.remove::<Departing>();
+                }
+            }
+            Verdict::Go if moves == MOVES_PER_TICK => {}
+            Verdict::Go => {
+                moves += 1;
+                let (from, player) = (one.actor.dimension(), one.actor.entity());
+                player::cross(world, from, player, one.to, one.arrival);
+            }
         }
     }
+}
+
+/// One that waits for its destination.
+struct Waiting {
+    actor: ActorRef,
+    to: Dimension,
+    arrival: Arrival,
+    since: u64,
+    /// It has waited long enough.
+    late: bool,
+    /// The death ended it; the respawn is another journey.
+    died: bool,
+    /// What has to be in memory there.
+    blocks: Vec<IVec3>,
+    /// The worst answer about them.
+    columns: ColumnRequest,
 }
 
 /// What a tick does for one that waits.
@@ -143,60 +180,53 @@ enum Verdict {
     Stay,
 }
 
-/// One tick of the departing `player` in `from`; whether it left.
-fn step(world: &mut World, from: Dimension, player: Entity) -> bool {
-    let plan = within(world, from, |world| {
-        let departing = world.get::<Departing>(player)?;
-        let now = world.resource::<TickCounter>().current;
-        Some((
-            departing.to,
-            departing.arrival,
-            now.saturating_sub(departing.since) >= LOADING_TICKS,
-            // The death ended it; the respawn is another journey.
-            world.get::<Dead>(player).is_some() && departing.arrival != Arrival::Respawn,
-            world.get::<PlayerSpawnPoint>(player).copied(),
-        ))
-    });
-    let Some((to, arrival, late, died, point)) = plan.flatten() else {
-        return false;
-    };
-    let blocks = match arrival {
-        Arrival::At { feet, .. } => vec![feet.floor().as_ivec3()],
-        Arrival::Respawn => point.map_or_else(Vec::new, |point| respawn::point_blocks(&point)),
-    };
-    let verdict = match (request(world, to, &blocks), arrival) {
-        _ if died => Verdict::Stay,
-        (ColumnRequest::Loaded, _) => Verdict::Go,
-        (ColumnRequest::Loading, _) if !late => Verdict::Wait,
-        // It cannot stay dead: the respawn copes with what is missing.
-        (_, Arrival::Respawn) => Verdict::Go,
-        (_, Arrival::At { feet, .. }) => {
-            tracing::warn!(%to, ?feet, "The destination of a player did not load; it stays");
-            Verdict::Stay
-        }
-    };
-    match verdict {
-        Verdict::Wait => false,
-        Verdict::Stay => {
-            within(world, from, |world| {
-                world.entity_mut(player).remove::<Departing>();
-            });
-            false
-        }
-        Verdict::Go => {
-            player::cross(world, from, player, to, arrival);
-            true
+impl Waiting {
+    fn verdict(&self) -> Verdict {
+        match (self.columns, self.arrival) {
+            _ if self.died => Verdict::Stay,
+            (ColumnRequest::Loaded, _) => Verdict::Go,
+            (ColumnRequest::Loading, _) if !self.late => Verdict::Wait,
+            // It cannot stay dead: the respawn copes with what is missing.
+            (_, Arrival::Respawn) => Verdict::Go,
+            (_, Arrival::At { feet, .. }) => {
+                let to = self.to;
+                tracing::warn!(%to, ?feet, "The destination of a player did not load; it stays");
+                Verdict::Stay
+            }
         }
     }
 }
 
-/// Asks for the columns of `blocks` in `dimension`; the worst answer.
-fn request(world: &mut World, dimension: Dimension, blocks: &[IVec3]) -> ColumnRequest {
-    let worst = within(world, dimension, |world| {
-        blocks
-            .iter()
-            .map(|block| request_column(world, world_to_chunk_coords(block.x, block.z)))
-            .fold(ColumnRequest::Loaded, Ord::max)
-    });
-    worst.unwrap_or(ColumnRequest::Failed)
+/// Everybody who waits, in every dimension.
+fn waiting(world: &World) -> Vec<Waiting> {
+    let now = world.resource::<TickCounter>().current;
+    let mut all = Vec::new();
+    for here in worlds(world) {
+        // Nobody ever left a world that does not know the component. The
+        // others are looked up: a query for one that a world does not know
+        // yet finds nobody at all.
+        let Some(mut departing) = here.try_query::<(Entity, &Departing)>() else {
+            continue;
+        };
+        for (actor, departing) in departing.iter(here) {
+            let respawns = departing.arrival == Arrival::Respawn;
+            let blocks = match departing.arrival {
+                Arrival::At { feet, .. } => vec![feet.floor().as_ivec3()],
+                Arrival::Respawn => here
+                    .get::<PlayerSpawnPoint>(actor)
+                    .map_or_else(Vec::new, respawn::point_blocks),
+            };
+            all.push(Waiting {
+                actor: ActorRef::of(here, actor),
+                to: departing.to,
+                arrival: departing.arrival,
+                since: departing.since,
+                late: now.saturating_sub(departing.since) >= LOADING_TICKS,
+                died: here.get::<Dead>(actor).is_some() && !respawns,
+                blocks,
+                columns: ColumnRequest::Failed,
+            });
+        }
+    }
+    all
 }

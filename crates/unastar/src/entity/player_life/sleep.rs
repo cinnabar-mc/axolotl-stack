@@ -397,6 +397,11 @@ pub fn send_sleeping_players(world: &mut World) {
 pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     let bed_block = bed_block(world)?;
     let mut bed = bed_at(world, bed_block, pos)?;
+    // Beds of the Nether and the End explode, which is not built yet. A night
+    // there or a spawn point with their coordinates would be the Overworld's.
+    if !crate::dimension::is_home(world) {
+        return Some(false);
+    }
     if world.get::<Sleeping>(player).is_some() || world.get::<Dead>(player).is_some() {
         return Some(false);
     }
@@ -731,10 +736,13 @@ pub fn saved_eye(world: &World, player: Entity) -> Option<DVec3> {
 /// System (exclusive, after the clock and this tick's block changes):
 /// players leaving their bed, sleepers whose bed is gone, the day come
 /// (BDS 1.26.51: `/time set 1000` woke a sleeper in that tick), and the
-/// night skip; then the counts the next joins announce.
+/// night skip, which only sleepers at home bring; then the counts the next
+/// joins announce.
 pub fn tick_sleepers(world: &mut World) {
     wake_sleepers(world);
-    pass_the_night(world);
+    if crate::dimension::is_home(world) {
+        pass_the_night(world);
+    }
     let sleepers = Tally::of(world, None);
     world
         .resource::<StartGameWorldState>()
