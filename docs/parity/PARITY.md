@@ -300,7 +300,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an admired item is worn or held when the mob wants it more than what it has there, else carried: `minecraft:piglin/shareables`
 - an adult's hit throws its target 0.2 to 0.7 farther and up to 0.5 higher than plain knockback: Java Edition's strength, BDS's is not measured: `minecraft:hoglin/attack`
 - an adult's hit throws its target like the hoglin's (Java Edition's strength; BDS's is not measured); tested on the hoglin: `minecraft:zoglin/attack`
-- an unlocked seat is sent with a turn of 181 degrees, the default of lock_rider_rotation: `minecraft:mule/rideable`, `minecraft:skeleton_horse/rideable`, `minecraft:zombie_horse/rideable`
 - another player's pet is left alone, unless it is a wolf: `minecraft:wolf/behavior.owner_hurt_by_target`, `minecraft:wolf/behavior.owner_hurt_target`
 - any player may dye the collar, not only the owner: `minecraft:cat/is_dyeable`, `minecraft:wolf/is_dyeable`
 - burns what it hurt for on_fire_time and lights the cell in front of the block it hits: `minecraft:small_fireball/projectile`
@@ -1275,7 +1274,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player mounts from as far as it can hit, when it sees some point of the mount: `mobs.riding`
 - a player without the ability to use doors and switches uses no lead and no knot, and lets go of the mobs it leads when it loses that ability; hitting a knot takes the ability to attack mobs: `mobs.leads`
 - a player's feet are 0.4 below its seat (actor data key 56 is the seat + 1.22001), as public BDS 1.26.51 captures send it for a horse and a donkey: `mobs.riding`
-- a predicting client gets CorrectPlayerMovePrediction for the vehicle when it has its mount more than 0.5 blocks and three ticks of its speed from the server's, at most every 10 ticks, and no moves of its own mount: `mobs.riding`
+- a predicting client gets CorrectPlayerMovePrediction for the vehicle when it has its mount more than 0.5 blocks and three ticks of its speed from the server's, at most every 10 ticks, and no moves of its own mount until it stops predicting it, when one update says everything: `mobs.riding`
 - a pulled actor gets a tenth of the way to its owner and a lift fitted to one captured cow: `player.fishing`
 - a rider gets off to the mount's right, left, then behind and ahead, onto ground at most 1 up or 3 down, with a teleport of cause 0: `mobs.riding`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`
@@ -1298,7 +1297,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an illager banner from set_banner_details has data value 15, as in the creative inventory: `crafting.loot_tables`
 - an item with a curse is refused: `crafting.grindstone`
 - an offer without enchantments is refused: `crafting.enchanting`
-- an unlocked seat is sent with a turn of 181 degrees, the default of lock_rider_rotation (seen in those captures for the horse and the donkey only): `mobs.riding`
 - another rod in the hand keeps the hook out: `player.fishing`
 - armour and shields put on in the inventory screen sound as with /replaceitem: `interface.sounds_particles`
 - armour reduces a falling spike's damage and wears from it, as an anvil's (public references): `world.falling_blocks`

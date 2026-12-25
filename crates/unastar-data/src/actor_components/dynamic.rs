@@ -552,8 +552,9 @@ pub struct EnvironmentRequirement {
 pub struct MutationFactor {
     #[serde(default = "mutation_factor")]
     pub color: f32,
-    #[serde(default = "mutation_factor")]
-    pub extra_variant: f32,
+    /// `None` when not authored: the mark variant is then no part of what a
+    /// baby inherits.
+    pub extra_variant: Option<f32>,
     #[serde(default = "mutation_factor")]
     pub variant: f32,
 }
