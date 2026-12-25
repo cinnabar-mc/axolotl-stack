@@ -16,10 +16,11 @@
 //!
 //! A goal with a charged attack ([`ChargedAttack`]: the blaze, the ghast)
 //! has no reload. Its charge grows by one on each tick the target is seen in
-//! range and falls by one on any other; from `shown_ticks` on the mob is
-//! `CHARGED`, and at `full_ticks` it fires its burst, one shot every
-//! `shot_interval_ticks`, and starts again from nothing. A shot whose target
-//! hid is lost. A mob that flies by the float control holds no position: it
+//! range and falls by one on any other, not below nothing; from `shown_ticks`
+//! on the mob is `CHARGED`, until two ticks before its burst. That comes a
+//! tick past `full_ticks`, one shot every `shot_interval_ticks`, and the
+//! charge starts again from minus `full_ticks`. A shot whose target hid is
+//! lost. A mob that flies by the float control holds no position: it
 //! keeps wandering and only turns to the target.
 
 use super::goals::GoalContext;
@@ -43,7 +44,8 @@ pub struct RangedState {
 /// Where a charged attack stands.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct BurstState {
-    charge: i32,
+    /// `None` before the first tick, which has the charge at nothing.
+    charge: Option<i32>,
     /// Shots left of the burst being fired.
     shots_left: i32,
     /// Ticks until the next of them.
@@ -63,24 +65,30 @@ pub struct BurstStep {
 impl BurstState {
     /// One tick, with the target seen in range (`ready`) or not.
     pub fn step(&mut self, attack: &ChargedAttack, ready: bool) -> BurstStep {
-        if self.shots_left == 0 {
-            self.charge = (self.charge + if ready { 1 } else { -1 }).max(0);
-            if self.charge >= attack.full_ticks {
-                self.shots_left = attack.shots;
-                self.wait = 0;
-            }
-        } else {
+        let mut charge = self.charge.map_or(0, |charge| match (ready, charge) {
+            _ if self.shots_left > 0 => charge,
+            (false, 1..) => charge - 1,
+            (false, 0) => 0,
+            // It rests after a burst whether it sees the target or not.
+            _ => charge + 1,
+        });
+        if self.shots_left > 0 {
             self.wait -= 1;
+        } else if charge > attack.full_ticks {
+            self.shots_left = attack.shots;
+            self.wait = 0;
         }
         let due = self.shots_left > 0 && self.wait <= 0;
         if due {
             self.shots_left -= 1;
             self.wait = attack.shot_interval_ticks;
             if self.shots_left == 0 {
-                self.charge = 0;
+                charge = -attack.full_ticks;
             }
         }
-        let shown = self.shots_left > 0 || self.charge >= attack.shown_ticks;
+        self.charge = Some(charge);
+        let shown =
+            self.shots_left == 0 && (attack.shown_ticks..attack.full_ticks - 1).contains(&charge);
         let changed = shown != self.shown;
         self.shown = shown;
         BurstStep {
@@ -218,27 +226,41 @@ mod tests {
     }
 
     const BLAZE: ChargedAttack = ChargedAttack {
-        shown_ticks: 80,
-        full_ticks: 160,
+        shown_ticks: 0,
+        full_ticks: 80,
         shots: 3,
         shot_interval_ticks: 6,
     };
 
     #[test]
     fn a_full_charge_fires_its_burst_and_starts_over() {
-        let (shots, shown) = run(BLAZE, 340, |_| true);
-        assert_eq!(shots, [160, 166, 172, 332, 338]);
-        assert_eq!(shown, [(80, true), (172, false), (252, true)]);
+        // BDS's shot 81, 87 and 93 ticks after their charge showed first, and
+        // again 161 after the last of them; the ghast 41 and then every 81.
+        let (shots, shown) = run(BLAZE, 260, |_| true);
+        assert_eq!(shots, [82, 88, 94, 255]);
+        assert_eq!(shown, [(1, true), (80, false), (174, true), (253, false)]);
+        let ghast = ChargedAttack {
+            shown_ticks: 20,
+            full_ticks: 40,
+            shots: 1,
+            shot_interval_ticks: 1,
+        };
+        let (shots, shown) = run(ghast, 210, |_| true);
+        assert_eq!(shots, [42, 123, 204]);
+        assert_eq!(
+            shown[..4],
+            [(21, true), (40, false), (102, true), (121, false)]
+        );
     }
 
     #[test]
     fn a_hidden_target_drains_the_charge_and_loses_shots() {
-        // Out of sight on ticks 101 to 150: 100 up, 50 down, 110 up again.
-        let (shots, _) = run(BLAZE, 270, |tick| !(101..=150).contains(&tick));
-        assert_eq!(shots.first(), Some(&260));
+        // Out of sight on ticks 61 to 80: 59 up, 20 down, 42 up again.
+        let (shots, _) = run(BLAZE, 130, |tick| !(61..=80).contains(&tick));
+        assert_eq!(shots.first(), Some(&122));
         // The second shot of the burst has no target to fly at.
-        let (shots, _) = run(BLAZE, 180, |tick| tick != 166);
-        assert_eq!(shots, [160, 172]);
+        let (shots, _) = run(BLAZE, 100, |tick| tick != 88);
+        assert_eq!(shots, [82, 94]);
         // Never seen, never charged.
         assert_eq!(run(BLAZE, 400, |_| false), (vec![], vec![]));
     }

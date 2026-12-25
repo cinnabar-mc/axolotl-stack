@@ -39,18 +39,18 @@ pub enum RangedError {
 impl ComponentError for RangedError {}
 
 /// The charged attack of a `behavior.ranged_attack` with a
-/// `charge_shoot_trigger` (the blaze, the ghast), from the published meaning
-/// of its fields: the charge grows while the target is in sight and in range
-/// and falls while it is not, the mob shows it from `charge_shoot_trigger`
-/// on, and a full charge fires `burst_shots` shots `burst_interval` apart.
-/// It is full at `charge_shoot_trigger` plus `charge_charged_trigger`, or at
-/// twice `charge_shoot_trigger` without the latter. The timing is
-/// provisional: no capture shows a charged shooter.
+/// `charge_shoot_trigger` (the blaze, the ghast), as BDS 1.26.51's do it
+/// (`measured/mobs/volleys.json`): the charge starts from nothing with the
+/// target and grows by one a tick; a tick past `charge_shoot_trigger` it fires
+/// `burst_shots` shots `burst_interval` apart, and starts again from as far
+/// below nothing. The mob shows it from `charge_charged_trigger` on (at once
+/// without one) until two ticks before the first shot. That it falls while
+/// the target is out of sight or range is provisional.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChargedAttack {
     /// Ticks of charge from which the mob shows it.
     pub shown_ticks: i32,
-    /// Ticks of charge that fire the burst.
+    /// Ticks of charge a tick past which the burst is fired.
     pub full_ticks: i32,
     pub shots: i32,
     /// Ticks between the shots of a burst.
@@ -166,14 +166,9 @@ fn charged_attack(b: &body::BehaviorRangedAttack) -> Option<ChargedAttack> {
     if b.charge_shoot_trigger <= 0.0 {
         return None;
     }
-    let full = if b.charge_charged_trigger > 0.0 {
-        b.charge_shoot_trigger + b.charge_charged_trigger
-    } else {
-        b.charge_shoot_trigger * 2.0
-    };
     Some(ChargedAttack {
-        shown_ticks: ticks(b.charge_shoot_trigger),
-        full_ticks: ticks(full).max(1),
+        shown_ticks: ticks(b.charge_charged_trigger.max(0.0)),
+        full_ticks: ticks(b.charge_shoot_trigger).max(1),
         shots: b.burst_shots.max(1),
         shot_interval_ticks: ticks(b.burst_interval).max(1),
     })

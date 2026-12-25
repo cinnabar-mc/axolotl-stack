@@ -7497,6 +7497,37 @@
     }
    ]
   },
+  "mob_barter": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/barter.json",
+     "rows": 520,
+     "sha256": "a1174383555c5159a0860a17f955b3c6170ee17cb9b7453d0d9b9870773f5e50"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 1eb7d7c531437c3e68ca3939fd1d24f0c44b968f",
+   "method": "grown piglins in glass cells in the Nether, each given an ingot on the floor every 200 ticks: the ticks from the taking to the goods, how often how many of each item came, what one hurt by nobody or by a cow (before, as it takes the ingot, 60 ticks later) does, and whether it takes other things and holds them",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "barter-20261225T202039Z",
+     "items": 520
+    },
+    {
+     "dir": "barter-20261225T202210Z",
+     "items": 520
+    },
+    {
+     "dir": "barter_struck-20261225T202635Z",
+     "items": 520
+    },
+    {
+     "dir": "barter_struck-20261225T202750Z",
+     "items": 520
+    }
+   ]
+  },
   "mob_biomes": {
    "bds_version": "1.26.51",
    "files": [
@@ -7551,6 +7582,29 @@
     }
    ]
   },
+  "mob_captains": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/captains.json",
+     "rows": 6,
+     "sha256": "b1e54b182368f895def922a2a3069898a5aa9d9911ebb2ef91ff08b787604522"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6666fca691f38a51e9b99d2d1a6070c1c5b6a17",
+   "method": "illagers brought by an event of their definition and killed by a script, by nobody: whether they are captains, where they wear a banner, how many were killed and how many of those left each item",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "captains-20261225T205144Z",
+     "items": 6
+    },
+    {
+     "dir": "captains-20261225T205216Z",
+     "items": 6
+    }
+   ]
+  },
   "mob_census": {
    "bds_version": "1.26.51",
    "files": [
@@ -7587,6 +7641,52 @@
     {
      "dir": "spoils-20261225T111444Z",
      "items": 107
+    }
+   ]
+  },
+  "mob_clutches": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/clutches.json",
+     "rows": 12,
+     "sha256": "47e1bdc3b1ec0bf953448d691a8b857206a7e781e4dfbcffee9bf9bc9b534bce"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6666fca691f38a51e9b99d2d1a6070c1c5b6a17",
+   "method": "mobs in glass pens at night: `eggs` the ticks from within 1.2 blocks of a clutch of four to its end and the counts it had before, for each mob; `floats` how high above the floor a middle slime put a block up in a pool of four is, every tenth tick; `blows` how high a villager is above the floor on the tick a blow of the mob hurts it and the five after",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "clutches-20261225T210722Z",
+     "items": 12
+    },
+    {
+     "dir": "clutches-20261225T210827Z",
+     "items": 12
+    }
+   ]
+  },
+  "mob_crossbows": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/crossbows.json",
+     "rows": 19,
+     "sha256": "16487a577816a924d8c70ec7a5572d2fe113b3a648d9e6a07140ebec9eb9c051"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 1eb7d7c531437c3e68ca3939fd1d24f0c44b968f",
+   "method": "a pillager 3 to 12 blocks from an iron golem and a piglin (in the Nether) from a wither skeleton, none of which can walk, for 1,300 ticks with a plain or an enchanted crossbow: the tick of the first shot after it appeared, how many shots, the ticks there were between two, and what the arrows cost; an arrow over 3 blocks is gone before a script sees it",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "crossbows-20261225T202904Z",
+     "items": 19
+    },
+    {
+     "dir": "crossbows-20261225T203030Z",
+     "items": 19
     }
    ]
   },
@@ -7675,6 +7775,123 @@
     },
     {
      "dir": "records_many-20261225T172423Z",
+     "items": 55
+    }
+   ]
+  },
+  "mob_flyers": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/flyers.json",
+     "rows": 51,
+     "sha256": "97d527fcb87bb577ee0073009a6b1e4d3984eaaf98bc005f5cd654b4d8901862"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 57656fc3c1bf9af1dc33ae34e53ef735d1da943b",
+   "method": "`speeds`: the nine-tenths and the greatest horizontal step of a flight of 600 ticks in a glass hall, with Speed V and Slowness IV too; `hives`: how many bees are outside and how much honey there is, from tick 10 on (gone at tick 500); `pollinated`: how often a plant under three bees with nectar grew in 1,200 ticks, and how often a bee was right above it; `robbed`: a hive with three bees with nectar beside a survival player at tick 110; `allays`: how many there are after an amethyst shard with a jukebox playing so far above; `healing`: the health of a hurt one",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "flying-20261225T214323Z",
+     "items": 51
+    },
+    {
+     "dir": "flying-20261225T214403Z",
+     "items": 51
+    },
+    {
+     "dir": "flying_effects-20261225T214951Z",
+     "items": 51
+    },
+    {
+     "dir": "flying_effects-20261225T215030Z",
+     "items": 51
+    },
+    {
+     "dir": "hives-20261225T215505Z",
+     "items": 51
+    },
+    {
+     "dir": "hives-20261225T215927Z",
+     "items": 51
+    },
+    {
+     "dir": "stings-20261225T225407Z",
+     "items": 51
+    },
+    {
+     "dir": "stings-20261225T225715Z",
+     "items": 51
+    },
+    {
+     "dir": "allays-20261225T225926Z",
+     "items": 51
+    },
+    {
+     "dir": "allays-20261225T230025Z",
+     "items": 51
+    }
+   ]
+  },
+  "mob_gilded": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/gilded.json",
+     "rows": 44,
+     "sha256": "f9b06b45feeecb84d3b41363c424802fbbf264ecca137099e4a68082387816c6"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 540eb14316891b049fed9477aeaca5e95550a517",
+   "method": "a grown piglin (or what the name says) four blocks from a survival player who wears a golden helmet unless the name says otherwise, who does what the name says at tick 30: the tick of the first blow after that, null for none in 174",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "gilded_touch-20261225T212136Z",
+     "items": 44
+    },
+    {
+     "dir": "gilded_touch-20261225T212513Z",
+     "items": 44
+    },
+    {
+     "dir": "gilded_gold-20261225T211712Z",
+     "items": 44
+    },
+    {
+     "dir": "gilded_gold-20261225T211832Z",
+     "items": 44
+    },
+    {
+     "dir": "gilded_broken-20261225T212920Z",
+     "items": 44
+    },
+    {
+     "dir": "gilded_broken-20261225T213109Z",
+     "items": 44
+    }
+   ]
+  },
+  "mob_golems": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/golems.json",
+     "rows": 55,
+     "sha256": "441fd675f1748d51ab0c5d56b7b3a7af255d726512372f3a6dac0476c3a870ce"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 8476aa6e90a5d6ced266bae898d92ad6fa2884d6",
+   "method": "a body with the pumpkin put on it last, by a player unless the name says otherwise: which golem came, its place from the corner of the block below the head (the copper block, the middle of the iron T, the upper snow) and its yaw; then what stands in that block's place and in the head's",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "golems-20261225T230639Z",
+     "items": 55
+    },
+    {
+     "dir": "golems-20261225T230706Z",
      "items": 55
     }
    ]
@@ -7821,6 +8038,37 @@
     {
      "dir": "records-20261225T172244Z",
      "items": 242
+    }
+   ]
+  },
+  "mob_shuns": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/shuns.json",
+     "rows": 30,
+     "sha256": "2dd1d0838ca09a3073b86005fae192e886188fa6d5bfb070205b154328f66e16"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6666fca691f38a51e9b99d2d1a6070c1c5b6a17",
+   "method": "one of each two blocks from a block at the end of a lane of 20 in the Nether, for 600 ticks: the share of the time it was less than 8 blocks from it, in each of four sessions",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "hoglins_apart-20261225T203533Z",
+     "items": 30
+    },
+    {
+     "dir": "hoglins_apart-20261225T203623Z",
+     "items": 30
+    },
+    {
+     "dir": "hoglins_apart-20261225T203805Z",
+     "items": 30
+    },
+    {
+     "dir": "hoglins_apart-20261225T203901Z",
+     "items": 30
     }
    ]
   },
@@ -7974,6 +8222,52 @@
     {
      "dir": "touch_lambs-20261225T181703Z",
      "items": 331
+    }
+   ]
+  },
+  "mob_volleys": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/volleys.json",
+     "rows": 4,
+     "sha256": "dd333c24a1dc74413136b2f1267cc308aa205bfb0f4436099b9122d794bdb422"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 6572c514a1814b0519151d018778de7a25264a0d",
+   "method": "one that cannot walk over a still survival player 8 to 50 blocks off (the snow golem: a zombie 4 blocks off): how many shots, the ticks between two, where they start from its feet (towards the player is -z) and, by the packets, for how many ticks its charge shows and how many later the first shot comes",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "volleys-20261225T230741Z",
+     "items": 4
+    },
+    {
+     "dir": "volleys-20261225T231315Z",
+     "items": 4
+    }
+   ]
+  },
+  "mob_witches": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/witches.json",
+     "rows": 8,
+     "sha256": "07dd7f70651f9d72abf878a11f7fd2fe5d3eb59024158f310df2f2366a101c5e"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6666fca691f38a51e9b99d2d1a6070c1c5b6a17",
+   "method": "a witch that cannot walk 3 to 10 blocks from a still survival player for 254 ticks: the ticks its potions appeared at, what the player got from them, the ticks it held a potion of its own from and for how long, what that gave it, and what potions lay there afterwards; set alight, hurt to 8 health, or killed as it drinks",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "witches-20261225T210225Z",
+     "items": 8
+    },
+    {
+     "dir": "witches-20261225T210401Z",
+     "items": 8
     }
    ]
   },
@@ -9737,277 +10031,6 @@
     {
      "dir": "p_future",
      "items": 15
-    }
-   ]
-  },
-  "mob_barter": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "mobs/barter.json",
-     "rows": 520,
-     "sha256": "a1174383555c5159a0860a17f955b3c6170ee17cb9b7453d0d9b9870773f5e50"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 1eb7d7c531437c3e68ca3939fd1d24f0c44b968f",
-   "method": "grown piglins in glass cells in the Nether, each given an ingot on the floor every 200 ticks: the ticks from the taking to the goods, how often how many of each item came, what one hurt by nobody or by a cow (before, as it takes the ingot, 60 ticks later) does, and whether it takes other things and holds them",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "barter-20261225T202039Z",
-     "items": 520
-    },
-    {
-     "dir": "barter-20261225T202210Z",
-     "items": 520
-    },
-    {
-     "dir": "barter_struck-20261225T202635Z",
-     "items": 520
-    },
-    {
-     "dir": "barter_struck-20261225T202750Z",
-     "items": 520
-    }
-   ]
-  },
-  "mob_captains": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "mobs/captains.json",
-     "rows": 6,
-     "sha256": "b1e54b182368f895def922a2a3069898a5aa9d9911ebb2ef91ff08b787604522"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6666fca691f38a51e9b99d2d1a6070c1c5b6a17",
-   "method": "illagers brought by an event of their definition and killed by a script, by nobody: whether they are captains, where they wear a banner, how many were killed and how many of those left each item",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "captains-20261225T205144Z",
-     "items": 6
-    },
-    {
-     "dir": "captains-20261225T205216Z",
-     "items": 6
-    }
-   ]
-  },
-  "mob_clutches": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "mobs/clutches.json",
-     "rows": 12,
-     "sha256": "47e1bdc3b1ec0bf953448d691a8b857206a7e781e4dfbcffee9bf9bc9b534bce"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6666fca691f38a51e9b99d2d1a6070c1c5b6a17",
-   "method": "mobs in glass pens at night: `eggs` the ticks from within 1.2 blocks of a clutch of four to its end and the counts it had before, for each mob; `floats` how high above the floor a middle slime put a block up in a pool of four is, every tenth tick; `blows` how high a villager is above the floor on the tick a blow of the mob hurts it and the five after",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "clutches-20261225T210722Z",
-     "items": 12
-    },
-    {
-     "dir": "clutches-20261225T210827Z",
-     "items": 12
-    }
-   ]
-  },
-  "mob_crossbows": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "mobs/crossbows.json",
-     "rows": 19,
-     "sha256": "16487a577816a924d8c70ec7a5572d2fe113b3a648d9e6a07140ebec9eb9c051"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 1eb7d7c531437c3e68ca3939fd1d24f0c44b968f",
-   "method": "a pillager 3 to 12 blocks from an iron golem and a piglin (in the Nether) from a wither skeleton, none of which can walk, for 1,300 ticks with a plain or an enchanted crossbow: the tick of the first shot after it appeared, how many shots, the ticks there were between two, and what the arrows cost; an arrow over 3 blocks is gone before a script sees it",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "crossbows-20261225T202904Z",
-     "items": 19
-    },
-    {
-     "dir": "crossbows-20261225T203030Z",
-     "items": 19
-    }
-   ]
-  },
-  "mob_gilded": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "mobs/gilded.json",
-     "rows": 44,
-     "sha256": "f9b06b45feeecb84d3b41363c424802fbbf264ecca137099e4a68082387816c6"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 540eb14316891b049fed9477aeaca5e95550a517",
-   "method": "a grown piglin (or what the name says) four blocks from a survival player who wears a golden helmet unless the name says otherwise, who does what the name says at tick 30: the tick of the first blow after that, null for none in 174",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "gilded_touch-20261225T212136Z",
-     "items": 44
-    },
-    {
-     "dir": "gilded_touch-20261225T212513Z",
-     "items": 44
-    },
-    {
-     "dir": "gilded_gold-20261225T211712Z",
-     "items": 44
-    },
-    {
-     "dir": "gilded_gold-20261225T211832Z",
-     "items": 44
-    },
-    {
-     "dir": "gilded_broken-20261225T212920Z",
-     "items": 44
-    },
-    {
-     "dir": "gilded_broken-20261225T213109Z",
-     "items": 44
-    }
-   ]
-  },
-  "mob_shuns": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "mobs/shuns.json",
-     "rows": 30,
-     "sha256": "2dd1d0838ca09a3073b86005fae192e886188fa6d5bfb070205b154328f66e16"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6666fca691f38a51e9b99d2d1a6070c1c5b6a17",
-   "method": "one of each two blocks from a block at the end of a lane of 20 in the Nether, for 600 ticks: the share of the time it was less than 8 blocks from it, in each of four sessions",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "hoglins_apart-20261225T203533Z",
-     "items": 30
-    },
-    {
-     "dir": "hoglins_apart-20261225T203623Z",
-     "items": 30
-    },
-    {
-     "dir": "hoglins_apart-20261225T203805Z",
-     "items": 30
-    },
-    {
-     "dir": "hoglins_apart-20261225T203901Z",
-     "items": 30
-    }
-   ]
-  },
-  "mob_witches": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "mobs/witches.json",
-     "rows": 8,
-     "sha256": "07dd7f70651f9d72abf878a11f7fd2fe5d3eb59024158f310df2f2366a101c5e"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6666fca691f38a51e9b99d2d1a6070c1c5b6a17",
-   "method": "a witch that cannot walk 3 to 10 blocks from a still survival player for 254 ticks: the ticks its potions appeared at, what the player got from them, the ticks it held a potion of its own from and for how long, what that gave it, and what potions lay there afterwards; set alight, hurt to 8 health, or killed as it drinks",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "witches-20261225T210225Z",
-     "items": 8
-    },
-    {
-     "dir": "witches-20261225T210401Z",
-     "items": 8
-    }
-   ]
-  },
-  "mob_flyers": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "mobs/flyers.json",
-     "rows": 51,
-     "sha256": "97d527fcb87bb577ee0073009a6b1e4d3984eaaf98bc005f5cd654b4d8901862"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 57656fc3c1bf9af1dc33ae34e53ef735d1da943b",
-   "method": "`speeds`: the nine-tenths and the greatest horizontal step of a flight of 600 ticks in a glass hall, with Speed V and Slowness IV too; `hives`: how many bees are outside and how much honey there is, from tick 10 on (gone at tick 500); `pollinated`: how often a plant under three bees with nectar grew in 1,200 ticks, and how often a bee was right above it; `robbed`: a hive with three bees with nectar beside a survival player at tick 110; `allays`: how many there are after an amethyst shard with a jukebox playing so far above; `healing`: the health of a hurt one",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "flying-20261225T214323Z",
-     "items": 51
-    },
-    {
-     "dir": "flying-20261225T214403Z",
-     "items": 51
-    },
-    {
-     "dir": "flying_effects-20261225T214951Z",
-     "items": 51
-    },
-    {
-     "dir": "flying_effects-20261225T215030Z",
-     "items": 51
-    },
-    {
-     "dir": "hives-20261225T215505Z",
-     "items": 51
-    },
-    {
-     "dir": "hives-20261225T215927Z",
-     "items": 51
-    },
-    {
-     "dir": "stings-20261225T225407Z",
-     "items": 51
-    },
-    {
-     "dir": "stings-20261225T225715Z",
-     "items": 51
-    },
-    {
-     "dir": "allays-20261225T225926Z",
-     "items": 51
-    },
-    {
-     "dir": "allays-20261225T230025Z",
-     "items": 51
-    }
-   ]
-  },
-  "mob_golems": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "mobs/golems.json",
-     "rows": 55,
-     "sha256": "441fd675f1748d51ab0c5d56b7b3a7af255d726512372f3a6dac0476c3a870ce"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 8476aa6e90a5d6ced266bae898d92ad6fa2884d6",
-   "method": "a body with the pumpkin put on it last, by a player unless the name says otherwise: which golem came, its place from the corner of the block below the head (the copper block, the middle of the iron T, the upper snow) and its yaw; then what stands in that block's place and in the head's",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "golems-20261225T230639Z",
-     "items": 55
-    },
-    {
-     "dir": "golems-20261225T230706Z",
-     "items": 55
     }
    ]
   }

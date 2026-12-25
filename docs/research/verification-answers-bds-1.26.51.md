@@ -241,3 +241,6 @@ Tests: `crates/unastar/src/entity/mob/tests/measured_records.rs`.
 - **Where it comes:** as low as the lowest block of the body, at the head: the snow golem in the middle of its cell and 0.05 up, the iron golem on the edge of the cell, a block along z where its arms lie along x, along x where they
   lie along z, along both where they stand up; the copper golem in the head's cell, facing as the pumpkin did (ours stood at the foot and looked south; mended).
 - **Copper:** the block becomes a chest of its age, waxed or not; cut copper and bulbs build nothing.
+- **Volleys** (`run volleys --repeat 2`, `census_tables.py volleys`; `tests/shooters.rs`): a blaze's three shots are 6 ticks apart and the next burst starts 161 after the last of them; a ghast shoots every 81. The first comes after 81 and 41 ticks: the
+  charge starts at nothing and, after a burst, as far below it as its trigger is above (ours made blazes wait 160 for the first too, and ghasts shoot every 60; mended). It shows for 79 and 19 ticks and no longer when the shots come. Fireballs
+  start one block ahead, 1.4 and 0.5 above the feet. A snow golem throws every 21 ticks, a breeze every 45 to 63 with pauses of 121 and more for its jumps.
