@@ -68,8 +68,9 @@ pub const PLACE_REACH: (i32, i32) = (16, 4);
 pub const BELL_REACH: (i32, i32) = (32, 12);
 /// Villagers that look around in one tick; the others wait for the next.
 const LOOKS_PER_TICK: usize = 8;
-/// How near a player must be; between the 128 blocks that did and the 144 that
-/// did not, measured on one axis.
+/// How near a player must be. A guess: BDS's villager took a job with one 128
+/// blocks away and none with one 144 away. That a raid asks for the same distance is
+/// a guess too: it went on with one near and stood still with one 600 blocks off.
 const WATCH_REACH: f64 = 136.0;
 /// Ticks until a look that found the columns around it unread is repeated.
 const LOOK_AGAIN_TICKS: u64 = 5;
