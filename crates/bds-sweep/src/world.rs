@@ -43,7 +43,7 @@ static STATES: LazyLock<HashMap<u32, u32>> = LazyLock::new(|| {
         for (offset, hash) in block.network_hashes.iter().enumerate() {
             states.insert(*hash, block.min_state_id + offset as u32);
         }
-        if block.string_id == "minecraft:unknown" {
+        if block.identifier == "minecraft:unknown" {
             states.insert(UNKNOWN_HASH, block.min_state_id);
         }
     }

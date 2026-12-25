@@ -47,42 +47,43 @@ const start = (c, layers) => {
   c.run(`tp ${W} ${c.text([0, 0, -16])}`);
   const box = c.player(P).getComponent('minecraft:inventory').container;
   box.clearAll();
-  box.setItem(0, new ItemStack('minecraft:iron_ingot', 8));
+  box.setItem(0, new ItemStack('minecraft:iron_ingot', 32));
   c.order(P, 'select 1');
 };
-const pay = (first, second) => ({
-  // The pyramid is looked at every four seconds.
-  100: (c) => c.order(P, `use-on ${c.text(BEACON)} 2`),
-  106: (c) => c.order(P, 'request place 1 hotbar:0 beacon:27 ;'),
-  112: (c) => c.order(P, `request beacon ${first} ${second} ; destroy 1 beacon:27 ;`),
-  118(c) {
+const pay = (at, first, second, label) => ({
+  [at]: (c) => (c.note('pays for', label), [P, W].forEach((who) => c.run(`effect ${who} clear`, false)), c.order(P, `use-on ${c.text(BEACON)} 2`)),
+  [at + 6]: (c) => c.order(P, 'request place 1 hotbar:0 beacon:27 ;'),
+  [at + 12]: (c) => c.order(P, `request beacon ${first} ${second} ; destroy 1 beacon:27 ;`),
+  [at + 18](c) {
     c.order(P, 'close-inventory');
     c.note('left', c.carried(P));
   },
 });
-for (const layers of [1, 2, 3, 4])
-  for (const [name, id] of Object.entries(POWERS)) {
-    if (layers > 1 && layers < 4 && ['no power'].includes(name)) continue;
-    scene(`${layers} layers, ${name}`, 210, { 0: (c) => (c.mark(name), start(c, layers)), ...pay(id, 0) });
-  }
-for (const [first, second] of [['speed', 'speed'], ['speed', 'regeneration'], ['speed', 'haste'], ['strength', 'strength'], ['regeneration', 'regeneration']])
-  for (const layers of [3, 4])
-    scene(`${layers} layers, ${first} and ${second}`, 210, { 0: (c) => start(c, layers), ...pay(POWERS[first], POWERS[second]) });
+// One payment after the other, each as long as it takes until the powers come again (four seconds).
+const EACH = 104;
+const PAIRS = [['speed', 'speed'], ['speed', 'regeneration'], ['speed', 'haste'], ['strength', 'strength'], ['regeneration', 'regeneration']];
+for (const layers of [1, 2, 3, 4]) {
+  const payments = [...Object.keys(POWERS).map((name) => [name, 'no power']), ...(layers > 2 ? PAIRS : PAIRS.slice(0, 1))];
+  scene(`${layers} layers, each power`, 100 + EACH * payments.length, {
+    0: (c) => (c.mark(`${layers} layers`), start(c, layers)),
+    ...Object.assign({}, ...payments.map(([first, second], n) => pay(100 + n * EACH, POWERS[first], POWERS[second], second === 'no power' ? first : `${first} and ${second}`))),
+  });
+}
 // How far, how long: the second player goes out step by step, then away and the effect runs out; the beam is covered and
 // free again; a layer goes.
 for (const layers of [1, 4]) {
   const reach = 10 + 10 * layers;
-  scene(`${layers} layers, how far and how long`, 2700, {
-    0: (c) => start(c, layers), ...pay(1, 0),
-    ...Object.fromEntries([-2, -1, -0.5, 0, 0.5, 1, 1.5, 2].flatMap((more, i) => [[200 + i * 200, (c) => {
+  scene(`${layers} layers, how far and how long`, 1900, {
+    0: (c) => start(c, layers), ...pay(100, 1, 0, 'speed'),
+    ...Object.fromEntries([-2, -1, -0.5, 0, 0.5, 1, 1.5, 2].flatMap((more, i) => [[210 + i * 90, (c) => {
       c.run(`tp ${W} ${c.at([0, 0, 0]).x + 0.5} ${c.at([0, 0, 0]).y} ${c.at([0, 0, 0]).z + 0.5 - reach - more}`);
       c.run(`effect ${W} clear`, false);
       c.note('event', `the second player ${reach + more} from the middle, on an axis`);
     }]])),
-    1800: (c) => (c.set([0, 9, 0], 'stone'), c.note('event', 'stone over the beam')),
-    2000: (c) => (c.set([0, 9, 0], 'glass'), c.note('event', 'glass over the beam')),
-    2150: (c) => (c.set([0, 9, 0], 'bedrock'), c.note('event', 'bedrock over the beam')),
-    2300: (c) => (c.set([0, 9, 0], 'air'), c.note('event', 'the beam is free')),
-    2500: (c) => (c.set([layers, 4 - layers, layers], 'air'), c.note('event', 'a block of the lowest layer goes')),
+    950: (c) => (c.set([0, 9, 0], 'stone'), c.note('event', 'stone over the beam')),
+    1130: (c) => (c.set([0, 9, 0], 'glass'), c.note('event', 'glass over the beam')),
+    1300: (c) => (c.set([0, 9, 0], 'bedrock'), c.note('event', 'bedrock over the beam')),
+    1470: (c) => (c.set([0, 9, 0], 'air'), c.note('event', 'the beam is free')),
+    1650: (c) => (c.set([layers, 4 - layers, layers], 'air'), c.note('event', 'a block of the lowest layer goes')),
   });
 }

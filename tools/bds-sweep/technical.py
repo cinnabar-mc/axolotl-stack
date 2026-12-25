@@ -112,7 +112,8 @@ def extras(plan: Path) -> dict:
     `tick` (functions run every tick), `blocks` and `carts` (structures of command blocks, bottom up, and of
     a command block minecart), `shared` (data for the scenarios), `console` (lines typed some seconds after
     the cells loaded), `players` (names of scripted clients the scenarios wait for), `properties` and `restart` (the server is
-    stopped at the group's `options.stop` tick, and a second session reads on from its first; with `back` its players join again)."""
+    stopped at the group's `options.stop` tick, and a second session reads on from its first; with `back` its players join again, with `kill` the server is
+    killed there instead of stopped)."""
     source = plan.with_suffix('.py')
     if not source.exists():
         return {}
@@ -235,6 +236,9 @@ def serve(properties: dict, log: Path, more: dict, until: str, timeout: float, g
                 bds.wait_for(r'"(loaded|failed)":', timeout)
                 threading.Thread(target=type_later, args=(bds, more['console']), daemon=True).start()
             follow(bds, until, timeout, clients, log.parent / f'{group}-{stamp}')
+            if more.get('kill') and '"stop"' in until and bds.process:
+                bds.process.kill()
+                bds.process.wait()
         finally:
             if '"stop"' not in until:
                 time.sleep(0.5)

@@ -46,6 +46,7 @@ const scene = (name, ticks, { shield, back, build, at = {}, each }) => {
         }
       }
       follow(c, 'player', who);
+      if (shield) c.change('shield worn', who.getComponent('minecraft:equippable').getEquipment('Offhand')?.getComponent('minecraft:durability').damage ?? 'gone');
       const v = who.getVelocity();
       c.change('player speed', [v.x, v.y, v.z].map(round));
     },
@@ -73,6 +74,25 @@ scene('stunned among others', 200, {
   },
   each: (c, t) => t > 20 && c.ring.forEach(([name, one]) => follow(c, name, one)),
 });
+// How far the roar reaches: cows on the axes and on the diagonals, their middles so far from its own.
+for (const [name, spots] of [['near', [[4.5, 0], [-5, 0], [0, 5.5], [0, -6]]], ['far', [[6.5, 0], [-7, 0], [0, 7.5], [0, -8]]], ['diagonal', [[4, 4], [-4.5, 4.5], [-5, -5], [5.5, -5.5]]], ['up', [[2, 0, 3], [-2, 0, 4], [0, 2, 5], [0, -2, 6]]]])
+  scene(`a roar, cows ${name}`, 100, {
+    build: (c) => c.run(`tp ${P} ${c.text([0, 0, -20])}`),
+    at: {
+      20(c) {
+        c.one = c.dimension.spawnEntity('minecraft:ravager', c.at([0.5, 0, 0.5]));
+        c.ring = spots.map(([x, z, y = 0]) => {
+          if (y) c.set([x, y - 1, z], 'stone');
+          const one = c.dimension.spawnEntity('minecraft:cow', c.at([x + 0.5, y, z + 0.5]));
+          one.addEffect('slowness', 20000, { amplifier: 255, showParticles: false });
+          return [`cow at ${[x, y, z].join(' ')}`, one];
+        });
+      },
+      24: (c) => c.one.triggerEvent('minecraft:start_roar'),
+      98: (c) => spots.forEach(([x, z, y]) => y && c.set([x, y - 1, z], 'air')),
+    },
+    each: (c, t) => t > 20 && c.ring.forEach(([who, one]) => follow(c, who, one)),
+  });
 scene('stunned, without mob griefing', 200, {
   build: (c) => (c.run('gamerule mobgriefing false'), c.run(`tp ${P} ${c.text([0, 0, -2])}`)),
   at: {

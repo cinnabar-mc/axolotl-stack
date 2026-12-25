@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -172,5 +172,56 @@ def picks() -> None:
     print('data makes a difference for', [name for name, entry in blocks.items() if 'with_data' in entry][:40])
 
 
+def walks(rows: list) -> dict | str:
+    """What a minute alone says of a mob: how fast it goes, how often, how long and how far it walks, where it looks."""
+    place, steps, segments, turns = None, [], [], 0
+    seen: dict[int, dict] = {}
+    for tick, what, value in rows:
+        seen.setdefault(tick, {})[what] = value
+    if not seen or any(value.get('at') == 'gone' for value in seen.values()):
+        return 'gone'
+    still, start = 99, None
+    for tick in range(min(seen), max(seen) + 1):
+        now = seen.get(tick, {})
+        at = now.get('at', place)
+        far = 0.0 if place is None else ((at[0] - place[0]) ** 2 + (at[2] - place[2]) ** 2) ** 0.5
+        if far > 0.004:
+            steps.append((round(far, 3), at[1] == place[1]))
+            if still > 5 or start is None:
+                start = [tick, tick]
+                segments.append(start)
+            start[1] = tick
+            still = 0
+        else:
+            still += 1
+        if 'head' in now and far <= 0.004:
+            turns += 1
+        place = at
+    level = sorted(step for step, flat in steps if flat)
+    long = [end - begin + 1 for begin, end in segments if end - begin > 4]
+    return {
+        # The speed most steps on the level have: the plain walk.
+        'speed': max(set(level), key=level.count) if level else 0,
+        'fastest': max((step for step, _ in steps), default=0),
+        'walks': len(long),
+        'ticks a walk': round(sum(long) / len(long), 1) if long else 0,
+        'ticks moving': len(steps),
+        'ticks turning the head while still': turns,
+    }
+
+
+def living() -> None:
+    sources = runs('living')
+    table: dict[str, list] = {}
+    for path in sources:
+        for kind, case in json.loads(path.read_text(encoding='utf-8')).items():
+            table.setdefault(kind, []).append(walks(case['rows']))
+    text = '{\n' + lines('mobs', table) + '\n}\n'
+    commit('mob_walks', 'mob_walks.json', text, len(table), sources,
+           'every mob alone in a pen for 1,200 ticks, once a run: the horizontal step most ticks on the level have, the longest, walks of more than five '
+           'ticks and their length, ticks in which it moved, and ticks in which only its head did')
+    print(len(table), 'mobs')
+
+
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living}[sys.argv[1]]()
