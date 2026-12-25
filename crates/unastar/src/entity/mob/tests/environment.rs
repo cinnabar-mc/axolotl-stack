@@ -562,7 +562,7 @@ fn bds_freezing() -> (Vec<f32>, Vec<f32>) {
                 let Some(modifier) = packet
                     .attribute_list
                     .iter()
-                    .filter(|row| row.name.to_string() == "minecraft:movement")
+                    .filter(|row| row.name == "minecraft:movement")
                     .flat_map(|row| &row.modifiers)
                     .rfind(|modifier| modifier.name == ours.name)
                 else {
@@ -619,9 +619,10 @@ fn a_mob_freezes_and_slows_in_powder_snow_as_bds_froze_a_player() {
     for packet in &packets {
         if let McpePacketData::UpdateAttributesPacket(update) = packet
             && update.target_runtime_id.actor_runtime_id == id as u64
-            && let Some(row) = update.attribute_list.iter().rfind(|row| {
-                row.name.to_string() == "minecraft:movement" && !row.modifiers.is_empty()
-            })
+            && let Some(row) = update
+                .attribute_list
+                .iter()
+                .rfind(|row| row.name == "minecraft:movement" && !row.modifiers.is_empty())
         {
             let amount = row.modifiers[0].amount;
             assert_eq!(row.current_value, 0.25 + amount);

@@ -21,8 +21,7 @@ tick.
   because the next tick's re-derive copied the flags into the actor data. A real air system, which
   writes only when the air changes, would have stopped the flag from being sent.
 - Before replacing a system that writes unconditionally, list what listens to `Changed<T>` of what it
-  writes, and give each hidden dependency its own trigger (here `Changed<ActorFlags>` and
-  `Changed<MobEquipment>`).
+  writes, and give each hidden dependency its own trigger (here `Changed<ActorFlags>`).
 - A system does not see its own writes as changes on its next run, so a system may both write a
   component and be triggered by it.
 

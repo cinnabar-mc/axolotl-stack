@@ -49,8 +49,8 @@ type DeriveInputs<'a> = (
 
 /// What decides how the mob meets blocks, and its cold.
 type BlockInputs<'a> = (
-    Has<BlockClimber>,
-    Has<StandsOnPowderSnow>,
+    Option<&'a BlockClimber>,
+    Option<&'a StandsOnPowderSnow>,
     Option<&'a SlowdownImmunity>,
     Option<&'a MobEquipment>,
     Option<&'a Freezing>,
@@ -91,7 +91,7 @@ fn derive(
         water,
         air,
         modifiers,
-        (climbs_scaffolding, light, immunity, gear, cold),
+        (climber, light, immunity, gear, cold),
     ): DeriveInputs<'_>,
     flags: &ActorFlags,
 ) -> Derived {
@@ -112,8 +112,8 @@ fn derive(
     }
     body.blocks = BlockTraits {
         climbs: flags.get(actor_flags::CANCLIMB) == Ok(true),
-        climbs_scaffolding,
-        stands_on_powder_snow: light || walks_on_powder_snow(gear),
+        climbs_scaffolding: climber.is_some(),
+        stands_on_powder_snow: light.is_some() || walks_on_powder_snow(gear),
         slowdown_immunity: immunity.map_or_else(Default::default, |immunity| immunity.0),
     };
     // The `HAS_COLLISION` flag and the body agree: no collision lets the
