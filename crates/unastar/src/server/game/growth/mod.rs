@@ -172,6 +172,44 @@ pub(super) fn bone_meal(world: &mut World, pos: IVec3, state: u32) -> Option<boo
     Some(used)
 }
 
+/// A mob with pollen passes over the block at `pos`: a crop, stem, berry bush
+/// or cave vine there grows by one stage. Returns whether it did.
+///
+/// Provisional: which plants, and that each grows by one stage, are Java
+/// Edition's `bee_growables`.
+pub(crate) fn pollinate(world: &mut World, pos: IVec3) -> bool {
+    let Some((block, state)) = block_id(world, pos).zip(world.block_at(pos)) else {
+        return false;
+    };
+    let target = &mut Live(world);
+    let grown = match block {
+        BlockId::WHEAT
+        | BlockId::CARROTS
+        | BlockId::POTATOES
+        | BlockId::BEETROOT
+        | BlockId::MELON_STEM
+        | BlockId::PUMPKIN_STEM => advance(target, pos, state, "growth", crops::LAST_CROP_GROWTH),
+        BlockId::SWEET_BERRY_BUSH => {
+            advance(target, pos, state, "growth", crops::RIPE_BERRY_GROWTH)
+        }
+        BlockId::TORCHFLOWER_CROP => crops::grow_torchflower(target, pos, state),
+        BlockId::PITCHER_CROP => crops::grow_pitcher_crop(target, pos, state),
+        BlockId::CAVE_VINES | BlockId::CAVE_VINES_HEAD_WITH_BERRIES => {
+            return bone_meal(world, pos, state).unwrap_or(false);
+        }
+        _ => false,
+    };
+    if grown {
+        crate::entity::mob::net::sound::level_event(
+            world,
+            pos.as_dvec3(),
+            LEVEL_EVENT_PARTICLES_CROP_GROWTH,
+            0,
+        );
+    }
+    grown
+}
+
 /// [`bone_meal`] on any world.
 fn feed<T: LitTarget>(
     world: &mut T,

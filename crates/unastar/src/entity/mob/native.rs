@@ -6,13 +6,13 @@ use unastar_data::actor_identifiers::ActorType;
 use super::constants::{
     ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
     BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER,
-    CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL, FOX_SAFE_FALL_BONUS,
-    GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
-    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_CHARGE_SOUND, MOB_SHOOT_SOUND,
-    MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN,
-    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
-    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
-    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    CHICKEN_FALL_DAMAGE_MULTIPLIER, CRAWLER_EYE_HEIGHT_RATIO, DEFAULT_AMBIENT_SOUND_INTERVAL,
+    FOX_SAFE_FALL_BONUS, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
+    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
+    MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
+    NO_FALL_DAMAGE_MULTIPLIER, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN, VEX_ARRIVAL_SLOWDOWN,
+    VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y,
+    WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -29,7 +29,7 @@ pub struct NativeTraits {
     /// `None` when the class's check is not modelled.
     pub spawn_class: Option<SpawnClass>,
     /// The wither effect cannot affect the class (the wither skeleton's
-    /// skeleton variant); such a mob may spawn inside a wither rose.
+    /// skeleton variant, the wither); such a mob may spawn inside a wither rose.
     pub immune_to_wither: bool,
     /// The `AMBIENT_SOUND_INTERVAL` actor data before any
     /// `minecraft:ambient_sound_interval` (seconds).
@@ -92,6 +92,8 @@ pub struct NativeTraits {
     /// native summon carries 0 with variant 0. Provisional: that it follows
     /// the variant.
     pub puffs: bool,
+    /// The wither (`mob::boss::wither`, `mob::ai::wither`).
+    pub wither: bool,
     /// The class sends how far it sits and lies (`SITTING_AMOUNT`,
     /// `LAYING_AMOUNT` and what they were), all 0 in its native summon: the
     /// panda. The client moves them itself, from the actor flags.
@@ -106,6 +108,17 @@ pub struct NativeTraits {
     /// An adult's melee hit throws its target up and away on top of the
     /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
     pub throws_target: bool,
+    /// Where the class sees from, as a share of its box height
+    /// (`mob::ai::sensing`).
+    pub eye_height_ratio: f64,
+}
+
+/// The share of its box height the class's eyes sit at.
+const fn eye_height_ratio(class: ActorType) -> f64 {
+    match class {
+        ActorType::Silverfish | ActorType::Endermite => CRAWLER_EYE_HEIGHT_RATIO,
+        _ => MOB_EYE_HEIGHT_RATIO,
+    }
 }
 
 /// The actor sound events a class makes as it attacks, beyond what its
@@ -214,7 +227,7 @@ pub enum SpawnClass {
 impl NativeTraits {
     pub const fn of(actor_type: ActorType) -> Self {
         let spawn_class = SpawnClass::of(actor_type);
-        let immune_to_wither = matches!(actor_type, ActorType::WitherSkeleton);
+        let immune_to_wither = matches!(actor_type, ActorType::WitherSkeleton | ActorType::Wither);
         let ambient_sound_interval = ambient_sound_interval(actor_type);
         let aux_value = zombie_kind(actor_type);
         // The zombie classes BDS 1.26.51 saved spawn bonuses for (the
@@ -271,6 +284,7 @@ impl NativeTraits {
             _ => None,
         };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
+        let eye_height_ratio = eye_height_ratio(actor_type);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
@@ -285,6 +299,7 @@ impl NativeTraits {
         );
         let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
         let puffs = matches!(actor_type, ActorType::Pufferfish);
+        let wither = matches!(actor_type, ActorType::Wither);
         let poses = matches!(actor_type, ActorType::Panda);
         let safe_fall_bonus = match actor_type {
             ActorType::Fox => FOX_SAFE_FALL_BONUS,
@@ -330,10 +345,12 @@ impl NativeTraits {
                 flops,
                 squid,
                 puffs,
+                wither,
                 poses,
                 safe_fall_bonus,
                 witch,
                 throws_target,
+                eye_height_ratio,
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -343,7 +360,11 @@ impl NativeTraits {
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
-                    ActorType::Blaze
+                    // The breeze's is measured (its BDS 1.26.51 summon), as is
+                    // the bee's.
+                    ActorType::Bee
+                    | ActorType::Blaze
+                    | ActorType::Breeze
                     | ActorType::CopperGolem
                     | ActorType::Ghast
                     | ActorType::IronGolem
@@ -371,10 +392,12 @@ impl NativeTraits {
                 flops,
                 squid,
                 puffs,
+                wither,
                 poses,
                 safe_fall_bonus,
                 witch,
                 throws_target,
+                eye_height_ratio,
             },
         }
     }
@@ -384,7 +407,11 @@ impl AttackSounds {
     const fn of(class: ActorType) -> Self {
         let shoots = matches!(
             class,
-            ActorType::Blaze | ActorType::Ghast | ActorType::SnowGolem
+            ActorType::Blaze
+                | ActorType::Breeze
+                | ActorType::Ghast
+                | ActorType::SnowGolem
+                | ActorType::Wither
         );
         Self {
             shot: if shoots { Some(MOB_SHOOT_SOUND) } else { None },
@@ -394,6 +421,7 @@ impl AttackSounds {
             },
             melee: match class {
                 ActorType::IronGolem => Some(MOB_THROW_SOUND),
+                ActorType::Creaking => Some(MOB_ATTACK_SOUND),
                 _ => None,
             },
         }
@@ -481,9 +509,10 @@ impl SpawnClass {
             | A::SnowGolem
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's check is not measured: taken to be the
-            // animals' (provisional).
+            // The armadillo's and the turtle's checks are not measured: taken
+            // to be the animals' (provisional).
             | A::Armadillo
+            | A::Turtle
             | A::Cat
             | A::Chicken
             | A::Cow
@@ -523,9 +552,16 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
-            A::Cod | A::GlowSquid | A::Pufferfish | A::Salmon | A::Squid | A::Tropicalfish => {
-                Self::Water
-            }
+            // The axolotl's and the dolphin's checks are not measured: taken
+            // to be the fish's (provisional).
+            A::Axolotl
+            | A::Cod
+            | A::Dolphin
+            | A::GlowSquid
+            | A::Pufferfish
+            | A::Salmon
+            | A::Squid
+            | A::Tropicalfish => Self::Water,
             _ => return None,
         })
     }

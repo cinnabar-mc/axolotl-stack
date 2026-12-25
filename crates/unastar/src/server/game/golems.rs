@@ -31,13 +31,14 @@ use glam::{DVec3, IVec3};
 use super::blocks::{break_particles, set_block, write_block};
 use super::copper;
 use super::types::BlockRegistryResource;
+use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::{ActorReference, SpawnCause, spawn_mob_as};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 
 /// The directions a body may lead away from its head.
-const DIRECTIONS: [IVec3; 6] = [
+pub(super) const DIRECTIONS: [IVec3; 6] = [
     IVec3::NEG_Y,
     IVec3::Y,
     IVec3::X,
@@ -220,19 +221,14 @@ pub(super) fn block_placed(world: &mut World, pos: IVec3) {
     };
     let facing = facing(world, pos);
     // The golem comes first: if it cannot, its blocks stay.
-    if let Err(error) = spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned) {
-        tracing::warn!(%error, actor = built.actor, "a built golem could not spawn");
-        return;
-    }
-    for &block in &built.blocks {
-        if let Some(state) = world.block_at(block) {
-            break_particles(world, block, state);
+    match spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned) {
+        Ok(golem) => mark_exchanged(world, golem),
+        Err(error) => {
+            tracing::warn!(%error, actor = built.actor, "a built golem could not spawn");
+            return;
         }
-        write_block(world, block, ids.air, false);
     }
-    for &block in &built.blocks {
-        super::block_update::world_changed(world, block, false);
-    }
+    clear_away(world, &built.blocks);
     if let Some((at, chest)) = built.chest {
         let turned = facing.and_then(|facing| {
             world
@@ -242,6 +238,20 @@ pub(super) fn block_placed(world: &mut World, pos: IVec3) {
         });
         set_block(world, at, turned.unwrap_or(chest), false);
         super::containers::placed(world, at, None);
+    }
+}
+
+/// The blocks a mob was built of go without drops, their particles showing.
+pub(super) fn clear_away(world: &mut World, blocks: &[IVec3]) {
+    let air = *crate::world::chunk::blocks::AIR;
+    for &block in blocks {
+        if let Some(state) = world.block_at(block) {
+            break_particles(world, block, state);
+        }
+        write_block(world, block, air, false);
+    }
+    for &block in blocks {
+        super::block_update::world_changed(world, block, false);
     }
 }
 

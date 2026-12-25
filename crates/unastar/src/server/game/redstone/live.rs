@@ -242,7 +242,9 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 
 /// Move the actors the circuit's piston moves of this tick push or carry
 /// (`super::piston_actors`). Players move themselves (their client is
-/// authoritative) and are left alone.
+/// authoritative) and are left alone, and so is a body that passes through
+/// blocks: BDS 1.26.51 never moves a vex, but a bat like a pig
+/// (`pistons/pistons_fliers.json`).
 pub(crate) fn push_actors(world: &mut World) {
     use crate::entity::components::{PhysicsBody, Player, Position};
     use crate::registry::collision::Aabb;
@@ -255,6 +257,9 @@ pub(crate) fn push_actors(world: &mut World) {
     };
     let mut actors = world.query_filtered::<(&mut Position, &PhysicsBody), Without<Player>>();
     for (mut position, body) in actors.iter_mut(world) {
+        if !body.collides {
+            continue;
+        }
         let aabb = Aabb::from_feet(position.0, body.width, body.height);
         let moved = super::piston_actors::moved(&aabb, &pushes);
         if moved != glam::DVec3::ZERO {

@@ -1,6 +1,7 @@
 //! The world's level data in the ECS: what `level.dat` and the world
 //! database's level records hold (`crate::storage::level`, BDS 1.26.51's
-//! layout), applied when the server starts and captured when it stops.
+//! layout), applied when the server starts and captured by every autosave
+//! pass (`crate::server::autosave`) and when it stops.
 //!
 //! | Saved | ECS state | When the world loads |
 //! |---|---|---|
@@ -26,11 +27,13 @@
 //! and left on disk (unastar writes and deletes only records it loaded or
 //! made).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
+use parking_lot::Mutex;
 use unastar_data::game_rules::GameRuleValue;
 
 use crate::command::exec::{MobEvents, StructureTemplate, Structures, TickingArea, TickingAreas};
@@ -81,9 +84,15 @@ pub struct LevelStorage {
     dat: LevelDat,
     clocks: StoredClocks,
     /// Ticking area and structure records unastar loaded or wrote; one whose
-    /// area or structure is gone is deleted at the next save.
+    /// area or structure is gone is deleted at the next save (and again, if
+    /// that save fails: [`restore_deletes`]).
     owned: BTreeSet<Vec<u8>>,
+    written: WrittenRecords,
 }
+
+/// What this server last wrote of each level record, as a hash: a save
+/// leaves out the ones that are the same again.
+type WrittenRecords = Arc<Mutex<HashMap<Vec<u8>, u64>>>;
 
 /// What a world's level data holds, decoded and checked.
 pub struct LoadedLevel {
@@ -188,6 +197,7 @@ fn decode(
             dat,
             clocks: StoredClocks::default(),
             owned: BTreeSet::new(),
+            written: WrittenRecords::default(),
         },
         time,
         current_tick,
@@ -406,7 +416,11 @@ pub struct LevelSave {
     dat: LevelDat,
     level_name: String,
     puts: Vec<RawRecord>,
+    /// The `disk` structures by record key, encoded only when the save is
+    /// written: a large one takes longer than a tick has.
+    structures: Vec<(Vec<u8>, StructureTemplate)>,
     deletes: Vec<Vec<u8>>,
+    written: WrittenRecords,
 }
 
 /// Takes the level data from the world for a save; `None` when the world
@@ -512,12 +526,13 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         owned.insert(key.clone());
         puts.push((key, stored.encode()));
     }
-    let blocks = BlockRegistry::vanilla();
-    for (name, template) in structures.templates.iter().filter(|(_, t)| t.disk) {
-        let key = StoredStructure::key(name);
-        owned.insert(key.clone());
-        puts.push((key, template.to_stored(blocks).encode()));
-    }
+    let structures: Vec<_> = structures
+        .templates
+        .into_iter()
+        .filter(|(_, template)| template.disk)
+        .map(|(name, template)| (StoredStructure::key(&name), template))
+        .collect();
+    owned.extend(structures.iter().map(|(key, _)| key.clone()));
     let deletes = storage.owned.difference(&owned).cloned().collect();
     storage.owned = owned;
     Some(LevelSave {
@@ -526,21 +541,67 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         dat,
         level_name,
         puts,
+        structures,
         deletes,
+        written: storage.written.clone(),
     })
 }
 
+/// Takes back the deletions of a [`LevelSave`] that could not be written, so
+/// the next [`capture`] deletes those records again.
+pub fn restore_deletes(world: &mut World, deletes: Vec<Vec<u8>>) {
+    if let Some(mut storage) = world.get_resource_mut::<LevelStorage>() {
+        storage.owned.extend(deletes);
+    }
+}
+
 impl LevelSave {
+    /// The records this save deletes (see [`restore_deletes`]).
+    pub fn deletes(&self) -> &[Vec<u8>] {
+        &self.deletes
+    }
+
     /// Writes level.dat (the previous one becomes `level.dat_old`) and the
-    /// level records.
+    /// level records that changed since the last save. level.dat always did:
+    /// it holds the clock.
     pub async fn write(self) -> Result<(), LevelDataError> {
         let (files, dat, name) = (self.files, self.dat, self.level_name);
-        tokio::task::spawn_blocking(move || files.write(&dat, &name))
-            .await
-            .map_err(|e| LevelDataError::Invalid(format!("join error: {e}")))??;
+        let (mut puts, structures) = (self.puts, self.structures);
+        let puts = tokio::task::spawn_blocking(move || {
+            files.write(&dat, &name)?;
+            let blocks = BlockRegistry::vanilla();
+            puts.extend(
+                structures
+                    .into_iter()
+                    .map(|(key, template)| (key, template.to_stored(blocks).encode())),
+            );
+            Ok::<_, std::io::Error>(puts)
+        })
+        .await
+        .map_err(|e| LevelDataError::Invalid(format!("join error: {e}")))??;
+        let mut changed = HashMap::new();
+        let puts: Vec<RawRecord> = {
+            let written = self.written.lock();
+            puts.into_iter()
+                .filter(|(key, value)| {
+                    let hash = BuildHasherDefault::<DefaultHasher>::default().hash_one(value);
+                    let same = written.get(key) == Some(&hash);
+                    if !same {
+                        changed.insert(key.clone(), hash);
+                    }
+                    !same
+                })
+                .collect()
+        };
+        if puts.is_empty() && self.deletes.is_empty() {
+            return Ok(());
+        }
         self.records
-            .save_level_records(self.puts, self.deletes)
+            .save_level_records(puts, self.deletes.clone())
             .await?;
+        let mut written = self.written.lock();
+        written.retain(|key, _| !self.deletes.contains(key));
+        written.extend(changed);
         Ok(())
     }
 }

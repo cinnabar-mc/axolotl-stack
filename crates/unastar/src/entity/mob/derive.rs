@@ -11,8 +11,8 @@ use jolyne::valentine::actor_flags;
 use super::MobKind;
 use super::archetype::MobArchetype;
 use super::components::{
-    AutoStepConfig, BlockClimber, FloatNavigation, SlowdownImmunity, StandsOnPowderSnow,
-    WalkNavigationConfig,
+    AirNavigation, AutoStepConfig, BlockClimber, FloatNavigation, GlideMovement, SlowdownImmunity,
+    StandsOnPowderSnow, WalkNavigationConfig,
 };
 use super::environment::exposure::{Freezing, walks_on_powder_snow};
 use super::gear::MobEquipment;
@@ -26,7 +26,7 @@ use crate::entity::definition::components::{
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::effects::EffectModifiers;
-use crate::entity::mob::constants::LIVING_FRICTION_FACTOR;
+use crate::entity::mob::constants::{LIVING_FRICTION_FACTOR, WITHER_EXTRA_HEIGHT};
 
 /// Inputs of the derived state, gathered from the current composition.
 #[allow(clippy::type_complexity)]
@@ -47,7 +47,8 @@ type DeriveInputs<'a> = (
     BlockInputs<'a>,
 );
 
-/// What decides how the mob meets blocks and keeps its speed, and its cold.
+/// What decides how the mob meets blocks and the air and keeps its speed, and
+/// its cold.
 type BlockInputs<'a> = (
     Option<&'a BlockClimber>,
     Option<&'a StandsOnPowderSnow>,
@@ -55,6 +56,8 @@ type BlockInputs<'a> = (
     Option<&'a MobEquipment>,
     Option<&'a Freezing>,
     Option<&'a MotionModifiers>,
+    Has<AirNavigation>,
+    Has<GlideMovement>,
 );
 
 /// Derived state of one mob from its composition.
@@ -93,13 +96,17 @@ fn derive(
         water,
         air,
         modifiers,
-        (climber, light, immunity, gear, cold, motion),
+        (climber, light, immunity, gear, cold, motion, flies, glides),
     ): DeriveInputs<'_>,
     flags: &ActorFlags,
 ) -> Derived {
     let scale = scale.map_or(1.0, |s| s.value);
     // Published rule: negative collision dimensions count as zero.
-    let (width, height) = collision.map_or((0.0, 0.0), |b| (b.width.max(0.0), b.height.max(0.0)));
+    let (width, mut height) =
+        collision.map_or((0.0, 0.0), |b| (b.width.max(0.0), b.height.max(0.0)));
+    if kind.0.native.wither {
+        height += WITHER_EXTRA_HEIGHT;
+    }
     let (gravity, has_collision) =
         physics.map_or((false, false), |p| (p.has_gravity, p.has_collision));
     let mut body = PhysicsBody::living(f64::from(width * scale), f64::from(height * scale));
@@ -125,13 +132,14 @@ fn derive(
     // The `HAS_COLLISION` flag and the body agree: no collision lets the
     // body through blocks.
     body.collides = has_collision;
-    if floats.is_some() || kind.0.native.vex.is_some() {
+    if floats.is_some() || kind.0.native.vex.is_some() || flies || glides {
         // A float-navigating flyer has no gravity whatever its physics
         // says, and air drags it alike on every axis (BDS 1.26.51: a
         // ghast's motion kept 0.91 a tick on x, y and z, and so did a
         // bat's on x and z, its native vertical factor aside). The vex
         // class flies the same way with its walk navigation (`sweep.py
-        // vex`: 0.91 a tick on every axis).
+        // vex`: 0.91 a tick on every axis). Flyers with a path and gliders
+        // do too; provisional, none of BDS's is measured moving.
         body.gravity = 0.0;
         body.vertical_drag = LIVING_FRICTION_FACTOR * kind.0.native.flight_vertical_factor;
     }

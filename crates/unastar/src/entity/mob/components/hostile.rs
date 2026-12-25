@@ -398,7 +398,7 @@ fn compile_stomp_attack(b: body::BehaviorStompAttack) -> Result<MeleeAttackGoal,
 /// list is one entry with no filter and no distance limit, leaving only the
 /// goal's own `must_see` (measured: BDS zombie pigmen 12, 24 and 40 blocks
 /// from the player that hit them all took it as their target).
-fn retaliation_entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, HostileError> {
+pub(super) fn retaliation_entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, HostileError> {
     match types {
         EntityTypes::List(list) if list.is_empty() => {
             let any: MobDescriptor = serde_json::from_value(serde_json::json!({}))

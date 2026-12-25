@@ -8,6 +8,7 @@
 //! a TNT primed at tick t at t + 81 ([`Fuse`]).
 
 use bevy_ecs::prelude::*;
+use glam::DVec3;
 use jolyne::valentine::actor_data_i_ds as ids;
 use jolyne::valentine::actor_flags;
 
@@ -21,7 +22,8 @@ use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::state::Dead;
 use crate::entity::projectile::ProjectileFlight;
 use crate::server::game::explosion::{
-    Blast, BlastSource, Igniter, PRIMED_TNT, blast_centre, damage_centre, explode, in_water,
+    Blast, BlastSource, CREEPER_DAMAGE_HEIGHT, Igniter, PRIMED_TNT, blast_centre, damage_centre,
+    explode, in_water,
 };
 
 /// A lit fuse's actor, whether it is dead, and its spawn-tick state.
@@ -122,8 +124,11 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
         } else {
             blast_centre(feet, height)
         },
-        // Measured on TNT; a creeper's damage was never captured.
-        damage_centre: damage_centre(feet, height),
+        damage_centre: if at_feet {
+            feet + DVec3::Y * CREEPER_DAMAGE_HEIGHT
+        } else {
+            damage_centre(feet, height)
+        },
         power: config.power,
         source: Some(source),
         breaks_blocks: config.breaks_blocks && (!config.destroy_affected_by_griefing || griefing),
@@ -134,6 +139,7 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
         drop_chance,
         sound: config.sound.clone(),
     };
-    world.despawn(actor);
+    // It is there while it hurts: a player it kills is told what blew it up.
     explode(world, &blast);
+    world.despawn(actor);
 }

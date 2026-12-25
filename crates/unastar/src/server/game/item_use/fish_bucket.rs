@@ -8,7 +8,7 @@
 //! water goes where a water bucket's would, the mob spawns at the bottom
 //! centre of that block facing 0, and the sound plays at the player's feet:
 //! `bucket.empty.fish` for the fish, `bucket.empty.water` for the tadpole
-//! (and the axolotl).
+//! and the axolotl.
 //!
 //! Provisional, no capture shows a fish being taken: the filling sounds are
 //! the emptying ones' counterparts, the reach is the melee reach (without a
@@ -32,7 +32,8 @@ use crate::entity::mob::components::explode::Explode;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::constants::MELEE_REACH;
 use crate::entity::mob::interaction::naming::name_mob;
-use crate::entity::mob::persistence::{bucket_record, release_bucketed};
+use crate::entity::mob::leash;
+use crate::entity::mob::persistence::{Exchanged, bucket_record, release_bucketed};
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, spawn_mob};
 use crate::entity::systems::physics::collides_with_blocks;
@@ -190,6 +191,8 @@ pub fn take(world: &mut World, player: Entity, target: Entity) -> bool {
     }
     hand_over(world, player, slot, &held, stack);
     play(world, player, "fill", bucket);
+    // The lead it is on stays behind, whoever holds it.
+    leash::release(world, target, None);
     world.despawn(target);
     true
 }
@@ -232,7 +235,7 @@ pub fn empty(
     };
     let feet = cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
     if let Some(mob) = release(world, actor, stack, feet) {
-        world.entity_mut(mob).insert(Persistent);
+        world.entity_mut(mob).insert((Persistent, Exchanged));
         if let Some(name) = custom_name(stack) {
             name_mob(world, mob, &name, None);
         }

@@ -6,6 +6,7 @@
 pub mod actions;
 #[cfg(test)]
 mod bds_mooshroom;
+pub mod bribe;
 mod give;
 pub mod interact;
 pub mod leash;

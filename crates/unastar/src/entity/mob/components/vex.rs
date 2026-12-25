@@ -18,7 +18,7 @@ pub enum VexError {
     SuccessRate(f32),
     #[error("behavior.charge_attack min_distance {0} is negative")]
     MinDistance(f32),
-    #[error("damage_over_time time_between_hurt {0} is not a positive time")]
+    #[error("damage_over_time time_between_hurt {0} is not a time")]
     Interval(f32),
     #[error("damage_over_time damage_per_hurt {0} is not positive")]
     Damage(i32),
@@ -57,7 +57,9 @@ fn compile_charge_attack(b: body::BehaviorChargeAttack) -> Result<ChargeAttackGo
 }
 
 /// `minecraft:damage_over_time`: the mob hurts itself by `damage` every
-/// `interval_ticks` (`mob::combat::damage_over_time`).
+/// `interval_ticks` (`mob::combat::damage_over_time`). An authored time of 0
+/// (a dried out axolotl or dolphin) hurts every tick, so as often as the hurt
+/// timer lets; provisional, that rate is not measured.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DamageOverTime {
     pub damage: i32,
@@ -69,12 +71,12 @@ fn compile_damage_over_time(b: body::DamageOverTime) -> Result<DamageOverTime, V
         return Err(VexError::Damage(b.damage_per_hurt));
     }
     let ticks = (b.time_between_hurt * TICKS_PER_SECOND).round();
-    if !(ticks >= 1.0 && ticks <= u32::MAX as f32) {
+    if !(b.time_between_hurt >= 0.0 && ticks <= u32::MAX as f32) {
         return Err(VexError::Interval(b.time_between_hurt));
     }
     Ok(DamageOverTime {
         damage: b.damage_per_hurt,
-        interval_ticks: ticks as u32,
+        interval_ticks: (ticks as u32).max(1),
     })
 }
 

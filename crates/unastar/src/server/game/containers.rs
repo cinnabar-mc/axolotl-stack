@@ -5,7 +5,8 @@
 //!
 //! The chunk's block actor NBT stays the source of truth for persistence and
 //! chunk sends: every committed change re-encodes the actor
-//! ([`BlockContainer::encode`]) into the chunk and marks it dirty.
+//! ([`BlockContainer::encode`]) into the chunk and marks it dirty. The times
+//! of a burning furnace follow in steps ([`FURNACE_SAVE_EVERY`]).
 //! [`BlockContainers`] caches decoded actors of loaded chunks so ticks and
 //! windows do not decode NBT, and holds the runtime-only state BDS keeps
 //! outside the save: who views which container and the furnace values each
@@ -1437,6 +1438,13 @@ fn can_burn(world: &World, container: &BlockContainer) -> bool {
     output.count < result.max_stack_size()
 }
 
+/// A burning furnace is saved whenever its burn time left is a multiple of
+/// this, and with every change of its items or its flame: a chunk saved each
+/// tick of a smelt would never rest. A reload takes a smelt back by less than
+/// this, fuel and progress alike. Progress that runs back without a flame is
+/// saved at the same steps, at the latest when none is left.
+const FURNACE_SAVE_EVERY: i32 = 80;
+
 fn tick_furnace(world: &mut World, pos: IVec3, kind: ContainerKind) {
     let smelter = kind.smelter().expect("furnace kinds smelt");
     let cook = i32::from(smelter.cook_ticks);
@@ -1503,13 +1511,20 @@ fn tick_furnace(world: &mut World, pos: IVec3, kind: ContainerKind) {
     if furnace.furnace == snapshot.furnace && !slots_changed && was_lit == lit {
         return;
     }
+    let time = if lit {
+        furnace.furnace.lit_time
+    } else {
+        furnace.furnace.cook_time
+    };
     if let Some(mut live) = container_mut(world, pos) {
         *live = furnace;
     }
     if was_lit != lit {
         set_lit(world, pos, smelter, lit);
     }
-    save(world, pos);
+    if slots_changed || was_lit != lit || time % FURNACE_SAVE_EVERY == 0 {
+        save(world, pos);
+    }
     if slots_changed {
         refresh_viewers(world, pos, None);
     }

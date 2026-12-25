@@ -28,7 +28,7 @@ The generated file, the crate sample `crates/unastar/unastar.toml`, the workspac
 Evidence: crates/unastar/src/config/tests.rs (`generated_and_shipped_configs_load_with_the_same_safe_defaults`, runs with `java-worldgen`; `root_sample_is_a_copy_of_the_embedded_template`), unastar.toml, crates/unastar/unastar.toml
 
 ### Requirement: Unknown keys are rejected at every level
-Parsing SHALL reject any key not defined by the schema, in the root and in `[server]`, `[world]`, `[world.bounds]` (for each `mode`), `[world.generator]` (for each `kind`), `[players]`, `[[spawn_rules]]` and spawn `location`, with `ConfigError::Parse`. Unit variants (`mode = "infinite"`, `kind = "super_flat"`) MUST also reject stray options. The unsupported `[world.storage]` table MUST fail to parse.
+Parsing SHALL reject any key not defined by the schema, in the root and in `[server]`, `[world]`, `[world.bounds]` (for each `mode`), `[world.generator]` (for each `kind`), `[gameplay]`, `[autosave]`, `[players]`, `[[spawn_rules]]` and spawn `location`, with `ConfigError::Parse`. Unit variants (`mode = "infinite"`, `kind = "super_flat"`) MUST also reject stray options. The unsupported `[world.storage]` table MUST fail to parse.
 
 #### Scenario: Typos and stray options
 - **WHEN** a config contains `[server] online_mod = false`, `[world.bounds] mode = 'infinite'` with `radius_chunks = 2`, `[world.generator] kind = 'super_flat'` with `seed = 42`, or `[world.storage] data_dir = 'custom-worlds'`
@@ -143,3 +143,16 @@ Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::server_config`, `Una
 - **THEN** `UnastarServer::run` returns an error saying the world spawn is outside `world.bounds`
 
 Evidence: crates/unastar/src/server/connect.rs (`resolve_spawn_location`, tests `spawn_rules_are_evaluated_top_to_bottom`, `without_an_answering_rule_the_first_location_then_the_template_is_used`, `the_generated_spawn_is_inside_the_world_bounds` with `java-worldgen`), crates/unastar/src/server/runtime.rs (`run`), crates/unastar/src/world/generator/spawn.rs (test `the_spawn_search_stays_inside_the_world_bounds`), crates/unastar/src/config/mod.rs (`SpawnRule`, `SpawnLocation`, `PlayerDataStore`), crates/unastar/tests/spawn_bounds.rs (`startup_fails_when_the_world_spawn_is_outside_the_bounds`), crates/unastar/tests/persistence.rs (`disconnect_reconnect_restores_inventory_and_player_state`)
+
+### Requirement: Autosave settings
+`autosave.interval_seconds` (default 60; 0 turns the periodic save off) and `autosave.saves_per_tick` (default 4) SHALL reach the autosave unchanged. Validation MUST refuse `saves_per_tick = 0` with `ConfigError::Validation` naming the key. What they do is specified in `world-storage`; both values are unastar's, not BDS's.
+
+#### Scenario: Budget of nothing
+- **WHEN** `[autosave] saves_per_tick = 0` is loaded
+- **THEN** loading returns `ConfigError::Validation` naming `autosave.saves_per_tick`
+
+#### Scenario: Periodic save off
+- **WHEN** `[autosave] interval_seconds = 0` is loaded
+- **THEN** no pass starts by itself; `/save hold` and `/save resume` still run theirs
+
+Evidence: crates/unastar/src/config/mod.rs (`AutosaveConfig`, `UnastarConfig::validate`), crates/unastar/src/server/autosave.rs (`Autosave::new`), crates/unastar/src/config/tests.rs (`autosave_settings_load_and_need_a_budget`), crates/unastar/src/server/autosave/tests.rs (`without_an_interval_only_a_hold_and_a_resume_save`)

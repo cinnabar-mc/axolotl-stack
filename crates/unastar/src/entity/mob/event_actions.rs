@@ -1,5 +1,6 @@
 //! The actions of a mob's events besides group changes, properties and
-//! triggers: `play_sound`, `drop_item` and `emit_vibration`; and the events a
+//! triggers: `play_sound`, `emit_particle`, `reset_target`, `drop_item`,
+//! `execute_event_on_home_block` and `emit_vibration`; and the events a
 //! definition fires on the block of the event ([`BlockEvent`]). Each is
 //! compiled with its archetype, so a definition with an action the runtime
 //! cannot do does not spawn.
@@ -14,8 +15,11 @@ use thiserror::Error;
 use unastar_data::actor_components::body::EquipmentSlot;
 use unastar_rules::event::EventAction;
 
+use super::ai::drop_target;
+use super::constants::{CREAKING_CRUMBLE_PARTICLE, PROJECTILE_PARTICLE_LEVEL_EVENT};
 use super::gear::{GearSlot, drop_slot};
-use super::net::sound::{body_centre, play_level_sound};
+use super::net::sound::{body_centre, level_event, play_level_sound};
+use crate::server::game::creaking_heart::{self, HeartEvent};
 use crate::server::game::golem_statue;
 
 /// Why an event action cannot be compiled.
@@ -29,6 +33,10 @@ pub enum ActionError {
         #[source]
         source: serde_json::Error,
     },
+    #[error("particle {0:?} is not implemented")]
+    Particle(String),
+    #[error("home block event {0:?} is not implemented")]
+    HomeEvent(String),
     #[error("drop_item from the body armour slot is not implemented")]
     BodySlot,
 }
@@ -41,6 +49,10 @@ pub enum MobAction {
     Vibration,
     /// A level sound at the middle of the mob.
     Sound(Arc<str>),
+    /// A particle, by its number, at the middle of the mob.
+    Particle(i32),
+    ResetTarget,
+    HomeBlock(HeartEvent),
     /// What the mob holds or wears in the slot falls to the ground.
     DropItem(GearSlot),
 }
@@ -49,6 +61,18 @@ pub enum MobAction {
 #[serde(deny_unknown_fields)]
 struct SoundBody {
     sound: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ParticleBody {
+    particle: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HomeBody {
+    event: String,
 }
 
 #[derive(Deserialize)]
@@ -74,6 +98,19 @@ impl MobAction {
             EventAction::PlaySound => {
                 Self::Sound(Arc::from(body::<SoundBody>(action, value)?.sound))
             }
+            EventAction::EmitParticle => {
+                let ParticleBody { particle } = body(action, value)?;
+                match particle.as_str() {
+                    "creakingcrumble" => Self::Particle(CREAKING_CRUMBLE_PARTICLE),
+                    _ => return Err(ActionError::Particle(particle)),
+                }
+            }
+            EventAction::ResetTarget => Self::ResetTarget,
+            EventAction::ExecuteEventOnHomeBlock => {
+                let HomeBody { event } = body(action, value)?;
+                let known = HeartEvent::from_name(&event);
+                Self::HomeBlock(known.ok_or(ActionError::HomeEvent(event))?)
+            }
             EventAction::DropItem => {
                 let SlotBody { slot } = body(action, value)?;
                 Self::DropItem(GearSlot::from_body(slot).ok_or(ActionError::BodySlot)?)
@@ -91,6 +128,13 @@ impl MobAction {
                     play_level_sound(world, Some(mob), centre, sound, -1);
                 }
             }
+            Self::Particle(particle) => {
+                if let Some(centre) = body_centre(world, mob) {
+                    level_event(world, centre, PROJECTILE_PARTICLE_LEVEL_EVENT, *particle);
+                }
+            }
+            Self::ResetTarget => drop_target(world, mob),
+            Self::HomeBlock(event) => creaking_heart::home_event(world, mob, *event),
             Self::DropItem(slot) => drop_slot(world, mob, *slot, 0.0),
         }
     }

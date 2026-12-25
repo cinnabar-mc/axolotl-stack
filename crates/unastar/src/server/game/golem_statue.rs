@@ -30,7 +30,7 @@ use crate::entity::components::Rotation;
 use crate::entity::mob::components::SelfEvent;
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::interaction::naming::name_mob;
-use crate::entity::mob::persistence::{bucket_record, release_bucketed};
+use crate::entity::mob::persistence::{bucket_record, mark_exchanged, release_bucketed};
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
@@ -248,6 +248,8 @@ pub(super) fn revive(world: &mut World, pos: IVec3) -> bool {
             }
         },
     };
+    // It took the place of a block: both are saved in one tick.
+    mark_exchanged(world, golem);
     if let Some(mut rotation) = world.get_mut::<Rotation>(golem) {
         rotation.yaw = yaw;
         rotation.head_yaw = yaw;

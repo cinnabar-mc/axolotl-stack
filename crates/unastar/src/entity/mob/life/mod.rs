@@ -9,7 +9,8 @@
 //! piglin's guarded blocks ([`block_sensor`]) and hunt celebrations
 //! ([`celebrate`]), what the wild animals save ([`wild_records`]), who owns a
 //! tamed mob ([`pets`]), whom a fox trusts ([`trust`]) and what it does when
-//! ([`scheduler`]).
+//! ([`scheduler`]), the bee's pollination ([`grows_crop`]), where a mob
+//! belongs ([`home`]) and mobs that go at once ([`instant_despawn`]).
 
 pub mod ageing;
 pub mod anger;
@@ -18,15 +19,19 @@ pub mod block_sensor;
 pub mod breeding;
 pub mod celebrate;
 pub mod despawn;
+pub mod drying;
 pub mod entity_sensor;
 pub mod equipment_events;
 pub mod genetics;
+pub mod grows_crop;
+pub mod home;
 pub mod infested;
 pub mod instant_despawn;
 pub mod looked_at;
 pub mod pets;
 pub mod scheduler;
 pub mod sensors;
+pub mod shore_records;
 pub mod spawn_entity;
 pub mod split;
 pub mod teleport;

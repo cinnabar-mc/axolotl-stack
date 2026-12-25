@@ -794,6 +794,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
                 super::block_actors::placed(world, *entity, other);
             }
             super::golems::block_placed(world, pos);
+            super::wither::block_placed(world, pos);
             if world.get::<crate::entity::components::GameMode>(*entity)
                 == Some(&crate::entity::components::GameMode::Survival)
             {
@@ -1030,7 +1031,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
 
     // A container hands its contents over before its actor goes with the block.
     let broken = super::containers::breaking(world, IVec3::new(x, y, z));
-    let held = super::utility::breaking(world, IVec3::new(x, y, z));
+    let mut held = super::utility::breaking(world, IVec3::new(x, y, z));
 
     // Air takes its place, or the water it stood in.
     let layer = layer_at(world, IVec3::new(x, y, z)).unwrap_or(*blocks::AIR);
@@ -1102,6 +1103,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
             .is_some_and(|mode| mode.instant_break())
     {
         let tool = held_item(world, breaking_player);
+        held.broken_with(world, tool.as_ref());
         if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
             super::block_drops::drop_block_items_as(
                 world,
@@ -1117,7 +1119,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
             original_block_id,
             tool.as_ref(),
         );
-        crate::entity::mob::life::infested::broken_by_player(
+        crate::entity::mob::life::infested::broken(
             world,
             IVec3::new(x, y, z),
             original_block_id,
@@ -1559,6 +1561,7 @@ fn placement_upper(
 /// change causes (neighbour-dependent states, unsupported neighbours; see
 /// [`super::block_update`]).
 pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, place_sound: bool) {
+    let block_runtime_id = super::liquids::soaked_state(world, pos, block_runtime_id);
     write_block(world, pos, block_runtime_id, place_sound);
     super::block_update::world_changed(world, pos, true);
 }
@@ -1570,6 +1573,7 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
 /// water itself; `tools/bds-sweep/scripts/liquid-layer-writes.txt`). Water a
 /// block brings into a dry place is sent: the client cannot know of it.
 pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_id: u32) {
+    let block_runtime_id = super::liquids::soaked_state(world, pos, block_runtime_id);
     let was_dry = world
         .get_resource::<super::types::BlockRegistryResource>()
         .is_some_and(|registry| {
@@ -1800,6 +1804,8 @@ pub(crate) fn store_layer(world: &mut World, pos: IVec3, state: u32) -> Option<E
     let block = data.inner.get_block(x, y, z);
     data.inner.set_block_layers(x, y, z, block, Some(state));
     if let Some(mut flags) = world.get_mut::<crate::world::ecs::ChunkStateFlags>(chunk) {
+        // No `BlockChanged` marks the chunk for saving: the block is the same.
+        flags.mark_dirty();
         flags.mark_needs_rebroadcast();
     }
     Some(chunk)
@@ -1908,10 +1914,18 @@ pub(super) fn break_particles(world: &World, pos: IVec3, state: u32) {
     }
 }
 
+/// What the block `state` leaves beside its drops where a command's `destroy`
+/// or an explosion took it from `pos`: its experience and its silverfish.
+pub(crate) fn destroyed(world: &mut World, pos: IVec3, state: u32) {
+    super::block_drops::drop_destroyed_experience(world, pos, state);
+    crate::entity::mob::life::infested::broken(world, pos, state, None);
+}
+
 /// Break the block at `pos` without a breaker, as `/setblock … destroy` and
 /// `/fill … destroy` do: viewers see the break particles, the block becomes
 /// air, and its tool-less drops and any container contents fall as items
-/// (BDS's order: `LevelEvent` 2001, `UpdateBlock`, `AddItemActor`).
+/// (BDS's order: `LevelEvent` 2001, `UpdateBlock`, `AddItemActor`). Ore gives
+/// its experience and an infested block its silverfish.
 pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
     let Some(original) = block_at(world, (pos.x, pos.y, pos.z)) else {
         return;
@@ -1926,6 +1940,7 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
     if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
         super::block_drops::drop_block_items_as(world, pos, original, None, held.own.as_ref());
     }
+    destroyed(world, pos, original);
     if let Some(broken) = broken {
         super::containers::drop_contents(world, pos, broken);
     }
@@ -1936,6 +1951,8 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
 
 #[cfg(test)]
 mod breaking_tests;
+#[cfg(test)]
+mod destroyed_tests;
 #[cfg(test)]
 mod infested_tests;
 #[cfg(test)]

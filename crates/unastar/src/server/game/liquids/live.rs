@@ -227,6 +227,42 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3) {
     flush(world);
 }
 
+/// Concrete powder at `pos` that no change has reached yet hardens when water
+/// is above or beside it.
+pub(crate) fn soak_powder(world: &mut World, pos: IVec3) {
+    with_engine(world, |liquids, live| liquids.soak(live, pos));
+    flush(world);
+}
+
+/// What `state` is once it is set at `pos`: concrete powder beside water is
+/// concrete from the start, and clients never hear of the powder (BDS 1.26.51,
+/// the packets of `liquids_powder_place.json`).
+pub(crate) fn soaked_state(world: &mut World, pos: IVec3, state: u32) -> u32 {
+    with_engine(world, |liquids, live| liquids.soaks(live, pos, state))
+        .flatten()
+        .unwrap_or(state)
+}
+
+/// The concrete the falling powder `state` becomes at `pos`, if it stops there
+/// ([`Liquids::stops_in`]).
+pub(crate) fn stops_falling(world: &mut World, pos: IVec3, state: u32) -> Option<u32> {
+    with_engine(world, |liquids, live| liquids.stops_in(live, pos, state)).flatten()
+}
+
+/// Run `ask` on the engine, if there is one and it is not running itself.
+fn with_engine<R>(
+    world: &mut World,
+    ask: impl FnOnce(&mut Liquids, &mut Live<'_>) -> R,
+) -> Option<R> {
+    if !registry_ready(world) || !world.contains_resource::<Liquids>() {
+        return None;
+    }
+    Some(
+        world
+            .resource_scope(|world, mut liquids: Mut<Liquids>| ask(&mut liquids, &mut Live(world))),
+    )
+}
+
 /// What a filled bucket does at `pos` (the block the liquid goes into):
 /// water goes into the liquid layer of a block that holds water; otherwise
 /// the source replaces air, a liquid, or a block the liquid would break.
