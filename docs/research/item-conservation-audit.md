@@ -99,6 +99,7 @@ gave, 0 if it is empty, and the request's own if the request changed it before. 
 | `cursor`, `armor`, `offhand` | the same | `grindstone`, `grindstone-more` | grindstone input, additional |
 | `grid` | crafting input | `enchanting`, `lapis` | enchanting input, material |
 | `chest`, `barrel`, `shulker` | level entity, barrel, shulker box | `created` | created output |
+| `bundle` | the inside of the first bundle on the screen (dynamic container with its id) | | |
 
 ### What BDS's half needs
 

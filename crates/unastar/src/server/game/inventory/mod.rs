@@ -6,6 +6,7 @@
 //! InventoryTransaction packets.
 
 pub(crate) mod actor_pick;
+pub mod bundles;
 pub mod containers;
 #[cfg(test)]
 mod creative_tests;
@@ -351,7 +352,7 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
 
 /// Whether `entity` has what [`spawn_item_drop`](crate::entity::spawn_item_drop)
 /// needs of a thrower.
-fn can_throw(world: &World, entity: Entity) -> bool {
+pub(in crate::server::game) fn can_throw(world: &World, entity: Entity) -> bool {
     world
         .get::<crate::entity::components::Rotation>(entity)
         .is_some()
@@ -359,7 +360,12 @@ fn can_throw(world: &World, entity: Entity) -> bool {
 }
 
 /// Throw stacks an inventory change took from `entity`, which [`can_throw`].
-fn throw(world: &mut World, entity: Entity, position: Option<glam::DVec3>, stacks: Vec<ItemStack>) {
+pub(in crate::server::game) fn throw(
+    world: &mut World,
+    entity: Entity,
+    position: Option<glam::DVec3>,
+    stacks: Vec<ItemStack>,
+) {
     for stack in stacks {
         let spawned = crate::entity::item_drop::spawn_item_drop(
             world,

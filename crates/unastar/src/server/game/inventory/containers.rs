@@ -16,6 +16,8 @@ pub enum Store {
     /// The open container block's slots (both halves of a double chest, or
     /// the player's ender chest), or the open mount's.
     Block,
+    /// The slots in the bundle with this stack network ID.
+    Bundle(i32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +40,9 @@ pub enum SlotKind {
     BrewingFuel,
     /// Shulker box slot: anything but a shulker box.
     ShulkerBox,
+    /// A slot in a bundle: what it takes, the bundle decides
+    /// (`item::bundle`, asked by the engine).
+    Bundle,
     /// A mount's slot, of this many: what it takes, the mount decides
     /// (`mob::mounts::screen::MountSlots`, asked by the engine).
     Mount {
@@ -73,7 +78,7 @@ impl ContainerRule {
             SlotKind::Plain => true,
             SlotKind::Armor => equipment::accepts_armour(stack, usize::from(requested)),
             SlotKind::Offhand => requested == 1 && equipment::allows_offhand(stack),
-            SlotKind::CreatedOutput | SlotKind::Mount { .. } => false,
+            SlotKind::CreatedOutput | SlotKind::Bundle | SlotKind::Mount { .. } => false,
             // An empty bucket has no burn time; a furnace leaves it behind
             // after lava, from where it can only be taken.
             SlotKind::FurnaceFuel => crate::block_entity::burn_ticks(stack, 200) > 0,

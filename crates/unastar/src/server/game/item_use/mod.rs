@@ -10,6 +10,7 @@
 //! has in the selected hotbar slot; the client's item description is not
 //! trusted.
 
+mod bundle;
 pub mod fish_bucket;
 pub mod fishing;
 pub mod food;
@@ -81,6 +82,8 @@ pub enum UseKind {
     EnderEye,
     /// The fishing rod: cast the hook, or reel it in ([`fishing::use_rod`]).
     Fish,
+    /// A bundle: throw what went in last ([`bundle::empty`]).
+    Empty,
 }
 
 /// How an item is used in the air, from its data.
@@ -102,6 +105,9 @@ pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<Us
         "minecraft:firework_rocket" => return Some(UseKind::Rocket),
         "minecraft:ender_eye" => return Some(UseKind::EnderEye),
         _ => {}
+    }
+    if crate::item::bundle::is_bundle(stack) {
+        return Some(UseKind::Empty);
     }
     if fishing::is_rod(stack) {
         return Some(UseKind::Fish);
@@ -308,6 +314,7 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
         }
         (Some(UseKind::Throw), UseRequest::UseAir, _) => ranged::throw(world, player),
         (Some(UseKind::Fish), UseRequest::UseAir, _) => fishing::use_rod(world, player, &stack),
+        (Some(UseKind::Empty), UseRequest::UseAir, _) => bundle::empty(world, player, slot, &stack),
         (Some(UseKind::OpenBook), UseRequest::UseAir, _) => {
             super::books::open(world, player, slot, &stack)
         }

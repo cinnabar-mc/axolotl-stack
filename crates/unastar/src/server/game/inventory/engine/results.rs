@@ -159,6 +159,7 @@ impl Request<'_, '_> {
             .resolve(source)
             .ok_or(Status::Consumeditemoutofallowedslotrange)?;
         let key = slot.key.ok_or(Status::Consumeditemoutofallowedslotrange)?;
+        self.settle(&slot)?;
         let from = self.stack(&slot).clone();
         if from.is_empty() || !self.net_id_matches(source.net_id_variant, &slot) {
             return Err(Status::Mismatchslotexpectedconsumeditemnetidvariant);
@@ -172,9 +173,10 @@ impl Request<'_, '_> {
         };
         let net_id = book.net_id;
         if crafting.keeps_data_of(net_id, &from)
-            && book.paid.iter().any(|paid| {
-                crafting.keeps_data_of(net_id, paid) && paid.user_data() != from.user_data()
-            })
+            && book
+                .paid
+                .iter()
+                .any(|paid| crafting.keeps_data_of(net_id, paid) && paid.nbt() != from.nbt())
         {
             return Err(Status::Mismatchslotexpectedconsumeditem);
         }

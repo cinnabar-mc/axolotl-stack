@@ -18,7 +18,7 @@ use jolyne::valentine::{
 };
 use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, tag};
 
-use super::{CONTAINERS, MAIN, Room, Slot, slot, take};
+use super::{CONTAINERS, MAIN, Room, Slot, bundled, slot, take};
 use crate::item::ItemStack;
 use crate::server::game::inventory::stations::enchanting::PlayerEnchanting;
 use crate::server::game::inventory::test_support::recipe_id;
@@ -27,6 +27,8 @@ use crate::server::game::inventory::test_support::recipe_id;
 #[derive(Clone, Copy)]
 struct Named {
     name: Name,
+    /// The bundle it is in.
+    bundle: Option<i32>,
     slot: u8,
     id: i32,
     /// Where [`Sheet::slots`] has it; nowhere for one that is not on the screen.
@@ -35,7 +37,7 @@ struct Named {
 
 impl Named {
     fn info(self) -> ItemStackRequestCerealSlotInfoData {
-        slot(self.name, self.slot, self.id)
+        bundled(self.bundle, slot(self.name, self.slot, self.id))
     }
 }
 
@@ -82,6 +84,7 @@ impl Sheet {
             let nowhere = |name, id| {
                 Some(Named {
                     name,
+                    bundle: None,
                     slot: number,
                     id: made_up.unwrap_or(id),
                     at: None,
@@ -107,6 +110,7 @@ impl Sheet {
         };
         Some(Named {
             name: slot.name,
+            bundle: slot.bundle,
             slot: slot.slot,
             id: made_up.unwrap_or(id),
             at,

@@ -481,20 +481,42 @@ impl Room {
                     Store::Offhand => Some(offhand),
                     Store::Ui => ui.item(index),
                     Store::Block => block.as_ref().and_then(|block| block.item(index)),
+                    Store::Bundle(_) => None,
                 };
                 slots.push(Slot {
                     name,
+                    bundle: None,
                     slot,
                     stack: stack.cloned().unwrap_or_default(),
                 });
             }
         }
+        let ids = world.get::<super::RequestIdAssignments>(player).unwrap();
+        let mut inside = Vec::new();
+        for slot in slots
+            .iter()
+            .filter(|slot| slot.name != Name::Hotbarcontainer)
+        {
+            let bundled = ids.bundles.inside(&slot.stack).unwrap_or_default();
+            inside.extend(
+                bundled
+                    .iter()
+                    .zip(0..BUNDLE_SLOTS)
+                    .map(|(stack, number)| Slot {
+                        name: Name::Dynamiccontainer,
+                        bundle: Some(slot.stack.net_id),
+                        slot: number,
+                        stack: stack.clone(),
+                    }),
+            );
+        }
+        slots.extend(inside);
         slots
     }
 }
 
 /// The containers the room's screens have, by their names in a list of steps.
-const CONTAINERS: [(&str, Name); 19] = [
+const CONTAINERS: [(&str, Name); 20] = [
     ("inv", MAIN),
     ("hotbar", Name::Hotbarcontainer),
     ("inventory", Name::Inventorycontainer),
@@ -514,7 +536,11 @@ const CONTAINERS: [(&str, Name); 19] = [
     ("grindstone-more", Name::Grindstoneadditionalcontainer),
     ("enchanting", Name::Enchantinginputcontainer),
     ("lapis", Name::Enchantingmaterialcontainer),
+    // The first bundle the screen shows.
+    ("bundle", Name::Dynamiccontainer),
 ];
+/// The slots of a bundle the play uses.
+const BUNDLE_SLOTS: u8 = 6;
 /// The player's hotbar and inventory in one.
 const MAIN: Name = Name::Combinedhotbarandinventorycontainer;
 
@@ -522,6 +548,8 @@ const MAIN: Name = Name::Combinedhotbarandinventorycontainer;
 #[derive(Clone)]
 struct Slot {
     name: Name,
+    /// The bundle it is in.
+    bundle: Option<i32>,
     slot: u8,
     stack: ItemStack,
 }
@@ -529,8 +557,17 @@ struct Slot {
 impl Slot {
     /// The slot under the stack ID the server gave what is in it.
     fn info(&self) -> ItemStackRequestCerealSlotInfoData {
-        slot(self.name, self.slot, self.stack.net_id)
+        bundled(self.bundle, slot(self.name, self.slot, self.stack.net_id))
     }
+}
+
+/// `info` as a slot in the bundle with the stack ID `bundle`.
+fn bundled(
+    bundle: Option<i32>,
+    mut info: ItemStackRequestCerealSlotInfoData,
+) -> ItemStackRequestCerealSlotInfoData {
+    info.fullcontainername.dynamic_id = bundle.map(|id| id as u32);
+    info
 }
 
 fn slot(container_name: Name, slot: u8, net_id_variant: i32) -> ItemStackRequestCerealSlotInfoData {

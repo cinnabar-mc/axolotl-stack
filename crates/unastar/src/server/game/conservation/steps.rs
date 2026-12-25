@@ -340,7 +340,7 @@ static BEASTS: [Beast; 9] = [
 ];
 
 /// What players are given: item, how many, data value.
-static SUPPLIES: [(&str, u8, u8); 27] = [
+static SUPPLIES: [(&str, u8, u8); 28] = [
     ("oak_log", 8, 0),
     ("oak_planks", 16, 0),
     ("stick", 8, 0),
@@ -362,6 +362,7 @@ static SUPPLIES: [(&str, u8, u8); 27] = [
     ("frame", 2, 0),
     ("dandelion", 3, 0),
     ("undyed_shulker_box", 1, 0),
+    ("bundle", 1, 0),
     ("red_dye", 4, 0),
     ("diamond_sword", 1, 0),
     ("lapis_lazuli", 16, 0),
@@ -411,8 +412,11 @@ static RECIPES: [Recipe; 5] = [
     recipe("gold_ingot_from_nuggets", "gold_nugget", 9, 1),
 ];
 
-/// Dyes a shulker box with whatever it holds.
-const DYE_BOX: &str = "shulkerBox_shulker_box_color_dye_1_0";
+/// Dyes a shulker box or a bundle with whatever it holds: recipe and item.
+static DYES: [(&str, &str); 2] = [
+    ("shulkerBox_shulker_box_color_dye_1_0", "undyed_shulker_box"),
+    ("bundle_dye_1", "bundle"),
+];
 
 /// Steps from one round of putting back what the play used up to the next.
 const ROUND: u32 = 40;
@@ -871,6 +875,9 @@ impl Writer<'_> {
             let action = *self.rng.pick(&["use", "use", "finish-use", "let-go"]);
             return self.act(who, None, action);
         }
+        if self.rng.chance(20) {
+            return self.with(who, &["bundle"], None, "use");
+        }
         if self.rng.chance(50) {
             let hurt = format!("run /damage {} 12 magic", NAMES[who]);
             self.later(1, who, None, hurt);
@@ -904,6 +911,7 @@ impl Writer<'_> {
             45..48 => ("armor", 0, 4),
             48..50 => ("offhand", 1, 1),
             50..52 => *self.rng.pick(ELSEWHERE),
+            52..60 => ("bundle", 0, 6),
             _ if window.is_empty() => MAIN,
             // What is left in the grid is in the way of every craft.
             _ if window[0].0 == "grid" && self.rng.chance(70) => MAIN,
@@ -1042,7 +1050,8 @@ impl Writer<'_> {
         self.act(who, None, format!("request {}", parts.join(" ; ")));
     }
 
-    /// Craft from the recipe book, half of the time dyeing one or two boxes:
+    /// Craft from the recipe book, half of the time dyeing one or two boxes or
+    /// bundles:
     /// the ingredients come from anywhere, in one or more parts.
     fn craft_from_book(&mut self, who: usize, cells: u8) {
         let recipe = self.rng.pick(&RECIPES);
@@ -1053,9 +1062,10 @@ impl Writer<'_> {
         let crafts = 1 + self.rng.below(2);
         let mut parts = Vec::new();
         if dye {
-            parts.push(format!("book {DYE_BOX} {crafts}"));
+            let (id, item) = *self.rng.pick(&DYES);
+            parts.push(format!("book {id} {crafts}"));
             for _ in 0..crafts {
-                parts.push("consume 1 first:minecraft:undyed_shulker_box".to_owned());
+                parts.push(format!("consume 1 first:minecraft:{item}"));
             }
             parts.push(format!("consume {crafts} first:minecraft:red_dye"));
             for _ in 0..crafts {
