@@ -17,7 +17,7 @@
 //! - The choice is in the block actor (`primary`, `secondary`), so it is saved
 //!   with the chunk.
 //!
-//! Measured on BDS 1.26.51 (`docs/research/differences-found.md`): the powers a
+//! Measured on BDS 1.26.51 (`docs/research/technical-bds-1.26.51.md`): the powers a
 //! payment is taken for, how long they last, the reach to the four sides and
 //! what cuts the beam. How far below a beacon reaches is public reference
 //! (Minecraft Wiki "Beacon").

@@ -46,7 +46,6 @@ const scene = (name, ticks, { shield, back, build, at = {}, each }) => {
         }
       }
       follow(c, 'player', who);
-      if (shield) c.change('shield worn', who.getComponent('minecraft:equippable').getEquipment('Offhand')?.getComponent('minecraft:durability').damage ?? 'gone');
       const v = who.getVelocity();
       c.change('player speed', [v.x, v.y, v.z].map(round));
     },

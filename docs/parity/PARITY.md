@@ -1275,6 +1275,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - how catalysts spread it (minecraft:sculk_catalyst): `minecraft:sculk`, `minecraft:sculk_vein`
 - how charge wanders, what it costs and which blocks turn into sculk (Java Edition): `minecraft:sculk_catalyst`
 - ice melts to water in a block light over 11 less the 3 it takes itself (Java Edition): `minecraft:ice`
+- it attacks monsters in water or rain within 8 blocks (Minecraft Wiki; BDS struck two in water at 3 and 4 blocks): `minecraft:conduit`
 - it blooms for 8 ticks (Java Edition): `minecraft:sculk_catalyst`
 - it crafts 4 ticks after power and shows it for 6: `minecraft:crafter`
 - it does not open while a block is in the half block its lid opens into (Java Edition): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
@@ -1386,10 +1387,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - who is no player goes when its feet are in the block: `minecraft:end_gateway`
 - who rides goes nowhere, nor does who is ridden: `minecraft:end_portal`
 - with a player within 32 blocks it calls its creaking within 16 blocks across and 8 up or down, five tries a look: `minecraft:creaking_heart`
-- with all 42 it deals 4 magic damage every 40 ticks to a monster in water or rain within 8 blocks (Minecraft Wiki); that it takes the nearest is ours: `minecraft:conduit`
 - with an empty liquid layer it stands in water where still water would stand without it, under a source or between two: worlds of the Bedrock-style generator: `minecraft:brain_coral`, `minecraft:bubble_coral`, `minecraft:fire_coral`, `minecraft:horn_coral`, `minecraft:tube_coral`
 - without power it halves a cart's speed each tick, and stops it below 0.03: `minecraft:golden_rail`
-- works in 3 x 3 x 3 cells of water with 16 to 42 prismarine blocks or sea lanterns in its rings; every 7 give 16 blocks of reach; players there in water or rain get conduit power for 13 seconds every 40 ticks (Minecraft Wiki): `minecraft:conduit`
 - zombified piglins come out in the Overworld only, 1, 2 or 3 in 2000 random ticks by difficulty (Java Edition): `minecraft:portal`
 
 ## Items
