@@ -296,11 +296,16 @@ impl Harness {
     /// Route `packet` from the player's client as the network task does:
     /// encoded, then decoded as a borrowed packet.
     fn route(&mut self, packet: impl Into<McpePacket>) {
+        self.route_as(SESSION, packet);
+    }
+
+    /// [`Self::route`] for the client of another player.
+    fn route_as(&mut self, session: u64, packet: impl Into<McpePacket>) {
         let packet: McpePacket = packet.into();
         let mut buf = BytesMut::new();
         packet.data.encode_inner(&mut buf, 0, 0).unwrap();
         let borrowed = BorrowedMcpePacket::decode_inner(&mut buf.freeze()).unwrap();
-        self.server.route_packet(SESSION, McpePacketArgs, borrowed);
+        self.server.route_packet(session, McpePacketArgs, borrowed);
     }
 
     /// Put the player (and the server's copy of it) at `feet`, at rest.
