@@ -320,7 +320,7 @@ fn come_back(recording: &str, count: usize, first: [usize; 3], native: bool) {
         .iter()
         .flat_map(|(key, parts)| {
             let parts = parts.as_object().unwrap().iter();
-            parts.map(|(part, record)| (format!("{key}_{part}").into_bytes(), bytes(record)))
+            parts.map(move |(part, record)| (format!("{key}_{part}").into_bytes(), bytes(record)))
         })
         .collect();
     let mut a = village(64, WORK);
