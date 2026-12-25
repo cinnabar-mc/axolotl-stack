@@ -39,9 +39,10 @@ pub enum RecipeOrigin {
     Multi(usize),
 }
 
+#[derive(Clone)]
 pub struct CraftingCatalog {
     packet: Arc<CraftingDataPacket>,
-    origins: Vec<RecipeOrigin>,
+    origins: Arc<[RecipeOrigin]>,
 }
 
 impl CraftingCatalog {
@@ -256,7 +257,7 @@ impl CraftingCatalog {
         }
         Ok(Self {
             packet: Arc::new(packet),
-            origins,
+            origins: origins.into(),
         })
     }
 
