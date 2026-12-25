@@ -280,8 +280,14 @@ tick 62, 122 and 182, the second and third time with the charge of 5 or 6 inputs
 **A caravan** [`caravan`: twelve grown llamas, the first on a player's lead, two sessions] is ten llamas long (`entity_count`), the led one included; the other two stayed where they were. The
 row stands 2 blocks apart (1.9 to 2.2), and mostly 2.4 to 2.9 while it walks with the player; the led llama stays 7.4 to 7.9 behind. Nobody joins in the order they stood in.
 
+**A llama's slots** [`llama_chest`: tame llamas of strength 1, 3 and 5 with a rider that opens the screen, two sessions]. The container has 16 slots at every strength. Slot 0
+(`HorseEquipContainer`) takes a carpet and nothing else, a saddle neither; without a chest nothing goes into the others. With one, slots 1 to 3 × strength (`LevelEntityContainer`) take
+anything, and slot 3 × strength + 1 is refused. The rider is sent `UpdateEquip` (type 12, `size` 0) with one entry, slot 0 and the carpet, and an `InventoryContent` of 2 slots without a chest and
+of **2 + 3 × strength** with one, the last of which nobody can use. A refused place is answered `Cannotplaceitem`. (The first `UpdateEquip` of a server also has `Aux` 32767 in the
+accepted item, the later ones do not.)
+
 Ours (`entity/mob/mounts/steer.rs`): the share is `0.4 + 0.5 × charge / 90`, counts one input more, and stays full however long the key is held; a key held during the rest charges as well.
-Caravans agree.
+Caravans and what a llama's slots take agree. Ours sends all of a llama's slots in the `InventoryContent`, BDS 2 or 2 + 3 × strength.
 
 ## R1. Two pistons, one gap
 

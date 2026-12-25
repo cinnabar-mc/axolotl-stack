@@ -121,6 +121,22 @@ for sink in SINKS:
             [idle(5), *circle(long, pitch), idle(landing(8.3) + AFTER)], events=[{'after': 5 + long, 'command': TAKE}])
 add('stop_claimed', 'Glide level in a circle, then claim to have closed the elytra.', round(sum(glide(0, 20)) + 3.3, 1),
     [idle(5), *circle(20, 0), idle(30)], events=[{'after': 25, 'press': ['stopgliding']}])
+# The jump key in a glide: a game client closes and opens its elytra with a press of it.
+JUMP = {'ticks': 1, 'jump': True}
+HIGH = round(sum(glide(0, 20)) + 14.3, 1)
+for name, description, keys, press in (
+    ('stop_jump', 'then press jump for one input, claiming nothing', [JUMP, idle(30)], {}),
+    ('stop_jump_claimed', 'then press jump for one input and claim StopGliding with it', [JUMP, idle(30)], {25: 'stopgliding'}),
+    ('stop_jump_held', 'then hold jump for ten inputs', [{'ticks': 10, 'jump': True}, idle(20)], {}),
+    ('stop_jump_held_claimed', 'then hold jump for ten inputs and claim StopGliding with the first', [{'ticks': 10, 'jump': True}, idle(20)], {25: 'stopgliding'}),
+    ('stop_jump_twice', 'then press jump twice, five inputs apart, claiming nothing', [JUMP, idle(5), JUMP, idle(25)], {}),
+    ('stop_jump_reopen', 'then press jump and claim StopGliding, and five inputs later press it and claim StartGliding',
+     [JUMP, idle(5), {'ticks': 1, 'glide': True}, idle(25)], {25: 'stopgliding', 31: 'startgliding'}),
+):
+    add(name, f'Glide level in a circle, {description}.', HIGH, [idle(5), *circle(20, 0), *keys], events=[{'after': after, 'press': [flag]} for after, flag in press.items()])
+add('open_held', 'Open the elytra with the jump and hold the key for 15 inputs more.', HIGH, [idle(5), {'ticks': 1, 'glide': True}, {'ticks': 15, 'jump': True}, idle(25)])
+add('open_jump_only', 'Press jump in the air without claiming StartGliding.', HIGH, [idle(5), JUMP, idle(30)])
+add('open_claim_only', 'Claim StartGliding in the air without the jump key.', HIGH, [idle(5), idle(1), idle(30)], events=[{'after': 5, 'press': ['startgliding']}])
 # What was counted before the elytra opened.
 for pitch, ticks in ((0, 4), (0, 8), (0, 12), (0, 20), (0, 40), (50, 10)):
     first = landing(12)
@@ -148,6 +164,7 @@ for after in (0, 1, 2, 3, 5, 8):
 
 # --- Pitches outside -90 to 90 ----------------------------------------------------------------------
 POOL = [{'from': [-4, 100, 2], 'to': [4, 105, 29], 'block': {'name': 'minecraft:glass'}}, {'from': [-3, 100, 3], 'to': [3, 105, 28], 'block': {'name': 'minecraft:water'}}]
+# BDS throws an input whose pitch is no number away and tells nobody of it, so those have a corpus of their own (`relays.py`).
 for pitch in (40, 85, 90, 95, -95, 180, -320, 400, 'NaN'):
     name = str(pitch).replace('-', 'm').lower()
     add(f'pitch_{name}_glide', f'Glide level, then at a pitch of {pitch}, then level.', 20, [idle(5), {'ticks': 1, 'glide': True}, idle(9), {'ticks': 15, 'pitch': pitch}, {'ticks': 15, 'pitch': 0}])
@@ -155,8 +172,11 @@ for pitch in (40, 85, 90, 95, -95, 180, -320, 400, 'NaN'):
     add(f'pitch_{name}_swim', f'Sprint-swim level, then at a pitch of {pitch}, then level.', 2, [idle(5), {'ticks': 10, 'forward': 1, 'sprint': True},
         {'ticks': 12, 'forward': 1, 'sprint': True, 'pitch': pitch}, {'ticks': 8, 'forward': 1, 'sprint': True, 'pitch': 0}, idle(5)], elytra=False, world=POOL, at=3.5)
 
+add('pitch_nan_fall', 'Fall 20 blocks, 40 inputs of it at a pitch that is no number.', 20, [idle(15), {'ticks': 40, 'pitch': 'NaN'}, {'ticks': 25, 'pitch': 0}], elytra=False)
+
 names = [s['name'] for s in SCENARIOS]
 assert len(names) == len(set(names)), sorted(n for n in names if names.count(n) > 1)
-lines = ',\n'.join('  ' + json.dumps(s) for s in SCENARIOS)
-(HERE / 'corpus-glide.json').write_text(f'{{\n "scenarios": [\n{lines}\n ]\n}}\n', encoding='utf-8', newline='\n')
-print(len(names), 'scenarios,', sum(seg['ticks'] for s in SCENARIOS for seg in s['inputs']), 'inputs, top', max(s.get('top', 120) for s in SCENARIOS))
+for corpus, some in (('nan', [s for s in SCENARIOS if '_nan_' in s['name']]), ('glide', [s for s in SCENARIOS if '_nan_' not in s['name']])):
+    lines = ',\n'.join('  ' + json.dumps(s) for s in some)
+    (HERE / f'corpus-{corpus}.json').write_text(f'{{\n "scenarios": [\n{lines}\n ]\n}}\n', encoding='utf-8', newline='\n')
+    print(corpus, len(some), 'scenarios,', sum(seg['ticks'] for s in some for seg in s['inputs']), 'inputs, top', max(s.get('top', 120) for s in some))
