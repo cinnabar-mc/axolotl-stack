@@ -8,6 +8,7 @@
 # also rewrites this file in canonical form. Edit only the values; comments are
 # regenerated. Schema and rules: docs/parity/README.md.
 
+# aquatic (259)
 "minecraft:cod" = { status = "missing", gaps = "not spawnable: needs behavior.avoid_mob_type, behavior.random_swim, behavior.swim_idle, behavior.swim_wander, flocking, movement.sway (+2 more)" }
 "minecraft:cod/behavior.avoid_mob_type" = { status = "partial", owner = "entities", gaps = "implemented (replayed against BDS on the skeleton); cod cannot spawn yet, and goal-level distances, sounds, remove_target, on_escape_event, probability_per_strength and check_if_outnumbered are rejected" }
 "minecraft:cod/behavior.random_swim" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
@@ -267,6 +268,8 @@
 "minecraft:tropicalfish/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but tropicalfish cannot spawn yet" }
 "minecraft:tropicalfish/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:tropicalfish/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but tropicalfish cannot spawn yet" }
+
+# boss (62)
 "minecraft:ender_dragon" = { status = "missing", gaps = "not spawnable: needs behavior.dragonchargeplayer, behavior.dragondeath, behavior.dragonflaming, behavior.dragonholdingpattern, behavior.dragonlanding, behavior.dragonscanning (+11 more)" }
 "minecraft:ender_dragon/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ender_dragon cannot spawn yet" }
 "minecraft:ender_dragon/behavior.dragonchargeplayer" = { status = "missing", gaps = "not implemented: needs bosses" }
@@ -329,15 +332,19 @@
 "minecraft:wither/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); wither cannot spawn yet" }
 "minecraft:wither/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wither cannot spawn yet" }
 "minecraft:wither/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wither cannot spawn yet" }
-"minecraft:agent" = { status = "not_applicable", notes = "Education Edition Code Builder agent; vanilla survival servers never spawn it." }
-"minecraft:balloon" = { status = "not_applicable", notes = "Education Edition balloon; absent from vanilla survival." }
-"minecraft:elder_guardian_ghost" = { status = "missing", gaps = "no actor; the elder guardian curse effect is not implemented" }
-"minecraft:evocation_fang" = { status = "missing", gaps = "no actor; evoker fang attacks are not implemented" }
-"minecraft:falling_block" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/systems/physics/bds_tests.rs::bds_falling_impulse_trajectory_matches", "crates/unastar/src/server/game/falling.rs::unsupported_sand_falls_and_lands_on_the_floor", "crates/unastar/src/server/game/falling.rs::blocks_landing_on_a_torch_drop_as_items"], evidence = "crates/unastar/src/entity/systems/testdata/bds-1.26.51-contact.json", notes = "Gravity blocks fall and land; falling-block damage (anvils, dripstone) is not implemented." }
-"minecraft:ice_bomb" = { status = "not_applicable", notes = "Education Edition chemistry item projectile; absent from vanilla survival." }
-"minecraft:item" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/item_drop.rs::bds_hotbar_throw_has_native_offset_motion_and_pickup_gates", "crates/unastar/src/entity/item_drop.rs::bds_player_drop_angles_retain_native_lookup_precision", "crates/unastar/src/entity/systems/physics/bds_tests.rs::bds_item_liquid_trajectories_match", "crates/unastar/src/entity/systems/lifecycle.rs::nearby_identical_stacks_merge_into_the_larger_one_every_25_ticks", "crates/unastar/src/server/game/items.rs::items_wait_for_their_pickup_delay"], evidence = "crates/unastar/src/entity/systems/testdata/bds-1.26.51-player-drop.json", notes = "Drop, throw, pickup, merge, despawn and liquid motion; motion fixtures under crates/unastar/src/entity/systems/testdata/." }
-"minecraft:leash_knot" = { status = "missing", gaps = "no actor; leads are not implemented" }
-"minecraft:painting" = { status = "missing", gaps = "no actor; paintings cannot be placed" }
+
+# built_in (9)
+"minecraft:agent" = { status = "not_applicable", notes = "Education Edition Code Builder agent; vanilla survival servers never spawn it." }  # built-in actor without a behaviour-pack definition
+"minecraft:balloon" = { status = "not_applicable", notes = "Education Edition balloon; absent from vanilla survival." }  # built-in actor without a behaviour-pack definition
+"minecraft:elder_guardian_ghost" = { status = "missing", gaps = "no actor; the elder guardian curse effect is not implemented" }  # built-in actor without a behaviour-pack definition
+"minecraft:evocation_fang" = { status = "missing", gaps = "no actor; evoker fang attacks are not implemented" }  # built-in actor without a behaviour-pack definition
+"minecraft:falling_block" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/systems/physics/bds_tests.rs::bds_falling_impulse_trajectory_matches", "crates/unastar/src/server/game/falling.rs::unsupported_sand_falls_and_lands_on_the_floor", "crates/unastar/src/server/game/falling.rs::blocks_landing_on_a_torch_drop_as_items"], evidence = "crates/unastar/src/entity/systems/testdata/bds-1.26.51-contact.json", notes = "Gravity blocks fall and land; falling-block damage (anvils, dripstone) is not implemented." }  # built-in actor without a behaviour-pack definition
+"minecraft:ice_bomb" = { status = "not_applicable", notes = "Education Edition chemistry item projectile; absent from vanilla survival." }  # built-in actor without a behaviour-pack definition
+"minecraft:item" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/item_drop.rs::bds_hotbar_throw_has_native_offset_motion_and_pickup_gates", "crates/unastar/src/entity/item_drop.rs::bds_player_drop_angles_retain_native_lookup_precision", "crates/unastar/src/entity/systems/physics/bds_tests.rs::bds_item_liquid_trajectories_match", "crates/unastar/src/entity/systems/lifecycle.rs::nearby_identical_stacks_merge_into_the_larger_one_every_25_ticks", "crates/unastar/src/server/game/items.rs::items_wait_for_their_pickup_delay"], evidence = "crates/unastar/src/entity/systems/testdata/bds-1.26.51-player-drop.json", notes = "Drop, throw, pickup, merge, despawn and liquid motion; motion fixtures under crates/unastar/src/entity/systems/testdata/." }  # built-in actor without a behaviour-pack definition
+"minecraft:leash_knot" = { status = "missing", gaps = "no actor; leads are not implemented" }  # built-in actor without a behaviour-pack definition
+"minecraft:painting" = { status = "missing", gaps = "no actor; paintings cannot be placed" }  # built-in actor without a behaviour-pack definition
+
+# hostile (1499)
 "minecraft:blaze" = { status = "missing", gaps = "not spawnable: needs behavior.ranged_attack, follow_range, freezing_vulnerable, on_hurt, on_hurt_by_player, shooter (+1 more)" }
 "minecraft:blaze/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but blaze cannot spawn yet" }
 "minecraft:blaze/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but blaze cannot spawn yet" }
@@ -1837,6 +1844,8 @@
 "minecraft:zombie_villager_v2/transformation" = { status = "missing", gaps = "curing (a delay that nearby beds and iron bars shorten) is accepted without behaviour" }
 "minecraft:zombie_villager_v2/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
 "minecraft:zombie_villager_v2/variant" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/hostile.rs::summoned_zombie_villager_is_a_v2_whose_add_actor_matches_native_summon"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/zombie_villager.bin", notes = "The native summon's profession (0) is compared; the profession draw's distribution is not." }
+
+# object (170)
 "minecraft:area_effect_cloud" = { status = "missing", gaps = "not spawnable: no native AddActor attribute observation is retained for it" }
 "minecraft:area_effect_cloud/conditional_bandwidth_optimization" = { status = "missing", gaps = "the send cadence a mob gets from these values (crates/unastar/src/entity/mob/components/bandwidth.rs) is not checked for this actor; it is replayed against BDS only for cows and snowballs" }
 "minecraft:area_effect_cloud/physics" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but area_effect_cloud cannot spawn yet" }
@@ -2007,6 +2016,8 @@
 "minecraft:xp_orb/physics" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/net/bds_replication.rs::every_viewer_gets_the_bds_position_updates_at_its_own_cadence", "crates/unastar/src/entity/xp_orb.rs::orbs_fly_to_a_nearby_player_who_collects_their_experience", "crates/unastar/src/entity/xp_orb.rs::orbs_without_a_player_in_range_stay_and_expire"], evidence = "crates/unastar/src/entity/mob/net/testdata/bds-1.26.51-replication.json", notes = "Gravity 0.04 measured from a falling BDS orb." }
 "minecraft:xp_orb/pushable_by_block" = { status = "missing", gaps = "nothing pushes actors (no piston actor pushing)" }
 "minecraft:xp_orb/type_family" = { status = "missing", gaps = "orbs carry no family membership in the runtime" }
+
+# passive (1846)
 "minecraft:allay" = { status = "missing", gaps = "not spawnable: needs behavior.follow_owner, behavior.go_and_give_items_to_noteblock, behavior.go_and_give_items_to_owner, behavior.random_hover, behavior.stay_near_noteblock, can_fly (+6 more)" }
 "minecraft:allay/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but allay cannot spawn yet" }
 "minecraft:allay/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
@@ -3853,6 +3864,8 @@
 "minecraft:zombie_horse/spawn_rules" = { status = "partial", gaps = "zombie_horse cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:zombie_horse/tamemount" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:zombie_horse/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_horse cannot spawn yet" }
+
+# player (28)
 "minecraft:player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/player_life/tests/death.rs::a_player_killed_by_a_mob_dies_drops_everything_and_sees_the_respawn_screen", "crates/unastar/src/entity/player_life/tests/respawn.rs::the_client_ready_respawn_restores_the_player_at_the_world_spawn", "crates/unastar/src/entity/player_life/tests/hurt.rs::a_mob_hit_is_scaled_by_difficulty_reduced_by_armour_and_knocks_the_player_back", "crates/unastar/src/entity/player_life/rules.rs::vanilla_player_definition_compiles"], notes = "Players are not spawned through the mob runtime; player_life reads collision_box, hurt_on_condition and experience_reward from the vanilla definition." }
 "minecraft:player/apply_knockback_rules" = { status = "missing", gaps = "player hits use native knockback constants; the definition rules (sulfur cube presets) are not read" }
 "minecraft:player/attack" = { status = "partial", owner = "entities", tests = ["crates/unastar/src/entity/mob/combat/hit/tests.rs::a_sword_hit_hurts_flashes_and_knocks_the_cow_back"], gaps = "players hit mobs, but unarmed damage is not read from the definition" }
@@ -3881,6 +3894,8 @@
 "minecraft:player/spell_effects" = { status = "partial", owner = "entities", gaps = "implemented (mob effects do not tick or replicate) and tested on the zombie villager, but player cannot spawn yet" }
 "minecraft:player/timer" = { status = "missing", gaps = "raid omen timer needs villages and raids" }
 "minecraft:player/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/zombie.rs::zombie_targets_a_survival_player_and_hits_on_the_native_cooldown"], notes = "Players answer is_family player natively (entity/mob/events.rs); other families of the definition are not read." }
+
+# projectile (155)
 "minecraft:arrow" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/server/game/item_use/ranged.rs::a_drawn_bow_shoots_an_arrow_that_hurts_a_cow", "crates/unastar/src/server/game/item_use/ranged.rs::arrows_stick_in_the_ground_and_come_back", "crates/unastar/src/server/game/item_use/ranged.rs::crossbows_load_after_25_ticks_then_fire", "crates/unastar/tests/item_use_loopback.rs::eat_mine_and_shoot_over_loopback", "crates/unastar/src/entity/mob/net/bds_replication.rs::every_viewer_gets_the_bds_position_updates_at_its_own_cadence", "crates/unastar/src/entity/mob/net/bds_replication.rs::a_projectile_add_actor_has_its_rotation_in_bytes_and_no_head_or_body_yaw"], evidence = "crates/unastar/src/entity/mob/net/testdata/bds-1.26.51-replication.json", notes = "Bows and crossbows shoot arrows that stick in the ground, are picked up by survival players and despawn 1200 ticks after sticking (despawn untested). Sub-row gaps: tipped-arrow effects and mob shot spread (projectile)." }
 "minecraft:arrow/collision_box" = { status = "done", owner = "entities", tests = ["crates/unastar/src/server/game/item_use/ranged.rs::a_drawn_bow_shoots_an_arrow_that_hurts_a_cow"] }
 "minecraft:arrow/conditional_bandwidth_optimization" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/net/bds_replication.rs::every_viewer_gets_the_bds_position_updates_at_its_own_cadence", "crates/unastar/src/entity/mob/net/bds_replication.rs::bds_ticks_are_the_band_of_each_actors_own_bandwidth_values"], evidence = "crates/unastar/src/entity/mob/net/testdata/bds-1.26.51-replication.json" }
@@ -4036,6 +4051,8 @@
 "minecraft:xp_bottle/pushable_by_block" = { status = "partial", owner = "entities", gaps = "pistons push every actor with a physics body, but projectiles have none, so a piston never moves one; what BDS does with a projectile is not measured" }
 "minecraft:xp_bottle/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "presence is recorded, but projectiles have no living body, so actor pushing never moves them; untested" }
 "minecraft:xp_bottle/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/projectiles.rs::summoned_xp_bottle_add_actor_matches_native_summon"] }
+
+# village (191)
 "minecraft:iron_golem" = { status = "missing", gaps = "not spawnable: needs behavior.defend_village_target, behavior.move_through_village, behavior.move_towards_dwelling_restriction, behavior.move_towards_target, behavior.offer_flower, behavior.target_when_pushed (+5 more)" }
 "minecraft:iron_golem/apply_knockback_rules" = { status = "partial", owner = "entities", gaps = "knockback rules are compiled and applied to projectile impact knockback, but no test exercises them; iron_golem cannot spawn yet" }
 "minecraft:iron_golem/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but iron_golem cannot spawn yet" }
