@@ -1770,7 +1770,16 @@ impl Player {
                     let id = next;
                     next = id.checked_sub(2).context("stack request ID exhausted")?;
                     Ok(id)
-                })?;
+                });
+                // One that names what the client does not have, as an offer of
+                // a screen that is not open, cannot be sent at all.
+                let built = match built {
+                    Ok(built) => built,
+                    Err(why) => {
+                        warn!("a stack request is left out: {why:#}");
+                        return Ok(Vec::new());
+                    }
+                };
                 self.next_request_id = next;
                 info!(ids = ?built.iter().map(|it| it.id).collect::<Vec<_>>(), "stack requests");
                 let requests = built
