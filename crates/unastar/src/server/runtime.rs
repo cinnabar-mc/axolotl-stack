@@ -512,9 +512,8 @@ fn open_world_provider(
 /// apply join events, route each session's packets within its per-tick budget, drop
 /// what leaving sessions still had queued, run `game_tick` (which applies the routed
 /// packets), then save and despawn the leaving sessions. Saving after the game tick is
-/// what makes a leaving player's last routed packets part of its saved state; despawning
-/// after the save, which frees the account (`OnlineRoster::lease`), is what makes the
-/// next session read that state. Returns how many events and packets were taken.
+/// what makes a leaving player's last routed packets part of its saved state. Returns
+/// how many events and packets were taken.
 async fn network_tick(
     server: &mut GameServer,
     event_rx: &mut mpsc::Receiver<NetworkEvent>,

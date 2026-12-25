@@ -134,14 +134,14 @@ fn an_account_plays_once_and_comes_back_with_what_it_left_with() {
         send(&mut first, give).await;
         assert_eq!(shown(&mut first, diamond).await, 5);
 
-        let refusal = join(address, account).await.err();
-        let Some(JolyneError::Disconnected(refusal)) = refusal else {
-            panic!("a second login of the account is refused: {refusal:?}");
-        };
-        assert_eq!(
-            refusal.reason,
-            EnumsConnectionDisconnectFailReason::Loggedinotherlocation
-        );
+        match join(address, account).await {
+            Err(JolyneError::Disconnected(refusal)) => assert_eq!(
+                refusal.reason,
+                EnumsConnectionDisconnectFailReason::Loggedinotherlocation
+            ),
+            Err(error) => panic!("refused without a word: {error}"),
+            Ok(_) => panic!("the account is in the world twice"),
+        }
 
         // Another account may play meanwhile.
         let (other, _) = join(address, uuid::Uuid::new_v4())
