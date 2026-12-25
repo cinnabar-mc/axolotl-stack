@@ -62,8 +62,36 @@ pub(crate) async fn flush_out<T: Transport>(
         .map_err(transport_error)
 }
 
+/// Datagrams looked at for a last word after a write failed.
+#[cfg(any(feature = "server", feature = "client"))]
+const LAST_DATAGRAMS: usize = 64;
+
+/// The `Disconnect` that already waits when a write failed. A peer that refuses a join
+/// says why and closes; whoever was about to write learns of the end first, and would
+/// report that instead of the reason. Nothing is waited for.
+#[cfg(any(feature = "server", feature = "client"))]
+fn last_word<T: Transport>(transport: &mut T, conn: &mut Connection) -> Option<JolyneError> {
+    let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+    for _ in 0..LAST_DATAGRAMS {
+        loop {
+            match conn.next_packet() {
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                Err(error @ JolyneError::Disconnected(_)) => return Some(error),
+                Err(_) => return None,
+            }
+        }
+        match Pin::new(&mut *transport).poll_recv(&mut cx) {
+            Poll::Ready(Some(Ok(datagram))) => conn.handle_datagram(datagram).ok()?,
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// [`flush_out`] bounded by a handshake deadline: a peer that stops reading
-/// cannot hold the join open past it.
+/// cannot hold the join open past it. If the peer has gone and said why, that is the
+/// error.
 #[cfg(any(feature = "server", feature = "client"))]
 pub(crate) async fn flush_out_by<T: Transport>(
     transport: &mut T,
@@ -73,7 +101,8 @@ pub(crate) async fn flush_out_by<T: Transport>(
 ) -> Result<(), JolyneError> {
     let deadline = tokio::time::Instant::from_std(deadline);
     match tokio::time::timeout_at(deadline, flush_out(transport, conn)).await {
-        Ok(result) => result,
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) => Err(last_word(transport, conn).unwrap_or(error)),
         Err(_) => Err(ProtocolError::Timeout(phase).into()),
     }
 }

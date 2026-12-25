@@ -296,6 +296,39 @@ impl Transport for FailsOnce {
     }
 }
 
+/// A peer that refuses and closes while the other side is about to write: the reason that
+/// already came is told, not that the write failed.
+#[tokio::test]
+async fn a_failed_write_tells_the_reason_that_waits() {
+    use crate::config::ConnectionOptions;
+    use crate::proto::conn::Connection;
+    use crate::valentine::EnumsConnectionDisconnectFailReason as Reason;
+    for refused in [true, false] {
+        let (mut here, mut peer) = pipe(4);
+        let connection = || Connection::new(Framing::RakNet, ConnectionOptions::default());
+        if refused {
+            let mut theirs = connection();
+            let told = theirs.queue_disconnect(Reason::Notauthenticated, "no", driver::now());
+            told.unwrap();
+            driver::close(&mut peer, &mut theirs).await.unwrap();
+        }
+        drop(peer);
+        let mut ours = connection();
+        ours.queue_disconnect(Reason::Disconnected, "", driver::now())
+            .unwrap();
+        let deadline = driver::now() + Duration::from_secs(5);
+        let phase = HandshakePhase::Login;
+        let error = driver::flush_out_by(&mut here, &mut ours, deadline, phase).await;
+        match error.unwrap_err() {
+            JolyneError::Disconnected(told) if refused => {
+                assert_eq!(told.reason, Reason::Notauthenticated);
+            }
+            JolyneError::Transport(_) if !refused => {}
+            other => panic!("refused {refused}: {other}"),
+        }
+    }
+}
+
 /// A normal remote close (e.g. RakNet's disconnection notification on Save
 /// and Quit) is `ConnectionClosed`, not a transport failure.
 #[tokio::test]
