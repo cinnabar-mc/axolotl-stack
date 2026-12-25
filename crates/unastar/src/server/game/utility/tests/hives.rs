@@ -334,9 +334,13 @@ fn fire_beside_a_hive_drives_the_bees_out() {
     arena.0.set(AT + IVec3::X, "minecraft:fire");
     let out = until(&mut arena, 30, |arena| bees(arena).len() == 2);
     assert!(out.is_some());
-    arena.ticks(2);
-    let bee = bees(&mut arena)[0];
-    assert!(arena.world().get::<PanicGoal>(bee).is_some());
+    // The first may be done with it when the second comes out.
+    let flees = until(&mut arena, 5, |arena| {
+        let bees = bees(arena);
+        let mut bees = bees.iter();
+        bees.any(|&bee| arena.world().get::<PanicGoal>(bee).is_some())
+    });
+    assert!(flees.is_some());
 }
 
 /// A nest the world generator left without an actor has bees once its chunk
