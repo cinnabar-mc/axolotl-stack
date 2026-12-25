@@ -813,7 +813,7 @@ impl Liquids {
 /// of kelp and seagrass set into air (`measured/liquids/liquids_logged.json`,
 /// `self_watered`); what it is set into keeps its name, and so does the water of all
 /// 10,700 such blocks in 902 sections of worlds BDS generated. In the first layer
-/// BDS never has it: left alone it is `water` again.
+/// BDS never has it: left alone, or to another block, it is `water` again.
 pub(crate) fn stored(
     registry: &BlockRegistry,
     old_block: u32,
@@ -834,24 +834,26 @@ pub(crate) fn stored(
         None
     };
     let water = held.or_else(|| source(old_block).then_some(old_block));
+    let own = *crate::world::chunk::blocks::FLOWING_WATER;
     let Some(water) = water else {
-        let own = if brings_water(registry, new_block) {
-            *crate::world::chunk::blocks::FLOWING_WATER
-        } else {
+        let brought = if !brings_water(registry, new_block) {
             air
-        };
-        return (new_block, own);
-    };
-    if new_block == air
-        && let Some(held) = held
-    {
-        let own = held == *crate::world::chunk::blocks::FLOWING_WATER;
-        let left = if own {
+        } else if registry.liquid_state(old_block).is_some() {
+            // Set into water that runs, it makes a source of it.
             *crate::world::chunk::blocks::WATER
         } else {
-            held
+            own
         };
-        return (left, air);
+        return (new_block, brought);
+    };
+    // Only the plant that brought it has it by that name.
+    let water = if water == own && !brings_water(registry, new_block) {
+        *crate::world::chunk::blocks::WATER
+    } else {
+        water
+    };
+    if new_block == air && held.is_some() {
+        return (water, air);
     }
     if holds_water(registry, new_block) {
         return (new_block, water);
