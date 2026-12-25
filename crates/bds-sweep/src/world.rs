@@ -15,8 +15,9 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use jolyne::valentine::{
-    EnumsSubChunkPacketPayloadSubChunkRequestResult as SubChunkResult, LevelChunkPacket,
-    SubChunkPacket, SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos, SubChunkRequestPacket,
+    DimensionType, EnumsSubChunkPacketPayloadSubChunkRequestResult as SubChunkResult,
+    LevelChunkPacket, SubChunkPacket, SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos,
+    SubChunkRequestPacket,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -24,10 +25,37 @@ use unastar_data::blocks::{self, BlockData};
 
 use crate::physics::{Aabb, Block as Motion, Terrain};
 
-/// Lowest sub-chunk index of the overworld (y -64).
-const MIN_INDEX: i32 = -4;
-/// Number of sub-chunks in an overworld column (y -64..320).
-const COLUMN: i32 = 24;
+/// The heights of a dimension: its lowest sub-chunk index and the number of
+/// sub-chunks in a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Heights {
+    dimension: i32,
+    min_index: i32,
+    column: i32,
+}
+
+impl Heights {
+    /// The overworld, y -64..320.
+    const OVERWORLD: Self = Self {
+        dimension: 0,
+        min_index: -4,
+        column: 24,
+    };
+
+    fn of(dimension: i32) -> Result<Self> {
+        Ok(match dimension {
+            0 => Self::OVERWORLD,
+            // The Nether, y 0..128, and the End, y 0..256.
+            1 | 2 => Self {
+                dimension,
+                min_index: 0,
+                column: 8 * dimension,
+            },
+            other => bail!("unknown dimension {other}"),
+        })
+    }
+}
+
 /// Chunks within this many chunks of the player have their sub-chunks
 /// requested.
 const RADIUS: i32 = 2;
@@ -190,8 +218,8 @@ impl Block {
 }
 
 /// The blocks BDS has sent this client.
-#[derive(Default)]
 pub struct World {
+    heights: Heights,
     sub_chunks: HashMap<[i32; 3], SubChunk>,
     /// Chunk columns BDS announced, with the number of sub-chunks from the
     /// bottom that hold blocks (the rest are air).
@@ -203,7 +231,34 @@ pub struct World {
     refusals_expected: bool,
 }
 
+impl Default for World {
+    fn default() -> Self {
+        Self {
+            heights: Heights::OVERWORLD,
+            sub_chunks: HashMap::new(),
+            columns: HashMap::new(),
+            requested: HashSet::new(),
+            refusals_expected: false,
+        }
+    }
+}
+
 impl World {
+    /// The player is in `dimension` from now on: nothing of it is known yet.
+    pub fn enter(&mut self, dimension: i32) -> Result<()> {
+        *self = Self {
+            heights: Heights::of(dimension)?,
+            refusals_expected: self.refusals_expected,
+            ..Self::default()
+        };
+        Ok(())
+    }
+
+    /// The player's dimension.
+    pub fn dimension(&self) -> i32 {
+        self.heights.dimension
+    }
+
     /// The client sends sub-chunk requests of its own, which the server may
     /// refuse: refused entries are skipped from now on.
     pub fn expect_refusals(&mut self) {
@@ -261,7 +316,8 @@ impl World {
                 let limit = *self.columns.get(&[key[0], key[2]])?;
                 // Sub-chunks above the announced count are air; those below it
                 // are unknown until their SubChunk arrives.
-                if key[1] < MIN_INDEX + limit && key[1] >= MIN_INDEX {
+                let floor = self.heights.min_index;
+                if key[1] < floor + limit && key[1] >= floor {
                     return None;
                 }
                 air()
@@ -323,7 +379,17 @@ impl World {
                 packet.subchunks_count
             );
         };
-        let limit = if limit < 0 { COLUMN } else { limit.min(COLUMN) };
+        if packet.dimension_id.value != self.dimension() {
+            // On its way since before a dimension change.
+            tracing::warn!(
+                ?column,
+                dimension = packet.dimension_id.value,
+                "a chunk of another dimension"
+            );
+            return Ok(Vec::new());
+        }
+        let height = self.heights.column;
+        let limit = if limit < 0 { height } else { limit.min(height) };
         self.columns.insert(column, limit);
         // A resent column replaces what was known of it.
         self.sub_chunks.retain(|key, _| [key[0], key[2]] != column);
@@ -337,6 +403,7 @@ impl World {
             (player[0].floor() as i32) >> 4,
             (player[2].floor() as i32) >> 4,
         ];
+        let floor = self.heights.min_index;
         let mut requests = Vec::new();
         let due: Vec<[i32; 2]> = self
             .columns
@@ -355,13 +422,15 @@ impl World {
                 continue;
             }
             requests.push(SubChunkRequestPacket {
-                dimension_type: Default::default(),
+                dimension_type: DimensionType {
+                    value: self.dimension(),
+                },
                 center_pos: SubChunkPos {
                     subchunk_position_x: column[0],
                     subchunk_position_y: 0,
                     subchunk_position_z: column[1],
                 },
-                sub_chunk_position_offset_list: (MIN_INDEX..MIN_INDEX + limit)
+                sub_chunk_position_offset_list: (floor..floor + limit)
                     .map(|y| SubChunkPacketPayloadSubChunkPosOffset {
                         subchunk_offset_x: 0,
                         subchunk_offset_y: y as i8,
@@ -376,6 +445,13 @@ impl World {
     /// A `SubChunk` answer.
     pub fn sub_chunk(&mut self, packet: &SubChunkPacket) -> Result<()> {
         ensure!(!packet.cache_enabled, "SubChunk with the blob cache");
+        if packet.dimension_type.value != self.dimension() {
+            tracing::warn!(
+                dimension = packet.dimension_type.value,
+                "sub-chunks of another dimension"
+            );
+            return Ok(());
+        }
         let center = &packet.center_pos;
         for entry in &packet.sub_chunk_data {
             let offset = &entry.sub_chunk_pos_offset;
@@ -412,7 +488,7 @@ impl World {
                 // A column this client never got: nothing to keep.
                 return Ok(());
             };
-            if key[1] < MIN_INDEX + limit {
+            if key[1] < self.heights.min_index + limit {
                 // Still on its way: the SubChunk answer will carry it.
                 return Ok(());
             }
@@ -525,6 +601,30 @@ mod tests {
         assert!(world.loaded(&feet));
         let boxes = world.collisions(&feet.expand([0.0, -0.1, 0.0])).unwrap();
         assert!(boxes.iter().any(|b| b.max[1] == -61.0), "{boxes:?}");
+    }
+
+    #[test]
+    fn a_dimension_change_forgets_the_world_and_requests_the_new_heights() {
+        let mut world = World::default();
+        world.columns.insert([0, 0], 1);
+        world.enter(1).unwrap();
+        assert!(world.block([1, 100, 1]).is_none(), "the old column is gone");
+        let chunk = |dimension: i32| LevelChunkPacket {
+            dimension_id: DimensionType { value: dimension },
+            client_request_sub_chunk_limit: Some(-1),
+            ..Default::default()
+        };
+        assert!(world.level_chunk(&chunk(0), [0.0; 3]).unwrap().is_empty());
+        let requests = world.level_chunk(&chunk(1), [0.0; 3]).unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].dimension_type.value, 1);
+        let offsets: Vec<i8> = requests[0]
+            .sub_chunk_position_offset_list
+            .iter()
+            .map(|offset| offset.subchunk_offset_y)
+            .collect();
+        assert_eq!(offsets, (0..8).collect::<Vec<i8>>());
+        assert!(world.enter(3).is_err());
     }
 
     #[test]
