@@ -66,7 +66,12 @@ Its traces are `crates/bds-sweep/testdata/bds-1.26.51-movement-measure.json` and
 digests `…-movement-measure-checks.json`; `crates/bds-sweep/tests/movement_measure.rs` checks that
 both sessions agree. unastar is not held to these scenarios: one it should match moves to
 `corpus.json` with its trace. To play it, pass
-`--corpus tools/movement-diff/corpus-measure.json` to `bds_run.py`.
+`--corpus tools/movement-diff/corpus-measure.json` to `bds_run.py`, with `--no-regeneration` for the
+falls, and with `--offset=-5,-5,-4` for the fast launches (`column_launch_*`,
+`fall_slime_under_water_*`), where BDS would otherwise take the reported height. Play bubble columns
+that fill different cells in different sessions: the client is not told when a column's water goes,
+and the setup check then sees it still there. [`report-measure.md`](report-measure.md) is
+`compare.py`'s table for this corpus.
 
 It uses scenario fields the main corpus does not need, all optional:
 

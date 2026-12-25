@@ -7,6 +7,13 @@ input. Scenarios: `tools/movement-diff/corpus-measure.json`. Traces:
 and is the same in both, bit for bit (`crates/bds-sweep/tests/movement_measure.rs`).
 
 "Ours" is `unastar_rules::movement` on `fix/movement-round-8` (`5b05d679`). Nothing here is implemented yet.
+[`tools/movement-diff/report-measure.md`](../../tools/movement-diff/report-measure.md) lists every scenario with the
+first tick at which ours differs and by how much. (There ours gets the move vector and the sprint key alone, so the
+`vector_*`, `key_*` and `share_*` rows also show what it does not read.)
+
+A client that reports 3 blocks off is not always far enough: where BDS bounced a player and ours did not, the two came
+within 0.1 of each other, and BDS took the reported height. The scenarios with fast launches (`column_launch_*`,
+`fall_slime_under_water_*`) were therefore played reporting 5 below, and the extraction now refuses such a run.
 
 ## Which input moves the player, and when it sprints
 
@@ -64,13 +71,13 @@ fills the analog vector or leaves it at zero.
 
 A swimmer whose water no longer reaches 0.4 over its feet either holds its height or stops swimming.
 
-- **Its look two inputs earlier decides, not its speed.** Looking up more than about 32.7 degrees then ends the
-  swim; anything lower holds. `surface_look_*` changes the look for one or two inputs around the edge, and the swim
+- **Its look two inputs earlier decides, not its speed.** Looking up 32.77 degrees or more then ends the
+  swim, 32.76 or less holds (the look's sine at about 0.5412). `surface_look_*` changes the look for one or two inputs around the edge, and the swim
   ends exactly where the steep look was two inputs before: 60 up only two inputs before the edge ends it at the
   edge, only one before an input later, only at the edge two inputs later, only three before not at all; 20 up in a
   steep swim delays the end the same way.
-- Steady looks of 32.7 degrees hold and of 32.8 stop. They arrive at 0.1033 and 0.1036 a tick, so for a steady look
-  ours (0.1046 a tick) is only a little high. But swims arriving at 0.107 and 0.116 looking 25 and 20 up hold
+- Swims that look steadily arrive there at 0.10345 and 0.10348 a tick (`surface_look_s3276`, `_s3277`), so for a
+  steady look ours (0.1046 a tick) is only a little high. But swims arriving at 0.107 and 0.116 looking 25 and 20 up hold
   (`surface_edge_p75x7_p25x4`, `_p60x9_p20x2`), and a swimmer held still stops two inputs after it looks 80 up
   (`surface_hold_then_pm80`).
 - Held there, looking level or 10 up goes on holding, and so does the jump key. **Looking 30, 45 or 75 down dives in
@@ -91,9 +98,10 @@ for a source under it (`current_drop_air`), and further for water of depth 3 (`c
 or an open fence gate in that cell stops the pull**, though neither stops a body (`current_drop_sign`, `_gate`);
 an open trapdoor too. Ours asks only for collision boxes, so it is pulled sideways at a sign and a gate.
 
-Falling water pushes a player in it straight down by 0.014 an input, as strongly as a current pushes sideways: in a
-walled shaft it sinks at 0.095 a tick instead of 0.025, and rises at 0.105 instead of 0.175 with the jump key
-(`falling_water_*`). Flowing lava pushes 0.0035 an input along its flow, before its drag, so a player standing in it
+Falling water beside a wall pushes a player in it straight down by 0.014 an input, as strongly as a current pushes
+sideways: in a walled shaft it sinks at 0.095 a tick instead of 0.025, and rises at 0.105 instead of 0.175 with the
+jump key (`falling_water_sink`, `_jump`). With no wall beside it the water does not push: there it sinks at 0.025
+(`falling_water_open`, past the glass at its top), as items do (`docs/quirks/bds.md`, "Entities / liquid currents"). Flowing lava pushes 0.0035 an input along its flow, before its drag, so a player standing in it
 drifts 0.007 a tick (`lava_current_stand`). Ours has neither push.
 
 ## Bubble columns
@@ -114,6 +122,37 @@ The limits also cut a speed that is already higher: a fall into the column at 1.
 
 The two others are bounces off slime beside a column (`column_launch_*`): the landing input starts with the body in
 the column's water. BDS bounces it all the same, ours stops it.
+
+## Falls onto beds, slime, hay and honey
+
+- **The bounce rule of round 8 holds at every speed measured**: beds from 3 to 60 blocks (landings at 0.65 to 2.34 a
+  tick) and slime from 10 to 60, on every tick to the end of the run (`fall_bed_*`, `fall_slime_*`). A bed returns
+  0.75 of the speed, slime all of it; hay, honey and stone return nothing.
+- Under Slow Falling a player bounces off both too, by the same rule. The rest of the landing input and the way up
+  take the full 0.08; the light gravity is back once it falls (`slow_fall_*`). As ours.
+- Across two blocks, the one under the body's centre decides, 0.1 either side of the seam: it bounces and lands
+  softly on slime or the bed, and stops and is hurt on the stone or stonecutter beside it (`mixed_*`). As ours.
+- **Under water the bounce stays.** Where the landing input starts in water, slime returns the speed with the
+  water's drag, less the sink for the part of the input after the impact: `0.8 v - 0.005 (1 - t)`, `t` being the
+  share of the input's move made before the slime (1.2040 up after a landing at 1.5061, `fall_slime_under_water_2`).
+  Ours stops there; that is also the difference in `column_launch_*`.
+
+Damage, in all 26 landings that hurt (`harm` in the traces): **the fall counted is the one up to the
+input before the landing**, times the block's factor, less 3, rounded up. The landing input's own drop does not count,
+so 25 blocks onto a bed cost 9 and not 10, and 30 onto stone 26 and not 27.
+
+| Block | Factor | Cost of 10 / 30 / 60 blocks |
+|---|---|---|
+| Stone | 1 | 7 / 26 / not measured (it kills) |
+| Bed, honey | 0.5 | 2 / 12 / 27 |
+| Hay | 0.2 | 0 / 3 / 9 |
+| Slime | 0 | 0 / 0 / 0 |
+
+A bounce off a bed starts a new fall: after 60 blocks the second landing costs 4 more. unastar's factors and its
+count are the same (`entity/mob/combat/fall.rs`, `FallDistance::after_move`).
+
+`bed_10` of `falls_hurt_like_bds` is an ordinary case on `5b05d679`, not an exempted one: BDS deals 2 there and bounces
+the player, as here.
 
 ## Crawling and swimming under a low ceiling
 
