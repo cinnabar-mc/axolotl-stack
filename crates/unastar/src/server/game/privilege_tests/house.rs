@@ -5,6 +5,7 @@ use jolyne::valentine::types::SetDefaultGameTypePacketDefaultGameType;
 
 use super::*;
 use crate::command::exec::default_game_mode;
+use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::server::house_rules::{ChatRestriction, HouseRules};
 
 fn server_of(house: HouseRules) -> (GameServer, Client, Client) {
@@ -36,6 +37,17 @@ fn say(server: &mut GameServer, client: &Client) {
         },
     );
     server.tick();
+}
+
+/// How often "hello there" went on to the plugins since the last look: they come before
+/// everybody else, and what gets to them is delivered.
+fn chats(server: &mut GameServer) -> usize {
+    let mut events = server.ecs.world_mut().resource_mut::<EventBuffer>();
+    let events = events.drain();
+    let said = events.iter().filter(|event| {
+        matches!(event, ServerEvent::PlayerChat { message, .. } if message == "hello there")
+    });
+    said.count()
 }
 
 /// How many texts with `part` in them the client got since the last look.
@@ -130,8 +142,9 @@ fn restricted_chat_reaches_nobody() {
             chat_restriction: restriction,
             ..Default::default()
         });
+        chats(&mut server);
         say(&mut server, &mallory);
-        assert_eq!(texts(&mut owner, "hello there"), 0, "{restriction:?}");
+        assert_eq!(chats(&mut server), 0, "{restriction:?}");
         assert_eq!(texts(&mut mallory, "permissions.chatmute"), 1);
         // Nor by a command that shows a text.
         for line in ["me waves", "tell Owner psst", "w Owner psst"] {
@@ -145,10 +158,13 @@ fn restricted_chat_reaches_nobody() {
         assert_eq!(read.count(), 0);
         mallory.drain();
         say(&mut server, &owner);
-        let heard = texts(&mut mallory, "hello there");
+        let heard = chats(&mut server);
         assert_eq!(heard, usize::from(owner_writes), "{restriction:?}");
         // The console speaks to everybody.
-        assert!(console(&mut server, "say closing soon").is_success());
+        mallory.drain();
+        // It answers nothing, as on BDS.
+        let answer = console(&mut server, "say closing soon");
+        assert_eq!(answer, CommandOutput::default());
         server.tick();
         assert_eq!(texts(&mut mallory, "closing soon"), 1);
     }
@@ -187,13 +203,18 @@ fn execute_runs_nothing_that_is_refused_by_itself() {
     assert!(crate::server::house_rules::cheats_allowed(
         server.ecs.world()
     ));
-    assert!(console(&mut server, "execute as @a run say hello").is_success());
+    mallory.drain();
+    let answer = console(&mut server, "execute as @a run say hello");
+    assert_eq!(answer, CommandOutput::default());
+    // Once for each of the two.
+    assert_eq!(texts(&mut mallory, "hello"), 2);
 }
 
 #[test]
 fn free_chat_reaches_everybody() {
-    let (mut server, mut owner, mut mallory) = server();
+    let (mut server, _owner, mut mallory) = server();
+    chats(&mut server);
     say(&mut server, &mallory);
-    assert_eq!(texts(&mut owner, "hello there"), 1);
+    assert_eq!(chats(&mut server), 1);
     assert_eq!(texts(&mut mallory, "permissions.chatmute"), 0);
 }
