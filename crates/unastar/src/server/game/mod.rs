@@ -1377,7 +1377,11 @@ impl GameServer {
         // Withers grow, break out of blocks and take up their armour after this
         // tick's hurts.
         ecs.schedule_mut().add_systems(
-            crate::entity::mob::boss::wither::tick_withers
+            (
+                crate::entity::mob::boss::wither::tick_withers,
+                crate::entity::mob::boss::wither::fade_withers,
+            )
+                .chain()
                 .in_set(EntityLogicSet)
                 .after(crate::entity::mob::combat::death::tick_dying)
                 .before(tick_block_breaking),
