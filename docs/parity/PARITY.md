@@ -168,7 +168,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **object**
 
-- `minecraft:ominous_item_spawner`: BDS's list of actors says nobody summons it: it comes only from an ominous trial spawner, and none is made ominous here (minecraft:trial_spawner); how its actor names the item it shows to clients is not recorded; players do not see which item hangs there: how BDS tells its clients is not recorded; no particles
+- `minecraft:ominous_item_spawner`: players do not see which item hangs there: how BDS tells its clients is not recorded; no particles
 
 **projectile**
 

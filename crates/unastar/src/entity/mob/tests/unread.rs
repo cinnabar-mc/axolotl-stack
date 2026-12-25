@@ -2,7 +2,6 @@
 //! for what they give: a squid has a jump and swims in strokes. The same mob goes
 //! the same way with quite another value of them.
 
-use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityWorldMut;
 use glam::DVec3;
 
