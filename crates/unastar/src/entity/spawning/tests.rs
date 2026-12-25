@@ -266,12 +266,13 @@ fn animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes() {
     }
 }
 
-/// The rabbit's, goat's and armadillo's own spawn rules: each appears on the
-/// ground and in the biome its rule names, a rabbit in the coat of that
-/// biome (gold in the desert, white or splotched in the snow).
+/// The rabbit's, goat's, armadillo's, turtle's and frog's own spawn rules:
+/// each appears on the ground and in the biome its rule names, a rabbit in
+/// the coat of that biome (gold in the desert, white or splotched in the
+/// snow), a frog temperate in the swamp and warm among mangroves.
 #[test]
 fn rabbits_goats_and_armadillos_spawn_where_their_rules_say() {
-    let cases: [(&str, &str, &str, &[i32]); 4] = [
+    let cases: [(&str, &str, &str, &[i32]); 7] = [
         (
             "minecraft:rabbit",
             "minecraft:desert",
@@ -296,8 +297,47 @@ fn rabbits_goats_and_armadillos_spawn_where_their_rules_say() {
             "minecraft:grass_block",
             &[0],
         ),
+        (
+            "minecraft:turtle",
+            "minecraft:beach",
+            "minecraft:sand",
+            &[0],
+        ),
+        (
+            "minecraft:frog",
+            "minecraft:swampland",
+            "minecraft:grass_block",
+            &[0],
+        ),
+        (
+            "minecraft:frog",
+            "minecraft:mangrove_swamp",
+            "minecraft:grass_block",
+            &[2],
+        ),
     ];
-    for (mob, biome, ground, variants) in cases {
+    spawn_where_ruled(&cases);
+}
+
+/// The fox's and the panda's: red foxes in the taiga, arctic ones where snow
+/// lies (their cubs draw no coat), pandas of any personality on the grass of a
+/// jungle, also without bamboo.
+#[test]
+fn foxes_and_pandas_spawn_where_their_rules_say() {
+    let any = [0, 1, 2, 3, 4, 5, 6];
+    let grass = "minecraft:grass_block";
+    spawn_where_ruled(&[
+        ("minecraft:fox", "minecraft:taiga", grass, &[0]),
+        ("minecraft:fox", "minecraft:cold_taiga", grass, &[0, 1]),
+        ("minecraft:panda", "minecraft:bamboo_jungle", grass, &any),
+        ("minecraft:panda", "minecraft:jungle", grass, &any),
+    ]);
+}
+
+/// Each `(mob, biome, ground, variants)`: the mob appears there by itself, as
+/// one of the variants.
+fn spawn_where_ruled(cases: &[(&str, &str, &str, &[i32])]) {
+    for &(mob, biome, ground, variants) in cases {
         let terrain = Terrain {
             ground: crate::registry::BlockRegistry::vanilla()
                 .default_state_id_by_name(ground)
@@ -703,6 +743,24 @@ fn seeded_spawn_report() {
         mobs(&mut server).len()
     ));
     println!("{report}");
+}
+
+/// The spawn rule of the bee: fresh plains get bees, outdoors.
+#[test]
+fn plains_get_bees() {
+    let bee = (0..40).find_map(|seed| {
+        let terrain = Terrain {
+            generated: true,
+            ..Terrain::plains(4)
+        };
+        let (mut server, mut rx) = build_server(&terrain, seed);
+        tick(&mut server, &mut rx, 2);
+        mobs(&mut server)
+            .into_iter()
+            .find(|(_, id, _, _)| id == "minecraft:bee")
+    });
+    let (_, _, feet, surface) = bee.expect("no bee in 40 worlds of plains");
+    assert!(surface, "at {feet}");
 }
 
 /// The spawn rules of the wolf and the ocelot: fresh forests get wolves in

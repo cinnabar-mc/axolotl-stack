@@ -79,7 +79,7 @@ impl GoalContext<'_> {
             })
     }
 
-    fn avoids(&self, entry: &AvoidEntry, other: Entity) -> bool {
+    pub(super) fn avoids(&self, entry: &AvoidEntry, other: Entity) -> bool {
         let facts = MobFacts {
             world: self.world,
             entity: self.entity,
@@ -102,6 +102,10 @@ impl GoalContext<'_> {
             return false;
         };
         if self.swims_only() && !self.swimmer_looks_out() {
+            return false;
+        }
+        // A glider has no path to flee on (`glide`): it only stops diving.
+        if self.glides() || !self.may_search() {
             return false;
         }
         let found = self.avoid_candidate(goal);

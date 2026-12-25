@@ -161,7 +161,7 @@ impl FlyState {
 
 /// Whether `block` has a collision box; `None` when its chunk is not
 /// loaded. Above and below the world the block is air.
-pub(super) fn solid(blocks: &impl BlockSource, block: IVec3) -> Option<bool> {
+pub(crate) fn solid(blocks: &impl BlockSource, block: IVec3) -> Option<bool> {
     blocks
         .block_at(block)
         .map(|id| block_collision_aabbs(id).next().is_some())

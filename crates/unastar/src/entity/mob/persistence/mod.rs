@@ -57,7 +57,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
-pub(crate) use bucketed::{bucket_record, release_bucketed};
+pub(crate) use bucketed::{bucket_record, release_bucketed, release_housed, whole_record};
 pub use load::{ActorDecodeError, RestoreError, restore_mob};
 use save::encode_mob;
 

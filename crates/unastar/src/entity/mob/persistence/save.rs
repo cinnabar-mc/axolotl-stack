@@ -174,6 +174,9 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     for (name, value) in crate::entity::mob::life::wild_records::save(world, mob) {
         put(name, value);
     }
+    for (name, value) in crate::entity::mob::life::shore_records::save(world, mob) {
+        put(name, value);
+    }
     if let Some((name, links)) = crate::entity::riding::persist::save(world, mob) {
         put(name, links);
     }

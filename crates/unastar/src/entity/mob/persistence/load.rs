@@ -478,6 +478,7 @@ fn restore_state(
     }
     crate::entity::mob::gear::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::wild_records::restore(world, mob, fields.0)?;
+    crate::entity::mob::life::shore_records::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
     if let Some(home) = fields.floats::<3>(crate::entity::mob::life::home::HOME)? {

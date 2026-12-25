@@ -42,10 +42,7 @@ on 268 to 533 of the ticks.
   `SWIMMING` (actor flag 57) is lowered.
 - **Growth.** A tadpole summoned with `ageable_grow_up` (`--items grow`) is never sent to the
   client. The frog's `AddActor` and the positional `convert_to_frog` sound come in the same
-  batch, before the first sampled tick. So the transformation has no delay. In unastar the
-  frog is not spawnable (8 blockers, including `breedable` love filters, `movement.amphibious`,
-  `behavior.croak`, `behavior.eat_mob`, `behavior.jump_to_block`, `behavior.lay_egg`,
-  `behavior.move_to_land` and `behavior.move_to_water`).
+  batch, before the first sampled tick. So the transformation has no delay.
 
 ## Vex
 
