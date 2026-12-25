@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use zuri_nbt::err::{NBTError, ReadError};
-use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
+use zuri_nbt::{NBTTag, tag};
 
 use crate::dimension::Dimension;
 use crate::dimension::portal::passers::{self, CameThrough};
@@ -19,6 +19,7 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
 use crate::entity::painting;
+use crate::item::nbt::DiskNbt;
 use crate::server::game::unpack_carried;
 
 use super::loose::kept::Ages;
@@ -271,7 +272,7 @@ fn restore_in(
     only: Option<Dimension>,
 ) -> Result<Entity, RestoreError> {
     let mut input = nbt;
-    let root = NBTTag::read(&mut input, LittleEndian).map_err(ActorDecodeError::from)?;
+    let root = NBTTag::read(&mut input, DiskNbt).map_err(ActorDecodeError::from)?;
     if !input.is_empty() {
         return Err(ActorDecodeError::TrailingBytes.into());
     }

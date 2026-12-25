@@ -120,7 +120,7 @@ pub(super) fn may_break(world: &World, player: Entity, pos: IVec3) -> bool {
     !block.is_some_and(is_for_operators) || may_use(world, player)
 }
 
-fn is_for_operators(block: BlockId) -> bool {
+pub(super) fn is_for_operators(block: BlockId) -> bool {
     matches!(
         block,
         BlockId::ALLOW | BlockId::DENY | BlockId::BORDER_BLOCK

@@ -119,6 +119,9 @@ fn item(world: &mut World, name: &str, count: u8, feet: DVec3) -> ActorRef {
 #[test]
 fn what_touches_a_portal_goes_when_the_other_side_has_one() {
     let mut room = Room::of_both(server());
+    // It comes with the level data, which this server has none of.
+    let world = room.server.ecs.world_mut();
+    world.insert_resource(Scoreboard::default());
     room.portal(Overworld);
     let cow = room.spawn(Overworld, "minecraft:cow", INSIDE);
     let id = cow
@@ -244,8 +247,19 @@ fn riders_mounts_and_arrows_stay() {
     let mut room = Room::of_both(server());
     room.portal(Overworld);
     room.portal(Nether);
-    let horse = room.spawn(Overworld, "minecraft:skeleton_horse", HOME);
-    let zombie = room.spawn(Overworld, "minecraft:zombie", HOME);
+    // Grown ones, for what comes otherwise is drawn, and not every pair can ride.
+    let mut grown = |name: &str, event: &str| {
+        room.here(Overworld, |world| {
+            let grown = ActorReference {
+                identifier: Arc::from(name),
+                event: Some(Arc::from(event)),
+            };
+            let mob = spawn_mob_as(world, &grown, HOME, 0.0, SpawnCause::Spawned).unwrap();
+            ActorRef::of(world, mob)
+        })
+    };
+    let horse = grown("minecraft:skeleton_horse", "minecraft:spring_trap");
+    let zombie = grown("minecraft:zombie", "minecraft:as_adult");
     let arrow = room.spawn(Overworld, "minecraft:arrow", HOME);
     let sits = horse.within(room.server.ecs.world_mut(), |world, horse| {
         mount(world, zombie.entity(), horse, Boarding::Placed).is_ok()

@@ -3,9 +3,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use glam::IVec3;
-use zuri_nbt::encoding::LittleEndian;
 use zuri_nbt::{NBTTag, tag};
 
+use crate::item::nbt::DiskNbt;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::storage::level::nbt::{self, Compound, Tag};
@@ -153,7 +153,7 @@ impl StructureTemplate {
 fn to_record(compound: &tag::Compound) -> Option<Compound> {
     let mut bytes = Vec::new();
     NBTTag::Compound(compound.clone())
-        .write(&mut bytes, LittleEndian)
+        .write(&mut bytes, DiskNbt)
         .ok()?;
     nbt::read_record(&bytes).ok()
 }
@@ -162,7 +162,7 @@ fn to_record(compound: &tag::Compound) -> Option<Compound> {
 fn from_record(tag: &Tag) -> Result<tag::Compound, String> {
     let compound = tag.as_compound().ok_or("it has data that is no compound")?;
     let bytes = nbt::write_record(compound);
-    match NBTTag::read(&mut bytes.as_slice(), LittleEndian) {
+    match NBTTag::read(&mut bytes.as_slice(), DiskNbt) {
         Ok(NBTTag::Compound(compound)) => Ok(compound),
         Ok(_) => Err("it has data that is no compound".into()),
         Err(error) => Err(format!("it has unreadable data: {error:?}")),

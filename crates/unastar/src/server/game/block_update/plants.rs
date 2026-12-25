@@ -202,6 +202,10 @@ impl Rule {
             // when a piston moves it (`pistons/pistons_blocks.json`): only the
             // log's side counts here, which is what a player can change.
             Self::Cocoa { face } => from == face,
+            // On grass a change over the first stage drops it (dust set on it,
+            // `redstone/redstone_dust_blocks.json`), one beside it does not
+            // (`surfaces.json`).
+            Self::Pitcher { growth: 0 } => from == Face::Up,
             Self::Coral => false,
             _ => true,
         }
@@ -249,8 +253,9 @@ impl Rule {
                             .any(|side| is_one_of(blocks, below + side.offset(), &water))
             }
             // BDS 1.26.51: on stone only the third stage goes, at the first change
-            // on any side (`support.json`); the first one goes on grass, where the
-            // second stays. That the third stays on farmland is a public reference.
+            // on any side (`support.json`); the first one goes on grass when what is
+            // over it changes ([`Self::watches`]), where the second stays. That the
+            // third stays on farmland is a public reference.
             Self::Pitcher { growth: 0 } => blocks
                 .block_at(below)
                 .is_none_or(|soil| blocks.registry().block_id(soil) != Some(BlockId::GRASS_BLOCK)),
