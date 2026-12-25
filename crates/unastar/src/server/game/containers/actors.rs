@@ -202,8 +202,11 @@ pub(super) fn tick_item_hoppers(world: &mut World) {
             continue;
         };
         let above = (feet + DVec3::Y * CONTAINER_ABOVE).floor().as_ivec3();
-        let took = pull_from_container(world, above, &mut slots, Some(hopper))
-            .unwrap_or_else(|| pull_items(world, reach(aabb), &mut slots));
+        let took =
+            pull_from_container(world, above, &mut slots, Some(hopper)).unwrap_or_else(|| {
+                let items = items_in(world, reach(aabb));
+                pull_items(world, items, &mut slots)
+            });
         if !took {
             continue;
         }

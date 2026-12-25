@@ -1346,3 +1346,63 @@ fn placing_a_container_announces_the_same_client_state_as_bds() {
         );
     });
 }
+
+/// An item whose middle is nine sixteenths from that of a hopper, to each of eight sides, the
+/// hopper in the first, a middle and the last row of its chunk both ways: taken or left as on
+/// BDS 1.26.51 (`technical/hopper_columns.json`, 72 answers).
+#[test]
+fn hoppers_leave_what_lies_in_the_chunk_before_as_on_bds() {
+    with_world(GameMode::Survival, |h| {
+        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            if (x, z) == (0, 0) {
+                continue;
+            }
+            let chunk = ChunkData::new(Chunk::new(x, z));
+            let world = h.world();
+            let chunk = world.spawn((chunk, ChunkStateFlags::default())).id();
+            world
+                .resource_mut::<ChunkManager>()
+                .insert(ChunkPosition::new(x, z), chunk);
+        }
+        let path = format!(
+            "{}/../unastar-data/data/measured/technical/hopper_columns.json",
+            env!("CARGO_MANIFEST_DIR"),
+        );
+        let recorded: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let place = |row: &str| match row {
+            "first" => 0,
+            "middle" => 8,
+            "last" => 15,
+            other => panic!("{other}"),
+        };
+        let mut compared = 0;
+        for (scene, case) in recorded["cases"].as_object().unwrap() {
+            let (x, z) = scene.split_once(" by x, ").unwrap();
+            let z = z.strip_suffix(" by z").unwrap();
+            let hopper = IVec3::new(place(x), 64, place(z));
+            for row in case["rows"].as_array().unwrap() {
+                let (dx, dz) = row[1].as_str().unwrap().split_once(' ').unwrap();
+                let [dx, dz] = [dx, dz].map(|off| off.parse::<f64>().unwrap() / 16.0);
+                let down = [("facing_direction", StateValue::Int(0))];
+                h.place(hopper, "minecraft:hopper", &down);
+                let item = crate::entity::item_drop::spawn_item_drop(
+                    h.world(),
+                    hopper.as_dvec3() + DVec3::new(0.5 + dx, 1.02, 0.5 + dz),
+                    stack("minecraft:stone", 1).into_slot(),
+                    None,
+                )
+                .expect("an item");
+                h.tick(4);
+                let took = h.world().get_entity(item).is_err();
+                assert_eq!(took, row[2] == "taken", "{scene}, {dx} {dz}");
+                if !took {
+                    h.world().despawn(item);
+                }
+                h.place(hopper, "minecraft:air", &[]);
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 72);
+    });
+}
