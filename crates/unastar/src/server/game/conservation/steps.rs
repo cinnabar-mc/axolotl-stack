@@ -226,7 +226,9 @@ impl Fixture {
     }
 }
 
-static FIXTURES: [Fixture; 28] = [
+static FIXTURES: [Fixture; 29] = [
+    // Copper golems sort what is in here into the chests.
+    fixture(3, 0, 1, "copper_chest", CHEST),
     fixture(3, 0, 3, "chest", CHEST),
     fixture(3, 0, 6, "barrel", BARREL),
     fixture(
@@ -340,7 +342,7 @@ const COMMON: usize = 4;
 /// The last ones came with villager trading, mounts' chests, vehicles that carry
 /// items and mobs in buckets. A server without one refuses its summon, and the
 /// steps for it find nobody.
-static BEASTS: [Beast; 9] = [
+static BEASTS: [Beast; 15] = [
     beast("pig", "pig", &["saddle", "potato", "lead"]),
     beast("cow", "cow", &["bucket", "lead"]),
     beast("sheep", "sheep", &["shears", "lead"]),
@@ -365,10 +367,32 @@ static BEASTS: [Beast; 9] = [
         ..beast("hoppercart", "hopper_minecart", &[])
     },
     beast("axolotl", "axolotl", &["water_bucket"]),
+    // These take what they are given or find, and hand it on or drop it.
+    beast("allay", "allay", &["gold_ingot", "dandelion"]),
+    beast("fox", "fox", &["lead"]),
+    beast("coppergolem", "copper_golem", &["shears"]),
+    // What it wears and holds falls when it breaks.
+    beast(
+        "armorstand",
+        "armor_stand",
+        &["diamond_sword", "gold_ingot", "bundle"],
+    ),
+    Beast {
+        event: "minecraft:spawn_tame_adult",
+        window: &[("chest", 1, 15)],
+        rides: true,
+        ..beast("llama", "llama", &["chest", "lead"])
+    },
+    Beast {
+        event: "minecraft:on_tame",
+        window: &[("chest", 1, 15)],
+        rides: true,
+        ..beast("traderllama", "trader_llama", &["chest", "lead"])
+    },
 ];
 
 /// What players are given: item, how many, data value.
-static SUPPLIES: [(&str, u8, u8); 30] = [
+static SUPPLIES: [(&str, u8, u8); 31] = [
     ("oak_log", 8, 0),
     ("oak_planks", 16, 0),
     ("stick", 8, 0),
@@ -395,6 +419,7 @@ static SUPPLIES: [(&str, u8, u8); 30] = [
     ("red_dye", 4, 0),
     ("diamond_sword", 1, 0),
     ("trident", 1, 0),
+    ("painting", 1, 0),
     ("lapis_lazuli", 16, 0),
     ("glass_bottle", 2, 0),
     ("emerald", 8, 0),
@@ -919,8 +944,13 @@ impl Writer<'_> {
         if self.rng.chance(20) {
             return self.with(who, &["bundle"], None, "use");
         }
+        if self.rng.chance(20) {
+            return self.hang_a_painting(who);
+        }
         if self.rng.chance(25) {
-            self.with(who, &["trident"], None, "use");
+            // Half of them at a wall, where paintings hang.
+            let place = self.rng.chance(50).then(|| self.at_a_wall().0);
+            self.with(who, &["trident"], place, "use");
             let drawn = 2 + DRAW_TICKS / self.shape.pace;
             self.players[who].busy = self.step + drawn;
             return self.later(drawn, who, None, "let-go");
@@ -935,6 +965,23 @@ impl Writer<'_> {
         if self.rng.chance(75) {
             self.players[who].busy = self.step + done;
         }
+    }
+
+    /// Where somebody stands before the west wall and looks at it, and the block
+    /// of the wall before it.
+    fn at_a_wall(&mut self) -> (String, [i32; 3]) {
+        let (low, high) = all_of(&INSIDE);
+        let z = low + self.rng.below((high - low + 1) as u32) as i32;
+        let wall = [low - 1, GROUND + 1, z];
+        let stand = feet([low + 1, GROUND, z]);
+        (format!("{stand} facing {}", feet(wall)), wall)
+    }
+
+    fn hang_a_painting(&mut self, who: usize) {
+        const EAST: u8 = 5;
+        let (stand, wall) = self.at_a_wall();
+        let click = format!("click {} {EAST}", block(wall));
+        self.with(who, &["painting"], Some(stand), click);
     }
 
     /// Power for something, for a few steps.
