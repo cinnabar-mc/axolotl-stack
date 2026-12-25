@@ -331,7 +331,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   - Sea pickles whose water a bucket takes and gives back. Pale moss set 100 times beside walls one, two and three high. Scaffolding clicked on side and top, looking each way, sneaking, rows of 1 to 8. A second shelf mushroom. Cane on each soil.
   - Allow and deny: a member and an operator, survival and creative, break, place, use a bucket, a hoe and a door 0, 1, 64 and 300 above a deny block, with an allow block between; TNT and a piston there.
   - Slime under a cow that falls 2, 5 and 20 blocks. An item dropped into a cobweb and pushed over honey. An arrow through a cobweb.
-  - 96 poplar saplings, half by bone meal, half by random ticks: every block of each tree, how often one gets ready and grows, on grass, podzol and coarse dirt.
+  - Poplar saplings by random ticks: how often one gets ready and grows, by day and by night.
   - Oaks, birches and cherries, 1,000 each, grown beside a flower at 1, 2 and 3 blocks: nests, bees, height, side.
   - Pitcher crops of every `growth`, both halves, on farmland, stone, grass and dirt, a neighbour changed on each side in turn: BDS dropped stage 2 on stone and stage 0 on grass and kept others.
   - A dispenser of shears at a sheep, a lamb, a shorn sheep, a mooshroom, a snow golem and a bogged, two of them at once; of glowstone at an anchor of each charge; of carved and lit pumpkins, heads and skulls over each golem body, over none, at a player and an armor stand: slots, sounds, `LevelEvent`, wear.

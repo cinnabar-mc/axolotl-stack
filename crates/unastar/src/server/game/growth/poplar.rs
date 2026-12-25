@@ -1,10 +1,9 @@
 //! The poplar a sapling grows into.
 //!
 //! Java Edition has no poplar, so this one is built here, on Bedrock's blocks. Its
-//! numbers are the pack's (the poplar tree features of BDS 1.26.51's own
-//! `features`); the shape of its crown is fitted to the 47 poplars of 18 chunks BDS
-//! saved, the order of its random draws is not known. That a sapling grows the trees
-//! the world is made with is provisional.
+//! numbers are the pack's (the poplar tree features of BDS 1.26.51's own `features`), its
+//! crown ([`Crown`]) and the rest as the 96 that grew from saplings on BDS have them. The
+//! order of its random draws is not known.
 
 use std::collections::BTreeMap;
 
@@ -16,6 +15,7 @@ use super::trees::{NotBuilt, commit};
 use super::{block_id, in_world, one_in, roll, state_of};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockId, StateValue};
+use crate::world::poplar::Crown;
 
 /// Logs of a trunk.
 const TRUNK: std::ops::RangeInclusive<i32> = 7..=10;
@@ -23,10 +23,6 @@ const TRUNK: std::ops::RangeInclusive<i32> = 7..=10;
 const WIDEST: [(i32, u32); 4] = [(4, 5), (5, 5), (6, 1), (7, 1)];
 /// Layers of the crown but for its lowest.
 const CROWN: std::ops::RangeInclusive<i32> = 5..=6;
-/// How far the lowest layer of the crown is below the cell over the trunk.
-const BELOW: i32 = 5;
-/// The layer, from the top, in which arms of logs hold a wide crown.
-const ARMS_DEPTH: i32 = 3;
 /// One-log stubs around the trunk in the lowest layer.
 const STUBS: std::ops::RangeInclusive<usize> = 1..=4;
 /// Chance that a leaf on the outside of a layer is missing.
@@ -46,24 +42,6 @@ const SIDES: [(IVec3, &str); 4] = [
     (IVec3::NEG_X, "west"),
     (IVec3::X, "east"),
 ];
-
-/// Whether a cell is in a layer of reach `r`: a diamond, one cell wider towards
-/// north-west and south-east.
-fn in_layer(dx: i32, dz: i32, r: i32) -> bool {
-    let sum = dx.abs() + dz.abs();
-    dx.abs().max(dz.abs()) <= r && (sum <= r || (dx * dz > 0 && sum == r + 1))
-}
-
-/// Reach of the layer `depth` below the top of a crown of `height + 1` layers: it
-/// widens to `widest` in the fourth layer, keeps that but for the last two, and ends in
-/// a layer of 2 around the stubs of the trunk.
-fn reach(depth: i32, height: i32, widest: i32) -> i32 {
-    match height - depth {
-        0 => 2,
-        1 => widest - 1,
-        _ => widest - (3 - depth).max(0),
-    }
-}
 
 /// Whether the tree may take the place of the block at `pos`; `None` when it is not
 /// loaded.
@@ -121,7 +99,7 @@ fn tree(
 
     let logs = rng.gen_range(TRUNK);
     let height = rng.gen_range(CROWN);
-    let top = foot + IVec3::Y * (logs + height - BELOW);
+    let top = foot + IVec3::Y * (logs + height - Crown::BELOW);
     if !in_world(world, top) {
         return Err(NoRoom);
     }
@@ -138,7 +116,7 @@ fn tree(
         let other = rng.gen_range(i..sides.len());
         sides.swap(i, other);
         let side = sides[i].0;
-        let at = foot + IVec3::Y * (logs - BELOW) + side;
+        let at = foot + IVec3::Y * (logs - Crown::BELOW) + side;
         if gives_way(world, at).ok_or(NotLoaded)? {
             cells.insert(at.to_array(), along(side)?);
         }
@@ -157,7 +135,10 @@ fn tree(
         {
             continue;
         }
-        let faces = [("minecraft:cardinal_direction", StateValue::Str(faces))];
+        let faces = [
+            ("minecraft:cardinal_direction", StateValue::Str(faces)),
+            ("growth", StateValue::Int(rng.gen_range(0..=1))),
+        ];
         let mushroom = state_of(world, BlockId::SHELF_MUSHROOM, &faces).ok_or(NoRoom)?;
         cells.insert(at.to_array(), mushroom);
         mushrooms.push(at);
@@ -173,9 +154,14 @@ fn tree(
             here
         })
         .expect("a draw below the sum of the weights");
+    let crown = Crown {
+        height,
+        widest,
+        lean: if rng.r#gen() { 1 } else { -1 },
+    };
     for (side, _) in SIDES {
-        for i in 1..=widest - 4 {
-            let at = top - IVec3::Y * ARMS_DEPTH + side * i;
+        for i in 1..=crown.arms() {
+            let at = top - IVec3::Y * Crown::ARMS_DEPTH + side * i;
             if gives_way(world, at).ok_or(NotLoaded)? {
                 cells.insert(at.to_array(), along(side)?);
             }
@@ -184,18 +170,14 @@ fn tree(
     let leaves = LEAVES[rng.gen_range(0..LEAVES.len())];
     let leaves = state_of(world, leaves, &[]).ok_or(NoRoom)?;
     for depth in 0..=height {
-        let r = reach(depth, height, widest);
-        for (dx, dz) in (-r..=r).flat_map(|dx| (-r..=r).map(move |dz| (dx, dz))) {
-            if !in_layer(dx, dz, r) {
-                continue;
-            }
-            let outside = SIDES
-                .iter()
-                .any(|(side, _)| !in_layer(dx + side.x, dz + side.z, r));
+        for (dx, dz) in crown.layer(depth) {
             let at = top + IVec3::new(dx, -depth, dz);
             // Its own leaves take the place of its mushrooms, not of its logs.
             let own = cells.contains_key(&at.to_array()) && !mushrooms.contains(&at);
-            if !gives_way(world, at).ok_or(NotLoaded)? || own || (outside && roll(rng, HOLE)) {
+            if !gives_way(world, at).ok_or(NotLoaded)?
+                || own
+                || (crown.is_outside(dx, depth, dz) && roll(rng, HOLE))
+            {
                 continue;
             }
             cells.insert(at.to_array(), leaves);
@@ -210,37 +192,4 @@ fn tree(
     // Leaves that stand there already stay as they are.
     changes.retain(|&(at, state)| world.block_at(at) != Some(state));
     Ok(changes)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The poplar at (-492, -253) of the seed-1 world BDS saved: the reach of its layers
-    /// from the top down, and the rows of the widest.
-    #[test]
-    fn a_crown_has_the_layers_of_bds() {
-        let reaches = |height, widest| -> Vec<i32> {
-            let depths = 0..=height;
-            depths.map(|depth| reach(depth, height, widest)).collect()
-        };
-        assert_eq!(reaches(5, 4), [1, 2, 3, 4, 3, 2]);
-        assert_eq!(reaches(6, 7), [4, 5, 6, 7, 7, 6, 2]);
-        let row = |dz: i32| (-6..=6).filter(move |&dx| in_layer(dx, dz, 4));
-        let rows: Vec<_> = (-4..=4)
-            .map(|dz| (row(dz).min().unwrap(), row(dz).max().unwrap()))
-            .collect();
-        let bds = [
-            (-1, 0),
-            (-2, 1),
-            (-3, 2),
-            (-4, 3),
-            (-4, 4),
-            (-3, 4),
-            (-2, 3),
-            (-1, 2),
-            (0, 1),
-        ];
-        assert_eq!(rows, bds);
-    }
 }

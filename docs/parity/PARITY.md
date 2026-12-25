@@ -1238,7 +1238,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a random tick starts a wait of 5,000 ticks for each stage of taking in water, or of drying (Minecraft Wiki, both editions): `minecraft:dried_ghast`
 - a reward is a key or provisions, one to one, of an ominous one three to seven: `minecraft:trial_spawner`
 - a ring that loses a frame loses its portal: `minecraft:end_portal_frame`
-- a sapling grows the poplars the world is made with: 7 to 10 logs, leaves of one of the three colours, a shelf mushroom on one log in four: `minecraft:poplar_sapling`
 - a second dye mixes half and half with the water's colour; the dyes have the colours measured on signs, black that of a firework star: `minecraft:cauldron`
 - a sheared lichen is sent with data value 0, as BDS sends /give's: the drop sweep shows the state this stack describes, not its data value on the wire: `minecraft:glow_lichen`
 - a shulker box is placed in front of it, lid up, or away from it with nothing below; without room it stays (Java Edition): `minecraft:dispenser`
@@ -1307,6 +1306,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - breaking a hook lets go of the string and of the hook at the other end at once: `minecraft:tripwire_hook`
 - broken ice leaves its water where a block that stops movement or a liquid is under it, and not for silk touch or a creative player (Java Edition; BDS: over stone, by /setblock destroy and by a survival pickaxe): `minecraft:ice`
 - budding amethyst starts or grows a bud on a random side on one random tick in 5: `minecraft:amethyst_cluster`, `minecraft:budding_amethyst`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`
+- by random ticks it gets ready and grows as often as the other saplings; by bone meal it does (0.46 a step on BDS): `minecraft:poplar_sapling`
 - carved from the top or bottom face with a look other than east it faces south: `minecraft:pumpkin`
 - clicked onto its side another goes on top of the column, onto its top it goes to the end of the row the player looks along, at most 7 out, also for a sneaking player; only the clicked block has to be in reach (Java Edition): `minecraft:scaffolding`
 - clicked under a block it goes to the wall beside it, west before east, or onto the floor (one BDS pilot); north and south come after those; on another face that does not hold it, it is refused: `minecraft:torch`
@@ -1369,7 +1369,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it does not open while a block is in the half block its lid opens into (Java Edition): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
 - it does not wake for a player it paid; any other key, and a second one, only plays vault.insert_item_fail: `minecraft:vault`
 - it does nothing over time: it neither drips nor grows: `minecraft:sulfur_spike`
-- it gets ready and grows as often as the other saplings, by random ticks and by bone meal: `minecraft:poplar_sapling`
 - it gives power 15 to every side while it plays (Minecraft Wiki): the lock of the hopper below fits the two ticks BDS takes longer: `minecraft:jukebox`
 - it has no block actor: BDS saves a CreakingHeart, what is in it is not recorded; a creaking finds its heart by its own record: `minecraft:creaking_heart`
 - it hurts a player reaching into its block for 1 a hit (Minecraft Wiki): `minecraft:cactus`
