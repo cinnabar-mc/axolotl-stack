@@ -347,7 +347,7 @@ def fixture(group: str, one: Path, two: Path, whole: bool, method: str) -> None:
         raise SystemExit(f'scenarios with refused commands: {sorted(set(broken))}')
     cases = {}
     for key in first:
-        a, b = (run[key]['rows'] if whole or key.startswith('corrections: ') else thin(run[key]['rows']) for run in (first, second))
+        a, b = (run[key]['rows'] if whole or key.startswith(('corrections: ', 'wire: ')) else thin(run[key]['rows']) for run in (first, second))
         shared = {json.dumps(row) for row in a} & {json.dumps(row) for row in b}
         rest = [[row for row in rows if json.dumps(row) not in shared] for rows in (a, b)]
         cases[key] = {'rows': [row for row in a if json.dumps(row) in shared],
