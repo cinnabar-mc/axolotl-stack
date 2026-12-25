@@ -110,3 +110,25 @@ an experience orb and an arrow, whose time was up, and what is said of effects b
 | painting | whole | **falls off the wall and lies there as an item** when it looks north or south: ours reads `Dir` first (`mob/persistence/load.rs`). BDS's `Direction` is 0 south, 1 west, 2 north, 3 east, and its `Dir` the same with 0 and 2 changed over (ten paintings on all four sides; ours writes `Direction` into both) |
 
 Seen on the way: `/summon KIND NAME PLACE` gives a minecart, a boat and an end crystal no name on BDS; ours names them.
+
+## The two-way test again, with #334 and fix/village-records
+
+Server program `w8a`: #334 at ac7364aa7 and fix/village-records at 47a4e2a0a, without fix/mob-records. Each world went back and forth; the numbers are read from the saved world and asked for in the game after every step (`actors_world.py open`, `count`; `village_world.py bds`, `ours`).
+
+| Chain | Expected | Came |
+|---|---|---|
+| menagerie of BDS, in ours | all 38 named mobs, 19 on either side of the 127th id; 6 riders, 2 leads | 38 of 38, 6 of 6, 2 of 2 |
+| ... in BDS again, in ours again | the same | 36, then 35: the pig in one minecart (the cart sinks, below) and both tamed wolves, which ran over the edge of BDS's ground: ours had made 754 chunks around it with the ground 64 blocks higher, and they fell out of the world |
+| menagerie of ours, in BDS, in ours again | 38 | 36 and 36: the two pigs in minecarts |
+| menagerie of the older program (`w7`), in ours, in BDS, in ours again | its 32 | 32, 32, 32 |
+| records: every actor once, under BDS's key | none left behind, none twice | all listed ones under BDS's key, no id twice, no list entry without a record; left behind: 0, but for actors of chunks without ground (below) |
+| villages of ours, in BDS, in ours | 11 beds, 8 job sites, the village of one villager, standing 7 | all of it, in both steps |
+| villages of BDS, in ours, in BDS, in ours | the same | all of it, in all three |
+| villages of the older program, in ours, in BDS, in ours | 11 beds, 10 job sites, the village of one; standing -1 fades to 0 | all of it, 0 |
+| the fletcher's tier, experience, ten offers | tier 1, 16, 10 | the same in all eleven worlds, and on the screen in seven of eight visits; in the eighth, on BDS, it was night and no screen came |
+
+What is left:
+
+- **A chunk of BDS that has a list of actors and no ground**: BDS saves the list of a chunk it has not saved itself. Ours finds no chunk, makes a new one with an empty list, and its actors are gone from the game, their records left behind: all 8 that stood in such chunks (7 in one world, 1 in the other), and no others.
+- **Vehicles are saved at their feet**, 0.35 (minecarts) or 0.375 (boats) too low, as the table above says.
+- To be looked at: ours opened the trade screen of a villager at night (22,000 on the clock), where BDS opened none in the next step.

@@ -38,6 +38,8 @@ import technical_wire  # noqa: E402
 REPO = HERE.parents[1]
 CLIENT = Path(os.environ.get('BDS_SWEEP_BIN', REPO / 'target' / 'release')).resolve() / 'bds-sweep-client.exe'
 PLAYER = 'BDSSweep'
+# The same player at every start: BDS knows one by this id.
+SELF = '11111111-2222-4333-8444-666666666600'
 PORT = int(os.environ.get('OURS_PORT', '19260'))
 LEVEL = 'village-world'
 NATIVE = 'native'
@@ -152,7 +154,7 @@ def client(address: str, log: Path) -> subprocess.Popen:
     out = log.open('w', encoding='utf-8')
     capture = log.with_suffix('') / PLAYER
     shutil.rmtree(capture, ignore_errors=True)
-    return subprocess.Popen([str(CLIENT), '--addr', address, '--name', PLAYER, '--capture-dir', str(capture)], stdout=out, stderr=subprocess.STDOUT)
+    return subprocess.Popen([str(CLIENT), '--addr', address, '--name', PLAYER, '--capture-dir', str(capture), '--uuid', SELF], stdout=out, stderr=subprocess.STDOUT)
 
 
 def bed(x: int, y: int, z: int) -> list[str]:

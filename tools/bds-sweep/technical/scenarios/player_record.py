@@ -45,5 +45,5 @@ def keep(world: Path) -> dict:
 
 def extras() -> dict:
     tables = {f'loot_tables/tech/{name}.json': json.dumps({'pools': [{'rolls': 1, 'entries': [{'type': 'item', 'name': f'minecraft:{what}', 'weight': 1, 'functions': functions}]}]}) for name, (what, functions) in LOOT.items()}
-    return {'players': ['BDSSweep', 'BDSGuest'], 'after': keep, 'files': {**tables, 'structures/tech/gear.mcstructure': gear()}, 'shared': {'mode': os.environ.get('MODE', 'left')},
+    return {'players': ['BDSSweep', 'BDSGuest', 'BDSAnchor'], 'after': keep, 'files': {**tables, 'structures/tech/gear.mcstructure': gear()}, 'shared': {'mode': os.environ.get('MODE', 'left')},
             'properties': {'difficulty': 'easy'}}

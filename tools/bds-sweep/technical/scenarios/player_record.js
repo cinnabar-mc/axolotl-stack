@@ -5,7 +5,9 @@ import { shared } from './shared.js';
 
 const P = 'BDSSweep';
 const G = 'BDSGuest';
-export const options = { players: [P, G], stand: [[8.5, -60, 8.5, 0, 0], [12.5, -60, 8.5, 0, 0]], settle: 20, time: 'midnight', areas: [], rules: ['naturalregeneration false', 'showcoordinates true', 'mobgriefing false'] };
+// The third has nothing but a respawn anchor in the Nether.
+const A = 'BDSAnchor';
+export const options = { players: [P, G, A], stand: [[8.5, -60, 8.5, 0, 0], [12.5, -60, 8.5, 0, 0], [14.5, -60, 8.5, 0, 0]], settle: 20, time: 'midnight', areas: [], rules: ['naturalregeneration false', 'showcoordinates true', 'mobgriefing false'] };
 export const scenarios = {};
 const box = (c, name = P) => c.player(name).getComponent('minecraft:inventory').container;
 const attempt = (c, what, act) => {
@@ -23,10 +25,11 @@ scenarios.player = {
   ticks: 900,
   at: {
     0(c) {
-      for (const name of [P, G]) (c.run(`gamemode survival ${name}`, false), c.run(`clear ${name}`, false));
+      for (const name of [P, G, A]) (c.run(`gamemode survival ${name}`, false), c.run(`clear ${name}`, false));
       bed(c, [3, 0, 3]);
       c.fill([-4, 0, -4], [-2, 0, -4], 'stone');
       c.summon('wolf', [-3, 0, 0]);
+      c.summon('cow', [-3, 0, -2], '0 0 minecraft:ageable_grow_up Boosted');
     },
     10(c) {
       const loot = (slot, table) => c.run(`loot replace entity ${P} ${slot} loot "tech/${table}"`);
@@ -86,9 +89,14 @@ scenarios.player = {
         wolf.nameTag = 'Rex';
         return tamed;
       });
-      // By day a click at the bed sets the respawn point as well.
-      c.order(P, `use-on ${c.text([3, 0, 3])} 1`);
+      // Beside the bed: from further off it is out of reach.
+      c.run(`tp ${P} ${c.text([2, 0, 2])} -45 30`);
     },
+    32: (c) => c.order(P, `use-on ${c.text([3, 0, 3])} 1`),
+    // The empty map once more, with the stacks as BDS has them.
+    70: (c) => (c.order(P, 'select 4'), c.order(P, 'resync')),
+    80: (c) => c.order(P, 'use'),
+    110: (c) => (c.note('the map', c.carried(P)[4] ?? 'gone'), c.order(P, 'select 2')),
     40(c) {
       const carried = box(c);
       const plain = [...PLAIN];
@@ -98,7 +106,6 @@ scenarios.player = {
         carried.setItem(slot, c.item(name, Number(amount)));
       }
       c.note('carries', c.carried(P));
-      c.run(`stop-sleeping`, false);
       c.order(P, 'stop-sleeping');
       c.run(`tag ${P} add marked`);
       for (const recipe of ['stick', 'chest', 'furnace', 'oak_planks']) c.run(`recipe give ${P} minecraft:${recipe}`, false);
@@ -107,17 +114,27 @@ scenarios.player = {
       c.run(`effect ${P} hunger 20 80 true`);
       c.order(P, 'select 2');
       c.run('time set noon');
+      c.run('effect @e[name=Boosted] health_boost 1000 2');
+      c.run('effect @e[name=Boosted] absorption 1000 1');
+      c.run(`spawnpoint ${G} 20 -60 30`);
     },
-    160: (c) => (c.run(`effect ${P} hunger 0`, false), c.run(`damage ${P} 7 override`), c.run(`execute in nether run tickingarea add 32 80 32 47 80 47 nether`)),
+    160: (c) => (c.run(`effect ${P} hunger 0`, false), c.player(P).getComponent('minecraft:health').setCurrentValue(13), c.run(`execute in nether run tickingarea add 32 80 32 47 80 47 nether`)),
+    100: (c) => c.run('damage @e[name=Boosted] 11 override'),
     240: (c) => c.run(`execute in nether run fill 36 80 36 44 80 44 stone`),
     244: (c) => c.run(`execute in nether run fill 36 81 36 44 84 44 air`),
+    246(c) {
+      c.run('execute in nether run setblock 38 81 38 respawn_anchor ["respawn_anchor_charge"=4]');
+      c.run(`execute in nether run tp ${A} 40.5 81 38.5 90 30`);
+    },
     250: (c) => c.run(`execute in nether run tp ${P} 40.5 81 40.5 90 10`),
-    400: (c) => (c.run(`effect ${P} speed infinite 1`), c.run(`effect ${P} absorption 600 1`)),
+    360: (c) => c.order(A, 'use-on 38 81 38 5'),
+    400: (c) => (c.run(`effect ${P} speed infinite 1`), c.run(`effect ${P} health_boost 1000 2`), c.run(`effect ${P} absorption 1000 1`)),
     420(c) {
       const player = c.player(P);
       attempt(c, 'stands', () => [player.dimension.id, player.location.x, player.location.y, player.location.z]);
       attempt(c, 'health, level', () => [player.getComponent('minecraft:health').currentValue, player.level, player.xpEarnedAtCurrentLevel]);
-      attempt(c, 'respawn point', () => JSON.stringify(player.getSpawnPoint() ?? 'none'));
+      for (const name of [P, G, A]) attempt(c, `respawn point of ${name}`, () => { const at = c.player(name).getSpawnPoint(); return at ? [at.dimension.id, at.x, at.y, at.z] : 'none'; });
+      attempt(c, 'the cow', () => { const h = c.entities([[-8, 0, -8], [4, 3, 6]]).find((e) => e.nameTag === 'Boosted')?.getComponent('minecraft:health'); return h && [h.currentValue, h.effectiveMax, h.defaultValue]; });
       c.note('carries at the end', c.carried(P));
       c.order(P, 'open-inventory');
     },

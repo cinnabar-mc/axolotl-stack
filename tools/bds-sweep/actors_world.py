@@ -221,7 +221,7 @@ def count(folder: Path, worlds: list[str]) -> None:
               f'{len(ids) - len(set(ids))} ids twice, {sum(key == rule(actor["UniqueID"]) for key, actor in here.items())} under BDS\'s key, riders {sum(link in ids for link in links)} of {len(links)}, leads {sum(lead in ids for lead in leads)} of {len(leads)}')
 
 
-# What is written into `OwnerNew` first; the others keep theirs. A sitting pet stands up at its owner's empty hand, and at nobody else's.
+# What is written into `OwnerNew` first; the others keep theirs. A pet sits down or stands up at its owner's empty hand, and at nobody else's.
 OWNERS = {'Rex1': -4_294_000_000, 'Tom1': 123_456_789_012, 'Tom2': -1}
 
 
@@ -246,10 +246,10 @@ def owners(folder: Path, world: str) -> None:
             time.sleep(12)
             server.say(f'gamemode creative {PLAYER}', f'clear {PLAYER}', shared.order('select 0'))
             for name in pets:
-                x, z = spot(list(ZOO).index(name[:-1]), int(name[-1]))
-                server.say(f'tp {PLAYER} {x + 1} {y + 3} {z - 0.5:.1f}')
+                # To the pet: one that does not sit has followed its owner out of its pen.
+                server.say(f'tp {PLAYER} @e[name={name}]')
                 time.sleep(3)
-                server.say(shared.order(f'interact-named {name}'))
+                server.say(f'tp {PLAYER} @e[name={name}]', shared.order(f'interact-named {name}'))
                 time.sleep(2)
         finally:
             player.terminate()
