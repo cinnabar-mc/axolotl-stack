@@ -5,9 +5,10 @@ use unastar_data::actor_identifiers::ActorType;
 
 use super::constants::{
     ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
-    BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER,
-    CHICKEN_FALL_DAMAGE_MULTIPLIER, CRAWLER_EYE_HEIGHT_RATIO, DEFAULT_AMBIENT_SOUND_INTERVAL,
-    FOX_SAFE_FALL_BONUS, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
+    BAT_REST_CHANCE, BAT_WAKE_RANGE, BEAM_TICKS, BLAZE_FALL_DRAG, BLAZE_HOVER,
+    CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER, CRAWLER_EYE_HEIGHT_RATIO,
+    DEFAULT_AMBIENT_SOUND_INTERVAL, ELDER_BEAM_TICKS, FOX_SAFE_FALL_BONUS,
+    GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
     MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
     MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
     NO_FALL_DAMAGE_MULTIPLIER, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN, VEX_ARRIVAL_SLOWDOWN,
@@ -111,6 +112,8 @@ pub struct NativeTraits {
     /// An adult's melee hit throws its target up and away on top of the
     /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
     pub throws_target: bool,
+    /// The guardian classes: see [`GuardianClass`].
+    pub guardian: Option<GuardianClass>,
     /// Where the class sees from, as a share of its box height
     /// (`mob::ai::sensing`).
     pub eye_height_ratio: f64,
@@ -122,6 +125,18 @@ const fn eye_height_ratio(class: ActorType) -> f64 {
         ActorType::Silverfish | ActorType::Endermite => CRAWLER_EYE_HEIGHT_RATIO,
         _ => MOB_EYE_HEIGHT_RATIO,
     }
+}
+
+/// What the guardian classes do natively: only they use
+/// `behavior.guardian_attack` (`mob::ai::guardian`), they have spikes
+/// (`mob::combat::beam`), and they hop about on land.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuardianClass {
+    /// The elder guardian: it shows `ELDER` (its BDS 1.26.51 summon), curses
+    /// players and hurts more.
+    pub elder: bool,
+    /// Ticks its beam burns until it hurts.
+    pub beam_ticks: u32,
 }
 
 /// The actor sound events a class makes as it attacks, beyond what its
@@ -286,6 +301,17 @@ impl NativeTraits {
             }),
             _ => None,
         };
+        let guardian = match actor_type {
+            ActorType::Guardian => Some(GuardianClass {
+                elder: false,
+                beam_ticks: BEAM_TICKS,
+            }),
+            ActorType::ElderGuardian => Some(GuardianClass {
+                elder: true,
+                beam_ticks: ELDER_BEAM_TICKS,
+            }),
+            _ => None,
+        };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
         let eye_height_ratio = eye_height_ratio(actor_type);
         let flight_vertical_factor = match actor_type {
@@ -362,6 +388,7 @@ impl NativeTraits {
                 safe_fall_bonus,
                 witch,
                 throws_target,
+                guardian,
                 eye_height_ratio,
             },
             _ => Self {
@@ -410,6 +437,7 @@ impl NativeTraits {
                 safe_fall_bonus,
                 witch,
                 throws_target,
+                guardian,
                 eye_height_ratio,
             },
         }
@@ -573,12 +601,13 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
-            // The axolotl's and the dolphin's checks are not measured: taken
-            // to be the fish's (provisional).
+            // The axolotl's, the dolphin's and the nautilus' checks are not
+            // measured: taken to be the fish's (provisional).
             A::Axolotl
             | A::Cod
             | A::Dolphin
             | A::GlowSquid
+            | A::Nautilus
             | A::Pufferfish
             | A::Salmon
             | A::Squid

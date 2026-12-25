@@ -22,18 +22,19 @@ use crate::entity::mob::components::copper_golem::{
     OfferFlowerGoal, TakeFlowerGoal, TransportItemsGoal,
 };
 use crate::entity::mob::components::{
-    AdmireItemGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal, BreedableConfig,
-    ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal, EquipItemGoal,
-    FindMountGoal, FireAtTargetGoal, FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal,
-    GoHomeGoal, GroupSize, HighestDamageGoal, HomeRestrictionGoal, HopAttackGoal, HopFloatGoal,
-    HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, JumpAroundTargetGoal,
-    JumpToBlockGoal, LeapAtTargetGoal, LeashableConfig, LookAtEntityGoal, LookAtPlayerGoal,
-    LookAtTargetGoal, MeleeAttackGoal, MergeWithStoneGoal, MountPathingGoal, MoveAroundTargetGoal,
-    MoveToBlockGoal, MoveTowardsTargetGoal, NearestAttackableTargetGoal, PanicGoal,
-    PickupItemsGoal, PlaceBlockGoal, PlayerSteeredGoal, PrioritizedTargetGoal, RaidGardenGoal,
-    RamAttackGoal, RandomFlyGoal, RandomHoverGoal, RandomLookAroundGoal, RandomStrollGoal,
-    RangedAttackGoal, SelfEvent, SendEventGoal, SummonEntityGoal, SwellGoal, TakeBlockGoal,
-    TargetWhenPushedGoal, TemptGoal, WakeUpFriendsGoal, WalkNavigationConfig, WitherSkullsGoal,
+    AdmireItemGoal, AquaticChargeGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal,
+    BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal,
+    EquipItemGoal, FindMountGoal, FireAtTargetGoal, FleeSunGoal, FloatGoal, FloatWanderGoal,
+    FollowParentGoal, GoHomeGoal, GroupSize, GuardianAttackGoal, HighestDamageGoal,
+    HomeRestrictionGoal, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopRandomDirectionGoal,
+    HurtByTargetGoal, JumpAroundTargetGoal, JumpToBlockGoal, LeapAtTargetGoal, LeashableConfig,
+    LookAtEntityGoal, LookAtPlayerGoal, LookAtTargetGoal, MeleeAttackGoal, MergeWithStoneGoal,
+    MountPathingGoal, MoveAroundTargetGoal, MoveToBlockGoal, MoveTowardsTargetGoal,
+    NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal, PlayerSteeredGoal,
+    PrioritizedTargetGoal, RaidGardenGoal, RamAttackGoal, RandomFlyGoal, RandomHoverGoal,
+    RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, SelfEvent, SendEventGoal,
+    SummonEntityGoal, SwellGoal, TakeBlockGoal, TargetWhenPushedGoal, TemptGoal, WakeUpFriendsGoal,
+    WalkNavigationConfig, WitherSkullsGoal,
 };
 use crate::entity::mob::constants::{
     BREED_CHECK_TICKS, BREED_HEAD_TURN, BREED_MAX_PARTNER_DIST, BREED_SEARCH, BREED_TOUCH_DIST,
@@ -144,6 +145,8 @@ pub enum Goal {
     RandomFly,
     CircleAnchor,
     Swoop,
+    GuardianAttack,
+    AquaticCharge,
     // The land animals' (`super::land`).
     Nap,
     FindCover,
@@ -170,7 +173,7 @@ pub enum Goal {
 }
 
 impl Goal {
-    const ALL: [Goal; 109] = [
+    const ALL: [Goal; 111] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -259,6 +262,8 @@ impl Goal {
         Goal::RandomFly,
         Goal::CircleAnchor,
         Goal::Swoop,
+        Goal::GuardianAttack,
+        Goal::AquaticCharge,
         Goal::Nap,
         Goal::FindCover,
         Goal::Pounce,
@@ -389,6 +394,7 @@ impl Goal {
             | Goal::RandomFly
             | Goal::CircleAnchor
             | Goal::Swoop => GoalControls::MOVE,
+            Goal::GuardianAttack | Goal::AquaticCharge => GoalControls::MOVE | GoalControls::LOOK,
             // These carry their controls (`goal_specs` of their modules).
             Goal::RiseToLiquidLevel
             | Goal::MoveToLiquid
@@ -731,6 +737,18 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
                 .get::<MoveToBlockGoal>()
                 .map(|g| (g.priority, g.controls)),
         ),
+        (
+            Goal::GuardianAttack,
+            entity
+                .get::<GuardianAttackGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::AquaticCharge,
+            entity
+                .get::<AquaticChargeGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
     ];
     let flags = super::timer_flags::authored(entity)
         .map(|flag| flag.map(|config| (config.priority, config.controls)));
@@ -955,6 +973,10 @@ pub struct Effects {
     pub play_dead: Option<u32>,
     /// The mob goes into the hive at this block.
     pub hive: Option<glam::IVec3>,
+    /// What a guardian's beam and curse do (`super::guardian`).
+    pub beam: Vec<crate::entity::mob::combat::beam::BeamWork>,
+    /// The mob's charge through the water hit this actor.
+    pub charged_into: Option<Entity>,
     /// What a fox, panda or sniffer does to the world (`super::land`).
     pub land: Vec<super::land::LandWork>,
     /// What the mob does at the containers it carries items between.
@@ -1064,6 +1086,8 @@ pub struct GoalStates {
     pub(super) to_block: super::move_to_block::ToBlockState,
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
+    pub(super) beam: super::guardian::BeamState,
+    pub(super) dash: super::aquatic_charge::ChargeState,
 }
 
 /// Everything a goal reads and writes during one mob's tick.
@@ -1692,6 +1716,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::RandomFly => self.random_fly_can_start(),
             Goal::CircleAnchor => self.circle_can_start(),
             Goal::Swoop => self.swoop_can_start(),
+            Goal::GuardianAttack => self.beam_can_start(),
+            Goal::AquaticCharge => self.aquatic_charge_can_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
             goal @ (Goal::Nap
             | Goal::FindCover
@@ -1739,6 +1765,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToBlock => self.to_block_can_continue(),
             Goal::CircleAnchor => self.circle_can_start(),
             Goal::Swoop => self.swoop_can_continue(),
+            Goal::GuardianAttack => self.beam_can_continue(),
+            Goal::AquaticCharge => self.aquatic_charge_can_continue(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_continue(),
             goal @ (Goal::Nap
             | Goal::FindCover
@@ -1767,6 +1795,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::ChargeAttack => self.charge_can_continue(),
             Goal::LeapAtTarget => !self.body.on_ground,
             Goal::Leash => self.leash_can_continue(),
+            // Taking, placing, trading and teleporting are done the tick they
+            // start.
+            Goal::TakeBlock | Goal::PlaceBlock | Goal::Barter | Goal::TeleportToOwner => false,
             Goal::MoveTowardsTarget => self.approach_can_continue(),
             Goal::TargetWhenPushed => self.pushed_can_continue(),
             Goal::RaidGarden => self.raid_can_continue(),
@@ -1790,9 +1821,6 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_continue(),
             Goal::SendEvent => self.send_event_can_continue(),
-            // Taking, placing, trading and teleporting are done the tick they
-            // start.
-            Goal::TakeBlock | Goal::PlaceBlock | Goal::Barter | Goal::TeleportToOwner => false,
             Goal::StayWhileSitting => self.sitting() && !self.breeds_sitting(),
             Goal::FollowOwner => self.follow_owner_can_continue(),
             Goal::OwnerHurtByTarget => self.owner_hurt_by_can_continue(),
@@ -2029,6 +2057,8 @@ impl GoalCallbacks for GoalContext<'_> {
             }
             Goal::CircleAnchor => self.circle_start(),
             Goal::Swoop => self.swoop_start(),
+            Goal::GuardianAttack => self.beam_start(),
+            Goal::AquaticCharge => self.aquatic_charge_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
             goal @ (Goal::Nap
             | Goal::FindCover
@@ -2111,6 +2141,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToBlock => self.to_block_stop(),
             Goal::CircleAnchor => {}
             Goal::Swoop => self.swoop_stop(),
+            Goal::GuardianAttack => self.beam_stop(),
+            Goal::AquaticCharge => self.aquatic_charge_stop(),
             goal @ (Goal::Nap
             | Goal::FindCover
             | Goal::Pounce
@@ -2243,6 +2275,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToBlock => self.to_block_tick(),
             Goal::CircleAnchor => self.circle_tick(),
             Goal::Swoop => self.swoop_tick(),
+            Goal::GuardianAttack => self.beam_tick(),
+            Goal::AquaticCharge => self.aquatic_charge_tick(),
             goal @ (Goal::Nap
             | Goal::FindCover
             | Goal::Pounce

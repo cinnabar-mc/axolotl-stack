@@ -225,7 +225,12 @@ fn cod_swim_in_schools() {
 /// its feet.
 #[test]
 fn a_fish_on_land_falls_and_flops() {
-    for (identifier, baby) in [(COD, false), (TADPOLE, true)] {
+    for (identifier, baby) in [
+        (COD, false),
+        (TADPOLE, true),
+        ("minecraft:guardian", false),
+        ("minecraft:elder_guardian", false),
+    ] {
         let mut a = floor(50, Difficulty::Easy, GameMode::Creative);
         a.move_player(DVec3::new(-10.5, SURFACE, -10.5));
         let mob = a.spawn(identifier, DVec3::new(0.5, SURFACE + 2.0, 0.5), baby);
@@ -637,6 +642,16 @@ fn every_water_mob_has_a_working_spawn_egg() {
         ("minecraft:axolotl_spawn_egg", "minecraft:axolotl"),
         ("minecraft:turtle_spawn_egg", "minecraft:turtle"),
         ("minecraft:frog_spawn_egg", "minecraft:frog"),
+        ("minecraft:guardian_spawn_egg", "minecraft:guardian"),
+        (
+            "minecraft:elder_guardian_spawn_egg",
+            "minecraft:elder_guardian",
+        ),
+        ("minecraft:nautilus_spawn_egg", "minecraft:nautilus"),
+        (
+            "minecraft:zombie_nautilus_spawn_egg",
+            "minecraft:zombie_nautilus",
+        ),
     ] {
         a.hold(egg, 1);
         let player = a.player;

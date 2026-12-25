@@ -50,6 +50,7 @@ pub mod glide;
 pub mod goals;
 pub mod golem;
 pub mod group;
+pub mod guardian;
 pub mod home;
 pub mod hostile;
 pub mod hurt_on_condition;
@@ -65,6 +66,7 @@ pub mod motion;
 pub mod mount;
 pub mod move_to_block;
 pub mod movement;
+pub mod nautilus;
 pub mod ocelot;
 pub mod panda;
 pub mod piglin;
@@ -143,6 +145,7 @@ pub use goals::{
 };
 pub use golem::{MoveTowardsTargetGoal, TargetWhenPushedGoal, TrailConfig};
 pub use group::{GroupSize, GroupSizeConfig};
+pub use guardian::GuardianAttackGoal;
 pub use home::{GoHomeGoal, Home, HomeRange, HomeRestrictionGoal};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
@@ -162,6 +165,7 @@ pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use mount::{RideTamedGoal, RunAroundGoal, TamemountConfig, WasdControlled};
 pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
+pub use nautilus::{AquaticChargeGoal, FreeCameraControlled, UnderwaterMountBreathing};
 pub use ocelot::{Gait, OcelotAttackGoal};
 pub use piglin::{
     AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
@@ -419,7 +423,6 @@ pub fn register_component_kinds(
     home::register_component_kinds(builder)?;
     piglin::register_component_kinds(builder)?;
     prioritized::register_component_kinds(builder)?;
-    buoyant::register_component_kinds(builder)?;
     equipment_events::register_component_kinds(builder)?;
     copper_golem::register_component_kinds(builder)?;
     motion::register_component_kinds(builder)?;
@@ -427,6 +430,8 @@ pub fn register_component_kinds(
     dolphin::register_component_kinds(builder)?;
     axolotl::register_component_kinds(builder)?;
     frog::register_component_kinds(builder)?;
+    guardian::register_component_kinds(builder)?;
+    nautilus::register_component_kinds(builder)?;
     storage::register_component_kinds(builder)?;
     mount::register_component_kinds(builder)?;
     buoyant::register_component_kinds(builder)?;

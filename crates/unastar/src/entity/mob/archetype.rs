@@ -151,6 +151,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::WasLastHurtBy
         | BuiltinTest::HasAbility
         | BuiltinTest::IsLeashedTo
+        | BuiltinTest::IsRidingSelf
         | BuiltinTest::IsOwner
         | BuiltinTest::Trusts => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.

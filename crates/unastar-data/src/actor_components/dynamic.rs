@@ -71,6 +71,22 @@ pub struct DashAction {
     pub vertical_momentum: f32,
 }
 
+/// `minecraft:free_camera_controlled`: a rideable actor that goes where its
+/// driver looks, up and down too.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FreeCameraControlled {
+    #[serde(default = "free_camera_backwards")]
+    pub backwards_movement_modifier: f32,
+    #[serde(default = "free_camera_strafe")]
+    pub strafe_speed_modifier: f32,
+}
+
+/// `minecraft:underwater_mount_breathing`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnderwaterMountBreathing {}
+
 /// `minecraft:strength`: how much an actor carries.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -265,6 +281,8 @@ defaults! {
     flying_speed -> f32 = p::FLYING_SPEED;
     drag_factor -> f32 = p::WATER_MOVEMENT_DRAG_FACTOR;
     dash_can_dash_underwater -> bool = p::DASH_CAN_DASH_UNDERWATER;
+    free_camera_backwards -> f32 = p::FREE_CAMERA_BACKWARDS;
+    free_camera_strafe -> f32 = p::FREE_CAMERA_STRAFE;
     dash_cooldown_time -> f32 = p::DASH_COOLDOWN_TIME;
     dash_direction -> DashDirection = DashDirection::Entity;
     dash_momentum -> f32 = p::DASH_MOMENTUM;
@@ -2590,6 +2608,7 @@ dynamic_bodies!(
     Explode,
     FlyingSpeed,
     FollowRange,
+    FreeCameraControlled,
     FrictionModifier,
     Genetics,
     Giveable,
@@ -2654,6 +2673,7 @@ dynamic_bodies!(
     Timer,
     Trusting,
     TypeFamily,
+    UnderwaterMountBreathing,
     UnderwaterMovement,
     VariableMaxAutoStep,
     Variant,

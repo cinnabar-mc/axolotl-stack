@@ -1,9 +1,9 @@
 //! The actions of a mob's events besides group changes, properties and
 //! triggers: `play_sound`, `emit_particle`, `reset_target`, `drop_item`,
-//! `execute_event_on_home_block` and `emit_vibration`; and the events a
-//! definition fires on the block of the event ([`BlockEvent`]). Each is
-//! compiled with its archetype, so a definition with an action the runtime
-//! cannot do does not spawn.
+//! `execute_event_on_home_block`, `set_home_position` and `emit_vibration`;
+//! and the events a definition fires on the block of the event
+//! ([`BlockEvent`]). Each is compiled with its archetype, so a definition with
+//! an action the runtime cannot do does not spawn.
 
 use std::sync::Arc;
 
@@ -16,9 +16,11 @@ use unastar_data::actor_components::body::EquipmentSlot;
 use unastar_rules::event::EventAction;
 
 use super::ai::drop_target;
+use super::components::Home;
 use super::constants::{CREAKING_CRUMBLE_PARTICLE, PROJECTILE_PARTICLE_LEVEL_EVENT};
 use super::gear::{GearSlot, drop_slot};
 use super::net::sound::{body_centre, level_event, play_level_sound};
+use crate::entity::components::Position;
 use crate::server::game::creaking_heart::{self, HeartEvent};
 use crate::server::game::golem_statue;
 
@@ -55,6 +57,8 @@ pub enum MobAction {
     HomeBlock(HeartEvent),
     /// What the mob holds or wears in the slot falls to the ground.
     DropItem(GearSlot),
+    /// The mob's home is where it is.
+    HomeHere,
 }
 
 #[derive(Deserialize)]
@@ -80,6 +84,11 @@ struct HomeBody {
 struct SlotBody {
     slot: EquipmentSlot,
 }
+
+/// `set_home_position`; no vanilla event says more.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HomeHereBody {}
 
 fn body<T: for<'de> Deserialize<'de>>(
     action: EventAction,
@@ -115,6 +124,10 @@ impl MobAction {
                 let SlotBody { slot } = body(action, value)?;
                 Self::DropItem(GearSlot::from_body(slot).ok_or(ActionError::BodySlot)?)
             }
+            EventAction::SetHomePosition => {
+                let HomeHereBody {} = body(action, value)?;
+                Self::HomeHere
+            }
             _ => return Err(ActionError::Unsupported(action.key())),
         })
     }
@@ -135,6 +148,12 @@ impl MobAction {
             }
             Self::ResetTarget => drop_target(world, mob),
             Self::HomeBlock(event) => creaking_heart::home_event(world, mob, *event),
+            Self::HomeHere => {
+                let here = world.get::<Position>(mob).map(|position| position.0);
+                if let (Some(here), Some(mut home)) = (here, world.get_mut::<Home>(mob)) {
+                    home.0 = here;
+                }
+            }
             Self::DropItem(slot) => drop_slot(world, mob, *slot, 0.0),
         }
     }

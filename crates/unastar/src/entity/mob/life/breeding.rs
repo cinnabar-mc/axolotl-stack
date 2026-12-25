@@ -163,11 +163,11 @@ pub(crate) fn egg_coat(world: &mut World, parent: Entity) -> Option<Arc<str>> {
 /// Two parents have their babies at `position`; `false` when one could not be
 /// spawned.
 fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) -> bool {
-    let offspring = world.get::<OffspringConfig>(a);
+    let offspring = world.get::<OffspringConfig>(a).cloned();
     let properties = offspring
+        .as_ref()
         .map(|config| std::sync::Arc::clone(&config.property_inheritance))
         .unwrap_or_default();
-    let offspring = offspring.cloned();
     let extra_baby_chance = world
         .get::<BreedableConfig>(a)
         .map_or(0.0, |config| config.extra_baby_chance);

@@ -281,10 +281,10 @@ fn open_seats(count: usize) -> RideableConfig {
     RideableConfig {
         seats: vec![seat; count].into(),
         turns: Vec::new().into(),
-        pulls_in: false,
         seat_count: count,
         families: Vec::new().into(),
         crouching_skip_interact: true,
+        pulls_in: false,
         passenger_max_width: None,
         interact_text: "".into(),
         on_enter: None,

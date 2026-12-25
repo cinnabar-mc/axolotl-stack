@@ -461,6 +461,11 @@ fn spawn_unattached(
             .update(actor_flags::RESTING, true)
             .expect("catalogue flag index");
     }
+    if archetype.native.guardian.is_some_and(|class| class.elder) {
+        flags
+            .update(actor_flags::ELDER, true)
+            .expect("catalogue flag index");
+    }
     let metadata = if archetype.projectile {
         // Turned invisible once its definition applies
         // (`projectile::derive_projectile`).

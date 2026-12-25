@@ -28,8 +28,9 @@
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), the dolphin, axolotl,
 //! turtle and frog ([`shore`]) with their eggs ([`eggs`]), what mobs take and
-//! hold while it changes hands ([`items_kept`]), the horse family
-//! ([`horses`]), what the camels and llamas do ([`pack_animals`]), and
+//! hold while it changes hands ([`items_kept`]), the guardians ([`guardian`]),
+//! the nautiluses ([`nautilus`]), the horse family ([`horses`]), what the
+//! camels and llamas do ([`pack_animals`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
 //! [`pack_facets`]).
@@ -58,12 +59,14 @@ mod flyers;
 mod fox;
 mod goat;
 mod golems;
+mod guardian;
 mod horses;
 mod hostile;
 mod illagers;
 mod interaction;
 mod items_kept;
 mod leads;
+mod nautilus;
 mod nether;
 mod pack_animals;
 mod pack_facets;

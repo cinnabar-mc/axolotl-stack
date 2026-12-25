@@ -360,11 +360,11 @@ fn wild_animals_die_as_their_definitions_say() {
         let families: (&[&str], &str) = match identifier {
             RABBIT => (&["rabbit", "mob"], "animal"),
             GOAT => (&["goat", "animal"], "mob"),
-            STRIDER => (&["strider", "strider_adult", "mob"], "animal"),
-            CAMEL => (&["camel", "mob"], "animal"),
             ARMADILLO => (&["armadillo", "mob"], "animal"),
             FOX => (&["fox", "mob"], "animal"),
             PANDA => (&["panda"], "mob"),
+            STRIDER => (&["strider", "strider_adult", "mob"], "animal"),
+            CAMEL => (&["camel", "mob"], "animal"),
             _ => (&["sniffer", "mob"], "animal"),
         };
         for family in families.0 {

@@ -18,10 +18,9 @@ use crate::entity::components::{
     DroppedItem, GameMode, Health, ItemEntityStack, PlayerState, PlayerUuid, Position,
 };
 use crate::entity::definition::DefinitionState;
-use crate::entity::mob::components::LookAroundAndSitGoal;
 use crate::entity::mob::components::raid_garden::GROWTH_STATE;
 use crate::entity::mob::components::{
-    AvoidMobTypeGoal, KnockbackPower, MeleeAttackGoal, RandomStrollGoal,
+    AvoidMobTypeGoal, KnockbackPower, LookAroundAndSitGoal, MeleeAttackGoal, RandomStrollGoal,
 };
 use crate::entity::mob::gear::{GearSlot, MobEquipment, PendingEquip, mainhand};
 use crate::entity::mob::life::trust;
