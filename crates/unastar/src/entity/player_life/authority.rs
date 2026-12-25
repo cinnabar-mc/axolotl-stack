@@ -466,7 +466,7 @@ impl PlayerMotion {
     /// An input the player has no time left for ([`Motion::hold`]): the copy
     /// stays, and a client that says it is elsewhere is corrected.
     pub fn hold(&mut self, input: &PlayerAuthInputPacket) -> Outcome {
-        let held = self.0.hold(feet_of_reported(&input.position));
+        let held = self.0.hold(&read(input));
         self.outcome(&held, input.client_tick.inputtick)
     }
 

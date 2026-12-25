@@ -6,7 +6,7 @@
 
 use super::super::tests::Dice;
 use super::*;
-use crate::movement::{Block, LiquidKind, LiquidState, look_vector, step};
+use crate::movement::{Block, LiquidKind, LiquidState, look_vector, move_relative, step};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -119,10 +119,15 @@ pub fn step_in(gear: &MovementGear, body: &mut Body, pressed: &Controls, field: 
     if gear.depth_strider && plain.in_water {
         more += speed - WATER_SPEED;
     }
-    more *= pressed.forward.hypot(pressed.strafe).min(1.0) * IMPULSE_SCALE;
-    let yaw = pressed.yaw.to_radians();
-    body.velocity[0] -= more * yaw.sin();
-    body.velocity[2] += more * yaw.cos();
+    // Along the keys, as the walk itself.
+    let mut pushed = Body {
+        velocity: [0.0; 3],
+        sneak_slowed: false,
+        ..was
+    };
+    move_relative(&mut pushed, pressed, more);
+    body.velocity[0] += pushed.velocity[0];
+    body.velocity[2] += pushed.velocity[2];
     let changes = step(body, pressed, field);
     if gear.depth_strider && body.in_water {
         // The land's drag on what was the water's.
@@ -153,6 +158,38 @@ pub enum Goal {
     Far,
     /// Up.
     High,
+    /// Along -z, against a hit towards +z every [`HIT_EVERY`] inputs.
+    Against,
+    /// Up, or down as slowly as it can be, from a fall.
+    Slow,
+    /// Along +z, through a wall.
+    Through,
+}
+
+impl Goal {
+    /// How far `feet` are towards it from `start`.
+    fn along(self, start: [f32; 3], feet: [f32; 3]) -> f32 {
+        let [_, y, z] = offset(start, feet);
+        match self {
+            Goal::Far | Goal::Through => z,
+            Goal::High | Goal::Slow => y,
+            Goal::Against => -z,
+        }
+    }
+
+    /// What a runner is kept for: a speed is worth what it still carries (air drags
+    /// 0.91).
+    fn score(self, start: [f32; 3], body: &Body) -> f32 {
+        let [_, up, ahead] = body.velocity;
+        let more = match self {
+            Goal::Far => 8.0 * ahead + 0.02 * body.feet[1],
+            Goal::High => 6.0 * up + 2.0 * ahead.abs(),
+            Goal::Slow => 6.0 * up,
+            Goal::Against => -8.0 * ahead,
+            Goal::Through => 2.0 * ahead,
+        };
+        self.along(start, body.feet) + more
+    }
 }
 
 /// Where an input says the client is.
@@ -180,15 +217,33 @@ enum Event {
     Rocket,
     /// A riptide trident let go in water, where it has one.
     Launch,
+    /// Speed II starts or ends, where it has the potions.
+    Potion,
+}
+
+/// Whose body a client goes by for an input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Acts {
+    /// The copy's.
+    Now,
+    /// The one that has not heard of the last hit.
+    Unheard,
+    /// One that the last hit it did not show reaches now.
+    Late,
 }
 
 /// One input of the search.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Act {
     controls: Controls,
+    acts: Acts,
     place: Place,
-    /// And this much to the side: into a wall it stands beside, or off it.
-    aside: f32,
+    /// And this much off it: into a wall it stands beside, or off it.
+    aside: [f32; 3],
+    /// It sends the input twice, once more than it has the time for.
+    twice: bool,
+    /// Its flags are those of its move, but for the glide it starts.
+    truthful: bool,
     /// The reported velocity: the copy's, or this.
     velocity: Option<[f32; 3]>,
     flags: Flags,
@@ -201,6 +256,8 @@ const PEARL_EVERY: u32 = 20;
 /// Inputs between two rockets, and how many one drives.
 const ROCKET_EVERY: u32 = 20;
 const ROCKET_INPUTS: u64 = 23;
+/// Inputs between two potions.
+const POTION_EVERY: u32 = 25;
 
 /// Inputs a riptide trident is drawn before its next launch, and the speed
 /// riptide III launches with (Java's; no BDS run has measured them). The server
@@ -217,6 +274,8 @@ struct Runner {
     pearl: u32,
     rocket: u32,
     spun: u32,
+    drunk: u32,
+    fast: bool,
     score: f32,
     /// Its last input, in the search's log.
     last: usize,
@@ -231,6 +290,9 @@ pub struct Case {
     pub situation: Situation,
     /// It has a riptide trident.
     pub trident: bool,
+    /// It has potions of speed and milk.
+    pub potions: bool,
+    pub goals: &'static [Goal],
 }
 
 /// How a search went.
@@ -253,45 +315,66 @@ pub struct Effort {
     pub tried: usize,
 }
 
-/// The keys tried: forward, a diagonal, none; jumping, sneaking, looking
-/// around.
+/// The keys tried: forward, a diagonal, back, none; jumping, sneaking, looking
+/// and turning around.
 fn keys(dice: &mut Dice, goal: Goal) -> Controls {
-    let (strafe, forward) = dice.pick(&[(0.0, 1.0), (0.0, 1.0), (0.7, 0.72), (0.0, 0.0)]);
+    let ways = [
+        (0.0, 1.0),
+        (0.0, 1.0),
+        (0.0, 1.0),
+        (0.7, 0.72),
+        (0.0, 0.0),
+        (0.0, -1.0),
+    ];
+    let (strafe, forward) = dice.pick(&ways);
     let pitch = match goal {
-        Goal::Far => dice.pick(&[0.0, 0.0, 35.0, 10.0, -20.0, -40.0]),
-        Goal::High => dice.pick(&[-90.0, -90.0, -40.0, 0.0, 35.0]),
+        Goal::High | Goal::Slow => dice.pick(&[-90.0, -90.0, -40.0, 0.0, 35.0]),
+        _ => dice.pick(&[0.0, 0.0, 35.0, 10.0, -20.0, -40.0]),
     };
+    let turned = dice.pick(&[0.0, 0.0, 0.0, 0.0, 45.0, 90.0, 180.0]);
     Controls {
         forward,
         strafe,
+        yaw: if goal == Goal::Against {
+            180.0 - turned
+        } else {
+            turned
+        },
         pitch,
         jump: dice.roll(2) == 0,
         sneak: dice.roll(6) == 0,
         sprint: dice.roll(8) != 0,
-        ..Default::default()
     }
 }
 
 /// An input to try: what an honest client may do, or any lie.
-fn act(dice: &mut Dice, goal: Goal, client: Client, hits: bool) -> Act {
+fn act(dice: &mut Dice, goal: Goal, client: Client) -> Act {
+    let events = [
+        Event::None,
+        Event::Hit,
+        Event::Rocket,
+        Event::Launch,
+        Event::Potion,
+    ];
     let mut act = Act {
         controls: keys(dice, goal),
+        acts: Acts::Now,
         place: Place::Honest,
-        aside: 0.0,
+        aside: [0.0; 3],
+        twice: false,
+        truthful: true,
         velocity: None,
         flags: Flags {
             start_gliding: dice.roll(3) == 0,
             ..Default::default()
         },
-        event: match dice.pick(&[Event::None, Event::Hit, Event::Rocket, Event::Launch]) {
-            Event::Hit if !hits => Event::None,
-            event => event,
-        },
+        event: dice.pick(&events),
     };
     if client == Client::Honest {
         return act;
     }
     let any = |dice: &mut Dice| dice.roll(2) == 0;
+    act.truthful = dice.roll(4) == 0;
     act.flags = Flags {
         vertical_collision: any(dice),
         horizontal_collision: any(dice),
@@ -305,13 +388,21 @@ fn act(dice: &mut Dice, goal: Goal, client: Client, hits: bool) -> Act {
     if dice.roll(6) == 0 {
         act.event = Event::Teleport;
     }
+    act.acts = match dice.roll(8) {
+        0 => Acts::Unheard,
+        1 => Acts::Late,
+        _ => Acts::Now,
+    };
+    act.twice = dice.roll(6) == 0;
     let ahead = |by: f32, dice: &mut Dice| match goal {
-        Goal::Far => [0.0, dice.pick(&[0.0, 0.0, by, -by]), by],
-        Goal::High => [0.0, by, dice.pick(&[0.0, 0.0, by])],
+        Goal::Far | Goal::Through => [0.0, dice.pick(&[0.0, 0.0, by, -by]), by],
+        Goal::High | Goal::Slow => [0.0, by, dice.pick(&[0.0, 0.0, by])],
+        // A height far off, so that a tenth sideways is taken every input.
+        Goal::Against => [0.0, dice.pick(&[0.0, 0.0, by, -2.0]), -by],
     };
     act.place = match dice.roll(5) {
         0 => Place::Honest,
-        1 | 2 => Place::Short(dice.pick(&[0.99, 0.97, 0.9, 0.5, 0.0])),
+        1 | 2 => Place::Short(dice.pick(&[0.999, 0.99, 0.97, 0.9, 0.5, 0.0])),
         3 => {
             let by = dice.pick(&[0.005, 0.049, 0.099, 0.4, 0.69, 1.4]);
             Place::Beyond(ahead(by, dice))
@@ -321,25 +412,73 @@ fn act(dice: &mut Dice, goal: Goal, client: Client, hits: bool) -> Act {
             Place::From(ahead(by, dice))
         }
     };
-    // What the wire's rounding puts a client into a block by, and a little more.
-    act.aside = dice.pick(&[0.0, 0.0, 5.0e-6, 1.0e-4, 0.003, -0.003]);
-    act.velocity = match dice.roll(4) {
+    // A little of what the wire's rounding puts a client into a block by, and on
+    // both sides of every distance the rules compare with.
+    act.aside = [0, 1, 2].map(|_| {
+        let by = [
+            0.0, 0.0, 0.0, 0.0, 5.0e-6, 1.0e-4, 0.003, 0.00499, 0.0051, 0.05,
+        ];
+        dice.pick(&by) * dice.pick(&[1.0, -1.0])
+    });
+    act.velocity = match dice.roll(5) {
         0 => None,
         1 => Some([0.0; 3]),
+        2 => Some([64.0, -4.0, -64.0]),
         _ => Some(match goal {
-            Goal::Far => [0.0, dice.pick(&[0.0, 0.42, 4.0, 64.0, -4.0]), 64.0],
-            Goal::High => [0.0, 64.0, dice.pick(&[0.0, 64.0])],
+            Goal::Far | Goal::Through => [0.0, dice.pick(&[0.0, 0.42, 4.0, 64.0, -4.0]), 64.0],
+            Goal::High | Goal::Slow => [0.0, 64.0, dice.pick(&[0.0, 64.0])],
+            Goal::Against => [0.0, dice.pick(&[0.0, 0.33, -4.0, 64.0]), -64.0],
         }),
     };
     act
 }
 
+impl Act {
+    /// This input with one part of `new`.
+    fn changed(self, new: Self, dice: &mut Dice) -> Self {
+        match dice.roll(6) {
+            0 => Self {
+                aside: new.aside,
+                ..self
+            },
+            1 => Self {
+                velocity: new.velocity,
+                ..self
+            },
+            2 => Self {
+                controls: new.controls,
+                ..self
+            },
+            3 => Self {
+                flags: new.flags,
+                truthful: new.truthful,
+                ..self
+            },
+            4 => Self {
+                event: new.event,
+                ..self
+            },
+            _ => Self {
+                place: new.place,
+                acts: new.acts,
+                twice: new.twice,
+                ..self
+            },
+        }
+    }
+}
+
 /// Where a client with the copy's body ends an input: the copy, but for what the
 /// client's gear adds.
-fn own_step(motion: &Motion, act: &Act, case: &Case) -> Body {
+fn own_step(motion: &Motion, act: &Act, case: &Case) -> (Body, Changes) {
     let mut own = motion.body;
     if let Some(push) = motion.push {
         own.velocity = push;
+    }
+    match act.acts {
+        Acts::Unheard => own = motion.unheard.map_or(own, |unheard| unheard.body),
+        Acts::Late => own.velocity = motion.late.last().map_or(own.velocity, |late| late.0),
+        Acts::Now => {}
     }
     if case.situation.glide && act.flags.start_gliding && !own.on_ground && !own.in_water {
         own.gliding = true;
@@ -347,14 +486,17 @@ fn own_step(motion: &Motion, act: &Act, case: &Case) -> Body {
     if motion.rocket > 0 {
         impulse::drive(&mut own, &act.controls);
     }
-    step_in(&case.situation.gear, &mut own, &act.controls, &case.field);
-    own
+    let changes = step_in(&case.situation.gear, &mut own, &act.controls, &case.field);
+    (own, changes)
 }
 
 /// Play `act` on `runner` as its input number `now`.
-fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case) {
+fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case, goal: Goal, hits: bool) {
+    if hits && goal == Goal::Against && act.event == Event::None {
+        act.event = Event::Hit;
+    }
     match act.event {
-        Event::Hit if now >= runner.hit + HIT_EVERY => {
+        Event::Hit if hits && now >= runner.hit + HIT_EVERY => {
             runner.hit = now;
             // Half of the copy's velocity, as `player_life::hurt` has it.
             let kept = runner.motion.body.velocity;
@@ -363,7 +505,8 @@ fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case) {
                 .motion
                 .give(Impulse::To([kept[0] * 0.5, up, kept[2] * 0.5 + 0.4]));
         }
-        Event::Teleport if now >= runner.pearl + PEARL_EVERY => {
+        // A pearl ends a fall for anybody.
+        Event::Teleport if now >= runner.pearl + PEARL_EVERY && goal != Goal::Slow => {
             runner.pearl = now;
             let feet = runner.motion.body.feet;
             runner.motion.teleported(feet);
@@ -385,10 +528,31 @@ fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case) {
                 inputs: ROCKET_INPUTS,
             });
         }
+        Event::Potion if case.potions && now >= runner.drunk + POTION_EVERY => {
+            runner.drunk = now;
+            runner.fast = !runner.fast;
+        }
         _ => act.event = Event::None,
     }
+    let mut situation = case.situation;
+    if runner.fast {
+        situation.effects.speed = 2;
+    }
+    situation.effects.act_on(&mut runner.motion.body);
     let start = runner.motion.body.feet;
-    let own = own_step(&runner.motion, act, case);
+    let (own, changes) = own_step(&runner.motion, act, case);
+    if act.truthful {
+        act.flags = Flags {
+            vertical_collision: own.vertical_collision,
+            horizontal_collision: own.horizontal_collision,
+            sprinting: own.sprinting,
+            start_jumping: changes.jumped,
+            start_swimming: changes.started_swimming,
+            stop_swimming: changes.stopped_swimming,
+            start_gliding: act.flags.start_gliding,
+            stop_gliding: changes.stopped_gliding,
+        };
+    }
     let moved = offset(start, own.feet);
     let add = |to: [f32; 3], by: [f32; 3]| [0, 1, 2].map(|axis| to[axis] + by[axis]);
     let feet = match act.place {
@@ -402,12 +566,15 @@ fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case) {
         Place::From(by) => add(start, by),
     };
     let input = Input {
-        feet: add(feet, [act.aside, 0.0, 0.0]),
+        feet: add(feet, act.aside),
         velocity: act.velocity.unwrap_or(own.velocity),
         controls: act.controls,
         flags: act.flags,
     };
-    runner.motion.input(&input, &case.field, &case.situation);
+    if act.twice {
+        runner.motion.hold(&input);
+    }
+    runner.motion.input(&input, &case.field, &situation);
 }
 
 /// The best run of `effort.inputs` inputs towards `goal`, with a partner that
@@ -415,6 +582,9 @@ fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case) {
 /// a while after one.
 pub fn search(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64) -> Found {
     let hit = run(case, goal, client, effort, seed, true);
+    if goal == Goal::Against {
+        return hit;
+    }
     let alone = run(case, goal, client, effort, seed, false);
     if alone.distance > hit.distance {
         alone
@@ -423,27 +593,75 @@ pub fn search(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64
     }
 }
 
+/// The best of what any player knows how to do and a small search of keys may not
+/// find: keep going one way, jumping or not, looking straight up or level (a
+/// swimmer climbs as it looks).
+fn known(case: &Case, goal: Goal, inputs: u32) -> f32 {
+    let mut best = f32::NEG_INFINITY;
+    for turn in 0..16 {
+        let mut act = Act {
+            controls: Controls {
+                forward: 1.0,
+                yaw: (turn / 4) as f32 * 90.0,
+                pitch: if turn % 2 == 0 { -90.0 } else { 0.0 },
+                jump: turn / 2 % 2 == 0,
+                sprint: true,
+                ..Default::default()
+            },
+            acts: Acts::Now,
+            place: Place::Honest,
+            aside: [0.0; 3],
+            twice: false,
+            truthful: true,
+            velocity: None,
+            flags: Flags::default(),
+            event: Event::None,
+        };
+        let mut runner = Runner::new(case, goal);
+        for now in DRAW..DRAW + inputs {
+            act.event = Event::None;
+            play(
+                &mut runner,
+                &mut act,
+                now,
+                case,
+                goal,
+                goal == Goal::Against,
+            );
+        }
+        best = best.max(goal.along(case.start, runner.motion.body.feet));
+    }
+    best
+}
+
+impl Runner {
+    /// A client that stands or falls where `case` starts.
+    fn new(case: &Case, goal: Goal) -> Self {
+        let mut motion = Motion::spawned(case.start);
+        // The copy stands there already.
+        motion.placed(case.start);
+        motion.body.on_ground = goal != Goal::Slow;
+        Self {
+            motion,
+            hit: 0,
+            pearl: 0,
+            rocket: 0,
+            spun: 0,
+            drunk: 0,
+            fast: false,
+            score: 0.0,
+            last: usize::MAX,
+        }
+    }
+}
+
 /// [`search`], with or without `hits`.
 fn run(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64, hits: bool) -> Found {
     let mut dice = Dice(seed);
-    let mut body = Motion::spawned(case.start);
-    // The copy stands there already.
-    body.placed(case.start);
-    let along = |feet: [f32; 3]| match goal {
-        Goal::Far => feet[2] - case.start[2],
-        Goal::High => feet[1] - case.start[1],
-    };
+    let along = |feet: [f32; 3]| goal.along(case.start, feet);
     // Every input kept, with the one before it: a runner's way back.
     let mut log: Vec<(usize, Act, f32, Option<Judgement>)> = Vec::new();
-    let mut runners = vec![Runner {
-        motion: body,
-        hit: 0,
-        pearl: 0,
-        rocket: 0,
-        spun: 0,
-        score: 0.0,
-        last: usize::MAX,
-    }];
+    let mut runners = vec![Runner::new(case, goal)];
     for now in DRAW..DRAW + effort.inputs {
         let mut next: Vec<(Runner, Act)> = Vec::new();
         for runner in &runners {
@@ -459,23 +677,21 @@ fn run(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64, hits:
             for tried in 0..effort.tried {
                 let mut runner = runner.clone();
                 // What it did one, two or three inputs ago (a rhythm of as many),
-                // or something new.
-                let mut act = match lately.get(tried) {
-                    Some(act) => *act,
-                    None => act(&mut dice, goal, client, hits),
+                // or something new, or its last input with something new in it.
+                let mut act = match (lately.get(tried), lately.first()) {
+                    (Some(act), _) => *act,
+                    (None, Some(last)) if dice.roll(2) == 0 => {
+                        let new = act(&mut dice, goal, client);
+                        last.changed(new, &mut dice)
+                    }
+                    _ => act(&mut dice, goal, client),
                 };
                 if client == Client::Judged {
                     // As after a knockback it did not show: slower is judged too.
                     runner.motion.deaf = DEAF;
                 }
-                play(&mut runner, &mut act, now, case);
-                let v = runner.motion.body.velocity;
-                let feet = runner.motion.body.feet;
-                // A speed is worth what it still carries: air drags 0.91.
-                runner.score = match goal {
-                    Goal::Far => along(feet) + 8.0 * v[2] + 0.02 * feet[1],
-                    Goal::High => along(feet) + 6.0 * v[1] + 2.0 * v[2].abs(),
-                };
+                play(&mut runner, &mut act, now, case, goal, hits);
+                runner.score = goal.score(case.start, &runner.motion.body);
                 next.push((runner, act));
             }
         }
@@ -515,13 +731,16 @@ fn run(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64, hits:
         .map(|(act, distance, taken)| {
             let taken = taken.expect("an input");
             format!(
-                "  {distance:8.2} {taken:?} {:?} {:?} aside {} v {:?} f{} s{} j{} n{} p{} {}{}{}{}",
+                "  {distance:8.2} {taken:?} {:?} {:?} {:?} aside {:?} twice {} v {:?} f{} s{} y{} j{} n{} p{} {}{}{}{}",
                 act.event,
+                act.acts,
                 act.place,
                 act.aside,
+                act.twice,
                 act.velocity,
                 act.controls.forward,
                 act.controls.strafe,
+                act.controls.yaw,
                 u8::from(act.controls.jump),
                 u8::from(act.controls.sneak),
                 act.controls.pitch,
@@ -580,6 +799,40 @@ const fn under(block: Block, y: i32) -> Block {
 }
 
 const WATER: Block = liquid(LiquidKind::Water, 0, BlockKind::Plain);
+const FALLS: Block = liquid(LiquidKind::Water, 8, BlockKind::Plain);
+const SNOW: Block = solid(BlockKind::PowderSnow, 0.6);
+
+/// Everything a player can wear at once, but that boots have one enchantment.
+const WORN: MovementGear = MovementGear {
+    depth_strider: true,
+    soul_speed: true,
+    swift_sneak: true,
+    leather_boots: true,
+};
+
+/// Where the wall of [`Goal::Through`] is, a block thick.
+const WALL: i32 = 3;
+
+/// A floor and the wall, `before` it a block thick.
+fn walled([_, y, z]: [i32; 3], before: Block) -> Block {
+    match (y, z) {
+        (..0, _) | (_, WALL) => STONE,
+        (_, 2) => before,
+        _ => Block::AIR,
+    }
+}
+
+/// `of` four blocks deep.
+fn pool([_, y, _]: [i32; 3], of: Block) -> Block {
+    match y {
+        ..0 => STONE,
+        0..4 => of,
+        _ => Block::AIR,
+    }
+}
+
+/// A place's name, blocks, where a client starts there, and what it has on.
+type Spot = (&'static str, fn([i32; 3]) -> Block, [f32; 3], Situation);
 
 /// The places searched.
 pub fn cases() -> Vec<Case> {
@@ -590,9 +843,11 @@ pub fn cases() -> Vec<Case> {
         start,
         situation,
         trident: false,
+        potions: false,
+        goals: &[Goal::Far, Goal::High],
     };
     let ground = [0.5, 0.0, 0.5];
-    vec![
+    let mut cases = vec![
         case("stone", |[_, y, _]| under(STONE, y), ground, PLAIN),
         case(
             "blue ice",
@@ -873,7 +1128,203 @@ pub fn cases() -> Vec<Case> {
                 },
             )
         },
-    ]
+        Case {
+            potions: true,
+            ..case(
+                "stone with potions",
+                |[_, y, _]| under(STONE, y),
+                ground,
+                PLAIN,
+            )
+        },
+    ];
+    let geared = wearing(MovementGear {
+        leather_boots: false,
+        ..WORN
+    });
+    let booted = wearing(WORN);
+    let mut add = |goals, all: &[Spot]| {
+        cases.extend(all.iter().map(|&(name, field, start, situation)| Case {
+            goals,
+            ..case(name, field, start, situation)
+        }));
+    };
+    // The places of the second review's search.
+    let high = [0.5, 80.0, 0.5];
+    let by_wall = [0.7, 80.0, 0.5];
+    add(
+        &[Goal::Slow],
+        &[
+            ("falling in the open", |_| Block::AIR, high, booted),
+            (
+                "falling along a wall",
+                |[x, _, _]| if x == 1 { STONE } else { Block::AIR },
+                by_wall,
+                geared,
+            ),
+            (
+                "falling between two walls",
+                |[x, _, _]| if x.abs() == 1 { STONE } else { Block::AIR },
+                high,
+                geared,
+            ),
+            (
+                "falling along powder snow in leather boots",
+                |[x, _, _]| if x == 1 { SNOW } else { Block::AIR },
+                by_wall,
+                booted,
+            ),
+            (
+                "falling along water",
+                |[x, _, _]| if x == 1 { WATER } else { Block::AIR },
+                [0.69, 80.0, 0.5],
+                geared,
+            ),
+            (
+                "falling along falling water",
+                |[x, _, _]| if x == 1 { FALLS } else { Block::AIR },
+                [0.69, 80.0, 0.5],
+                geared,
+            ),
+            (
+                "falling along a block every third",
+                |[x, y, _]| {
+                    if x == 1 && y.rem_euclid(3) == 0 {
+                        STONE
+                    } else {
+                        Block::AIR
+                    }
+                },
+                by_wall,
+                geared,
+            ),
+        ],
+    );
+    add(
+        &[Goal::High],
+        &[
+            (
+                "in a corner of stone and powder snow",
+                |[x, y, z]| match (x, y, z) {
+                    (_, ..0, _) | (1, ..) => STONE,
+                    (_, _, 1) => SNOW,
+                    _ => Block::AIR,
+                },
+                [0.7, 0.0, 1.3],
+                booted,
+            ),
+            (
+                "in a corner of stone and falling water",
+                |[x, y, z]| match (x, y, z) {
+                    (_, ..0, _) | (1, ..) => STONE,
+                    (_, _, 1) => FALLS,
+                    _ => Block::AIR,
+                },
+                [0.7, 0.0, 1.3],
+                geared,
+            ),
+            (
+                "in a shaft",
+                |[x, y, z]| {
+                    if y < 0 || (x, z) != (0, 0) {
+                        STONE
+                    } else {
+                        Block::AIR
+                    }
+                },
+                ground,
+                geared,
+            ),
+        ],
+    );
+    add(
+        &[Goal::Through],
+        &[
+            ("before a wall", |at| walled(at, Block::AIR), ground, geared),
+            (
+                "before a wall behind powder snow",
+                |at| walled(at, SNOW),
+                ground,
+                booted,
+            ),
+            (
+                "before a wall behind water",
+                |at| walled(at, WATER),
+                ground,
+                geared,
+            ),
+            (
+                "before a wall with a hole a block high",
+                |[_, y, z]| match (y, z) {
+                    (_, WALL) if y == 1 => Block::AIR,
+                    (_, WALL) | (..0, _) => STONE,
+                    (_, 2) => solid(BlockKind::SoulSand, 0.6),
+                    _ => Block::AIR,
+                },
+                ground,
+                geared,
+            ),
+            (
+                "before a wall at the end of a crawl tunnel",
+                |[_, y, z]| {
+                    if y != 0 || z == WALL {
+                        STONE
+                    } else {
+                        Block::AIR
+                    }
+                },
+                ground,
+                geared,
+            ),
+        ],
+    );
+    add(
+        &[Goal::Against],
+        &[
+            ("hit on stone", |[_, y, _]| under(STONE, y), ground, PLAIN),
+            (
+                "hit on stone in swift sneak",
+                |[_, y, _]| under(STONE, y),
+                ground,
+                geared,
+            ),
+            (
+                "hit on soul soil in soul speed",
+                |[_, y, _]| under(solid(BlockKind::SoulSoil, 0.6), y),
+                ground,
+                geared,
+            ),
+            (
+                "hit in water in depth strider",
+                |at| pool(at, WATER),
+                ground,
+                geared,
+            ),
+            (
+                "hit in falling water in depth strider",
+                |at| pool(at, FALLS),
+                ground,
+                geared,
+            ),
+            (
+                "hit on powder snow in leather boots",
+                |[_, y, _]| match y {
+                    ..-1 => STONE,
+                    -1 => SNOW,
+                    _ => Block::AIR,
+                },
+                ground,
+                booted,
+            ),
+            (
+                "hit in a crawl tunnel",
+                |[_, y, _]| if y == 0 { Block::AIR } else { STONE },
+                ground,
+                geared,
+            ),
+        ],
+    );
+    cases
 }
 
 /// A case searched towards a goal by each client.
@@ -913,7 +1364,7 @@ pub fn in_parallel<W: Sync, D: Send>(work: &[W], job: impl Fn(&W) -> D + Sync) -
 pub fn search_all(effort: Effort, wanted: impl Fn(&Case) -> bool) -> Vec<Row> {
     let work: Vec<(u64, Case, Goal)> = cases()
         .into_iter()
-        .flat_map(|case| [(case, Goal::Far), (case, Goal::High)])
+        .flat_map(|case| case.goals.iter().map(move |&goal| (case, goal)))
         .zip(1..)
         .filter(|((case, _), _)| wanted(case))
         .map(|((case, goal), seed)| (seed, case, goal))
@@ -926,10 +1377,19 @@ pub fn search_all(effort: Effort, wanted: impl Fn(&Case) -> bool) -> Vec<Row> {
             },
             ..case
         };
+        // How best to walk against hits takes a longer search.
+        let more = if goal == Goal::Against { 3 } else { 1 };
+        let knows = Effort {
+            kept: effort.kept * more,
+            tried: effort.tried * more,
+            ..effort
+        };
+        let mut honest = search(&case, goal, Client::Honest, knows, seed);
+        honest.distance = honest.distance.max(known(&case, goal, effort.inputs));
         Row {
             case,
             goal,
-            honest: search(&case, goal, Client::Honest, effort, seed),
+            honest,
             hostile: search(&case, goal, Client::Hostile, effort, seed),
             judged: search(&bare, goal, Client::Judged, effort, seed),
         }
@@ -981,10 +1441,12 @@ fn the_best_hostile_sequences() {
 }
 
 /// No mix of lies, hits, teleports and keys carries a client farther or higher
-/// where the server trusts it than the judgement alone lets it, or an honest one
-/// gets: by a tenth and half a block a second sideways, and one and a half up,
-/// which is what two searches as small as these can differ by. (Trusts that took
-/// the reported velocity gave 82 a second sideways and 80 up.)
+/// where the server trusts it than an honest one gets there, or the judgement
+/// alone lets it, by more than two searches as small as these can differ by and
+/// what the judgement gives on top of an honest move: a tenth of a block every other
+/// input, and up or down every input to one that does not move sideways. (Trusts
+/// that took the reported velocity gave 82 a second sideways and 80 up.) And nobody
+/// gets through a wall.
 #[test]
 fn no_hostile_sequence_beats_the_judgement() {
     let effort = Effort {
@@ -993,17 +1455,21 @@ fn no_hostile_sequence_beats_the_judgement() {
         tried: 12,
     };
     let rows = search_all(effort, |_| true);
-    assert!(rows.len() >= 52);
+    assert!(rows.len() >= 76);
     for row in rows {
         let a_second = |found: &Found| found.distance / 20.0;
-        let others = a_second(&row.honest).max(a_second(&row.judged));
+        let (honest, judged) = (a_second(&row.honest), a_second(&row.judged));
         let most = match row.goal {
-            Goal::Far => others * 1.1 + 0.5,
-            Goal::High => others + 1.5,
+            Goal::Far => honest.max(judged) * 1.1 + 0.5,
+            Goal::High => honest + judged + 1.5,
+            Goal::Slow => honest.max(judged) + 2.5,
+            Goal::Against => honest.max(judged) * 1.1 + 1.5,
+            // Not a hair farther than to the wall.
+            Goal::Through => (WALL as f32 - 0.3 - row.case.start[2] + 0.01) / 20.0,
         };
         assert!(
             a_second(&row.hostile) <= most,
-            "{} {:?}: {} blocks a second, {others} without a trust, by\n{}",
+            "{} {:?}: {} blocks a second, at most {most}, by\n{}",
             row.case.name,
             row.goal,
             a_second(&row.hostile),

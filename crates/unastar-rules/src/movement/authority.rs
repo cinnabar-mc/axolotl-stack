@@ -218,17 +218,20 @@ impl Authority {
     }
 
     /// An input the server does not simulate ([`super::pace`], ours, not BDS's):
-    /// `claim` is only held against `copy`, which stays. No state of the
-    /// simulated inputs but the time between two corrections goes on.
+    /// `claim` is only held against `copy`, which stays. The judgement of the
+    /// simulated inputs goes on as if there was none but for the time between two
+    /// corrections: a client whose positions were taken, or that disagrees, could
+    /// have that forgotten by one of these.
     pub fn hold(&mut self, copy: [f32; 3], claim: [f32; 3]) -> Verdict {
         self.cooldown = self.cooldown.saturating_sub(1);
         if length(sub(claim, copy)) <= TINY {
             return Verdict::InSync;
         }
-        if self.cooldown == 0 {
-            return self.correct();
+        if self.cooldown > 0 {
+            return Verdict::Rejected;
         }
-        Verdict::Rejected
+        self.cooldown = COOLDOWN;
+        Verdict::Correct
     }
 
     fn schedule(&mut self, d: [f32; 3]) {
