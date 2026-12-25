@@ -736,11 +736,8 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 
 None of 1,622 recordings has a `Transfer` but `/transfer`'s, or a `MovementEffect` but a firework's.
 
-- **Answered** (`protocol/rows-3`, `rows-3-score`): `reload` and `reload all` make nobody join again; a player who comes back as the same account under the same name gets no
-  `SetScoreboardIdentity`.
-- **Play it** (two minutes, one slot): `python tools/bds-sweep/protocol_probe.py rows-3 OUT renamed`. Mojang's docs have the packet for a player with a score who "has logged in with a
-  different display name", so the account comes back as `BDSRenamed`, then under its old name. Good output: `OUT/score/{host,guest,renamed,guest-2}`. Read in all four:
-  `SetScoreboardIdentity`, `SetScore`, and what `/scoreboard players list` calls it. Commit with `commit_protocol_fixtures.py --no-client-data --answers rows-3-renamed=OUT/score`.
+- **Answered** (`protocol/rows-3`, `rows-3-score`, `rows-3-renamed`): `reload` and `reload all` make nobody join again; a player with a score who comes back, under its old name or a
+  new one, keeps the score and its entry number, and nobody is sent a `SetScoreboardIdentity`.
 - **Dolphins** (`MovementEffectPacket`, needs `tools/movement-diff`, as a player that stands is not pushed): a pool 8 deep and 40 long, a player that sprint-swims straight on for
   200 inputs, once alone, once with a dolphin summoned 2 blocks beside it, once 9 and once 12 blocks away, once with depth strider III; then one that only walks through the water
   beside it. Read: the packet with its duration and tick, the speed each input, how long it goes on after the dolphin is gone.
