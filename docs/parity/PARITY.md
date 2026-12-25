@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 19 | 3471 | 447 | 145 | 99.5% | 447 | 11.4% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 11 | 3479 | 447 | 145 | 99.7% | 447 | 11.4% |
 | [Blocks](#blocks) | 1477 | 0 | 7 | 562 | 741 | 167 | 99.5% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
@@ -128,12 +128,9 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| experience_reward | 80 | 0 | 6 | 73 | 0 | 1 | 92.4% | 0 | 0.0% |
 | is_collidable | 4 | 0 | 4 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.swim_with_entity | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| equipment | 18 | 0 | 1 | 16 | 1 | 0 | 94.4% | 1 | 5.6% |
 | interact | 32 | 0 | 1 | 29 | 1 | 1 | 96.8% | 1 | 3.2% |
-| loot | 78 | 0 | 1 | 74 | 1 | 2 | 98.7% | 1 | 1.3% |
 | navigation.generic | 14 | 0 | 1 | 13 | 0 | 0 | 92.9% | 0 | 0.0% |
 | physics | 125 | 0 | 1 | 99 | 22 | 3 | 99.2% | 22 | 18.0% |
 | pushable_by_block | 117 | 0 | 1 | 113 | 1 | 2 | 99.1% | 1 | 0.9% |
@@ -158,6 +155,9 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | behavior.admire_item | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | behavior.aquatic_charge_attack | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
 | behavior.avoid_block | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
+| behavior.avoid_mob_type | 28 | 0 | 0 | 26 | 1 | 1 | 100.0% | 1 | 3.7% |
+| behavior.barter | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
+| behavior.beg | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 
 ### Entities gaps
 
