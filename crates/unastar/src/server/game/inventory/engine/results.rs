@@ -141,7 +141,11 @@ impl Request<'_, '_> {
     /// BDS 1.26.51 answers the hotbar's own container with
     /// `Consumeditemnotallowed` and the inventory's with `Cannotremoveitem`,
     /// although both hold the same stacks as the combined one it takes.
-    pub(super) fn pay(
+    ///
+    /// All results of a request are one stack with one user data, so what
+    /// passes its data on (a box to dye) pays only beside others with the very
+    /// same: two boxes with different contents take two requests.
+    pub(super) fn pay_recipe(
         &mut self,
         amount: u8,
         source: &ItemStackRequestCerealSlotInfoData,
@@ -162,9 +166,18 @@ impl Request<'_, '_> {
         if amount == 0 || amount > from.count {
             return Err(Status::Consumedtoomuchfromslot);
         }
+        let crafting = self.ctx.crafting;
         let Some(book) = &mut self.book else {
             return Err(Status::Consumeditemnotallowed);
         };
+        let net_id = book.net_id;
+        if crafting.keeps_data_of(net_id, &from)
+            && book.paid.iter().any(|paid| {
+                crafting.keeps_data_of(net_id, paid) && paid.user_data() != from.user_data()
+            })
+        {
+            return Err(Status::Mismatchslotexpectedconsumeditem);
+        }
         if !book.payment.pay(&from, amount) {
             return Err(Status::Failedtomatchexpectedallowedanywhereconsumeditem);
         }
@@ -172,7 +185,7 @@ impl Request<'_, '_> {
         let results = if book.payment.is_complete() {
             let results = counted(book.payment.outputs())?;
             let paid = std::mem::take(&mut book.paid);
-            Some(from_inputs(self.ctx.crafting, book.net_id, results, &paid))
+            Some(from_inputs(crafting, net_id, results, &paid))
         } else {
             None
         };
@@ -190,7 +203,9 @@ impl Request<'_, '_> {
     }
 }
 
-/// `results` of recipe `net_id` with the user data of the input it passes on.
+/// `results` of recipe `net_id` with the user data of the input it passes on:
+/// a grid has one such cell, a recipe-book craft only equal ones
+/// ([`Request::pay_recipe`]).
 pub(super) fn from_inputs<'a>(
     crafting: &CraftingExecutor,
     net_id: u32,

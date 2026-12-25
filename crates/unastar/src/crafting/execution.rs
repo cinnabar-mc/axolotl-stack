@@ -264,9 +264,8 @@ struct Recipe {
     /// The station whose tag the recipe is advertised with; `None` for the
     /// crafting table and the furnaces.
     station: Option<StationKind>,
-    /// Whether it is advertised for the crafting table, so that the recipe
-    /// book can craft it.
-    in_book: bool,
+    /// Whether it is advertised for the crafting table.
+    crafting_table: bool,
     /// Its result carries the user data of the first ingredient: a dyed
     /// shulker box or bundle keeps what it holds.
     keeps_data: bool,
@@ -535,7 +534,7 @@ impl CraftingExecutor {
                 layout,
                 outputs,
                 station: wire.tag.parse().ok(),
-                in_book: wire.tag == "crafting_table",
+                crafting_table: wire.tag == "crafting_table",
                 keeps_data: wire.keeps_data,
             },
         );
@@ -582,12 +581,20 @@ impl CraftingExecutor {
             .is_some_and(|recipe| recipe.keeps_data && recipe.ingredients[0].matches(input))
     }
 
+    /// Whether recipe `net_id` is one of the crafting table's, which the grids
+    /// and the recipe book craft, and not a furnace's or another station's.
+    pub fn check_crafting_table(&self, net_id: u32) -> Result<(), ValidationError> {
+        if self.recipe(net_id)?.crafting_table {
+            Ok(())
+        } else {
+            Err(ValidationError::UnsupportedRecipe(net_id))
+        }
+    }
+
     /// What `num_crafts` recipe-book crafts of `net_id` take and make.
     pub fn payment(&self, net_id: u32, num_crafts: u32) -> Result<Payment<'_>, ValidationError> {
         let recipe = self.recipe(net_id)?;
-        if !recipe.in_book {
-            return Err(ValidationError::UnsupportedRecipe(net_id));
-        }
+        self.check_crafting_table(net_id)?;
         checked_crafts(&recipe.outputs, num_crafts)?;
         Ok(Payment::new(
             &recipe.ingredients,
@@ -634,7 +641,8 @@ impl CraftingExecutor {
         })
     }
 
-    /// Dimensional requirement only: station tag is NOT a grid-screen check.
+    /// Dimensional requirement only: which station it is for is asked by
+    /// [`Self::check_crafting_table`] and [`Self::station`].
     pub fn requires_3x3(&self, net_id: u32) -> Result<bool, ValidationError> {
         self.recipe(net_id).map(Recipe::requires_3x3)
     }
@@ -1165,7 +1173,7 @@ mod tests {
             CraftingExecutor::new(&shapeless(vec![input("test:a", 32767, 99)], false), &items)
                 .unwrap();
         assert!(!small.requires_3x3(1).unwrap());
-        // The advertised furnace tag does not restrict matching on this screen.
+        // Matching itself does not ask for the station.
         assert!(
             small
                 .validate(1, CraftingGrid::Inventory([&a, &empty, &empty, &empty]), 1)

@@ -293,6 +293,34 @@ struct Slot {
     key: Option<(Store, usize)>,
 }
 
+impl<'s, 'a> Request<'s, 'a> {
+    /// A request that did nothing yet.
+    fn new(
+        id: i32,
+        stores: &'s Stores<'a>,
+        cache: &'s RequestIdAssignments,
+        ctx: &'s Context<'s>,
+        strings: &'s [BedrockString],
+    ) -> Self {
+        Self {
+            id,
+            stores,
+            staging: Staging::default(),
+            touched: Vec::new(),
+            cache,
+            ctx,
+            crafted: false,
+            from_creative: false,
+            results: Results::new(),
+            book: None,
+            consumption: std::array::from_fn(|_| None),
+            drops: Vec::new(),
+            strings,
+            station_use: None,
+        }
+    }
+}
+
 impl Request<'_, '_> {
     fn touch(&mut self, info: &ItemStackRequestCerealSlotInfoData, key: Option<(Store, usize)>) {
         let name = &info.fullcontainername;
@@ -320,6 +348,11 @@ impl Request<'_, '_> {
             .ctx
             .screen
             .rule(info.fullcontainername.container_name)?;
+        // The window outlives its slots when the block's chunk unloads or a
+        // chest loses its other half: there is nothing to move then.
+        if rule.store == Store::Block && self.stores.block.is_none() {
+            return None;
+        }
         let index = rule.index(info.slot)?;
         Some(Slot {
             rule,
@@ -547,9 +580,10 @@ impl Request<'_, '_> {
         if let Some(special) = executor.special(net_id) {
             return self.craft_special(special, num_crafts);
         }
-        let large = executor
-            .requires_3x3(net_id)
-            .map_err(|error| GridCraftError::Validation(error).status())?;
+        let refused = |error| GridCraftError::Validation(error).status();
+        // A furnace's recipe would smelt here at once and without fuel.
+        executor.check_crafting_table(net_id).map_err(refused)?;
+        let large = executor.requires_3x3(net_id).map_err(refused)?;
         if large && self.ctx.screen != ScreenKind::Workbench {
             return Err(Status::Mismatchedcraftingsize);
         }
@@ -596,7 +630,7 @@ impl Request<'_, '_> {
         source: &ItemStackRequestCerealSlotInfoData,
     ) -> Result<(), Status> {
         if self.book.is_some() {
-            return self.pay(amount, source);
+            return self.pay_recipe(amount, source);
         }
         let slot = self
             .resolve(source)
@@ -788,22 +822,7 @@ pub fn process(
         return Outcome::refused(Some(response(Status::Error, None)));
     }
 
-    let mut req = Request {
-        id,
-        stores,
-        staging: Staging::default(),
-        touched: Vec::new(),
-        cache,
-        ctx,
-        crafted: false,
-        from_creative: false,
-        results: Results::new(),
-        book: None,
-        consumption: std::array::from_fn(|_| None),
-        drops: Vec::new(),
-        strings: &request.strings_to_filter,
-        station_use: None,
-    };
+    let mut req = Request::new(id, stores, cache, ctx, &request.strings_to_filter);
     for action in &request.actions {
         if let Err(status) = req.action(action) {
             return Outcome::refused(Some(response(status, None)));
@@ -1541,6 +1560,36 @@ mod regressions {
         );
     }
 
+    /// The chunk of an open chest unloaded, or the chest lost its other half:
+    /// the window is still open, but there are no slots behind it. A request
+    /// into them used to stop the server.
+    #[test]
+    fn a_window_whose_block_is_gone_takes_and_gives_nothing() {
+        use crate::entity::components::BlockScreen;
+        let mut h = Harness::new();
+        let original = h.seed(0, 8);
+        h.screen = ScreenKind::Block(BlockScreen {
+            kind: crate::block_entity::ContainerKind::Chest,
+            at: glam::IVec3::ZERO,
+            size: 27,
+        });
+        let chest = || slot(Name::Levelentitycontainer, 0, 0);
+        assert_eq!(
+            status(&h.run(-1, vec![take(8, main(0, original), chest())])),
+            Status::Failedtovalidatedstslot
+        );
+        assert_eq!(
+            status(&h.run(-3, vec![take(1, chest(), main(1, 0))])),
+            Status::Failedtovalidatesrcslot
+        );
+        assert_eq!(h.main.item(0).unwrap().count, 8);
+        h.block = Some(Inventory::new(27));
+        assert_eq!(
+            status(&h.run(-5, vec![take(8, main(0, original), chest())])),
+            Status::Success
+        );
+    }
+
     #[test]
     fn invalid_request_ids_are_fatal_and_cannot_mutate_or_assign_cache() {
         for id in [0, 1, 2, -2, i32::MIN] {
@@ -1799,6 +1848,55 @@ mod regressions {
                 assert!(h.main.item(1).unwrap().is_empty());
                 assert!(h.cache.entries.is_empty());
             }
+        }
+
+        /// The created output lives for one request: what the request leaves
+        /// there would be gone, and the logs with it.
+        #[test]
+        fn a_craft_that_leaves_some_of_its_output_changes_nothing() {
+            for taken in [None, Some(3)] {
+                let mut h = Harness::new();
+                let input = seed(&mut h, 28, "minecraft:oak_log", 1);
+                let mut actions = vec![craft(planks(), 1), consume(1, 28, input)];
+                actions.extend(taken.map(|taken| output(taken, -1, 0)));
+                assert_eq!(status(&h.run(-1, actions)), Status::Error, "{taken:?}");
+                assert_eq!(h.ui.item(28).unwrap().count, 1);
+                assert!(h.main.item(0).unwrap().is_empty());
+            }
+        }
+
+        /// What a villager's trade gives is not left behind either. A trade is
+        /// paid for by itself: it expects nothing in `consumption`.
+        #[test]
+        fn a_trade_that_leaves_its_output_is_refused() {
+            let mut h = Harness::new();
+            let stores = Stores {
+                main: &mut h.main,
+                armor: &mut h.armor,
+                offhand: &mut h.offhand,
+                ui: &mut h.ui,
+                block: None,
+            };
+            let context = Context {
+                screen: h.screen,
+                creative: false,
+                can_drop: true,
+                now: h.now,
+                creative_item: &|_| None,
+                crafting: &test_support::CRAFTING.1,
+                station: test_support::station_context(0),
+            };
+            let mut trade = Request::new(-1, &stores, &h.cache, &context, &[]);
+            trade.crafted = true;
+            assert_eq!(trade.finish(), Ok(()));
+            let bread = stack("minecraft:bread", 6);
+            trade
+                .staging
+                .set((Store::Ui, CREATED_OUTPUT_SLOT), bread.clone());
+            assert_eq!(trade.finish(), Err(Status::Error));
+            // A creative player's pick costs nothing.
+            trade.from_creative = true;
+            assert_eq!(trade.finish(), Ok(()));
         }
 
         #[test]

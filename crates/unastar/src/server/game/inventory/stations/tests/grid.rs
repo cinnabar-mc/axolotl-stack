@@ -2,7 +2,7 @@
 //! results with something left over, the multi recipes, and requests that try
 //! to make or lose an item.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use jolyne::valentine::{
     EnumsContainerEnumName as Name, EnumsItemStackNetResult as Status,
@@ -11,20 +11,23 @@ use jolyne::valentine::{
     ItemStackRequestCerealItemTagDescriptorData, ItemStackRequestCerealPlaceActionData,
     ItemStackRequestCerealRecipeIngredientData as Ingredient,
     ItemStackRequestCerealRecipeIngredientDataItemDescriptor as Descriptor,
-    ItemStackRequestPacketDataRequestData, McpePacketData, TypedServerNetIdstructRecipeNetIdTag,
+    ItemStackRequestPacketDataRequestData, McpePacketData, ShapelessRecipePayload,
+    TypedServerNetIdstructRecipeNetIdTag,
 };
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use unastar_rules::ids::Enchantment;
-use zuri_nbt::NBTTag;
+use zuri_nbt::{NBTTag, tag};
 
 use super::crafts::{Bench, enchanted, multi_recipe, worn};
 use super::{Action, consume, craft, slot, take, take_output};
+use crate::block_entity::item_to_nbt;
 use crate::entity::components::ScreenKind;
 use crate::entity::projectile::firework::{Fireworks, Star};
 use crate::item::ItemStack;
 use crate::item::enchant::{
     durability_damage, enchantment_list, item_tag, with_custom_name, with_durability_damage,
+    with_item_tag,
 };
 use crate::item::test_support::stack;
 use crate::server::game::inventory::capture::decode;
@@ -624,156 +627,513 @@ fn fireworks_take_shapes_effects_fades_and_more_gunpowder() {
 
 // ── Whatever a client sends ─────────────────────────────────────────────────
 
-/// What a pile of items is worth in planks.
-fn worth<'a>(stacks: impl Iterator<Item = &'a ItemStack>) -> u32 {
-    let worth = HashMap::from([
-        ("minecraft:oak_log", 4),
-        ("minecraft:oak_planks", 1),
-        // Four planks make one.
-        ("minecraft:crafting_table", 4),
-    ]);
-    stacks
-        .filter(|stack| !stack.is_empty())
-        .map(|stack| worth[stack.item_id()] * u32::from(stack.count))
-        .sum()
+/// What one of `item` is made of, in kinds of matter no recipe below changes.
+/// Dyes are used up, so they are of no kind.
+fn matter(item: &str) -> Vec<(&str, i64)> {
+    match item.trim_start_matches("minecraft:") {
+        "oak_log" => vec![("wood", 4)],
+        "oak_planks" => vec![("wood", 1)],
+        "crafting_table" => vec![("wood", 4)],
+        "wooden_sword" => vec![("wood", 2), ("stick", 1)],
+        "milk_bucket" | "bucket" => vec![("bucket", 1)],
+        "cake" => vec![("wheat", 3), ("sugar", 2), ("egg", 1)],
+        "red_dye" => Vec::new(),
+        box_ if box_.ends_with("shulker_box") => vec![("box", 1)],
+        bundle if bundle.ends_with("bundle") => vec![("bundle", 1)],
+        // Sticks, wheat and what lies in the boxes.
+        other => vec![(other, 1)],
+    }
 }
 
-/// Ten thousand crafts and moves, most of them bent in some place: no request
-/// makes or loses an item, whether it is taken or refused.
-#[test]
-fn no_request_makes_or_loses_an_item() {
-    let planks = recipe_id("minecraft:oak_planks");
-    let table = CRAFTING
-        .0
-        .packet()
-        .shaped_recipes
-        .iter()
-        .find(|recipe| {
-            &*recipe.recipe_id == "minecraft:WorkBench_recipeId" && &*recipe.tag == "crafting_table"
-        })
-        .expect("advertised")
-        .net_id
-        .raw_id;
-    let mut rng = StdRng::seed_from_u64(1);
-    let mut bench = Bench::grid(ScreenKind::Inventory);
-    let restock = |bench: &mut Bench| {
-        for slot in 0..36 {
-            bench.carry(slot, ItemStack::empty());
-        }
-        for cell in 28..32 {
-            bench.put(cell, ItemStack::empty());
-        }
-        bench.carry(0, stack("minecraft:oak_log", 40));
-        bench.carry(1, stack("minecraft:oak_planks", 33));
-        bench.put(28, stack("minecraft:oak_log", 20));
-    };
-    restock(&mut bench);
-    let [mut crafted, mut refused] = [0, 0];
-    for round in 0..10_000 {
-        if round % 20 == 0 {
-            restock(&mut bench);
-        }
-        let actions = |rng: &mut StdRng, bench: &Bench, id: i32| {
-            let cell = |rng: &mut StdRng| -> (Name, u8, i32) {
-                if rng.gen_bool(0.5) {
-                    let at = rng.gen_range(0..6u8);
-                    (MAIN, at, bench.main.item(at.into()).unwrap().net_id)
-                } else {
-                    let at = rng.gen_range(28..32u8);
-                    (GRID, at, bench.held(at).net_id)
-                }
-            };
-            let crafts = rng.gen_range(1..4u8);
-            let output = |rng: &mut StdRng, amount: u8| {
-                let (name, at, net_id) = cell(rng);
-                take(
-                    amount,
-                    slot(Name::Createdoutputcontainer, 50, id),
-                    slot(name, at, net_id),
-                )
-            };
-            let mut actions = match rng.gen_range(0..4) {
-                0 => {
-                    let log = bench.held(28).net_id;
-                    let taken = consume(GRID, 28, log, crafts);
-                    vec![craft(planks, crafts), taken, output(rng, 4 * crafts)]
-                }
-                1 => {
-                    let log = bench.main.item(0).unwrap().net_id;
-                    let taken = consume(MAIN, 0, log, crafts);
-                    vec![
-                        from_book(planks, crafts, Vec::new()),
-                        taken,
-                        output(rng, 4 * crafts),
-                    ]
-                }
-                2 => {
-                    let wood = bench.main.item(1).unwrap().net_id;
-                    let taken = consume(MAIN, 1, wood, 4 * crafts);
-                    vec![
-                        from_book(table, crafts, Vec::new()),
-                        taken,
-                        output(rng, crafts),
-                    ]
-                }
-                _ => {
-                    let (from, to) = (cell(rng), cell(rng));
-                    let amount = rng.gen_range(0..70);
-                    vec![take(
-                        amount,
-                        slot(from.0, from.1, from.2),
-                        slot(to.0, to.1, to.2),
-                    )]
-                }
-            };
-            // Bend it: leave an action out, repeat one, or change an amount.
-            if rng.gen_bool(0.6) {
-                let at = rng.gen_range(0..actions.len());
-                match rng.gen_range(0..4) {
-                    0 => drop(actions.remove(at)),
-                    1 => {
-                        let to = rng.gen_range(0..=actions.len());
-                        actions.insert(to, actions[at].clone());
-                    }
-                    2 => {
-                        let extra = output(rng, crafts);
-                        actions.insert(at, extra);
-                    }
-                    _ => match &mut actions[at] {
-                        Action::TakeActionData(take) => take.amount = rng.gen_range(0..80),
-                        Action::ConsumeActionData(consume) => {
-                            consume.amount = rng.gen_range(0..80);
-                        }
-                        Action::CraftRecipeActionData(craft) => {
-                            craft.numberofrequestedcrafts = rng.gen_range(0..70);
-                        }
-                        Action::CraftRecipeAutoActionData(craft) => {
-                            craft.numberofrequestedcrafts = rng.gen_range(0..70);
-                        }
-                        _ => {}
-                    },
-                }
-            }
-            actions
-        };
-        let id = -1 - 2 * round;
-        let actions = actions(&mut rng, &bench, id);
-        let crafts = !matches!(actions[..], [] | [Action::TakeActionData(_)]);
-        let everything = |bench: &Bench| worth(bench.main.slots().iter().chain(bench.ui.slots()));
-        let before = everything(&bench);
-        let outcome = bench.process(&ItemStackRequestPacketDataRequestData {
-            actions: actions.clone(),
-            ..super::request(id, Vec::new(), &[])
-        });
-        assert!(outcome.drops.is_empty());
-        assert_eq!(everything(&bench), before, "round {round}: {actions:?}");
-        match outcome.response.unwrap().result {
-            Status::Success if crafts => crafted += 1,
-            Status::Success => {}
-            _ => refused += 1,
+type Tally = BTreeMap<String, i64>;
+
+/// Adds every item in `compound`, which there are `times` of.
+fn tally_nested(out: &mut Tally, compound: &tag::Compound, times: i64) {
+    let mut times = times;
+    if let (Some(NBTTag::String(name)), Some(NBTTag::Byte(count))) =
+        (compound.0.get("Name"), compound.0.get("Count"))
+    {
+        times *= i64::from(count.0);
+        for (kind, units) in matter(&name.0) {
+            *out.entry(kind.to_owned()).or_default() += units * times;
         }
     }
-    // Both ways were walked.
-    assert!(crafted > 300, "{crafted} crafts");
-    assert!(refused > 2_000, "{refused} refusals");
+    for value in compound.0.values() {
+        match value {
+            NBTTag::Compound(inner) => tally_nested(out, inner, times),
+            NBTTag::List(list) => {
+                for value in &list.0 {
+                    if let NBTTag::Compound(inner) = value {
+                        tally_nested(out, inner, times);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// All matter in `stacks`, that in boxes and bundles too.
+fn tally<'a>(stacks: impl Iterator<Item = &'a ItemStack>) -> Tally {
+    let mut out = Tally::new();
+    for stack in stacks.filter(|stack| !stack.is_empty()) {
+        let count = i64::from(stack.count);
+        for (kind, units) in matter(stack.item_id()) {
+            *out.entry(kind.to_owned()).or_default() += units * count;
+        }
+        if let Some(data) = item_tag(stack) {
+            tally_nested(&mut out, &data, count);
+        }
+    }
+    out
+}
+
+fn everything(bench: &Bench) -> Tally {
+    tally(bench.main.slots().iter().chain(bench.ui.slots()))
+}
+
+/// One `item` (a box or a bundle) that holds `held`.
+fn holding(item: &str, held: &[ItemStack]) -> ItemStack {
+    let key = if item.ends_with("bundle") {
+        "storage_item_component_content"
+    } else {
+        "Items"
+    };
+    let held = held
+        .iter()
+        .map(|stack| NBTTag::Compound(item_to_nbt(stack)))
+        .collect();
+    let data = [(key.to_owned(), NBTTag::List(tag::List(held)))];
+    with_item_tag(&stack(item, 1), tag::Compound(data.into_iter().collect()))
+}
+
+fn dye_recipe(item: &str) -> u32 {
+    let recipes = &CRAFTING.0.packet().user_data_shapeless_recipes;
+    let named = |recipe: &ShapelessRecipePayload, index: usize, name: &str| {
+        &*recipe.ingredients[index].descriptor[0].value == name
+    };
+    recipes
+        .iter()
+        .find(|recipe| named(recipe, 0, item) && named(recipe, 1, "minecraft:red_dye"))
+        .unwrap_or_else(|| panic!("{item} takes red dye"))
+        .net_id
+        .raw_id
+}
+
+/// Two boxes or bundles dyed in one recipe-book request share one user data, so
+/// they have to be alike: otherwise one's contents would come out twice and the
+/// other's never. One by one each keeps its own.
+#[test]
+fn dyeing_two_at_once_never_mixes_their_contents() {
+    let gold = stack("minecraft:gold_ingot", 12);
+    let gems = stack("minecraft:diamond", 3);
+    for item in ["minecraft:undyed_shulker_box", "minecraft:bundle"] {
+        let recipe = dye_recipe(item);
+        let full = holding(item, std::slice::from_ref(&gold));
+        let other = holding(item, std::slice::from_ref(&gems));
+        let empty = stack(item, 1);
+        for (first, second, alike) in [
+            (&full, &empty, false),
+            (&empty, &full, false),
+            (&full, &other, false),
+            (&other, &full, false),
+            (&empty, &empty, true),
+            (&full, &full, true),
+        ] {
+            let mut bench = Bench::grid(ScreenKind::Inventory);
+            let a = bench.carry(9, first.clone());
+            let b = bench.carry(10, second.clone());
+            let dye = bench.carry(11, stack("minecraft:red_dye", 2));
+            let before = everything(&bench);
+            let both = |id| {
+                vec![
+                    from_book(recipe, 2, Vec::new()),
+                    consume(MAIN, 9, a, 1),
+                    consume(MAIN, 11, dye, 2),
+                    consume(MAIN, 10, b, 1),
+                    take_output(id, 1, 0),
+                    take_output(id, 1, 1),
+                ]
+            };
+            if alike {
+                bench.succeed(&[], both);
+            } else {
+                bench.refuse(Status::Mismatchslotexpectedconsumeditem, &[], both);
+                for (to, from, id) in [(0, 9, a), (1, 10, b)] {
+                    bench.succeed(&[], |request| {
+                        vec![
+                            from_book(recipe, 1, Vec::new()),
+                            consume(MAIN, from, id, 1),
+                            consume(MAIN, 11, dye, 1),
+                            take_output(request, 1, to),
+                        ]
+                    });
+                }
+            }
+            assert_eq!(everything(&bench), before);
+            let made = [0, 1].map(|slot| item_tag(bench.main.item(slot).unwrap()));
+            assert_eq!(made, [item_tag(first), item_tag(second)], "{item}");
+        }
+
+        // A dyed one does not pay for an undyed one, in either order.
+        let red = item
+            .replace("undyed", "red")
+            .replace(":bundle", ":red_bundle");
+        for dyed_first in [true, false] {
+            let mut bench = Bench::grid(ScreenKind::Inventory);
+            let (dyed, plain) = (holding(&red, std::slice::from_ref(&gold)), full.clone());
+            let [first, second] = if dyed_first {
+                [dyed, plain]
+            } else {
+                [plain, dyed]
+            };
+            let a = bench.carry(9, first);
+            let b = bench.carry(10, second);
+            let dye = bench.carry(11, stack("minecraft:red_dye", 2));
+            let wrong = Status::Failedtomatchexpectedallowedanywhereconsumeditem;
+            bench.refuse(wrong, &[], |id| {
+                vec![
+                    from_book(recipe, 2, Vec::new()),
+                    consume(MAIN, 9, a, 1),
+                    consume(MAIN, 10, b, 1),
+                    consume(MAIN, 11, dye, 2),
+                    take_output(id, 1, 0),
+                    take_output(id, 1, 1),
+                ]
+            });
+        }
+        // Two in the grid are no recipe.
+        let mut bench = Bench::grid(ScreenKind::Inventory);
+        let a = bench.put(28, full.clone());
+        let b = bench.put(29, empty.clone());
+        let dye = bench.put(30, stack("minecraft:red_dye", 2));
+        bench.refuse(Status::Mismatchedrecipeforinputgriditems, &[], |id| {
+            vec![
+                craft(recipe, 1),
+                consume(GRID, 28, a, 1),
+                consume(GRID, 29, b, 1),
+                consume(GRID, 30, dye, 1),
+                take_output(id, 1, 0),
+            ]
+        });
+    }
+}
+
+/// A furnace's recipe is for the furnace: neither the grid nor the book smelts.
+#[test]
+fn a_furnace_recipe_is_not_crafted_by_hand() {
+    let smelt = recipe_id("minecraft:furnace_iron_ore");
+    for screen in [ScreenKind::Inventory, ScreenKind::Workbench] {
+        let mut bench = Bench::grid(screen);
+        let cell = if screen == ScreenKind::Workbench {
+            32
+        } else {
+            28
+        };
+        let ore = bench.put(cell, stack("minecraft:iron_ore", 1));
+        bench.refuse(Status::Invalidrequestcraftactiontype, &[], |id| {
+            vec![
+                craft(smelt, 1),
+                consume(GRID, cell, ore, 1),
+                take_output(id, 1, 0),
+            ]
+        });
+    }
+}
+
+/// A recipe the random requests craft: what lies in which cell of the crafting
+/// table, and how many of each result a craft makes.
+struct Known {
+    id: u32,
+    cells: Vec<(u8, &'static str)>,
+    makes: &'static [u8],
+    /// What it makes does not stack.
+    single: bool,
+}
+
+fn known() -> Vec<Known> {
+    let crafting_table = CRAFTING.0.packet().shaped_recipes.iter().find(|recipe| {
+        &*recipe.recipe_id == "minecraft:WorkBench_recipeId" && &*recipe.tag == "crafting_table"
+    });
+    let [log, planks, stick] = ["oak_log", "oak_planks", "stick"];
+    let [milk, sugar, egg, wheat] = ["milk_bucket", "sugar", "egg", "wheat"];
+    let recipe =
+        |id: u32, cells: &[(u8, &'static str)], makes: &'static [u8], single: bool| Known {
+            id,
+            cells: cells.to_vec(),
+            makes,
+            single,
+        };
+    let cake = [milk, milk, milk, sugar, egg, sugar, wheat, wheat, wheat];
+    let cake: Vec<_> = (0u8..).zip(cake).collect();
+    vec![
+        recipe(recipe_id("minecraft:oak_planks"), &[(4, log)], &[4], false),
+        recipe(
+            crafting_table.expect("advertised").net_id.raw_id,
+            &[(0, planks), (1, planks), (3, planks), (4, planks)],
+            &[1],
+            false,
+        ),
+        recipe(
+            recipe_id("minecraft:wooden_sword"),
+            &[(0, planks), (3, planks), (6, stick)],
+            &[1],
+            true,
+        ),
+        recipe(recipe_id("minecraft:cake"), &cake, &[1, 3], true),
+        recipe(
+            dye_recipe("minecraft:undyed_shulker_box"),
+            &[(0, "undyed_shulker_box"), (5, "red_dye")],
+            &[1],
+            true,
+        ),
+        recipe(
+            dye_recipe("minecraft:bundle"),
+            &[(2, "bundle"), (1, "red_dye")],
+            &[1],
+            true,
+        ),
+    ]
+}
+
+/// The inventory as a client shows it while it writes one request.
+struct View {
+    request: i32,
+    /// Each slot's stack, and whether this request changed it.
+    main: Vec<(ItemStack, bool)>,
+    free: Vec<u8>,
+}
+
+impl View {
+    fn new(bench: &Bench, request: i32, rng: &mut StdRng) -> Self {
+        let main: Vec<_> = bench
+            .main
+            .slots()
+            .iter()
+            .map(|stack| (stack.clone(), false))
+            .collect();
+        let mut free: Vec<u8> = (0u8..)
+            .zip(&main)
+            .filter(|(_, (stack, _))| stack.is_empty())
+            .map(|(slot, _)| slot)
+            .collect();
+        for last in (1..free.len()).rev() {
+            free.swap(last, rng.gen_range(0..=last));
+        }
+        Self {
+            request,
+            main,
+            free,
+        }
+    }
+
+    /// Up to `wanted`, at least `least`, of `item` from some slot: the slot, the
+    /// ID the client knows it by, and how many.
+    fn take(
+        &mut self,
+        rng: &mut StdRng,
+        item: &str,
+        least: u8,
+        wanted: u8,
+    ) -> Option<(u8, i32, u8)> {
+        let start = rng.gen_range(0..self.main.len());
+        let slot = (0..self.main.len())
+            .map(|step| (start + step) % self.main.len())
+            .find(|slot| {
+                let (stack, _) = &self.main[*slot];
+                stack.item_id().trim_start_matches("minecraft:") == item && stack.count >= least
+            })?;
+        let (stack, changed) = &mut self.main[slot];
+        let id = if *changed { self.request } else { stack.net_id };
+        let taken = wanted.min(stack.count);
+        *changed = true;
+        let left = stack.count - taken;
+        *stack = std::mem::take(stack).with_count(left);
+        Some((u8::try_from(slot).unwrap(), id, taken))
+    }
+}
+
+/// An honest request for `crafts` crafts of `recipe`; `None` when the player
+/// has not got the ingredients.
+fn honest(
+    rng: &mut StdRng,
+    view: &mut View,
+    recipe: &Known,
+    crafts: u8,
+    book: bool,
+) -> Option<Vec<Action>> {
+    let mut actions = Vec::new();
+    if book {
+        actions.push(from_book(recipe.id, crafts, Vec::new()));
+        for (_, item) in &recipe.cells {
+            let mut owed = crafts;
+            while owed > 0 {
+                let (slot, id, paid) = view.take(rng, item, 1, owed)?;
+                actions.push(consume(MAIN, slot, id, paid));
+                owed -= paid;
+            }
+        }
+    } else {
+        for (cell, item) in &recipe.cells {
+            let (from, id, moved) = view.take(rng, item, crafts, crafts)?;
+            actions.push(take(moved, slot(MAIN, from, id), slot(GRID, 32 + cell, 0)));
+        }
+        actions.push(craft(recipe.id, crafts));
+        for (cell, _) in &recipe.cells {
+            actions.push(consume(GRID, 32 + cell, view.request, crafts));
+        }
+    }
+    for (index, makes) in (0u8..).zip(recipe.makes) {
+        if recipe.makes.len() > 1 {
+            actions.push(create(index));
+        }
+        let mut left = makes * crafts;
+        // Only the first result of a cake is one that does not stack.
+        let piece = if recipe.single && index == 0 { 1 } else { left };
+        while left > 0 {
+            let created = slot(Name::Createdoutputcontainer, 50, view.request);
+            actions.push(if rng.gen_bool(0.1) {
+                Action::DropActionData(ItemStackRequestCerealDropActionData {
+                    amount: piece,
+                    source: created,
+                    ..Default::default()
+                })
+            } else {
+                take(piece, created, slot(MAIN, view.free.pop()?, 0))
+            });
+            left -= piece;
+        }
+    }
+    Some(actions)
+}
+
+/// Leave an action out, repeat or move one, put a stray move in, or change a
+/// number.
+fn bend(rng: &mut StdRng, actions: &mut Vec<Action>, bench: &Bench) {
+    let at = rng.gen_range(0..actions.len());
+    match rng.gen_range(0..5) {
+        0 => drop(actions.remove(at)),
+        1 => {
+            let to = rng.gen_range(0..=actions.len());
+            actions.insert(to, actions[at].clone());
+        }
+        2 => {
+            let moved = actions.remove(at);
+            let to = rng.gen_range(0..=actions.len());
+            actions.insert(to, moved);
+        }
+        3 => {
+            let [from, to] = [0; 2].map(|_: u8| {
+                let at = rng.gen_range(0..36u8);
+                slot(MAIN, at, bench.main.item(at.into()).unwrap().net_id)
+            });
+            let amount = rng.gen_range(0..70);
+            actions.insert(at, take(amount, from, to));
+        }
+        _ => {
+            let number = rng.gen_range(0..80);
+            match &mut actions[at] {
+                Action::TakeActionData(take) => take.amount = number,
+                Action::DropActionData(drop) => drop.amount = number,
+                Action::ConsumeActionData(consume) => consume.amount = number,
+                Action::CreateActionData(create) => create.results_index = number,
+                Action::CraftRecipeActionData(craft) => craft.numberofrequestedcrafts = number,
+                Action::CraftRecipeAutoActionData(craft) => {
+                    craft.numberofrequestedcrafts = number;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Everything the recipes of [`known`] need, with three boxes and three bundles
+/// that hold different things.
+fn restock(bench: &mut Bench) {
+    let one = |item: &str, count| stack(&format!("minecraft:{item}"), count);
+    let mut stacks = vec![
+        one("oak_log", 20),
+        one("oak_log", 7),
+        one("oak_planks", 30),
+        one("oak_planks", 11),
+        one("stick", 9),
+        one("sugar", 9),
+        one("egg", 5),
+        one("wheat", 15),
+        one("red_dye", 9),
+    ];
+    stacks.extend((0..6).map(|_| one("milk_bucket", 1)));
+    for item in ["minecraft:undyed_shulker_box", "minecraft:bundle"] {
+        stacks.extend([
+            holding(item, &[one("gold_ingot", 9), one("emerald", 2)]),
+            stack(item, 1),
+            holding(item, &[one("diamond", 3)]),
+        ]);
+    }
+    stacks.resize(36, ItemStack::empty());
+    for (slot, stack) in (0u8..).zip(stacks) {
+        bench.carry(slot, stack);
+    }
+    for cell in 32..41 {
+        bench.put(cell, ItemStack::empty());
+    }
+}
+
+/// Thousands of crafts in the grid and from the book, two requests written at
+/// once as in one packet, most of them bent in some place: none makes or loses
+/// an item, nor one inside a box, whether it is taken or refused.
+#[test]
+fn no_request_makes_or_loses_an_item() {
+    let known = known();
+    let mut rng = StdRng::seed_from_u64(1);
+    let mut bench = Bench::grid(ScreenKind::Workbench);
+    let mut honest_crafts = BTreeMap::new();
+    let mut refused = 0;
+    for round in 0..4_000 {
+        if round % 4 == 0 {
+            restock(&mut bench);
+        }
+        // Both are written from what the client sees now, so the second may
+        // name what the first uses up.
+        let requests: Vec<_> = [0, 1]
+            .into_iter()
+            .filter_map(|which| {
+                let id = -1 - 2 * (2 * round + which);
+                let kind = rng.gen_range(0..known.len());
+                let (crafts, book) = (rng.gen_range(1..4), rng.gen_bool(0.5));
+                let mut view = View::new(&bench, id, &mut rng);
+                let mut actions = honest(&mut rng, &mut view, &known[kind], crafts, book)?;
+                let bent = rng.gen_bool(0.6);
+                if bent {
+                    bend(&mut rng, &mut actions, &bench);
+                }
+                Some((id, actions, (!bent).then_some((kind, book))))
+            })
+            .collect();
+        for (id, actions, whole) in requests {
+            let before = everything(&bench);
+            let outcome = bench.process(&ItemStackRequestPacketDataRequestData {
+                actions: actions.clone(),
+                ..super::request(id, Vec::new(), &[])
+            });
+            let mut after = everything(&bench);
+            for (kind, units) in tally(outcome.drops.iter()) {
+                *after.entry(kind).or_default() += units;
+            }
+            assert_eq!(after, before, "round {round}: {actions:?}");
+            match (outcome.response.unwrap().result, whole) {
+                (Status::Success, Some(craft)) => *honest_crafts.entry(craft).or_insert(0) += 1,
+                (Status::Success, None) => {}
+                _ => refused += 1,
+            }
+        }
+    }
+    // Every recipe was crafted in the grid and from the book.
+    for kind in 0..known.len() {
+        for book in [false, true] {
+            let crafted = honest_crafts.get(&(kind, book)).copied().unwrap_or(0);
+            assert!(crafted >= 10, "recipe {kind}, book {book}: {crafted}");
+        }
+    }
+    assert!(refused > 500, "{refused} refusals");
 }
