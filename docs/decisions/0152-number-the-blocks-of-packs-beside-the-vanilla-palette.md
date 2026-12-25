@@ -30,16 +30,18 @@ Chosen option: one range of numbers, names for each server, and an unknown block
   same name gets its own.
 - **Names.** The block registry of a server knows only its own packs: commands, placing, `StartGame`, items.
 - **Network numbers** are the hashes clients work out themselves. That is why packs' blocks need `block_network_ids = "hashed"`.
-- **Saved worlds** hold names and values. The reader makes a stand-in for each name outside `minecraft:`; `Chunk::define` puts the server's own
+- **Saved worlds** hold names and values. The reader makes a stand-in for each name outside `minecraft:`, numbered in a range of its own
+  (100,000), because it does not know which packs a server has; `Chunk::define` puts the server's own
   block in its place. States the pack added since take their defaults. What stays a stand-in is solid, looks like `minecraft:unknown`, is
-  written back as it was read and leaves its item when it is broken.
+  written back as it was read, holds a piston and leaves its item when it is broken. Blocks in motion, falling blocks and structures
+  are read the same way.
 - **Numbers are never saved.** A stored stack gets its block from its name.
 
 ### Consequences
 
 - Good, because without packs nothing changes, neither data nor speed.
 - Good, because a world can lose a pack and get it back.
-- Bad, because the added states of all servers of a process share 43,000 numbers, and none is given back until it ends.
+- Bad, because the added states of all servers of a process share 43,000 numbers, and all stand-ins 100,000; none is given back until it ends.
 - Bad, because a server with sequential network numbers has no blocks of packs.
 
 ### Confirmation

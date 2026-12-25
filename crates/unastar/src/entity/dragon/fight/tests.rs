@@ -874,6 +874,8 @@ fn a_respawned_dragon_the_record_does_not_know_is_the_fights() {
         end.ticks(RETURN);
         let id = end.saved().dragon;
         assert_ne!(first, id);
+        // The orbs of the first dragon that the blasts of the crystals left.
+        let left = end.paid();
         end.stop();
         rewrite(dir.path(), |end| {
             end.dragon = first;
@@ -892,10 +894,10 @@ fn a_respawned_dragon_the_record_does_not_know_is_the_fights() {
         assert_eq!(saved.dragon, id);
         assert!(!saved.killed && saved.killed_before && !end.portal_open());
         assert_eq!(saved.gateways.len(), 19);
-        // The orbs of the first dragon were saved, and are back.
+        // The orbs were saved, and are back.
         end.kill(dragon);
         let paid = end.paid() + end.paid_in(DEATH);
-        assert_eq!(paid, FIRST_EXPERIENCE + LATER_EXPERIENCE);
+        assert_eq!(paid, left + LATER_EXPERIENCE);
         assert!(end.portal_open() && end.dragons().is_empty());
         assert_eq!(end.saved().gateways.len(), 18);
     }

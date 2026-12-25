@@ -139,7 +139,8 @@ pub(crate) trait Circuit: PowerSource {
     fn tnt_explodes(&self) -> bool {
         true
     }
-    /// Spawn a primed TNT at `pos` (its block was just written as air).
+    /// Spawn a primed TNT at `pos`. Its block was just written as air: only where it
+    /// was, or there are two.
     fn prime_tnt(&mut self, _pos: IVec3) {}
 }
 
@@ -834,6 +835,12 @@ impl Redstone {
                 _ => {}
             }
         }
+    }
+
+    /// How many piston moves are yet to start and yet to end.
+    #[cfg(test)]
+    pub(crate) fn queued_moves(&self) -> [usize; 2] {
+        self.pistons.queued()
     }
 
     /// What the piston moves of the last step do to actors.

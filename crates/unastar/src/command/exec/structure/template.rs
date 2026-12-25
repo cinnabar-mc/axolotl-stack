@@ -7,7 +7,7 @@ use zuri_nbt::{NBTTag, tag};
 
 use crate::item::nbt::DiskNbt;
 use crate::registry::BlockRegistry;
-use crate::registry::block::{BlockEntry, StateValue};
+use crate::registry::block::{BlockEntry, SavedStateValue, StateValue};
 use crate::storage::level::nbt::{self, Compound, Tag};
 use crate::storage::level::records::{BLOCK_STATE_VERSION, StoredBlockState, StoredStructure};
 
@@ -205,12 +205,17 @@ fn stored_state(blocks: &BlockRegistry, runtime_id: u32) -> StoredBlockState {
 }
 
 /// The canonical state a palette entry names: its block and exactly its
-/// states. Names from older versions are not upgraded.
+/// states. Names from older versions are not upgraded. A block of a pack is
+/// found, or stays what it was, as in a chunk.
 fn runtime_state(blocks: &BlockRegistry, state: &StoredBlockState) -> Result<u32, String> {
-    let entry = blocks
-        .get_by_name(&state.name)
-        .ok_or_else(|| format!("block {} is not in the 1.26.51 palette", state.name))?;
-    (entry.min_state_id..=entry.max_state_id)
-        .find(|runtime_id| state_compound(entry, *runtime_id) == state.states)
-        .ok_or_else(|| format!("{} has no state {:?}", state.name, state.states))
+    let values = state.states.iter().map(|(name, value)| match value {
+        Tag::Byte(byte) => Ok((name.as_str(), SavedStateValue::Byte(*byte as u8))),
+        Tag::Int(int) => Ok((name.as_str(), SavedStateValue::Int(*int))),
+        Tag::String(text) => Ok((name.as_str(), SavedStateValue::Str(text))),
+        _ => Err(format!("{name} has a value no block state has")),
+    });
+    let values = values.collect::<Result<Vec<_>, String>>()?;
+    blocks
+        .saved_state(&state.name, &values)
+        .map_err(|error| error.to_string())
 }

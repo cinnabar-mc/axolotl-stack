@@ -804,7 +804,7 @@ In LevelDB, the structures of the kinds seen in BDS's own record (tag 119) SHALL
 Evidence: crates/unastar/src/storage/bds_structures.rs, crates/unastar/src/storage/leveldb_world.rs
 
 ### Requirement: BDS adds no structures to our chunks
-BDS adds the structures of its own seed to a saved chunk without a record. A chunk of the Overworld or the Nether that BDS never saved and that has none of the kinds of BDS's record SHALL be saved with one whose only box is inside out, which BDS keeps. It MUST read as no structure.
+BDS adds the structures of its own seed to a saved chunk without a record. A chunk of the Overworld or the Nether that BDS never saved and that has none of the kinds of BDS's record SHALL be saved with one whose only box is inside out, which BDS keeps. It MUST read as no structure. A chunk without the hash of BDS's metadata whose version is not ours is BDS's, and stays so after we saved it.
 
 #### Scenario: BDS opens a world of ours
 - **WHEN** a chunk our generator made without a fortress is saved, and BDS loads it under a seed that has one there
@@ -813,7 +813,7 @@ BDS adds the structures of its own seed to a saved chunk without a record. A chu
 Evidence: crates/unastar/src/storage/bds_structures.rs, crates/unastar/src/storage/leveldb_world.rs
 
 ### Requirement: A chunk BDS made has the structures BDS saved
-A chunk of a LevelDB world with no record of ours that BDS saved SHALL have the structures of BDS's own record (tag 119), bounded when read, or none when that is missing or unreadable. They MUST NOT be guessed from the seed, as another generator made the chunk. BDS's record MUST stay as it is when the chunk is saved.
+A chunk of a LevelDB world with no record of ours that BDS saved SHALL have the structures of BDS's own record (tag 119), bounded when read, or none when that is missing or unreadable. They MUST NOT be guessed from the seed, as another generator made the chunk. BDS's record MUST stay as it is when the chunk is saved, and one that cannot be read MUST NOT be written over or hidden by ours.
 
 #### Scenario: A fortress of BDS
 - **WHEN** a chunk with a fortress is loaded from a world BDS made

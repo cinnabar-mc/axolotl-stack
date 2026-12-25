@@ -260,12 +260,34 @@ fn lex(src: &str) -> Result<Vec<Token>, String> {
     Ok(out)
 }
 
+/// How deep an expression may be nested, and how many binary operators it may
+/// have: `1+1+1` is a tree as deep as it is long. Both are far above vanilla's,
+/// and keep the parser and whatever walks the tree off the end of the stack.
+const MAX_DEPTH: usize = 64;
+const MAX_OPERATORS: usize = 512;
+
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    depth: usize,
+    operators: usize,
 }
 
 impl Parser {
+    /// `parse`, one level deeper.
+    fn nested(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<Expr, String>,
+    ) -> Result<Expr, String> {
+        if self.depth == MAX_DEPTH {
+            return Err(format!("nested more than {MAX_DEPTH} deep"));
+        }
+        self.depth += 1;
+        let parsed = parse(self);
+        self.depth -= 1;
+        parsed
+    }
+
     fn peek_op(&self, op: &str) -> bool {
         matches!(self.tokens.get(self.pos), Some(Token::Op(o)) if *o == op)
     }
@@ -316,6 +338,10 @@ impl Parser {
     }
 
     fn expr(&mut self) -> Result<Expr, String> {
+        self.nested(Self::assignment)
+    }
+
+    fn assignment(&mut self) -> Result<Expr, String> {
         let lhs = self.coalesce()?;
         if self.eat_op("=") {
             let Expr::Var(scope, name) = lhs else {
@@ -332,7 +358,10 @@ impl Parser {
     fn coalesce(&mut self) -> Result<Expr, String> {
         let lhs = self.conditional()?;
         if self.eat_op("??") {
-            return Ok(Expr::Coalesce(Box::new(lhs), Box::new(self.coalesce()?)));
+            return Ok(Expr::Coalesce(
+                Box::new(lhs),
+                Box::new(self.nested(Self::coalesce)?),
+            ));
         }
         Ok(lhs)
     }
@@ -340,9 +369,9 @@ impl Parser {
     fn conditional(&mut self) -> Result<Expr, String> {
         let cond = self.binary(1)?;
         if self.eat_op("?") {
-            let a = self.conditional()?;
+            let a = self.nested(Self::conditional)?;
             if self.eat_op(":") {
-                let b = self.conditional()?;
+                let b = self.nested(Self::conditional)?;
                 return Ok(Expr::Ternary(Box::new(cond), Box::new(a), Box::new(b)));
             }
             return Ok(Expr::Conditional(Box::new(cond), Box::new(a)));
@@ -372,6 +401,10 @@ impl Parser {
                 break;
             }
             self.pos += 1;
+            self.operators += 1;
+            if self.operators > MAX_OPERATORS {
+                return Err(format!("more than {MAX_OPERATORS} operators"));
+            }
             let rhs = self.binary(level + 1)?;
             lhs = Expr::Binary(bin, Box::new(lhs), Box::new(rhs));
         }
@@ -380,10 +413,16 @@ impl Parser {
 
     fn unary(&mut self) -> Result<Expr, String> {
         if self.eat_op("-") {
-            return Ok(Expr::Unary(UnaryOp::Neg, Box::new(self.unary()?)));
+            return Ok(Expr::Unary(
+                UnaryOp::Neg,
+                Box::new(self.nested(Self::unary)?),
+            ));
         }
         if self.eat_op("!") {
-            return Ok(Expr::Unary(UnaryOp::Not, Box::new(self.unary()?)));
+            return Ok(Expr::Unary(
+                UnaryOp::Not,
+                Box::new(self.nested(Self::unary)?),
+            ));
         }
         self.arrow()
     }
@@ -391,7 +430,10 @@ impl Parser {
     fn arrow(&mut self) -> Result<Expr, String> {
         let lhs = self.primary()?;
         if self.eat_op("->") {
-            return Ok(Expr::Arrow(Box::new(lhs), Box::new(self.arrow()?)));
+            return Ok(Expr::Arrow(
+                Box::new(lhs),
+                Box::new(self.nested(Self::arrow)?),
+            ));
         }
         Ok(lhs)
     }
@@ -494,7 +536,12 @@ impl Parser {
 /// Parse a Molang string.
 pub fn parse(src: &str) -> Result<Expr, String> {
     let tokens = lex(src)?;
-    let mut parser = Parser { tokens, pos: 0 };
+    let mut parser = Parser {
+        tokens,
+        pos: 0,
+        depth: 0,
+        operators: 0,
+    };
     let (mut stmts, complex) = parser.statements(false)?;
     if !parser.at_end() {
         return Err(format!("trailing input at token {}", parser.pos));
@@ -829,6 +876,35 @@ mod tests {
             "query.",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// Whatever recurses in the parser, or in what walks the tree, ends with an
+    /// error long before the stack does.
+    #[test]
+    fn deep_and_long_expressions_are_refused() {
+        for (open, middle, close) in [
+            ("(", "1", ")"),
+            ("(", "", ""),
+            ("-", "1", ""),
+            ("!", "1", ""),
+            ("{", "1", "}"),
+            ("math.abs(", "1", ")"),
+            ("t.a = ", "1", ""),
+            ("return ", "1", ""),
+            ("1 ? ", "1", " : 1"),
+            ("1 ? 1 : ", "1", ""),
+            ("1 ?? ", "1", ""),
+            ("q.a -> ", "q.a", ""),
+            ("1 + ", "1", ""),
+            ("1 || ", "1", ""),
+        ] {
+            let nested = |times: usize| open.repeat(times) + middle + &close.repeat(times);
+            let error = parse(&nested(100_000)).expect_err(open);
+            assert!(error.contains("more than"), "{open}: {error}");
+            if !middle.is_empty() {
+                assert!(parse(&nested(60)).is_ok(), "{open}");
+            }
         }
     }
 }

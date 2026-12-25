@@ -11,6 +11,11 @@
 //! The update of tick n is decided at the end of tick n - 1, over an [`Overlay`] that
 //! notes what it would do. Nothing of tick n has happened by then, so no change has to
 //! be hidden from it.
+//!
+//! Between the two anybody may change a block that was decided about. Each [`Act`]
+//! therefore knows what it was decided for and does nothing to another block, and what
+//! belongs together (TNT that goes and the lit one that comes) is one act: half of it
+//! would leave a player with the TNT it broke and a lit one beside it.
 
 use std::collections::HashMap;
 
@@ -25,47 +30,68 @@ use crate::server::game::chunk_work::{Column, column_of};
 /// One thing an update does to the world.
 #[derive(Debug, Clone, Copy)]
 enum Act {
+    /// `old` becomes `new`.
     Write { pos: IVec3, old: u32, new: u32 },
-    Head(IVec3, bool),
-    NoteBlock(IVec3),
-    Bell(IVec3),
-    OperatorBlock(IVec3, bool),
-    Triggered(IVec3),
-    Shelf(IVec3, bool),
-    PrimeTnt(IVec3),
+    /// The TNT `old` becomes `air` and a lit one.
+    PrimeTnt { pos: IVec3, old: u32, air: u32 },
+    /// The block `on` at `pos`, as the acts before this one leave it, does something.
+    Effect { pos: IVec3, on: u32, what: Effect },
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Effect {
+    Head(bool),
+    NoteBlock,
+    Bell,
+    OperatorBlock(bool),
+    Triggered,
+    Shelf(bool),
 }
 
 impl Act {
     fn pos(&self) -> IVec3 {
         match *self {
-            Self::Write { pos, .. }
-            | Self::Head(pos, _)
-            | Self::NoteBlock(pos)
-            | Self::Bell(pos)
-            | Self::OperatorBlock(pos, _)
-            | Self::Triggered(pos)
-            | Self::Shelf(pos, _)
-            | Self::PrimeTnt(pos) => pos,
+            Self::Write { pos, .. } | Self::PrimeTnt { pos, .. } | Self::Effect { pos, .. } => pos,
         }
     }
 
     fn carry_out(self, world: &mut (impl Circuit + ?Sized)) {
+        let Some(there) = world.block_at(self.pos()) else {
+            return;
+        };
         match self {
             // Something else came there since: there is nothing to change.
             Self::Write { pos, old, new } => {
-                if world.block_at(pos) == Some(old) {
+                if there == old {
                     world.write(pos, new);
                 }
             }
-            Self::Head(pos, powered) => world.head(pos, powered),
-            Self::NoteBlock(pos) => world.note_block(pos),
-            Self::Bell(pos) => world.bell(pos),
-            Self::OperatorBlock(pos, powered) => world.operator_block(pos, powered),
-            Self::Triggered(pos) => world.triggered(pos),
-            Self::Shelf(pos, powered) => world.shelf(pos, powered),
-            Self::PrimeTnt(pos) => world.prime_tnt(pos),
+            Self::PrimeTnt { pos, old, air } => {
+                if there == old {
+                    world.write(pos, air);
+                    world.prime_tnt(pos);
+                }
+            }
+            Self::Effect { pos, on, what } => match what {
+                // These follow a state the update wrote. Without it the next one
+                // writes it, and they come then.
+                Effect::Triggered if there == on => world.triggered(pos),
+                Effect::Shelf(powered) if there == on => world.shelf(pos, powered),
+                Effect::Triggered | Effect::Shelf(_) => {}
+                // Their state does not show their power.
+                _ if !same_block(world.registry(), there, on) => {}
+                Effect::Head(powered) => world.head(pos, powered),
+                Effect::NoteBlock => world.note_block(pos),
+                Effect::Bell => world.bell(pos),
+                Effect::OperatorBlock(powered) => world.operator_block(pos, powered),
+            },
         }
     }
+}
+
+fn same_block(registry: &BlockRegistry, one: u32, other: u32) -> bool {
+    let block = |state| registry.get_by_runtime_id(state).map(|entry| entry.id);
+    one == other || block(one).is_some() && block(one) == block(other)
 }
 
 /// What an update decided, for the next tick.
@@ -103,6 +129,14 @@ struct Overlay<'w, W: ?Sized> {
     acts: Vec<Act>,
 }
 
+impl<W: Circuit + ?Sized> Overlay<'_, W> {
+    fn effect(&mut self, pos: IVec3, what: Effect) {
+        if let Some(on) = self.block_at(pos) {
+            self.acts.push(Act::Effect { pos, on, what });
+        }
+    }
+}
+
 impl<W: Circuit + ?Sized> BlockSource for Overlay<'_, W> {
     fn block_at(&self, pos: IVec3) -> Option<u32> {
         self.blocks
@@ -136,27 +170,27 @@ impl<W: Circuit + ?Sized> Circuit for Overlay<'_, W> {
     }
 
     fn head(&mut self, pos: IVec3, powered: bool) {
-        self.acts.push(Act::Head(pos, powered));
+        self.effect(pos, Effect::Head(powered));
     }
 
     fn note_block(&mut self, pos: IVec3) {
-        self.acts.push(Act::NoteBlock(pos));
+        self.effect(pos, Effect::NoteBlock);
     }
 
     fn bell(&mut self, pos: IVec3) {
-        self.acts.push(Act::Bell(pos));
+        self.effect(pos, Effect::Bell);
     }
 
     fn operator_block(&mut self, pos: IVec3, powered: bool) {
-        self.acts.push(Act::OperatorBlock(pos, powered));
+        self.effect(pos, Effect::OperatorBlock(powered));
     }
 
     fn triggered(&mut self, pos: IVec3) {
-        self.acts.push(Act::Triggered(pos));
+        self.effect(pos, Effect::Triggered);
     }
 
     fn shelf(&mut self, pos: IVec3, powered: bool) {
-        self.acts.push(Act::Shelf(pos, powered));
+        self.effect(pos, Effect::Shelf(powered));
     }
 
     fn break_block(&mut self, _: IVec3) {
@@ -167,8 +201,17 @@ impl<W: Circuit + ?Sized> Circuit for Overlay<'_, W> {
         self.world.tnt_explodes()
     }
 
+    /// The write before it, of the air in place of the TNT, becomes a part of this.
     fn prime_tnt(&mut self, pos: IVec3) {
-        self.acts.push(Act::PrimeTnt(pos));
+        match self.acts.pop() {
+            Some(Act::Write { pos: at, old, new }) if at == pos => {
+                self.acts.push(Act::PrimeTnt { pos, old, air: new });
+            }
+            other => {
+                debug_assert!(false, "TNT is lit without its block going: {other:?}");
+                self.acts.extend(other);
+            }
+        }
     }
 }
 
@@ -195,27 +238,50 @@ impl Work {
     }
 }
 
-/// What is left to do in the running tick, in order.
-#[derive(Debug, Default)]
-pub(super) struct Turn {
-    /// The work of each chunk, numbered in the order it came up.
-    work: HashMap<Column, Vec<(usize, Work)>>,
-    changed: Vec<(IVec3, u64)>,
+/// Things to do in a tick, for each chunk in its turn, numbered in the order they came
+/// up.
+#[derive(Debug)]
+pub(super) struct ByChunk<T>(HashMap<Column, Vec<(usize, T)>>);
+
+impl<T> Default for ByChunk<T> {
+    fn default() -> Self {
+        Self(HashMap::new())
+    }
 }
 
-impl Turn {
-    /// Take the work of `chunk`, all there is without one.
-    fn take(&mut self, chunk: Option<Column>) -> Vec<Work> {
-        let mut work = match chunk {
-            Some(chunk) => self.work.remove(&chunk).unwrap_or_default(),
-            None => std::mem::take(&mut self.work)
+impl<T> ByChunk<T> {
+    pub(super) fn new(all: Vec<T>, pos: impl Fn(&T) -> IVec3) -> Self {
+        let mut chunks: HashMap<Column, Vec<(usize, T)>> = HashMap::new();
+        for (number, one) in all.into_iter().enumerate() {
+            let chunk = chunks.entry(column_of(pos(&one))).or_default();
+            chunk.push((number, one));
+        }
+        Self(chunks)
+    }
+
+    pub(super) fn has(&self, chunk: Column) -> bool {
+        self.0.contains_key(&chunk)
+    }
+
+    /// Take what is there for `chunk`, all there is without one.
+    pub(super) fn take(&mut self, chunk: Option<Column>) -> Vec<T> {
+        let mut these: Vec<_> = match chunk {
+            Some(chunk) => self.0.remove(&chunk).unwrap_or_default(),
+            None => std::mem::take(&mut self.0)
                 .into_values()
                 .flatten()
                 .collect(),
         };
-        work.sort_unstable_by_key(|(number, _)| *number);
-        work.into_iter().map(|(_, work)| work).collect()
+        these.sort_unstable_by_key(|(number, _)| *number);
+        these.into_iter().map(|(_, one)| one).collect()
     }
+}
+
+/// What is left to do in the running tick.
+#[derive(Debug, Default)]
+pub(super) struct Turn {
+    work: ByChunk<Work>,
+    changed: Vec<(IVec3, u64)>,
 }
 
 impl Redstone {
@@ -264,17 +330,13 @@ impl Redstone {
         self.written.extend(decided.written);
         self.turn = Turn {
             changed,
-            ..Turn::default()
+            work: ByChunk::new(work, Work::pos),
         };
-        for (number, work) in work.into_iter().enumerate() {
-            let chunk = self.turn.work.entry(column_of(work.pos())).or_default();
-            chunk.push((number, work));
-        }
     }
 
     /// Whether the circuit has something to do in the turn of `chunk`.
     pub(crate) fn is_busy(&self, chunk: Column) -> bool {
-        self.turn.work.contains_key(&chunk) || self.pistons.move_in(chunk, self.now)
+        self.turn.work.has(chunk) || self.pistons.move_in(chunk)
     }
 
     /// Whether hoppers act in this tick: in every second one, the one after the
@@ -293,15 +355,13 @@ impl Redstone {
         let Some(table) = self.table.clone() else {
             return;
         };
-        let written = self
-            .pistons
-            .end_due(registry, world, &table, self.now, chunk);
+        let written = self.pistons.end_due(registry, world, &table, chunk);
         self.pistons_wrote(world, &table, written);
     }
 
     /// The pistons in `chunk` that start to move now, everywhere without one.
     pub(crate) fn starting(&mut self, chunk: Option<Column>) -> Vec<(IVec3, bool)> {
-        self.pistons.take_due(self.now, chunk)
+        self.pistons.take_starting(chunk)
     }
 
     /// The piston at `pos` starts to move, out if it `extends`.
@@ -353,7 +413,7 @@ impl Redstone {
         let Some(table) = self.table.clone() else {
             return;
         };
-        for work in self.turn.take(chunk) {
+        for work in self.turn.work.take(chunk) {
             self.do_work(registry, world, &table, work);
         }
     }
@@ -414,7 +474,7 @@ impl Redstone {
         let Some(table) = self.table.clone() else {
             return;
         };
-        for work in self.turn.take(None) {
+        for work in self.turn.work.take(None) {
             match work {
                 // Pistons and observers wait there.
                 Work::Pulse(pos, begins) => {

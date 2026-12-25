@@ -85,12 +85,25 @@ impl Replay {
     /// [`Replay::new`] at `difficulty` (the scripts' worlds are peaceful
     /// unless they set it).
     pub fn with_difficulty(difficulty: crate::world::rules::Difficulty) -> Self {
-        let mut server = GameServer::with_config(ServerConfig {
+        Self::with(difficulty, crate::registry::addons::Addons::default())
+    }
+
+    /// [`Replay::new`] on a server with packs.
+    pub fn with_addons(addons: crate::registry::addons::Addons) -> Self {
+        Self::with(ServerConfig::default().difficulty, addons)
+    }
+
+    fn with(
+        difficulty: crate::world::rules::Difficulty,
+        addons: crate::registry::addons::Addons,
+    ) -> Self {
+        let config = ServerConfig {
             world: crate::world::WorldConfig::void_spawn_platform(1),
             operators: vec![XUID.into()],
             difficulty,
             ..ServerConfig::default()
-        });
+        };
+        let mut server = GameServer::with_addons(config, addons);
         let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
         let player = server
             .spawn_player(PlayerSpawnData {

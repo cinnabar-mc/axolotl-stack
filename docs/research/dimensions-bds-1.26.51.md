@@ -803,11 +803,13 @@ one of about two thousand records fitted it.
 plain floor of nether brick brought the fortress's five kinds, where there were none before, and BDS kept it. Records deleted
 from a real fortress were there again after the next session. So the server writes the record for its own chunks too.
 
-**To a saved chunk without a record BDS adds what its own seed has there**, whoever made the chunk. An empty record is deleted at
-the next save; a name with one box that is inside out stays. So a chunk of ours without any of these kinds gets that record, 88
-bytes, once. It is not left out for the Bedrock-style generator, as its placement was never compared with BDS's. The End gets none:
-no record was seen there. Measured with fortresses only; that it holds back the Overworld's kinds too is expected. BDS turns
-the order of the boxes round at every save, so records are compared by what they say.
+**To a saved chunk without a record BDS adds what its own seed has there**, whoever made the chunk. An empty record is deleted
+at the next save; a name with one box that is inside out stays. So a chunk of ours without any of these kinds gets that
+record, 88 bytes, once. It is not left out for the Bedrock-style generator, as its placement was never compared with BDS's.
+The End gets none: no record was seen there. Played once: without a record 4 of 25 chunks got a fortress of the other seed and
+6 of 25 its trial chambers, with the box 0 of 24 and 0 of 24, and the box stayed. Monuments, outposts, trail ruins, swamp huts
+and camps came to no saved chunk, with or without it (one place each). BDS turns the order of the boxes round at every save,
+so records are compared by what they say.
 
 ## Where a fortress's mobs come
 

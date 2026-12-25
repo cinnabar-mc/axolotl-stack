@@ -15,8 +15,14 @@
 //! Java Edition's numbers): nothing of it is measured on BDS 1.26.51. An omen that
 //! turns one ominous is missing.
 //!
-//! What a spawner is at stays in its block actor, under names of ours: a restart in
-//! the middle goes on. A mob whose chunk is away counts as gone.
+//! What a spawner is at stays in its block actor, in a compound of our own
+//! ([`OURS`]): a restart in the middle goes on. How BDS keeps its own was never
+//! recorded, so one without a mob of ours, as in a world BDS saved, stays exactly as it
+//! is, state and record.
+//!
+//! A mob that is not to be seen counts as gone only once every chunk it may be in
+//! is here with its actors ([`surroundings_are_here`]): nobody wins by leaving and
+//! coming back.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -38,6 +44,9 @@ use crate::server::game::block_drops::pop_resource;
 use crate::server::game::blocks::write_block;
 use crate::server::game::containers;
 use crate::server::game::scheduled::{is_scheduled, schedule};
+use crate::world::ecs::{
+    ChunkManager, ColumnRequest, PendingActorRestore, request_column, world_to_chunk_coords,
+};
 use crate::world::rules::Difficulty;
 use crate::world::scoreboard::PlayerUniqueId;
 
@@ -66,7 +75,9 @@ const REST: i64 = 36_000;
 /// Players it remembers (ours; it bounds the mobs too).
 const MOST_PLAYERS: usize = 16;
 
-const MOB: &str = "EntityIdentifier";
+/// The compound that has all of the following.
+const OURS: &str = "unastar:trial";
+const MOB: &str = "mob";
 const PLAYERS: &str = "registered_players";
 const ALIVE: &str = "current_mobs";
 const CAME: &str = "total_mobs_spawned";
@@ -124,7 +135,11 @@ fn read(world: &World, pos: IVec3) -> tag::Compound {
 }
 
 impl Trial {
+    /// What we keep in `actor`; nothing, and no mob, for a spawner that is not ours.
     fn of(actor: &tag::Compound) -> Self {
+        let Some(NBTTag::Compound(actor)) = actor.0.get(OURS) else {
+            return Self::default();
+        };
         let mut players = longs(actor, PLAYERS);
         players.truncate(MOST_PLAYERS);
         let mut alive = longs(actor, ALIVE);
@@ -150,6 +165,7 @@ impl Trial {
             let ids = ids.iter().map(|id| NBTTag::Long(tag::Long(*id)));
             NBTTag::List(tag::List(ids.collect()))
         };
+        let mut ours = tag::Compound::default();
         for (key, value) in [
             (PLAYERS, list(&self.players)),
             (ALIVE, list(&self.alive)),
@@ -157,8 +173,12 @@ impl Trial {
             (NEXT, NBTTag::Long(tag::Long(self.next))),
             (RESTED, NBTTag::Long(tag::Long(self.rested))),
         ] {
-            actor.0.insert(key.into(), value);
+            ours.0.insert(key.into(), value);
         }
+        if let Some(mob) = self.mob {
+            ours.0.insert(MOB.into(), string(mob.name()));
+        }
+        actor.0.insert(OURS.into(), NBTTag::Compound(ours));
         block_actors::write(world, pos, actor);
     }
 
@@ -181,12 +201,17 @@ pub(super) fn changed(world: &mut World, pos: IVec3) {
 /// The trial spawner at `pos` holds `mob` from now on. Its rest and who it remembers
 /// stay: an egg wins no second reward.
 pub(crate) fn hold(world: &mut World, pos: IVec3, mob: &str) {
-    let mut actor = read(world, pos);
-    actor.0.insert(MOB.into(), string(mob));
-    if let Some(stored) = block_actors::write(world, pos, actor) {
-        let packet = block_actors::data_packet(pos, &stored);
-        block_actors::broadcast(world, pos, &packet, None);
-    }
+    let actor = read(world, pos);
+    let mut trial = Trial::of(&actor);
+    trial.mob = ActorType::from_name(mob);
+    trial.keep(world, pos, actor);
+    changed(world, pos);
+}
+
+/// The mob the trial spawner at `pos` holds.
+#[cfg(test)]
+pub(crate) fn held(world: &World, pos: IVec3) -> Option<ActorType> {
+    Trial::of(&read(world, pos)).mob
 }
 
 /// The look due at `pos`, where `state` of `entry` stands. Whether it is a trial
@@ -198,19 +223,22 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
     let Some(StateValue::Int(at)) = entry.state_value(state, STATE) else {
         return true;
     };
+    let actor = read(world, pos);
+    let mut trial = Trial::of(&actor);
+    if trial.mob.is_none() {
+        // Empty, or of BDS: it is not ours to change. An egg starts the looks again.
+        return true;
+    }
     if !is_scheduled(world, pos) {
         let working = matches!(at, ACTIVE | WON | EJECTING);
         schedule(world, pos, if working { WORK } else { LOOK });
     }
-    let actor = read(world, pos);
-    let mut trial = Trial::of(&actor);
     let now = world
         .get_resource::<TickCounter>()
         .map_or(0, |ticks| i64::try_from(ticks.current).unwrap_or(i64::MAX));
     let ominous = entry.state_value(state, "ominous") == Some(StateValue::Byte(1));
     let next = match at {
-        INACTIVE => trial.mob.map(|_| WAITING),
-        WAITING if trial.mob.is_none() => Some(INACTIVE),
+        INACTIVE => Some(WAITING),
         WAITING => {
             trial.players = near(world, pos);
             trial.players.truncate(MOST_PLAYERS);
@@ -242,7 +270,7 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
         RESTING => (now >= trial.rested || trial.rested > now + REST).then_some(WAITING),
         _ => None,
     };
-    let idle = next.is_none() && matches!(at, INACTIVE | WAITING | RESTING);
+    let idle = next.is_none() && matches!(at, WAITING | RESTING);
     if !idle {
         trial.keep(world, pos, actor);
     }
@@ -271,6 +299,9 @@ impl Trial {
             })
             .map(|(id, _)| id.0)
             .collect();
+        if here.len() < self.alive.len() && !surroundings_are_here(world, pos) {
+            return false;
+        }
         self.alive = here;
         let more = self.more();
         let all = MOBS + 2 * more as i32;
@@ -292,6 +323,31 @@ impl Trial {
         }
         false
     }
+}
+
+/// Whether every chunk a mob of the spawner at `pos` may be in is loaded, with the
+/// actors stored in it. Asks for those that are not, or a fight at the edge of a short
+/// view would never end; one that cannot be had holds nobody.
+fn surroundings_are_here(world: &mut World, pos: IVec3) -> bool {
+    let far = LOSES.ceil() as i32;
+    let (low, high) = (
+        world_to_chunk_coords(pos.x - far, pos.z - far),
+        world_to_chunk_coords(pos.x + far, pos.z + far),
+    );
+    let mut here = true;
+    for x in low.0..=high.0 {
+        for z in low.1..=high.1 {
+            here &= match request_column(world, (x, z)) {
+                ColumnRequest::Loading => false,
+                ColumnRequest::Failed => true,
+                ColumnRequest::Loaded => world
+                    .get_resource::<ChunkManager>()
+                    .and_then(|chunks| chunks.get_by_coords(x, z))
+                    .is_none_or(|chunk| world.get::<PendingActorRestore>(chunk).is_none()),
+            };
+        }
+    }
+    here
 }
 
 /// The unique ids of the players near enough to `pos` who fight.
