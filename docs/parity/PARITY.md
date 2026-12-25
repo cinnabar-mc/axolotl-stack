@@ -19,7 +19,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
 | [Protocol](#protocol) | 231 | 89 | 39 | 44 | 43 | 16 | 40.5% |
-| [World generation](#world-generation) | 1275 | 87 | 406 | 666 | 9 | 107 | 57.8% |
+| [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% |
 | [Gameplay systems](#gameplay-systems) | 72 | 17 | 48 | 6 | 1 | 0 | 9.7% |
 
 ## Where to help
@@ -87,11 +87,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 
 Nothing in this domain is claimed.
 
-**World generation**: 0 open rows free, 493 claimed.
+**World generation**: 0 open rows free, 235 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Bedrock world generation | lane BED | 2026-10-29 | 491 |
+| Bedrock world generation | lane BED | 2026-10-29 | 233 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
 **Gameplay systems**: 46 open rows free, 19 claimed.
@@ -647,17 +647,17 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| bedrock/builtin_feature | 76 | 0 | 23 | 53 | 0 | 0 | 69.7% |
+| bedrock/builtin_feature | 76 | 0 | 4 | 72 | 0 | 0 | 94.7% |
 | bedrock/end/biome | 1 | 1 | 0 | 0 | 0 | 0 | 0.0% |
 | bedrock/end/surface | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% |
-| bedrock/feature | 290 | 58 | 138 | 94 | 0 | 0 | 32.4% |
+| bedrock/feature | 290 | 0 | 71 | 219 | 0 | 0 | 75.5% |
 | bedrock/nether/biome | 5 | 5 | 0 | 0 | 0 | 0 | 0.0% |
 | bedrock/nether/carver | 1 | 1 | 0 | 0 | 0 | 0 | 0.0% |
 | bedrock/nether/feature_rule | 19 | 19 | 0 | 0 | 0 | 0 | 0.0% |
 | bedrock/nether/surface | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
 | bedrock/overworld/biome | 83 | 3 | 49 | 5 | 0 | 26 | 8.8% |
 | bedrock/overworld/carver | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% |
-| bedrock/overworld/feature_rule | 179 | 0 | 121 | 57 | 0 | 1 | 32.0% |
+| bedrock/overworld/feature_rule | 179 | 0 | 7 | 171 | 0 | 1 | 96.1% |
 | bedrock/overworld/surface | 82 | 0 | 46 | 11 | 0 | 25 | 19.3% |
 | bedrock/structure | 19 | 0 | 19 | 0 | 0 | 0 | 0.0% |
 | bedrock/structure_set | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
@@ -683,8 +683,7 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 
 **bedrock/builtin_feature**
 
-- `bedrock/builtin_feature/dead_bush_feature`, `bedrock/builtin_feature/eyeblossom_feature`, `bedrock/builtin_feature/firefly_bush_cluster_feature`, `bedrock/builtin_feature/ice_patch_feature`, `bedrock/builtin_feature/legacy:birch_forest_mutated_tree_feature`, `bedrock/builtin_feature/legacy:birch_forest_tree_feature`, `bedrock/builtin_feature/legacy:flower_forest_foliage_feature`, `bedrock/builtin_feature/legacy:flower_forest_tree_feature`, `bedrock/builtin_feature/legacy:forest_foliage_feature`, `bedrock/builtin_feature/legacy:ice_tree_feature`, `bedrock/builtin_feature/legacy:meadow_trees_feature`, `bedrock/builtin_feature/legacy:mesa_plateau_stone_tree_feature` and 7 more: No test exercises it: no unit test, and it only runs in biomes absent from the BDS fixture.
-- `bedrock/builtin_feature/sulfur_pool`, `bedrock/builtin_feature/sulfur_spike_cluster_feature`, `bedrock/builtin_feature/sulfur_spike_feature`, `bedrock/builtin_feature/sulfur_spring_trail_to_surface_feature`: Implemented but never runs: only rules for sulfur_caves reach it, and the generator never places those biomes.
+- `bedrock/builtin_feature/sulfur_pool`, `bedrock/builtin_feature/sulfur_spike_cluster_feature`, `bedrock/builtin_feature/sulfur_spike_feature`, `bedrock/builtin_feature/sulfur_spring_trail_to_surface_feature`: No generated world has it: only rules for sulfur_caves place it, and the generator never places that biome.
 
 **bedrock/end/biome**
 
@@ -696,10 +695,10 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 
 **bedrock/feature**
 
-- `bedrock/feature/bamboo_then_podzol_feature`, `bedrock/feature/bush_feature`, `bedrock/feature/cherry_tree_feature`, `bedrock/feature/cherry_tree_with_beehive_feature`, `bedrock/feature/cocoa_age_0_feature`, `bedrock/feature/cocoa_age_1_feature`, `bedrock/feature/cocoa_age_2_feature`, `bedrock/feature/creaking_heart_feature`, `bedrock/feature/creaking_heart_search_feature`, `bedrock/feature/deepslate_diamond_fossil_feature`, `bedrock/feature/dripstone_caves_copper_ore_feature`, `bedrock/feature/emerald_ore_feature` and 113 more: No test runs it: it is only reached from rules, structures or built-ins for biomes absent from the BDS seed-12345 fixture.
-- `bedrock/feature/fallen_poplar_tree_feature`, `bedrock/feature/orange_poplar_tree_with_leaf_litter_feature`, `bedrock/feature/red_poplar_tree_with_leaf_litter_feature`, `bedrock/feature/red_shrub_single_block_feature`, `bedrock/feature/scatter_red_shrub_bush_feature`, `bedrock/feature/select_dappled_forest_fallen_tree_decoration`, `bedrock/feature/select_tree_dappled_forest_feature`, `bedrock/feature/yellow_poplar_tree_with_leaf_litter_feature`: Compiled but never runs: only rules for dappled_forest reach it, and the generator never places those biomes.
-- `bedrock/feature/potent_sulfur_feature`, `bedrock/feature/potent_sulfur_search_feature`, `bedrock/feature/sulfur_pool_with_potent_sulfur`, `bedrock/feature/sulfur_pool_with_potent_sulfur_snap_to_surface_feature`, `bedrock/feature/sulfur_spring_trail_to_surface_snap_to_ceiling_feature`: Compiled but never runs: only rules for sulfur_caves reach it, and the generator never places those biomes.
-- missing: `bedrock/feature/birch_tree_with_beehive_feature`, `bedrock/feature/crimson_fungus_feature`, `bedrock/feature/crimson_fungus_scatter_feature`, `bedrock/feature/crimson_roots_feature`, `bedrock/feature/crimson_roots_scatter_feature`, `bedrock/feature/deepslate_feature`, `bedrock/feature/fixup_lapis_position_feature`, `bedrock/feature/fixup_mesa_gold_position_feature`, `bedrock/feature/mangrove_beehive_search_feature`, `bedrock/feature/moss_patch_bonemeal_feature`, `bedrock/feature/nether_cave_carver_feature`, `bedrock/feature/nether_soul_sand_underground_feature` and 46 more
+- `bedrock/feature/birch_tree_with_beehive_feature`, `bedrock/feature/deepslate_feature`, `bedrock/feature/fixup_lapis_position_feature`, `bedrock/feature/fixup_mesa_gold_position_feature`, `bedrock/feature/mangrove_beehive_search_feature`, `bedrock/feature/moss_patch_bonemeal_feature`, `bedrock/feature/oak_tree_with_beehive_feature`, `bedrock/feature/optional_ferns_feature`, `bedrock/feature/optional_tall_grass_feature`, `bedrock/feature/pale_moss_patch_bonemeal_feature`, `bedrock/feature/random_oak_tree_from_sapling_feature`, `bedrock/feature/random_oak_tree_with_beehive_from_sapling_feature` and 34 more: Nothing in the server places it: no active feature rule, template pool or built-in reaches it, and /place feature is not implemented.
+- `bedrock/feature/crimson_fungus_feature`, `bedrock/feature/crimson_fungus_scatter_feature`, `bedrock/feature/crimson_roots_feature`, `bedrock/feature/crimson_roots_scatter_feature`, `bedrock/feature/nether_cave_carver_feature`, `bedrock/feature/nether_soul_sand_underground_feature`, `bedrock/feature/nether_sprouts_feature`, `bedrock/feature/nether_sprouts_scatter_feature`, `bedrock/feature/warped_fungus_feature`, `bedrock/feature/warped_fungus_scatter_feature`, `bedrock/feature/warped_roots_feature`, `bedrock/feature/warped_roots_scatter_feature`: No generated world has it: only Nether feature rules place it, and there is no Bedrock-style Nether.
+- `bedrock/feature/fallen_poplar_tree_feature`, `bedrock/feature/orange_poplar_tree_with_leaf_litter_feature`, `bedrock/feature/red_poplar_tree_with_leaf_litter_feature`, `bedrock/feature/red_shrub_single_block_feature`, `bedrock/feature/scatter_red_shrub_bush_feature`, `bedrock/feature/select_dappled_forest_fallen_tree_decoration`, `bedrock/feature/select_tree_dappled_forest_feature`, `bedrock/feature/yellow_poplar_tree_with_leaf_litter_feature`: No generated world has it: only rules for dappled_forest place it, and the generator never places that biome.
+- `bedrock/feature/potent_sulfur_feature`, `bedrock/feature/potent_sulfur_search_feature`, `bedrock/feature/sulfur_pool_with_potent_sulfur`, `bedrock/feature/sulfur_pool_with_potent_sulfur_snap_to_surface_feature`, `bedrock/feature/sulfur_spring_trail_to_surface_snap_to_ceiling_feature`: No generated world has it: only rules for sulfur_caves place it, and the generator never places that biome.
 
 **bedrock/nether/biome**
 
@@ -725,9 +724,8 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 
 **bedrock/overworld/feature_rule**
 
-- `bedrock/overworld/feature_rule/after_surface_silverfish_feature`, `bedrock/overworld/feature_rule/bamboo_jungle_after_surface_tall_grass_feature_rules`, `bedrock/overworld/feature_rule/bamboo_jungle_before_surface_bamboo_feature_rules`, `bedrock/overworld/feature_rule/bamboo_jungle_surface_trees_feature`, `bedrock/overworld/feature_rule/birch_forest_before_surface_wildflowers_feature_rules`, `bedrock/overworld/feature_rule/birch_forest_mutated_surface_trees_feature`, `bedrock/overworld/feature_rule/birch_forest_surface_trees_feature`, `bedrock/overworld/feature_rule/cherry_biome_surface_double_plant_feature_rules`, `bedrock/overworld/feature_rule/cherry_biome_surface_tall_grass_feature_rules`, `bedrock/overworld/feature_rule/cherry_grove_after_surface_cherry_tree_feature_rules`, `bedrock/overworld/feature_rule/cherry_grove_surface_pink_petals_feature_rules`, `bedrock/overworld/feature_rule/cold_ocean_after_surface_seagrass_feature_rules` and 102 more: No test runs it: every biome it matches is absent from the BDS seed-12345 fixture; placement unmeasured against BDS.
-- `bedrock/overworld/feature_rule/sulfur_caves_after_surface_spike_cluster_feature_rules`, `bedrock/overworld/feature_rule/sulfur_caves_after_surface_sulfur_spike_feature_rules`, `bedrock/overworld/feature_rule/sulfur_caves_before_surface_sulfur_spring_trail_to_surface_feature_rules`, `bedrock/overworld/feature_rule/sulfur_caves_surface_sulfur_pool_with_potent_sulfur_feature_rules`: Compiled but never runs: it only matches sulfur_caves, which the generator never places.
-- `bedrock/overworld/feature_rule/dappled_forest_after_surface_brown_mushroom_feature_rules`, `bedrock/overworld/feature_rule/scatter_red_shrub_bush_feature_rules`, `bedrock/overworld/feature_rule/scatter_tree_dappled_forest_feature_rules`: Compiled but never runs: it only matches dappled_forest, which the generator never places.
+- `bedrock/overworld/feature_rule/sulfur_caves_after_surface_spike_cluster_feature_rules`, `bedrock/overworld/feature_rule/sulfur_caves_after_surface_sulfur_spike_feature_rules`, `bedrock/overworld/feature_rule/sulfur_caves_before_surface_sulfur_spring_trail_to_surface_feature_rules`, `bedrock/overworld/feature_rule/sulfur_caves_surface_sulfur_pool_with_potent_sulfur_feature_rules`: No generated world runs it: it only matches sulfur_caves, which the generator never places.
+- `bedrock/overworld/feature_rule/dappled_forest_after_surface_brown_mushroom_feature_rules`, `bedrock/overworld/feature_rule/scatter_red_shrub_bush_feature_rules`, `bedrock/overworld/feature_rule/scatter_tree_dappled_forest_feature_rules`: No generated world runs it: it only matches dappled_forest, which the generator never places.
 
 **bedrock/overworld/surface**
 
@@ -748,6 +746,15 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 **java/overworld/feature**
 
 - `java/overworld/feature/fossil_lower`, `java/overworld/feature/fossil_upper`: No test exercises the fossil feature type.
+
+### World generation provisional values
+
+Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
+
+- positions of one layer are searched x before z (Bedrock Wiki, not measured by us): `bedrock/feature/creaking_heart_search_feature`, `bedrock/feature/potent_sulfur_search_feature`
+- the grid wraps by the remainder with the sign of the dividend, which leaves the west side of the trunk without pods (Bedrock Wiki, not measured by us): `bedrock/feature/scatter_jungle_tree_lower_cocoa_feature`, `bedrock/feature/scatter_jungle_tree_upper_cocoa_feature`
+- with logs on several sides the pod faces the first of south, west, north, east: `bedrock/feature/cocoa_age_0_feature`, `bedrock/feature/cocoa_age_1_feature`, `bedrock/feature/cocoa_age_2_feature`
+- without min_sides_must_attach every listed side must match, inferred from natural hearts being enclosed by logs: `bedrock/feature/creaking_heart_feature`
 
 ## Gameplay systems
 
