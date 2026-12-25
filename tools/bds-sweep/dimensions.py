@@ -818,17 +818,18 @@ def bubbles(args: argparse.Namespace) -> None:
         s.mark('end')
 
 
-# The stasis chamber: a glass pool 3 x 3 x 10 of bubbles, its surface at y -50;
-# a trapdoor over each cell of it in the layer above; a glass floor around.
-LID = 'fill 7 -49 7 9 -49 9 trapdoor ["direction"=0,"open_bit"={0},"upside_down_bit"=false]'
+# The stasis chamber: a glass pool 3 x 3 x 41 of bubbles, its surface at y -20 (a
+# pearl dropped at full speed turns only after 27 blocks); a trapdoor over each
+# cell of it in the layer above; a glass floor around.
+LID = 'fill 7 -19 7 9 -19 9 trapdoor ["direction"=0,"open_bit"={0},"upside_down_bit"=false]'
 
 
 def chamber(s: Session) -> None:
-    s.cmd('fill 5 -61 5 11 -50 11 glass', 'fill 7 -60 7 9 -50 9 water', 'fill 5 -49 5 11 -44 11 air')
+    s.cmd('fill 5 -61 5 11 -20 11 glass', 'fill 7 -60 7 9 -20 9 water', 'fill 5 -19 5 11 -14 11 air')
     for i in range(9):
         s.cmd(f'setblock {7 + i % 3} -61 {7 + i // 3} soul_sand')
     time.sleep(4)
-    for y in (-60, -50):
+    for y in (-60, -20):
         if not block_is(s, 'overworld', 8, y, 8, 'bubble_column'):
             raise RuntimeError(f'no bubble column at y {y}')
 
@@ -853,8 +854,8 @@ def stasis(args: argparse.Namespace) -> None:
             """Drops a pearl into the open chamber."""
             s.mark(f'{label}-throw')
             s.cmd(LID.format('true'))
-            up(s, 'overworld 9.85 -49 8.5', '90 90')
-            time.sleep(3.5)
+            up(s, 'overworld 9.85 -19 8.5', '90 90')
+            time.sleep(7)
             if (pearl_at := where(s, PEARL)) is None:
                 raise RuntimeError(f'{label}: the pearl did not stay')
             print(f'{label:16} floats at {pearl_at}', flush=True)
@@ -1342,6 +1343,9 @@ def end(args: argparse.Namespace) -> None:
         s.load('the_end', 0, 0, 4)
         time.sleep(5)
         print('dragon', where(s, '@e[type=ender_dragon]'), flush=True)
+        # Their places are in bds.log: end_fixture.py reads them there.
+        s.ask('querytarget @e[type=ender_crystal]', TARGETS)
+        time.sleep(1)
         s.mark('dragon-dies')
         s.cmd('kill @e[type=ender_dragon]')
         time.sleep(25)

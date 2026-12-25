@@ -295,3 +295,37 @@ A ticking area in each dimension with a cow and two hoppers over a chest, 64 dir
 Overworld. All three run alike: the cows walked in each, and 61 to 63 dirt had arrived when the server stopped after about 25 s.
 Started again with **nobody online**, the areas loaded within the first seconds in every dimension: the cows went on
 walking and all 64 dirt were in the chests. Not tried: a repeater clock.
+
+## Q20: into the End (`end`)
+
+- **The last eye.** A survival player clicks a ring's last frame with an ender eye: in the same tick `UpdateBlock` of the frame, the
+  portal's nine blocks, `LevelSoundEvent` `block.end_portal.spawn` in the middle of the ring one block up ((20.5, -59, 0.5) for a
+  ring at y -60), then `block.end_portal_frame.fill` over the frame, both with data -1; one eye less. (The ring's 11 other frames
+  were set by command, facing inwards.)
+- **The change** comes about 5 ticks after a player appears a block over the portal, falling into it: no wait, in survival.
+  `ChangeDimension` with (100, 50, 0), then `MovePlayer` `Respawn` to the same place, **not centred**: x 100.0, z 0.0. The
+  yaw stays, the pitch becomes 0. A cow arrives at the same spot.
+- **The platform**: 5 x 5 obsidian at y 49, x 98 to 102, z -2 to 2, air above it. **Every arrival makes it new**: a stone and a
+  chest put into the obsidian were obsidian again, a stone 2 and one 3 blocks over it were gone; a block of dirt below it stayed.
+- **The exit portal** sends `ShowCredits` (state 0) in the tick after the player stands in it, and nothing else. A client that
+  does not answer stays standing in the portal (12 s, three times). The way back after the answer: open.
+
+## Q21, Q22: the fight's fixed parts (`end`, `pillars`)
+
+Fixture: `crates/unastar/tests/fixtures/bds_1_26_51_end_fight.json`.
+
+- **Pillars.** Ten places, i = 0 to 9, at angle i x 36 degrees on a circle of 42, each coordinate cut towards zero: (42, 0), (33, 24),
+  (12, 39), (-12, 39), (-33, 24), (-42, 0) ... Top obsidian at y 75 + 3k, radius 2 + k / 3 (integer division), k = 0 to 9; iron bars
+  on k = 1 and 2. **Which k stands where** is a shuffle by the 32-bit Mersenne Twister (MT19937) seeded with the low 32 bits of the
+  world seed: a list 0 to 9, and for i = 1 to 9 it swaps entries i and `next() % (i + 1)`. Right for all four seeds tried
+  (12345, 1, -7, 8589934597). Java's own shuffle gives another order.
+- **Gateways.** The same shuffle of 0 to 19 with a generator seeded afresh; the last entry is used first. At seed 12345 the first
+  gateway is number 19: (91, 75, -29), on a circle of 96 at 18 degrees a step, cut towards zero again. The world database keeps the
+  other 19 in this order.
+- **The dragon** is there from the first arrival, whoever comes: `AddActor` at (0, 128, 0) in the tick before the server's
+  `ChangeDimensionAck`. `BossEvent` `Add` (purple, `entity.ender_dragon.name`, health 1.0) comes 23 ticks after the change and
+  again about every 21 ticks.
+- **After its death** (by `/kill`, seen 25 s later): the exit portal round (0, 66, 0), lit, with the dragon egg on its pillar at
+  y 70; the first gateway open; the record `TheEnd` with `DragonKilled` and `PreviouslyKilled` 1.
+- **A gateway pair.** The first gateway had an exit at (992, 62, -315) and a partner stood there, at (992, 71, -315), with its own
+  exit back at (96, 57, -26).
