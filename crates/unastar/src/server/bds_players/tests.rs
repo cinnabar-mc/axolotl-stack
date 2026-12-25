@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
 use crate::entity::effects::saved::StoredEffect;
+use crate::item::nbt::DiskNbt;
 use crate::storage::bds_players::tests::{Recorded, put as put_player, recorded, three};
 use crate::storage::level::nbt::{Compound, Tag, read_record, write_record};
 use crate::storage::{LevelDBPlayerProvider, LevelDBWorldProvider, StorageError};
