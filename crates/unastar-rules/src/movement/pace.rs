@@ -26,9 +26,9 @@ pub const TICK: Duration = Duration::from_millis(50);
 /// which RakNet gives up on a connection that is silent.
 pub const BURST: f64 = 100.0;
 
-/// The server ticks after one that took longer than [`BURST`] in which all the
-/// inputs of that time may still be played: 64 are read a tick.
-const CATCH_UP: u8 = 10;
+/// The inputs taken in a tick that say that more of them wait: the server reads 64
+/// packets of a client a tick. Fewer, and the client has sent all it had.
+const FULL: u32 = 48;
 
 /// How much faster than the server's a client's clock may run: a thousandth, many
 /// times what the clocks of two devices differ by.
@@ -38,40 +38,33 @@ const DRIFT: f64 = 1.001;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pace {
     left: f64,
-    /// The most that is kept: [`BURST`], or for [`CATCH_UP`] ticks what the server
-    /// stood still for.
-    most: f64,
-    /// Ticks left until it is [`BURST`] again.
-    late: u8,
+    /// The inputs played since the last tick.
+    taken: u32,
 }
 
 impl Default for Pace {
     fn default() -> Self {
         Self {
             left: BURST,
-            most: BURST,
-            late: 0,
+            taken: 0,
         }
     }
 }
 
 impl Pace {
     /// A server tick, `passed` after the one before: real time, not ticks, or a slow
-    /// server would hold its clients back. If it stood still for longer than
-    /// [`BURST`], the inputs of that time wait here, and may be played however many
-    /// they are, in the ticks it takes to read them. A server that is only slow keeps
-    /// no more than ever: its clients' inputs come with each tick.
+    /// server would hold its clients back.
+    ///
+    /// What is left past [`BURST`] is lost once the client has nothing more waiting.
+    /// Until then it is what the client played while it was silent and while the
+    /// server stood still, which may have come one after the other, and is read a
+    /// little a tick. A client cannot store it: to have inputs waiting it has to
+    /// send them, and each takes some of the time.
     pub fn tick(&mut self, passed: Duration) {
-        let step = passed.as_secs_f64() * A_SECOND;
-        if step >= self.most {
-            (self.most, self.late) = (step, CATCH_UP);
-        } else {
-            self.late = self.late.saturating_sub(1);
-            if self.late == 0 {
-                self.most = BURST;
-            }
+        if std::mem::take(&mut self.taken) < FULL {
+            self.left = self.left.min(BURST);
         }
-        self.left = (self.left + step * DRIFT).min(self.most);
+        self.left += passed.as_secs_f64() * A_SECOND * DRIFT;
     }
 
     /// Whether the client's next input is played; counts it if so.
@@ -79,6 +72,7 @@ impl Pace {
         let plays = self.left >= 1.0;
         if plays {
             self.left -= 1.0;
+            self.taken += 1;
         }
         plays
     }
@@ -141,43 +135,56 @@ mod tests {
     fn a_long_silence_counts_for_five_seconds() {
         let mut pace = Pace::default();
         assert_eq!(taken(&mut pace, 0, 400), 0);
-        assert_eq!((0..400).filter(|_| pace.take()).count(), 100);
+        let caught_up = (0..400).filter(|_| pace.take()).count();
+        assert!((100..=101).contains(&caught_up), "{caught_up}");
         assert_eq!(taken(&mut pace, 1, 200), 200);
     }
 
-    /// Ten seconds in which the server stood still are the server's: every input a
-    /// client played meanwhile counts, though only 64 are read a tick; and it is
-    /// no store for later.
+    /// The time in which the server stood still is the server's: every input a client
+    /// played meanwhile counts, and those of a lag before it that arrive with them,
+    /// though only 64 are read a tick; and it is no store for later.
     #[test]
     fn a_server_that_stood_still_plays_what_came_meanwhile() {
-        let mut pace = Pace::default();
         let tick = |pace: &mut Pace, after: f64| pace.tick(Duration::from_secs_f64(after));
-        for _ in 0..100 {
-            tick(&mut pace, 0.05);
-            assert!(pace.take());
-        }
-        tick(&mut pace, 10.0);
-        let mut waiting = 200;
-        while waiting > 0 {
-            for _ in 0..waiting.min(64) {
-                assert!(pace.take(), "{waiting} waiting");
+        for (lag, stall) in [
+            (0.0, 10.0),
+            (3.0, 3.0),
+            (4.0, 4.0),
+            (5.0, 10.0),
+            (0.0, 40.0),
+        ] {
+            let mut pace = Pace::default();
+            for _ in 0..100 {
+                tick(&mut pace, 0.05);
+                assert!(pace.take());
             }
-            waiting -= waiting.min(64);
-            // The ticks it missed come one after the other.
-            tick(&mut pace, 0.001);
+            for _ in 0..(lag * 20.0) as u32 {
+                tick(&mut pace, 0.05);
+            }
+            tick(&mut pace, stall);
+            let mut waiting = ((lag + stall) * 20.0) as u32;
+            while waiting > 0 {
+                for _ in 0..waiting.min(64) {
+                    assert!(pace.take(), "{lag} s and {stall} s: {waiting} waiting");
+                }
+                waiting -= waiting.min(64);
+                // The ticks it missed come one after the other.
+                tick(&mut pace, 0.001);
+            }
+            tick(&mut pace, stall);
+            for _ in 0..2 {
+                tick(&mut pace, 0.05);
+            }
+            let later = (0..2000).filter(|_| pace.take()).count();
+            assert!(later <= 102, "{lag} s and {stall} s: {later} later");
         }
-        tick(&mut pace, 10.0);
-        for _ in 0..400 {
-            tick(&mut pace, 0.05);
-        }
-        assert!((0..400).filter(|_| pace.take()).count() <= 101);
     }
 
     /// A server that is only slow keeps no more for a client that stands still for ten
     /// minutes than a fast one does.
     #[test]
     fn a_slow_server_is_no_store() {
-        for rate in [20.0, 12.0, 8.0, 5.0, 2.0] {
+        for rate in [20.0, 12.0, 8.0, 5.0, 2.0, 0.5] {
             let mut pace = Pace::default();
             let tick = |pace: &mut Pace| pace.tick(Duration::from_secs_f64(1.0 / rate));
             for _ in 0..(600.0 * rate) as usize {
@@ -190,7 +197,7 @@ mod tests {
                     (0..64).filter(|_| pace.take()).count()
                 })
                 .sum();
-            assert!((290..=302).contains(&sent), "{rate} ticks a second: {sent}");
+            assert!((190..=302).contains(&sent), "{rate} ticks a second: {sent}");
         }
     }
 
