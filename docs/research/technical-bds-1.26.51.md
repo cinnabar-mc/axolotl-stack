@@ -461,11 +461,11 @@ Ours (#172, `vehicle/damage.rs`) is right for boats, and treats minecarts like t
 
 [`vehicle_falls`]
 
-A husk, a pig and a survival player dropped from 5, 10 and 20 blocks, the floor taken from under them:
+A husk and a survival player dropped from 5, 10 and 20 blocks and a pig from 5 and 10, the floor taken from under them:
 
 | | in a boat | in a minecart | alone |
 |---|---|---|---|
-| loses health | never | never | 2, 7 and 16 of 20 (a pig of 10 dies from 20) |
+| loses health | never | never | 2, 7 and 16 |
 | the vehicle | stays whole | stays whole | |
 | lands after (5, 10, 20 blocks) | 17, 24 and 36 ticks | 16, 23 and 33 ticks | 12, 17 and 24 ticks |
 
