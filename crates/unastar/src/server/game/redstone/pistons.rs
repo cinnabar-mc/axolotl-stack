@@ -883,7 +883,11 @@ impl Pistons {
             // BDS's order: the piston's actor, the landed blocks, their
             // actors.
             if let Some(state) = world.block_at(piston)
-                && let Kind::Consumer(Consumer::Piston { sticky, .. }) = table.get(state).kind
+                && let Kind::Consumer(Consumer::Piston { facing, sticky }) = table.get(state).kind
+                // A saved move may tell of a head that is not there.
+                && world
+                    .block_at(piston + facing.offset())
+                    .is_some_and(|front| table.get(front).head == extended)
             {
                 let (arm, progress) = if extended {
                     (ArmState::Extended, 1.0)

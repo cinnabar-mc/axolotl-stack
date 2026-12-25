@@ -16,7 +16,9 @@ use crate::registry::block::{LiquidKind, StateValue};
 use crate::server::game::block_update::tests::state;
 use crate::server::game::blocks::{commit_block_event, set_block, write_block};
 use crate::server::game::capture_replay::{FEET, Replay};
-use crate::server::game::client_packets::permissions::{Access, MEMBER_ABILITIES, set_access};
+use crate::server::game::client_packets::permissions::{
+    Access, MEMBER_ABILITIES, access_of, set_access,
+};
 use crate::server::game::liquids::{place_source, take_source};
 use crate::server::game::random_ticks::tests::Mix;
 use crate::server::game::random_ticks::{Live, random_tick};
@@ -426,6 +428,55 @@ fn places(h: &mut Replay, item: &str, state: u32, clicked: IVec3, at: IVec3) -> 
     };
     commit_block_event(h.world(), &placed);
     h.world().block_at(at) == Some(state)
+}
+
+/// Allow, deny and border blocks are for an operator in creative mode, to place and
+/// to break.
+#[test]
+fn only_an_operator_in_creative_handles_the_blocks_that_rule_building() {
+    use jolyne::valentine::types::EnumsPlayerPermissionLevel;
+    let mut h = server();
+    let player = h.player;
+    let operator = access_of(h.world(), player);
+    assert_eq!(operator.level, EnumsPlayerPermissionLevel::Operator);
+    let member = Access {
+        level: EnumsPlayerPermissionLevel::Member,
+        abilities: MEMBER_ABILITIES,
+    };
+    let at = IVec3::new(2, -60, 0);
+    let air = plain("minecraft:air");
+    for (access, mode, may) in [
+        (member, GameMode::Survival, false),
+        (member, GameMode::Creative, false),
+        (operator, GameMode::Creative, true),
+    ] {
+        set_access(h.world(), player, access);
+        *h.world().get_mut::<GameMode>(player).unwrap() = mode;
+        for block in [
+            "minecraft:allow",
+            "minecraft:deny",
+            "minecraft:border_block",
+            "minecraft:command_block",
+        ] {
+            let state = plain(block);
+            write_block(h.world(), at, air, false);
+            assert_eq!(
+                places(&mut h, block, state, at - IVec3::Y, at),
+                may,
+                "{block} placed in {mode:?}"
+            );
+            write_block(h.world(), at, state, false);
+            let broken = ServerEvent::BlockBreak {
+                entity: player,
+                player_id: String::new(),
+                position: at.into(),
+                block_id: state,
+            };
+            commit_block_event(h.world(), &broken);
+            let gone = h.world().block_at(at) == Some(air);
+            assert_eq!(gone, may, "{block} broken in {mode:?}");
+        }
+    }
 }
 
 /// The head of a bed does not go over a deny block either.

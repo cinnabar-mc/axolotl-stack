@@ -105,16 +105,26 @@ pub(crate) fn may_use(world: &World, player: Entity) -> bool {
 /// who builds where, or [`may_use`]. BDS 1.26.51 refuses a survival player those and
 /// lets it place barriers, structure voids, jigsaws and end portal frames.
 pub(super) fn may_place(world: &World, player: Entity, block: &BlockEntry) -> bool {
-    let rules = matches!(
-        block.block_id(),
-        BlockId::ALLOW | BlockId::DENY | BlockId::BORDER_BLOCK
-    );
-    !rules && OperatorBlock::of(block.block_id()).is_none() || may_use(world, player)
+    !is_for_operators(block.block_id()) || may_use(world, player)
 }
 
-/// Whether `player` may break the block at `pos`, likewise.
+/// Whether `player` may break the block at `pos`, by the same rule: BDS was not
+/// asked for allow, deny and border blocks.
 pub(super) fn may_break(world: &World, player: Entity, pos: IVec3) -> bool {
-    at(world, pos).is_none() || may_use(world, player)
+    let block = super::blocks::block_at(world, pos.into()).and_then(|state| {
+        world
+            .get_resource::<BlockRegistryResource>()?
+            .0
+            .block_id(state)
+    });
+    !block.is_some_and(is_for_operators) || may_use(world, player)
+}
+
+fn is_for_operators(block: BlockId) -> bool {
+    matches!(
+        block,
+        BlockId::ALLOW | BlockId::DENY | BlockId::BORDER_BLOCK
+    ) || OperatorBlock::of(block).is_some()
 }
 
 /// The operator block at `pos` and its state.

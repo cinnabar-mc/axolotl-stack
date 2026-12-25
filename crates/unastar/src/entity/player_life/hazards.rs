@@ -48,6 +48,7 @@ use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::contact::BlockContact;
 use crate::registry::block::BlockId;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::world::rules::Difficulty;
 
 /// What the last ticks did to a player, for what takes more than one.
@@ -109,7 +110,7 @@ fn expose(world: &mut World, player: Entity, feet: DVec3) {
         let builds = matches!(
             world.get::<GameMode>(player),
             Some(GameMode::Survival | GameMode::Creative)
-        );
+        ) && may(world, player, Ability::Build);
         melt_snow(world, feet, |world, pos| {
             builds && crate::server::game::nature::zones::may_change(world, player, pos)
         });
