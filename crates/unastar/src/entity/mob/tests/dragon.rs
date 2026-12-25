@@ -196,13 +196,16 @@ fn a_perched_dragon_breathes_four_clouds_that_can_be_bottled() {
     a.move_player(CENTRE + DVec3::X * 14.0);
     let dragon = perched(&mut a);
     a.packets();
+    // Its fireballs left some on the way.
+    let before = all(&mut a, CLOUD);
     let mut clouds: Vec<(Entity, u32)> = Vec::new();
     let mut cow = None;
     let mut harmed = false;
     for tick in 0..1200 {
         a.ticks(1);
         for cloud in all(&mut a, CLOUD) {
-            if clouds.iter().any(|(known, _)| *known == cloud) {
+            let known = clouds.iter().any(|(known, _)| *known == cloud);
+            if known || before.contains(&cloud) {
                 continue;
             }
             clouds.push((cloud, tick));

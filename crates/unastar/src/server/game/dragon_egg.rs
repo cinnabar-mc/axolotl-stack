@@ -72,7 +72,7 @@ fn teleport(world: &mut World, from: IVec3, egg: u32) -> bool {
 fn trail(gone: IVec3) -> i32 {
     let size = gone.abs().min(IVec3::splat(255));
     let sign = |axis: i32, bit: u32| i32::from(axis < 0) << bit;
-    sign(gone.x, 24) | sign(gone.y, 25) | sign(gone.z, 26) | size.x << 16 | size.y << 8 | size.z
+    sign(gone.x, 24) | sign(gone.y, 25) | sign(gone.z, 26) | (size.x << 16) | (size.y << 8) | size.z
 }
 
 #[cfg(test)]
@@ -81,7 +81,7 @@ mod tests {
 
     #[test]
     fn the_trail_carries_each_axis_and_its_sign() {
-        assert_eq!(trail(IVec3::new(3, -2, 5)), 1 << 25 | 3 << 16 | 2 << 8 | 5);
-        assert_eq!(trail(IVec3::new(-15, 7, -15)), 5 << 24 | 0x0f_07_0f);
+        assert_eq!(trail(IVec3::new(3, -2, 5)), (1 << 25) | 0x03_02_05);
+        assert_eq!(trail(IVec3::new(-15, 7, -15)), (5 << 24) | 0x0f_07_0f);
     }
 }
