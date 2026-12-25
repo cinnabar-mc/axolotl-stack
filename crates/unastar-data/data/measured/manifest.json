@@ -9119,6 +9119,53 @@
      "items": 16
     }
    ]
+  },
+  "technical_village_takeover": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_takeover.json",
+     "rows": 8,
+     "sha256": "d96bed4bb633407cc9f0d058f54fc9cc426ee991c8373f14df52204a9152d908"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at cd612e7486ae6d337a370ed2bf2d2124567a5a78",
+   "method": "tools/bds-sweep/village_world.py: two villages our server made and saved (`village-world`), and what copies of that world hold after BDS 1.26.51 had them open for 200 ticks (`copy200`; `copy200again`: a second time) or 6,000 (`copy6000`). `p_dwelling`: with the village's id written into each of its actors first; `p_bad`, `p_future`, `p_good`: that, and eleven players with standings from -30 to 30, with `BDTime` or `GDTime` past or to come. `native...`: BDS made the village itself, `...-ours`: our server had it open last",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village-world",
+     "items": 8
+    },
+    {
+     "dir": "copy200",
+     "items": 8
+    },
+    {
+     "dir": "copy200again",
+     "items": 8
+    },
+    {
+     "dir": "copy6000",
+     "items": 8
+    },
+    {
+     "dir": "p_dwelling",
+     "items": 8
+    },
+    {
+     "dir": "p_bad",
+     "items": 8
+    },
+    {
+     "dir": "p_future",
+     "items": 8
+    },
+    {
+     "dir": "p_good",
+     "items": 8
+    }
+   ]
   }
  }
 }

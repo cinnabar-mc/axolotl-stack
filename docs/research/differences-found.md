@@ -57,3 +57,24 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | the flat world (`world/generator/flat.rs`, `FlatGenerator`) | four layers at the floor of the world: bedrock at y -64, dirt at -63 and -62, grass at -61, air above; plains (biome 1) in every section; nothing decorated. Everybody's first spawn is the middle of block 0, -60, 0, without a scatter (418 joins, many seeds). `level.dat`: `Generator` 2, `SpawnX` and `SpawnZ` 0, `SpawnY` 32767, `BiomeOverride` `minecraft:`, `FlatWorldLayers` as in the fixture; only the one sub-chunk -4 of a chunk is saved | the same four layers from y 0 to 3, `SURFACE_Y` 4, so one stands at 4 and spawns at 0, 4, 0. A flat world of BDS opened in ours goes on 64 blocks higher where it was not generated, ours in BDS 64 lower | `flat_world.json` |
 | the hotbar switch (`MobEquipment`) | waits for the player's next input like an attack, in the order sent; an attack that names another slot or item than the one held when its turn comes does not hit | applied by kind of packet (batch 8) | `pvp-race-switch-attack.jsonl` (`crates/unastar/src/server/game/testdata`) |
 | the pull of a lead (`mob/leash/mod.rs`, `pull`) | measured from the middle of the front of the mob's box to the middle of the holder's; whether it counts 0.3 is asked of a speed that has gravity in it, also at rest | the same spring and numbers, but from feet to feet (`holder_feet`); whether a standing mob's speed holds gravity there was not looked up: without it a standing cow would get 0.3 too | `technical/lead_pull.json` |
+
+## What BDS needs in the villages we save
+
+Our server (batch 7) saved two villages: ten villagers with beds, job sites and a bell, a golem and a cat; and one villager with one bed. BDS 1.26.51 opened copies of that world for 200 ticks (`copy6000`: 6,000). The `p_` copies were changed first:
+in all four each of the 13 actors got `DwellingUniqueID`, a string with the id its village has in the keys `VILLAGE_Overworld_<id>_...`; the last three also got eleven players in `PLAYERS` and other times in `INFO`. Everything else is as ours
+wrote it. Fixture: `technical/village_takeover.json`; made by `tools/bds-sweep/village_world.py` (`make`, `bds --patch`).
+
+| Copy | Changed first | Villages left | Beds as ours had them | Job sites as ours had them | Bell claimed | Standings afterwards |
+|---|---|---|---|---|---|---|
+| `copy200` | nothing | 1 of 2 | 0 of 10, all dealt out anew | 0 of 10, none at all | by all ten | -1 became 10 |
+| `copy200again` | nothing; BDS's second start | 1 | those of the first start kept | all ten taken again, 4 of them by the villager that had it | kept | 10 |
+| `copy6000` | nothing | 1 of 2 | 0 of 10 | 0 of 10, none at all | by all ten | 10 |
+| `p_dwelling` | `DwellingUniqueID` | 2 | 10 of 10 | 10 of 10 | by all ten | -1 became 0 |
+| `p_bad` | the same; `BDTime` 10 ticks past, `GDTime` to come | 2 | 10 of 10 | 10 of 10 | by all, and the child born meanwhile | -30 -20 -15 -10 -5 -1 1 5 10 20 30 became -24 -14 -9 -4 1 5 6 10 10 10 10 (1 for the time, 5 for the child, 10 at most) |
+| `p_future` | the same; both times to come | 2 | 10 of 10 | 10 of 10 | by all ten | all eleven unchanged, 20 and 30 too |
+| `p_good` | the same; `GDTime` 10 ticks past, `BDTime` to come | 2 | 10 of 10 | 10 of 10 | by all ten | the bad ones unchanged, 1 5 10 20 30 became 0 4 9 10 10 |
+
+- **Needed: `DwellingUniqueID` in the actor's record**, for villagers, golems and cats alike. Nothing else was, not even `last_worked`, `PreferredProfession` or the bell in `POI`, which ours leaves out: BDS puts them in itself.
+- `RewardPlayersOnFirstFounding` (byte) is 1 in a villager that came with its village named and 0 once its village has rewarded the players for it. Ours leaves it out; BDS then takes it as 1, but gives nothing for a villager that names its village.
+- `BDTime` and `GDTime` are moved on by BDS, 12,000 and 120,000 ticks from the look at which they were past. Ours writes them once, so in an older world of ours both are long past: every bad and good standing loses 1 at BDS's first look, no more than that.
+- The ids, of villages and actors, may be ours. The keys the actors are stored under are another matter, above.
