@@ -36,8 +36,9 @@ use crate::registry::item::ItemEntry;
 /// Items that wear although the native item data declares no durability for
 /// them: the fishing rod (BDS 1.26.51: 1 per catch, 2 off the ground, 3 for a
 /// mob) and the warped fungus on a stick (1 per boost by the strider's
-/// definition, which also says what it becomes when it breaks). Provisional:
-/// the Minecraft Wiki's values for Bedrock Edition.
+/// definition, which also says what it becomes when it breaks). BDS gives both
+/// with `Damage` 0. Provisional: how much they last, the Minecraft Wiki's
+/// values for Bedrock Edition.
 const UNDECLARED: [(&str, i32); 2] = [
     ("minecraft:fishing_rod", 384),
     ("minecraft:warped_fungus_on_a_stick", 100),
