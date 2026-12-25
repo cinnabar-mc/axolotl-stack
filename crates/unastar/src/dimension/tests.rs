@@ -40,6 +40,7 @@ use crate::world::{ChunkManager, WorldConfig};
 use super::Dimension::{Nether, Overworld, TheEnd};
 
 mod nether;
+mod spawn_land;
 
 /// Where players stand on the void platform, stone up to y 15.
 pub(super) const HOME: DVec3 = DVec3::new(4.5, 16.0, 8.5);

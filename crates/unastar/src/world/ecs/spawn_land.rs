@@ -3,8 +3,9 @@
 //! `unastar-data/data/measured/loaded_chunks.json`).
 //!
 //! - The [`ASKED`] chunks around the point are loaded although nobody was ever there.
-//! - A chunk within [`REACH`] of it that was loaded for whatever reason stays. So what
-//!   nobody visited costs no more than the 15 chunks that are asked for.
+//! - A chunk in the box around it ([`stays`]) that was loaded for whatever reason stays,
+//!   whatever the view distance. So a player costs at most 221 chunks, and a point nobody
+//!   visited the 15 that are asked for.
 //! - The point is the player's own, by `/spawnpoint`, a bed or a respawn anchor, in the
 //!   dimension it is in; for a player without one it is the world's. A world spawn that is
 //!   nobody's keeps nothing.
@@ -30,10 +31,18 @@ type Column = (i32, i32);
 /// The chunks loaded around a point nobody visited: this many to the east and west, and
 /// to the north and south. Measured with the point in the middle of its chunk.
 const ASKED: (i32, i32) = (1, 2);
-/// How many chunks from the point's own, along both axes, a loaded chunk stays.
-const REACH: i32 = 8;
+/// How many chunks from the point's own, along both axes, a loaded chunk may be to stay.
+const REACH: i32 = 7;
 /// The side of the squares the points are sorted into, in chunks, as a power of two.
 const CELL: u32 = 4;
+
+/// Whether a loaded chunk that many chunks from the point's own stays. Along the axes 7
+/// does and 8 does not, on the diagonals 6 does and 7 does not; that nothing but the four
+/// corners is cut off is provisional.
+fn stays(dx: i32, dz: i32) -> bool {
+    let (dx, dz) = (dx.abs(), dz.abs());
+    dx.max(dz) <= REACH && dx.min(dz) < REACH
+}
 
 /// Where the land of a player is.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,7 +97,7 @@ impl KeptLand {
         let near = self.near.get(&(x >> CELL, z >> CELL));
         near.is_some_and(|points| {
             let mut points = points.iter();
-            points.any(|point| (x - point.0).abs().max((z - point.1).abs()) <= REACH)
+            points.any(|point| stays(x - point.0, z - point.1))
         })
     }
 }
@@ -166,11 +175,26 @@ mod tests {
         for (x, z) in [(-3, 100), (500, -20)] {
             for dx in -20..=20 {
                 for dz in -20..=20 {
-                    let inside = dx.abs().max(dz.abs()) <= REACH;
-                    assert_eq!(land.holds((x + dx, z + dz)), inside, "{dx} {dz}");
+                    let at = (x + dx, z + dz);
+                    assert_eq!(land.holds(at), stays(dx, dz), "{dx} {dz}");
                 }
             }
         }
+        // As far as BDS was walked.
+        for (dx, dz, holds) in [
+            (7, 0, true),
+            (0, -7, true),
+            (8, 0, false),
+            (0, 8, false),
+            (6, 6, true),
+            (-6, -6, true),
+            (7, 7, false),
+            (-7, -7, false),
+        ] {
+            assert_eq!(stays(dx, dz), holds, "{dx} {dz}");
+        }
+        let all = (-9..=9).flat_map(|dx| (-9..=9).map(move |dz| (dx, dz)));
+        assert_eq!(all.filter(|&(dx, dz)| stays(dx, dz)).count(), 221);
         assert!(!KeptLand::default().holds((0, 0)));
     }
 }
