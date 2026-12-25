@@ -10,6 +10,7 @@ use super::components::{
     ChunkViewers, PendingActorRestore,
 };
 use super::generation_worker::{ChunkGenerationWorker, ColumnSource, generation_threads};
+use super::spawn_land::KeptLand;
 use super::streaming::{ChunkNetCache, ColumnLoads, HeldColumn};
 use crate::dimension::Dimension;
 use crate::registry::BlockRegistry;
@@ -177,6 +178,8 @@ pub struct ChunkManager {
     area_chunks: BTreeSet<(i32, i32)>,
     /// See [`Self::pearl_chunks`].
     pearl_chunks: BTreeSet<(i32, i32)>,
+    /// See [`super::spawn_land`].
+    spawn_land: KeptLand,
 }
 
 /// The current runtime, if background loads can run on it while the tick
@@ -212,6 +215,7 @@ impl ChunkManager {
             kept: BTreeSet::new(),
             area_chunks: BTreeSet::new(),
             pearl_chunks: BTreeSet::new(),
+            spawn_land: KeptLand::default(),
         }
     }
 
@@ -239,6 +243,7 @@ impl ChunkManager {
             kept: BTreeSet::new(),
             area_chunks: BTreeSet::new(),
             pearl_chunks: BTreeSet::new(),
+            spawn_land: KeptLand::default(),
             world_config,
         }
     }
@@ -342,9 +347,21 @@ impl ChunkManager {
         self.pearl_chunks = chunks;
     }
 
+    /// The land around the spawn points of the players: it stays loaded, but does not
+    /// tick.
+    pub fn spawn_land(&self) -> &KeptLand {
+        &self.spawn_land
+    }
+
+    pub(super) fn set_spawn_land(&mut self, land: KeptLand) {
+        self.spawn_land = land;
+    }
+
     /// Whether the chunk at `pos` stays loaded without a viewer.
     pub fn keeps(&self, pos: (i32, i32)) -> bool {
-        self.area_chunks.contains(&pos) || self.pearl_chunks.contains(&pos)
+        self.area_chunks.contains(&pos)
+            || self.pearl_chunks.contains(&pos)
+            || self.spawn_land.holds(pos)
     }
 
     /// Insert a chunk entity mapping.

@@ -8,6 +8,7 @@ use super::{Dimension, scope};
 use crate::command::exec::TickingAreas;
 use crate::command::exec::structure::Builds;
 use crate::entity::components::{Player, PlayerSession};
+use crate::world::ecs::spawn_land::lands;
 use crate::world::ecs::{ChunkManager, ColumnLoads};
 use crate::world::search::Searches;
 
@@ -142,7 +143,7 @@ fn send_all(world: &World, packet: &McpePacket) {
 
 /// The dimensions that have something to simulate, in tick order: the home
 /// always and first, another one while it holds a player or a chunk, loads or
-/// writes one, searches for a place, or has a ticking area (BDS 1.26.51 runs those without a player,
+/// writes one, searches for a place, or has a ticking area or a player's spawn point (BDS 1.26.51 runs those without a player,
 /// `docs/research/dimensions-bds-1.26.51.md`, Q19).
 pub fn awake(world: &World) -> Vec<Dimension> {
     let here = [Dimension::of(world)];
@@ -154,8 +155,10 @@ pub fn awake(world: &World) -> Vec<Dimension> {
         .map(Dimension::of)
         .collect();
     let areas = world.get_resource::<TickingAreas>();
+    let lands: Vec<Dimension> = lands(world).map(|land| land.dimension()).collect();
     let kept = |dimension: Dimension| {
-        areas.is_some_and(|areas| areas.kept_chunks(dimension.wire()).next().is_some())
+        lands.contains(&dimension)
+            || areas.is_some_and(|areas| areas.kept_chunks(dimension.wire()).next().is_some())
     };
     let home = runs[0];
     runs.iter()

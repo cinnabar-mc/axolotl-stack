@@ -608,11 +608,12 @@ pub fn stream_chunks(
     }
 }
 
-/// The chunks of the ticking areas and of the pearls that are not in memory, as
-/// far as the `budget` the players left goes.
+/// The chunks of the ticking areas, of the pearls and around the spawn points that are
+/// not in memory, as far as the `budget` the players left goes.
 fn area_wish(manager: &ChunkManager, loads: &ColumnLoads, budget: &LoadBudget) -> Wish {
     let mut wish = Wish::default();
-    for &pos in manager.area_chunks().iter().chain(manager.pearl_chunks()) {
+    let areas = manager.area_chunks().iter().chain(manager.pearl_chunks());
+    for &pos in areas.chain(manager.spawn_land().asked()) {
         if wish.is_full(budget) {
             break;
         }
@@ -1293,6 +1294,7 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
             // NOTE: initialize_chunk_loaders removed - components now in PlayerBundle
             update_ticking_areas,
             crate::entity::projectile::pearl::keep_chunks,
+            super::spawn_land::keep_spawn_land,
             update_chunk_loaders,
             send_chunk_publisher_updates, // the view precedes every chunk below
             flush_pending_viewers,

@@ -38,6 +38,7 @@ pub mod events;
 pub mod generation_worker;
 pub mod loader;
 pub mod manager;
+pub mod spawn_land;
 pub mod streaming;
 pub mod systems;
 

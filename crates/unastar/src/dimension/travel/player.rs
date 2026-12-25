@@ -91,6 +91,7 @@ use crate::server::game::{
     FatalInventoryRequest, InputPace, MalformedInput, PlayerEnchanting, RequestIdAssignments,
     blocks, signs,
 };
+use crate::world::ecs::spawn_land::SpawnLand;
 use crate::world::ecs::{
     AwaitingSpawnStatus, BlobCache, ChunkLoader, LastPublisherState, world_to_chunk_coords,
 };
@@ -177,6 +178,7 @@ carried! {
     anchor_spawn: AnchorSpawn,
     anchor_lost: AnchorLost,
     anchor_paid: AnchorPaid,
+    spawn_land: SpawnLand,
     spread_spawn: SpreadSpawn,
     warden_warning: WardenWarning,
     looming: Looming,
