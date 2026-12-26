@@ -32,7 +32,7 @@ async fn dial(url: &str) -> NetherNetStream {
     let key = SigningKey::random(&mut OsRng);
     let config = NetherNetDialerConfig {
         transport: TransportConfig::loopback_v4(),
-        identity: Some(Identity::generate_server(key, "self").unwrap().into()),
+        identity: Some(Identity::generate_client(key).unwrap().into()),
         ..NetherNetDialerConfig::default()
     };
     let dialer = NetherNetDialer::connect_with_signaling(Client::new(), config);

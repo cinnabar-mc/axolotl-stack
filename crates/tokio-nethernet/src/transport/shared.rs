@@ -12,12 +12,12 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 
@@ -25,7 +25,7 @@ use super::config::TransportConfig;
 use super::{RECV_BUFFER, bind, local_addresses};
 use crate::error::NetherNetError;
 
-/// How long the addresses of the machine are believed.
+/// How long the addresses of the machine are believed: a laptop changes its network.
 const REFRESH: Duration = Duration::from_secs(10);
 /// Datagrams that wait for a connection; more are lost, as on a full socket.
 const INBOX: usize = 256;
@@ -65,11 +65,14 @@ struct Shared {
     ports: UdpPorts,
     public_ip: Option<IpAddr>,
     policy: TransportConfig,
-    /// Take datagrams from this machine alone.
-    here_only: bool,
+    /// The machine's own addresses, if only what comes from them counts.
+    here: Option<Here>,
     bound: Mutex<Bound>,
     next_id: AtomicU64,
 }
+
+/// The addresses of this machine, as they were read last.
+type Here = Arc<RwLock<HashSet<IpAddr>>>;
 
 #[derive(Default)]
 struct Bound {
@@ -145,11 +148,12 @@ impl SharedPorts {
             ports,
             public_ip: public_ip.map(|ip| ip.to_canonical()),
             policy,
-            here_only,
+            here: here_only.then(Here::default),
             bound: Mutex::default(),
             next_id: AtomicU64::new(1),
         }));
         shared.0.sockets(0)?;
+        tokio::spawn(follow(Arc::downgrade(&shared.0)));
         Ok(shared)
     }
 
@@ -226,23 +230,35 @@ impl SharedPorts {
 }
 
 impl Shared {
+    /// Reads the machine's addresses if that is some time ago, and lets go of sockets whose
+    /// address is gone: one that comes back needs a new one.
+    fn read_addresses(&self, bound: &mut Bound) -> Result<(), NetherNetError> {
+        if bound.read_at.is_some_and(|at| at.elapsed() < REFRESH) {
+            return Ok(());
+        }
+        bound.addresses = local_addresses(&self.policy)?;
+        bound.read_at = Some(Instant::now());
+        let addresses: HashSet<IpAddr> = bound.addresses.iter().copied().collect();
+        bound.sockets.retain(|address, (_, reader)| {
+            let stays = addresses.contains(&address.ip());
+            if !stays {
+                reader.abort();
+            }
+            stays
+        });
+        if let Some(here) = &self.here
+            && *here.read() != addresses
+        {
+            *here.write() = addresses;
+        }
+        Ok(())
+    }
+
     /// The sockets of the port `step` after the first, one for each address of the machine;
     /// binds those there are not yet.
     fn sockets(&self, step: u16) -> Result<Vec<Arc<SharedSocket>>, NetherNetError> {
         let mut bound = self.bound.lock();
-        if bound.read_at.is_none_or(|at| at.elapsed() >= REFRESH) {
-            bound.addresses = local_addresses(&self.policy)?;
-            bound.read_at = Some(Instant::now());
-            // One that went away and comes back needs a new socket.
-            let addresses: HashSet<IpAddr> = bound.addresses.iter().copied().collect();
-            bound.sockets.retain(|address, (_, reader)| {
-                let stays = addresses.contains(&address.ip());
-                if !stays {
-                    reader.abort();
-                }
-                stays
-            });
-        }
+        self.read_addresses(&mut bound)?;
         let port = self.ports.local + step;
         let addresses = bound.addresses.clone();
         let mut sockets = Vec::with_capacity(addresses.len());
@@ -261,8 +277,8 @@ impl Shared {
                         local,
                         routes: Mutex::default(),
                     });
-                    let here = self.here_only.then(|| addresses.iter().copied().collect());
-                    let reader = tokio::spawn(read(socket.clone(), here)).abort_handle();
+                    let reader = tokio::spawn(read(socket.clone(), self.here.clone()));
+                    let reader = reader.abort_handle();
                     bound.sockets.insert(local, (socket.clone(), reader));
                     sockets.push(socket);
                 }
@@ -282,14 +298,32 @@ impl Shared {
     }
 }
 
-/// Reads `socket` for as long as it is bound. With `here`, only what comes from these
-/// addresses counts.
-async fn read(socket: Arc<SharedSocket>, here: Option<HashSet<IpAddr>>) {
+/// Keeps up with the machine's network, also while nobody joins: who is `here` has to be
+/// right for those who play.
+async fn follow(shared: Weak<Shared>) {
+    let mut interval = tokio::time::interval(REFRESH);
+    loop {
+        interval.tick().await;
+        let Some(shared) = shared.upgrade() else {
+            return;
+        };
+        let read = shared.read_addresses(&mut shared.bound.lock());
+        if let Err(error) = read {
+            tracing::warn!(%error, "The addresses of this machine cannot be read");
+        }
+    }
+}
+
+/// Reads `socket` for as long as it is bound. With `here`, a datagram from elsewhere is
+/// dropped before anything looks at it.
+async fn read(socket: Arc<SharedSocket>, here: Option<Here>) {
     let mut buffer = vec![0u8; RECV_BUFFER];
     loop {
         match socket.socket.recv_from(&mut buffer).await {
             Ok((len, from)) => {
-                let near = here.as_ref().is_none_or(|here| here.contains(&from.ip()));
+                let near = here
+                    .as_ref()
+                    .is_none_or(|here| here.read().contains(&from.ip()));
                 if near && len <= MAX_DATAGRAM {
                     socket.deliver(&buffer[..len], from);
                 }
@@ -502,6 +536,78 @@ mod tests {
         drop(second);
         let routes = sockets[0].routes.lock();
         assert!(routes.by_name.is_empty() && routes.by_peer.is_empty());
+    }
+
+    /// What anybody can send to the port without a session: it is answered with nothing and
+    /// remembered nowhere, also when it seems to come from this machine.
+    #[tokio::test]
+    async fn without_a_session_nothing_is_answered_or_kept() {
+        for here_only in [false, true] {
+            let mut ports = None;
+            for _ in 0..20 {
+                let port = UdpPorts::single(free_port());
+                let policy = TransportConfig::loopback_v4();
+                ports = SharedPorts::bind(port, None, policy, here_only).ok();
+                if ports.is_some() {
+                    break;
+                }
+            }
+            let ports = ports.expect("a port");
+            let (sockets, _) = ports.open().unwrap();
+            let (_session, mut inbox) = ports.register(&sockets, "somebody");
+            let sender = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let to = ports.local_addrs()[0];
+            let mut answer = check("ours:theirs");
+            answer[0] = 1;
+            for data in [
+                check("nobody:theirs"),
+                answer,
+                b"\x16\xfe\xfd a record".to_vec(),
+                vec![0xff; 1200],
+                Vec::new(),
+            ] {
+                sender.send_to(&data, to).await.unwrap();
+            }
+            // This one is for the session, so the others were read before it.
+            let named = check("somebody:theirs");
+            sender.send_to(&named, to).await.unwrap();
+            let first = inbox.recv().await.unwrap();
+            assert_eq!(&first.data[..], &named[..], "nothing else reached it");
+            assert!(sender.try_recv(&mut [0; 2048]).is_err(), "no answer");
+            let routes = sockets[0].routes.lock();
+            assert_eq!((routes.by_name.len(), routes.by_peer.len()), (1, 0));
+        }
+    }
+
+    /// With `here_only`, somebody else is not even heard when it names a session.
+    #[tokio::test]
+    async fn strangers_are_dropped_before_they_are_looked_at() {
+        let socket = Arc::new(SharedSocket {
+            socket: Arc::new(bind("127.0.0.1:0".parse().unwrap()).unwrap()),
+            local: "127.0.0.1:0".parse().unwrap(),
+            routes: Mutex::default(),
+        });
+        let (inbox, mut heard) = mpsc::channel(4);
+        let route = Route {
+            id: 1,
+            index: 0,
+            inbox,
+        };
+        socket.routes.lock().by_name.insert("ours".into(), route);
+        let here = Here::default();
+        let reader = tokio::spawn(read(socket.clone(), Some(here.clone())));
+        let to = socket.socket.local_addr().unwrap();
+        let sender = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        // The machine has another address now, so 127.0.0.1 is somebody else.
+        here.write().insert("192.0.2.1".parse().unwrap());
+        sender.send_to(&check("ours:stranger"), to).await.unwrap();
+        let nothing = tokio::time::timeout(Duration::from_millis(300), heard.recv()).await;
+        assert!(nothing.is_err());
+        here.write().insert("127.0.0.1".parse().unwrap());
+        sender.send_to(&check("ours:friend"), to).await.unwrap();
+        let friend = heard.recv().await.unwrap();
+        assert_eq!(&friend.data[..], &check("ours:friend")[..]);
+        reader.abort();
     }
 
     /// What clients are told beside the machine's own addresses.

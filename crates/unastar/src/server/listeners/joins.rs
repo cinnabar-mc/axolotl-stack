@@ -110,7 +110,7 @@ fn login_over(
         }
         // The offer is signed with the key of the login.
         let key = handshake.identity_key.clone().into();
-        let identity = Identity::generate_server(key, "self").unwrap();
+        let identity = Identity::generate_client(key).unwrap();
         let client = dial(door, Some(identity)).await?;
         client.join(handshake).await.map(|_| ())
     })
