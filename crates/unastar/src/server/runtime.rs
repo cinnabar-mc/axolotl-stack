@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{Semaphore, broadcast, mpsc};
+use tokio_nethernet::newcomers::Newcomers;
 use tracing::{debug, error, info, trace, warn};
 
 use crate::config::{PlayerDataStore, UnastarConfig};
@@ -21,7 +22,6 @@ use crate::network::{InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
 use crate::server::connect::{accept_join_sequence, spawn_to_dvec3};
 use crate::server::listeners;
-use crate::server::newcomers::Newcomers;
 use crate::server::stop_signal::StopSignals;
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;

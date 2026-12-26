@@ -284,13 +284,13 @@ impl<T: Transport> BedrockStream<SecurePending, Server, T> {
                 Ok(Step::Wait(encryption)) => drive_to(transport, encryption, seat).await?,
                 Err(failure) => return Err(failed(failure, transport, seat)),
             };
-        ready.seated()
+        ready.seated().await
     }
 }
 
 impl<T: Transport> BedrockStream<ResourcePacks, Server, T> {
     /// Counts the player, whose login is proven now.
-    fn seated(self) -> Result<Self, Failed<T>> {
+    async fn seated(self) -> Result<Self, Failed<T>> {
         let super::Parts {
             transport,
             mut owner,

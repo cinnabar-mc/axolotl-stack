@@ -10,9 +10,9 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Arc;
 
+use crate::peers::{Network, networks};
 use parking_lot::Mutex;
 use tokio::sync::Notify;
-use tokio_nethernet::peers::{Network, networks};
 
 /// Places at least, however few players the server takes. Each costs up to 17 MiB while a
 /// login is read (docs/decisions/0078-bound-inbound-memory-by-decoded-size.md).
@@ -21,7 +21,8 @@ const MIN_PLACES: usize = 32;
 /// takes about a second, so a household gets in at once.
 const SHARE: usize = 8;
 
-pub(super) struct Newcomers {
+/// The places of one server, whatever its transports ([module](self)).
+pub struct Newcomers {
     places: usize,
     held: Mutex<Held>,
 }
@@ -48,7 +49,8 @@ pub struct Newcomer {
 }
 
 impl Newcomers {
-    pub(super) fn new(max_players: u32) -> Arc<Self> {
+    /// For a server that takes `max_players`.
+    pub fn new(max_players: u32) -> Arc<Self> {
         Arc::new(Self {
             places: MIN_PLACES.max(max_players as usize),
             held: Mutex::default(),
@@ -57,7 +59,7 @@ impl Newcomers {
 
     /// A place for a connection from `address`, unless that has its share. This machine
     /// itself has no share: a proxy on it brings everybody.
-    pub(super) fn admit(self: &Arc<Self>, address: IpAddr) -> Option<Newcomer> {
+    pub fn admit(self: &Arc<Self>, address: IpAddr) -> Option<Newcomer> {
         let shares = networks(address);
         let mut held = self.held.lock();
         let mut count: HashMap<Network, usize> = HashMap::new();
@@ -99,16 +101,16 @@ impl Newcomers {
     }
 }
 
-#[cfg(test)]
 impl Newcomers {
-    pub(super) fn waiting(&self) -> usize {
+    /// How many wait now.
+    pub fn waiting(&self) -> usize {
         self.held.lock().newcomers.len()
     }
 }
 
 impl Newcomer {
     /// Completes when the place went to somebody else.
-    pub(super) async fn displaced(&self) {
+    pub async fn displaced(&self) {
         self.displaced.notified().await;
     }
 }

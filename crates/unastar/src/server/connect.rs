@@ -10,10 +10,10 @@ use jolyne::{BedrockStream, JolyneError, WorldTemplate};
 use p384::SecretKey;
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio_nethernet::newcomers::Newcomer;
 
 use crate::config::{PlayerDataStore, SpawnLocation, UnastarConfig};
 use crate::dimension::Dimension;
-use crate::server::newcomers::Newcomer;
 use crate::storage::{PlayerData, PlayerProvider, StorageError, StorageResult};
 
 /// Why a join sequence stopped. The client has been sent a disconnect.

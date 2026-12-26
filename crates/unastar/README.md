@@ -106,7 +106,7 @@ tick loop gives it back once the leaving player is despawned and its record kept
 is refused with a `Disconnect` (reason `Loggedinotherlocation`), also right after a lost connection
 ([decision 0113](../../docs/decisions/0113-lease-an-account-to-one-session.md)).
 
-A connection takes a player's place only when its login is proven. Until then it is a newcomer (`server/newcomers.rs`),
+A connection takes a player's place only when its login is proven. Until then it is a newcomer (`tokio_nethernet::newcomers`),
 with 5 s for its first packet and 30 s for the whole login. One address (an IPv6 /64) has 8 of the newcomers' places,
 an IPv6 /48 has 24, and if all are taken the next one gets the oldest place of the address that holds the most. An
 account holds one player's place from then on. Without `online_mode` a login proves nothing but that it is complete:
