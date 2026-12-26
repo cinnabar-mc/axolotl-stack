@@ -190,7 +190,7 @@ fn dispatch(
 }
 
 /// Parses `line` (with or without its leading `/`) for `source` and checks
-/// the source may run it: by the owner's settings ([`forbidden`]), then by its level.
+/// the source may run it: by the owner's settings ([`forbidden`]), by whom it may name, then by its level.
 /// Whatever runs a command comes through here, `/execute … run` too. A failure is the
 /// answer.
 pub(crate) fn prepare(
@@ -219,6 +219,15 @@ pub(crate) fn prepare(
     // (`tools/bds-sweep/hidden_commands.py`, session `no-cheats`).
     if let Some(refusal) = forbidden(world, source, definition) {
         return Err(refusal);
+    }
+    // Measured (session `selectors`): who is no operator selects nobody in any command, not
+    // even itself, and is told so before its level. By place, a selector would tell it
+    // where others are.
+    if source.permission == unastar_data::commands::CommandPermission::Any && args.selects() {
+        return Err(CommandOutput::failure(
+            "commands.generic.permission.selector",
+            vec![],
+        ));
     }
     if definition.permission > source.permission {
         return Err(CommandOutput::failure(

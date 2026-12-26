@@ -179,7 +179,7 @@ fn automation_refusal(origin: CommandOriginDatajson) -> jolyne::valentine::Comma
 
 /// Runs one player request and answers it with a `CommandOutputPacket`. What
 /// a kicked player still had queued does not run.
-fn run_player_request(world: &mut World, entity: Entity, request: CommandRequestPacket) {
+pub(crate) fn run_player_request(world: &mut World, entity: Entity, request: CommandRequestPacket) {
     if world.get::<crate::command::exec::Kicked>(entity).is_some() {
         return;
     }
@@ -187,11 +187,7 @@ fn run_player_request(world: &mut World, entity: Entity, request: CommandRequest
         trace!("Ignoring internal CommandRequest");
         return;
     }
-    if request
-        .origin
-        .type_
-        .eq_ignore_ascii_case(AUTOMATION_ORIGIN)
-    {
+    if request.origin.type_.eq_ignore_ascii_case(AUTOMATION_ORIGIN) {
         if let Some(session) = world.get::<PlayerSession>(entity) {
             let _ = session.send(McpePacket::from(automation_refusal(request.origin)));
         }

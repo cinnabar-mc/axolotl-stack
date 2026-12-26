@@ -13,7 +13,9 @@
 //!   where clients are told they are, with their ids, as JSON;
 //! - `listd` is `/list` and a line of JSON about every player, account ids included;
 //! - `gettopsolidblock <position>` wants an actor as its context, else
-//!   `commands.generic.invalidcontext`. It says whether it found one, not where;
+//!   `commands.generic.invalidcontext`. It says whether it found one, not where. What it
+//!   looks for, going down from the block under the position, is a solid block with air on
+//!   it; glass, ice, leaves and cactus are not solid to it;
 //! - `clearrealmevents` prints nothing and counts no success: `/execute` says it failed;
 //! - `agent` wants a player as its context, else `commands.generic.player.notFound`. For
 //!   one it makes and moves an agent, an actor we do not have.
@@ -24,7 +26,10 @@ use crate::entity::components::physics::PhysicsBody;
 use crate::entity::components::transform::Rotation;
 use crate::entity::components::{Player, PlayerSession, PlayerUuid};
 use crate::entity::item_drop::PLAYER_REPORTED_EYE_HEIGHT;
+use crate::entity::mob::constants::{MATERIAL_ICE, MATERIAL_LEAVES};
 use crate::server::game::roster::{RosterEntry, float_text};
+use crate::server::game::types::BlockRegistryResource;
+use crate::world::chunk::blocks::AIR;
 use bevy_ecs::prelude::With;
 use serde_json::json;
 use std::fmt::Write;
@@ -163,7 +168,35 @@ pub fn run_gettopsolidblock(
     if ctx.source.actor().is_none() {
         return failure!("commands.generic.invalidcontext");
     }
-    TODO_TOP
+    let at = ctx.position(Some(position)).floor().as_ivec3();
+    let heights = dimension::build_range(ctx.world);
+    // Everything above the world is air.
+    let start = at.y.clamp(heights.start, heights.end);
+    let mut above_is_air = start == heights.end || is_air(ctx, at.with_y(start));
+    for y in (heights.start..start).rev() {
+        let pos = at.with_y(y);
+        if above_is_air && is_solid(ctx, pos) {
+            return Ok(CommandOutput::default().with_count(1));
+        }
+        above_is_air = is_air(ctx, pos);
+    }
+    failure!("commands.gettopsolidblock.notfound")
+}
+
+fn is_air(ctx: &CommandContext<'_>, pos: IVec3) -> bool {
+    ctx.block_at(pos) == Some(*AIR)
+}
+
+/// Materials that stop an actor and are not solid to `/gettopsolidblock`: leaves, glass,
+/// ice, cactus. TNT's and the copper grates' were not asked about.
+const NOT_SOLID: [u8; 4] = [MATERIAL_LEAVES, 11, MATERIAL_ICE, 15];
+
+fn is_solid(ctx: &CommandContext<'_>, pos: IVec3) -> bool {
+    let blocks = &ctx.world.resource::<BlockRegistryResource>().0;
+    let block = ctx
+        .block_at(pos)
+        .and_then(|state| blocks.get_by_runtime_id(state));
+    block.is_some_and(|block| block.data.blocks_motion && !NOT_SOLID.contains(&block.data.material))
 }
 
 overloads! {
@@ -187,3 +220,6 @@ pub fn run_agent(ctx: &mut CommandContext<'_>, _args: &crate::command::Args) -> 
     }
     Err(CommandOutput::not_implemented("agent"))
 }
+
+#[cfg(test)]
+mod tests;

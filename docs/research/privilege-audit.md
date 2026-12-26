@@ -108,6 +108,23 @@ beside it.
 Open: the block actor, command included, is sent to every player who sees the block, as other block actors are. It gives no right,
 but a modified client can read it.
 
+## 3b. Hidden commands
+
+BDS 1.26.51 runs six commands it does not advertise, and some tell where a player is, what it carries or which account it has:
+`codebuilder_actorinfo`, `querytarget`, `listd`, `gettopsolidblock`, `agent`, `clearrealmevents`
+([command/hidden.rs](../../crates/unastar/src/command/hidden.rs)). A public page says everybody may use the first. Asked itself
+([hidden_commands.py](../../tools/bds-sweep/hidden_commands.py)), BDS refuses them to members, visitors and operators alike.
+They have the console's level here, in every protection tier, so there is nothing for the register to open. `X:` tests are in
+[exec/hidden/tests.rs](../../crates/unastar/src/command/exec/hidden/tests.rs).
+
+| Way in | What checks it | Test |
+|---|---|---|
+| Type one, or run it as somebody else through `/execute`, a function, a command block or an NPC | their level, `owner`: no player and no stored command has it | X: `no_tier_opens_them_to_a_player`; T: `players_run_no_overload_above_their_level`, `operators_borrow_no_rights_above_their_own` |
+| Learn from the refusal whether a player is online or where | the level is checked before a target is looked up | X: `no_tier_opens_them_to_a_player` (`querytarget Nobody`) |
+| Claim another origin (`automationplayer`, as a Code Builder connection has) or another player's id | that origin runs nothing; the id is not read | X: `players_are_answered_like_bds` |
+| Make the server do much work by asking often | a refusal parses one line of at most 550 bytes and looks nobody up | none of its own |
+| Fill the console with `querytarget @e` | 512 targets | X: `a_crowd_is_not_described` |
+
 ## 4. Moments
 
 | Way in | What checks it | Where | Test |

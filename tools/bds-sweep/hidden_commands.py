@@ -183,6 +183,9 @@ def sessions() -> list[dict]:
             ('names', '!console', name_probes()), ('names', 'HcOp', name_probes()), ('names', 'HcMember', name_probes()),
             ('names', 'HcOp', [f'help {name}' for name in HIDDEN])]},
         {'name': 'top', 'properties': {}, 'steps': [('top', '!console', TOP)]},
+        {'name': 'selectors', 'properties': {}, 'steps': [
+            ('selectors', who, ['tell HcKit hi', 'tell @s hi', 'tell @a[r=5] hi', 'tell @p hi', 'w @a[name=HcKit] hi', 'tell HcKit hi @a', 'tell @a[bogus] hi'])
+            for who in ['HcMember', 'HcVisitor', 'HcOp']]},
         {'name': 'origins', 'properties': {}, 'steps': [], 'origins': True},
     ]
 
@@ -383,7 +386,7 @@ def play(session: dict, out: Path, clients: Path) -> dict:
                     for line in lines:
                         if who == '!setup' or line.startswith('!'):
                             line = line.removeprefix('!')
-                            block = line.split()[5] if line.startswith('setblock') else block
+                            block = line.split()[4] if line.startswith('setblock') else block
                             setup.append([line, con.records(line)])
                             continue
                         cases.append({'state': state, **({'block': block} if state == 'top' and block else {}), 'who': who.strip('!'), 'line': line, **ask(bds, con, players, who, line)})
@@ -410,6 +413,7 @@ def settled(value):
         return [settled(inner) for inner in value]
     if not isinstance(value, str):
         return value
+    value = re.sub(r'"id":-\d+', '"id":-1', value)
     value = re.sub(r'-42949\d{5}\b', '<id>', value)
     for key, kind in RANDOM.items():
         value = re.sub(rf'"{key}":("[^"]*"|\d+)', f'"{key}":' + ('0' if key == 'randomId' else json.dumps(kind)), value)
@@ -428,7 +432,7 @@ def fixture(first: Path, second: Path) -> None:
             (kept if one == two else differ).append(one)
             if one != two:
                 print('differs:', json.dumps(one), json.dumps(two), sep='\n  ')
-    names = [case for case in kept if case['state'] == 'names']
+    names = [case for case in kept if case['state'] == 'names' and not case['line'].startswith('help ')]
     unknown = {who: sorted(case['line'] for case in names if case['who'] == who and 'nknown' in json.dumps(case)) for who in ('HcOp', 'console')}
     if unknown['HcOp'] != unknown['console']:
         raise RuntimeError('a name exists for the console only')

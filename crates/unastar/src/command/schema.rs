@@ -6,6 +6,7 @@
 //! members and operators and the client hides what the player's command
 //! permission does not allow.
 
+use super::hidden::HIDDEN;
 use jolyne::valentine::AvailableCommandsPacket;
 use jolyne::valentine::types::{
     AvailableCommandsPacketCommandDatajson, AvailableCommandsPacketPayloadChainedSubcommandData,
@@ -14,7 +15,6 @@ use jolyne::valentine::types::{
     AvailableCommandsPacketPayloadOverloadData, AvailableCommandsPacketPayloadParamData,
     AvailableCommandsPacketPayloadSoftEnumData,
 };
-use super::hidden::HIDDEN;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 use unastar_data::commands::{

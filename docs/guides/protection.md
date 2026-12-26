@@ -43,6 +43,8 @@ a server that falls behind blames nobody.
 These are not in the register. They are closed in every tier, and no exception names them:
 
 - operator rights and every other permission, and running commands as somebody else;
+- the commands BDS hides, which tell what a player carries, where it is and which account it has: they are
+  the console's, as on BDS, and operators are refused too;
 - the limits on memory, on packets and on their sizes, which keep one client from stalling or stopping the
   server;
 - malformed data: an unreadable packet, a position that is not a number, an unknown item;
