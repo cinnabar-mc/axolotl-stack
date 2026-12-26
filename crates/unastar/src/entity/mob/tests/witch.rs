@@ -200,9 +200,11 @@ fn a_hurt_witch_drinks_healing_until_it_is_whole() {
     combat::hurt_mob(a.world(), witch, blow);
     let drinks = drinks(&mut a, witch, 3000);
     assert_eq!(drinks.len(), 3, "12 health back, 4 a potion: {drinks:?}");
+    let mut begins = [5, 1, 3].into_iter();
     for (from, to, potion) in drinks {
         assert_eq!((to - from, potion), (33, HEALING));
-        assert_eq!(from % 6, 5, "a drink began at {from}");
+        // The first, second and third in the rhythm of six, counted anew after each.
+        assert_eq!(from % 6, begins.next().unwrap(), "a drink began at {from}");
     }
     assert_eq!(health(&mut a, witch), 26.0);
 }

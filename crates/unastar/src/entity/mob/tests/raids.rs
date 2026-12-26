@@ -240,7 +240,8 @@ fn a_village_that_beats_every_wave_has_a_hero() {
             came[1] += u32::from(kind == "minecraft:vindicator");
             came[2] += u32::from(kind == "minecraft:ravager");
             let way = (a.feet(raider) - BED.as_dvec3()).with_y(0.0).length();
-            assert!((40.0..82.0).contains(&way), "{way}");
+            // 32 to the side of the village and 6 to 26 beyond, in a corner more.
+            assert!((33.0..78.0).contains(&way), "{way}");
         }
         let places: HashSet<IVec3> = raiders
             .iter()

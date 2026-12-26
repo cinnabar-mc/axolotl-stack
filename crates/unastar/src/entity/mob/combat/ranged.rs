@@ -77,6 +77,11 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
     let Some(aim) = crate::entity::mob::ai::target_centre(world, target) else {
         return;
     };
+    let aim = if config.magic {
+        thrown_at(world, target).unwrap_or(aim)
+    } else {
+        aim
+    };
     let shot = choose(world, shooter, target, &config);
     // What a loaded crossbow gives its arrows, read before it is unloaded.
     let crossbow = crate::entity::mob::ai::crossbow::loaded(world, shooter);
@@ -125,12 +130,20 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
 }
 
 /// A witch's potion starts this far before its feet and this high above them, at the
-/// shooter's `power` and without spread; its arc is reckoned from a little higher
-/// (BDS 1.26.71: every one of 45 throws over 2.3 to 8.7 blocks at a player and an iron
+/// shooter's `power` and without spread, at a point a little over half way up its
+/// target (BDS 1.26.71: every one of 45 throws over 2.3 to 8.7 blocks at a player and an iron
 /// golem, `mob/ai/testdata/bds-1.26.71-witch.json`).
 const THROW_FORWARD: f64 = 1.15;
 const THROW_HEIGHT: f64 = 1.415;
-const THROW_AIM_ABOVE: f64 = 0.046;
+const THROW_AIM_RATIO: f64 = 0.53;
+const THROW_AIM_DROP: f64 = 0.1;
+
+/// Where a witch aims at `target`.
+fn thrown_at(world: &World, target: Entity) -> Option<DVec3> {
+    let feet = crate::entity::mob::ai::target_feet(world, target)?;
+    let height = 2.0 * (crate::entity::mob::ai::target_centre(world, target)?.y - feet.y);
+    Some(feet + DVec3::Y * (height * THROW_AIM_RATIO - THROW_AIM_DROP))
+}
 
 /// Where a shot starts and what it aims at.
 struct Muzzle {
@@ -263,9 +276,7 @@ fn launch_shot(
     };
     let start = from.unwrap_or_else(|| feet + forward + DVec3::Y * up);
     // A shot with a start of its own leaves from there, not from the feet.
-    let above = if thrown { THROW_AIM_ABOVE } else { 0.0 };
-    let aimed_from = start + DVec3::Y * above;
-    let straight = aim_direction(from.unwrap_or(feet), aimed_from, aim, power, rules.gravity);
+    let straight = aim_direction(from.unwrap_or(feet), start, aim, power, rules.gravity);
     let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
     let mut direction = DVec3::new(
         straight.x * cos - straight.z * sin,

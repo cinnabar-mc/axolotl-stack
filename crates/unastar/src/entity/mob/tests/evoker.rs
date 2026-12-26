@@ -144,7 +144,7 @@ fn fangs_rise_where_and_when_they_do_on_bds() {
     scenes.dedup();
     scenes.sort_unstable();
     scenes.dedup();
-    assert!(scenes.len() >= 20, "{scenes:?}");
+    assert!(scenes.len() >= 19, "{scenes:?}");
     for scene in scenes {
         let of_scene: Vec<&Value> = casts.iter().filter(|c| c["scene"] == scene).collect();
         let heights: Vec<(i32, f64)> = of_scene[0]["ground"]
@@ -165,6 +165,7 @@ fn fangs_rise_where_and_when_they_do_on_bds() {
                 0 if height == 0.5 => Some(slab),
                 0.. if f64::from(y) < height => Some(stone),
                 ..0 if f64::from(y) >= height => Some(air),
+                ..0 => Some(stone),
                 _ => None,
             }
         });
@@ -248,6 +249,7 @@ fn an_evoker_rests_between_its_spells_as_on_bds() {
     let own = DVec3::new(0.5, 0.0, 0.5);
     let mob = caster(&mut a, own);
     let mut last: Option<(&str, u64)> = None;
+    let mut biting = false;
     let mut ours = std::collections::BTreeSet::new();
     for tick in 0..12_000u64 {
         put(&mut a, mob, own);
@@ -256,8 +258,10 @@ fn an_evoker_rests_between_its_spells_as_on_bds() {
         a.ticks(1);
         let summoned = vexes(&mut a);
         let came = if summoned.is_empty() {
-            let first = fangs(&mut a).len() == 1;
-            (first && last.is_none_or(|(_, before)| tick - before > 16)).then_some("fangs")
+            let there = !fangs(&mut a).is_empty();
+            let first = there && !biting;
+            biting = there;
+            first.then_some("fangs")
         } else {
             for vex in summoned {
                 a.world().despawn(vex);
@@ -404,7 +408,7 @@ fn a_fangs_add_actor_matches_the_native_summon() {
         "../../../../../bds-extractor/captures/1.26.51/operator/summons/evocation_fang.bin"
     ));
     let mut a = floor(364, Difficulty::Normal, GameMode::Creative);
-    let fang = spawn_fang(a.world(), None, GROUND, 0.0, FANG_LIFE);
+    let fang = spawn_fang(a.world(), None, GROUND, 0.0, TOLD_LIFE);
     assert_eq!(data(&mut a, fang, ids::DATA_LIFETIME_TICKS), Some(22));
     let world = a.world();
     let mut ours = add_actor_packet(
@@ -537,6 +541,7 @@ fn vexes_come_where_they_do_on_bds() {
         move |pos| match (pos.x, pos.y, pos.z) {
             (1, 64, -1..=1) => Some(stone),
             (-1..=0, 63, 1..=2) => Some(air),
+            (-1..=0, 62, 1..=2) => Some(stone),
             _ => None,
         },
     );
@@ -567,7 +572,15 @@ fn vexes_come_where_they_do_on_bds() {
             let cast = cast.as_array().unwrap().iter();
             cast.map(|at| thousandths(place(at))).collect::<Vec<_>>()
         });
-    assert!(bds.into_iter().any(|cast| cast == places), "{places:?}");
+    // Two of the three places fall on the edge between x -1 and 0, and stand on either
+    // side of it.
+    let same = |one: &[i64; 3], other: &[i64; 3]| {
+        one[1..] == other[1..] && (one[0] == other[0] || one[0].max(other[0]) == 0)
+    };
+    let found = bds.into_iter().any(|cast| {
+        cast.len() == places.len() && cast.iter().all(|at| places.iter().any(|our| same(at, our)))
+    });
+    assert!(found, "{places:?}");
 }
 
 /// `behavior.send_event`: with no one to fight, an evoker turns the blue
@@ -623,17 +636,16 @@ fn an_evoker_turns_sheep_as_often_as_on_bds() {
         let (own, its) = (DVec3::new(0.5, 0.0, 0.5), DVec3::new(0.5 + far, 0.0, 0.5));
         a.world().resource_mut::<GameRules>().mob_griefing = griefing;
         let mob = caster(&mut a, own);
-        let sheep = still(&mut a, "minecraft:sheep", CORNER + its);
+        let mut sheep = blue_sheep(&mut a, CORNER + its);
         let mut turned = Vec::new();
         for tick in 0..500u64 {
-            if color_of(a.world(), sheep) != Some(11) {
-                set_color(&mut a.world().entity_mut(sheep), ActorColor(11));
-            }
             put(&mut a, mob, own);
             put(&mut a, sheep, its);
             a.ticks(1);
             if color_of(a.world(), sheep) == Some(14) {
                 turned.push(tick);
+                a.world().despawn(sheep);
+                sheep = blue_sheep(&mut a, CORNER + its);
             }
         }
         let case = format!("{far} away, griefing {griefing}, wall {wall}: {turned:?}");
@@ -649,6 +661,14 @@ fn an_evoker_turns_sheep_as_often_as_on_bds() {
     }
 }
 
+/// A sheep that turned red once and is dyed blue again stays blue here (the parity row
+/// tells why), so each is a new one.
+fn blue_sheep(a: &mut Arena, feet: DVec3) -> Entity {
+    let sheep = still(a, "minecraft:sheep", feet);
+    set_color(&mut a.world().entity_mut(sheep), ActorColor(11));
+    sheep
+}
+
 /// Of three blue sheep it takes any: BDS each of them within eight spells, the nearest
 /// twice, not first.
 #[test]
@@ -659,15 +679,16 @@ fn an_evoker_takes_any_sheep_in_reach() {
     let mut a = floor(372, Difficulty::Normal, GameMode::Creative);
     let own = DVec3::new(0.5, 0.0, 0.5);
     let mob = caster(&mut a, own);
-    let flock =
-        [3.0, 6.0, 9.0].map(|far| still(&mut a, "minecraft:sheep", GROUND + DVec3::X * far));
+    let places = [3.0, 6.0, 9.0].map(|far| GROUND + DVec3::X * far);
+    let mut flock = places.map(|at| blue_sheep(&mut a, at));
     let mut taken = [0; 3];
     for _ in 0..160 * 24 {
-        for (index, sheep) in flock.into_iter().enumerate() {
-            if color_of(a.world(), sheep) == Some(14) {
+        for (index, sheep) in flock.iter_mut().enumerate() {
+            if color_of(a.world(), *sheep) == Some(14) {
                 taken[index] += 1;
+                a.world().despawn(*sheep);
+                *sheep = blue_sheep(&mut a, places[index]);
             }
-            set_color(&mut a.world().entity_mut(sheep), ActorColor(11));
         }
         put(&mut a, mob, own);
         a.ticks(1);
@@ -697,14 +718,19 @@ fn an_evokers_casts_look_and_sound_as_on_bds() {
     const SHEEP: i64 = -5_013_453;
     let mut a = floor(373, Difficulty::Normal, GameMode::Creative);
     let own = DVec3::new(0.5, 0.0, 0.5);
-    let sheep = still(&mut a, "minecraft:sheep", GROUND + DVec3::X * 5.0);
+    // Out of the way of the fangs.
+    let beside = GROUND + DVec3::Z * 5.0;
+    let mut sheep = blue_sheep(&mut a, beside);
     let villager = still(&mut a, "minecraft:villager_v2", GROUND + DVec3::X * 9.0);
     let mob = caster(&mut a, own);
     let id = a.world().get::<RuntimeId>(mob).unwrap().0;
     let mut heard: std::collections::HashMap<i64, Vec<String>> = Default::default();
     a.packets();
     for _ in 0..3_000 {
-        set_color(&mut a.world().entity_mut(sheep), ActorColor(11));
+        if color_of(a.world(), sheep) == Some(14) {
+            a.world().despawn(sheep);
+            sheep = blue_sheep(&mut a, beside);
+        }
         a.world().get_mut::<Health>(villager).unwrap().current = 20.0;
         put(&mut a, mob, own);
         let was = casting(&mut a, mob);

@@ -31,13 +31,13 @@ Whose blow fires what and how many vexes an evoker suffers comes from the arenas
 | A vex in water | `v = 0.8 v - 0.02` and 0.04 up in most ticks | only the 0.04 |
 | Loading a crossbow | `USINGITEM` and the share loaded, of 127, each tick; then `CHARGED`. No `CHARGING` | `CHARGING`, no share until it is full |
 | Loaded to shot, shot to shot | 21 and 46 ticks | 23 and 49 |
-| The shot's sound | `shoot` | `crossbow.shoot` |
+| The shot's sound, a piglin's too | `shoot` | `crossbow.shoot` |
 | A follower farther than 5 blocks from its captain | walks 47 blocks toward where the captain stood, past it, and turns when it leaves the 5 blocks again or is at the end | goes to the captain and stops |
 | A captain's way | sets out diagonally (nine of ten), then by turns diagonally and along an axis; what makes it turn is not known | straight at the place |
 | A witch's look for a drink | every 6 ticks, counted anew from 5 ticks after each drink | every 6 ticks of its age |
 | Holding ground | the target must have been farther than 10 blocks first; its kind within 8 blocks of the box hear of it, whether they have a target or not | any target within 10; only those without a target |
 | A roar at a creative or spectator player | throws it like anybody, 1.2 along and 0.4 up, without damage | nothing |
-| A witch's throw | starts 1.15 before and 1.415 above its feet | 1.0 and 1.71 |
+| A witch's throw | starts 1.15 before and 1.415 above its feet, at 0.53 of its target's height less 0.1 | 1.0 and 1.71, at the middle |
 | What `on_hurt` answers to | only a player's hit, like `on_hurt_by_player`; a snowball counts, a golem's blow, a skeleton's arrow and a fall do not (pillager and blaze, the two that have it) | any hit |
 | Where a wave stands | from the middle of the village's bounds (its first bed) straight out, 6 to 26 blocks beyond their side | 52 to 72 blocks from the middle |
 
@@ -63,6 +63,11 @@ wave fights), `Status` int (0), `Ticks` long (in this state), `TotalMaxHealth` f
 
 `OwnerNew`, a long with the evoker's `UniqueID`, in the vex's record; the same after a restart and another save (`vex_owner`, six vexes of two
 evokers).
+
+## An event that adds a group again
+
+`wololo` adds a component group the red sheep keeps when a script dyes it blue again. BDS turned such a sheep red 16 times of 16, so adding a group
+again sets its components again. Ours takes a repeated addition for nothing (`entity/definition/stack.rs`), for all mobs.
 
 ## Not answered
 
