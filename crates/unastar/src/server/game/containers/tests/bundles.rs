@@ -15,7 +15,7 @@ use jolyne::valentine::{
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
-const MAIN: Name = Name::Combinedhotbarandinventorycontainer;
+const MAIN: Name = Name::CombinedHotbarAndInventoryContainer;
 const CHEST: IVec3 = IVec3::new(2, 64, 2);
 
 /// A slot as a client names it: its container, the bundle it is in, its number
@@ -28,7 +28,7 @@ const fn main(slot: u8, id: i32) -> At {
 }
 
 const fn inside(bundle: i32, slot: u8, id: i32) -> At {
-    At(Name::Dynamiccontainer, Some(bundle), slot, id)
+    At(Name::DynamicContainer, Some(bundle), slot, id)
 }
 
 fn info(At(container_name, bundle, slot, id): At) -> ItemStackRequestCerealSlotInfoData {
@@ -143,7 +143,7 @@ fn shown(packets: &[McpePacketData]) -> Vec<(u32, Vec<(usize, i32)>)> {
         .filter_map(|packet| match packet {
             McpePacketData::InventoryContentPacket(content) if content.container_id == 125 => {
                 let name = &content.full_container_name;
-                assert_eq!(name.container_name, Name::Dynamiccontainer);
+                assert_eq!(name.container_name, Name::DynamicContainer);
                 assert_eq!(content.slots.len(), 64);
                 assert_eq!(
                     content.storage_item.net_id_variant.map(|id| id as u32),
@@ -220,11 +220,11 @@ fn a_bundle_takes_what_it_can_carry_and_nothing_banned() {
         assert_eq!(h.main_slot(2).count, 1);
         for (slot, id) in [(2, pearls), (3, sword), (4, dyed)] {
             let refused = h.request(vec![take(1, main(slot, id), inside(bundle, 2, 0))]);
-            assert_eq!(refused.result, Status::Cannotplaceitem, "slot {slot}");
+            assert_eq!(refused.result, Status::CannotPlaceItem, "slot {slot}");
         }
         // Not by a swap either.
         let refused = h.request(vec![swap(main(3, sword), inside(bundle, 0, one))]);
-        assert_eq!(refused.result, Status::Cannotswapitem);
+        assert_eq!(refused.result, Status::CannotSwapItem);
         assert_eq!(held(&h.main_slot(0)).len(), 2);
     });
 }
@@ -240,7 +240,7 @@ fn bundles_nest_with_what_they_hold_but_never_in_themselves() {
         h.open_inventory();
         h.show();
         let own = h.request(vec![take(1, main(0, outer), inside(outer, 0, 0))]);
-        assert_eq!(own.result, Status::Cannotplaceitem);
+        assert_eq!(own.result, Status::CannotPlaceItem);
         // Filled and put away in one request.
         h.does(vec![
             take(40, main(2, stones), inside(inner, 0, 0)),
@@ -254,7 +254,7 @@ fn bundles_nest_with_what_they_hold_but_never_in_themselves() {
         h.does(vec![take(64, main(3, more), inside(outer, 1, 0))]);
         assert_eq!(h.main_slot(3).count, 44);
         let nested = h.request(vec![take(1, inside(inner, 0, stones), main(4, 0))]);
-        assert_eq!(nested.result, Status::Failedtovalidatesrcslot);
+        assert_eq!(nested.result, Status::FailedToValidateSrcSlot);
 
         h.does(vec![take(1, inside(outer, 0, inner), main(1, 0))]);
         assert_eq!(held(&h.main_slot(1)), [stone(0, 40)]);
@@ -270,7 +270,7 @@ fn a_bundle_in_a_chest_is_worked_in_there_and_others_see_it() {
         let stones = h.give(1, "minecraft:stone", 9);
         h.open(CHEST);
         h.show();
-        let chest = At(Name::Levelentitycontainer, None, 5, 0);
+        let chest = At(Name::LevelEntityContainer, None, 5, 0);
         h.does(vec![take(1, main(0, bundle), chest)]);
         h.show();
         h.does(vec![take(9, main(1, stones), inside(bundle, 0, 0))]);
@@ -292,7 +292,7 @@ fn a_bundle_in_a_chest_is_worked_in_there_and_others_see_it() {
             .unwrap();
         // What the client believes is in it no longer counts.
         let stale = h.request(vec![take(9, inside(bundle, 0, stones), main(2, 0))]);
-        assert_eq!(stale.result, Status::Failedtovalidatesrcslot);
+        assert_eq!(stale.result, Status::FailedToValidateSrcSlot);
         let again = shown(&h.show());
         assert_eq!(again.len(), 1);
         let (id, slots) = &again[0];
@@ -314,7 +314,7 @@ fn only_a_bundle_the_player_was_shown_and_can_reach_has_slots() {
         // Not shown yet.
         assert_eq!(
             h.request(into(bundle, 0)).result,
-            Status::Failedtovalidatedstslot
+            Status::FailedToValidateDstSlot
         );
         h.show();
         for (id, slot) in [
@@ -327,18 +327,18 @@ fn only_a_bundle_the_player_was_shown_and_can_reach_has_slots() {
             let answer = h.request(into(id, slot));
             assert_eq!(
                 answer.result,
-                Status::Failedtovalidatedstslot,
+                Status::FailedToValidateDstSlot,
                 "{id} {slot}"
             );
         }
         // An ID on a container that is no bundle's.
         let forged = At(MAIN, Some(bundle), 5, 0);
         let answer = h.request(vec![take(9, main(1, stones), forged)]);
-        assert_eq!(answer.result, Status::Failedtovalidatedstslot);
+        assert_eq!(answer.result, Status::FailedToValidateDstSlot);
         h.close();
         assert_eq!(
             h.request(into(bundle, 0)).result,
-            Status::Failedtovalidatesrcslot
+            Status::FailedToValidateSrcSlot
         );
         assert_eq!(h.main_slot(1).count, 9);
         assert!(held(&h.main_slot(0)).is_empty());
@@ -361,7 +361,7 @@ fn a_bundle_is_bounded_in_data() {
         h.show();
         h.does(vec![take(1, main(1, first), inside(bundle, 0, 0))]);
         let refused = h.request(vec![take(1, main(2, second), inside(bundle, 1, 0))]);
-        assert_eq!(refused.result, Status::Cannotplaceitem);
+        assert_eq!(refused.result, Status::CannotPlaceItem);
         assert_eq!(held(&h.main_slot(0)).len(), 1);
         assert_eq!(h.main_slot(2).net_id, second);
     });
@@ -468,10 +468,10 @@ fn an_old_view_of_a_bundle_gives_no_second_stack_with_its_id() {
         let stale = vec![take(1, inside(outer, 0, inner), main(4, 0))];
         assert_eq!(
             h.request(stale.clone()).result,
-            Status::Failedtovalidatesrcslot
+            Status::FailedToValidateSrcSlot
         );
         h.show();
-        assert_eq!(h.request(stale).result, Status::Failedtovalidatesrcslot);
+        assert_eq!(h.request(stale).result, Status::FailedToValidateSrcSlot);
         assert_ids_are_distinct(h, "shown anew");
 
         h.does(vec![take(64, main(3, gems), inside(inner, 0, 0))]);
@@ -498,7 +498,7 @@ fn an_id_that_two_stacks_have_opens_neither() {
         let mut main_slots = h.world().get_mut::<MainInventory>(player).unwrap();
         main_slots.0.set_item(2, twin).unwrap();
         let answer = h.request(vec![take(9, main(1, stones), inside(bundle, 0, 0))]);
-        assert_eq!(answer.result, Status::Failedtovalidatedstslot);
+        assert_eq!(answer.result, Status::FailedToValidateDstSlot);
         assert_eq!(h.main_slot(1).count, 9);
     });
 }
@@ -548,7 +548,7 @@ fn random_requests_keep_every_item() {
         h.open_inventory();
         let mut done = 0;
         for round in 0..1500 {
-            let mut known = vec![At(Name::Cursorcontainer, None, 0, 0)];
+            let mut known = vec![At(Name::CursorContainer, None, 0, 0)];
             let slots: Vec<ItemStack> = (0..8).map(|slot| h.main_slot(slot)).collect();
             // Several requests come in one tick.
             if rng.gen_bool(0.4) {

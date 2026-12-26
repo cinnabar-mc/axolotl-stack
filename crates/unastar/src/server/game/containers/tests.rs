@@ -325,16 +325,16 @@ fn chest_window_opens_moves_through_the_engine_saves_and_animates_the_lid() {
         assert_eq!(
             h.take(
                 1,
-                (Name::Hotbarcontainer, 0, net),
-                (Name::Armorcontainer, 0, 0)
+                (Name::HotbarContainer, 0, net),
+                (Name::ArmorContainer, 0, 0)
             ),
-            Status::Failedtovalidatedstslot
+            Status::FailedToValidateDstSlot
         );
         assert_eq!(
             h.take(
                 12,
-                (Name::Hotbarcontainer, 0, net),
-                (Name::Levelentitycontainer, 3, 0)
+                (Name::HotbarContainer, 0, net),
+                (Name::LevelEntityContainer, 3, 0)
             ),
             Status::Success
         );
@@ -409,8 +409,8 @@ fn double_chest_pairs_with_the_existing_chest_as_lead_and_unpairs_on_break() {
         assert_eq!(
             h.take(
                 5,
-                (Name::Hotbarcontainer, 0, net),
-                (Name::Levelentitycontainer, 30, 0)
+                (Name::HotbarContainer, 0, net),
+                (Name::LevelEntityContainer, 30, 0)
             ),
             Status::Success
         );
@@ -456,17 +456,17 @@ fn barrel_flips_open_bit_and_uses_its_own_container_name() {
         assert_eq!(
             h.take(
                 3,
-                (Name::Hotbarcontainer, 0, net),
-                (Name::Levelentitycontainer, 0, 0)
+                (Name::HotbarContainer, 0, net),
+                (Name::LevelEntityContainer, 0, 0)
             ),
-            Status::Failedtovalidatedstslot,
+            Status::FailedToValidateDstSlot,
             "a barrel window has no level-entity container"
         );
         assert_eq!(
             h.take(
                 3,
-                (Name::Hotbarcontainer, 0, net),
-                (Name::Barrelcontainer, 26, 0)
+                (Name::HotbarContainer, 0, net),
+                (Name::BarrelContainer, 26, 0)
             ),
             Status::Success
         );
@@ -493,8 +493,8 @@ fn ender_chest_shows_and_keeps_the_players_own_inventory() {
         assert_eq!(
             h.take(
                 2,
-                (Name::Hotbarcontainer, 0, net),
-                (Name::Levelentitycontainer, 26, 0)
+                (Name::HotbarContainer, 0, net),
+                (Name::LevelEntityContainer, 26, 0)
             ),
             Status::Success
         );
@@ -525,34 +525,34 @@ fn furnace_smelts_with_bds_timing_swaps_lit_state_and_pays_xp_on_take() {
         assert_eq!(
             h.take(
                 1,
-                (Name::Hotbarcontainer, 1, coal),
-                (Name::Furnaceingredientcontainer, 1, 0)
+                (Name::HotbarContainer, 1, coal),
+                (Name::FurnaceIngredientContainer, 1, 0)
             ),
-            Status::Failedtovalidatedstslot,
+            Status::FailedToValidateDstSlot,
             "slot 0 is the ingredient container's only slot"
         );
         assert_eq!(
             h.take(
                 2,
-                (Name::Hotbarcontainer, 0, ore),
-                (Name::Furnacefuelcontainer, 1, 0)
+                (Name::HotbarContainer, 0, ore),
+                (Name::FurnaceFuelContainer, 1, 0)
             ),
-            Status::Cannotplaceitem,
+            Status::CannotPlaceItem,
             "raw iron is not fuel"
         );
         assert_eq!(
             h.take(
                 2,
-                (Name::Hotbarcontainer, 0, ore),
-                (Name::Furnaceingredientcontainer, 0, 0)
+                (Name::HotbarContainer, 0, ore),
+                (Name::FurnaceIngredientContainer, 0, 0)
             ),
             Status::Success
         );
         assert_eq!(
             h.take(
                 1,
-                (Name::Hotbarcontainer, 1, coal),
-                (Name::Furnacefuelcontainer, 1, 0)
+                (Name::HotbarContainer, 1, coal),
+                (Name::FurnaceFuelContainer, 1, 0)
             ),
             Status::Success
         );
@@ -608,8 +608,8 @@ fn furnace_smelts_with_bds_timing_swaps_lit_state_and_pays_xp_on_take() {
         assert_eq!(
             h.take(
                 1,
-                (Name::Furnaceresultcontainer, 2, net),
-                (Name::Hotbarcontainer, 5, 0)
+                (Name::FurnaceResultContainer, 2, net),
+                (Name::HotbarContainer, 5, 0)
             ),
             Status::Success
         );

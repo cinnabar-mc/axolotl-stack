@@ -230,7 +230,7 @@ fn an_account_plays_once_whatever_door_it_takes() {
         let _first = net.login(v6, "Twice", account);
         let (first, _stays) = net.joined().await;
         let again = net.refused(v4, "Twice", account).await;
-        assert_eq!(reason(again), Reason::Loggedinotherlocation);
+        assert_eq!(reason(again), Reason::LoggedInOtherLocation);
         // Somebody else plays with it, in one list and under a number of its own.
         let _other = net.login(v4, "Other", uuid::Uuid::new_v4());
         let (other, _stays_too) = net.joined().await;
@@ -251,7 +251,7 @@ fn a_server_for_signed_in_players_is_one_at_every_door() {
         let mut careless = net(online, |listener| listener.online_mode = false).await;
         for door in careless.doors.clone() {
             let refused = careless.refused(door, "Nobody", uuid::Uuid::new_v4()).await;
-            assert_eq!(reason(refused), Reason::Notauthenticated);
+            assert_eq!(reason(refused), Reason::NotAuthenticated);
         }
     });
 }
@@ -273,7 +273,7 @@ fn nethernet_players_meet_the_same_limits() {
         let _first = net.login(door, "First", account);
         let (first, _stays) = net.joined().await;
         let again = net.refused(door, "First", account).await;
-        assert_eq!(reason(again), Reason::Loggedinotherlocation);
+        assert_eq!(reason(again), Reason::LoggedInOtherLocation);
         // The refused one gives its place back when its connection is gone.
         let gate = net.state.connection_gate.clone();
         let free = tokio::time::timeout(TIMEOUT, gate.acquire());
@@ -299,7 +299,7 @@ fn nethernet_logins_are_proven_as_well() {
         let mut careless = net(online, |listener| listener.online_mode = false).await;
         let door = careless.doors[0];
         let refused = careless.refused(door, "Nobody", uuid::Uuid::new_v4()).await;
-        assert_eq!(reason(refused), Reason::Notauthenticated);
+        assert_eq!(reason(refused), Reason::NotAuthenticated);
         // An offer nobody signed gets no connection.
         assert!(dial(door, None).await.is_err());
         assert_eq!(careless.state.sessions.load(Ordering::Relaxed), 1);
@@ -396,7 +396,7 @@ fn the_local_network_has_to_sign_in_as_well() {
         else {
             panic!("refused without a word");
         };
-        assert_eq!(told.reason, Reason::Notauthenticated);
+        assert_eq!(told.reason, Reason::NotAuthenticated);
         assert!(
             told.message
                 .as_deref()

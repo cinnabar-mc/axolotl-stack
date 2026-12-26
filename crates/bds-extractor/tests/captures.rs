@@ -108,6 +108,10 @@ fn committed_fixtures_match_manifests_and_round_trip() {
 
 /// What BDS 1.26.71 sends a joining player, as it sent it: the proof of the layouts of
 /// protocol 2259, which the recordings of 1.26.51 cannot give.
+///
+/// The `Wire conformance` workflow runs this in place of protocolgen's comparison with
+/// gophertunnel, whose pin (1.26.60, protocol 2225) cannot check 2259. Known gap until it
+/// can: only packets that were recorded are proven, no layout beyond them.
 #[test]
 fn packets_of_1_26_71_round_trip() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("captures/1.26.71");

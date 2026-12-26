@@ -318,8 +318,8 @@ fn seen(packets: &[McpePacketData], runtime_id: u64) -> Seen {
             McpePacketData::AnimatePacket(animate) => out.feedback.push(format!(
                 "animate {} {}",
                 match animate.action {
-                    jolyne::valentine::types::EnumsAnimatePacketPayloadAction::Criticalhit => 4,
-                    jolyne::valentine::types::EnumsAnimatePacketPayloadAction::Magiccriticalhit =>
+                    jolyne::valentine::types::EnumsAnimatePacketPayloadAction::CriticalHit => 4,
+                    jolyne::valentine::types::EnumsAnimatePacketPayloadAction::MagicCriticalHit =>
                         5,
                     _ => -1,
                 },
@@ -719,7 +719,7 @@ fn sprint_then(steps: &[&str]) -> Vec<[f32; 3]> {
         input(
             HOME,
             true,
-            &[Flag::Up, Flag::Startsprinting, Flag::Sprinting],
+            &[Flag::Up, Flag::StartSprinting, Flag::Sprinting],
         ),
     );
     h.tick();
@@ -742,7 +742,7 @@ fn sprint_then(steps: &[&str]) -> Vec<[f32; 3]> {
                 let attack = attack_packet(&mut h, player, VIEWER);
                 route_from(&mut h, SESSION, attack);
             }
-            "stop" => route_from(&mut h, SESSION, input(HOME, false, &[Flag::Stopsprinting])),
+            "stop" => route_from(&mut h, SESSION, input(HOME, false, &[Flag::StopSprinting])),
             other => panic!("{other}"),
         }
     }

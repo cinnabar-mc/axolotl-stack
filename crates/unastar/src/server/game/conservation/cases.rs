@@ -78,9 +78,9 @@ impl Room {
         let slots = self.slots(seat);
         let chest = slots
             .iter()
-            .find(|slot| slot.name == Name::Levelentitycontainer);
+            .find(|slot| slot.name == Name::LevelEntityContainer);
         let free = slots.iter().find(|slot| {
-            slot.name == Name::Combinedhotbarandinventorycontainer && slot.stack.is_empty()
+            slot.name == Name::CombinedHotbarAndInventoryContainer && slot.stack.is_empty()
         });
         (chest.unwrap().clone(), free.unwrap().clone())
     }
@@ -122,7 +122,7 @@ fn a_request_into_the_window_of_an_unloaded_chest_stops_nothing() {
         room.open_it(0);
         room.equip(0, "minecraft:gold_ingot", 12);
         let ours = room.slots(0)[0].clone();
-        let chest = slot(Name::Levelentitycontainer, 0, 0);
+        let chest = slot(Name::LevelEntityContainer, 0, 0);
         room.world()
             .resource_mut::<ChunkManager>()
             .remove_by_coords(0, 0);
@@ -343,8 +343,8 @@ fn a_player_that_leaves_with_a_window_open_keeps_what_was_in_it() {
         room.tick();
         assert_eq!(room.screen(0), ScreenKind::Workbench);
         let ours = room.slots(0)[0].clone();
-        let cell = |index| slot(Name::Craftinginputcontainer, index, 0);
-        let cursor = slot(Name::Cursorcontainer, 0, 0);
+        let cell = |index| slot(Name::CraftingInputContainer, index, 0);
+        let cursor = slot(Name::CursorContainer, 0, 0);
         room.request(0, &[], |_| {
             vec![
                 take(3, ours.info(), cell(32)),
@@ -439,12 +439,12 @@ impl Room {
         let ui = &self.world().get::<PlayerUi>(player).unwrap().0;
         let stack = ui.item(from).unwrap().clone();
         let name = if from == 0 {
-            Name::Cursorcontainer
+            Name::CursorContainer
         } else {
-            Name::Craftinginputcontainer
+            Name::CraftingInputContainer
         };
         let source = slot(name, from as u8, stack.net_id);
-        let target = slot(Name::Combinedhotbarandinventorycontainer, to, 0);
+        let target = slot(Name::CombinedHotbarAndInventoryContainer, to, 0);
         self.request(0, &[], |_| vec![take(stack.count.max(1), source, target)]);
         self.tick();
     }
@@ -601,10 +601,10 @@ fn a_client_disconnected_for_an_amount_loses_nothing() {
     for amount in [0, 65, 152] {
         in_room(1, 27, move |room| {
             room.leave_gold_in_screens();
-            let gold = slot(Name::Craftinginputcontainer, 36, 0);
+            let gold = slot(Name::CraftingInputContainer, 36, 0);
             let packet = jolyne::valentine::ItemStackRequestPacket {
                 requests: vec![jolyne::valentine::ItemStackRequestPacketDataRequestData {
-                    actions: vec![take(amount, gold, slot(Name::Hotbarcontainer, 0, 0))],
+                    actions: vec![take(amount, gold, slot(Name::HotbarContainer, 0, 0))],
                     ..Default::default()
                 }],
             };

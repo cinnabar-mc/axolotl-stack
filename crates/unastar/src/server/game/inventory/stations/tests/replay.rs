@@ -429,7 +429,7 @@ fn anvil_answers_like_bds() {
     let refused = seen
         .statuses
         .iter()
-        .filter(|status| **status == Status::Invalidcraftresult);
+        .filter(|status| **status == Status::InvalidCraftResult);
     assert_eq!(refused.count(), 1);
     assert_eq!(seen.anvil_events, [ANVIL_USED; 13]);
 }
@@ -527,7 +527,7 @@ fn enchanting_table_answers_like_bds() {
         assert_eq!(seen.levels(), [3, 1]);
         assert!(
             seen.statuses
-                .contains(&Status::Insufficientplayerleveltoenchant)
+                .contains(&Status::InsufficientPlayerLevelToEnchant)
         );
         // The enchanted sword and book, resent with their enchantments.
         assert!(seen.compared_resends > 0, "{seen:?}");
@@ -549,7 +549,7 @@ fn stonecutter_loom_and_cartography_table_answer_like_bds() {
     let refused = seen
         .statuses
         .iter()
-        .filter(|status| **status == Status::Invalidcraftresult);
+        .filter(|status| **status == Status::InvalidCraftResult);
     assert_eq!(refused.count(), 9);
 }
 

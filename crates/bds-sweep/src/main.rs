@@ -516,70 +516,69 @@ fn input_flag(name: &str) -> Option<EnumsPlayerAuthInputPacketPayloadInputData> 
     Some(match name.to_ascii_lowercase().as_str() {
         "ascend" => Ascend,
         "descend" => Descend,
-        "northjump" => Northjump,
-        "jumpdown" => Jumpdown,
-        "sprintdown" => Sprintdown,
-        "changeheight" => Changeheight,
+        "northjump" => NorthJump,
+        "jumpdown" => JumpDown,
+        "sprintdown" => SprintDown,
+        "changeheight" => ChangeHeight,
         "jumping" => Jumping,
-        "autojumpinginwater" => Autojumpinginwater,
+        "autojumpinginwater" => AutoJumpingInWater,
         "sneaking" => Sneaking,
-        "sneakdown" => Sneakdown,
+        "sneakdown" => SneakDown,
         "up" => Up,
         "down" => Down,
         "left" => Left,
         "right" => Right,
-        "upleft" => Upleft,
-        "upright" => Upright,
-        "wantup" => Wantup,
-        "wantdown" => Wantdown,
-        "wantdownslow" => Wantdownslow,
-        "wantupslow" => Wantupslow,
+        "upleft" => UpLeft,
+        "upright" => UpRight,
+        "wantup" => WantUp,
+        "wantdown" => WantDown,
+        "wantdownslow" => WantDownSlow,
+        "wantupslow" => WantUpSlow,
         "sprinting" => Sprinting,
-        "ascendblock" => Ascendblock,
-        "descendblock" => Descendblock,
-        "sneaktoggledown" => Sneaktoggledown,
-        "persistsneak" => Persistsneak,
-        "startsprinting" => Startsprinting,
-        "stopsprinting" => Stopsprinting,
-        "startsneaking" => Startsneaking,
-        "stopsneaking" => Stopsneaking,
-        "startswimming" => Startswimming,
-        "stopswimming" => Stopswimming,
-        "startjumping" => Startjumping,
-        "startgliding" => Startgliding,
-        "stopgliding" => Stopgliding,
-        "performiteminteraction" => Performiteminteraction,
-        "performblockactions" => Performblockactions,
-        "performitemstackrequest" => Performitemstackrequest,
-        "handledteleport" => Handledteleport,
+        "ascendblock" => AscendBlock,
+        "descendblock" => DescendBlock,
+        "sneaktoggledown" => SneakToggleDown,
+        "persistsneak" => PersistSneak,
+        "startsprinting" => StartSprinting,
+        "stopsprinting" => StopSprinting,
+        "startsneaking" => StartSneaking,
+        "stopsneaking" => StopSneaking,
+        "startswimming" => StartSwimming,
+        "stopswimming" => StopSwimming,
+        "startjumping" => StartJumping,
+        "startgliding" => StartGliding,
+        "stopgliding" => StopGliding,
+        "performiteminteraction" => PerformItemInteraction,
+        "performblockactions" => PerformBlockActions,
+        "performitemstackrequest" => PerformItemStackRequest,
+        "handledteleport" => HandledTeleport,
         "emoting" => Emoting,
-        "missedswing" => Missedswing,
-        "startcrawling" => Startcrawling,
-        "stopcrawling" => Stopcrawling,
-        "startflying" => Startflying,
-        "stopflying" => Stopflying,
-        "clientackserverdata" => Clientackserverdata,
-        "isinclientpredictedvehicle" => Isinclientpredictedvehicle,
-        "paddlingleft" => Paddlingleft,
-        "paddlingright" => Paddlingright,
-        "blockbreakingdelayenabled" => Blockbreakingdelayenabled,
-        "horizontalcollision" => Horizontalcollision,
-        "verticalcollision" => Verticalcollision,
-        "downleft" => Downleft,
-        "downright" => Downright,
-        "startusingitem" => Startusingitem,
-        "iscamerarelativemovementenabled" => Iscamerarelativemovementenabled,
-        "isrotcontrolledbymovedirection" => Isrotcontrolledbymovedirection,
-        "startspinattack" => Startspinattack,
-        "stopspinattack" => Stopspinattack,
-        "ishotbaronlytouch" => Ishotbaronlytouch,
-        "jumpreleasedraw" => Jumpreleasedraw,
-        "jumppressedraw" => Jumppressedraw,
-        "jumpcurrentraw" => Jumpcurrentraw,
-        "sneakreleasedraw" => Sneakreleasedraw,
-        "sneakpressedraw" => Sneakpressedraw,
-        "sneakcurrentraw" => Sneakcurrentraw,
-        "internalupdate" => Internalupdate,
+        "missedswing" => MissedSwing,
+        "startcrawling" => StartCrawling,
+        "stopcrawling" => StopCrawling,
+        "startflying" => StartFlying,
+        "stopflying" => StopFlying,
+        "clientackserverdata" => ClientAckServerData,
+        "isinclientpredictedvehicle" => IsInClientPredictedVehicle,
+        "paddlingleft" => PaddlingLeft,
+        "paddlingright" => PaddlingRight,
+        "blockbreakingdelayenabled" => BlockBreakingDelayEnabled,
+        "horizontalcollision" => HorizontalCollision,
+        "verticalcollision" => VerticalCollision,
+        "downleft" => DownLeft,
+        "downright" => DownRight,
+        "startusingitem" => StartUsingItem,
+        "iscamerarelativemovementenabled" => IsCameraRelativeMovementEnabled,
+        "isrotcontrolledbymovedirection" => IsRotControlledByMoveDirection,
+        "startspinattack" => StartSpinAttack,
+        "stopspinattack" => StopSpinAttack,
+        "ishotbaronlytouch" => IsHotbarOnlyTouch,
+        "jumpreleasedraw" => JumpReleasedRaw,
+        "jumppressedraw" => JumpPressedRaw,
+        "jumpcurrentraw" => JumpCurrentRaw,
+        "sneakreleasedraw" => SneakReleasedRaw,
+        "sneakpressedraw" => SneakPressedRaw,
+        "sneakcurrentraw" => SneakCurrentRaw,
         _ => return None,
     })
 }
@@ -998,13 +997,13 @@ fn parse_order(text: &str) -> Option<Order> {
         "action" => {
             use EnumsPlayerActionType::*;
             let action = match words.next()? {
-                "start" => Startdestroyblock,
-                "continue" => Continuedestroyblock,
-                "crack" => Crackblock,
-                "predict" => Predictdestroyblock,
-                "abort" => Abortdestroyblock,
-                "stop" => Stopdestroyblock,
-                "creative-destroy" => Creativedestroyblock,
+                "start" => StartDestroyBlock,
+                "continue" => ContinueDestroyBlock,
+                "crack" => CrackBlock,
+                "predict" => PredictDestroyBlock,
+                "abort" => AbortDestroyBlock,
+                "stop" => StopDestroyBlock,
+                "creative-destroy" => CreativeDestroyBlock,
                 _ => return None,
             };
             let values = numbers(words, 4)?;
@@ -1362,29 +1361,29 @@ fn key_flags(
         (forward < 0.0, Flag::Down),
         (strafe > 0.0, Flag::Left),
         (strafe < 0.0, Flag::Right),
-        (forward > 0.0 && strafe > 0.0, Flag::Upleft),
-        (forward > 0.0 && strafe < 0.0, Flag::Upright),
-        (forward < 0.0 && strafe > 0.0, Flag::Downleft),
-        (forward < 0.0 && strafe < 0.0, Flag::Downright),
-        (controls.sprint, Flag::Sprintdown),
+        (forward > 0.0 && strafe > 0.0, Flag::UpLeft),
+        (forward > 0.0 && strafe < 0.0, Flag::UpRight),
+        (forward < 0.0 && strafe > 0.0, Flag::DownLeft),
+        (forward < 0.0 && strafe < 0.0, Flag::DownRight),
+        (controls.sprint, Flag::SprintDown),
         (sprinting, Flag::Sprinting),
-        (sprinting && !was_sprinting, Flag::Startsprinting),
-        (!sprinting && was_sprinting, Flag::Stopsprinting),
-        (controls.sneak, Flag::Sneakdown),
-        (controls.sneak, Flag::Sneakcurrentraw),
+        (sprinting && !was_sprinting, Flag::StartSprinting),
+        (!sprinting && was_sprinting, Flag::StopSprinting),
+        (controls.sneak, Flag::SneakDown),
+        (controls.sneak, Flag::SneakCurrentRaw),
         (controls.sneak, Flag::Sneaking),
-        (controls.sneak && !previous.sneak, Flag::Startsneaking),
-        (controls.sneak && !previous.sneak, Flag::Sneakpressedraw),
-        (!controls.sneak && previous.sneak, Flag::Stopsneaking),
-        (!controls.sneak && previous.sneak, Flag::Sneakreleasedraw),
-        (glide, Flag::Startgliding),
-        (controls.jump, Flag::Jumpdown),
+        (controls.sneak && !previous.sneak, Flag::StartSneaking),
+        (controls.sneak && !previous.sneak, Flag::SneakPressedRaw),
+        (!controls.sneak && previous.sneak, Flag::StopSneaking),
+        (!controls.sneak && previous.sneak, Flag::SneakReleasedRaw),
+        (glide, Flag::StartGliding),
+        (controls.jump, Flag::JumpDown),
         (controls.jump, Flag::Jumping),
-        (controls.jump, Flag::Jumpcurrentraw),
-        (controls.jump && !previous.jump, Flag::Jumppressedraw),
-        (!controls.jump && previous.jump, Flag::Jumpreleasedraw),
-        (controls.jump && !previous.jump, Flag::Startjumping),
-        (teleported, Flag::Handledteleport),
+        (controls.jump, Flag::JumpCurrentRaw),
+        (controls.jump && !previous.jump, Flag::JumpPressedRaw),
+        (!controls.jump && previous.jump, Flag::JumpReleasedRaw),
+        (controls.jump && !previous.jump, Flag::StartJumping),
+        (teleported, Flag::HandledTeleport),
     ]
     .into_iter()
     .filter_map(|(on, flag)| on.then_some(flag))
@@ -1622,34 +1621,34 @@ fn movement_flags(
         (forward < 0.0, Flag::Down),
         (strafe > 0.0, Flag::Left),
         (strafe < 0.0, Flag::Right),
-        (forward > 0.0 && strafe > 0.0, Flag::Upleft),
-        (forward > 0.0 && strafe < 0.0, Flag::Upright),
-        (forward < 0.0 && strafe > 0.0, Flag::Downleft),
-        (forward < 0.0 && strafe < 0.0, Flag::Downright),
-        (controls.sprint, Flag::Sprintdown),
+        (forward > 0.0 && strafe > 0.0, Flag::UpLeft),
+        (forward > 0.0 && strafe < 0.0, Flag::UpRight),
+        (forward < 0.0 && strafe > 0.0, Flag::DownLeft),
+        (forward < 0.0 && strafe < 0.0, Flag::DownRight),
+        (controls.sprint, Flag::SprintDown),
         (body.sprinting, Flag::Sprinting),
-        (changes.started_sprinting, Flag::Startsprinting),
-        (changes.stopped_sprinting, Flag::Stopsprinting),
-        (controls.sneak, Flag::Sneakdown),
-        (controls.sneak, Flag::Sneakcurrentraw),
+        (changes.started_sprinting, Flag::StartSprinting),
+        (changes.stopped_sprinting, Flag::StopSprinting),
+        (controls.sneak, Flag::SneakDown),
+        (controls.sneak, Flag::SneakCurrentRaw),
         (body.sneaking, Flag::Sneaking),
-        (changes.started_sneaking, Flag::Startsneaking),
-        (changes.started_sneaking, Flag::Sneakpressedraw),
-        (changes.stopped_sneaking, Flag::Stopsneaking),
-        (changes.stopped_sneaking, Flag::Sneakreleasedraw),
-        (changes.started_swimming, Flag::Startswimming),
-        (changes.stopped_swimming, Flag::Stopswimming),
-        (changes.started_gliding, Flag::Startgliding),
-        (changes.stopped_gliding, Flag::Stopgliding),
-        (controls.jump, Flag::Jumpdown),
+        (changes.started_sneaking, Flag::StartSneaking),
+        (changes.started_sneaking, Flag::SneakPressedRaw),
+        (changes.stopped_sneaking, Flag::StopSneaking),
+        (changes.stopped_sneaking, Flag::SneakReleasedRaw),
+        (changes.started_swimming, Flag::StartSwimming),
+        (changes.stopped_swimming, Flag::StopSwimming),
+        (changes.started_gliding, Flag::StartGliding),
+        (changes.stopped_gliding, Flag::StopGliding),
+        (controls.jump, Flag::JumpDown),
         (controls.jump, Flag::Jumping),
-        (controls.jump, Flag::Jumpcurrentraw),
-        (controls.jump && !jump_was_held, Flag::Jumppressedraw),
-        (!controls.jump && jump_was_held, Flag::Jumpreleasedraw),
-        (changes.jumped, Flag::Startjumping),
-        (body.vertical_collision, Flag::Verticalcollision),
-        (body.horizontal_collision, Flag::Horizontalcollision),
-        (teleported, Flag::Handledteleport),
+        (controls.jump, Flag::JumpCurrentRaw),
+        (controls.jump && !jump_was_held, Flag::JumpPressedRaw),
+        (!controls.jump && jump_was_held, Flag::JumpReleasedRaw),
+        (changes.jumped, Flag::StartJumping),
+        (body.vertical_collision, Flag::VerticalCollision),
+        (body.horizontal_collision, Flag::HorizontalCollision),
+        (teleported, Flag::HandledTeleport),
     ]
     .into_iter()
     .filter_map(|(on, flag)| on.then_some(flag))
@@ -2153,6 +2152,7 @@ impl Player {
                     slot: i32::from(self.selected_slot),
                     item: self.held_stack(),
                     from_position: self.position(),
+                    hand: EnumsHandSlot::Mainhand,
                 },
             ),
             ..Default::default()
@@ -2168,6 +2168,7 @@ impl Player {
             },
             data: 0.0,
             swing_source: Some("attack".into()),
+            hand: EnumsHandSlot::Mainhand,
         })
     }
 
@@ -2880,8 +2881,8 @@ impl Player {
             // A walk reports its own keys and ground contact.
             Some((walk, _)) => [
                 (walk.forward, Flag::Up),
-                (walk.grounded, Flag::Verticalcollision),
-                (teleported, Flag::Handledteleport),
+                (walk.grounded, Flag::VerticalCollision),
+                (teleported, Flag::HandledTeleport),
             ]
             .into_iter()
             .filter_map(|(on, flag)| on.then_some(flag))
@@ -2899,7 +2900,7 @@ impl Player {
             if flags == Some(FlagSource::Held)
                 && matches!(
                     flag,
-                    Flag::Sprinting | Flag::Startsprinting | Flag::Stopsprinting
+                    Flag::Sprinting | Flag::StartSprinting | Flag::StopSprinting
                 )
             {
                 continue;
@@ -2954,7 +2955,7 @@ impl Player {
         let mut position = self.position();
         let [mut vx, mut vy, mut vz] = self.body.velocity;
         if let Some(claim) = &claim {
-            input_data.push(Flag::Isinclientpredictedvehicle);
+            input_data.push(Flag::IsInClientPredictedVehicle);
             let [x, y, z] = claim.position;
             position = Vec3 { x, y, z };
             [vx, vy, vz] = claim.moved;
@@ -3951,7 +3952,7 @@ mod tests {
         let flags = |packets: Vec<McpePacket>| match &packets[0].data {
             McpePacketData::PlayerAuthInputPacket(input) => (
                 input.position.x,
-                input.input_data.contains(&Flag::Handledteleport),
+                input.input_data.contains(&Flag::HandledTeleport),
             ),
             other => panic!("not an input: {other:?}"),
         };
@@ -4464,7 +4465,7 @@ there"
         };
         assert_eq!(
             parse_order(&tellraw("press startsneaking sneaking")),
-            Some(Order::Press(vec![Flag::Startsneaking, Flag::Sneaking]))
+            Some(Order::Press(vec![Flag::StartSneaking, Flag::Sneaking]))
         );
         assert_eq!(
             parse_order(&tellraw("hold sprinting")),
@@ -4558,17 +4559,17 @@ there"
         };
         player.order(Order::Hold(vec![Flag::Sneaking])).unwrap();
         player
-            .order(Order::Press(vec![Flag::Startsneaking]))
+            .order(Order::Press(vec![Flag::StartSneaking]))
             .unwrap();
-        assert_eq!(flags(&mut player), [Flag::Sneaking, Flag::Startsneaking]);
+        assert_eq!(flags(&mut player), [Flag::Sneaking, Flag::StartSneaking]);
         assert_eq!(flags(&mut player), [Flag::Sneaking]);
         player
             .order(Order::ReleaseFlags(vec![Flag::Sneaking]))
             .unwrap();
         player
-            .order(Order::Press(vec![Flag::Stopsneaking]))
+            .order(Order::Press(vec![Flag::StopSneaking]))
             .unwrap();
-        assert_eq!(flags(&mut player), [Flag::Stopsneaking]);
+        assert_eq!(flags(&mut player), [Flag::StopSneaking]);
         assert!(flags(&mut player).is_empty());
     }
 
@@ -4906,10 +4907,10 @@ there"
         assert_eq!(
             kinds,
             [
-                vec![Startdestroyblock],
-                vec![Continuedestroyblock],
-                vec![Continuedestroyblock],
-                vec![Predictdestroyblock],
+                vec![StartDestroyBlock],
+                vec![ContinueDestroyBlock],
+                vec![ContinueDestroyBlock],
+                vec![PredictDestroyBlock],
                 vec![],
             ]
         );
@@ -4998,7 +4999,7 @@ there"
             ),
             (
                 "bds-sweep:flags startgliding,Jumpdown",
-                Order::Press(vec![Flag::Startgliding, Flag::Jumpdown]),
+                Order::Press(vec![Flag::StartGliding, Flag::JumpDown]),
             ),
             ("bds-sweep:held-flags none", Order::HeldFlags(Vec::new())),
             (
@@ -5046,16 +5047,16 @@ there"
             EnumsItemUseInventoryTransactionActionType::Use
         );
         assert!(
-            input(&mut p).input_data.contains(&Flag::Startusingitem),
+            input(&mut p).input_data.contains(&Flag::StartUsingItem),
             "the next input starts using the item"
         );
         assert!(
-            !input(&mut p).input_data.contains(&Flag::Startusingitem),
+            !input(&mut p).input_data.contains(&Flag::StartUsingItem),
             "pressed flags last one input"
         );
         p.order(Order::JabInput).unwrap();
         let packed = input(&mut p);
-        assert!(packed.input_data.contains(&Flag::Performiteminteraction));
+        assert!(packed.input_data.contains(&Flag::PerformItemInteraction));
         assert_eq!(
             packed
                 .item_use_transaction
@@ -5125,7 +5126,7 @@ there"
         let still = input(&mut player);
         assert_eq!(still.position.y, -60.0 + 1.620_01);
         assert_eq!(still.pos_delta.y, -0.0784);
-        assert_eq!(still.input_data, [Flag::Verticalcollision]);
+        assert_eq!(still.input_data, [Flag::VerticalCollision]);
         player
             .order(Order::Move {
                 forward: 1.0,
@@ -5138,12 +5139,12 @@ there"
             first.input_data,
             [
                 Flag::Up,
-                Flag::Sneakdown,
-                Flag::Sneakcurrentraw,
+                Flag::SneakDown,
+                Flag::SneakCurrentRaw,
                 Flag::Sneaking,
-                Flag::Startsneaking,
-                Flag::Sneakpressedraw,
-                Flag::Verticalcollision
+                Flag::StartSneaking,
+                Flag::SneakPressedRaw,
+                Flag::VerticalCollision
             ]
         );
         // The keys as pressed: BDS applies the sneak's 0.3 itself.
@@ -5179,14 +5180,14 @@ there"
         let rest = input(&mut player);
         assert_eq!(rest.position.y, -40.0 + 1.620_01);
         assert_eq!(rest.pos_delta.y, 0.0);
-        assert!(rest.input_data.contains(&Flag::Handledteleport));
+        assert!(rest.input_data.contains(&Flag::HandledTeleport));
         // Then it falls.
         let next = input(&mut player);
         assert_eq!(next.position.y, -40.0 + 1.620_01);
         assert_eq!(next.pos_delta.y, -0.0784);
         let falling = input(&mut player);
         assert!(falling.position.y < -40.0 + 1.620_01);
-        assert!(!falling.input_data.contains(&Flag::Handledteleport));
+        assert!(!falling.input_data.contains(&Flag::HandledTeleport));
     }
 
     #[test]
