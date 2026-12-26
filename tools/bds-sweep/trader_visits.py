@@ -1,6 +1,6 @@
 """When a world sends its wandering trader, and what its record holds after each look (session M13, "Sent by the world").
 
-    python tools/bds-sweep/trader_visits.py --out FILE [--looks DAYS,COMING,ONLINE,TIMES_...] [--stay SECONDS] [--ahead TICKS] [--near bell|bed|home|village|'far bell']
+    python tools/bds-sweep/trader_visits.py --out FILE [--looks DAYS,COMING,ONLINE,TIMES_...] [--stay SECONDS] [--ahead TICKS] [--near bell|bed|home|village|'far bell'] [--second SECONDS]
     python tools/bds-sweep/trader_visits.py --out FILE --commit     writes crates/unastar-data/data/measured/technical/trader_visits.json
 
 A world looks for a trader once in 24,000 ticks. Its record `schedulerWT` says when (`nextWTSpawnCheckTick`), how many days it counted (`daysSinceLastWTSpawn`) and
@@ -114,12 +114,39 @@ def look(base: Path, world: Path, log: Path, days: int, coming: int, online: int
     return {'days': days, 'coming': coming, 'online': online, **({'ahead': ahead} if ahead != AHEAD else {}), **seen, 'after': after, 'played': le_nbt.get(level_data.read_level_dat(world / 'level.dat')[1], 'currentTick')[1] - now}
 
 
+def second(world: Path, log: Path, stay: float) -> dict:
+    """The same world once more, with a trader in it and another one announced whose look is far off: who is there, second by second."""
+    now = le_nbt.get(level_data.read_level_dat(world / 'level.dat')[1], 'currentTick')[1]
+    kind, fields = le_nbt.read(leveldb_read.read_db(world / 'db')[KEY])[1]
+    changed = {'daysSinceLastWTSpawn': (le_nbt.INT, 3), 'isSpawningWT': (le_nbt.BYTE, 1), 'nextWTSpawnCheckTick': (le_nbt.LONG, now + 200_000)}
+    leveldb_append.write(world / 'db', {KEY: le_nbt.write('', (kind, [(name, changed.get(name, tag)) for name, tag in fields]))})
+    before = record(world)
+
+    def act(bds: bds_runtime.Bds) -> list:
+        started, rows = time.monotonic(), []
+        while time.monotonic() - started < stay:
+            there = [len(places(bds, 'wandering_trader')), len(places(bds, 'trader_llama'))]
+            if not rows or rows[-1][1:] != there:
+                rows.append([round(time.monotonic() - started, 1), *there])
+            time.sleep(0.5)
+        return rows
+
+    rows = session(world, log, act, True)
+    after = record(world)
+    for one in (before, after):
+        one['nextWTSpawnCheckTick'] -= now
+    ids = sorted((actor['identifier'][10:], actor['UniqueID']) for key, value in leveldb_read.read_db(world / 'db').items() if key.startswith(b'actorprefix')
+                 and (actor := le_nbt.plain(le_nbt.read(value)[1]))['identifier'] in ('minecraft:wandering_trader', 'minecraft:trader_llama'))
+    return {'record before': before, 'seconds, traders, llamas': rows, 'record after': after, 'saved then': ids}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--looks', default=LOOKS)
     parser.add_argument('--stay', type=float, default=0)
     parser.add_argument('--commit', action='store_true')
+    parser.add_argument('--second', type=float, default=0, help='with a trader there: announce another one and watch for so many seconds')
     parser.add_argument('--ahead', type=int, default=AHEAD, help='ticks to the next look')
     parser.add_argument('--near', choices=NEAR, default='')
     args = parser.parse_args()
@@ -150,8 +177,10 @@ def main() -> None:
         done = [json.loads(line) for line in args.out.read_text(encoding='utf-8').splitlines()] if args.out.exists() else []
         for text in re.split(r'[ _]', args.looks):
             days, coming, online, times = map(int, text.split(','))
-            for _ in range(times - sum((one['days'], one['coming'], one['online'], one.get('stay', 0), one.get('near', ''), one.get('ahead', AHEAD)) == (days, coming, online, args.stay, args.near, args.ahead) for one in done)):
+            for _ in range(times - sum((one['days'], one['coming'], one['online'], one.get('stay', 0), one.get('near', ''), one.get('ahead', AHEAD)) == (days, coming, online, args.stay, args.near, args.ahead) and bool(args.second) == ('second' in one) for one in done)):
                 row = look(base, world, log, days, coming, online, args.stay, args.near, args.ahead)
+                if args.second and row['traders']:
+                    row['second'] = second(world, log, args.second)
                 with args.out.open('a', encoding='utf-8') as out:
                     out.write(json.dumps(row) + '\n')
                 print(json.dumps(row), flush=True)
