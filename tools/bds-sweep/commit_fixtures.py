@@ -14,7 +14,10 @@ From a T1 capture (`capture.py`), replacing `member/` and `operator/`:
   `session.json` and the member `join-sequence.json`;
 * member join packets up to `PlayStatus(PlayerSpawn)`, except world payload
   and per-tick actor/world updates, at most `MAX_BYTES` each;
-* every operator `summons/*.bin` (one AddActor per summonable identifier).
+* every operator `summons/*.bin` (one AddActor per summonable identifier);
+* with `--definitions`, for a version whose data is still to be taken over: the
+  member join packets of `DEFINITIONS` that are larger than `MAX_BYTES`, into
+  `member/definitions/`.
 
 From a command session (`capture.py --commands`), replacing
 `operator-commands/`:
@@ -53,6 +56,7 @@ import bds_runtime  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 DEST = REPO / 'crates' / 'bds-extractor' / 'captures' / bds_runtime.VERSION
 MAX_BYTES = 128 * 1024
+DEFINITIONS = {'CraftingDataPacket', 'AvailableCommandsPacket', 'JigsawStructureDataPacket'}
 # World payload and per-tick world/actor traffic: depends on the terrain and
 # nearby mobs, not on the join contract.
 SKIP = {
@@ -107,7 +111,7 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def commit_t1(capture: Path) -> int:
+def commit_t1(capture: Path, definitions: bool) -> int:
     committed = []
 
     def copy(relative: str) -> None:
@@ -131,6 +135,14 @@ def commit_t1(capture: Path) -> int:
         if row['seq'] > spawn or row['packet'] in SKIP or row['bytes'] > MAX_BYTES:
             continue
         copy(f'member/join/{row["seq"]:05d}-{row["packet"]}.bin')
+    if definitions:
+        for row in sequence:
+            if row['packet'] in DEFINITIONS and row['bytes'] > MAX_BYTES:
+                name = f'{row["seq"]:05d}-{row["packet"]}.bin'
+                target = DEST / 'member' / 'definitions' / name
+                target.parent.mkdir(exist_ok=True)
+                shutil.copyfile(capture / 'member' / 'join' / name, target)
+                committed.append(f'member/definitions/{name}')
     for path in sorted((capture / 'operator' / 'summons').glob('*.bin')):
         copy(f'operator/summons/{path.name}')
 
@@ -367,6 +379,7 @@ def main() -> int:
     parser.add_argument('capture', nargs='?', type=Path)
     parser.add_argument('--commands', action='store_true',
                         help='commit the operator-commands session of a capture.py --commands capture')
+    parser.add_argument('--definitions', action='store_true', help='also the large definition packets of the join')
     args = parser.parse_args()
     if args.commands:
         if args.capture is None:
@@ -376,7 +389,7 @@ def main() -> int:
         capture = args.capture.resolve()
     else:
         capture = Path((bds_runtime.CAPTURES / 'latest.txt').read_text(encoding='utf-8').strip())
-    return commit_t1(capture)
+    return commit_t1(capture, args.definitions)
 
 
 if __name__ == '__main__':

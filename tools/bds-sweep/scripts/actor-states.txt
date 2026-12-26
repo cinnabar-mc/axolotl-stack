@@ -1,0 +1,37 @@
+# Actors in states whose flags are known: which bit of the flags each state sets.
+# Play it on two versions with `capture.py --commands` and compare with `actor_flags.py`.
+/gamerule domobspawning false
+/gamerule dodaylightcycle false
+/time set noon
+/weather clear
+/gamemode creative @s
+/tp @s 10 202 10
+!wait 4000
+/fill 0 199 0 20 199 20 glass
+/fill 0 200 0 20 203 20 air
+/tp @s 10 201 10
+/kill @e[type=!player]
+!wait 2000
+/summon cow 4 200 4 0 0 minecraft:entity_born baby
+/summon sheep 8 200 4 0 0 minecraft:entity_spawned sheared
+/event entity @e[type=sheep] minecraft:on_sheared
+/summon wolf 12 200 4 0 0 minecraft:entity_spawned tamed
+/event entity @e[type=wolf] minecraft:on_tame
+/summon camel 16 200 4 0 0 minecraft:entity_spawned sitting
+/event entity @e[type=camel] minecraft:start_sitting
+/summon pig 4 200 16 0 0 minecraft:entity_spawned invisible
+/effect @e[type=pig] invisibility 20
+/summon zombie 8 200 16 0 0 minecraft:as_adult burning
+!wait 3000
+/kill @e[type=zombie]
+/summon creeper 12 200 16 0 0 minecraft:become_charged powered
+/event entity @e[type=creeper] minecraft:start_exploding_forced
+!wait 1000
+/kill @e[type=!player]
+/effect @s resistance 100 255 true
+/effect @s instant_health 1 10 true
+/gamemode survival @s
+/summon pillager 10 200 17 180 0 minecraft:entity_spawned loading
+!wait 8000
+/gamemode creative @s
+/kill @e[type=!player]
