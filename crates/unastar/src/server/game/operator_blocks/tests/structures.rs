@@ -20,7 +20,10 @@ fn press(mode: EnumsStructureBlockType, name: &str) -> StructureBlockUpdatePacke
     StructureBlockUpdatePacket {
         block_position: block_pos(HERE),
         structure_data: StructureEditorData {
-            structure_name: name.into(),
+            structure_name: jolyne::valentine::types::BedrockSafetyRedactableString {
+                unredacted: name.into(),
+                redacted: None,
+            },
             structure_block_type: mode,
             structure_settings: StructureSettings {
                 structure_size: block_pos(IVec3::new(1, 1, 2)),
@@ -213,7 +216,7 @@ fn bad_edits_are_refused() {
             Refusal::BadValue,
         ),
         (
-            |p| p.structure_data.structure_name = "n".repeat(257).into(),
+            |p| p.structure_data.structure_name.unredacted = "n".repeat(257).into(),
             Refusal::BadValue,
         ),
         (
@@ -301,7 +304,10 @@ fn a_structures_contents_are_not_sent() {
         Operation::Querysavedstructure,
     ] {
         bench.send(StructureTemplateDataRequestPacket {
-            structure_name: "mystructure:house".into(),
+            structure_name: jolyne::valentine::types::BedrockSafetyRedactableString {
+                unredacted: "mystructure:house".into(),
+                redacted: None,
+            },
             structure_position: block_pos(HERE),
             requested_operation: operation,
             ..Default::default()

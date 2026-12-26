@@ -6,8 +6,8 @@ use bevy_ecs::prelude::Entity;
 use jolyne::valentine::{
     ClientboundDataDrivenUiCloseScreenPacket, ClientboundDataDrivenUiReloadPacket,
     ClientboundDataDrivenUiShowScreenPacket, ClientboundDataStorePacket, McpePacket,
-    McpePacketData, PartyDestinationCookieResponsePacket,
-    ServerboundDataDrivenScreenClosedPacket, ServerboundDataStorePacket,
+    McpePacketData, PartyDestinationCookieResponsePacket, ServerboundDataDrivenScreenClosedPacket,
+    ServerboundDataStorePacket,
 };
 use wasmtime::Store;
 use wasmtime::component::Resource;
@@ -124,11 +124,8 @@ fn a_screen_opens_after_its_data_and_closes_again() {
             let again = Resource::new_own(player.rep());
             let third = Resource::new_own(player.rep());
             let fourth = Resource::new_own(player.rep());
-            host.update_data(
-                player,
-                vec![set("cake", wit::DataValue::Number(3.0))],
-            )?
-            .unwrap();
+            host.update_data(player, vec![set("cake", wit::DataValue::Number(3.0))])?
+                .unwrap();
             host.show_screen(again, "example:shop".into(), None)?
                 .unwrap();
             host.reload_screens(third)?.unwrap();
@@ -907,10 +904,7 @@ fn a_client_changes_only_data_it_was_given() {
         variable: "slider".into(),
         value: Data::Double(0.5),
     };
-    assert_eq!(
-        guest.hears(update("slider", 5, Data::Double(0.5))),
-        [heard]
-    );
+    assert_eq!(guest.hears(update("slider", 5, Data::Double(0.5))), [heard]);
     guest.sent();
     guest
         .call(|host, player| host.update_data(player, give(1.0)))

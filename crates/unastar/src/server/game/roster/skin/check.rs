@@ -145,7 +145,9 @@ pub fn plain() -> SerializedSkinRef {
         image_data: SkinImage {
             width: SIDE,
             height: SIDE,
-            image_bytes: [0x80, 0x80, 0x80, 0xFF].repeat((SIDE * SIDE) as usize).into(),
+            image_bytes: [0x80, 0x80, 0x80, 0xFF]
+                .repeat((SIDE * SIDE) as usize)
+                .into(),
         },
         geometry_data: "null\n".into(),
         geometry_data_min_engine_version: "0.0.0".into(),

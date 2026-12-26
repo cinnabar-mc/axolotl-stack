@@ -5,8 +5,8 @@
 //! the vanilla `en_US.lang` instead.
 
 use jolyne::valentine::types::{
-    CommandOriginData, CommandOutput as WireOutput, CommandOutputMessage, EnumsTextPacketType, TextPacketBody,
-    TextPacketPayloadMessageOnly,
+    CommandOriginData, CommandOutput as WireOutput, CommandOutputMessage, EnumsTextPacketType,
+    TextPacketBody, TextPacketPayloadMessageOnly,
 };
 use jolyne::valentine::{CommandOutputPacket, TextPacket};
 

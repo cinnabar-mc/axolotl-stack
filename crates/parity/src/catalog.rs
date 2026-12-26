@@ -101,7 +101,7 @@ impl Domain {
                  permission, execution and output match BDS."
             }
             Domain::Protocol => {
-                "One row per 1.26.51 packet: inbound packets are handled, outbound packets are \
+                "One row per 1.26.70 packet: inbound packets are handled, outbound packets are \
                  sent when vanilla would send them."
             }
             Domain::Worldgen => {

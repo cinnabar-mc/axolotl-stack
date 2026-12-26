@@ -55,7 +55,7 @@ fn image(data: &str, width: u32, height: u32) -> SkinImage {
     SkinImage {
         width,
         height,
-        image_bytes: base64(data),
+        image_bytes: base64(data).into(),
     }
 }
 

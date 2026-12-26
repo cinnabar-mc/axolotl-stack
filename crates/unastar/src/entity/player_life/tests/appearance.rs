@@ -493,7 +493,7 @@ fn image(side: u32) -> jolyne::valentine::types::SkinImage {
     jolyne::valentine::types::SkinImage {
         width: side,
         height: side,
-        image_bytes: vec![7; (side * side * 4) as usize],
+        image_bytes: vec![7; (side * side * 4) as usize].into(),
     }
 }
 
@@ -638,7 +638,7 @@ fn hostile_skins_are_refused() {
             skin.image_data = jolyne::valentine::types::SkinImage {
                 width: 1,
                 height: 8192,
-                image_bytes: vec![0; 4 * 8192],
+                image_bytes: vec![0; 4 * 8192].into(),
             }
         }),
         broken(|skin| skin.cape_image_data.height = 32),

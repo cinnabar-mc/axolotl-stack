@@ -298,7 +298,7 @@ fn honest_large_packets_fit() {
     let image = |side: u32| SkinImage {
         width: side,
         height: side,
-        image_bytes: vec![7; (side * side * 4) as usize],
+        image_bytes: vec![7; (side * side * 4) as usize].into(),
     };
     let skin = PlayerSkinPacket {
         serialized_skin: SerializedSkinRef {

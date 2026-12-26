@@ -158,7 +158,7 @@ Evidence: crates/unastar/src/plugin/manager.rs (`HostPlayer` and `host::Host` im
 Evidence: crates/unastar/src/server/game/forms.rs, crates/unastar/src/server/game/forms/tests.rs, crates/unastar/src/plugin/manager.rs (`show_form`)
 
 ### Requirement: Plugins show things to one player
-The `player` resource SHALL have typed calls for toasts, data-driven screens and their data, shapes, volumes, sounds, texture shifts, rendering settings, overrides of actor properties, script messages, presence and party cookies. Each SHALL send its packet to that player alone, after the call returned and in the order asked.
+The `player` resource SHALL have typed calls for toasts, data-driven screens and their data, shapes, sounds, texture shifts, rendering settings, overrides of actor properties, script messages, presence and party cookies. Each SHALL send its packet to that player alone, after the call returned and in the order asked.
 
 #### Scenario: Data before its screen
 - **WHEN** a plugin changes data and opens a screen in one callback
@@ -167,7 +167,7 @@ The `player` resource SHALL have typed calls for toasts, data-driven screens and
 Evidence: crates/unastar/src/plugin/manager.rs, crates/unastar/src/plugin/manager/shown/tests.rs, crates/unastar/src/server/game/shown.rs
 
 ### Requirement: What a plugin shows is checked and bounded
-The host MUST check each value of those calls before anything is sent: finite numbers inside bounds, texts and lists of a bounded length, ids the server gave, property values the actor's definition allows. A plugin SHALL show a player at most 128 things in a tick, and a player SHALL have at most 64 data stores and 256 volumes. A wrong value and one thing too many MUST return an error and send nothing; neither MUST trap the plugin or end a session.
+The host MUST check each value of those calls before anything is sent: finite numbers inside bounds, texts and lists of a bounded length, ids the server gave, property values the actor's definition allows. A plugin SHALL show a player at most 128 things in a tick, and a player SHALL have at most 1024 variables of screen data. A wrong value and one thing too many MUST return an error and send nothing; neither MUST trap the plugin or end a session.
 
 #### Scenario: A number that is none
 - **WHEN** a plugin draws a shape at a position that is not a number
@@ -178,8 +178,8 @@ The host MUST check each value of those calls before anything is sent: finite nu
 - **THEN** the call returns an error and the player is sent nothing
 
 #### Scenario: Endless names
-- **WHEN** a plugin changes data under a new store name again and again
-- **THEN** the first 64 are sent and each later call returns an error
+- **WHEN** a plugin sets a variable under a new name again and again
+- **THEN** the first 1024 are sent and each later call returns an error
 
 #### Scenario: Shapes in a loop
 - **WHEN** a plugin draws 1,100 shapes for a player in one callback
