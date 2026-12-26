@@ -1,6 +1,5 @@
 //! The hoglin, the piglin and the piglin brute, each through server ticks
-//! or the packet's own handler: their summons against BDS's, the hoglin's
-//! throw, both mobs' fears, breeding, zombification, the piglin's trades,
+//! or the packet's own handler: their summons against BDS's, both mobs' fears, breeding, zombification, the piglin's trades,
 //! grudges, crossbow and hunts, and the brute's targets and home.
 //!
 //! Outside the nether these mobs turn undead 15 seconds after they spawn.
@@ -20,14 +19,12 @@ use crate::ecs::TickCounter;
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::{
     ArmourInventory, BlockScreen, ContainerWindows, GameMode, Health, MainInventory, OffhandSlot,
-    Position, ScreenKind, Tags, Velocity,
+    Position, ScreenKind, Tags,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::admire::Admiring;
 use crate::entity::mob::ai::barter::roll;
-use crate::entity::mob::combat::HurtTimer;
-use crate::entity::mob::combat::melee::melee_attack;
 use crate::entity::mob::components::prioritized;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{
@@ -209,35 +206,6 @@ fn summons_match_the_native_ones() {
             world.despawn(mob);
         };
         assert_add_actor_matches(a.world(), identifier, mob, &native);
-    }
-}
-
-/// An adult hoglin's hit throws its target higher and farther than plain
-/// knockback (0.4 up, 0.4 away); a baby's does not.
-#[test]
-fn an_adult_hoglin_throws_what_it_hits() {
-    for baby in [false, true] {
-        let mut a = floor(202, Difficulty::Normal, GameMode::Survival);
-        let hoglin = a.spawn(HOGLIN, at(0.5), baby);
-        let cow = a.adult("minecraft:cow", at(2.0));
-        let mut highest = 0.0f64;
-        for _ in 0..40 {
-            let world = a.world();
-            world.get_mut::<Health>(cow).unwrap().current = 10.0;
-            world.entity_mut(cow).remove::<HurtTimer>();
-            world.get_mut::<Velocity>(cow).unwrap().0 = DVec3::ZERO;
-            melee_attack(world, hoglin, cow);
-            let thrown = world.get::<Velocity>(cow).unwrap().0;
-            let away = thrown.x;
-            if baby {
-                assert!((away - 0.4).abs() < 1e-6 && (thrown.y - 0.4).abs() < 1e-6);
-            } else {
-                assert!((0.6 - 1e-6..1.1 + 1e-6).contains(&away), "{thrown}");
-                assert!((0.4 - 1e-6..0.9 + 1e-6).contains(&thrown.y), "{thrown}");
-            }
-            highest = highest.max(thrown.y);
-        }
-        assert_eq!(highest > 0.6, !baby, "baby {baby}: {highest}");
     }
 }
 
@@ -736,7 +704,7 @@ fn a_fresh_piglin_loads_its_crossbow_and_shoots() {
     assert!(!loaded(&mut a), "the bolt is gone");
     a.ticks(1);
     let packets = a.packets();
-    for sound in ["crossbow.loading.end", "crossbow.shoot"] {
+    for sound in ["crossbow.loading.end", "shoot"] {
         assert!(sounds(&packets, sound) > 0, "{sound}");
     }
     assert_eq!(

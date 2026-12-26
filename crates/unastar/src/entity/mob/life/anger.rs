@@ -316,16 +316,6 @@ fn broadcast(world: &mut World, mob: Entity, config: &AngryConfig, receivers: &m
     let Some(target) = world.get::<AttackTarget>(mob).map(|t| t.0) else {
         return;
     };
-    let may_spread = config.own_filter.as_ref().is_none_or(|filter| {
-        filter.evaluate(&MobFacts {
-            world,
-            entity: mob,
-            other: Some(target),
-        })
-    });
-    if !may_spread {
-        return;
-    }
     let (Some(kind), Some(feet), Some(body)) = (
         world.get::<MobKind>(mob).map(|kind| Arc::clone(&kind.0)),
         world.get::<Position>(mob).map(|p| p.0),

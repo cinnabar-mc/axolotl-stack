@@ -46,7 +46,7 @@ mod golem;
 mod group;
 mod guardian;
 pub mod hop;
-mod hover;
+pub(crate) mod hover;
 mod interest;
 mod jump_to_block;
 pub(crate) mod land;
@@ -596,7 +596,6 @@ pub fn tick_mob_ai(
             .filter(|(_, turn)| *turn != Turn::Die)
             .map(|&(entity, _)| entity),
         &scratch.nearby,
-        tick,
     );
     break_door::tick_door_breakers(
         world,

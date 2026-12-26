@@ -169,6 +169,64 @@ fn nether_herds_are_as_big_as_bds_ones() {
     assert!(pairs > 0 && pairs * 2 < skeletons.len(), "{skeletons:?}");
 }
 
+/// Herds against 1,000 of BDS 1.26.71's in the real Nether
+/// (`mob/testdata/bds-1.26.71-nether.json`): zombified piglins come alone whatever
+/// their rule says, and the others as big as there on the whole and at most.
+#[test]
+fn mobs_come_in_the_herds_of_bds() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../mob/testdata/bds-1.26.71-nether.json")).unwrap();
+    for (seed, biome, kind) in [
+        (93, "hell", "zombie_pigman"),
+        (94, "hell", "piglin"),
+        (95, "crimson_forest", "piglin"),
+        (96, "basalt_deltas", "magma_cube"),
+        (97, "crimson_forest", "hoglin"),
+    ] {
+        let theirs: Vec<(usize, u64)> = fixture["herds"][kind][biome]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(size, count)| (size.parse().unwrap(), count.as_u64().unwrap()))
+            .collect();
+        let most = theirs.iter().map(|(size, _)| *size).max().unwrap();
+        let mut server = cave(&format!("minecraft:{biome}"), NETHERRACK, 0, seed);
+        let mut ours: Vec<usize> = Vec::new();
+        for _ in 0..12 {
+            let found = herds(&mut server, 3000, 40, &[kind]);
+            ours.extend(
+                found
+                    .iter()
+                    .filter(|(k, _)| k == kind)
+                    .map(|(_, size)| *size),
+            );
+            if ours.len() >= 60 {
+                break;
+            }
+        }
+        assert!(ours.len() >= 20, "{kind} in {biome}: {ours:?}");
+        assert_eq!(
+            ours.iter().max(),
+            Some(&most),
+            "{kind} in {biome}: {ours:?}"
+        );
+        // The ground cuts a hoglin's herd short on BDS, not the rule.
+        if kind != "hoglin" {
+            let count: u64 = theirs.iter().map(|(_, count)| count).sum();
+            let total: u64 = theirs
+                .iter()
+                .map(|(size, count)| *size as u64 * count)
+                .sum();
+            let bds = total as f64 / count as f64;
+            let mean = ours.iter().sum::<usize>() as f64 / ours.len() as f64;
+            assert!(
+                (mean - bds).abs() < 0.5,
+                "{kind} in {biome}: {mean}, {bds} on BDS"
+            );
+        }
+    }
+}
+
 /// The light rules: zombified piglins need less than 12 and endermen in the
 /// wastes less than 8. Piglins, magma cubes and ghasts have none.
 #[test]

@@ -27,7 +27,7 @@ use crate::entity::components::{Player, Rotation};
 use crate::entity::mob::components::riding::{
     FindMountGoal, MountPathingGoal, PlayerSteeredGoal, SteeringItems,
 };
-use crate::entity::mob::constants::MOVE_SPEED_RAMP;
+use crate::entity::mob::constants::MOVE_INPUT_DECAY;
 use crate::entity::mob::events::held_item;
 use crate::entity::mob::state::AttackTarget;
 use crate::entity::riding::place::facing;
@@ -70,12 +70,16 @@ pub struct MountState {
 pub struct Steer {
     /// The body yaw after this tick's turn.
     pub yaw: f32,
-    /// Factor on the mount's movement speed.
-    pub speed_multiplier: f32,
+    /// Factor on the push of a mob that walks at its movement speed.
+    pub push: f32,
 }
 
 impl Steer {
-    /// Walk ahead: the speed ramps up like the walking control's, and a mount
+    /// Walk ahead with the whole push from the first tick on: the speed attribute
+    /// of where the mount is (`lava_movement` in lava) times its movement speed
+    /// times [`Self::push`] (BDS 1.26.71, ridden pigs and striders on land and
+    /// lava, boosted and not, to the fourth decimal:
+    /// `mob/testdata/bds-1.26.71-nether.json`). A mount
     /// a block stops jumps (provisional; it keeps a one-block step passable).
     pub(super) fn travel(
         &self,
@@ -86,14 +90,14 @@ impl Steer {
         block_friction: f64,
         velocity: DVec3,
     ) -> DVec3 {
-        let target = body.movement * self.speed_multiplier;
+        let target = body.movement;
         let blocked = body.on_ground
             && target > 0.0
             && movement.speed >= target / 2.0
             && velocity.dot(facing(self.yaw)) < BLOCKED_HEADWAY;
         movement.wanted = None;
-        movement.speed = (movement.speed + MOVE_SPEED_RAMP * target).min(target);
-        travel(
+        movement.speed = target;
+        let walked = travel(
             body,
             movement,
             jump || blocked,
@@ -102,7 +106,9 @@ impl Steer {
             self.yaw,
             block_friction,
             velocity,
-        )
+        );
+        let step = (walked - velocity) * f64::from(self.push / MOVE_INPUT_DECAY);
+        DVec3::new(velocity.x + step.x, walked.y, velocity.z + step.z)
     }
 }
 
@@ -307,8 +313,7 @@ impl GoalContext<'_> {
         let turn = wrap_degrees(view.yaw - self.yaw) * goal.turn_share;
         self.states.mount.steer = Some(Steer {
             yaw: wrap_degrees(self.yaw + turn.clamp(-goal.turn_limit, goal.turn_limit)),
-            speed_multiplier: goal.speed_multiplier
-                * boost_factor(self.world, self.entity, self.tick),
+            push: goal.speed_multiplier * boost_factor(self.world, self.entity, self.tick),
         });
         self.nav.stop(self.movement);
     }

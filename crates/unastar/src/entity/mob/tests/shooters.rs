@@ -1,7 +1,6 @@
 //! The blaze, the ghast and what they shoot: bursts and charges, hovering,
 //! the switch to melee, and the small fireball, fireball and wither skulls.
-//! No capture shows any of them acting; the timings follow the published
-//! meaning of the vanilla definitions' fields (`mob::ai::ranged`).
+//! What BDS does with them is compared in `super::nether_bds`.
 
 use std::sync::Arc;
 
@@ -392,14 +391,14 @@ fn a_blaze_hits_a_target_beside_it() {
 }
 
 /// `on_hurt`, `on_hurt_by_player`: a blaze that was never given its spawn
-/// event gets its attacks when anything hurts it, also for no damage (BDS
-/// 1.26.51 sends such hits as hurts: `tnt_water.json`); without `on_hurt`
-/// only when a player does.
+/// event gets its attacks when a player hurts it and from nothing else
+/// (`super::nether_bds` has BDS's cases).
 #[test]
 fn a_hurt_blaze_gets_its_attacks() {
     for (any_hurt, by_player, damage, armed) in [
-        (true, false, 1.0, true),
-        (true, false, 0.0, true),
+        (true, false, 1.0, false),
+        (true, false, 0.0, false),
+        (true, true, 1.0, true),
         (false, false, 1.0, false),
         (false, true, 1.0, true),
     ] {
@@ -683,7 +682,7 @@ fn nobody_pushes_a_projectile() {
 
 /// `reflect_on_hurt`: a player's attack packet sends a fireball back where
 /// the player looks. It then belongs to the player: it kills the ghast that
-/// shot it, for the player's music disc and experience.
+/// shot it, in full health, for the player's music disc and experience.
 #[test]
 fn a_reflected_fireball_kills_the_ghast_for_the_player() {
     let mut a = quiet(10, Difficulty::Normal, GameMode::Survival);
@@ -691,7 +690,6 @@ fn a_reflected_fireball_kills_the_ghast_for_the_player() {
     a.move_player(GROUND + DVec3::X * 2.0);
     *a.world().get_mut::<Rotation>(player).unwrap() = Rotation::new(-90.0, 0.0);
     let ghast = dummy(&mut a, GHAST, GROUND + DVec3::X * 10.0);
-    a.world().get_mut::<Health>(ghast).unwrap().current = 1.0;
     let from = GROUND + DVec3::new(4.0, 1.1, 0.0);
     let ball = shot(&mut a, FIREBALL, ghast, from, DVec3::NEG_X * 1.6);
     let id = a.world().get::<RuntimeId>(ball).unwrap().0;
@@ -710,7 +708,7 @@ fn a_reflected_fireball_kills_the_ghast_for_the_player() {
     a.ticks(1);
     let world = a.world();
     let velocity = world.get::<Velocity>(ball).unwrap().0;
-    assert!((velocity - DVec3::X * 1.6).length() < 1e-6, "{velocity}");
+    assert!((velocity - DVec3::X).length() < 1e-6, "{velocity}");
     let flight = world.get::<ProjectileFlight>(ball).unwrap();
     assert_eq!(flight.owner, Some(player));
     land(&mut a, ball);

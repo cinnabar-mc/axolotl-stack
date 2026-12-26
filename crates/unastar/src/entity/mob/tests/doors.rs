@@ -72,6 +72,20 @@ fn door_state(name: &str, upper: bool) -> u32 {
     set(facing, "upper_block_bit", StateValue::Byte(u8::from(upper)))
 }
 
+/// Put a closed door of `name` into `a`, its panel on the west side of `lower`.
+pub(super) fn place(a: &mut super::facets::Arena, lower: IVec3, name: &str) {
+    a.set_state(lower, door_state(name, false));
+    a.set_state(lower + IVec3::Y, door_state(name, true));
+}
+
+/// Whether the door at `lower` stands open.
+pub(super) fn is_open(a: &mut super::facets::Arena, lower: IVec3) -> bool {
+    let state = a.world().block_at(lower).unwrap();
+    let registry = BlockRegistry::vanilla();
+    let door = registry.get_by_runtime_id(state).unwrap();
+    door.state_value(state, "open_bit") == Some(StateValue::Byte(1))
+}
+
 /// A grass floor at y = 63 over chunks -1..=1 × -1..=1, split at x = 3 by a
 /// three-high stone wall whose only gap holds a closed door of `door` at
 /// [`DOOR`]. One survival player stands east of the wall at (8.5, 64, 0.5).

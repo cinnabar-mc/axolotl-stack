@@ -254,7 +254,7 @@ fn a_pillager_loads_its_crossbow_before_every_shot() {
             }
             _ => None,
         })
-        .filter(|sound| sound.starts_with("crossbow"))
+        .filter(|sound| sound.starts_with("crossbow") || sound == "shoot")
         .collect();
     assert_eq!(
         sounds[..4],
@@ -262,7 +262,7 @@ fn a_pillager_loads_its_crossbow_before_every_shot() {
             "crossbow.loading.start",
             "crossbow.loading.middle",
             "crossbow.loading.end",
-            "crossbow.shoot"
+            "shoot"
         ]
     );
 }

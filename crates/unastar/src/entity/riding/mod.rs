@@ -138,10 +138,8 @@ pub enum Boarding {
     Asked,
     /// The server (`/ride`, a mount that pulls in who touches it).
     Placed,
-    /// The rider belongs to the mount: it came with it (`addrider`) or sat on
-    /// it when both were saved. The seats' `family_types` are not asked: the
-    /// zombified piglin of a strider jockey has no family at all, as the event
-    /// it spawns with adds none, and the strider's seat lists `zombie_pigman`.
+    /// The rider sat on the mount when both were saved. The seats'
+    /// `family_types` are not asked again.
     Belongs,
 }
 

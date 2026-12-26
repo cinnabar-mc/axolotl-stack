@@ -2,8 +2,8 @@
 //! listed types.
 //!
 //! The goal may start when an actor matching one of the entries' filters
-//! (the actor as `other`) is within that entry's `max_dist` of the mob's
-//! box and, unless `ignore_visibility`, in the mob's sight; the nearest such
+//! (the actor as `other`) is within that entry's `max_dist` of the mob, a mob
+//! moreover nearer than [`MOB_NOTICED`], and, unless `ignore_visibility`, in the mob's sight; the nearest such
 //! actor is avoided. A random position up to `avoid_target_xz` away
 //! horizontally and `avoid_target_y` vertically, not toward the avoided
 //! actor, becomes the flee target when it is at least the entry's
@@ -15,8 +15,9 @@
 //!
 //! An entry with `check_if_outnumbered` counts only actors whose group is
 //! larger than the mob's (`super::group`). `remove_target`, the flee sound
-//! and `on_escape_event` are the hoglin's and the piglin's; when BDS clears
-//! the target and fires the event is not measured.
+//! and `on_escape_event` are the hoglin's and the piglin's: BDS 1.26.71's piglin
+//! forgot the player it hunted in the tick it set off, and fired the event as it
+//! arrived. That it forgets one it took on the way is not measured.
 //!
 //! A swimmer that saw no one to avoid looks again on its turn, once in
 //! [`SWIM_SEARCH_TICKS`]; the others look every tick (that skeleton was off
@@ -30,10 +31,18 @@ use super::goals::GoalContext;
 use super::sensing::can_see;
 use super::targeting::Candidate;
 use super::turns::next_turn;
+use crate::entity::components::Player;
 use crate::entity::mob::components::caravan::strength_of;
 use crate::entity::mob::components::{AvoidEntry, AvoidMobTypeGoal};
 use crate::entity::mob::constants::SWIM_SEARCH_TICKS;
 use crate::entity::mob::events::MobFacts;
+
+/// A mob is fled only when it is nearer than this, whatever `max_dist` says (BDS
+/// 1.26.71, `mob/testdata/bds-1.26.71-nether.json`: piglins with 6 and hoglins with
+/// 10 ran from mobs 3 and 3.5 blocks away at once and never from 4.5 to 10.5,
+/// whichever way they looked; creepers, spiders and villagers did alike). Players
+/// were not tried and keep `max_dist`.
+const MOB_NOTICED: f64 = 4.0;
 
 /// Runtime state of the avoid goal.
 #[derive(Debug, Default)]
@@ -69,6 +78,8 @@ impl GoalContext<'_> {
                 let distance = self.body.feet.distance(candidate.pos);
                 let entry = goal.entries.iter().position(|entry| {
                     distance <= f64::from(entry.max_dist)
+                        && (distance < MOB_NOTICED
+                            || self.world.get::<Player>(candidate.entity).is_some())
                         && self.avoids(entry, candidate.entity)
                         && (!entry.check_if_outnumbered || self.outnumbered_by(candidate.entity))
                 })?;

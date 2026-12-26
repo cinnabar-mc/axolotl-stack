@@ -1,10 +1,14 @@
 //! `minecraft:barter` with `minecraft:behavior.barter`: a mob that finished
 //! admiring currency rolls its barter table once and throws what it rolled
-//! to the nearest player within [`BARTER_THROW_RANGE`], or ahead of itself.
+//! to the nearest player within [`BARTER_REACH`], whoever paid, or somewhere
+//! beside itself.
 //!
-//! The table is the pack's. The throw (from the eyes less
-//! [`BARTER_THROW_DROP`], at [`BARTER_THROW_SPEED`] toward the player's
-//! feet) is Java Edition's; BDS's is not measured.
+//! The table is the pack's. The throw is BDS 1.26.71's
+//! (`mob/testdata/bds-1.26.71-nether.json`): from [`BARTER_THROW_HEIGHT`] over
+//! the mob's feet, rising at [`BARTER_THROW_RISE`], and across at
+//! [`BARTER_THROW_ACROSS`] times what the unit vector from the feet to the
+//! player's eyes has of x and z. Without a player x and z are drawn, each
+//! within that speed. ([`throw`] is the throw of other mobs' gifts.)
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -17,7 +21,8 @@ use super::goals::GoalContext;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Rotation, Velocity};
 use crate::entity::mob::components::{BarterConfig, BarterGoal};
 use crate::entity::mob::constants::{
-    BARTER_THROW_DROP, BARTER_THROW_RANGE, BARTER_THROW_SPEED, MOB_EYE_HEIGHT_RATIO,
+    BARTER_REACH, BARTER_THROW_ACROSS, BARTER_THROW_HEIGHT, BARTER_THROW_RISE, GIFT_THROW_DROP,
+    GIFT_THROW_SPEED, MOB_EYE_HEIGHT_RATIO,
 };
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT, spawn_item_drop};
 use crate::item::ItemStack;
@@ -49,13 +54,34 @@ pub(super) fn trade(world: &mut World, mob: Entity) {
     if let Some((player, _)) = customer {
         tell(world, player);
     }
-    let toward = customer.map(|(_, feet)| feet);
-    let stacks = roll(world, &table);
-    throw(world, mob, toward, stacks);
+    let eyes = customer.map(|(_, feet)| feet + DVec3::Y * PLAYER_EYE_HEIGHT);
+    for stack in roll(world, &table) {
+        let across = match eyes {
+            Some(eyes) => (eyes - feet).normalize_or_zero() * BARTER_THROW_ACROSS,
+            None => {
+                let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+                let mut draw = || rng.gen_range(-BARTER_THROW_ACROSS..BARTER_THROW_ACROSS);
+                DVec3::new(draw(), 0.0, draw())
+            }
+        };
+        let from = feet + DVec3::Y * BARTER_THROW_HEIGHT;
+        if let Some(item) = spawn_item_drop(world, from, stack, None) {
+            world
+                .entity_mut(item)
+                .insert(Velocity(across.with_y(BARTER_THROW_RISE)));
+        }
+    }
+}
+
+/// Settle a trade that `mob` has just admired its gold for.
+#[cfg(test)]
+pub(crate) fn trade_with(world: &mut World, mob: Entity) {
+    world.entity_mut(mob).insert(OwesTrade);
+    trade(world, mob);
 }
 
 /// Tells `player`, whom the mob throws to, of the trade. BDS tells the one that gave the
-/// gold; that this is the same is provisional.
+/// gold; that this is the same is provisional: BDS throws to the nearest, not to the payer.
 fn tell(world: &World, player: Entity) {
     let gold = world
         .get_resource::<ItemRegistryResource>()
@@ -80,7 +106,7 @@ pub(super) fn throw(
     let height = world
         .get::<PhysicsBody>(mob)
         .map_or(0.0, |body| body.height);
-    let from = feet + DVec3::Y * (height * MOB_EYE_HEIGHT_RATIO - BARTER_THROW_DROP);
+    let from = feet + DVec3::Y * (height * MOB_EYE_HEIGHT_RATIO - GIFT_THROW_DROP);
     let toward = toward.unwrap_or_else(|| {
         let yaw = world
             .get::<Rotation>(mob)
@@ -88,7 +114,7 @@ pub(super) fn throw(
             .to_radians();
         feet + DVec3::new(-yaw.sin(), 0.0, yaw.cos())
     });
-    let velocity = (toward - from).normalize_or_zero() * BARTER_THROW_SPEED;
+    let velocity = (toward - from).normalize_or_zero() * GIFT_THROW_SPEED;
     let mut thrown = Vec::new();
     for stack in stacks {
         if let Some(item) = spawn_item_drop(world, from, stack, None) {
@@ -106,7 +132,7 @@ fn customer(world: &mut World, feet: DVec3) -> Option<(Entity, DVec3)> {
         .iter(world)
         .filter(|(_, _, mode)| **mode != GameMode::Spectator)
         .map(|(player, eyes, _)| (player, eyes.0 - DVec3::Y * PLAYER_EYE_HEIGHT))
-        .filter(|(_, at)| at.distance_squared(feet) <= BARTER_THROW_RANGE * BARTER_THROW_RANGE)
+        .filter(|(_, at)| at.distance_squared(feet) <= BARTER_REACH * BARTER_REACH)
         .min_by(|(_, a), (_, b)| {
             a.distance_squared(feet)
                 .total_cmp(&b.distance_squared(feet))

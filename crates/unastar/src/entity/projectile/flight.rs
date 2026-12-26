@@ -96,6 +96,8 @@ pub struct ProjectileScratch {
 #[derive(Default)]
 struct FlightScratch {
     neighbours: Neighbours,
+    /// The projectiles a hit sends back (`super::reflect`).
+    balls: Vec<Entity>,
     near: Vec<Entity>,
     boxes: Vec<Aabb>,
     hits: Vec<(f64, Target)>,
@@ -123,6 +125,14 @@ pub fn tick_projectiles(
     if due.is_empty() {
         return;
     }
+    flight.balls.clear();
+    flight.balls.extend(
+        due.iter()
+            .filter(|(ball, rules)| {
+                rules.reflects_after.is_some() && super::reflect::minds_hits(world, *ball)
+            })
+            .map(|&(ball, _)| ball),
+    );
     flight
         .neighbours
         .gather(mobs.iter(world).map(|(mob, feet, body, _, hit_test)| {
@@ -154,6 +164,7 @@ fn step(
     use crate::entity::systems::physics::BlockSource;
     let FlightScratch {
         neighbours,
+        balls,
         near,
         boxes,
         hits,
@@ -253,6 +264,20 @@ fn step(
             hits.push((t, Target::Actor(entity)));
         }
     }
+    if super::reflect::meets_balls(world, projectile) {
+        for &ball in balls.iter().filter(|&&ball| ball != projectile) {
+            let (Some(feet), Some(size)) = (
+                world.get::<Position>(ball).map(|position| position.0),
+                world.get::<RawCollisionBox>(ball),
+            ) else {
+                continue;
+            };
+            let (width, height) = (f64::from(size.width), f64::from(size.height));
+            if let Some(t) = entry(Aabb::from_feet(feet, width, height)) {
+                hits.push((t, Target::Actor(ball)));
+            }
+        }
+    }
     // Fractions of one segment order like distances from its start.
     hits.sort_by(|a, b| a.0.total_cmp(&b.0));
     if ticks == 1 {
@@ -329,7 +354,16 @@ fn step(
             source: Some(projectile),
         };
         emit(world, landed, None);
-        removed |= on_hit(world, projectile, flight.owner, rules, from, at, target);
+        if let Target::Actor(ball) = target
+            && world.get::<Projectile>(ball).is_some()
+        {
+            removed |= super::reflect::shoot_back(world, projectile, ball);
+            if !removed {
+                super::hit::rebound(world, projectile, rules, 0.0);
+            }
+        } else {
+            removed |= on_hit(world, projectile, flight.owner, rules, from, at, target);
+        }
         // What sticks in blocks and did not stick broke this one (`breaks`): it goes
         // on along the segment, to what is behind.
         if target == Target::Block

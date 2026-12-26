@@ -264,14 +264,10 @@ pub const STRENGTH_DAMAGE_ADD: f32 = 1.0;
 pub const WEAKNESS_DAMAGE_SCALE: f32 = 0.8;
 pub const WEAKNESS_DAMAGE_ADD: f32 = -0.5;
 
-/// The throw of the native classes that have one
-/// (`NativeTraits::throws_target`): blocks per tick away from the attacker,
-/// uniform between these, on top of the knockback; provisional: Java Edition
-/// hoglins, `0.2 + U × 0.5` …
-pub const THROW_AWAY_MIN: f64 = 0.2;
-pub const THROW_AWAY_MAX: f64 = 0.7;
-/// … and up, uniform below this; provisional: Java Edition, `U × 0.5`.
-pub const THROW_UP_MAX: f64 = 0.5;
+/// How far below the surface `behavior.rise_to_liquid_level` keeps the feet of
+/// the strider, whose authored `liquid_y_offset` is 0.25 (BDS 1.26.71: 0.4 over
+/// the bottom of the lava's top block, to the hundredth its last step went past).
+pub const AFLOAT_DEPTH: f64 = 0.6;
 
 // --- Hoglins and piglins (`mob::ai::{group, avoid_block, admire, barter, go_home}`)
 
@@ -283,18 +279,24 @@ pub const GROUP_SIZE_INTERVAL_TICKS: u64 = 20;
 /// `avoid_target_y` of `behavior.avoid_mob_type`.
 pub const AVOID_BLOCK_FLEE_XZ: i32 = 16;
 pub const AVOID_BLOCK_FLEE_Y: i32 = 7;
-/// ... and runs while the block is closer than this; provisional: the
-/// published `sprint_distance` of `behavior.avoid_mob_type`.
-pub const AVOID_BLOCK_SPRINT_DISTANCE: f64 = 7.0;
+/// ... and runs while the block is closer than this (BDS 1.26.71: piglins slowed
+/// down 8 to 8.9 blocks from soul fire, lanterns, torches and campfires; both
+/// vanilla mobs with the goal search 8 blocks, so it may be that number).
+pub const AVOID_BLOCK_SPRINT_DISTANCE: f64 = 8.0;
 /// One leg of a walk home reaches this far; provisional, below the
 /// [`PATH_MAX_RANGE`] a path search covers.
 pub const GO_HOME_LEG: f64 = 12.0;
-/// A traded item leaves this far below the mob's eyes, at this speed, toward
-/// the nearest player within this range; provisional: Java Edition's item
-/// throw and the piglin's 16-block senses.
-pub const BARTER_THROW_DROP: f64 = 0.3;
-pub const BARTER_THROW_SPEED: f64 = 0.3;
-pub const BARTER_THROW_RANGE: f64 = 16.0;
+/// A traded item leaves this far over the piglin's feet, at this speed up and at
+/// most this speed across, to the nearest player within this range (BDS 1.26.71,
+/// `mob::ai::barter`: one 10 blocks away got it, none 11 blocks away).
+pub const BARTER_THROW_HEIGHT: f64 = 1.0;
+pub const BARTER_THROW_RISE: f64 = 0.3;
+pub const BARTER_THROW_ACROSS: f64 = 0.2;
+pub const BARTER_REACH: f64 = 10.0;
+/// A gift (a cat's, a villager's) leaves this far below the mob's eyes, at this
+/// speed; provisional: Java Edition's item throw.
+pub const GIFT_THROW_DROP: f64 = 0.3;
+pub const GIFT_THROW_SPEED: f64 = 0.3;
 
 // --- Fire (`mob::combat::fire`) ---------------------------------------------------
 
@@ -1027,8 +1029,9 @@ pub const RANGED_SHOT_SOUND: &str = "undefined";
 pub const RANGED_SHOT_MIDDLE_RATIO: f64 = 0.5;
 /// The actor sound events of a mob whose `minecraft:shooter` names no sound:
 /// as it shoots (the blaze, the ghast and the snow golem), and as the ghast
-/// starts showing its charge. Provisional: the vanilla resource pack defines
-/// both for these mobs, no capture shows them sent.
+/// starts showing its charge. A crossbow's shot has the first too, whatever its
+/// shooter names (BDS 1.26.71 sent them for the blaze, the ghast, the piglin and the
+/// pillager, `mob/testdata/bds-1.26.71-nether.json`; the snow golem's is provisional).
 pub const MOB_SHOOT_SOUND: &str = "shoot";
 pub const MOB_CHARGE_SOUND: &str = "warn";
 /// The actor sound event of the iron golem as it hits; provisional as
@@ -1037,17 +1040,18 @@ pub const MOB_THROW_SOUND: &str = "throw";
 
 // --- The blaze and the iron golem (`mob::ai::{hover, golem}`) ------------------
 
-/// The hovering of the blaze class, all provisional: Java Edition's `Blaze`
-/// (see `mob::ai::hover`).
+/// The hovering of the blaze class (`mob::ai::hover`; BDS 1.26.71: 533 heights
+/// over cows and chickens, the offset's mean 0.71 and deviation 2.8, both to
+/// about 0.12; provisional: that the draw is gaussian, a triangular one as Java
+/// Edition's fits no worse but would have to end at 7.4 and 8.2 was drawn).
 pub const BLAZE_HOVER: super::native::HoverClass = super::native::HoverClass {
-    offset: 0.5,
-    offset_spread: 6.891,
+    offset: 0.7,
+    offset_deviation: 2.8,
     redraw_ticks: 100,
-    climb: 0.3,
-    gain: 0.3,
+    speed: 0.1,
 };
-/// A sinking blaze loses this share of its fall each tick; provisional: Java
-/// Edition's `Blaze` keeps 0.6 of it.
+/// A blaze without a target loses this share of its fall each tick (BDS
+/// 1.26.71: it falls at 0.1142 blocks a tick in the end, (v + 0.08) × 0.98 × 0.6).
 pub const BLAZE_FALL_DRAG: f64 = 0.4;
 /// `behavior.move_towards_target` walks to a random point this many blocks
 /// off on x and z, and on y; provisional: Java Edition's goal.
@@ -1086,8 +1090,6 @@ pub const WITCH_MAGIC_DAMAGE_SHARE: f32 = 0.15;
 /// How fast a caster turns its head to its target, degrees a tick (the
 /// published `y_max_head_rotation` of the attack goals).
 pub const SPELL_HEAD_TURN: f32 = 30.0;
-/// A mob's crossbow shot, in place of the shooter's own sound.
-pub const CROSSBOW_SHOT_SOUND: &str = "crossbow.shoot";
 
 // --- Silverfish (`mob::ai::silverfish`, `mob::life::infested`) ---------------------
 
@@ -1466,9 +1468,8 @@ pub const FREEZE_VULNERABLE_FACTOR: f32 = 5.0;
 pub const FREEZE_PROOF_ARMOUR_TAG: &str = "minecraft:leather_tier";
 
 /// Damage of a tick in a block a mob cannot breathe in, under the hurt
-/// timer (so every 10 ticks); provisional: Minecraft Wiki "Damage" (1 every
-/// half second, from the first tick).
-pub const SUFFOCATION_DAMAGE: f32 = 1.0;
+/// timer (so every 10 ticks; BDS 1.26.71, `mob/testdata/bds-1.26.71-nether.json`).
+pub const SUFFOCATION_DAMAGE: f32 = 2.0;
 
 /// Damage of a tick moving inside a grown sweet berry bush, under the hurt
 /// timer; provisional: Minecraft Wiki "Damage" (1 every half second).

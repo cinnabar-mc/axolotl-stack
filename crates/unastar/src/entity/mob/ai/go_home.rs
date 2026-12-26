@@ -12,7 +12,10 @@
 //! few ticks (`super::flight`), so its first leg without one fails the goal; a
 //! tick in which it may not search counts for nothing. `on_home` fires when
 //! the mob arrives, also when it is home already as its tick comes; its filters
-//! are about the block the home is in. BDS's legs are not measured.
+//! are about the block the home is in. It walks to the very place: `goal_radius`
+//! only says from where it sets off (BDS 1.26.71: brutes 38 blocks away with a
+//! radius of 4 walked without a stop to 0.3 blocks from their home, and gave up
+//! at the first try behind a wall). BDS's legs themselves cannot be seen.
 
 use glam::{DVec3, IVec3};
 use rand::Rng;
@@ -152,9 +155,7 @@ impl GoalContext<'_> {
     }
 
     pub(super) fn go_home_can_continue(&mut self) -> bool {
-        self.config::<GoHomeGoal>()
-            .is_some_and(|goal| self.way_home(goal).is_some())
-            && !self.nav.is_done()
+        self.config::<GoHomeGoal>().is_some() && !self.nav.is_done()
     }
 
     pub(super) fn go_home_tick(&mut self) {

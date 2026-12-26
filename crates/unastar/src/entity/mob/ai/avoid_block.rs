@@ -9,10 +9,10 @@
 //! sound. It forgets its target when it starts and when it stops, and its
 //! `on_escape` events fire when it stops.
 //!
-//! None of this is measured. The search box, the interval, the speeds, the
-//! sound and the events are the pack's; that the flight ends `search_range`
-//! away and costs the mob its target follows Java Edition, whose hoglins
-//! walk eight blocks from a repellent and stay calm for a while.
+//! Measured on BDS 1.26.71 (`mob/testdata/bds-1.26.71-nether.json`): a hoglin
+//! minds a warped fungus 8 blocks off and 4 up, not 9 off or 5 up; its flights
+//! end 8.6 to 21 blocks from the block; one that hunted a player forgot it in
+//! the tick it set off and again as it arrived, with `on_escape`.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};

@@ -457,29 +457,25 @@ fn water_breathing_keeps_a_mob_from_drowning() {
     assert!(flag(a.world(), pig, actor_flags::BREATHING));
 }
 
-/// Inside a solid block a mob that does not breathe solids suffocates from
-/// the first breath on; one that breathes water never does (BDS 1.26.51's
-/// `/damage … suffocation` fails on them). Glass suffocates nobody, and
-/// neither does stone under Water Breathing.
+/// Inside a solid block every mob suffocates from its seventh tick there on, one that
+/// breathes water too (`super::nether_bds` has 24 kinds on BDS). Glass suffocates
+/// nobody, and neither does stone under Water Breathing.
 #[test]
-fn mobs_suffocate_inside_solid_blocks_unless_they_breathe_water() {
-    for (identifier, breathes_water) in BREATHERS {
+fn mobs_suffocate_inside_solid_blocks() {
+    for (identifier, _) in BREATHERS {
         let mut a = floor(303, Difficulty::Normal, GameMode::Creative);
         bury(&mut a, "minecraft:stone");
         let mob = still(&mut a, identifier, GROUND);
         hold(&mut a, mob, GROUND, 1);
         let before = health(a.world(), mob);
-        hold(&mut a, mob, GROUND, 1);
+        hold(&mut a, mob, GROUND, 6);
+        assert_eq!(health(a.world(), mob), before, "{identifier}: too early");
+        hold(&mut a, mob, GROUND, 2);
         let world = a.world();
-        let taken = before - health(world, mob);
-        assert_eq!(
-            taken,
-            if breathes_water { 0.0 } else { 1.0 },
-            "{identifier}"
-        );
+        assert_eq!(before - health(world, mob), 2.0, "{identifier}");
         assert_eq!(
             world.get::<LastHurt>(mob).map(|hurt| hurt.cause),
-            (!breathes_water).then_some(ActorDamageCause::Suffocation),
+            Some(ActorDamageCause::Suffocation),
             "{identifier}"
         );
         assert!(!flag(world, mob, actor_flags::BREATHING), "{identifier}");

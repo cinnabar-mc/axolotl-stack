@@ -11,6 +11,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use super::config::{ImpactDamage, ParticleOnHit, ProjectileRules, SpawnChance};
 use super::enchanted::{self, ArrowEnchants};
 use super::flight::Target;
+use super::incendiary::RETURNED_FIREBALL_DAMAGE;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Player, Rotation};
 use crate::entity::definition::apply_pending_definitions;
@@ -129,7 +130,7 @@ pub(super) fn on_hit(
     }
     super::trident::landed(world, projectile, rules, (origin, at), target);
     if let Some(event) = &rules.hit_event {
-        removed |= super::incendiary::hit_event(world, projectile, owner, event, at, target);
+        super::incendiary::hit_event(world, projectile, owner, event, at, target);
     }
     removed
 }
@@ -270,7 +271,11 @@ fn impact_damage(
     } else {
         impact.min
     };
-    let damage = damage + super::trident::bonus(world, projectile, actor);
+    let damage = if super::incendiary::kills(world, projectile, owner, actor) {
+        RETURNED_FIREBALL_DAMAGE
+    } else {
+        damage + super::trident::bonus(world, projectile, actor)
+    };
     let owner = owner.filter(|owner| world.get_entity(*owner).is_ok());
     // A player who may not hit this actor does not hurt it from afar either.
     if owner.is_some_and(|owner| !may_hurt(world, owner, actor)) {
@@ -341,7 +346,12 @@ pub(crate) fn speed_damage_multiplier(
 /// A projectile that hit an actor without being destroyed: one that dealt
 /// no damage bounces back (`should_bounce`), one that hurt drops away
 /// (`stop_on_hurt`, tridents).
-fn rebound(world: &mut World, projectile: Entity, rules: &ProjectileRules, applied: f32) {
+pub(super) fn rebound(
+    world: &mut World,
+    projectile: Entity,
+    rules: &ProjectileRules,
+    applied: f32,
+) {
     let Some(mut velocity) = world.get_mut::<crate::entity::components::Velocity>(projectile)
     else {
         return;

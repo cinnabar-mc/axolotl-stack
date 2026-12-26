@@ -1,13 +1,15 @@
 //! The goals of a mob at home in a liquid (the strider).
 //!
 //! - `minecraft:behavior.rise_to_liquid_level`: in a liquid the feet go to
-//!   the authored depth below its surface, by at most the authored step a
-//!   tick, without gravity. At that depth lava carries a mob whose navigation
+//!   [`AFLOAT_DEPTH`] below its surface, by the authored step a tick less a
+//!   fall's drag, without gravity (BDS 1.26.71,
+//!   `mob/testdata/bds-1.26.71-nether.json`). At that depth lava carries a mob whose navigation
 //!   walks in it (`systems::physics::contact`): its paths cross the surface
 //!   as they cross ground, and it steps up to the shore.
 //! - `minecraft:behavior.move_to_liquid`: out of its liquid a mob looks at the
 //!   authored number of blocks a tick, the nearest columns first, and walks
-//!   to the first surface it finds a way to.
+//!   to the first surface it finds a way to. The strider's never starts
+//!   ([`GoalContext::go_to_liquid_can_start`]).
 //!
 //! Provisional: the order of the search and the wait after a lake without a
 //! way to it.
@@ -18,12 +20,16 @@ use glam::{DVec3, IVec3};
 use super::goals::{Goal, GoalContext};
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::{MoveToLiquidGoal, RiseToLiquidLevelGoal};
+use crate::entity::mob::constants::AFLOAT_DEPTH;
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::contact::surface_above;
 use crate::registry::block::LiquidKind;
 
 /// Ticks until the next path to a liquid after one that was not found.
 const RETRY_TICKS: u64 = 20;
+/// The share of the authored step it moves by (BDS 1.26.71: 0.0098 a tick for
+/// 0.01), the drag of every fall.
+const STEP_SHARE: f64 = 0.98;
 /// The feet are where they belong when they are this close.
 const LEVEL: f64 = 1.0e-6;
 
@@ -115,7 +121,7 @@ impl GoalContext<'_> {
     fn below_level(&self, goal: &RiseToLiquidLevelGoal) -> Option<f64> {
         let feet = self.body.feet;
         let surface = surface_above(self.world, feet.floor().as_ivec3())?;
-        Some(surface.feet(goal.depth)? - feet.y)
+        Some(surface.feet(goal.depth.max(AFLOAT_DEPTH))? - feet.y)
     }
 
     pub(super) fn rise_can_run(&self) -> bool {
@@ -130,7 +136,7 @@ impl GoalContext<'_> {
         self.effects.float = self
             .below_level(goal)
             .filter(|gap| gap.abs() > LEVEL)
-            .map(|gap| gap.clamp(-goal.sink, goal.rise));
+            .map(|gap| gap.clamp(-goal.sink * STEP_SHARE, goal.rise * STEP_SHARE));
     }
 
     /// Whether the feet are in `wanted` (`None`: any liquid).
@@ -146,6 +152,14 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<MoveToLiquidGoal>() else {
             return false;
         };
+        // The one vanilla mob with the goal is the strider, for lava, and BDS
+        // 1.26.71's never went: in 36 runs of 500 to 900 ticks with lava 1 to 18
+        // blocks away, level with the ground, below it and in a pool, no strider
+        // took a step at the goal's speed; they got to the lava by strolling
+        // (`docs/quirks/bds.md`).
+        if goal.liquid == Some(LiquidKind::Lava) {
+            return false;
+        }
         if self.tick < self.states.liquid.next_path || self.feet_in(goal.liquid) {
             return false;
         }

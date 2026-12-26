@@ -368,9 +368,16 @@ fn spawn_cluster(
     spawn_herd(world, rules, tick, entry, (&herd, count), &conditions);
 }
 
+/// The one mob BDS never spawns in herds, whatever its rule says: 353 zombified
+/// piglins came one by one in 20 minutes over the wastes and the crimson forest,
+/// where its rule asks for two to four, while piglins, hoglins, magma cubes and
+/// striders came as theirs ask (BDS 1.26.71,
+/// `mob/testdata/bds-1.26.71-nether.json`; 1.26.51 did the same).
+const LONER: &str = "minecraft:zombie_pigman";
+
 /// The herd `entry` spawns this time.
 pub(super) fn draw_herd(world: &mut World, entry: &SpawnEntry) -> Herd {
-    if entry.herds.is_empty() {
+    if entry.herds.is_empty() || &*entry.identifier == LONER {
         return Herd::SINGLE;
     }
     let index = random_int(world, entry.herds.len() as i32);

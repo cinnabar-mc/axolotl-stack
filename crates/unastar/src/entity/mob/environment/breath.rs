@@ -16,9 +16,11 @@
 //!   again and the mob takes [`DROWNING_DAMAGE`]. Vanilla mobs author 0, so
 //!   out of air they are hurt as often as the hurt timer lets.
 //! - a solid block it cannot breathe in: the air drops to `suffocate_time`
-//!   at most, and [`SUFFOCATION_DAMAGE`] lands from the first tick on, under
-//!   the hurt timer. A mob that breathes water never takes it
-//!   ([`ignores_suffocation`]).
+//!   at most. What the block does to the mob has nothing to do with its breath:
+//!   from its [`BURIED_TICKS`]th tick in there on it takes
+//!   [`SUFFOCATION_DAMAGE`] under the hurt timer, also when it breathes water and
+//!   when it has no `minecraft:breathable` (BDS 1.26.71: 24 kinds in stone,
+//!   `mob/testdata/bds-1.26.71-nether.json`).
 //!
 //! A mob's `AddActor` has the flag off, and the first update after it turns
 //! the flag on (BDS 1.26.51: the cows of the effects capture, every spider
@@ -28,10 +30,12 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
+use unastar_data::actor_identifiers::ActorType;
 use unastar_rules::movement::BlockKind;
 
 use super::environment_hit;
 use crate::entity::components::{AirSupply, EffectType, Effects, PhysicsBody, Position};
+use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::set_flag;
@@ -47,6 +51,14 @@ use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::cell_liquid;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
+
+/// The first tick in a solid block that hurts (BDS 1.26.71).
+pub const BURIED_TICKS: u32 = 7;
+
+/// How many ticks the mob's head has been inside a solid block.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct Buried(u32);
 
 /// What a mob's breathing point is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,10 +160,7 @@ pub fn next_air(
             (0, Some((DROWNING_DAMAGE, ActorDamageCause::Drowning)))
         }
         Breath::Hold => (air - 1, None),
-        Breath::Suffocate => (
-            (air - 1).max(config.hurt_at),
-            Some((SUFFOCATION_DAMAGE, ActorDamageCause::Suffocation)),
-        ),
+        Breath::Suffocate => ((air - 1).max(config.hurt_at), None),
     }
 }
 
@@ -164,8 +173,8 @@ fn breathes_anything(effects: Option<&Effects>) -> bool {
     })
 }
 
-/// Whether suffocation never hurts `mob`: it breathes water. BDS 1.26.51's
-/// `/damage … suffocation` fails on the zombie, the skeleton, the wither
+/// Whether `/damage … suffocation` fails on `mob`: it breathes water. BDS 1.26.51's
+/// fails on the zombie, the skeleton, the wither
 /// skeleton and the zombie pigman, which all do
 /// (`testdata/bds-1.26.51-fire-immune-causes.json`); no other mob is
 /// measured.
@@ -183,35 +192,66 @@ pub struct Gasp {
     breathing: bool,
     /// It holds its breath under water.
     bubbles: bool,
+    /// Ticks inside a solid block.
+    buried: u32,
     hurt: Option<(f32, ActorDamageCause)>,
 }
 
 type Breather = (
     Entity,
-    &'static BreathableConfig,
-    &'static AirSupply,
+    &'static MobKind,
+    Option<&'static BreathableConfig>,
+    Option<&'static AirSupply>,
+    Option<&'static Buried>,
     &'static Position,
     &'static PhysicsBody,
     Option<&'static Effects>,
     Option<&'static MobNetState>,
-    &'static crate::entity::definition::flags::ActorFlags,
+    &'static ActorFlags,
 );
 
 /// System (exclusive, with the mobs' other damage): one breath of every
-/// living mob with `minecraft:breathable`. A mob whose air and flag do not
-/// change is only read.
+/// living mob with `minecraft:breathable`, and what a block does to any that is
+/// inside one. A mob whose air and flag do not change is only read.
 pub fn breathe(
     world: &mut World,
     mobs: &mut QueryState<Breather, (With<MobKind>, Without<Dead>)>,
     mut due: Local<Vec<Gasp>>,
 ) {
     due.extend(mobs.iter(world).filter_map(
-        |(mob, config, air, position, body, effects, net, flags)| {
+        |(mob, kind, config, air, buried, position, body, effects, net, flags)| {
             if net.is_some_and(MobNetState::in_spawn_tick) {
                 return None;
             }
-            let point = position.0 + DVec3::Y * body.height * MOB_EYE_HEIGHT_RATIO;
-            let (medium, state) = medium_at(world, point)?;
+            let head = position.0 + DVec3::Y * body.height * MOB_EYE_HEIGHT_RATIO;
+            // The ghasts drown with water at their feet alone, and every other
+            // mob with its head under (BDS 1.26.71: a ghast and a happy ghast in
+            // one block of water, a pig, and nine that stood taller than that).
+            let floats = matches!(
+                kind.0.actor_type,
+                Some(ActorType::Ghast | ActorType::HappyGhast)
+            );
+            let (mut medium, mut state) = medium_at(world, head)?;
+            if floats && let Some((Medium::Water, wet)) = medium_at(world, position.0) {
+                (medium, state) = (Medium::Water, wet);
+            }
+            let before = buried.map_or(0, |buried| buried.0);
+            let inside = medium == Medium::Solid
+                && !breathes_anything(effects)
+                && !config.is_some_and(|config| config.breathes_solids);
+            let buried = if inside { before.saturating_add(1) } else { 0 };
+            let crushed = (buried >= BURIED_TICKS)
+                .then_some((SUFFOCATION_DAMAGE, ActorDamageCause::Suffocation));
+            let Some((config, air)) = config.zip(air) else {
+                return (buried != before).then_some(Gasp {
+                    mob,
+                    air: None,
+                    breathing: flags.get(actor_flags::BREATHING) == Ok(true),
+                    bubbles: false,
+                    buried,
+                    hurt: crushed,
+                });
+            };
             let breath = breath_in(config, medium, state, breathes_anything(effects));
             let (next, hurt) = next_air(air.current_ticks, config, breath);
             let gasp = Gasp {
@@ -219,10 +259,12 @@ pub fn breathe(
                 air: (next != air.current_ticks).then_some(next),
                 breathing: matches!(breath, Breath::Breathe | Breath::Fill),
                 bubbles: breath == Breath::Hold && matches!(medium, Medium::Water),
-                hurt,
+                buried,
+                hurt: hurt.or(crushed),
             };
             let flagged = flags.get(actor_flags::BREATHING) == Ok(gasp.breathing);
-            (gasp.air.is_some() || !flagged || gasp.hurt.is_some()).then_some(gasp)
+            (gasp.air.is_some() || !flagged || gasp.hurt.is_some() || buried != before)
+                .then_some(gasp)
         },
     ));
     let bubbling = due.iter().filter(|gasp| gasp.bubbles).count();
@@ -233,6 +275,11 @@ pub fn breathe(
     for gasp in due.drain(..) {
         let mut mob = world.entity_mut(gasp.mob);
         set_flag(&mut mob, actor_flags::BREATHING, gasp.breathing);
+        if gasp.buried > 0 {
+            mob.insert(Buried(gasp.buried));
+        } else {
+            mob.remove::<Buried>();
+        }
         if let Some(air) = gasp.air {
             if let Some(mut supply) = mob.get_mut::<AirSupply>() {
                 supply.current_ticks = air;

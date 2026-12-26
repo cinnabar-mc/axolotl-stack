@@ -18,6 +18,8 @@ use super::nearby::{MobView, Nearby, PlayerView};
 use super::path::{
     PathBlockTable, SearchTurn, WalkBudget, WalkPolicy, find_path, ground_below, random_targets,
 };
+use unastar_data::actor_identifiers::ActorType;
+
 use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
 use crate::entity::mob::combat::ram::RamWork;
@@ -1703,8 +1705,12 @@ impl<'a> GoalContext<'a> {
     }
 
     /// The tick of the next cry after this one.
+    /// The strider keeps its cries to itself: BDS 1.26.71 sent no sound of one in 20
+    /// seconds with a fungus before it and after three hits.
     fn cry_out(&mut self, cry: &Cry) -> u64 {
-        self.effects.sounds.push(cry.sound.clone());
+        if self.archetype.actor_type != Some(ActorType::Strider) {
+            self.effects.sounds.push(cry.sound.clone());
+        }
         let wait = view_range(cry.ticks, self.rng).max(1);
         self.tick + u64::from(wait.unsigned_abs())
     }

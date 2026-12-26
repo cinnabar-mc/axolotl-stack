@@ -11,10 +11,15 @@
 //! is not kept, and that tick the mob does not push (BDS's bats never flew
 //! at a point inside the floor, yet flew at points below the bottom of
 //! the world). When the duration runs out the next wander starts on the
-//! next tick. With `must_reach` (the ghast) a point is kept only when the
-//! mob's box meets no block on the straight way to it; provisional: the
-//! field's published meaning, checked as Java Edition's ghast does, one block
-//! at a time.
+//! next tick.
+//!
+//! With `must_reach` (the ghast, `mob/testdata/bds-1.26.71-nether.json`) the
+//! point is a corner of the block grid: whole blocks, up to `xz_dist` and
+//! `y_dist`, off the block the feet are in. It is kept when the mob's box,
+//! less [`REACH_SLACK`], meets no block on the straight way to it: BDS took
+//! points a hundredth of a block too close to a wall and refused 182 of 657
+//! draws in a closed hall, where this rule refuses 177. A mob nearer than
+//! [`ARRIVED`] draws its next point while the wander's time runs on.
 //!
 //! The happy ghast authors three more, read as published and as Java Edition's
 //! happy ghast does them (provisional). `navigate_around_surface`: a point with
@@ -40,6 +45,13 @@ use crate::entity::mob::components::FloatWanderGoal;
 use crate::entity::systems::physics::{BlockSource, collides_with_blocks};
 use crate::registry::collision::Aabb;
 use crate::registry::collision::block_collision_aabbs;
+
+/// A wanderer with `must_reach` is at its point when it is nearer than this (BDS
+/// 1.26.71: 329 ghasts turned at 0.999 blocks or less, none before).
+const ARRIVED: f64 = 1.0;
+/// How far the box may be in a block on the way to a point (BDS 1.26.71: ghasts
+/// 4.02 wide flew to points 2 blocks from a wall, none to points 1 block from it).
+const REACH_SLACK: f64 = 0.02;
 
 /// What the float control and `behavior.float_wander` keep between ticks.
 #[derive(Debug, Default)]
@@ -231,6 +243,13 @@ impl GoalContext<'_> {
             self.states.fly.ticks_left = goal.duration(self.rng.r#gen::<f32>());
             self.states.fly.point = None;
         }
+        let feet = self.body.feet;
+        if goal.must_reach
+            && let Some(point) = self.states.fly.point
+            && point.distance(feet) < ARRIVED
+        {
+            self.states.fly.point = None;
+        }
         if self.states.fly.point.is_none() {
             self.states.fly.point = self.draw_float_point(goal);
         }
@@ -242,11 +261,24 @@ impl GoalContext<'_> {
     /// A point around the mob, if the one drawn is one it may fly to.
     fn draw_float_point(&mut self, goal: &FloatWanderGoal) -> Option<DVec3> {
         let (feet, body) = (self.body.feet, self.aabb());
-        let mut offset = DVec3::new(
-            self.rng.gen_range(-goal.xz_dist..goal.xz_dist),
-            goal.y_offset + self.rng.gen_range(-goal.y_dist..goal.y_dist),
-            self.rng.gen_range(-goal.xz_dist..goal.xz_dist),
-        );
+        let mut offset = if goal.must_reach {
+            let mut blocks = |reach: f64| {
+                let reach = reach as i32;
+                f64::from(self.rng.gen_range(-reach..=reach))
+            };
+            let (x, y, z) = (
+                blocks(goal.xz_dist),
+                blocks(goal.y_dist),
+                blocks(goal.xz_dist),
+            );
+            feet.floor() + DVec3::new(x, goal.y_offset + y, z) - feet
+        } else {
+            DVec3::new(
+                self.rng.gen_range(-goal.xz_dist..goal.xz_dist),
+                goal.y_offset + self.rng.gen_range(-goal.y_dist..goal.y_dist),
+                self.rng.gen_range(-goal.xz_dist..goal.xz_dist),
+            )
+        };
         if let Some(reach) = goal.near_surface
             && !near_surface(self.world, feet + offset, reach)
         {
@@ -260,7 +292,8 @@ impl GoalContext<'_> {
         (!blocked(self.world, point)
             && (!goal.keeps_home || self.within_home(point, false))
             && goal.buffer.is_none_or(roomy)
-            && (!goal.must_reach || reaches(self.world, body, offset)))
+            && (!goal.must_reach
+                || reaches(self.world, body.inflate(DVec3::splat(-REACH_SLACK)), offset)))
         .then_some(point)
     }
 }

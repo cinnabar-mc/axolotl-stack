@@ -21,6 +21,7 @@ use crate::entity::mob::components::riding::PlayerSteeredGoal;
 use crate::entity::mob::components::{
     KnockbackPower, MoveToLiquidGoal, RandomLookAroundGoal, RandomStrollGoal,
 };
+use crate::entity::mob::constants::AFLOAT_DEPTH;
 use crate::entity::mob::gear;
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::LastHurt;
@@ -33,7 +34,7 @@ const STRIDER: &str = "minecraft:strider";
 const FUNGUS: &str = "minecraft:warped_fungus";
 const STICK: &str = "minecraft:warped_fungus_on_a_stick";
 /// The feet of a strider that floats on the lake.
-const AFLOAT: f64 = SURFACE - 0.25;
+const AFLOAT: f64 = SURFACE - AFLOAT_DEPTH;
 const MIDDLE: DVec3 = DVec3::new(0.5, AFLOAT, 0.5);
 const SHORE: DVec3 = DVec3::new(-10.5, SURFACE, 0.5);
 
@@ -57,7 +58,7 @@ fn calm(a: &mut Arena, feet: DVec3) -> Entity {
 }
 
 /// The strider (or strider jockey) of spawn event `event`.
-fn spawn_event(a: &mut Arena, event: &str, feet: DVec3) -> Entity {
+pub(super) fn spawn_event(a: &mut Arena, event: &str, feet: DVec3) -> Entity {
     let world = a.world();
     let reference: ActorReference = format!("{STRIDER}<{event}>").parse().unwrap();
     let mob = spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned)
@@ -107,7 +108,7 @@ fn spawned_strider_add_actor_matches_native_summon() {
 }
 
 /// `behavior.rise_to_liquid_level`: sunk in lava it rises a hundredth of a
-/// block a tick until its feet are a quarter of a block below the surface, and
+/// block a tick until its feet are at BDS's level, and
 /// floats there unhurt.
 #[test]
 fn a_sunk_strider_rises_to_its_level_and_stays() {
@@ -187,7 +188,7 @@ fn a_strider_walks_across_lava_to_warped_fungus() {
     });
     assert!(arrived, "stopped at {}", a.feet(strider));
     assert!(crossed > 20, "went around: {crossed} ticks on lava");
-    // `tempt_sound` every two to five ticks, as its `sound_interval` is written.
+    // It authors a `tempt_sound`, and BDS sends none.
     a.packets();
     a.ticks(100);
     let calls = a
@@ -198,7 +199,7 @@ fn a_strider_walks_across_lava_to_warped_fungus() {
                 if &*sound.sound_event == "tempt")
         })
         .count();
-    assert!((20..=51).contains(&calls), "{calls} calls");
+    assert_eq!(calls, 0);
 }
 
 /// Left alone on a lake too deep to see the ground of, it strolls about on
@@ -224,35 +225,6 @@ fn a_strider_strolls_on_the_lava() {
         }
     }
     assert!(farthest > 3.0, "came {farthest} blocks far");
-}
-
-/// `behavior.move_to_liquid`: on land it finds the lava within its search
-/// range and walks into it; with none there it stays.
-#[test]
-fn a_strider_on_land_walks_to_lava_near_it() {
-    let mut a = lake(7, GameMode::Creative);
-    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
-    let strider = calm(&mut a, SHORE);
-    let entered = (0..1200).any(|_| {
-        a.ticks(1);
-        over_lake(a.feet(strider))
-    });
-    assert!(entered, "still at {}", a.feet(strider));
-    // Half its box is still ashore: it slows down as at the end of any path,
-    // takes some 35 ticks for the rest, and only then sinks to its level.
-    let warm = (0..120).any(|_| {
-        a.ticks(1);
-        !shivers(&mut a, strider)
-    });
-    assert!(warm, "it shivers at {}", a.feet(strider));
-    a.ticks(40);
-    assert!(!shivers(&mut a, strider));
-    assert!((a.feet(strider).y - AFLOAT).abs() < 1.0e-6);
-
-    let mut a = field(7, GameMode::Creative, 1, |_| None);
-    let strider = calm(&mut a, SHORE);
-    a.ticks(900);
-    assert_eq!(a.feet(strider), SHORE);
 }
 
 /// Lava behind a wall is no reason to stand still looking for a way: the goal
@@ -297,9 +269,9 @@ fn water_hurts_a_strider() {
     assert!(gone, "it survived");
 }
 
-/// `behavior.panic`'s sound: at once, and never twice within a second.
+/// `behavior.panic` authors a sound, and BDS 1.26.71 sends none.
 #[test]
-fn a_panicking_strider_cries_out() {
+fn a_panicking_strider_is_not_heard() {
     let mut a = field(10, GameMode::Creative, 1, |_| None);
     let strider = calm(&mut a, DVec3::new(0.5, SURFACE, 0.5));
     a.ticks(5);
@@ -333,12 +305,8 @@ fn a_panicking_strider_cries_out() {
                 .map(|_| tick),
         );
     }
-    let (Some(first), Some(cry)) = (panicked.first(), cries.first()) else {
-        panic!("panicked at {panicked:?}, cried at {cries:?}");
-    };
-    assert!(cry.abs_diff(*first) <= 1, "{cry}, panicked at {first}");
-    let apart = cries.windows(2).all(|pair| pair[1] - pair[0] >= 20);
-    assert!(apart, "{cries:?}");
+    assert!(!panicked.is_empty());
+    assert!(cries.is_empty(), "{cries:?}");
 }
 
 /// A saddled strider at `feet` facing +z that only its rider moves, with the
@@ -383,9 +351,37 @@ fn stride(a: &mut Arena, strider: Entity) -> f64 {
     a.feet(strider).distance(from)
 }
 
+/// The speed of a strider steered with the stick over a field of lava or stone, once
+/// it is up to it.
+pub(super) fn steered_speed(on_lava: bool, boosted: bool) -> f64 {
+    let (stone, lava) = (block("minecraft:stone"), block("minecraft:lava"));
+    let mut a = super::facets::arena_of(
+        21,
+        crate::world::rules::Difficulty::Peaceful,
+        GameMode::Survival,
+        3,
+        move |pos| match pos.y {
+            62 => Some(stone),
+            63 => Some(if on_lava { lava } else { stone }),
+            _ => None,
+        },
+    );
+    let level = if on_lava { AFLOAT } else { SURFACE };
+    let strider = ridden(&mut a, DVec3::new(0.5, level, -40.5));
+    a.hold(STICK, 1);
+    let player = a.player;
+    a.world().get_mut::<Rotation>(player).unwrap().yaw = 0.0;
+    a.ticks(30);
+    if boosted {
+        use_held(&mut a);
+        a.ticks(30);
+    }
+    stride(&mut a, strider)
+}
+
 /// `item_controllable`, `behavior.controlled_by_player` and `boostable`: the
-/// stick steers it by the view, on lava too; a boost makes it 1.35 times as
-/// fast for 16 seconds and costs one durability, however often it is asked
+/// stick steers it by the view, on lava too; a boost makes it 3.055 times
+/// as fast for 16 seconds and costs one durability, however often it is asked
 /// for, and the worn-out stick becomes a fishing rod.
 #[test]
 fn a_fungus_on_a_stick_steers_and_boosts_a_strider_on_lava() {
@@ -419,12 +415,12 @@ fn a_fungus_on_a_stick_steers_and_boosts_a_strider_on_lava() {
     use_held(&mut a);
     a.ticks(30);
     let ratio = stride(&mut a, strider) / walking;
-    assert!((ratio - 1.35).abs() < 0.01, "{ratio}");
+    assert!((ratio - 3.055).abs() < 0.01, "{ratio}");
     assert_eq!(durability_damage(&held(&mut a)), 1, "one boost at a time");
     // 32 of the 320 ticks are over.
     a.ticks(260);
     let ratio = stride(&mut a, strider) / walking;
-    assert!((ratio - 1.35).abs() < 0.01, "{ratio} near the end");
+    assert!((ratio - 3.055).abs() < 0.01, "{ratio} near the end");
     a.ticks(60);
     let after = stride(&mut a, strider);
     assert!((after - walking).abs() < 1.0e-3, "{after} after the boost");
@@ -503,22 +499,17 @@ fn a_saved_strider_keeps_its_saddle_and_its_shivers() {
     assert!((a.feet(strider).y - AFLOAT).abs() < 1.0e-9);
 }
 
-/// `addrider`: a strider brings a zombified piglin with a fungus on a stick,
-/// saddled, or a baby strider on its back.
+/// `addrider`: a strider brings a baby strider on its back. The one that is to bring
+/// a zombified piglin comes saddled and alone, as BDS 1.26.71's
+/// (`super::nether_bds`).
 #[test]
 fn strider_jockeys_spawn_with_their_rider() {
     let mut a = lake(14, GameMode::Creative);
     let carrier = spawn_event(&mut a, "spawn_adult_piglin_jockey", MIDDLE);
     a.ticks(1);
-    let [piglin] = *riders_of(a.world(), carrier) else {
-        panic!("no rider");
-    };
-    let world = a.world();
-    let kind = &world.get::<MobKind>(piglin).unwrap().0;
-    assert_eq!(&*kind.identifier, "minecraft:zombie_pigman");
-    let stick = gear::mainhand(world, piglin).map(|stack| stack.item_id().to_owned());
-    assert_eq!(stick.as_deref(), Some(STICK));
+    assert!(riders_of(a.world(), carrier).is_empty());
     assert!(flag(&mut a, carrier, actor_flags::SADDLED));
+    let piglin = a.adult("minecraft:zombie_pigman", SHORE);
 
     let parent = spawn_event(&mut a, "spawn_adult_parent_jockey", MIDDLE);
     a.ticks(1);

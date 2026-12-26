@@ -43,7 +43,7 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::{SkullShot, wire_actor_id};
 use crate::entity::mob::components::ShooterConfig;
 use crate::entity::mob::constants::{
-    CROSSBOW_SHOT_SOUND, RANGED_SHOT_CREATED_CENTRE, RANGED_SHOT_EYE_RATIO, RANGED_SHOT_FORWARD,
+    MOB_SHOOT_SOUND, RANGED_SHOT_CREATED_CENTRE, RANGED_SHOT_EYE_RATIO, RANGED_SHOT_FORWARD,
     RANGED_SHOT_MIDDLE_RATIO, RANGED_SHOT_SOUND, RANGED_SPREAD_SCALE,
 };
 use crate::entity::mob::events::MobFacts;
@@ -111,7 +111,7 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
         .get::<MobKind>(shooter)
         .and_then(|kind| kind.0.native.sounds.shot);
     let own = if crossbow.is_some() {
-        Some(CROSSBOW_SHOT_SOUND)
+        Some(MOB_SHOOT_SOUND)
     } else {
         config.sound.as_deref().or(native)
     };

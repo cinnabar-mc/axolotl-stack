@@ -90,6 +90,7 @@ mod measured_records;
 mod mob_facets;
 mod nautilus;
 mod nether;
+mod nether_bds;
 mod npc;
 mod pack_animals;
 mod pack_facets;

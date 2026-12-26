@@ -939,7 +939,7 @@ fn use_held(a: &mut Arena) {
         .push((player, UseRequest::UseAir));
 }
 
-/// Using the carrot on a stick makes the pig 1.35 times as fast for three
+/// Using the carrot on a stick makes the pig 3.055 times as fast for three
 /// seconds and costs 2 durability, once per boost; worn out it becomes a
 /// fishing rod.
 #[test]
@@ -960,9 +960,10 @@ fn a_boost_speeds_the_pig_up_and_wears_the_carrot() {
     use_held(&mut a);
     a.ticks(20);
     let boosted = step(&mut a);
-    // Speed enters the push squared.
+    // BDS 1.26.71: 0.1377 and 0.4206 blocks a tick.
     let ratio = boosted / walking;
-    assert!((ratio - 1.35 * 1.35).abs() < 0.01, "{ratio}");
+    assert!((walking - 0.1377).abs() < 0.001, "{walking}");
+    assert!((ratio - 3.055).abs() < 0.01, "{ratio}");
     let held = |a: &mut Arena| {
         let player = a.player;
         let inventory = a.world().get::<MainInventory>(player).unwrap();
