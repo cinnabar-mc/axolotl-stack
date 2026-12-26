@@ -748,9 +748,8 @@ struct ZombieFight {
     hurt: usize,
     /// The bot's health updates: (packet tick, health, arrival).
     health: Vec<(u64, f32, Instant)>,
-    /// `SetActorMotion` to the bot, with the horizontal direction from the
-    /// zombie to the bot when it arrived.
-    knockbacks: Vec<(Vec3, (f32, f32))>,
+    /// `SetActorMotion` to the bot.
+    knockbacks: Vec<Vec3>,
     /// When the bot stepped back next to the zombie.
     teleports: Vec<Instant>,
     zombies_summoned: usize,
@@ -869,8 +868,7 @@ async fn watch_zombie_fight(bot: &mut Bot) -> (ZombieFight, u64) {
             McpePacketData::SetActorMotionPacket(motion)
                 if motion.target_runtime_id.actor_runtime_id == me =>
             {
-                let away = bot.direction_from(zombie);
-                fight.knockbacks.push((motion.motion, away));
+                fight.knockbacks.push(motion.motion);
             }
             McpePacketData::DeathInfoPacket(info) => {
                 fight.death_info = Some((
@@ -1015,11 +1013,13 @@ fn check_zombie_fight(bot: &Bot, fight: &ZombieFight, zombie: u64) {
         hits - 1,
         "SetActorMotion knockback per hit"
     );
-    for (motion, (dx, dz)) in &fight.knockbacks {
+    // The zombie comes from +z, and a bot that steps back stands on its -z side.
+    // The bot's own position is no measure: it sends no inputs, so the server
+    // alone moves it with each push, and the zombie follows.
+    for motion in &fight.knockbacks {
         assert!(
-            motion.x * dx + motion.z * dz > 0.0 && motion.y > 0.0,
-            "the knockback {motion:?} pushes the bot up and away from the zombie \
-             (direction {dx:.2}, {dz:.2})"
+            motion.z < 0.0 && motion.x.abs() < -motion.z && motion.y > 0.0,
+            "the knockback {motion:?} pushes the bot up and away from the zombie"
         );
     }
 
