@@ -71,6 +71,8 @@ pub struct BlockContact {
     /// A campfire that burns.
     pub campfire: bool,
     pub soul_campfire: bool,
+    pub fire: bool,
+    pub soul_fire: bool,
 }
 
 /// The movement family of the block at `pos` (`Air` when not loaded).
@@ -135,6 +137,8 @@ impl BlockContact {
             Some(BlockId::WITHER_ROSE) => self.wither_rose = true,
             Some(BlockId::CAMPFIRE) => self.campfire |= burns(),
             Some(BlockId::SOUL_CAMPFIRE) => self.soul_campfire |= burns(),
+            Some(BlockId::FIRE) => self.fire = true,
+            Some(BlockId::SOUL_FIRE) => self.soul_fire = true,
             _ => {}
         }
     }

@@ -171,7 +171,7 @@ fn water_mobs_dry_out_on_land_but_not_in_kelp() {
         a.world().get_mut::<AirSupply>(mob).unwrap().current_ticks = 1;
         a.ticks(1);
         let hurt = a.world().get::<LastHurt>(mob).map(|hurt| hurt.cause);
-        let dried_out = kept.is_none().then_some(ActorDamageCause::Drowning);
+        let dried_out = kept.is_none().then_some(ActorDamageCause::Suffocation);
         assert_eq!(hurt, dried_out, "{identifier} {kept:?}");
         let left = if kept.is_some() { supply } else { 0 };
         assert_eq!(air(&mut a), left, "{identifier} {kept:?}");

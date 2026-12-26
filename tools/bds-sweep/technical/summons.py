@@ -11,6 +11,9 @@ ALONE = {'ender_dragon', 'lightning_bolt', 'elder_guardian_ghost'}
 # Not alive.
 THINGS = {'arrow', 'egg', 'ender_crystal', 'evocation_fang', 'fireworks_rocket', 'leash_knot', 'snowball', 'splash_potion', 'tnt', 'wind_charge_projectile', 'xp_bottle', 'xp_orb',
           'npc', 'cushion'}
+# /summon refuses them; a script may make them.
+SHOT = {'thrown_trident', 'dragon_fireball', 'ender_pearl', 'fireball', 'fishing_hook', 'lingering_potion', 'llama_spit', 'small_fireball', 'wither_skull',
+        'wither_skull_dangerous', 'breeze_wind_charge_projectile', 'eye_of_ender_signal'}
 VEHICLES = {'boat', 'chest_boat', 'minecart', 'chest_minecart', 'hopper_minecart', 'command_block_minecart', 'tnt_minecart'}
 
 

@@ -1,0 +1,28 @@
+{
+ "cases": {
+  "zombie, a ladder": {"rows":[[1205,"top",0]]},
+  "zombie, vines": {"rows":[[1205,"top",0]]},
+  "zombie, stairs": {"rows":[[88,"is up",true],[1205,"top",5.25]]},
+  "husk, a ladder": {"rows":[[1205,"top",0]]},
+  "husk, vines": {"rows":[[1205,"top",0]]},
+  "husk, stairs": {"rows":[[82,"is up",true],[1205,"top",5.25]]},
+  "zombie_villager_v2, a ladder": {"rows":[[1205,"top",0]]},
+  "zombie_villager_v2, vines": {"rows":[[1205,"top",0]]},
+  "zombie_villager_v2, stairs": {"rows":[[85,"is up",true],[1205,"top",5.25]]},
+  "zombie_pigman, a ladder": {"rows":[[1205,"top",0]]},
+  "zombie_pigman, vines": {"rows":[[1205,"top",0]]},
+  "zombie_pigman, stairs": {"rows":[],"only":[[[1205,"top",0]],[[1034,"is up",true],[1205,"top",5.25]]]},
+  "vindicator, a ladder": {"rows":[[1205,"top",0]]},
+  "vindicator, vines": {"rows":[[1205,"top",0]]},
+  "vindicator, stairs": {"rows":[[1205,"top",5.25]],"only":[[[71,"is up",true]],[[72,"is up",true]]]},
+  "ravager, a ladder": {"rows":[[1205,"top",0]]},
+  "ravager, vines": {"rows":[[1205,"top",0]]},
+  "ravager, stairs": {"rows":[[87,"is up",true],[1205,"top",5.25]]},
+  "spider, a ladder": {"rows":[],"only":[[[924,"is up",true],[1205,"top",10.15]],[[399,"is up",true],[1205,"top",10.26]]]},
+  "spider, vines": {"rows":[[1205,"top",10.15]],"only":[[[58,"is up",true]],[[1172,"is up",true]]]},
+  "spider, stairs": {"rows":[],"only":[[[125,"is up",true],[1205,"top",10.15]],[[235,"is up",true],[1205,"top",10.26]]]},
+  "drowned, a ladder": {"rows":[[1205,"top",0]]},
+  "drowned, vines": {"rows":[[1205,"top",0]]},
+  "drowned, stairs": {"rows":[],"only":[[[82,"is up",true],[1205,"top",5.25]],[[1205,"top",3.25]]]}
+ }
+}

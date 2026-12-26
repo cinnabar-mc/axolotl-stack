@@ -263,10 +263,13 @@ fn is_piston(world: &World, state: u32) -> bool {
     blocks.is(state, BlockId::PISTON) || blocks.is(state, BlockId::STICKY_PISTON)
 }
 
-/// Whether a shell held at `face` stays where it is. What came into its own cell does not
-/// move it, only hurt it ([`after_hurt`]); in a piston it stays whatever is over it.
+/// Whether a shell held at `face` stays where it is. A block that came into its own cell
+/// does not move it, only hurt it ([`after_hurt`]); in a piston it stays whatever is over
+/// it. Out of water and lava it goes at once: BDS 1.26.51's were gone after 3 to 12 ticks
+/// (`technical.py run shulkers`) and never drowned (`data/measured/mobs/surroundings.json`).
 fn stays(world: &World, [own, holder, opens_into]: [u32; 3], face: Face) -> bool {
-    face_covered(holder, face.opposite(), [0.0, 1.0, 0.0, 1.0])
+    world.registry().liquid_state(own).is_none()
+        && face_covered(holder, face.opposite(), [0.0, 1.0, 0.0, 1.0])
         && (is_piston(world, own) || block_collision_aabbs(opens_into).next().is_none())
 }
 

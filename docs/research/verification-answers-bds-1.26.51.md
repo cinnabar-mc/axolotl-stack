@@ -146,6 +146,54 @@ Fixture: `crates/unastar-data/data/measured/mobs/census.json` (`technical.py run
 Ours: the camels, the frog and the goat are spared by the `damage_modifier` of their `minecraft:damage_sensor` (-4, -5 and -10), the seven horses and llamas by a rule of
 their class (`mob/native.rs`). The fox falls like the others; its five safe blocks of the Minecraft Wiki are not BDS's.
 
+## M3. Pushing
+
+`technical.py run pushing bumping resting crowds plates --repeat 2` (two fresh worlds each), then `backlog_tables.py pushed`. No client. What lives is held where it
+stands until the push, else a fish or a flyer is gone before it. A probe pack repeats the definitions of 12 thrown things with nothing changed but `is_summonable`, so that a script can make them.
+Fixture: `crates/unastar-data/data/measured/mobs/pushed.json`, read by `crates/unastar/src/entity/mob/tests/measured_pushes.rs`.
+
+- **Pistons.** 103 kinds follow one rule: in each half of the push the actor's near side comes to the head's front. Thrown things too, none breaks. A vex is not moved by a head. Bats and NPCs slip out sideways where the head only brushes them, shulkers jump a whole block, cushions break.
+- **Slime** gives whatever it lands in a speed of 1 along the push, a vex too: that is a whole block in the same tick, then what friction leaves (mobs 0.55, items 0.59, thrown things all of it, boats 0.36, carts 0.2).
+  An end crystal is only moved. Ours did not fling; mended.
+- **Mobs** push each other as we had it. New: a bat neither pushes nor is pushed, an end crystal pushes and never moves. Mended.
+- **Seats.** An empty minecart takes in every mob it touches, squids, guardians and armor stands too, but not cod, salmon, tropical fish, pufferfish, dolphins, bats, creakings, wardens, withers, sulfur cubes and wandering traders. A boat takes the trader,
+  and leaves all of those, armor stands, squids, tadpoles, guardians and nautiluses, and what is wider than its definition allows. Mended.
+- **What rests on what.** Boats and carts lie on boats (0.455) and carts (0.7), not on a cart with a command block, a shulker or a mob. Mobs lie on boats and shulkers. Items and TNT fall through all of them.
+- **Crowds.** 50 cows, chickens, villagers or zombies in one block for a minute: nobody is hurt.
+- **Plates.** All 17: stone and blackstone feel what lives and armor stands; wooden and weighted ones everything but experience orbs, which only string feels. End crystals and cushions do not press stone. Mended.
+
+## M1. Every mob in water, blocks, snow, fire and on ladders
+
+`technical.py run breath climbs --repeat 2`, and `surroundings` in eight parts (`PART=0/8` to `7/8 --label surroundings_N`) and at noon (`TIME=noon PLACE=under+the+open+sky --label surroundings_noon`), each twice; then `backlog_tables.py breath`,
+`climbs` and `surroundings`. No client. Fixtures: `crates/unastar-data/data/measured/mobs/breath.json`, `climbs.json`, `surroundings.json` (every mob a minute in 39 surroundings), read by `measured_breath.rs`, `measured_climbs.rs` and
+`measured_surroundings.rs` in `crates/unastar/src/entity/mob/tests`.
+
+- **Where a mob breathes.** For `breath` the mobs get a copy of their definition with no air to lose, so that they are hurt in the tick they cannot breathe while they sink. Animals, villagers and the horses' undead breathe at 0.85 of their height, everybody else at 0.9, but
+  armadillos 0.84, withers 0.77, breezes 0.76, pufferfish 0.5, ghasts and nautiluses 0.2 and endermites at their feet. Ours had 0.85 for all; mended. Water counts to the top of its block.
+- **Suffocation.** In stone, packed ice, soul sand, mud, slime, barriers, spawners, observers, TNT, glowstone: 2 damage every 10 ticks from the first tick on, **also for the mobs that breathe water**, though `/damage ... suffocation` fails on those. Not in ice, glass, leaves,
+  farmland, dirt paths, honey, chests, pistons, slabs. Ours took 1, spared who breathes water, and choked in honey; mended.
+- **Air.** It lasts 300 ticks (a tadpole's 160, a bee's none), then 2 damage every 10. Kelp, sea grass and waterlogged blocks are water. A fish on land takes it as `suffocation`, not `drowning`; mended.
+- **Fire.** Fire and campfires hurt for 1, the soul kinds for 2, lava for 4 (1 as fire, then the 3 it has more as lava), magma for 1, every 10 ticks. A campfire's cause is `fire`, so blazes, magma cubes, striders, wither skeletons, zoglins, zombified piglins, wardens, shulkers and vexes take
+  nothing; ours hurt them. Mended.
+- **Powder snow.** 1 damage from tick 160 on every 40; 5 for blazes, striders and magma cubes; none for polar bears, snow golems, creakings, strays, skeletons and vexes. Endermites, silverfish, foxes and rabbits stand on its full height; all others sink 0.1176 a tick.
+- **Noon.** Bogged, drowned, phantoms, skeletons, strays, zombies, zombie villagers, zombie horses and zombie nautiluses burn at once.
+- **Ladders and vines** carry who has `can_climb` 0.2 a tick against the wall behind them, and hold a fall to 0.2 a tick; the others fall past them.
+- **When** (`smother.json`, 180 scenes): the first hurt inside a block comes in the seventh tick there and the next every 10, whatever the mob's age, the world's clock or another hit; out of the block for two ticks, it counts anew. Drowning comes when 300 ticks of air are gone. Mended (ours came at once).
+
+## M6. Every mob alone, beside a player and beside another
+
+`technical.py run strolls | looks | meeting | pairs --repeat 2` (`looks` twice), then `backlog_tables.py strolls`, `looks`, `meeting`, `pairs`. Fixtures under `crates/unastar-data/data/measured/mobs/`, each read by the test of its name
+(`measured_strolls.rs`, ...) in `crates/unastar/src/entity/mob/tests`. Rates and distances are compared as distributions. The machine was building meanwhile, which may slow what is drawn by the tick
+([measure on a quiet machine](../solutions/tooling/measure-random-goals-on-a-quiet-machine-and-interleave-the-cases.md)); BDS kept its 20 ticks a second.
+
+- **Strolls** (16 pens of each of 63 mobs, 1,200 ticks): 4 to 8 walks a minute for most. On the level the step of 54 mobs is 2.16 × (movement × the goal's speed)² a tick, as ours; the other nine swim, hop or draw their speed.
+- **Jumps** onto a block are 0.42, then 0.333, 1.252 in all, for every walker.
+- **Looks** (eight clients, four mobs of each kind a run; heads are only in a client's packets): who has `look_at_player` points at a creative player four blocks off a quarter to three quarters of the time, who has not never does. A spectator is not looked at. `random_look_around`
+  turns a resting head 5 to 13 times in 30 seconds.
+- **A player six blocks off** (`meetings.json`): who attacks one that stands there, who only one that hit it, with what, for how much and how often; a melee repeats every 20 ticks but for hoglins (40), ravagers (31), magma cubes and slimes (17 to 33), and wolves (31). Who holds what it likes has it at 1.8 to 2.4 blocks
+  within 60 to 240 ticks. Happy ghasts, both nautiluses (on land) and tadpoles did not come.
+- **Two mobs in a pen** (`pairs.json`, 1,560 pairs, 300 ticks): 65 came to blows in both runs. A zoglin strikes all but creepers; golems strike skeletons, zombies, piglins and wither skeletons; most others only whom their definition names.
+
 ## M2, second part. Saved records, what spawns draw, how often a viewer hears of a mob
 
 `technical.py run records cadence --repeat 2` and `MANY=drawn TIMES=250 ... run records --label records_many --repeat 2`, then `census_tables.py cadence | records | drawn`.

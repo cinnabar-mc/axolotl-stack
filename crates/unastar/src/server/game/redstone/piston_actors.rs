@@ -35,6 +35,10 @@
 //! Between two ticks of a move its head is solid to a player where it is, and a block
 //! where it lands ([`Motion::solids`]).
 //!
+//! What slime throws of the others leaves with a speed of 1 along the move too
+//! ([`flung`], `data/measured/mobs/pushed.json`), and slime alone moves a vex, which no
+//! head does.
+//!
 //! Some do otherwise (`data/measured/mobs/pushed.json`): a bat and an NPC take the
 //! shortest way out of a pusher, to a side too ([`squeezed`]); what sticks in a block is
 //! moved clear of it first ([`way_out`]); a cushion breaks where a pusher touches it
@@ -320,6 +324,16 @@ pub(crate) fn moved(actor: &Aabb, pushes: &[ActorPush]) -> DVec3 {
     pushes.iter().fold(DVec3::ZERO, |total, push| {
         total + displacement(&actor.offset(total), push, false)
     })
+}
+
+/// The way a slime block of `pushes` flings an actor with box `actor`, if one
+/// lands in it.
+pub(crate) fn flung(actor: &Aabb, pushes: &[ActorPush]) -> Option<IVec3> {
+    let slime = |(pusher, touch): &Part| *touch == Touch::Slime && overlaps(actor, pusher);
+    pushes
+        .iter()
+        .find(|push| push.pushers.iter().any(slime))
+        .map(|push| push.dir)
 }
 
 /// [`moved`] of a player, and how fast it goes on if slime pushes it out of itself: a

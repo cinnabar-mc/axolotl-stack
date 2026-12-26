@@ -18,7 +18,7 @@ use super::nearby::{MobView, Nearby, PlayerView};
 use super::path::{
     PathBlockTable, SearchTurn, WalkBudget, WalkPolicy, find_path, ground_below, random_targets,
 };
-use crate::entity::components::PhysicsBody;
+use crate::entity::components::{GameMode, PhysicsBody};
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
 use crate::entity::mob::combat::ram::RamWork;
 use crate::entity::mob::components::copper_golem::{
@@ -1572,6 +1572,12 @@ impl<'a> GoalContext<'a> {
         })
     }
 
+    /// Whether a mob looks at `player`: at one in creative mode, not at a
+    /// spectator (BDS 1.26.51, `unastar-data/data/measured/mobs/looks.json`).
+    fn can_look_at(&self, player: Entity) -> bool {
+        self.world.get::<GameMode>(player) != Some(&GameMode::Spectator)
+    }
+
     fn in_view(&self, goal: &LookAtPlayerGoal, player: &PlayerView) -> bool {
         self.eye_in_view(goal, player.eye)
     }
@@ -1881,7 +1887,7 @@ impl GoalCallbacks for GoalContext<'_> {
                 let target = self
                     .nearby
                     .players_within(feet, range)
-                    .filter(|p| self.in_view(goal, p))
+                    .filter(|p| self.can_look_at(p.entity) && self.in_view(goal, p))
                     .min_by(|a, b| {
                         a.feet
                             .distance_squared(feet)
@@ -2247,6 +2253,7 @@ impl GoalCallbacks for GoalContext<'_> {
                 };
                 let range = f64::from(goal.look_distance);
                 self.states.look_ticks > 0
+                    && self.can_look_at(player.entity)
                     && player.feet.distance_squared(self.body.feet) <= range * range
                     && self.in_view(goal, &player)
             }

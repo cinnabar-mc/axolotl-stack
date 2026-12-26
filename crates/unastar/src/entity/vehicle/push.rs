@@ -11,6 +11,7 @@
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use unastar_data::actor_components::body::PushMode;
+use unastar_data::actor_identifiers::ActorType;
 
 use super::{Vehicle, VehicleClass, box_of};
 use crate::entity::PLAYER_EYE_HEIGHT;
@@ -19,6 +20,7 @@ use crate::entity::components::{
 };
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::MobBrain;
+use crate::entity::mob::armor_stand::ArmorStand;
 use crate::entity::mob::components::vehicle::{PushPresets, RailMovement, Stackable};
 use crate::entity::mob::components::{Pushable, RideableConfig};
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
@@ -50,7 +52,7 @@ pub(super) type ActorQuery = (
     &'static PhysicsBody,
     Option<&'static Pushable>,
     Option<&'static Vehicle>,
-    Has<MobBrain>,
+    (Has<MobBrain>, Has<ArmorStand>),
     Has<Stackable>,
 );
 pub(super) type ActorFilter = (With<MobKind>, Without<Dead>, Without<Riding>);
@@ -71,7 +73,7 @@ struct Near {
     pushable: bool,
     cart: bool,
     stackable: bool,
-    /// A mob with a mind of its own, which a free seat pulls in.
+    /// A mob with a mind of its own or an armor stand, which a free seat pulls in.
     mob: bool,
     sneaking: bool,
 }
@@ -93,14 +95,14 @@ impl Nearby {
     ) {
         self.actors.clear();
         self.actors.extend(actors.iter(world).map(
-            |(entity, position, body, pushable, vehicle, mob, stackable)| Near {
+            |(entity, position, body, pushable, vehicle, (mob, stand), stackable)| Near {
                 entity,
                 feet: position.0,
                 aabb: Aabb::from_feet(position.0, body.width, body.height),
                 pushable: pushable.is_some_and(|pushable| pushable.by_entity),
                 cart: vehicle.is_some_and(|it| it.class == VehicleClass::Minecart),
                 stackable,
-                mob,
+                mob: mob || stand,
                 sneaking: false,
             },
         ));
@@ -224,15 +226,47 @@ fn pull_in(world: &mut World, vehicle: Entity, near: &Near) -> bool {
             .is_some_and(|state| !state.boarding.left_lately(near.entity))
         // A mob that carries someone goes on carrying it.
         && riders_of(world, near.entity).is_empty()
-        && !swims(world, near.entity);
+        && !stays_out(world, vehicle, near.entity);
     pulls && mount(world, near.entity, vehicle, Asked::Placed).is_ok()
 }
 
-/// Whether `mob` lives in water: a boat does not fish. Provisional.
-fn swims(world: &World, mob: Entity) -> bool {
-    world
-        .get::<MobKind>(mob)
-        .is_some_and(|kind| kind.0.native.flops || kind.0.native.squid)
+/// Whether `vehicle` leaves `mob` where it is although it touches it and would
+/// fit: which kinds is all that is known, BDS 1.26.51's definitions do not say
+/// it (`data/measured/mobs/pushed.json`, `seats`). A boat does not fish.
+fn stays_out(world: &World, vehicle: Entity, mob: Entity) -> bool {
+    let Some(kind) = world.get::<MobKind>(mob) else {
+        return true;
+    };
+    let cart = world
+        .get::<Vehicle>(vehicle)
+        .is_some_and(|it| it.class == VehicleClass::Minecart);
+    // An actor of a pack is none of the game's own.
+    let Some(actor_type) = kind.0.actor_type else {
+        return false;
+    };
+    match actor_type {
+        ActorType::Cod
+        | ActorType::Salmon
+        | ActorType::Tropicalfish
+        | ActorType::Pufferfish
+        | ActorType::Dolphin
+        | ActorType::Bat
+        | ActorType::Creaking
+        | ActorType::Warden
+        | ActorType::Wither
+        | ActorType::SulfurCube
+        | ActorType::Npc
+        | ActorType::Tnt => true,
+        ActorType::Squid
+        | ActorType::GlowSquid
+        | ActorType::Tadpole
+        | ActorType::Guardian
+        | ActorType::Nautilus
+        | ActorType::ZombieNautilus
+        | ActorType::ArmorStand => !cart,
+        ActorType::WanderingTrader => cart,
+        _ => false,
+    }
 }
 
 fn push(world: &mut World, vehicle: Entity, near: &Near) {

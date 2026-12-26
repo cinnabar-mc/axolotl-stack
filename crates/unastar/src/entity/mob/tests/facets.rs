@@ -6,9 +6,9 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
 use jolyne::valentine::{McpePacket, McpePacketData};
+use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use tokio::sync::mpsc;
@@ -22,7 +22,9 @@ use crate::entity::components::{
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
+use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
+use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::warden::DigGoal;
 use crate::entity::mob::components::{
     EnvironmentSensorConfig, HurtOnConditionConfig, RandomLookAroundGoal, RandomStrollGoal,
@@ -210,6 +212,43 @@ impl Arena {
 
     pub(super) fn adult(&mut self, identifier: &str, feet: DVec3) -> Entity {
         self.spawn(identifier, feet, false)
+    }
+
+    /// `identifier` as the scenes on BDS take one: grown if it ever is, a slime
+    /// of middle size, and whatever has neither (an end crystal) as it comes.
+    pub(super) fn like_bds(&mut self, identifier: &str, feet: DVec3) -> Entity {
+        let sized = [SLIME, MAGMA_CUBE].contains(&identifier);
+        let world = self.world();
+        let mut last = None;
+        for _ in 0..200 {
+            if let Some(last) = last.take() {
+                world.despawn(last);
+            }
+            let mob = spawn_mob(world, identifier, feet, 0.0, SpawnCause::Spawned)
+                .unwrap_or_else(|error| panic!("{identifier}: {error}"));
+            apply_pending_definitions(world);
+            let fits = if sized {
+                let variant = world
+                    .get::<EntityMetadata>(mob)
+                    .and_then(|metadata| appearance_id(metadata, ids::VARIANT));
+                variant == Some(2)
+            } else {
+                world
+                    .get::<ActorFlags>(mob)
+                    .is_none_or(|flags| flags.get(actor_flags::BABY) != Ok(true))
+                    && world.get::<components::riding::RidersDue>(mob).is_none()
+            };
+            last = Some(mob);
+            if fits {
+                break;
+            }
+        }
+        let mob = last.expect("spawned");
+        if identifier == WANDERING_TRADER {
+            let mut trader = world.entity_mut(mob);
+            trader.remove::<(SpawnEntityConfig, SpawnEntityTimers)>();
+        }
+        mob
     }
 
     pub(super) fn feet(&mut self, mob: Entity) -> DVec3 {

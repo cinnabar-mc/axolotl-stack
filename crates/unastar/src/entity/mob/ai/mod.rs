@@ -119,6 +119,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
+use unastar_data::actor_identifiers::ActorType;
 
 use self::control::{Body, LookControl, MoveControl, PathFollower, travel};
 use self::goals::{Effects, Goal, GoalContext, GoalStates, goal_specs};
@@ -1045,7 +1046,11 @@ fn think(
             velocity,
             max_turn,
             gravity: physics.gravity,
-            beached: kind.0.native.beached.filter(|_| !leaping),
+            beached: kind
+                .0
+                .native
+                .beached
+                .filter(|_| !leaping && !states.beam.burns()),
             first: states.swimmer.first_tick(),
             effects: effect_physics,
             sway,
@@ -1746,13 +1751,15 @@ pub struct Pusher {
 /// [`ENTITY_PUSH_MIN_DISTANCE`] on both axes do not push. Only mob
 /// velocities change: players are moved by their own client. Riders take no
 /// part: their own mount would push them, and they it. Vehicles push by
-/// their own presets (`entity::vehicle::push`), and an armor stand pushes
-/// nobody (provisional), nor does a cushion.
+/// their own presets (`entity::vehicle::push`). An armor stand, a cushion, lit TNT and a
+/// bat push nobody and nobody pushes them, and an end crystal stays where it is
+/// whoever it pushes (BDS 1.26.51, `data/measured/mobs/pushed.json`).
 #[allow(clippy::type_complexity)]
 pub fn push_mobs(
     mut mobs: Query<
         (
             Entity,
+            &MobKind,
             &Position,
             &PhysicsBody,
             Option<&Pushable>,
@@ -1774,12 +1781,16 @@ pub fn push_mobs(
     mut impulses: Local<Vec<DVec3>>,
 ) {
     pushers.clear();
-    for (entity, position, body, pushable, ball, (steady, driven), _) in &mobs {
+    for (entity, kind, position, body, pushable, ball, (steady, driven), _) in &mobs {
+        if kind.0.native.bat.is_some() || kind.0.actor_type == Some(ActorType::Tnt) {
+            continue;
+        }
         pushers.push(Pusher {
             entity: Some(entity),
             aabb: Aabb::from_feet(position.0, body.width, body.height),
             centre: position.0,
-            pushable: pushable.is_some_and(|p| p.by_entity),
+            pushable: pushable.is_some_and(|p| p.by_entity)
+                && kind.0.actor_type != Some(ActorType::EnderCrystal),
             ball,
             steady: steady && driven,
         });
