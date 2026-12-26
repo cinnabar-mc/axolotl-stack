@@ -1,6 +1,6 @@
-//! The structure templates of bastions, end cities and ruined portals from a
+//! The structure templates of bastions, end cities, outposts and ruined portals from a
 //! local BDS install (feature `bds-templates`, env `UNASTAR_BDS_DIR`), for the
-//! Bedrock-style Nether and End.
+//! Bedrock-style generators.
 //!
 //! BDS ships them in the vanilla behaviour pack in Java's own format, but as Java
 //! had them at 1.9 (end cities) and just before 1.16: this brings names, a few
@@ -20,9 +20,10 @@ use walkdir::WalkDir;
 pub const STRUCTURES: &str = "behavior_packs/vanilla/structures";
 
 /// Directory in the pack and Java's name for it.
-const FAMILIES: [(&str, &str); 3] = [
+const FAMILIES: [(&str, &str); 4] = [
     ("bastion", "bastion"),
     ("endcity", "end_city"),
+    ("pillageroutpost", "pillager_outpost"),
     ("ruined_portal", "ruined_portal"),
 ];
 
@@ -65,7 +66,9 @@ pub fn read(bds: &Path) -> Result<BTreeMap<String, Tag>> {
                 mob_template(&root)
             } else {
                 let mut template = nbt::read_gzip_java(&origin, &bytes)?;
-                upgrade(&mut template).map(|()| template)
+                upgrade(&mut template)
+                    .and_then(|()| move_in(&mut template))
+                    .map(|()| template)
             };
             let template = template.map_err(|e| format!("{origin}: {e}"))?;
             if templates.insert(name, template).is_some() {
@@ -232,11 +235,70 @@ fn upgrade(template: &mut Tag) -> Result<()> {
                 "Cauldron" => "minecraft:brewing_stand",
                 "Skull" => "minecraft:skull",
                 "Banner" => "minecraft:banner",
+                "minecraft:banner" => {
+                    // Outposts have ominous banners only. BDS saves them as such.
+                    data.remove("Patterns");
+                    data.insert("Type".to_owned(), Tag::Int(1));
+                    data.insert("Base".to_owned(), Tag::Int(0));
+                    continue;
+                }
                 id if id.starts_with("minecraft:") => continue,
                 id => return Err(format!("unknown block entity {id}").into()),
             };
             data.insert("id".to_owned(), Tag::String(id.to_owned()));
         }
+    }
+    Ok(())
+}
+
+/// Who comes where BDS's outposts have a mark. A saved tower has 7 pillagers and a
+/// captain, one at each. How many allays a group has is Java's number.
+const WHO: [(&str, &[&str]); 4] = [
+    ("pillager", &["minecraft:pillager"]),
+    ("captain", &["outpost:captain"]),
+    ("cage", &["outpost:iron_golem"]),
+    (
+        "Group of Allays",
+        &["minecraft:allay", "minecraft:allay", "minecraft:allay"],
+    ),
+];
+
+/// Put those among the template's entities whom its structure blocks name.
+fn move_in(template: &mut Tag) -> Result<()> {
+    let root = compound(template)?;
+    let mut entities = Vec::new();
+    for block in list(root.get_mut("blocks").ok_or("no blocks")?)? {
+        let mark = (block.get("nbt").and_then(|data| data.get("metadata"))).and_then(Tag::as_str);
+        let Some((_, who)) = WHO.iter().find(|(name, _)| Some(*name) == mark) else {
+            continue;
+        };
+        let place = block.get("pos").ok_or("a block without a place")?.clone();
+        let at: Vec<f64> = (place.as_list().unwrap_or_default().iter())
+            .filter_map(Tag::as_int)
+            .map(f64::from)
+            .collect();
+        let &[x, y, z] = at.as_slice() else {
+            return Err(format!("a block at {place:?}").into());
+        };
+        let feet = [x + 0.5, y, z + 0.5].map(Tag::Double);
+        for id in *who {
+            let id = Tag::String((*id).to_owned());
+            entities.push(Tag::Compound(BTreeMap::from([
+                ("pos".to_owned(), Tag::List(feet.to_vec())),
+                ("blockPos".to_owned(), place.clone()),
+                (
+                    "nbt".to_owned(),
+                    Tag::Compound(BTreeMap::from([("id".to_owned(), id)])),
+                ),
+            ])));
+        }
+    }
+    if entities.is_empty() {
+        return Ok(());
+    }
+    match root.get_mut("entities") {
+        Some(there) => list(there)?.extend(entities),
+        None => drop(root.insert("entities".to_owned(), Tag::List(entities))),
     }
     Ok(())
 }
@@ -251,6 +313,17 @@ fn upgrade_palette(palette: &mut Tag) -> Result<()> {
             .to_owned();
         let mut none = Tag::Compound(BTreeMap::new());
         let states = compound(entry.get_mut("Properties").unwrap_or(&mut none))?;
+        // Walls had no heights yet.
+        if name.ends_with("_wall") {
+            for side in ["north", "east", "south", "west"] {
+                let height = match states.get(side).and_then(Tag::as_str) {
+                    Some("true") => "low",
+                    Some("false") => "none",
+                    _ => continue,
+                };
+                states.insert(side.to_owned(), Tag::String(height.to_owned()));
+            }
+        }
         let new = match name.as_str() {
             "minecraft:chain" => "minecraft:iron_chain".to_owned(),
             "minecraft:end_bricks" => "minecraft:end_stone_bricks".to_owned(),
@@ -268,6 +341,7 @@ fn upgrade_palette(palette: &mut Tag) -> Result<()> {
             }
             // End cities have magenta banners only.
             "minecraft:wall_banner" => "minecraft:magenta_wall_banner".to_owned(),
+            "minecraft:illager_captain_wall_banner" => "minecraft:white_wall_banner".to_owned(),
             "minecraft:purpur_slab" => {
                 states.remove("variant");
                 if let Some(half) = states.remove("half") {

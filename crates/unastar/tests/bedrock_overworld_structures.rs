@@ -160,7 +160,7 @@ fn the_chests_of_strongholds_are_those_of_bds() {
             }
         }
         println!("{seeds} of {chests} loot seeds are BDS's");
-        assert_eq!(chests, 28);
+        assert_eq!((chests, seeds), (28, 28));
         assert!(wrong.is_empty(), "{wrong:?}");
     });
 }
@@ -179,16 +179,19 @@ struct Outpost {
     turns: usize,
     /// Its lowest layer.
     y: i32,
+    /// Of the chest in it.
+    loot_seed: i64,
 }
 
 /// Outposts stand in our chunks where BDS has them, most of them at its height: the
-/// tower is 21 blocks high and its roof of dark oak.
+/// tower is 21 blocks high and its roof of dark oak. In it are a chest with BDS's loot,
+/// seven pillagers and a captain.
 #[test]
 fn outposts_stand_where_bds_has_them() {
     on_a_big_stack(|| {
         let text = include_str!("fixtures/bds_1_26_51_outposts.json");
         let outposts: Outposts = serde_json::from_str(text).unwrap();
-        let (mut standing, mut off) = (0, Vec::new());
+        let (mut standing, mut off, mut seeds) = (0, Vec::new(), 0);
         let some = outposts.outposts.iter().step_by(6);
         for outpost in some.clone() {
             let mut world = World::new(outpost.seed);
@@ -203,12 +206,41 @@ fn outposts_stand_where_bds_has_them() {
                 standing += 1;
                 off.push(roof - (outpost.y + 20));
             }
+            // It may reach into the chunks around its corner.
+            let mut people = BTreeMap::new();
+            for (x, z) in [(x, z), (x - 14 * east, z), (x, z - 14 * south)] {
+                world.chunk(x, z);
+            }
+            for chunk in world.chunks.values_mut() {
+                for one in chunk.take_inhabitants() {
+                    *people.entry((one.identifier, one.event)).or_insert(0) += 1;
+                }
+                for entity in chunk.block_entities() {
+                    let bytes = entity.network_nbt().0.as_ref().to_vec();
+                    let nbt = read_compound("block", &bytes, Encoding::NetworkLittleEndian);
+                    let nbt = nbt.unwrap();
+                    let table = nbt.get("LootTable").and_then(Tag::as_str);
+                    let seed = nbt.get("LootTableSeed").and_then(Tag::as_i64);
+                    seeds += usize::from(
+                        table.is_some_and(|table| table.contains("pillager_outpost"))
+                            && seed == Some(outpost.loot_seed),
+                    );
+                }
+            }
+            let pillagers = |event| people.get(&("minecraft:pillager", event)).copied();
+            let captain = Some("minecraft:spawn_as_illager_captain");
+            assert_eq!(
+                (pillagers(None), pillagers(captain)),
+                (Some(7), Some(1)),
+                "{:?}: {people:?}",
+                outpost.chunk
+            );
         }
         println!(
-            "{standing} of {} towers, heights off by {off:?}",
+            "{standing} of {} towers, heights off by {off:?}, {seeds} chests with BDS's loot",
             some.len()
         );
-        assert_eq!(standing, some.len());
+        assert_eq!((standing, seeds), (some.len(), some.len()));
         let near = off.iter().filter(|off| (-2..=2).contains(*off)).count();
         assert!(near * 2 > off.len(), "{off:?}");
     });

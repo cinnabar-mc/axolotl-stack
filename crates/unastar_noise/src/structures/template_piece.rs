@@ -104,7 +104,7 @@ impl TemplatePiece {
         data
     }
 
-    fn settings(&self, chunk_box: &BoundingBox) -> PlaceSettings {
+    pub(super) fn settings(&self, chunk_box: &BoundingBox) -> PlaceSettings {
         let mut s = PlaceSettings::new(self.template);
         s.rotation = self.placement.rotation;
         s.mirror = self.placement.mirror;

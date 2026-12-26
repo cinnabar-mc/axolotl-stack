@@ -36,7 +36,7 @@ pub struct Inhabitant {
 }
 
 /// The Java ids that have another name or a spawn event of their own here.
-const KINDS: [(&str, &str, Option<&str>); 9] = [
+const KINDS: [(&str, &str, Option<&str>); 11] = [
     (
         "minecraft:villager",
         "minecraft:villager_v2",
@@ -68,6 +68,13 @@ const KINDS: [(&str, &str, Option<&str>); 9] = [
         "minecraft:zombie_pigman",
         None,
     ),
+    // Those of BDS's outposts. The golem in a cage is nobody's.
+    (
+        "outpost:captain",
+        "minecraft:pillager",
+        Some("minecraft:spawn_as_illager_captain"),
+    ),
+    ("outpost:iron_golem", "minecraft:iron_golem", None),
     // Those of BDS's bastion templates, which are saved with these groups: they do
     // not hunt, and nobody hunts the hoglins.
     (

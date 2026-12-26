@@ -347,7 +347,7 @@ pub fn emit(out_dir: &Path, blocks: &JavaBlocks, source: &Source) -> Result<Vec<
     let tokens = quote! {
         /// Whether all structure templates were embedded (feature `java-templates`).
         pub const TEMPLATES_EMBEDDED: bool = #embedded;
-        /// Whether at least those of bastions, end cities and ruined portals were
+        /// Whether at least those of bastions, end cities, outposts and ruined portals were
         /// (feature `java-templates` or `bds-templates`).
         pub const NETHER_AND_END_TEMPLATES: bool = #nether_and_end;
         /// Template ids (`minecraft:igloo/top`), sorted; index = template id.
