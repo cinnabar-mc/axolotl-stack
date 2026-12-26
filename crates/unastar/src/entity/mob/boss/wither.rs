@@ -1,18 +1,23 @@
 //! What the wither does besides thinking (its goals are `mob::ai::wither`).
 //!
-//! - **Growing.** A new wither stands still for
-//!   [`WITHER_GROWING_TICKS`], beyond harm, while its health rises from 1 to
-//!   its maximum, the share of its definition's that the difficulty leaves it.
-//!   Then it bursts. BDS 1.26.51's summon (`operator/summons/wither.bin`)
-//!   shows the state it starts in: `INV` and `SPAWNING_FRAMES` 200, health 1
-//!   of 300 on easy, movement 0.
+//! - **Growing.** A new wither stands still for [`WITHER_GROWING_TICKS`], beyond
+//!   harm, while its health rises from 1 to its maximum, the share of its
+//!   definition's that the difficulty leaves it: by as much a tick as fills it
+//!   in that time, rounded up, so an easy and a normal one are full after 150
+//!   ticks. Every player hears it ([`WITHER_GROWTH_SOUNDS`]). Then it bursts.
 //! - **Breaking out.** [`WITHER_BREAK_DELAY`] after something hurt it, the
-//!   blocks its box and one block around it touch break and drop, unless
-//!   `mobGriefing` is off. Unbreakable blocks and liquids stay. All withers
-//!   together look at [`CELLS_PER_TICK`] cells a tick; the others wait.
-//! - **Armoured.** From half its health on, projectiles no longer hurt it and
-//!   it flies no higher than its target. On normal and hard, wither skeletons
-//!   come.
+//!   blocks within a block of its box break and drop, unless `mobGriefing` is
+//!   off: obsidian and liquids too, unbreakable ones not. All withers together
+//!   look at [`CELLS_PER_TICK`] cells a tick; the others wait.
+//! - **Quicker.** On normal and hard, hurts that take it past some sixths of its
+//!   health halve the ticks between its skulls ([`WITHER_QUICKER`]), once a hurt.
+//! - **Armoured.** The hurt that takes it to half its health makes projectiles
+//!   harmless for good, also once it is healed. It crashes to the ground, bursts
+//!   there, on normal and hard with [`WITHER_GUARDS`] wither skeletons, and lies
+//!   for [`WITHER_LIE_TICKS`].
+//! - **Dashing** ([`dash`]): it breaks what is within two blocks of its box and
+//!   hurts whoever is in its way.
+//! - It regains no health by itself or from a kill.
 //! - **Damage.** It remembers who hurt it how much
 //!   (`behavior.wither_target_highest_damage`).
 //! - **Dying.** Its death takes [`FADING_TICKS`] ([`Fading`]): it stands, counts down in
@@ -21,37 +26,35 @@
 //!   later. Recorded from BDS 1.26.51 (`testdata/bds-1.26.51-wither-death.json`) for
 //!   withers killed right after they were summoned.
 //!
-//! The start of the growing and the death are measured; the rest is provisional
-//! (`mob::constants`).
-
-use std::f64::consts::TAU;
+//! Measured on BDS 1.26.71 but for the death: `docs/research/wither-bds-1.26.71.md`.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_data_i_ds as ids;
-use rand::Rng;
 use tracing::warn;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use crate::ecs::TickCounter;
-use crate::entity::EntityRandom;
-use crate::entity::components::{Health, PhysicsBody, Position, Velocity};
+use crate::entity::components::{Health, OnGround, PhysicsBody, Position, Velocity};
 use crate::entity::definition::components::MovementConfig;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::attributes::FollowRange;
-use crate::entity::mob::combat::Hit;
 use crate::entity::mob::combat::death::end_fading;
+use crate::entity::mob::combat::roar::actors_in;
+use crate::entity::mob::combat::{Hit, hurt_mob};
+use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{
-    MOB_EYE_HEIGHT_RATIO, WITHER_BREAK_DELAY, WITHER_BURST_POWER, WITHER_FOLLOW_RANGE,
-    WITHER_GROWING_TICKS, WITHER_GROWTH_STEP, WITHER_GUARD_DISTANCE, WITHER_GUARDS,
-    WITHER_HEALTH_SHARE, WITHER_REGAIN_TICKS,
+    WITHER_BREAK_DELAY, WITHER_BREAK_REACH, WITHER_BURST_POWER, WITHER_BURST_UP,
+    WITHER_CRASH_BURST_UP, WITHER_DASH_BREAK_REACH, WITHER_DASH_DAMAGE, WITHER_DASH_SPEED,
+    WITHER_FOLLOW_RANGE, WITHER_GROWING_TICKS, WITHER_GROWTH_SOUNDS, WITHER_GUARDS,
+    WITHER_HEALTH_SHARE, WITHER_LIE_TICKS, WITHER_MOVEMENT, WITHER_QUICKER, WITHER_SKULL_GAP,
 };
 use crate::entity::mob::net::network::MobNetState;
-use crate::entity::mob::net::sound::{body_centre, play_level_sound};
+use crate::entity::mob::net::sound::{body_centre, play_global_sound, play_level_sound};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{SpawnCause, spawn_mob};
+use crate::entity::player_life::hurt::hurt_player;
 use crate::entity::systems::BlockSource;
-use crate::entity::systems::physics::collides_with_blocks;
 use crate::registry::block::BlockId;
 use crate::registry::collision::Aabb;
 use crate::server::game::blocks::destroy_block;
@@ -61,7 +64,7 @@ use crate::world::rules::{Difficulty, GameRules};
 /// Most attackers a wither remembers; the one that did least is forgotten.
 const MAX_ATTACKERS: usize = 32;
 /// Cells all withers together look at for blocks to break in a tick. A safety
-/// cap of ours: one wither looks at 36.
+/// cap of ours: one wither looks at 96.
 const CELLS_PER_TICK: usize = 256;
 
 const GUARD: &str = "minecraft:wither_skeleton";
@@ -70,17 +73,58 @@ const SPAWN_SOUND: &str = "spawn";
 const EXPLODE_SOUND: &str = "explode";
 
 /// The wither's own state.
-#[derive(Component, Debug, Clone, PartialEq, Default)]
+#[derive(Component, Debug, Clone, PartialEq)]
 pub struct Wither {
     /// Ticks until it breaks the blocks around it, once it was hurt.
     break_in: Option<u32>,
-    /// It fell to half its health.
+    /// A hurt took it to half its health.
     pub armoured: bool,
+    /// It crashes to the ground, where it bursts.
+    pub falling: bool,
+    /// Ticks it still lies there.
+    lies: u32,
+    /// Ticks between two of its skulls.
+    pub gap: u32,
+    /// How often it was hurt.
+    pub hurts: u32,
     /// Who hurt it, and how much.
     wounds: Vec<(Entity, f32)>,
 }
 
+impl Default for Wither {
+    fn default() -> Self {
+        Self {
+            break_in: None,
+            armoured: false,
+            falling: false,
+            lies: 0,
+            gap: WITHER_SKULL_GAP,
+            hurts: 0,
+            wounds: Vec::new(),
+        }
+    }
+}
+
 impl Wither {
+    /// Whether it lies on the ground after its crash.
+    pub fn lies(&self) -> bool {
+        self.lies > 0
+    }
+
+    /// A hurt left it `health` of `most`: it shoots quicker past the next of its
+    /// sixths, one for each hurt.
+    fn quickens(&mut self, health: f32, most: f32) {
+        let [first, second] = WITHER_QUICKER[usize::from(self.armoured)];
+        let sixth = if self.gap == WITHER_SKULL_GAP {
+            first
+        } else {
+            second
+        };
+        if self.gap > WITHER_SKULL_GAP / 4 && health <= most * sixth / 6.0 {
+            self.gap /= 2;
+        }
+    }
+
     /// Who hurt it, the one that did most first.
     pub fn attackers(&self) -> Vec<Entity> {
         let mut wounds = self.wounds.clone();
@@ -108,8 +152,6 @@ impl Wither {
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct Growing {
     pub left: u32,
-    /// Its movement once it is done.
-    movement: f32,
 }
 
 /// Ticks from a wither's death to its last burst.
@@ -276,10 +318,7 @@ pub(in crate::entity::mob) fn born(world: &mut World, wither: Entity, restored: 
 /// The wither grows for `left` ticks more.
 pub(in crate::entity::mob) fn grow_on(world: &mut World, wither: Entity, left: u32) {
     let mut entity = world.entity_mut(wither);
-    let movement = entity
-        .take::<MovementConfig>()
-        .map_or(0.0, |movement| movement.value);
-    entity.insert(Growing { left, movement });
+    entity.remove::<MovementConfig>().insert(Growing { left });
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
         metadata.set_int(ids::INV, left as i32);
     }
@@ -307,12 +346,27 @@ pub(in crate::entity::mob) fn hurt_by(
     attacker: Option<Entity>,
     damage: f32,
 ) {
+    let fierce = matches!(difficulty(world), Difficulty::Normal | Difficulty::Hard);
+    let Some((health, most)) = world.get::<Health>(target).map(|h| (h.current, h.max)) else {
+        return;
+    };
     let Some(mut wither) = world.get_mut::<Wither>(target) else {
         return;
     };
     wither.break_in.get_or_insert(WITHER_BREAK_DELAY);
+    wither.hurts = wither.hurts.wrapping_add(1);
     if let Some(attacker) = attacker.filter(|_| damage > 0.0) {
         wither.wounded(attacker, damage);
+    }
+    if !wither.armoured && health <= most / 2.0 {
+        wither.armoured = true;
+        wither.falling = true;
+        wither.gap = WITHER_SKULL_GAP;
+        if let Some(mut metadata) = world.get_mut::<EntityMetadata>(target) {
+            metadata.set_short(ids::AERIAL_ATTACK, 0);
+        }
+    } else if fierce {
+        wither.quickens(health, most);
     }
 }
 
@@ -336,15 +390,8 @@ pub fn tick_withers(
         if grow(world, wither) {
             continue;
         }
-        put_on_armour(world, wither);
+        crash(world, wither);
         break_out(world, wither, &mut cells);
-        let now = world.resource::<TickCounter>().current;
-        if now.is_multiple_of(WITHER_REGAIN_TICKS)
-            && let Some(mut health) = world.get_mut::<Health>(wither)
-            && health.current < health.max
-        {
-            health.current = (health.current + 1.0).min(health.max);
-        }
     }
 }
 
@@ -354,44 +401,47 @@ fn grow(world: &mut World, wither: Entity) -> bool {
         return false;
     };
     growing.left = growing.left.saturating_sub(1);
-    let Growing { left, movement } = *growing;
+    let left = growing.left;
     let mut entity = world.entity_mut(wither);
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
         metadata.set_int(ids::INV, left as i32);
     }
-    if left.is_multiple_of(WITHER_GROWTH_STEP)
-        && let Some(mut health) = entity.get_mut::<Health>()
+    if let Some(mut health) = entity.get_mut::<Health>() {
+        let step = (health.max / WITHER_GROWING_TICKS as f32).ceil();
+        health.current = (health.current + step).min(health.max);
+    }
+    let feet = world.get::<Position>(wither).map(|feet| feet.0);
+    if let Some(feet) = feet
+        && WITHER_GROWTH_SOUNDS.contains(&(WITHER_GROWING_TICKS - left.min(WITHER_GROWING_TICKS)))
     {
-        let grown = 1.0 - left as f32 / WITHER_GROWING_TICKS as f32;
-        health.current = health.current.max(1.0 + (health.max - 1.0) * grown);
+        play_global_sound(world, wither, feet, SPAWN_SOUND);
     }
     if left == 0 {
-        burst(world, wither);
+        burst(world, wither, WITHER_BURST_UP);
+        if let Some(feet) = feet {
+            play_global_sound(world, wither, feet, SPAWN_SOUND);
+        }
         world
             .entity_mut(wither)
-            .insert(MovementConfig { value: movement })
+            .insert(MovementConfig {
+                value: WITHER_MOVEMENT,
+            })
             .remove::<Growing>();
     }
     true
 }
 
-/// The explosion that ends the growing. It still counts as growing, so its
-/// own burst does not hurt it.
-fn burst(world: &mut World, wither: Entity) {
-    let (Some(feet), Some(body)) = (
-        world.get::<Position>(wither).map(|p| p.0),
-        world.get::<PhysicsBody>(wither),
-    ) else {
+/// The explosion that ends the growing or the crash, `up` over the wither's feet.
+/// It hurts and moves the wither no more than any other of its own.
+fn burst(world: &mut World, wither: Entity, up: f64) {
+    let Some(feet) = world.get::<Position>(wither).map(|p| p.0) else {
         return;
     };
-    let eye = feet + DVec3::Y * body.height * MOB_EYE_HEIGHT_RATIO;
     let still = world.get::<Velocity>(wither).map(|v| v.0);
-    blow_up(world, wither, feet, eye);
-    // Nor does it push the wither away.
+    blow_up(world, wither, feet, feet + DVec3::Y * up);
     if let (Some(still), Some(mut velocity)) = (still, world.get_mut::<Velocity>(wither)) {
         velocity.0 = still;
     }
-    play_level_sound(world, Some(wither), eye, SPAWN_SOUND, -1);
 }
 
 /// The burst of the wither with its feet at `feet`, from `centre`.
@@ -417,53 +467,93 @@ fn blow_up(world: &mut World, wither: Entity, feet: DVec3, centre: DVec3) {
     explode(world, &blast);
 }
 
-/// The wither fell to half its health: armour, and its guards.
-fn put_on_armour(world: &mut World, wither: Entity) {
-    let half = world
-        .get::<Health>(wither)
-        .is_some_and(|health| health.current <= health.max / 2.0);
-    let Some(mut state) = world.get_mut::<Wither>(wither).filter(|_| half) else {
+/// A wither that crashes bursts once it is down, and lies there for a while. Its
+/// guards come out of the burst.
+fn crash(world: &mut World, wither: Entity) {
+    let down = world.get::<OnGround>(wither).is_some_and(|ground| ground.0);
+    let Some(mut state) = world.get_mut::<Wither>(wither) else {
         return;
     };
-    if state.armoured {
+    state.lies = state.lies.saturating_sub(1);
+    if !state.falling || !down {
         return;
     }
-    state.armoured = true;
-    if let Some(mut metadata) = world.get_mut::<EntityMetadata>(wither) {
-        metadata.set_short(ids::AERIAL_ATTACK, 0);
+    state.falling = false;
+    state.lies = WITHER_LIE_TICKS;
+    burst(world, wither, WITHER_CRASH_BURST_UP);
+    if !matches!(difficulty(world), Difficulty::Normal | Difficulty::Hard) {
+        return;
     }
-    if matches!(difficulty(world), Difficulty::Normal | Difficulty::Hard) {
-        call_guards(world, wither);
-    }
-}
-
-/// Wither skeletons in a circle around the wither, at its height, where they
-/// fit.
-fn call_guards(world: &mut World, wither: Entity) {
     let Some(feet) = world.get::<Position>(wither).map(|p| p.0) else {
         return;
     };
-    let (count, turn) = {
-        let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
-        let (least, most) = WITHER_GUARDS;
-        (rng.gen_range(least..=most), rng.gen_range(0.0..TAU))
-    };
-    for index in 0..count {
-        let angle = turn + TAU * f64::from(index) / f64::from(count);
-        let aside = DVec3::new(angle.cos(), 0.0, angle.sin()) * WITHER_GUARD_DISTANCE;
-        let guard = match spawn_mob(world, GUARD, feet + aside, 0.0, SpawnCause::Spawned) {
-            Ok(guard) => guard,
-            Err(error) => {
-                warn!(%error, "a wither's guard could not spawn");
-                return;
+    for _ in 0..WITHER_GUARDS {
+        if let Err(error) = spawn_mob(world, GUARD, feet, 0.0, SpawnCause::Spawned) {
+            warn!(%error, "a wither's guard could not spawn");
+            return;
+        }
+    }
+}
+
+/// The cells within `reach` of the box of a wither at `feet`.
+fn around(feet: DVec3, body: &PhysicsBody, reach: f64) -> (IVec3, IVec3) {
+    let aabb = Aabb::from_feet(feet, body.width, body.height).inflate(DVec3::splat(reach));
+    (aabb.min.floor().as_ivec3(), aabb.max.floor().as_ivec3())
+}
+
+/// Break the blocks from `low` to `high` that `may` go; whether any did.
+fn break_all(
+    world: &mut World,
+    (low, high): (IVec3, IVec3),
+    may: impl Fn(&World, IVec3) -> bool,
+) -> bool {
+    let mut broke = false;
+    for y in low.y..=high.y {
+        for x in low.x..=high.x {
+            for z in low.z..=high.z {
+                let pos = IVec3::new(x, y, z);
+                if may(world, pos) {
+                    destroy_block(world, pos);
+                    broke = true;
+                }
             }
+        }
+    }
+    broke
+}
+
+/// The wither is about to dash `way`, one tick's part of it: it breaks what is
+/// around it, unless `mobGriefing` is off, and hurts who is in its way.
+pub(in crate::entity::mob) fn dash(world: &mut World, wither: Entity, way: DVec3) {
+    let (Some(feet), Some(body)) = (
+        world.get::<Position>(wither).map(|p| p.0),
+        world.get::<PhysicsBody>(wither).copied(),
+    ) else {
+        return;
+    };
+    if griefing(world) {
+        break_all(
+            world,
+            around(feet, &body, WITHER_DASH_BREAK_REACH),
+            dashes_through,
+        );
+    }
+    let aabb = Aabb::from_feet(feet, body.width, body.height);
+    let to = way * WITHER_DASH_SPEED;
+    let swept = Aabb::new(aabb.min.min(aabb.min + to), aabb.max.max(aabb.max + to));
+    for (victim, player) in actors_in(world, wither, swept) {
+        let hit = Hit {
+            damage: WITHER_DASH_DAMAGE,
+            cause: ActorDamageCause::EntityAttack,
+            attacker: Some(wither),
+            by_player: false,
+            knockback_from: Some(feet),
+            knockback_power: KnockbackPower::DEFAULT,
         };
-        let stuck = world.get::<PhysicsBody>(guard).is_some_and(|body| {
-            let aabb = Aabb::from_feet(feet + aside, body.width, body.height);
-            collides_with_blocks(world, aabb)
-        });
-        if stuck {
-            world.entity_mut(guard).insert(Position(feet));
+        if player {
+            hurt_player(world, victim, &hit);
+        } else {
+            hurt_mob(world, victim, hit);
         }
     }
 }
@@ -476,9 +566,9 @@ fn break_out(world: &mut World, wither: Entity, cells: &mut usize) {
     ) else {
         return;
     };
-    let aside = (body.width / 2.0 + 1.0).floor() as i32;
-    let up = body.height.floor() as i32;
-    let around = ((2 * aside + 1) * (2 * aside + 1) * (up + 1)).max(1) as usize;
+    let (low, high) = around(feet, &body, WITHER_BREAK_REACH);
+    let size = high - low + IVec3::ONE;
+    let around = (size.x * size.y * size.z).max(1) as usize;
     let Some(mut state) = world.get_mut::<Wither>(wither) else {
         return;
     };
@@ -497,27 +587,13 @@ fn break_out(world: &mut World, wither: Entity, cells: &mut usize) {
     if !griefing(world) {
         return;
     }
-    let at = feet.floor().as_ivec3();
-    let mut broke = false;
-    for y in 0..=up {
-        for x in -aside..=aside {
-            for z in -aside..=aside {
-                let pos = at + IVec3::new(x, y, z);
-                if breaks(world, pos) {
-                    destroy_block(world, pos);
-                    broke = true;
-                }
-            }
-        }
-    }
+    let broke = break_all(world, (low, high), breaks);
     if broke && let Some(centre) = body_centre(world, wither) {
         play_level_sound(world, Some(wither), centre, BREAK_SOUND, -1);
     }
 }
 
-/// Blocks a wither leaves standing although a player can break them. That BDS's
-/// does so with the three of the Education Edition, which keep players from
-/// building, is not measured.
+/// Blocks a wither leaves standing although their hardness does not say so.
 const SPARED: [BlockId; 4] = [
     BlockId::REINFORCED_DEEPSLATE,
     BlockId::ALLOW,
@@ -525,17 +601,30 @@ const SPARED: [BlockId; 4] = [
     BlockId::BORDER_BLOCK,
 ];
 
-/// Whether a wither breaks the block at `pos`: any but air, liquids, blocks
-/// nobody can break and the [`SPARED`] ones.
+/// Whether a hurt wither breaks the block at `pos`: any but air, blocks nobody
+/// can break and the [`SPARED`] ones. Liquids go as well, and so does the jigsaw
+/// block.
 fn breaks(world: &World, pos: IVec3) -> bool {
     let registry = world.registry();
     world
         .block_at(pos)
-        .filter(|&state| {
-            state != *crate::world::chunk::blocks::AIR && registry.liquid_state(state).is_none()
+        .filter(|&state| state != *crate::world::chunk::blocks::AIR)
+        .is_some_and(|state| {
+            registry.liquid_state(state).is_some()
+                || registry.get_by_runtime_id(state).is_some_and(|block| {
+                    let id = block.block_id();
+                    id == BlockId::JIGSAW || (block.hardness >= 0.0 && !SPARED.contains(&id))
+                })
         })
-        .and_then(|state| registry.get_by_runtime_id(state))
-        .is_some_and(|block| block.hardness >= 0.0 && !SPARED.contains(&block.block_id()))
+}
+
+/// Whether a dash breaks the block at `pos`: what a hurt wither does, but for obsidian,
+/// which stops it although its own blue skulls break it. Crying obsidian does not.
+fn dashes_through(world: &World, pos: IVec3) -> bool {
+    let block = world
+        .block_at(pos)
+        .and_then(|state| world.registry().block_id(state));
+    block != Some(BlockId::OBSIDIAN) && breaks(world, pos)
 }
 
 pub(in crate::entity::mob) mod record {
@@ -552,8 +641,8 @@ pub(in crate::entity::mob) mod record {
     use zuri_nbt::{NBTTag, tag};
 
     use super::{
-        EntityMetadata, FADING_TICKS, Fading, Growing, WITHER_GROWING_TICKS, Wither, fade_on,
-        grow_on, ids,
+        Difficulty, EntityMetadata, FADING_TICKS, Fading, Growing, Health, WITHER_GROWING_TICKS,
+        Wither, difficulty, fade_on, grow_on, ids,
     };
     use crate::entity::mob::persistence::ActorDecodeError;
 
@@ -633,8 +722,14 @@ pub(in crate::entity::mob) mod record {
             grow_on(world, mob, left.min(WITHER_GROWING_TICKS));
         }
         if !flies {
+            let health = world.get::<Health>(mob).map(|h| (h.current, h.max));
+            let fierce = matches!(difficulty(world), Difficulty::Normal | Difficulty::Hard);
             if let Some(mut wither) = world.get_mut::<Wither>(mob) {
                 wither.armoured = true;
+                if let Some((health, most)) = health.filter(|_| fierce) {
+                    wither.quickens(health, most);
+                    wither.quickens(health, most);
+                }
             }
             if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {
                 metadata.set_short(ids::AERIAL_ATTACK, 0);

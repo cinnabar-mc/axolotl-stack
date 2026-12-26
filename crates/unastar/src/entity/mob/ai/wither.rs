@@ -1,65 +1,138 @@
-//! The wither's goals and flight.
+//! The wither's goals and flight, as recorded from BDS 1.26.71
+//! (`docs/research/wither-bds-1.26.71.md`, `testdata/bds-1.26.71-wither.json`).
 //!
 //! - `behavior.wither_target_highest_damage`: of those who hurt it, the one
 //!   who did most is its target, before any other target goal.
-//! - `behavior.wither_random_attack_pos_goal`: its three heads shoot. The
-//!   middle one shoots at the target; each side head looks for a mob or player
-//!   of its own that the wither may attack, and one that finds none for a while
-//!   shoots a blue skull at a random point nearby.
-//! - `behavior.look_at_target`.
-//! - With a target it flies ([`fly`]): over it until the wither is armoured,
-//!   then at its height, and no nearer than a few blocks.
+//! - `behavior.wither_random_attack_pos_goal`: it shoots a volley of
+//!   [`VOLLEY`] skulls, the last a blue one, [`Wither::gap`] ticks apart, rests
+//!   for [`WITHER_REST_TICKS`] and goes to its next place ([`Stage`]):
+//!   - until half its health it flies to a block's corner on a ring round its
+//!     target ([`next_place`]);
+//!   - after that it stays, but dashes through its target after the first volley
+//!     and then after every second one.
 //!
-//! The components say no more than what they are for; the numbers are Java
-//! Edition's (`mob::constants`, all provisional). Which skull each head
-//! shoots shows in the actor data the client turns the heads by.
+//!   While it may shoot, an idle side head looks around, and after enough looks
+//!   shoots a blue skull at a random point, on normal and hard only ([`Idle`]). When
+//!   the wither turns to another target, a side head keeps the one before.
+//! - `behavior.look_at_target`.
+//! - Without a place to go to it keeps its height over its target ([`fly`]).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use rand::Rng;
 
 use super::goals::{Goal, GoalContext, view_range};
+use super::sensing::can_see;
 use super::targeting::{Candidate, TargetSource};
 use crate::entity::mob::boss::wither::{Growing, Wither};
 use crate::entity::mob::components::{
     HighestDamageGoal, LookAtTargetGoal, NearestAttackableTargetGoal, WitherSkullsGoal,
 };
 use crate::entity::mob::constants::{
-    LOOK_AT_PLAYER_HEAD_TURN, WITHER_BLUE_CHANCE, WITHER_FLIGHT_DRAG, WITHER_FLIGHT_SPEED,
-    WITHER_HEAD_LOOK_TICKS, WITHER_HEAD_RANGE, WITHER_HEAD_RELOAD_TICKS, WITHER_HEAD_SEARCH,
-    WITHER_HOVER_ABOVE, WITHER_IDLE_LOOKS, WITHER_NEAR, WITHER_RANDOM_AIM, WITHER_SKULL_INTERVAL,
-    WITHER_SKULL_RANGE,
+    LOOK_AT_PLAYER_HEAD_TURN, WITHER_AIM_BELOW_EYE, WITHER_ARRIVED, WITHER_CRASH_SPEED,
+    WITHER_DASH_AIM_TICKS, WITHER_DASH_SPEED, WITHER_DASH_TICKS, WITHER_DASH_WAIT_TICKS,
+    WITHER_FLIGHT_DRAG, WITHER_FLIGHT_EASE_TICKS, WITHER_FLIGHT_THRUST, WITHER_HEAD_HEIGHT,
+    WITHER_HOVER_ABOVE, WITHER_LIFT, WITHER_LOOK_TICKS, WITHER_LOOK_TICKS_IN_FIGHT,
+    WITHER_LOOKS_TO_STRAY, WITHER_RANDOM_AIM, WITHER_REST_TICKS, WITHER_RING, WITHER_SETTLE_TICKS,
+    WITHER_SIDE_HEAD_ASIDE, WITHER_SIDE_RELOAD_TICKS, WITHER_SKULL_AHEAD, WITHER_SKULL_HEIGHT,
+    WITHER_STAY_TICKS,
 };
 use crate::world::rules::Difficulty;
 
-/// Actors a side head checks when it looks for a target: each costs a sight
-/// line.
-const HEAD_TRIES: usize = 4;
-/// Where the heads are: the middle one's height and the side ones', and how
-/// far these stand out.
-const HEAD_HEIGHT: f64 = 3.0;
-const SIDE_HEAD_HEIGHT: f64 = 2.2;
-const SIDE_HEAD_ASIDE: f64 = 1.3;
+/// Skulls in a volley.
+const VOLLEY: u8 = 4;
+/// Looks a hurt is worth to the idle head.
+const LOOKS_PER_HURT: u32 = 3;
+/// Ticks after which a flight that something blocks is given up: a cap of ours.
+const LONGEST_FLIGHT: u32 = 400;
 
-/// A side head.
-#[derive(Debug, Default, Clone, Copy)]
-struct Head {
-    target: Option<Entity>,
-    /// The tick it looks or shoots again.
-    ready: u64,
-    /// Looks without a target.
-    idle: u32,
+/// What the wither is at between its skulls.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Stage {
+    /// It shoots, from this tick on.
+    Shooting { from: u64 },
+    /// It shot its volley and goes on at this tick.
+    Resting { until: u64 },
+    /// On its way to `place`, for so many ticks, `level` high.
+    Flying {
+        place: DVec3,
+        level: f64,
+        ticks: u32,
+    },
+    /// It dashes at this tick, that way once it has aimed.
+    Aiming { dash: u64, way: Option<DVec3> },
+    /// It dashes for so many ticks more.
+    Dashing { way: DVec3, left: u32 },
 }
 
 /// Runtime state of the wither's goals.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct WitherState {
-    /// The tick the middle head shoots again.
-    ready: u64,
-    sides: [Head; 2],
-    /// The targets the viewers know of.
-    shown: [Option<Entity>; 3],
+    stage: Stage,
+    /// The tick its skull timer runs out, whether it may shoot then or not.
+    next: u64,
+    /// Skulls of this volley.
+    shot: u8,
+    /// Whether the next volley ends in a dash, once it is past half its health.
+    dashes: bool,
+    /// Its dash ended in this tick.
+    halts: bool,
+    idle: Idle,
+    /// The tick the side head with a target may shoot again.
+    side_ready: u64,
+    /// Whom the wither attacks and whom its side head does, as the viewers know.
+    shown: [Option<Entity>; 2],
     look_ticks: i32,
+}
+
+impl Default for WitherState {
+    fn default() -> Self {
+        Self {
+            stage: Stage::Shooting { from: 0 },
+            next: 0,
+            shot: 0,
+            dashes: true,
+            halts: false,
+            idle: Idle::default(),
+            side_ready: 0,
+            shown: [None; 2],
+            look_ticks: 0,
+        }
+    }
+}
+
+/// The head that has no target.
+#[derive(Debug, Default, Clone, Copy)]
+struct Idle {
+    /// The tick it looks again.
+    ready: u64,
+    /// Its looks since it last shot, and the hurts it has counted.
+    looks: u32,
+    hurts: u32,
+}
+
+impl Idle {
+    /// The tick `now`, in which the wither may shoot if it is `open` and was hurt
+    /// `hurts` times by now: whether the head lets a skull go. It looks only while the
+    /// wither may shoot; every hurt counts as [`LOOKS_PER_HURT`] looks.
+    fn look(&mut self, now: u64, open: bool, hurts: u32, rng: &mut impl Rng) -> bool {
+        let new = hurts.wrapping_sub(self.hurts);
+        self.hurts = hurts;
+        self.looks = self
+            .looks
+            .saturating_add(new.saturating_mul(LOOKS_PER_HURT));
+        if !open || now < self.ready {
+            return false;
+        }
+        let (least, most) = WITHER_LOOK_TICKS;
+        self.ready = now + rng.gen_range(least..=most);
+        self.looks = self.looks.saturating_add(1);
+        let enough = self.looks >= WITHER_LOOKS_TO_STRAY;
+        if enough {
+            self.looks = 0;
+        }
+        enough
+    }
 }
 
 /// A skull a head shoots.
@@ -71,31 +144,68 @@ pub struct SkullShot {
     pub blue: bool,
 }
 
-/// The velocity of a wither at `feet` after its own push this tick, for a
-/// target standing at `target`.
-pub fn fly(velocity: DVec3, feet: DVec3, target: Option<DVec3>, armoured: bool) -> DVec3 {
+/// What moves a wither in this tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Course {
+    /// It sinks, and rises again where its feet are under `level`.
+    Hover { level: Option<f64> },
+    /// It flies that way on the height `y`, in the so many-th tick of it.
+    Fly { way: DVec3, y: f64, tick: u32 },
+    /// It dashes that way, keeping its `level` as it hovers.
+    Dash { way: DVec3, level: f64 },
+    /// Its dash is over: it stops at once.
+    Halt { level: Option<f64> },
+    /// It crashes to the ground.
+    Crash,
+    /// It lies where it crashed.
+    Lie,
+}
+
+/// How far a wither at `feet` moves in this tick, `velocity` being what drag and
+/// gravity left of the last tick's motion.
+pub fn fly(velocity: DVec3, feet: DVec3, course: Course) -> DVec3 {
     let mut velocity = velocity;
     velocity.y *= WITHER_FLIGHT_DRAG;
-    let Some(target) = target else {
-        return velocity;
+    let level = match course {
+        Course::Hover { level } => level,
+        Course::Fly { way, y, tick } => {
+            let ease =
+                f64::from(tick.min(WITHER_FLIGHT_EASE_TICKS)) / f64::from(WITHER_FLIGHT_EASE_TICKS);
+            velocity += way * WITHER_FLIGHT_THRUST * ease;
+            velocity.y = y - feet.y;
+            return velocity;
+        }
+        Course::Dash { way, level } => {
+            velocity = (way * WITHER_DASH_SPEED).with_y(velocity.y);
+            Some(level)
+        }
+        Course::Halt { level } => {
+            velocity = velocity * DVec3::Y;
+            level
+        }
+        Course::Crash => {
+            velocity.y -= WITHER_CRASH_SPEED;
+            None
+        }
+        Course::Lie => None,
     };
-    let above = if armoured { 0.0 } else { WITHER_HOVER_ABOVE };
-    if feet.y < target.y + above {
+    if level.is_some_and(|level| feet.y < level) {
         velocity.y = velocity.y.max(0.0);
-        velocity.y += WITHER_FLIGHT_SPEED - velocity.y * WITHER_FLIGHT_DRAG;
-    }
-    let across = (target - feet).with_y(0.0);
-    if across.length_squared() > WITHER_NEAR * WITHER_NEAR {
-        let push = across.normalize() * WITHER_FLIGHT_SPEED;
-        velocity.x += push.x - velocity.x * WITHER_FLIGHT_DRAG;
-        velocity.z += push.z - velocity.z * WITHER_FLIGHT_DRAG;
+        velocity.y += WITHER_LIFT - velocity.y * WITHER_FLIGHT_DRAG;
     }
     velocity
 }
 
-/// A wait of `(least, spread)` ticks.
-fn wait((least, spread): (u32, u32), rng: &mut impl Rng) -> u64 {
-    u64::from(least + rng.gen_range(0..spread.max(1)))
+/// The corner of a block that a wither flies to next: [`WITHER_RING`] from
+/// `target` at the angle `turn`, on its own height.
+fn next_place(target: DVec3, turn: f64) -> DVec3 {
+    let (sin, cos) = turn.sin_cos();
+    (target + DVec3::new(cos, 0.0, sin) * WITHER_RING).ceil()
+}
+
+/// `way` without its height, one block long.
+fn across(way: DVec3) -> DVec3 {
+    way.with_y(0.0).normalize_or_zero()
 }
 
 impl GoalContext<'_> {
@@ -125,7 +235,20 @@ impl GoalContext<'_> {
                 }
             }
             Goal::WitherSkulls => {
-                self.states.wither.ready = self.tick + u64::from(WITHER_SKULL_INTERVAL);
+                let now = self.tick;
+                let wither = self.config::<Wither>();
+                self.states.wither = WitherState {
+                    stage: Stage::Shooting { from: now },
+                    next: now + wither.map_or(0, |wither| u64::from(wither.gap)),
+                    idle: Idle {
+                        ready: now,
+                        looks: 0,
+                        hurts: wither.map_or(0, |wither| wither.hurts),
+                    },
+                    shown: self.states.wither.shown,
+                    look_ticks: self.states.wither.look_ticks,
+                    ..WitherState::default()
+                };
             }
             _ => {
                 let ticks = self
@@ -139,10 +262,7 @@ impl GoalContext<'_> {
     pub(super) fn wither_stop(&mut self, goal: Goal) {
         match goal {
             Goal::HighestDamage => self.target_stop(TargetSource::HighestDamage),
-            Goal::WitherSkulls => {
-                self.states.wither.sides = Default::default();
-                self.show_heads(None);
-            }
+            Goal::WitherSkulls => self.show_targets([None; 2]),
             _ => self.states.wither.look_ticks = 0,
         }
     }
@@ -218,139 +338,261 @@ impl GoalContext<'_> {
 
     // ----- behavior.wither_random_attack_pos_goal -----
 
-    /// Where `head` (0 the middle one) shoots from.
-    fn head_at(&self, head: usize) -> DVec3 {
-        if head == 0 {
-            return self.body.feet + DVec3::Y * HEAD_HEIGHT;
-        }
-        let turn = f64::from(self.yaw).to_radians() + std::f64::consts::PI * (head as f64 - 1.0);
-        self.body.feet
-            + DVec3::new(
-                turn.cos() * SIDE_HEAD_ASIDE,
-                SIDE_HEAD_HEIGHT,
-                turn.sin() * SIDE_HEAD_ASIDE,
-            )
-    }
-
-    fn shoot_skull(&mut self, head: usize, at: DVec3, blue: bool) {
-        let from = self.head_at(head);
+    /// A skull from the head `aside` of the middle one, at `at`.
+    fn shoot_skull(&mut self, aside: DVec3, at: DVec3, blue: bool) {
+        let head = self.body.feet + aside + DVec3::Y * WITHER_HEAD_HEIGHT;
+        let aim = at - head;
+        let from = self.body.feet
+            + aside
+            + DVec3::Y * WITHER_SKULL_HEIGHT
+            + across(aim) * WITHER_SKULL_AHEAD;
+        let at = from + aim;
         self.effects.skulls.push(SkullShot { from, at, blue });
     }
 
     fn skulls_tick(&mut self) {
+        let Some(wither) = self.config::<Wither>() else {
+            return;
+        };
         let target = self.wither_target();
-        if let Some(target) = target
-            && self.tick >= self.states.wither.ready
-            && target.feet().distance(self.body.feet) <= WITHER_SKULL_RANGE
-            && self.sees(&target)
-        {
-            self.states.wither.ready = self.tick + u64::from(WITHER_SKULL_INTERVAL);
-            let blue = self.rng.r#gen::<f32>() < WITHER_BLUE_CHANCE;
-            self.shoot_skull(0, middle(&target), blue);
-        }
-        for side in 0..2 {
-            if self.tick >= self.states.wither.sides[side].ready {
-                self.side_head(side);
-            }
-        }
-        self.show_heads(target.map(|target| target.entity));
-    }
-
-    /// A side head's turn: shoot at its target, or look for one.
-    fn side_head(&mut self, side: usize) {
-        let mut head = self.states.wither.sides[side];
-        head.ready = self.tick + wait(WITHER_HEAD_LOOK_TICKS, self.rng);
-        let target = head.target.and_then(|target| self.head_target(target));
-        if let Some(target) = target {
-            head.ready = self.tick + wait(WITHER_HEAD_RELOAD_TICKS, self.rng);
-            head.idle = 0;
-            self.shoot_skull(side + 1, middle(&target), false);
-        } else {
-            head.target = self.find_head_target();
-            head.idle += 1;
-            let difficulty = self.world.get_resource::<Difficulty>();
-            if head.idle > WITHER_IDLE_LOOKS
-                && matches!(difficulty, Some(Difficulty::Normal | Difficulty::Hard))
+        let now = self.tick;
+        let open = matches!(self.states.wither.stage, Stage::Shooting { from } if now >= from);
+        if now >= self.states.wither.next {
+            self.states.wither.next = now + u64::from(wither.gap);
+            if open
+                && let Some(target) = target
+                && self.sees(&target)
             {
-                head.idle = 0;
-                let (across, up) = WITHER_RANDOM_AIM;
-                let aim = DVec3::new(
-                    self.rng.gen_range(-across..across),
-                    self.rng.gen_range(-up..up),
-                    self.rng.gen_range(-across..across),
-                );
-                self.shoot_skull(side + 1, self.body.feet + aim, true);
+                self.volley_skull(&target, wither.armoured);
             }
         }
-        self.states.wither.sides[side] = head;
+        self.go_on(target.as_ref(), wither);
+        self.side_heads(target.map(|target| target.entity), open, wither.hurts);
     }
 
-    /// `actor` while a side head may shoot at it.
-    fn head_target(&mut self, actor: Entity) -> Option<Candidate> {
-        let goal = self.config::<NearestAttackableTargetGoal>()?;
-        let target = Candidate::of(self.world, actor)?;
-        let near = target.feet().distance(self.body.feet) <= WITHER_HEAD_RANGE;
-        (near && self.can_attack(&goal.base, &target, false).is_some()).then_some(target)
-    }
-
-    /// A random actor around the wither that its target goal would take.
-    fn find_head_target(&mut self) -> Option<Entity> {
-        let (across, up) = WITHER_HEAD_SEARCH;
-        let area = self.aabb().inflate(DVec3::new(across, up, across));
-        let nearby = self.nearby;
-        let mut around: Vec<Entity> = nearby
-            .players_within(self.body.feet, across)
-            .map(|player| player.entity)
-            .chain(nearby.mobs_in(area).map(|mob| mob.entity))
-            .filter(|&actor| actor != self.entity)
-            .collect();
-        for _ in 0..HEAD_TRIES.min(around.len()) {
-            let picked = around.swap_remove(self.rng.gen_range(0..around.len()));
-            if self.head_target(picked).is_some() {
-                return Some(picked);
+    /// The next skull of the volley; after the last it rests.
+    fn volley_skull(&mut self, target: &Candidate, armoured: bool) {
+        let state = &mut self.states.wither;
+        state.shot += 1;
+        let last = state.shot >= VOLLEY;
+        if last {
+            state.shot = 0;
+            state.stage = Stage::Resting {
+                until: self.tick + WITHER_REST_TICKS,
+            };
+            if !armoured {
+                state.dashes = true;
             }
         }
-        None
+        let at = target.eye - DVec3::Y * WITHER_AIM_BELOW_EYE;
+        self.shoot_skull(DVec3::ZERO, at, last);
     }
 
-    /// Tell the viewers what each head looks at, when that changed.
-    fn show_heads(&mut self, middle: Option<Entity>) {
-        let [left, right] = self.states.wither.sides.map(|head| head.target);
-        let targets = [middle, left, right];
+    /// From one [`Stage`] to the next.
+    fn go_on(&mut self, target: Option<&Candidate>, wither: &Wither) {
+        let now = self.tick;
+        let feet = self.body.feet;
+        let stage = self.states.wither.stage;
+        let next = match stage {
+            Stage::Shooting { .. } => stage,
+            // One that crashed first lies on the ground.
+            Stage::Flying { .. } | Stage::Resting { .. } if wither.falling => Stage::Aiming {
+                dash: now,
+                way: None,
+            },
+            Stage::Resting { until } if now < until => stage,
+            Stage::Resting { .. } => self.after_volley(target, wither.armoured),
+            Stage::Flying {
+                place,
+                level,
+                ticks,
+            } => {
+                if (place - feet).with_y(0.0).length() < WITHER_ARRIVED || ticks >= LONGEST_FLIGHT {
+                    Stage::Shooting {
+                        from: now + WITHER_SETTLE_TICKS,
+                    }
+                } else {
+                    Stage::Flying {
+                        place,
+                        level,
+                        ticks: ticks + 1,
+                    }
+                }
+            }
+            Stage::Aiming { dash, way } => {
+                let dash = if wither.lies() {
+                    dash.max(now + 1)
+                } else {
+                    dash
+                };
+                let aims = way.is_none() || now + WITHER_DASH_AIM_TICKS <= dash;
+                let way = match target {
+                    Some(target) if aims => Some(across(target.feet() - feet)),
+                    _ => way,
+                };
+                match way {
+                    Some(way) if now >= dash && !wither.falling => {
+                        self.states.wither.dashes = false;
+                        Stage::Dashing {
+                            way,
+                            left: WITHER_DASH_TICKS,
+                        }
+                    }
+                    None if now >= dash && !wither.falling && !wither.lies() => {
+                        Stage::Shooting { from: now }
+                    }
+                    way => Stage::Aiming { dash, way },
+                }
+            }
+            Stage::Dashing { left: 0 | 1, .. } => Stage::Shooting {
+                from: now + WITHER_SETTLE_TICKS,
+            },
+            Stage::Dashing { way, left } => Stage::Dashing {
+                way,
+                left: left - 1,
+            },
+        };
+        self.states.wither.stage = next;
+        self.states.wither.halts =
+            matches!(stage, Stage::Dashing { .. }) && !matches!(next, Stage::Dashing { .. });
+        if let Stage::Dashing { way, .. } = next {
+            self.effects.dash = Some(way);
+        }
+    }
+
+    /// Where the wither goes after a volley.
+    fn after_volley(&mut self, target: Option<&Candidate>, armoured: bool) -> Stage {
+        let now = self.tick;
+        let stay = Stage::Shooting {
+            from: now + WITHER_STAY_TICKS,
+        };
+        let Some(target) = target else {
+            return Stage::Shooting { from: now };
+        };
+        if armoured {
+            if self.states.wither.dashes {
+                return Stage::Aiming {
+                    dash: now + WITHER_DASH_WAIT_TICKS,
+                    way: None,
+                };
+            }
+            self.states.wither.dashes = true;
+            return stay;
+        }
+        let feet = self.body.feet;
+        let place = next_place(
+            target.feet(),
+            self.rng.gen_range(0.0..std::f64::consts::TAU),
+        );
+        // Straight up and across: a roof keeps it where it is.
+        let height = hover_level(target, false).max(feet.y);
+        let over = place.with_y(height);
+        if !can_see(self.world, feet, over) {
+            return stay;
+        }
+        Stage::Flying {
+            place,
+            level: feet.y.floor() + 0.5,
+            ticks: 1,
+        }
+    }
+
+    /// Where a side head is from the middle of the wither. Which of the two shoots is not
+    /// known.
+    fn side(&mut self) -> DVec3 {
+        let (sin, cos) = f64::from(self.yaw).to_radians().sin_cos();
+        let side = if self.rng.r#gen::<bool>() { 1.0 } else { -1.0 };
+        DVec3::new(cos, 0.0, sin) * WITHER_SIDE_HEAD_ASIDE * side
+    }
+
+    /// The side heads' part of a tick in which the wither attacks `main` and may shoot if
+    /// it is `open`.
+    fn side_heads(&mut self, main: Option<Entity>, open: bool, hurts: u32) {
+        let now = self.tick;
+        let [before, mut kept] = self.states.wither.shown;
+        if main.is_some() && before.is_some() && before != main {
+            kept = before;
+            self.states.wither.side_ready = now;
+        }
+        let goal = self.config::<NearestAttackableTargetGoal>();
+        let other = kept
+            .filter(|kept| Some(*kept) != main)
+            .and_then(|kept| Candidate::of(self.world, kept))
+            .filter(|kept| {
+                goal.is_some_and(|goal| self.can_attack(&goal.base, kept, false).is_some())
+            });
+        if let Some(other) = &other
+            && open
+            && now >= self.states.wither.side_ready
+            && self.sees(other)
+        {
+            let (least, most) = WITHER_SIDE_RELOAD_TICKS;
+            self.states.wither.side_ready = now + self.rng.gen_range(least..=most);
+            let aside = self.side();
+            self.shoot_skull(aside, other.eye - DVec3::Y * WITHER_AIM_BELOW_EYE, false);
+        }
+        self.show_targets([main, other.map(|other| other.entity)]);
+
+        let strays = self.states.wither.idle.look(now, open, hurts, self.rng);
+        let difficulty = self.world.get_resource::<Difficulty>();
+        if !strays || !matches!(difficulty, Some(Difficulty::Normal | Difficulty::Hard)) {
+            return;
+        }
+        let (wide, high) = WITHER_RANDOM_AIM;
+        let at = self.body.feet
+            + DVec3::new(
+                self.rng.gen_range(-wide..wide),
+                self.rng.gen_range(-high..high),
+                self.rng.gen_range(-wide..wide),
+            );
+        let aside = self.side();
+        self.shoot_skull(aside, aside + at, true);
+    }
+
+    /// Tell the viewers whom the heads attack, when that changed.
+    fn show_targets(&mut self, targets: [Option<Entity>; 2]) {
         if self.states.wither.shown != targets {
             self.states.wither.shown = targets;
-            self.effects.heads = Some(targets);
+            let [main, side] = targets;
+            self.effects.heads = Some([main, side, None]);
         }
     }
 }
 
-/// The middle of the target's box, where a skull aims.
-fn middle(target: &Candidate) -> DVec3 {
-    (target.aabb.min + target.aabb.max) / 2.0
+/// The height over which a wither keeps its feet while it attacks `target`.
+fn hover_level(target: &Candidate, armoured: bool) -> f64 {
+    target.eye.y + if armoured { 0.0 } else { WITHER_HOVER_ABOVE }
+}
+
+impl WitherState {
+    /// What moves the wither in this tick.
+    pub fn course(&self, feet: DVec3, target: Option<&Candidate>, wither: &Wither) -> Course {
+        if wither.falling {
+            return Course::Crash;
+        }
+        if wither.lies() {
+            return Course::Lie;
+        }
+        let level = target.map(|target| hover_level(target, wither.armoured));
+        match self.stage {
+            Stage::Flying {
+                place,
+                level,
+                ticks,
+            } => Course::Fly {
+                way: across(place - feet),
+                y: level,
+                tick: ticks,
+            },
+            Stage::Dashing { way, .. } => Course::Dash {
+                way,
+                level: level.unwrap_or(feet.y),
+            },
+            _ if self.halts => Course::Halt { level },
+            _ => Course::Hover { level },
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Flown by [`fly`] and the living step's gravity and drag, an unarmoured
-    /// wither ends up above its target and an armoured one level with it, both
-    /// some blocks off.
-    #[test]
-    fn a_wither_hovers_over_its_target_until_it_is_armoured() {
-        let target = DVec3::new(20.0, 64.0, 0.0);
-        for (armoured, heights) in [(false, 67.0..71.0), (true, 62.0..66.0)] {
-            let (mut feet, mut velocity) = (DVec3::new(0.0, 64.0, 0.0), DVec3::ZERO);
-            for _ in 0..400 {
-                velocity = fly(velocity, feet, Some(target), armoured);
-                feet += velocity;
-                velocity.y = (velocity.y - 0.08) * 0.98;
-                velocity.x *= 0.91;
-                velocity.z *= 0.91;
-            }
-            assert!(heights.contains(&feet.y), "armoured {armoured}: {feet}");
-            let across = (target - feet).with_y(0.0).length();
-            assert!((0.5..=4.0).contains(&across), "armoured {armoured}: {feet}");
-        }
-    }
-}
+mod tests;

@@ -1134,6 +1134,8 @@ pub struct Effects {
     /// What a wither's heads shoot and look at (`super::wither`).
     pub skulls: Vec<super::wither::SkullShot>,
     pub heads: Option<[Option<Entity>; 3]>,
+    /// It dashes that way in this tick (`super::wither`).
+    pub dash: Option<DVec3>,
     /// The shot of `behavior.fire_at_target` (`super::breeze`).
     pub aimed: Option<super::breeze::AimedShot>,
     /// The mob counted its group (`super::group`).

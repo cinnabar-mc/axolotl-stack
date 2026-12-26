@@ -5,11 +5,11 @@
 //!
 //! `reflect_on_hurt`: a player hits a fireball back.
 //!
-//! The projectile keeps its speed and flies where the player looks, and the
+//! The projectile flies where the player looks, a blue wither skull at a block a tick
+//! (both BDS 1.26.71) and any other as fast as before, and the
 //! player becomes its owner: it can now hit its first shooter, no longer hits
-//! the player, and its damage and explosion count for the player. BDS was not
-//! asked; the direction is Java Edition's (the published description only
-//! says it flies back towards the attacker).
+//! the player, and its damage and explosion count for the player. Whose it is
+//! then, and the speed of the others, BDS was not asked.
 
 use std::sync::Arc;
 
@@ -75,7 +75,12 @@ pub fn struck_by_player(world: &mut World, player: Entity, projectile: Entity) -
     if !(able && ready && in_reach && direction.is_finite()) {
         return false;
     }
-    let velocity = direction * velocity.length();
+    let speed = if rules.dangerous {
+        1.0
+    } else {
+        velocity.length()
+    };
+    let velocity = direction * speed;
     let (yaw, pitch) = heading(velocity);
     let mut entity = world.entity_mut(projectile);
     // A projectile's head yaw stays 0, as at its launch.

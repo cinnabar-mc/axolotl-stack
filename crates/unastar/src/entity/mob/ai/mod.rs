@@ -316,6 +316,8 @@ struct Deferred {
     spears: Vec<(Entity, spear::SpearWork)>,
     /// The skulls of withers and the shots goals aim themselves.
     skulls: Vec<(Entity, wither::SkullShot)>,
+    /// Withers that dash that way in this tick.
+    dashes: Vec<(Entity, DVec3)>,
     aimed: Vec<(Entity, breeze::AimedShot)>,
     /// Eggs laid and stomped.
     eggs: Vec<(Entity, shore::EggWork)>,
@@ -476,6 +478,9 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.carry.drain(..) {
         carry::finish(world, entity, work);
+    }
+    for (wither, way) in deferred.dashes.drain(..) {
+        super::boss::wither::dash(world, wither, way);
     }
     for (entity, work) in deferred.rams.drain(..) {
         super::combat::ram::finish(world, entity, work);
@@ -806,7 +811,7 @@ fn think(
         return Some(Output {
             yaw: rotation.yaw,
             head_yaw: rotation.head_yaw,
-            velocity: wither::fly(velocity, feet, None, false),
+            velocity: wither::fly(velocity, feet, wither::Course::Hover { level: None }),
             swimming: false,
             effects,
         });
@@ -1093,10 +1098,10 @@ fn think(
     let flier = mob.get::<Wither>();
     let chased = flier
         .and(states.targets.target)
-        .and_then(|target| targeting::Candidate::of(world, target))
-        .map(|target| target.feet());
+        .and_then(|target| targeting::Candidate::of(world, target));
     let velocity = flier.map_or(velocity, |wither| {
-        wither::fly(velocity, feet, chased, wither.armoured)
+        let course = states.wither.course(feet, chased.as_ref(), wither);
+        wither::fly(velocity, feet, course)
     });
     let mut yaw = rotation.yaw;
     let move_jump = movement.tick(&body, &mut yaw, max_turn);
@@ -1416,6 +1421,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     }
     if let Some(work) = effects.carry {
         deferred.carry.push((entity, work));
+    }
+    if let Some(way) = effects.dash {
+        deferred.dashes.push((entity, way));
     }
     if let Some(work) = effects.ram {
         deferred.rams.push((entity, work));

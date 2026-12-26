@@ -54,6 +54,16 @@ fn around(world: &mut World, mob: Entity, feet: DVec3, range: f64) -> Vec<(Entit
         return Vec::new();
     };
     let reach = Aabb::from_feet(feet, body.width, body.height).inflate(DVec3::splat(range));
+    actors_in(world, mob, reach)
+}
+
+/// The living actors other than `mob` whose box is in `reach`, and whether each is a
+/// player: only one that can be hurt.
+pub(in crate::entity::mob) fn actors_in(
+    world: &mut World,
+    mob: Entity,
+    reach: Aabb,
+) -> Vec<(Entity, bool)> {
     let mut actors = world.query_filtered::<(
         Entity,
         &Position,

@@ -1693,49 +1693,85 @@ pub const WITHER_GROWING_TICKS: u32 = 200;
 /// What the native wither adds to its definition's box height: the summon
 /// shows 3.5 where the definition says 3.
 pub const WITHER_EXTRA_HEIGHT: f32 = 0.5;
-/// The share of its definition's health a wither has at each difficulty. The
-/// easy half is measured (300 of 600, the wither summon); the others are
-/// provisional, from public references (450 on normal, 600 on hard).
+/// The share of its definition's health a wither has at each difficulty:
+/// 300, 450 and 600 of 600 on easy, normal and hard. What follows about the
+/// wither is recorded from BDS 1.26.71 unless it says otherwise
+/// (`docs/research/wither-bds-1.26.71.md`).
 pub const WITHER_HEALTH_SHARE: [f32; 4] = [0.5, 0.5, 0.75, 1.0];
-/// Everything below about the wither is provisional: Java Edition's, whose
-/// wither also grows, bursts, flies above its target and turns its two side
-/// heads on others. The burst that ends its growth:
+/// Its own armour points: 20 damage cost it 19.36, 3 cost 2.7, 1 costs 0.86.
+pub const WITHER_ARMOUR_POINTS: f32 = 4.0;
+/// Its movement once it is grown, whatever its definition says.
+pub const WITHER_MOVEMENT: f32 = 0.6;
+/// The bursts that end its growth and its fall at half its health, and how far
+/// over its feet they are.
 pub const WITHER_BURST_POWER: f32 = 7.0;
-/// Ticks between two steps of its health while it grows, and between two
-/// points it regains later.
-pub const WITHER_GROWTH_STEP: u32 = 10;
-pub const WITHER_REGAIN_TICKS: u64 = 20;
-/// Ticks from a hurt to the breaking of the blocks around it.
+pub const WITHER_BURST_UP: f64 = 2.7;
+pub const WITHER_CRASH_BURST_UP: f64 = 3.0;
+/// The ticks of its growth in which every player hears it.
+pub const WITHER_GROWTH_SOUNDS: [u32; 17] = [
+    17, 40, 58, 74, 88, 100, 112, 123, 133, 143, 152, 161, 169, 177, 185, 193, 200,
+];
+/// Ticks from a hurt to the breaking of the blocks around it, and how far
+/// around its box it breaks them then and in a dash.
 pub const WITHER_BREAK_DELAY: u32 = 20;
+pub const WITHER_BREAK_REACH: f64 = 1.0;
+pub const WITHER_DASH_BREAK_REACH: f64 = 2.0;
 /// How far it keeps a target, blocks: as far as its target goal looks.
 pub const WITHER_FOLLOW_RANGE: f32 = 70.0;
-/// How far above its target it hovers until it is armoured, blocks; how far
-/// off across it stops; and how fast it closes in, blocks a tick.
+/// Its feet stay this far over its target's eye until half its health, and at
+/// the eye after that. The share of its rise or fall it keeps a tick on top of
+/// any body's drag, and the rise it is pushed to.
 pub const WITHER_HOVER_ABOVE: f64 = 5.0;
-pub const WITHER_NEAR: f64 = 3.0;
-pub const WITHER_FLIGHT_SPEED: f64 = 0.3;
-/// The share of its vertical speed it keeps a tick, and of the gap to
-/// [`WITHER_FLIGHT_SPEED`] it leaves.
 pub const WITHER_FLIGHT_DRAG: f64 = 0.6;
-/// Ticks between two skulls of the middle head, and its range.
-pub const WITHER_SKULL_INTERVAL: u32 = 40;
-pub const WITHER_SKULL_RANGE: f64 = 20.0;
-/// The side heads: ticks between two looks for a target (and a draw on top),
-/// the same after a shot, their range and how far around the wither they look.
-pub const WITHER_HEAD_LOOK_TICKS: (u32, u32) = (10, 10);
-pub const WITHER_HEAD_RELOAD_TICKS: (u32, u32) = (40, 20);
-pub const WITHER_HEAD_RANGE: f64 = 30.0;
-pub const WITHER_HEAD_SEARCH: (f64, f64) = (20.0, 8.0);
-/// Looks without a target after which a side head fires a blue skull at a
-/// random point within this of the wither (on normal and hard).
-pub const WITHER_IDLE_LOOKS: u32 = 15;
+pub const WITHER_LIFT: f64 = 0.3;
+/// How far from its target the places it flies to are, its push towards one a
+/// tick, the ticks until that push is whole, and how near it has arrived.
+pub const WITHER_RING: f64 = 10.0;
+pub const WITHER_FLIGHT_THRUST: f64 = 0.1764;
+pub const WITHER_FLIGHT_EASE_TICKS: u32 = 10;
+pub const WITHER_ARRIVED: f64 = 0.316;
+/// Ticks between two skulls of a volley; [`WITHER_QUICKER`] halves them.
+pub const WITHER_SKULL_GAP: u32 = 20;
+/// The sixths of its health at which a hurt halves the ticks between skulls, on
+/// normal and hard: before half its health, and after it, where they start anew.
+pub const WITHER_QUICKER: [[f32; 2]; 2] = [[5.0, 4.0], [2.0, 1.0]];
+/// Ticks from a volley's last skull until it moves, from there to the next skull
+/// when it stays, and to its dash; from its arrival to the next skull.
+pub const WITHER_REST_TICKS: u64 = 40;
+pub const WITHER_STAY_TICKS: u64 = 20;
+pub const WITHER_DASH_WAIT_TICKS: u64 = 59;
+pub const WITHER_SETTLE_TICKS: u64 = 21;
+/// The dash: how long before it the wither aims, how long it takes, how fast it
+/// is in blocks a tick, and its damage.
+pub const WITHER_DASH_AIM_TICKS: u64 = 20;
+pub const WITHER_DASH_TICKS: u32 = 9;
+pub const WITHER_DASH_SPEED: f64 = 2.0;
+pub const WITHER_DASH_DAMAGE: f32 = 15.0;
+/// Its fall at half its health: what it gains in speed a tick, and the ticks it
+/// lies on the ground after its burst.
+pub const WITHER_CRASH_SPEED: f64 = 1.0;
+pub const WITHER_LIE_TICKS: u32 = 80;
+/// Where skulls start: over its feet and ahead of the head. They are aimed from
+/// the head's height at a point this far under the target's eye. The side heads
+/// stand out this far.
+pub const WITHER_SKULL_HEIGHT: f64 = 2.6;
+pub const WITHER_SKULL_AHEAD: f64 = 1.0;
+pub const WITHER_HEAD_HEIGHT: f64 = 3.0;
+pub const WITHER_AIM_BELOW_EYE: f64 = 0.1;
+pub const WITHER_SIDE_HEAD_ASIDE: f64 = 1.3;
+/// Looks of the idle head to a stray blue skull, and the ticks from one to the next.
+/// They count only while the wither may shoot. So strays come 514 ticks apart while it
+/// flies about, 533 while it dashes and 247 without a target; BDS's came after 510, 529
+/// and 251.
+pub const WITHER_LOOKS_TO_STRAY: u32 = 17;
+pub const WITHER_LOOK_TICKS: (u64, u64) = (10, 19);
+/// Ticks between two skulls of the side head that keeps an earlier target.
+pub const WITHER_SIDE_RELOAD_TICKS: (u64, u64) = (40, 59);
+/// How far across and up or down of its feet a stray skull aims, at most.
 pub const WITHER_RANDOM_AIM: (f64, f64) = (10.0, 5.0);
-/// One skull of the middle head in this many is a blue one.
-pub const WITHER_BLUE_CHANCE: f32 = 0.001;
-/// Wither skeletons that come as it falls to half its health on normal and
-/// hard, and how far off (provisional: public references for Bedrock).
-pub const WITHER_GUARDS: (u32, u32) = (3, 4);
-pub const WITHER_GUARD_DISTANCE: f64 = 2.5;
+/// Wither skeletons that come from its burst at half its health on normal and
+/// hard.
+pub const WITHER_GUARDS: u32 = 3;
 /// The `creakingcrumble` particle, as the public protocol documentation
 /// numbers it.
 pub const CREAKING_CRUMBLE_PARTICLE: i32 = 94;

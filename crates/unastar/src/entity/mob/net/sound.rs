@@ -56,6 +56,16 @@ pub fn play_level_sound(
     send_to_viewers(world, position, &packet);
 }
 
+/// A level sound of `source` at `position` that every player of its dimension hears
+/// as if it were near (`is_global`).
+pub fn play_global_sound(world: &World, source: Entity, position: DVec3, sound: &str) {
+    let mut packet = level_sound_packet(world, Some(source), position, sound, -1);
+    if let McpePacketData::LevelSoundEventPacket(sound) = &mut packet.data {
+        sound.is_global = true;
+    }
+    crate::dimension::worlds::broadcast(world, &packet);
+}
+
 /// The `LevelSoundEvent` packet of [`play_level_sound`].
 fn level_sound_packet(
     world: &World,

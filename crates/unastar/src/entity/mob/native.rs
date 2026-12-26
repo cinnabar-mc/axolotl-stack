@@ -16,7 +16,7 @@ use super::constants::{
     NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN,
     TADPOLE_FLOP_JUMP, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED,
     VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
-    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    WITHER_ARMOUR_POINTS, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// What a class that swims does out of the water. BDS 1.26.51 let each go 20
@@ -97,7 +97,8 @@ pub struct NativeTraits {
     pub explodes_at_feet: bool,
     /// The class's own armour points, added to what the mob wears
     /// (`mob::combat::enchant_armour`): the husk's 2
-    /// ([`HUSK_ARMOUR_POINTS`]). No other class's are measured.
+    /// ([`HUSK_ARMOUR_POINTS`]) and the wither's 4 ([`WITHER_ARMOUR_POINTS`]).
+    /// No other class's are measured.
     pub armour: f32,
     /// The blaze class hovers (`mob::ai::hover`).
     pub hover: Option<HoverClass>,
@@ -340,6 +341,7 @@ impl NativeTraits {
         let explodes_at_feet = matches!(actor_type, ActorType::Creeper);
         let armour = match actor_type {
             ActorType::Husk => HUSK_ARMOUR_POINTS,
+            ActorType::Wither => WITHER_ARMOUR_POINTS,
             _ => 0.0,
         };
         let hover = match actor_type {

@@ -1,7 +1,8 @@
 //! The wither and the breeze: their native `AddActor` (with the creaking's),
 //! the wither's growing, boss bar, heads, breaking out, armour and saved
 //! record, the breeze's shots, jumps and what bounces off it, and the shared
-//! behaviour of the three mobs. No capture shows any of them acting, so
+//! behaviour of the three mobs. How the wither fights is compared with BDS in
+//! [`wither`](super::wither); no capture shows the other two acting, so
 //! everything but the `AddActor` is checked against the vanilla definitions and
 //! the rules in `mob::boss::wither`, `mob::ai::{wither, breeze}`. The creaking
 //! acts in [`creaking`](super::creaking).
@@ -198,7 +199,7 @@ fn a_new_wither_grows_beyond_harm_and_bursts() {
             assert_eq!(taken, 0.0, "{cause:?}");
         }
         let half = health(&mut a, wither).current;
-        assert!((full * 0.4..full * 0.55).contains(&half), "{half}");
+        assert!((full * 0.49..full * 0.69).contains(&half), "{half}");
         assert_eq!(a.feet(wither).with_y(0.0), GROUND.with_y(0.0));
         assert_eq!(health(&mut a, cow).current, 10_000.0);
 
@@ -213,7 +214,8 @@ fn a_new_wither_grows_beyond_harm_and_bursts() {
             wither,
             hit(5.0, ActorDamageCause::EntityAttack, None),
         );
-        assert_eq!(taken, 5.0, "grown");
+        // Its armour takes six hundredths.
+        assert!((taken - 4.7).abs() < 1e-4, "grown: {taken}");
     }
 }
 
@@ -331,7 +333,7 @@ fn a_wither_turns_on_whoever_hurt_it_most() {
     let cows = [6.0, -6.0].map(|x| dummy(&mut a, COW, GROUND + DVec3::X * x));
     for (cow, damage, wanted) in [(0, 10.0, 0), (1, 30.0, 1), (0, 5.0, 1), (0, 40.0, 0)] {
         let blow = hit(damage, ActorDamageCause::EntityAttack, Some(cows[cow]));
-        assert_eq!(combat::hurt_mob(a.world(), wither, blow), damage);
+        assert!(combat::hurt_mob(a.world(), wither, blow) > damage * 0.9);
         // Past the hurt timer.
         a.ticks(12);
         assert_eq!(target(&mut a, wither), Some(cows[wanted]), "after {damage}");
@@ -395,26 +397,35 @@ fn a_hurt_wither_breaks_out_of_the_blocks_around_it() {
 
 /// From half its health on, projectiles do not hurt it, its actor data says it
 /// no longer attacks from the air, and on normal, not on easy, its guards come,
-/// once.
+/// once. Only a hurt takes it there, and healing does not take it back.
 #[test]
 fn a_wither_at_half_health_is_armoured_and_calls_its_guards() {
-    for (difficulty, guards) in [(Difficulty::Normal, 3..=4), (Difficulty::Easy, 0..=0)] {
+    for (difficulty, guards) in [(Difficulty::Normal, 3), (Difficulty::Easy, 0)] {
         let mut a = quiet(7, difficulty, GameMode::Creative);
         let wither = grown(&mut a, GROUND);
         a.world().entity_mut(wither).remove::<MobBrain>();
         let arrow = hit(5.0, ActorDamageCause::Projectile, None);
-        assert_eq!(combat::hurt_mob(a.world(), wither, arrow), 5.0);
-        assert_eq!(shown(&mut a, wither, ids::AERIAL_ATTACK), 1);
+        assert!(combat::hurt_mob(a.world(), wither, arrow) > 4.0);
+        a.ticks(12);
+        // Health that a hurt did not take changes nothing.
         let mut health = a.world().get_mut::<Health>(wither).unwrap();
         health.current = health.max / 2.0;
         a.ticks(12);
+        assert_eq!(shown(&mut a, wither, ids::AERIAL_ATTACK), 1);
+        let blow = hit(5.0, ActorDamageCause::EntityAttack, None);
+        assert!(combat::hurt_mob(a.world(), wither, blow) > 4.0);
+        a.ticks(12);
         assert_eq!(shown(&mut a, wither, ids::AERIAL_ATTACK), 0);
         assert_eq!(combat::hurt_mob(a.world(), wither, arrow), 0.0);
-        let blow = hit(5.0, ActorDamageCause::EntityAttack, None);
-        assert_eq!(combat::hurt_mob(a.world(), wither, blow), 5.0);
+        // Healed again it stays armoured.
+        let mut health = a.world().get_mut::<Health>(wither).unwrap();
+        health.current = health.max;
+        a.ticks(12);
+        assert_eq!(combat::hurt_mob(a.world(), wither, arrow), 0.0);
+        assert!(combat::hurt_mob(a.world(), wither, blow) > 4.0);
         a.ticks(20);
         let came = all(&mut a, "minecraft:wither_skeleton").len();
-        assert!(guards.contains(&came), "{difficulty:?}: {came} guards");
+        assert_eq!(came, guards, "{difficulty:?}");
     }
 }
 
@@ -441,6 +452,8 @@ fn a_wither_is_saved_growing_and_armoured() {
     assert_eq!(health(&mut a, wither).current, 450.0);
 
     a.world().get_mut::<Health>(wither).unwrap().current = 100.0;
+    let blow = hit(5.0, ActorDamageCause::EntityAttack, None);
+    assert!(combat::hurt_mob(a.world(), wither, blow) > 4.0);
     a.ticks(1);
     let wither = reload(&mut a, wither);
     assert!(a.world().get::<Wither>(wither).unwrap().armoured);
