@@ -45,6 +45,7 @@ fn a_client_travels_and_joins_again_where_it_left() {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let players = directory.path().join("players");
     let mut config = UnastarConfig::default();
+    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = address.to_string();
     config.server.online_mode = false;
     config.server.max_chunk_radius = 2;

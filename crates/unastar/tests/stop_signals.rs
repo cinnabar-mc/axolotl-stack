@@ -13,6 +13,7 @@ const DEADLINE: Duration = Duration::from_secs(120);
 
 const CONFIG: &str = r#"
 [server]
+transport = "raknet"
 bind_address = "127.0.0.1:0"
 online_mode = false
 

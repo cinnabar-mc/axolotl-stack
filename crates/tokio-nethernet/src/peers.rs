@@ -6,14 +6,12 @@
 //! answered is counted as well, because an answer goes where the question says it is from.
 
 use std::collections::{HashMap, VecDeque};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
 use tokio::time::Instant;
-
-use crate::signaling::holder;
 
 /// HTTP connections one address may have open. A client has one or two.
 #[cfg(feature = "endpoint")]
@@ -26,9 +24,30 @@ pub(crate) const MAX_OFFERS_PER_ADDRESS: usize = 16;
 /// Datagrams other than offers that are looked at in [`OFFER_WINDOW`]. A client that
 /// looks for servers asks every 2 s, once for each of its networks.
 #[cfg(feature = "discovery")]
-const MAX_REQUESTS: u32 = 120;
+const MAX_REQUESTS: usize = 120;
+/// How many times what a /64 may an IPv6 site may, a /48: whoever has one can be in 65,536
+/// of the former. Three quarters of a listener's negotiations, so others still get in.
+const SITE_SHARE: usize = 3;
 /// Addresses kept in mind; a new one is refused beyond that.
 const MAX_ADDRESSES: usize = 16_384;
+
+/// A network whose addresses are one peer: its address and the length of its prefix.
+type Network = (IpAddr, u8);
+
+/// Whom `address` counts for, and how many times what one peer may that one may: an IPv4
+/// address for itself, an IPv6 one for its /64 and its /48.
+fn networks(address: IpAddr) -> Vec<(Network, usize)> {
+    match address.to_canonical() {
+        IpAddr::V6(v6) => [(64, 1), (48, SITE_SHARE)]
+            .map(|(prefix, share)| {
+                let network = v6.to_bits() & (u128::MAX << (128 - prefix));
+                let network = Ipv6Addr::from_bits(network).into();
+                ((network, prefix as u8), share)
+            })
+            .to_vec(),
+        v4 => vec![((v4, 32), 1)],
+    }
+}
 
 #[derive(Default)]
 struct Peer {
@@ -59,7 +78,7 @@ impl Peer {
 pub(crate) struct Peers {
     /// Offers an address may make in [`OFFER_WINDOW`].
     max_offers: usize,
-    peers: Mutex<HashMap<IpAddr, Peer>>,
+    peers: Mutex<HashMap<Network, Peer>>,
 }
 
 impl Peers {
@@ -70,58 +89,76 @@ impl Peers {
         })
     }
 
-    /// Shows `ask` what `address` did lately; `None` if there is no room for another one.
-    fn with<T>(&self, address: IpAddr, ask: impl FnOnce(&mut Peer, Instant) -> T) -> Option<T> {
-        let address = holder(address);
+    /// Counts something `address` asks, if it may, given what it did lately and how many
+    /// times the usual it may; so for each of its networks. Not if there is no room to
+    /// keep it in mind.
+    fn take(
+        &self,
+        address: IpAddr,
+        may: impl Fn(&Peer, usize) -> bool,
+        count: impl Fn(&mut Peer, Instant),
+    ) -> bool {
+        let networks = networks(address);
         let now = Instant::now();
         let mut peers = self.peers.lock();
-        if !peers.contains_key(&address) && peers.len() >= MAX_ADDRESSES {
+        let new = networks
+            .iter()
+            .filter(|(network, _)| !peers.contains_key(network))
+            .count();
+        if peers.len() + new > MAX_ADDRESSES {
             peers.retain(|_, peer| {
                 peer.forget(now);
                 !peer.is_idle()
             });
-            if peers.len() >= MAX_ADDRESSES {
-                return None;
+            if peers.len() + networks.len() > MAX_ADDRESSES {
+                return false;
             }
         }
-        let peer = peers.entry(address).or_default();
-        peer.forget(now);
-        Some(ask(peer, now))
+        let allowed = networks.iter().all(|(network, share)| {
+            peers.get_mut(network).is_none_or(|peer| {
+                peer.forget(now);
+                may(peer, *share)
+            })
+        });
+        if allowed {
+            for (network, _) in networks {
+                count(peers.entry(network).or_default(), now);
+            }
+        }
+        allowed
     }
 
     /// Whether `address` may make another offer now; counts it if so.
     pub(crate) fn may_offer(&self, address: IpAddr) -> bool {
-        let count = |peer: &mut Peer, now| {
-            let allowed = peer.offers.len() < self.max_offers;
-            if allowed {
-                peer.offers.push_back(now);
-            }
-            allowed
-        };
-        self.with(address, count).unwrap_or(false)
+        self.take(
+            address,
+            |peer, share| peer.offers.len() < self.max_offers * share,
+            |peer, now| peer.offers.push_back(now),
+        )
     }
 
     /// Whether `address` may ask something else now; counts it if so.
     #[cfg(feature = "discovery")]
     pub(crate) fn may_ask(&self, address: IpAddr) -> bool {
-        let count = |peer: &mut Peer, now| {
-            let (asked, _) = peer.requests.get_or_insert((0, now));
-            let allowed = *asked < MAX_REQUESTS;
-            *asked += u32::from(allowed);
-            allowed
-        };
-        self.with(address, count).unwrap_or(false)
+        self.take(
+            address,
+            |peer, share| {
+                let asked = peer.requests.map_or(0, |(asked, _)| asked);
+                (asked as usize) < MAX_REQUESTS * share
+            },
+            |peer, now| peer.requests.get_or_insert((0, now)).0 += 1,
+        )
     }
 
     /// Lets `address` open a connection, unless it has too many.
     #[cfg(feature = "endpoint")]
     pub(crate) fn connect(self: &Arc<Self>, address: IpAddr) -> Option<PeerConnection> {
-        let count = |peer: &mut Peer, _| {
-            let allowed = peer.connections < MAX_CONNECTIONS;
-            peer.connections += usize::from(allowed);
-            allowed
-        };
-        self.with(address, count)?.then(|| PeerConnection {
+        let taken = self.take(
+            address,
+            |peer, share| peer.connections < MAX_CONNECTIONS * share,
+            |peer, _| peer.connections += 1,
+        );
+        taken.then(|| PeerConnection {
             peers: self.clone(),
             address,
         })
@@ -145,15 +182,17 @@ impl PeerConnection {
 #[cfg(feature = "endpoint")]
 impl Drop for PeerConnection {
     fn drop(&mut self) {
-        let address = holder(self.address);
+        let now = Instant::now();
         let mut peers = self.peers.peers.lock();
-        let Some(peer) = peers.get_mut(&address) else {
-            return;
-        };
-        peer.connections -= 1;
-        peer.forget(Instant::now());
-        if peer.is_idle() {
-            peers.remove(&address);
+        for (network, _) in networks(self.address) {
+            let Some(peer) = peers.get_mut(&network) else {
+                continue;
+            };
+            peer.connections -= 1;
+            peer.forget(now);
+            if peer.is_idle() {
+                peers.remove(&network);
+            }
         }
     }
 }
@@ -190,6 +229,12 @@ mod tests {
         assert!(offer("2001:db8::2"), "the same customer");
         assert!(!offer("2001:db8::3"));
         assert!(offer("2001:db8:0:1::1"), "another one");
+        // They are at one site, which may three times as much.
+        assert!(offer("2001:db8:0:1::1"));
+        assert!(offer("2001:db8:0:2::1"));
+        assert!(offer("2001:db8:0:3::1"));
+        assert!(!offer("2001:db8:0:4::1"), "the site");
+        assert!(offer("2001:db8:1::1"), "another site");
         tokio::time::advance(OFFER_WINDOW).await;
         assert!(offer("2001:db8::3"));
     }

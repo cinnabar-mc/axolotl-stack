@@ -9,6 +9,8 @@
 //! - **RequestPacket** - Broadcast by clients to find servers
 //! - **ResponsePacket** - Sent by servers with game info
 //! - **MessagePacket** - Used to exchange NetherNet signals over LAN
+//! - **ReliablePacket**, **AcknowledgementPacket** - A message that is repeated until the
+//!   peer has it, between peers since 1.26.70
 //!
 //! Wire behavior follows upstream `discovery/packet.go:Marshal/Unmarshal`,
 //! `discovery/crypto.go:encrypt/decrypt`, and the version 7
@@ -22,14 +24,16 @@
 //! discovery replies, so spam cannot suspend reception while awaiting a consumer.
 
 mod crypto;
+mod fit;
 mod on_link;
 /// Public encrypted/HMAC packet codec (`encode_*` / `decode`), usable without
 /// a socket, e.g. by custom transports and benchmarks.
 pub mod packet;
+mod reliable;
 
 pub use packet::{ServerData, ServerDataBuilder, TransportLayer};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -40,8 +44,9 @@ use tokio::sync::{RwLock, mpsc};
 use tracing::{debug, trace, warn};
 
 use crate::peers::{MAX_OFFERS_PER_ADDRESS, Peers};
-use crate::signaling::{OfferSource, Signal, Signaling, SignalingChannel};
+use crate::signaling::{OfferSource, Signal, SignalType, Signaling, SignalingChannel, holder};
 use on_link::OnLink;
+use reliable::Reliable;
 
 /// Upstream `discovery/listener.go:ListenConfig.Listen` (`DefaultPort`).
 pub const DEFAULT_PORT: u16 = 7551;
@@ -160,6 +165,8 @@ impl Default for DiscoveryListenerConfig {
 /// Address mapping with timestamp for expiration.
 struct AddressEntry {
     addr: SocketAddr,
+    /// The discovery version the peer speaks.
+    version: u64,
     last_seen: Instant,
 }
 
@@ -204,10 +211,7 @@ pub(crate) fn request_destinations(
                 destination.set_ip(IpAddr::V6(v4.to_ipv6_mapped()));
             }
         }
-        destinations.push(SocketAddr::new(
-            IpAddr::V6(Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1)),
-            port,
-        ));
+        destinations.push(SocketAddr::new(IpAddr::V6(ALL_NODES), port));
     }
     destinations
 }
@@ -244,7 +248,11 @@ pub struct DiscoveryListener {
     /// Reused wire-text buffer for outgoing signals; held only while encoding.
     signal_text: parking_lot::Mutex<String>,
     guard: Option<Guard>,
+    reliable: Arc<Reliable>,
 }
+
+/// The group that requests over IPv6 go to.
+const ALL_NODES: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1);
 
 impl DiscoveryListener {
     /// Bind to the specified address for LAN discovery.
@@ -280,6 +288,7 @@ impl DiscoveryListener {
             signal_tx,
             signal_rx: RwLock::new(Some(signal_rx)),
             signal_text: parking_lot::Mutex::new(String::new()),
+            reliable: Reliable::new(),
         });
 
         let l = listener.clone();
@@ -304,9 +313,16 @@ impl DiscoveryListener {
     /// Set server data for responding to discovery requests. While server
     /// data is set, this listener announces and stops sending requests (the
     /// client only broadcasts while browsing).
+    ///
+    /// Names that are too long for one datagram are cut: consoles do not get the fragments
+    /// of a longer one.
     pub async fn set_server_data(&self, data: ServerData) {
-        let bytes = data.encode();
-        *self.pong_data.write() = Some(bytes);
+        self.announce(data);
+    }
+
+    fn announce(&self, mut data: ServerData) {
+        data.fit();
+        *self.pong_data.write() = Some(data.encode());
     }
 
     /// Send the current server data to `addr` without a request. The client
@@ -387,8 +403,15 @@ impl DiscoveryListener {
 
     async fn background_loop(&self) {
         let mut interval = tokio::time::interval(self.config.broadcast_interval);
+        let mut joined = HashSet::new();
+        let mut joined_at = None::<Instant>;
         loop {
             interval.tick().await;
+
+            if joined_at.is_none_or(|at| at.elapsed() >= on_link::REFRESH) {
+                joined_at = Some(Instant::now());
+                self.join_all_nodes(&mut joined);
+            }
 
             self.expire_peers(Instant::now()).await;
             if let Some(guard) = &self.guard {
@@ -403,6 +426,29 @@ impl DiscoveryListener {
                 if let Err(e) = self.socket.send_to(&request, destination).await {
                     trace!(error = %e, to = %destination, "Failed to send discovery request");
                 }
+            }
+        }
+    }
+
+    /// Hears the requests that come over IPv6, on every interface that has it. `joined` are
+    /// those where it does already. Without it peers are still found over IPv4.
+    fn join_all_nodes(&self, joined: &mut HashSet<u32>) {
+        let every = |local: SocketAddr| local.is_ipv6() && local.ip().is_unspecified();
+        if !self.socket.local_addr().is_ok_and(every) {
+            return;
+        }
+        if joined.is_empty() {
+            let _ = self.socket.set_multicast_loop_v6(false);
+        }
+        let only = self.config.guard.as_ref().and_then(|guard| guard.interface);
+        let interfaces = on_link::ipv6_interfaces(only);
+        // One that went away and comes back is joined again.
+        joined.retain(|index| interfaces.contains(index));
+        for index in interfaces {
+            if joined.insert(index)
+                && let Err(error) = self.socket.join_multicast_v6(&ALL_NODES, index)
+            {
+                debug!(%error, index, "No LAN discovery over IPv6 on an interface");
             }
         }
     }
@@ -427,41 +473,100 @@ impl DiscoveryListener {
         });
     }
 
-    /// Record `sender_id` at `addr`; false when a new identity would exceed
+    /// Record `sender_id` as `entry`; false when a new identity would exceed
     /// the peer budget (existing peers stay usable during a flood).
     fn learn_address(
         addrs: &mut HashMap<u64, AddressEntry>,
         sender_id: u64,
-        addr: SocketAddr,
-        now: Instant,
+        entry: AddressEntry,
     ) -> bool {
-        if !addrs.contains_key(&sender_id) && addrs.len() >= MAX_DISCOVERY_PEERS {
+        // Nobody is called zero; vanilla keeps no address for it either.
+        if sender_id == 0 || !addrs.contains_key(&sender_id) && addrs.len() >= MAX_DISCOVERY_PEERS {
             return false;
         }
-        addrs.insert(
-            sender_id,
-            AddressEntry {
-                addr,
-                last_seen: now,
-            },
-        );
+        addrs.insert(sender_id, entry);
         true
+    }
+
+    /// Whether a guarded server hears the signal of `sender_id` from where `new` says: only
+    /// one that `offers` gets a place, and the place is that address's. A full table takes
+    /// one from the address that has the most, so that nobody can keep others out.
+    fn may_signal(
+        addrs: &mut HashMap<u64, AddressEntry>,
+        sender_id: u64,
+        new: AddressEntry,
+        offers: bool,
+    ) -> bool {
+        if let Some(entry) = addrs.get_mut(&sender_id) {
+            let same = holder(entry.addr.ip()) == holder(new.addr.ip());
+            if same {
+                *entry = new;
+            }
+            return same;
+        }
+        if !offers || sender_id == 0 {
+            return false;
+        }
+        if addrs.len() >= MAX_DISCOVERY_PEERS {
+            let mut held: HashMap<IpAddr, usize> = HashMap::new();
+            for entry in addrs.values() {
+                *held.entry(holder(entry.addr.ip())).or_default() += 1;
+            }
+            let least_needed = addrs.iter().max_by_key(|(_, entry)| {
+                let held = held[&holder(entry.addr.ip())];
+                (held, std::cmp::Reverse(entry.last_seen))
+            });
+            if let Some(id) = least_needed.map(|(id, _)| *id) {
+                addrs.remove(&id);
+            }
+        }
+        addrs.insert(sender_id, new);
+        true
+    }
+
+    /// A saturated UDP send queue must not stall inbound signaling.
+    fn answer(&self, packet: &[u8], addr: SocketAddr) -> std::io::Result<()> {
+        match self.socket.try_send_to(packet, addr) {
+            Err(e) if e.kind() != std::io::ErrorKind::WouldBlock => Err(e),
+            _ => Ok(()),
+        }
     }
 
     async fn handle_packet(&self, data: &[u8], addr: SocketAddr) -> anyhow::Result<()> {
         if let Some(guard) = &self.guard
-            && !guard.on_link.contains(addr.ip())
+            && !guard.on_link.contains(addr)
         {
             return Ok(());
         }
-        let (pkt, sender_id) = packet::decode(data).map_err(|e| anyhow::anyhow!("{}", e))?;
+        let (pkt, sender) = packet::decode_from(data).map_err(|e| anyhow::anyhow!("{}", e))?;
+        let sender_id = sender.id;
 
         if sender_id == self.config.network_id {
             return Ok(());
         }
+        let (pkt, delivery) = match pkt {
+            packet::Packet::Reliable(reliable) => {
+                if reliable.delivery.recipient_id != self.config.network_id {
+                    return Ok(());
+                }
+                // Vanilla neither handles nor acknowledges such a packet.
+                if sender.version == 0
+                    || reliable.delivery.sequence == 0
+                    || reliable.sender_id != sender_id
+                {
+                    anyhow::bail!("invalid reliable packet");
+                }
+                let message = packet::Packet::Message(reliable.message);
+                (message, Some(reliable.delivery))
+            }
+            other => (other, None),
+        };
+        // A copy is no second offer.
+        let repeated = delivery.is_some_and(|delivery| self.reliable.knows(sender_id, &delivery));
         if let Some(guard) = &self.guard {
-            let offer = matches!(&pkt, packet::Packet::Message(message)
-                if message.data.starts_with("CONNECTREQUEST"));
+            let offer = !repeated
+                && matches!(&pkt, packet::Packet::Message(message)
+                    if message.data.starts_with("CONNECTREQUEST"));
             let allowed = if offer {
                 guard.peers.may_offer(addr.ip())
             } else {
@@ -472,8 +577,36 @@ impl DiscoveryListener {
             }
         }
         let now = Instant::now();
+        if let Some(delivery) = delivery {
+            self.reliable.remember(sender_id, &delivery, now);
+            let has_it = packet::encode_acknowledgement(
+                self.config.network_id,
+                &packet::Delivery {
+                    recipient_id: sender_id,
+                    ..delivery
+                },
+            );
+            if let Err(error) = self.answer(&has_it, addr) {
+                // The message still counts: its copies are only acknowledged.
+                debug!(%error, to = %addr, "Failed to acknowledge a signal");
+            }
+            if repeated {
+                return Ok(());
+            }
+        }
+        let entry = AddressEntry {
+            addr,
+            version: sender.version,
+            last_seen: now,
+        };
 
         match pkt {
+            packet::Packet::Acknowledgement(delivery) => {
+                if delivery.recipient_id == self.config.network_id {
+                    self.reliable.acknowledged(sender_id, addr.ip(), &delivery);
+                }
+            }
+            packet::Packet::Reliable(_) => unreachable!("its message was taken out above"),
             // Whoever announces looks for nobody.
             packet::Packet::Response(_) if self.pong_data.read().is_some() => {}
             // Requests are answered at their source but teach no address
@@ -482,18 +615,13 @@ impl DiscoveryListener {
                 if let Some(data) = self.pong_data.read().as_ref() {
                     trace!(to = %addr, len = data.len(), "Sending discovery response");
                     let response = packet::encode_response(self.config.network_id, data);
-                    // A saturated UDP send queue must not stall inbound signaling.
-                    match self.socket.try_send_to(&response, addr) {
-                        Ok(_) => {}
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                        Err(e) => return Err(e.into()),
-                    }
+                    self.answer(&response, addr)?;
                 }
             }
             packet::Packet::Response(data) => {
                 // Same lock ordering as expiry: never retain responses for expired peers.
                 let mut addrs = self.addresses.write().await;
-                if Self::learn_address(&mut addrs, sender_id, addr, now) {
+                if Self::learn_address(&mut addrs, sender_id, entry) {
                     self.responses.write().await.insert(
                         sender_id,
                         ResponseEntry {
@@ -503,9 +631,23 @@ impl DiscoveryListener {
                     );
                 }
             }
+            packet::Packet::Message(msg) if self.guard.is_some() => {
+                if msg.recipient_id != self.config.network_id
+                    || msg.data == "Ping"
+                    || msg.data.is_empty()
+                {
+                    return Ok(());
+                }
+                let signal = Signal::parse_owned(msg.data, sender_id.to_string())?;
+                let offers = signal.typ == SignalType::Offer;
+                let mut addrs = self.addresses.write().await;
+                if Self::may_signal(&mut addrs, sender_id, entry, offers) {
+                    let _ = self.signal_tx.try_send(signal);
+                }
+            }
             packet::Packet::Message(msg) => {
                 let learned =
-                    Self::learn_address(&mut *self.addresses.write().await, sender_id, addr, now);
+                    Self::learn_address(&mut *self.addresses.write().await, sender_id, entry);
                 if !learned
                     || msg.recipient_id != self.config.network_id
                     || msg.data == "Ping"
@@ -521,18 +663,6 @@ impl DiscoveryListener {
 
         Ok(())
     }
-
-    async fn send_to_network(&self, network_id: u64, packet: &[u8]) -> anyhow::Result<()> {
-        let addr = self
-            .addresses
-            .read()
-            .await
-            .get(&network_id)
-            .map(|entry| entry.addr)
-            .ok_or_else(|| anyhow::anyhow!("No address for network ID {}", network_id))?;
-        self.socket.send_to(packet, addr).await?;
-        Ok(())
-    }
 }
 
 #[async_trait]
@@ -543,14 +673,31 @@ impl Signaling for DiscoveryListener {
             .parse()
             .map_err(|_| anyhow::anyhow!("Invalid network ID"))?;
 
-        let msg_packet = {
-            let mut text = self.signal_text.lock();
-            text.clear();
-            signal.write_wire(&mut text);
-            packet::encode_message(self.config.network_id, network_id, &text)
-        };
-
-        self.send_to_network(network_id, &msg_packet).await
+        let (addr, version) = self
+            .addresses
+            .read()
+            .await
+            .get(&network_id)
+            .map(|entry| (entry.addr, entry.version))
+            .ok_or_else(|| anyhow::anyhow!("No address for network ID {}", network_id))?;
+        let own_id = self.config.network_id;
+        if version == 0 {
+            let packet = {
+                let mut text = self.signal_text.lock();
+                text.clear();
+                signal.write_wire(&mut text);
+                packet::encode_message(own_id, network_id, &text)
+            };
+            self.socket.send_to(&packet, addr).await?;
+            return Ok(());
+        }
+        let mut text = String::new();
+        signal.write_wire(&mut text);
+        fit::to_one_datagram(&mut text, addr.ip());
+        self.reliable
+            .send(&self.socket, own_id, (network_id, addr), &text)
+            .await?;
+        Ok(())
     }
 
     fn network_id(&self) -> String {
@@ -602,8 +749,7 @@ impl Signaling for DiscoveryListener {
                 connection_type: 4,
                 ..Default::default()
             };
-            let bytes = server_data.encode();
-            *self.pong_data.write() = Some(bytes);
+            self.announce(server_data);
         }
     }
 }
@@ -635,6 +781,7 @@ mod tests {
             signal_rx: RwLock::new(Some(signal_rx)),
             signal_text: parking_lot::Mutex::new(String::new()),
             guard: None,
+            reliable: Reliable::new(),
         }
     }
 
@@ -666,6 +813,156 @@ mod tests {
         assert!(signals.try_recv().is_ok());
         assert!(signals.try_recv().is_err());
         assert_eq!(listener.addresses.read().await.len(), 2);
+    }
+
+    /// A peer of 1.26.70 repeats its offer until it hears that we have it: every copy is
+    /// acknowledged, one is an offer, and the answer to it comes the same way.
+    #[tokio::test]
+    async fn a_repeated_offer_is_one_offer() {
+        let mut listener = listener().await;
+        listener.guard = Some(Guard::new(&LanGuard {
+            interface: Some("127.0.0.1".parse().unwrap()),
+            max_offers: 1,
+        }));
+        listener.socket.writable().await.unwrap();
+        let mut signals = listener.take_signal_receiver().await.unwrap();
+        let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let from = peer.local_addr().unwrap();
+        let mut buf = vec![0; MAX_UDP_PACKET_SIZE];
+        let mut heard = async || {
+            let len = tokio::time::timeout(Duration::from_secs(5), peer.recv(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            packet::decode_from(&buf[..len]).unwrap()
+        };
+        let delivery = packet::Delivery {
+            recipient_id: 42,
+            nonce: 9,
+            sequence: 3,
+        };
+        let offer = packet::encode_reliable(7, &delivery, "CONNECTREQUEST 1 v=0");
+        for _ in 0..3 {
+            listener.handle_packet(&offer, from).await.unwrap();
+            let (packet::Packet::Acknowledgement(answer), sender) = heard().await else {
+                panic!("no acknowledgement");
+            };
+            assert_eq!((sender.id, sender.version), (42, 1));
+            let to_peer = packet::Delivery {
+                recipient_id: 7,
+                ..delivery
+            };
+            assert_eq!(answer, to_peer);
+        }
+        let offer = signals.try_recv().unwrap();
+        assert!(signals.try_recv().is_err());
+
+        let refusal = Signal::error(1, "7".into(), crate::SignalErrorCode::InactivityTimeout);
+        assert_eq!(offer.network_id, refusal.network_id);
+        listener.signal(refusal.clone()).await.unwrap();
+        let (packet::Packet::Reliable(answer), _) = heard().await else {
+            panic!("the answer is not a reliable packet");
+        };
+        assert_eq!(answer.message.recipient_id, 7);
+        let has_it = packet::Delivery {
+            recipient_id: 42,
+            ..answer.delivery
+        };
+        let has_it = packet::encode_acknowledgement(7, &has_it);
+        listener.handle_packet(&has_it, from).await.unwrap();
+
+        // One of before 1.26.70 would not know such a packet.
+        let entry = |version| AddressEntry {
+            addr: from,
+            version,
+            last_seen: Instant::now(),
+        };
+        listener.addresses.write().await.insert(7, entry(0));
+        listener.signal(refusal).await.unwrap();
+        while let (answer, _) = heard().await
+            && !matches!(answer, packet::Packet::Message(_))
+        {}
+    }
+
+    /// Nothing answers a reliable packet that vanilla would not take, or one for others.
+    #[tokio::test]
+    async fn an_invalid_reliable_packet_gets_no_answer() {
+        let listener = listener().await;
+        listener.socket.writable().await.unwrap();
+        let mut signals = listener.take_signal_receiver().await.unwrap();
+        let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let from = peer.local_addr().unwrap();
+        for (recipient_id, sequence, sender) in [(42, 0, 7), (43, 1, 7), (42, 1, 42)] {
+            let delivery = packet::Delivery {
+                recipient_id,
+                nonce: 9,
+                sequence,
+            };
+            let offer = packet::encode_reliable(sender, &delivery, "CONNECTREQUEST 1 v=0");
+            let _ = listener.handle_packet(&offer, from).await;
+        }
+        assert!(signals.try_recv().is_err());
+        assert!(listener.addresses.read().await.is_empty());
+        let mut buf = [0; 2048];
+        let answer = tokio::time::timeout(Duration::from_millis(200), peer.recv(&mut buf));
+        assert!(answer.await.is_err());
+    }
+
+    /// Only an offer to this server gets its sender a place, and nobody else can use it.
+    #[tokio::test]
+    async fn a_guarded_server_keeps_only_who_offers_to_it() {
+        let mut listener = listener().await;
+        listener.guard = Some(Guard::new(&LanGuard::default()));
+        let mut signals = listener.take_signal_receiver().await.unwrap();
+        let from = "127.0.0.1:12345".parse().unwrap();
+        for message in [
+            packet::encode_message(7, 99, "CONNECTREQUEST 1 v=0"),
+            packet::encode_message(7, 42, "Ping"),
+            packet::encode_message(7, 42, "CANDIDATEADD 1 candidate:x"),
+            packet::encode_message(7, 42, "CONNECTERROR 1 14"),
+        ] {
+            listener.handle_packet(&message, from).await.unwrap();
+        }
+        let nonsense = packet::encode_message(7, 42, "CONNECTREQUEST nonsense");
+        assert!(listener.handle_packet(&nonsense, from).await.is_err());
+        assert!(listener.addresses.read().await.is_empty());
+        assert!(signals.try_recv().is_err());
+
+        let offer = packet::encode_message(7, 42, "CONNECTREQUEST 1 v=0");
+        listener.handle_packet(&offer, from).await.unwrap();
+        let end = packet::encode_message(7, 42, "CONNECTERROR 1 14");
+        let other = "127.0.0.2:12345".parse().unwrap();
+        listener.handle_packet(&end, other).await.unwrap();
+        assert_eq!(signals.try_recv().unwrap().typ, SignalType::Offer);
+        assert!(signals.try_recv().is_err(), "not in another's name");
+        listener.handle_packet(&end, from).await.unwrap();
+        assert_eq!(signals.try_recv().unwrap().typ, SignalType::Error);
+    }
+
+    /// A full table has room for a newcomer, at the cost of whoever has the most.
+    #[test]
+    fn a_full_table_turns_away_who_holds_the_most() {
+        let now = Instant::now();
+        let from = |host: u8| SocketAddr::from(([192, 0, 2, host], 7551));
+        let mut addrs = HashMap::new();
+        let offer = |addrs: &mut HashMap<_, _>, id: u64, host: u8| {
+            let entry = AddressEntry {
+                addr: from(host),
+                version: 1,
+                last_seen: now + Duration::from_millis(id),
+            };
+            assert!(DiscoveryListener::may_signal(addrs, id, entry, true));
+        };
+        offer(&mut addrs, 1, 1);
+        for id in 2..=MAX_DISCOVERY_PEERS as u64 {
+            offer(&mut addrs, id, 2);
+        }
+        offer(&mut addrs, 5000, 3);
+        offer(&mut addrs, 5001, 2);
+        assert_eq!(addrs.len(), MAX_DISCOVERY_PEERS);
+        for (id, there) in [(1, true), (2, false), (3, false), (4, true), (5000, true)] {
+            assert_eq!(addrs.contains_key(&id), there, "{id}");
+        }
     }
 
     /// 200 requests in a moment get 120 answers.

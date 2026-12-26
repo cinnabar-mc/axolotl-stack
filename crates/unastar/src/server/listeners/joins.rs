@@ -13,7 +13,7 @@ use tokio_nethernet::{NetherNetDialer, NetherNetDialerConfig, TransportConfig};
 
 use super::*;
 use crate::config::{ServerConfigFile, ServerTransport, SpawnLocation, SpawnRule};
-use crate::server::listeners::tests::has_v6;
+use crate::server::listeners::tests::{has_v6, on_loopback};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -45,6 +45,7 @@ async fn net_at(
     lan: bool,
 ) -> Net {
     let mut config = UnastarConfig::default();
+    config.server.transport = ServerTransport::RakNet;
     config.server.bind_address = "127.0.0.1:0".into();
     config.server.bind_address_v6 = "[::1]:0".into();
     config.server.online_mode = false;
@@ -61,11 +62,11 @@ async fn net_at(
     let mut listener_config =
         listener_config(&config.server, Default::default(), Duration::from_secs(30));
     listening(&mut listener_config);
-    let open = if lan {
-        let first = config.server.bind_address.parse().unwrap();
-        listeners::bind_nethernet(&config.server, first, Some(0), listener_config).await
+    let key = SecretKey::random(&mut thread_rng());
+    let open = if config.server.transport == ServerTransport::NetherNet {
+        listeners::bind_nethernet(&config.server, on_loopback(lan), &key, listener_config).await
     } else {
-        listeners::bind(&config.server, listener_config).await
+        listeners::bind(&config.server, &key, listener_config).await
     };
     let open = open.unwrap();
     let mut doors = vec![open.address];
@@ -77,7 +78,7 @@ async fn net_at(
     let state = Arc::new(AcceptLoopState::new(
         &game,
         config.clone(),
-        SecretKey::random(&mut thread_rng()),
+        key,
         Arc::new(PlayerDataStore::new(config.players.data_dir.clone())),
         event_tx,
         broadcast::channel(16).0,
@@ -110,7 +111,7 @@ fn login_over(
         }
         // The offer is signed with the key of the login.
         let key = handshake.identity_key.clone().into();
-        let identity = Identity::generate_server(key, "self").unwrap();
+        let identity = Identity::generate_client(key).unwrap();
         let client = dial(door, Some(identity)).await?;
         client.join(handshake).await.map(|_| ())
     })
@@ -373,24 +374,11 @@ fn players_from_the_local_network_meet_the_same_limits() {
     });
 }
 
-/// A server for signed-in players has such a client prove its key in the game's
-/// encryption, for want of an identity, and takes no other.
+/// Nothing proves the key of a login that comes by the list of local games: a server for
+/// signed-in players says how else to come, and takes nobody that way.
 #[test]
 fn the_local_network_has_to_sign_in_as_well() {
     with_stack(async {
-        for online in [true, false] {
-            let server = ServerConfigFile {
-                transport: ServerTransport::NetherNet,
-                online_mode: online,
-                ..ServerConfigFile::default()
-            };
-            let config = listener_config(&server, Default::default(), Duration::from_secs(30));
-            let first = "127.0.0.1:0".parse().unwrap();
-            let doors = listeners::bind_nethernet(&server, first, Some(0), config);
-            let doors = doors.await.unwrap().nethernet;
-            let encrypts = |door: usize| doors[door].config().encryption_enabled;
-            assert_eq!((encrypts(0), encrypts(1)), (false, online));
-        }
         let online = |config: &mut UnastarConfig| {
             over_nethernet(config);
             config.server.online_mode = true;
@@ -404,8 +392,17 @@ fn the_local_network_has_to_sign_in_as_well() {
         let mut careless = net_at(online, |listener| listener.online_mode = false, true).await;
         let refused = login_lan(careless.doors[1], "Nobody", uuid::Uuid::new_v4());
         let refused = tokio::time::timeout(TIMEOUT, refused).await;
-        let refused = refused.expect("an answer in time").unwrap_err();
-        assert_eq!(reason(refused), Reason::Notauthenticated);
+        let JolyneError::Disconnected(told) = refused.expect("an answer in time").unwrap_err()
+        else {
+            panic!("refused without a word");
+        };
+        assert_eq!(told.reason, Reason::Notauthenticated);
+        assert!(
+            told.message
+                .as_deref()
+                .unwrap_or_default()
+                .contains("by its address")
+        );
         assert!(careless.events.try_recv().is_err());
     });
 }
@@ -426,6 +423,64 @@ impl RawListener for Shut {
     fn local_addr(&self) -> Option<SocketAddr> {
         None
     }
+}
+
+/// A server whose own port is gone does not run on for nobody.
+#[test]
+fn a_server_stops_when_its_first_door_closes() {
+    with_stack(async {
+        let data = tempfile::tempdir().unwrap();
+        let mut config = UnastarConfig::default();
+        over_nethernet(&mut config);
+        config.world = crate::world::WorldConfig::void_spawn_platform(1);
+        config.players.data_dir = data.path().to_owned();
+        config.spawn_rules = vec![SpawnRule {
+            always_at_location: true,
+            location: Some(SpawnLocation::default()),
+            ..SpawnRule::default()
+        }];
+        let config = Arc::new(config);
+        let mut game = GameServer::with_config(config.server_config());
+        let (_lines, console) = crate::server::game::ConsoleCommands::channel();
+        game.ecs.world_mut().insert_resource(console);
+        let mut server = UnastarServer {
+            player_data_store: Arc::new(PlayerDataStore::new(config.players.data_dir.clone())),
+            server: game,
+            server_key: SecretKey::random(&mut thread_rng()),
+            plugin_manager: PluginManager::new().unwrap(),
+            packs: Vec::new(),
+            config,
+        };
+        let port = tokio_nethernet::endpoint::HandlerConfig::default();
+        let port = port.serve_at("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        let door = BedrockListener::nethernet()
+            .endpoint(port.clone(), Default::default())
+            .bind()
+            .await
+            .unwrap();
+        let doors = listeners::Doors {
+            address: port.local_addr().unwrap(),
+            slots: door.player_slots(),
+            raknet: Vec::new(),
+            nethernet: vec![door],
+        };
+        let closes = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            port.close();
+            std::future::pending::<()>().await;
+        };
+        let runs = async {
+            server
+                .run_at(doors)
+                .await
+                .map_err(|error| error.to_string())
+        };
+        let ended = tokio::select! {
+            ended = tokio::time::timeout(TIMEOUT, runs) => ended.expect("it stops"),
+            () = closes => unreachable!(),
+        };
+        assert_eq!(ended.unwrap_err(), "the server's own port closed");
+    });
 }
 
 /// The tick loop waits for the end of the first door's loop: it must have one.

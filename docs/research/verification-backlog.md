@@ -706,8 +706,9 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   2. The same with `enable-lan-visibility=false`: 19132 and 19133 must be silent.
   3. Start a second BDS (`server-port=19150`) beside the first, both with `enable-lan-visibility=true`; then one whose own `server-port` is taken. What the log says, and whether each goes on.
   4. The same start on a machine with IPv6 turned off.
-  5. `transport=nethernet`: the open ports (TCP and UDP) with and without `enable-lan-visibility`, `GET /v1/join`, and whether `online-mode=true` takes an offer from the local network that has no identity.
-  6. A real client against our server with `transport = "nethernet"`, by address and from the list of the local network, with `online_mode` on and off: there the login is proven in the game's encryption, which no client has been seen to do over NetherNet.
+  5. BDS 1.26.71 with `enable-lan-visibility=true`: what it answers at UDP port 7551 (the two flags for sign-ins and the nonce), and whether `online-mode=true` takes an offer from there that has no identity.
+     The ports and `GET /v1/join` are measured (`nethernet-bds-1.26.71.md`).
+  6. Minecraft itself against our server, by address and from the list of the local network, with `online_mode` on and off. Cinnabar's dialer connects.
 - **Record:** the pongs as bytes, `bds.log`, the list of open ports.
 - **Settles:** the provisional texts of `systems:platform.server_config` about listeners.
 - **Client:** any for 1 to 4; 6 needs the game.

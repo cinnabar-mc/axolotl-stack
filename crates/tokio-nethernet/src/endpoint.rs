@@ -29,6 +29,7 @@ use tokio::{
     net::{TcpListener, TcpStream, ToSocketAddrs},
     sync::mpsc,
     task::{JoinHandle, JoinSet},
+    time::Instant,
 };
 use tokio_rustls::{TlsAcceptor, rustls};
 
@@ -51,6 +52,10 @@ const MAX_NETWORK_ID_BYTES: usize = 256;
 /// Waits after `accept` failed for want of something; doubles each time.
 const ACCEPT_INITIAL_BACKOFF: Duration = Duration::from_millis(10);
 const ACCEPT_MAX_BACKOFF: Duration = Duration::from_secs(1);
+/// How long a socket may fail for no shortage before it counts as gone.
+const ACCEPT_GIVES_UP: Duration = Duration::from_secs(30);
+/// How often a shortage that lasts is said.
+const ACCEPT_SAYS_AGAIN: Duration = Duration::from_secs(30);
 
 /// Supplies current credentials for each ICE negotiation, without a refresh timer.
 /// Source: endpoint/client.go:ClientConfig.Credentials and handler.go:HandlerConfig.Credentials.
@@ -451,33 +456,73 @@ impl Accepting for TcpListener {
     }
 }
 
-/// The next connection. A failure is one connection that ended before it was taken, or a
-/// shortage (no file descriptors) that passes: the socket still listens, so this goes on.
-async fn next_connection(listener: &mut impl Accepting) -> (TcpStream, SocketAddr) {
+/// Whether `accept` failed because the system or the process has no file descriptors or
+/// memory left. The socket is as good as before, and whoever used them up must not be able
+/// to end the server that way.
+fn is_shortage(error: &std::io::Error) -> bool {
+    #[cfg(windows)]
+    // WSAEMFILE, WSAENOBUFS.
+    let codes = [10024, 10055];
+    #[cfg(not(windows))]
+    // ENOMEM, ENFILE, EMFILE; ENOBUFS of Linux and of the BSDs.
+    let codes = [12, 23, 24, 105, 55];
+    error.kind() == std::io::ErrorKind::OutOfMemory
+        || error
+            .raw_os_error()
+            .is_some_and(|code| codes.contains(&code))
+}
+
+/// How long accepting has failed for now.
+#[derive(Default)]
+struct Trouble {
+    failures: u32,
+    /// Since when the socket fails for no shortage.
+    broken: Option<Instant>,
+    said: Option<Instant>,
+}
+
+/// The next connection; `None` once the socket is gone. A connection that ended before it
+/// was taken is passed over, and a shortage waited out. What it finds is in `trouble`, so
+/// that it can be dropped and asked again.
+async fn next_connection(
+    listener: &mut impl Accepting,
+    trouble: &mut Trouble,
+) -> Option<(TcpStream, SocketAddr)> {
     use std::io::ErrorKind;
-    let mut backoff = ACCEPT_INITIAL_BACKOFF;
     loop {
-        match listener.accept().await {
-            Ok(connection) => return connection,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    ErrorKind::ConnectionAborted
-                        | ErrorKind::ConnectionReset
-                        | ErrorKind::ConnectionRefused
-                        | ErrorKind::Interrupted
-                ) =>
-            {
-                tracing::debug!(%error, "A connection ended before it was accepted");
-                tokio::task::yield_now().await;
+        let error = match listener.accept().await {
+            Ok(connection) => {
+                *trouble = Trouble::default();
+                return Some(connection);
             }
-            Err(error) => {
-                let retry_ms = backoff.as_millis() as u64;
-                tracing::warn!(%error, retry_ms, "The HTTP endpoint cannot accept");
-                tokio::time::sleep(backoff).await;
-                backoff = (backoff * 2).min(ACCEPT_MAX_BACKOFF);
-            }
+            Err(error) => error,
+        };
+        if matches!(
+            error.kind(),
+            ErrorKind::ConnectionAborted
+                | ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionRefused
+                | ErrorKind::Interrupted
+        ) {
+            tracing::debug!(%error, "A connection ended before it was accepted");
+            tokio::task::yield_now().await;
+            continue;
         }
+        let now = Instant::now();
+        if is_shortage(&error) {
+            trouble.broken = None;
+        } else if now.duration_since(*trouble.broken.get_or_insert(now)) >= ACCEPT_GIVES_UP {
+            tracing::error!(%error, "The HTTP endpoint's socket is gone");
+            return None;
+        }
+        let quiet = |said| now.duration_since(said) >= ACCEPT_SAYS_AGAIN;
+        if trouble.said.is_none_or(quiet) {
+            trouble.said = Some(now);
+            tracing::warn!(%error, "The HTTP endpoint cannot accept and tries again");
+        }
+        trouble.failures += 1;
+        let backoff = ACCEPT_INITIAL_BACKOFF * 2u32.pow(trouble.failures.min(8) - 1);
+        tokio::time::sleep(backoff.min(ACCEPT_MAX_BACKOFF)).await;
     }
 }
 
@@ -555,9 +600,16 @@ impl Handler {
         let peers = Peers::new(self.config.max_offers_per_address);
         let task = tokio::spawn(async move {
             let mut connections = JoinSet::new();
+            let mut trouble = Trouble::default();
             loop {
                 tokio::select! {
-                    (stream, address) = next_connection(&mut listener) => {
+                    next = next_connection(&mut listener, &mut trouble) => {
+                        let Some((stream, address)) = next else {
+                            if let Some(handler) = weak.upgrade() {
+                                handler.shutdown.send_replace(true);
+                            }
+                            break;
+                        };
                         if connections.len() >= MAX_HTTP_CONNECTIONS { continue; }
                         let Some(peer) = peers.connect(address.ip()) else { continue };
                         let handler = weak.clone();
@@ -1193,6 +1245,32 @@ mod tests {
         assert!(!handler.is_closed());
         handler.close();
         assert!(handler.is_closed());
+    }
+
+    /// A socket that fails always the same way.
+    struct Dead(fn() -> std::io::Error);
+
+    #[async_trait]
+    impl Accepting for Dead {
+        async fn accept(&mut self) -> std::io::Result<(TcpStream, SocketAddr)> {
+            Err(self.0())
+        }
+    }
+
+    /// A socket that is gone ends the handler, and with it the listener that has it. Want
+    /// of file descriptors does not, however long: that is for others to bring about.
+    #[tokio::test(start_paused = true)]
+    async fn a_dead_socket_ends_the_handler_and_a_shortage_does_not() {
+        let shortage = || std::io::Error::from_raw_os_error(if cfg!(windows) { 10024 } else { 24 });
+        let gone = || std::io::Error::other("gone");
+        for (error, ends) in [(gone as fn() -> _, true), (shortage as fn() -> _, false)] {
+            let handler = Handler::new();
+            handler.serve_incoming(Dead(error), None);
+            tokio::time::sleep(ACCEPT_GIVES_UP - Duration::from_secs(1)).await;
+            assert!(!handler.is_closed(), "it may come back");
+            tokio::time::sleep(Duration::from_secs(300)).await;
+            assert_eq!(handler.is_closed(), ends);
+        }
     }
 
     /// The listener is told the address the TCP connection has, whatever the offer says.

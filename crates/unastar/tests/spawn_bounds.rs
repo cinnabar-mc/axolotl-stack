@@ -12,6 +12,7 @@ fn startup_fails_when_the_world_spawn_is_outside_the_bounds() {
     // The runtime keeps worlds, players and plugins below the working directory.
     std::env::set_current_dir(directory.path()).unwrap();
     let mut config = UnastarConfig::default();
+    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = "127.0.0.1:0".into();
     config.server.online_mode = false;
     // The void world's template spawn is at the origin, outside this rect.
