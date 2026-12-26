@@ -125,7 +125,12 @@ impl Drop for Newcomer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::future::Future as _;
+    use futures::FutureExt as _;
+
+    /// Whether its place went to somebody else, which it is told once.
+    fn gone(newcomer: &Newcomer) -> bool {
+        newcomer.displaced().now_or_never().is_some()
+    }
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
