@@ -533,6 +533,7 @@ fn handle_item_stack_request(
             offhand: &mut player.offhand.0,
             ui: &mut player.ui.0,
             block: block.as_deref_mut(),
+            left: Vec::new(),
         };
         let outcome = engine::process(request, &mut stores, &mut player.request_ids, &ctx);
         if outcome.fatal_invalid_id {

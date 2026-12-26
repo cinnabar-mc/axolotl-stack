@@ -492,7 +492,7 @@ impl Room {
                     Store::Offhand => Some(offhand),
                     Store::Ui => ui.item(index),
                     Store::Block => block.as_ref().and_then(|block| block.item(index)),
-                    Store::Bundle(_) => None,
+                    Store::Left | Store::Bundle(_) => None,
                 };
                 slots.push(Slot {
                     name,
