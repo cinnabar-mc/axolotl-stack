@@ -17,6 +17,9 @@ runner (`sweep.py`, BDS under Endstone). Rules this module enforces:
   for the versions that have both). NetherNet's HTTP signaling listens on
   loopback; its UDP ports BDS opens on the machine's own addresses, and no
   property changes that: run it only while recording;
+* somebody else works on this machine: this process, and with it every server
+  and client it starts, runs at below-normal priority, and a server starts
+  only while `MIN_FREE_GB` can still be committed (it waits for that);
 * the server is stopped with the `stop` console command (graceful LevelDB
   close), killed only after a timeout.
 
@@ -25,6 +28,7 @@ Never launches the Minecraft client.
 
 from __future__ import annotations
 
+import ctypes
 import os
 import queue
 import re
@@ -56,6 +60,39 @@ CLIENT_ADDRESS = ['--addr', ADDR, *(['--transport', TRANSPORT] if TRANSPORT != '
 # sweep logs).
 CAPTURES = RUNTIME / 'captures' / VERSION
 SWEEPS = RUNTIME / 'sweeps' / VERSION
+
+
+# A server takes 1 to 2 GB; running out makes other people's programs fail to start.
+MIN_FREE_GB = 5.0
+
+
+def free_commit_gb() -> float:
+    """GB Windows can still commit."""
+    class Status(ctypes.Structure):
+        _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong),
+                    *((name, ctypes.c_ulonglong) for name in 'tp ap tc ac tv av x'.split())]
+    status = Status()
+    status.length = ctypes.sizeof(status)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+    return status.ac / 2**30
+
+
+def yield_to_others() -> None:
+    """Below-normal priority for this process; the processes it starts inherit it."""
+    kernel = ctypes.windll.kernel32
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    if not kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x4000):
+        raise ctypes.WinError()
+
+
+def wait_for_memory() -> None:
+    waited = False
+    while free_commit_gb() < MIN_FREE_GB:
+        if not waited:
+            print(f'waiting: only {free_commit_gb():.1f} GB can be committed', flush=True)
+            waited = True
+        time.sleep(15)
 
 
 def bds_processes() -> list[str]:
@@ -135,6 +172,8 @@ class Bds:
             raise RuntimeError(f'UDP port {self.port} is bound by another process')
         if TRANSPORT == 'nethernet' and tcp_port_listening(self.port):
             raise RuntimeError(f'TCP port {self.port} is bound by another process')
+        wait_for_memory()
+        yield_to_others()
         restore_properties()
         shutil.copyfile(PROPERTIES, BACKUP)
         PROPERTIES.write_text(render_properties(self.properties), encoding='utf-8')

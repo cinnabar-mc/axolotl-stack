@@ -100,6 +100,44 @@ Fire: on the ground every side is 0, also beside planks; fire that clings to woo
 Chorus plants: 1 towards chorus plants, flowers, and the end stone below; not towards end stone beside them. They follow when an
 arm is taken away.
 
+## For whoever builds it: the changes with their numbers
+
+**Haste and Mining Fatigue.** Ticks from the hit to the break, three trials each, all alike (`sweep.py mining --variants effects`):
+
+| Block, by hand | Effect | 1.26.51 | 1.26.71 | Speed now |
+|---|---|---|---|---|
+| stone | Haste I | 104 | 124 | 1.2 |
+| stone | Haste II | 75 | 107 | 1.4 |
+| stone | Haste III | 54 | 93 | 1.6 |
+| dirt | Mining Fatigue I | 71 | 49 | 0.3 |
+| dirt | Mining Fatigue II | 340 | 166 | 0.09 |
+
+So Haste is 1 + 0.2 a level and Fatigue 0.3 to the power of the level. On 1.26.51 each level counted 1.2 times more for Haste
+and 0.7 times for Fatigue on top. The crack a viewer sees (`LevelEvent` 3600, 3602) follows: dirt by hand with Haste II 6116, was 8807.
+
+**Sounds of thrown things** (`LevelSoundEvent`, which names its sound): for a snowball, egg, ender pearl, bottle o' enchanting,
+wind charge, splash and lingering potion.
+
+| | 1.26.51 | 1.26.71 |
+|---|---|---|
+| `throw` | before the projectile's `disappeared`; actor `minecraft:player` | after its `disappeared`; actor is the projectile |
+| a snowball, egg or pearl hits | `undefined`, no actor, unique id -1 | `undefined`, the projectile and its unique id |
+| a splash potion or bottle o' enchanting breaks | `glass`, no actor | `land`, the projectile and its unique id |
+
+**`/time`** (successful unless said):
+
+| Command | 1.26.51 | 1.26.71 |
+|---|---|---|
+| `/time set 1000` (also `day` and the like) | `commands.time.set`, `1000` | `commands.time.clock.set`, `minecraft:overworld`, `1000` |
+| `/time add 100` | `commands.time.added`, `100` | `commands.time.clock.added`, `100`, `minecraft:overworld`, `6100` (the new time) |
+| `/time set -5` | `commands.time.set`, `-5` | fails: `commands.time.clock.num.tooSmall`, `0` |
+
+**Window 124**: `InventoryContent` has 57 slots, was 54; the three new ones were empty in every scene. What they hold is not known; the
+stonecutter has packets of its own since 1.26.60.
+
+**Sound events**: the number of the heartbeat (actor data 126) is 620, was 614, so six events were put in before it. Everything else names its
+sound, so no other number moved on the wire. Which six is not known: the server sent none of them.
+
 ## Ten scenes of 1.26.51, played again
 
 Each scene ran on 1.26.51 (the eight with clients twice, to tell chance from change) and on 1.26.71 at the same time, with the same

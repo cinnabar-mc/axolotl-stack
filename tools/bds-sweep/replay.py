@@ -1,0 +1,232 @@
+"""Play a recorded scene on another BDS version and say, block by block or item by item, whether it answers alike.
+
+    BDS_RUNTIME=... BDS_PORT=... BDS_VERSION=1.26.71 BDS_VENV=... python tools/bds-sweep/replay.py SCENE [--from DIR ...]
+    python tools/bds-sweep/replay.py --list
+
+A scene is a sweep (`sweep.py`) whose 1.26.51 table is in `crates/unastar-data/data/measured/`. The new run is made
+into a table of the same form (`summarize.py`, written elsewhere) and compared with it, cell by cell. `--from` takes
+finished sweep directories instead of playing.
+
+What comes out goes to `crates/bds-extractor/captures/<version>/replayed.jsonl`, up to three lines a scene, one for each
+result, in place of the lines the scene had:
+
+    {"scene", "old", "new", "result", "cells", "subjects"}
+
+- `same`: every cell of these subjects (a block, an item) answers alike, and the comparison would have shown a change.
+  Only this carries a checked row over.
+- `differs`: `subjects` says for each what it was and what it is; the new cells are in `replayed/<scene>.json`.
+- `luck`: nothing speaks for a change, but the numbers are too small to rule one out.
+
+When is a cell alike? Values without chance have to be equal. Break times are read once a tick, so they may be one
+tick off; below ten ticks that would hide a change of a tenth, which is `luck` unless every trial is equal. Counts
+of chance are compared as two samples: `differs` when they would lie so far apart less than once in a thousand scenes,
+`same` when a chance halved or doubled would have been noticed nine times in ten, else `luck`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bds_runtime  # noqa: E402
+import summarize  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[2]
+OLD = '1.26.51'
+SAME, DIFFERS, LUCK = 'same', 'differs', 'luck'
+Verdict = tuple[str, str]
+Cells = dict[str, dict[str, object]]
+
+
+def exact(old, new) -> Verdict:
+    return (SAME, '') if old == new else (DIFFERS, f'{json.dumps(old)} -> {json.dumps(new)}')
+
+
+def ticks(old: dict, new: dict) -> Verdict:
+    """Break times (`mining_ticks.json`): the ticks of each trial, and the wear."""
+    if 'ticks' not in old or 'ticks' not in new:
+        return exact(old, new)
+    if old.get('wear') != new.get('wear') and None not in (old.get('wear'), new.get('wear')):
+        return DIFFERS, f'wear {old["wear"]} -> {new["wear"]}'
+    was, now = old['median'], new['median']
+    if was is None or now is None:
+        return exact(was, now)
+    if abs(was - now) > 1:
+        return DIFFERS, f'{was} -> {now} ticks'
+    if was >= 10 or set(old['ticks']) == set(new['ticks']):
+        return SAME, ''
+    return LUCK, f'{old["ticks"]} -> {new["ticks"]} ticks'
+
+
+def one_tick(old: int, new: int) -> Verdict:
+    return (SAME, '') if abs(old - new) <= 1 else (DIFFERS, f'{old} -> {new} ticks')
+
+
+def tail(z: float) -> float:
+    """How often a normal value lies further than `z` from its mean."""
+    return math.erfc(abs(z) / math.sqrt(2))
+
+
+def counts(old: dict[str, int], new: dict[str, int], tests: int) -> Verdict:
+    """Two samples of the same draw, `{outcome: times}`; `tests` cells are compared in the scene."""
+    n, m = sum(old.values()), sum(new.values())
+    limit = 0.001 / max(tests, 1)
+    weak = []
+    outcomes = sorted(old.keys() | new.keys())
+    for outcome in outcomes:
+        a, b = old.get(outcome, 0), new.get(outcome, 0)
+        share = (a + b) / (n + m)
+        spread = math.sqrt(share * (1 - share) * (1 / n + 1 / m))
+        if spread and tail((a / n - b / m) / spread) < limit / len(outcomes):
+            return DIFFERS, f'{outcome or "nothing"}: {a} of {n} -> {b} of {m}'
+        # Would half as much, or twice as much (or as little of the rest), have been seen?
+        part = min(share, 1 - share)
+        if part and part / 2 < (Z_LIMIT + Z_POWER) * math.sqrt(part * (1 / n + 0.5 / m)):
+            weak.append(outcome or 'nothing')
+    return (LUCK, f'too few of {", ".join(weak[:4])}') if weak else (SAME, '')
+
+
+# One in a thousand to call luck a change, nine in ten to notice a halved chance.
+Z_LIMIT, Z_POWER = 3.29, 1.28
+
+
+@dataclass
+class Scene:
+    """`sweeps`: argument lists for `sweep.py`; `kind`: what `summarize.py` calls it; `cells`: reads the table under
+    a measured folder as `{subject: {cell: value}}`; `compare`: two values and the number of cells to a verdict."""
+    sweeps: list[list[str]]
+    kind: str
+    cells: Callable[[Path], Cells]
+    compare: Callable[[object, object, int], Verdict]
+    note: str = ''
+    extra: list[str] = field(default_factory=list)
+
+
+def plain(function: Callable[[object, object], Verdict]) -> Callable[[object, object, int], Verdict]:
+    return lambda old, new, _tests: function(old, new)
+
+
+def table(name: str) -> Callable[[Path], Cells]:
+    """A table `{subject: {cell: value}}`, or `{subject: value}` with one cell each."""
+    def read(measured: Path) -> Cells:
+        rows = json.loads((measured / name).read_text(encoding='utf-8'))
+        return {subject: value if isinstance(value, dict) else {'': value} for subject, value in rows.items()}
+    return read
+
+
+def drops(measured: Path) -> Cells:
+    cells: Cells = {}
+    for path in sorted((measured / 'block_drops').glob('*.json')):
+        block = json.loads(path.read_text(encoding='utf-8'))
+        subject = cells.setdefault(block['block'], {})
+        for case in block['cases']:
+            for state in case['states']:
+                for tool in case['tools']:
+                    subject[f'{json.dumps(state, sort_keys=True)} {tool}'] = case.get('observed')
+    return cells
+
+
+def drop_counts(old, new, tests: int) -> Verdict:
+    return exact(old, new) if old is None or new is None else counts(old, new, tests)
+
+
+SCENES = {
+    'mining': Scene([['mining', '--variants', 'effects'], ['mining', '--blocks', 'slice'],
+                     ['mining', '--variants', 'held', '--trials', '1']], 'mining', table('mining_ticks.json'), plain(ticks)),
+    'armor-slots': Scene([['armor-slots', '--items', 'all']], 'armor-slots', table('armor_slots.json'), plain(exact)),
+    'armor-values': Scene([['armor-values']], 'armor-values', table('armor_values.json'), plain(exact)),
+    'armor-wear': Scene([['armor-wear']], 'armor-wear', table('armor_wear.json'), plain(exact)),
+    'attack': Scene([['attack', '--gamemode', 'survival']], 'attack', table('attack_damage.json'), plain(exact)),
+    'fuel': Scene([['fuel', '--items', 'all']], 'fuel', table('fuel_burn_ticks.json'), plain(one_tick)),
+    'drops': Scene([['drops', '--blocks', 'all', '--samples', '400']], 'drops', drops, drop_counts,
+                   'the first state of every block; the table has all of them'),
+}
+
+
+def judge(scene: Scene, old: Cells, new: Cells) -> dict[str, dict[str, str]]:
+    """`{result: {subject: what differs}}`. A subject only one version has is no answer to compare."""
+    pairs = [(subject, cell) for subject in sorted(old.keys() & new.keys()) for cell in sorted(old[subject].keys() & new[subject].keys())]
+    verdicts: dict[str, dict[str, list[str]]] = {}
+    for subject, cell in pairs:
+        result, why = scene.compare(old[subject][cell], new[subject][cell], len(pairs))
+        verdicts.setdefault(subject, {}).setdefault(result, []).append(f'{cell}: {why}'.removeprefix(': ') if why else '')
+    judged: dict[str, dict[str, str]] = {SAME: {}, DIFFERS: {}, LUCK: {}}
+    for subject, results in verdicts.items():
+        result = next(name for name in (DIFFERS, LUCK, SAME) if name in results)
+        judged[result][subject] = '; '.join(results[result]) if result != SAME else ''
+    return judged
+
+
+def lines_of(name: str, judged: dict[str, dict[str, str]]) -> list[dict]:
+    return [{'scene': name, 'old': OLD, 'new': bds_runtime.VERSION, 'result': result, 'count': len(subjects),
+             'subjects': sorted(subjects) if result == SAME else subjects}
+            for result, subjects in judged.items() if subjects]
+
+
+def play(scene: Scene, name: str, client: Path) -> list[Path]:
+    root = bds_runtime.SWEEPS / f'replay-{name}-{time.strftime("%Y%m%dT%H%M%S")}'
+    runs = []
+    for index, arguments in enumerate(scene.sweeps):
+        runs.append(root / str(index))
+        subprocess.run([sys.executable, str(Path(__file__).with_name('sweep.py')), *arguments, '--client', str(client),
+                        '--out', str(runs[-1]), '--timeout', '7200'], check=True)
+    return runs
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('scene', nargs='?', choices=SCENES)
+    parser.add_argument('--list', action='store_true')
+    parser.add_argument('--from', dest='runs', nargs='+', type=Path, help='finished sweep directories to compare')
+    parser.add_argument('--client', type=Path, default=REPO / 'target' / 'debug' / 'bds-sweep-client.exe')
+    args = parser.parse_args()
+    if args.list or not args.scene:
+        for name, scene in SCENES.items():
+            print(name, '|', '; '.join(' '.join(arguments) for arguments in scene.sweeps), '|', scene.note)
+        return 0
+    if bds_runtime.VERSION == OLD:
+        parser.error(f'BDS_VERSION names the version to compare with {OLD}')
+    scene = SCENES[args.scene]
+    runs = args.runs or play(scene, args.scene, args.client.resolve())
+    measured = summarize.MEASURED
+    old = scene.cells(measured)
+    with tempfile.TemporaryDirectory() as folder:
+        summarize.MEASURED = Path(folder)
+        old_arguments, sys.argv = sys.argv, ['summarize.py', scene.kind, *map(str, runs)]
+        try:
+            if summarize.main():
+                raise RuntimeError('summarize.py made no table')
+        finally:
+            sys.argv, summarize.MEASURED = old_arguments, measured
+        new = scene.cells(Path(folder))
+    judged = judge(scene, old, new)
+    captures = REPO / 'crates' / 'bds-extractor' / 'captures' / bds_runtime.VERSION
+    ledger = captures / 'replayed.jsonl'
+    kept = [line for line in (ledger.read_text(encoding='utf-8').splitlines() if ledger.exists() else [])
+            if json.loads(line)['scene'] != args.scene]
+    lines = lines_of(args.scene, judged)
+    ledger.write_text('\n'.join(sorted([*kept, *map(json.dumps, lines)])) + '\n', encoding='utf-8', newline='\n')
+    cells = captures / 'replayed' / f'{args.scene}.json'
+    cells.unlink(missing_ok=True)
+    if judged[DIFFERS]:
+        cells.parent.mkdir(exist_ok=True)
+        rows = ',\n'.join(f' {json.dumps(s)}: {json.dumps(new[s], sort_keys=True)}' for s in sorted(judged[DIFFERS]))
+        cells.write_text('{\n' + rows + '\n}\n', encoding='utf-8', newline='\n')
+    for line in lines:
+        print(line['result'], line['count'], '' if line['result'] == SAME else json.dumps(line['subjects'])[:1500])
+    print('only', OLD, len(old.keys() - new.keys()), '| only', bds_runtime.VERSION, len(new.keys() - old.keys()))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
