@@ -298,8 +298,9 @@ impl CraftingCatalog {
             .chain(&mut packet.shaped_chemistry_recipes)
         {
             recipe.ingredients.iter_mut().for_each(name_with_aux);
-            let unlock = &mut recipe.unlocking_requirement.unlocking_ingredients;
-            unlock.iter_mut().flatten().for_each(name_with_aux);
+            let unlock = recipe.unlocking_requirement.iter_mut();
+            let unlock = unlock.flat_map(|unlock| &mut unlock.unlocking_ingredients);
+            unlock.flatten().for_each(name_with_aux);
         }
         for recipe in packet
             .shapeless_recipes
@@ -308,8 +309,9 @@ impl CraftingCatalog {
             .chain(&mut packet.shapeless_chemistry_recipes)
         {
             recipe.ingredients.iter_mut().for_each(name_with_aux);
-            let unlock = &mut recipe.unlocking_requirement.unlocking_ingredients;
-            unlock.iter_mut().flatten().for_each(name_with_aux);
+            let unlock = recipe.unlocking_requirement.iter_mut();
+            let unlock = unlock.flat_map(|unlock| &mut unlock.unlocking_ingredients);
+            unlock.flatten().for_each(name_with_aux);
         }
         packet
     }
