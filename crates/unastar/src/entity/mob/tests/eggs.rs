@@ -217,6 +217,32 @@ fn landing_on_eggs_may_break_one() {
     }
 }
 
+/// A player that lands on eggs may break one, in creative too; a spectator does not.
+#[test]
+fn a_player_landing_on_eggs_may_break_one() {
+    use crate::entity::player_life::environment::PlayerFall;
+    for (mode, breaks) in [
+        (GameMode::Survival, true),
+        (GameMode::Creative, true),
+        (GameMode::Spectator, false),
+    ] {
+        let mut a = nest("minecraft:sand", "four_egg", NOON);
+        let feet = on_nest(&mut a);
+        let player = a.player;
+        a.world()
+            .entity_mut(player)
+            .insert((mode, PlayerFall::default()));
+        let broken = (0..60).any(|_| {
+            // Back again: trodden ones may have gone from under it.
+            a.move_player(feet);
+            a.world().get_mut::<PlayerFall>(player).unwrap().landing = Some(1.0);
+            a.ticks(1);
+            clutch(&mut a).is_none()
+        });
+        assert_eq!(broken, breaks, "{mode:?}");
+    }
+}
+
 /// `stomp_turtle_egg`: every zombie that has the goal walks to a clutch and
 /// stomps it; not with `mobGriefing` off, and not without the goal.
 #[test]
