@@ -24,6 +24,7 @@ use rand::Rng;
 use super::goals::{Goal, GoalContext, view_range};
 use super::sensing::can_see;
 use super::targeting::{Candidate, TargetSource};
+use crate::entity::mob::MobKind;
 use crate::entity::mob::boss::wither::{Growing, Wither};
 use crate::entity::mob::components::{
     HighestDamageGoal, LookAtTargetGoal, NearestAttackableTargetGoal, WitherSkullsGoal,
@@ -32,13 +33,13 @@ use crate::entity::mob::constants::{
     LOOK_AT_PLAYER_HEAD_TURN, WITHER_AIM_BELOW_EYE, WITHER_ARRIVED, WITHER_CRASH_SPEED,
     WITHER_DASH_AIM_TICKS, WITHER_DASH_SPEED, WITHER_DASH_TICKS, WITHER_DASH_WAIT_TICKS,
     WITHER_FLIGHT_DRAG, WITHER_FLIGHT_EASE_TICKS, WITHER_FLIGHT_THRUST, WITHER_HEAD_HEIGHT,
-    WITHER_HOVER_ABOVE, WITHER_LIFT, WITHER_LOOK_TICKS, WITHER_LOOK_TICKS_IN_FIGHT,
-    WITHER_LOOKS_TO_STRAY, WITHER_RANDOM_AIM, WITHER_REST_TICKS, WITHER_RING, WITHER_SETTLE_TICKS,
-    WITHER_SIDE_HEAD_ASIDE, WITHER_SIDE_RELOAD_TICKS, WITHER_SKULL_AHEAD, WITHER_SKULL_HEIGHT,
-    WITHER_STAY_TICKS,
+    WITHER_HOVER_ABOVE, WITHER_LIFT, WITHER_LOOK_TICKS, WITHER_LOOKS_TO_STRAY, WITHER_RANDOM_AIM,
+    WITHER_REST_TICKS, WITHER_RING, WITHER_SETTLE_TICKS, WITHER_SIDE_HEAD_ASIDE,
+    WITHER_SIDE_RELOAD_TICKS, WITHER_SKULL_AHEAD, WITHER_SKULL_HEIGHT, WITHER_STAY_TICKS,
 };
 use crate::world::rules::Difficulty;
 
+const GHAST: &str = "minecraft:ghast";
 /// Skulls in a volley.
 const VOLLEY: u8 = 4;
 /// Looks a hurt is worth to the idle head.
@@ -557,6 +558,15 @@ impl GoalContext<'_> {
             self.effects.heads = Some([main, side, None]);
         }
     }
+}
+
+/// Whether `mob` is a wither and `target` a ghast, which BDS's leaves alone although
+/// the pack's target goal takes it.
+pub(super) fn spares(world: &World, mob: Entity, target: Entity) -> bool {
+    world.get::<Wither>(mob).is_some()
+        && world
+            .get::<MobKind>(target)
+            .is_some_and(|kind| kind.0.identifier.as_ref() == GHAST)
 }
 
 /// The height over which a wither keeps its feet while it attacks `target`.

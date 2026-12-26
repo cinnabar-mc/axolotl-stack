@@ -448,3 +448,35 @@ fn a_hurt_wither_breaks_ninety_six_blocks() {
     let high = cells.iter().copied().reduce(IVec3::max).unwrap();
     assert_eq!((low, high), (IVec3::new(-1, -1, -1), IVec3::new(2, 4, 2)));
 }
+
+/// `behavior.nearest_attackable_target`: the mobs BDS's wither attacked and those it left
+/// alone, each beside it in turn.
+#[test]
+fn a_wither_attacks_whom_it_does_on_bds() {
+    use crate::entity::mob::state::AttackTarget;
+    let attacked = [
+        "cow",
+        "villager_v2",
+        "iron_golem",
+        "creeper",
+        "bat",
+        "enderman",
+    ];
+    let left_alone = ["ghast", "zombie", "armor_stand", "phantom"];
+    for (kind, wanted) in attacked
+        .map(|kind| (kind, true))
+        .into_iter()
+        .chain(left_alone.map(|kind| (kind, false)))
+    {
+        let mut a = arena(12, Difficulty::Easy);
+        let player = a.player;
+        a.world().entity_mut(player).insert(GameMode::Creative);
+        let mob = wither(&mut a);
+        a.ticks(205);
+        let near = a.adult(&format!("minecraft:{kind}"), GROUND);
+        a.world().entity_mut(near).insert(Health::new(10_000.0));
+        a.ticks(40);
+        let target = a.world().get::<AttackTarget>(mob).map(|target| target.0);
+        assert_eq!(target, wanted.then_some(near), "{kind}");
+    }
+}

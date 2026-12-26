@@ -63,7 +63,7 @@ pub fn play_global_sound(world: &World, source: Entity, position: DVec3, sound: 
     if let McpePacketData::LevelSoundEventPacket(sound) = &mut packet.data {
         sound.is_global = true;
     }
-    crate::dimension::worlds::broadcast(world, &packet);
+    crate::dimension::broadcast(world, &packet);
 }
 
 /// The `LevelSoundEvent` packet of [`play_level_sound`].

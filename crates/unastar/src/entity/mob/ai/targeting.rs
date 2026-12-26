@@ -329,6 +329,9 @@ impl GoalContext<'_> {
         {
             return None;
         }
+        if super::wither::spares(self.world, self.entity, target.entity) {
+            return None;
+        }
         if !base.attack_owner && super::owner::spares(self.world, self.entity, target.entity) {
             return None;
         }

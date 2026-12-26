@@ -2,7 +2,8 @@
 
 Recorded on 2026-12-26 from plain BDS 1.26.71: a script pack read the wither, its skulls and what they hit in every tick, and
 scripted players kept every packet. Flat world, a player that does not die (Resistance, Health Boost) and stays in its place,
-one wither for each player, far apart, up to ten at once. The server kept its pace in every session.
+one wither for each player, far apart, up to ten at once. All ticks are the server's own, counted by the pack; four sessions ran below its
+pace (`half` 0.83 to 0.88, one of `slams` 0.93), which changes no count.
 
 - Scenes: `tools/bds-sweep/technical/scenarios/wither_fight.js`, `wither_half.js` with the cases in `technical/wither_cases.js`.
 - Table: `crates/unastar/src/entity/mob/testdata/bds-1.26.71-wither.json`, written by `tools/bds-sweep/wither_table.py`
@@ -61,7 +62,7 @@ It climbs a tower of 20 the same way, and attacks from 60 blocks away. Without a
 5. It stays in its place. After the first volley, and then after every second one, it **dashes**: 99 ticks after the blue skull, nine ticks
    of two blocks, straight through where its target was 20 ticks before that, and stops at once. All 84 dashes had these numbers.
    The other volleys come 60 ticks after the last. If no volley was under way when it fell, the first dash comes as it gets up.
-6. A dash does **15 damage** to everybody in its way, its own skeletons too (on normal and hard; a player without armour lost 15 on normal).
+6. A dash does **15 damage** to everybody in its way, its own skeletons too, on normal and hard. A player without armour lost 8.5 on easy, 15 on normal and 22.5 on hard, scaled as any mob's blow.
 7. A dash breaks what is within two blocks of its box: 6 x 8 x 6. The blocks drop.
 
 Between these it drifts by up to 0.05 a tick: it strolls in the air.
