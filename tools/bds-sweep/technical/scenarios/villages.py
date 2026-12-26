@@ -13,18 +13,22 @@ import leveldb_read  # noqa: E402
 
 def claims(world: Path) -> dict:
     """Every bed (its head), bell and table a villager has taken, and where the villager stood when the world was saved."""
-    places, people = {'beds': [], 'bells': [], 'work': []}, {}
+    places, people, members = {'beds': [], 'bells': [], 'work': []}, {}, []
     for key, value in leveldb_read.read_db(world / 'db').items():
         if key.startswith(b'actorprefix'):
             actor = le_nbt.plain(le_nbt.read(value)[1])
             people[actor['UniqueID']] = [round(at, 2) for at in actor['Pos']]
+        elif key.startswith(b'VILLAGE_') and key.endswith(b'_DWELLERS'):
+            members += [one['ID'] for one in le_nbt.plain(le_nbt.read(value)[1])['Dwellers'][0]['actors']]
         elif key.startswith(b'VILLAGE_') and key.endswith(b'_POI'):
             for owner in le_nbt.plain(le_nbt.read(value)[1])['POI']:
                 for one, kind in zip(owner['instances'], places):
                     if not one.get('Skip'):
                         places[kind].append((owner['VillagerID'], [one['X'], one['Y'], one['Z']]))
+    # Who belongs to a village at all, with a bed or without.
+    listed = sorted((people.get(who, 'gone') for who in members), key=str)
     taken = {f'{kind} taken: villager at, {"head at" if kind == "beds" else "bell at"}': sorted([people.get(who, 'gone'), at] for who, at in found) for kind, found in places.items()}
-    return {**taken, 'actors at': sorted(at for at in people.values())}
+    return {**taken, 'members at': listed, 'actors at': sorted(at for at in people.values())}
 
 
 def extras() -> dict:
