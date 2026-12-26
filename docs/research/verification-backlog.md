@@ -737,11 +737,8 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 
 None of 1,622 recordings has a `Transfer` but `/transfer`'s, or a `MovementEffect` but a firework's.
 
-- **Play it** (four minutes, one slot): `python tools/bds-sweep/protocol_probe.py rows-3 OUT`. The console says `reload` and `reload all` with two players on; then a player
-  with a score in the sidebar leaves and comes back twice as the same account. Good output: `OUT/reload` and `OUT/score/{host,guest,guest-2,guest-3}`, each with
-  `packets.jsonl`; `reload` may end with 1, as BDS may send its players away. Commit with `commit_protocol_fixtures.py --no-client-data --answers rows-3=OUT/reload
-  rows-3-score=OUT/score`.
-- **Reads:** a `Transfer` with `reload_world` or none, and what follows it (`TransferPacket`); a `SetScoreboardIdentity`, when and with which ids (`SetScoreboardIdentityPacket`).
+- **Answered** (`protocol/rows-3`, `rows-3-score`, `rows-3-renamed`): `reload` and `reload all` make nobody join again; a player with a score who comes back, under its old name or a
+  new one, keeps the score and its entry number, and nobody is sent a `SetScoreboardIdentity`.
 - **Dolphins** (`MovementEffectPacket`, needs `tools/movement-diff`, as a player that stands is not pushed): a pool 8 deep and 40 long, a player that sprint-swims straight on for
   200 inputs, once alone, once with a dolphin summoned 2 blocks beside it, once 9 and once 12 blocks away, once with depth strider III; then one that only walks through the water
   beside it. Read: the packet with its duration and tick, the speed each input, how long it goes on after the dolphin is gone.
@@ -749,7 +746,7 @@ None of 1,622 recordings has a `Transfer` but `/transfer`'s, or a `MovementEffec
   packet, its duration, the height each input. Beside the cow, the item and the boat of B5a.
 - **Cauldrons** (`LegacyTelemetryEventPacket`): one use at a time with a second between: water in and out by bucket and by bottle, lava, powder snow, each of three dyes, a leather
   piece dyed and washed, a banner washed, a potion in and out, an arrow tipped. Read: the event of each, whose numbers are not understood.
-- **Settles:** the four rows named, but for the achievements (P1).
+- **Settles:** the rows named, but for the achievements (P1).
 - **Client:** can do the first; the pool and the geyser through the movement tool.
 
 ## Sessions that settle contraptions and glitches
@@ -765,7 +762,7 @@ finish line: every line of the technical list `measured`.
 | X8 Eyes of ender | - | At seed 12345, thrown 1,000, 200, 20 and 5 blocks from a stronghold: `AddActor` and every move, when it ends, how many of 100 shatter, with what event and sound; in the Nether, the End and a flat world | one client |
 | X3 Cannons and items | P6, P7, P8, M6 | Four pearls in one tick; pearls, arrows and items beside one to 20 TNT, wind bursts and pistons, their speed each tick; arrows on buttons and strings; tridents with Loyalty and Channeling; items that merge, are taken by a hopper, a mob and a player in one tick; five minutes in a chunk that ticks and one that does not | script pack, one client |
 | X4 Doubling | D1 to D9, D12, D14 to D16, D18 to D20 | The step lists of [the comparison](#the-same-random-steps-on-both-servers), then one scene for each that shows a difference | needs the client of I3 |
-| X5 Stops and kills | D8, D11, D13, D17 | A world with everything in flight (items, orbs, sand, TNT, arrows, a trident, a moved chest, a brew, a queued function): `stop`, a kill of the process at 0, 5 and 30 s, an unload; how often BDS writes a running world, and in which order | `restart` group; a kill needs `bds_runtime.py` to allow it |
+| X5 Stops and kills | D8, D11, D13, D17 | A world with everything in flight (items, orbs, sand, TNT, arrows, a trident, a moved chest, a brew, a queued function): `stop`, a kill of the process at 0, 5 and 30 s, an unload; how often BDS writes a running world, and in which order; `tools/bds-sweep/old_chunks.py` in a natural world: what comes below y 0 of a chunk from before 1.18 | `restart` group; a kill needs `bds_runtime.py` to allow it |
 | X6 Movement | #131 and "Not measured" in the movement notes | Riptide, dolphins, standing on boats and shulkers, freezing in powder snow. A pitch of 120 and -320: what a second client is told of it, and a snowball thrown at each; a walk at yaw 1000 and 1e9, and a head yaw of 1000 and 1e9 as the second client is told it | `tools/movement-diff` |
 
 ## Answered already: do not ask again

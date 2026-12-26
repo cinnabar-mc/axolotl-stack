@@ -23,6 +23,7 @@ use zuri_nbt::NBTTag;
 
 use super::persistent::{read_palette_entry, write_palette_entry};
 use crate::item::nbt::DiskNbt;
+use crate::registry::block::Unshaped;
 
 /// The most waits read from or written to one record (a safety limit; the longest of
 /// BDS had 11,597).
@@ -137,7 +138,8 @@ pub fn decode(bytes: &[u8], (x, z): (i32, i32)) -> Result<Vec<PendingTick>, Stri
             let mut state = Vec::new();
             let block = entry.0.get("blockState")?;
             block.write(&mut state, DiskNbt).ok()?;
-            let read = || read_palette_entry(&state, &mut 0).ok();
+            // The chunk's own palette says how its blocks meet; this only names one.
+            let read = || read_palette_entry(&state, &mut 0, &mut Unshaped::default()).ok();
             let state = match known.get(&state) {
                 Some(state) => *state,
                 None => {

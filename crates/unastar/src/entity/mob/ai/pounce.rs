@@ -55,6 +55,9 @@ pub struct PounceState {
 /// The velocity of a leap from `from` that comes down at `to`: `up` at the
 /// start and at most `forward` along the ground.
 fn leap_velocity(from: DVec3, to: DVec3, up: f64, forward: f64) -> DVec3 {
+    // It is added to the speed a standing mob is pressed down with: BDS 1.26.51's
+    // foxes rise 4.17 blocks at 0.9 (`measured/mobs/hands.json`, `pounces`).
+    let up = up - LIVING_GRAVITY * LIVING_VERTICAL_DRAG;
     // How long the leap is in the air, and how far one block a tick goes in
     // that time.
     let (mut height, mut speed) = (0.0, up);
@@ -259,13 +262,19 @@ mod tests {
 
     #[test]
     fn a_leap_rises_over_four_blocks_and_comes_down_on_the_prey() {
+        let hands: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../unastar-data/data/measured/mobs/hands.json"
+        )))
+        .unwrap();
+        let bds = hands["pounces"]["highest"].as_f64().unwrap();
         for to in [
             DVec3::new(5.0, 0.0, 0.0),
             DVec3::new(-1.0, 0.0, 2.0),
             DVec3::new(3.0, 1.0, -3.0),
         ] {
             let (rise, end) = fly(DVec3::ZERO, to);
-            assert!((4.0..5.0).contains(&rise), "{rise} blocks up");
+            assert!((rise - bds).abs() < 0.01, "{rise} blocks up, BDS {bds}");
             assert!((end - to).with_y(0.0).length() < 0.01, "{end} for {to}");
         }
         // Straight up onto prey it stands on.

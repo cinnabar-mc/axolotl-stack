@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | living | surroundings | meeting | mobs | pushed | handled | swimmers | natural | growth | bone-meal | poplars | borders | settling | note-blocks
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | living | surroundings | meeting | mobs | pushed | handled | swimmers | natural | growth | bone-meal | poplars | borders | settling | note-blocks | structures | village-records | village-children
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -648,6 +648,119 @@ def natural() -> None:
         print(label, {kind: one['spawned'] for kind, one in entry['mobs'].items()})
 
 
+def structures() -> None:
+    """Whether a fortress's mobs come by the record BDS saved with the chunk (tag 119)."""
+    sources, table = [], {}
+    for edit in ('none', 'swap', 'floor', 'fortress', 'seed', 'seed-fortress', 'seed-empty', 'quarters', 'kinds'):
+        path = runs(f'record_{edit}', 1)[-1]
+        sources.append(path)
+        run = json.loads(path.read_text(encoding='utf-8'))
+        came: dict[str, dict] = {'floor': {}, 'fortress': {}}
+        for _, what, value in run['mobs@2']['rows']:
+            if ': ' not in what:
+                continue
+            place, kind = what.split(': ')
+            _, _, on, *at = value
+            if kind in ('wither_skeleton', 'blaze'):
+                counts = came[place].setdefault(kind, {})
+                if edit == 'quarters' and place == 'floor':
+                    on = f"{on}, {'a piece' if at[0] < 0 else 'only the box'}"
+                counts[on] = counts.get(on, 0) + 1
+            else:
+                came[place]['others'] = came[place].get('others', 0) + 1
+        world = {(f'{what}, third session' if name == 'world@3' else what): value for name in ('world@1', 'world@2', 'world@3') for _, what, value in run.get(name, {}).get('rows', [])
+                 if what not in ('edit', 'saved with other bytes', 'of those taken away') or what == 'of those taken away' and value['deleted']}
+        table['seed-kinds' if edit == 'kinds' else edit] = {'ticks': max(tick for tick, *_ in run['mobs@2']['rows']) - 199, **came, **world}
+        print(edit, {place: {kind: sum(on.values()) if isinstance(on, dict) else on for kind, on in mobs.items()} for place, mobs in came.items()})
+    text = '{\n' + lines('edits', table) + '\n}\n'
+    commit('mob_structure_record', 'mobs/structure_record.json', text, len(table), sources,
+           'a plain floor of nether brick far from any fortress and a real fortress of seed 12345, a creative player at each; the records of tag 119 changed while the server was down '
+           '(tools/bds-sweep/technical/scenarios/structure_record.py says how); then everything that came by itself within the ticks, by the block under it, taken away as it came. '
+           'records: [chunks near the player that have one, those that name a fortress]')
+
+
+def sessions(label: str) -> list[Path]:
+    """The last one or two runs called `label`, the older first."""
+    return runs(label, 1) if len(list((bds_runtime.RUNTIME / 'captures' / 'technical').glob(f'{label}-2*Z.json'))) < 2 else runs(label)
+
+
+def village_records() -> None:
+    """What BDS saved of the villages of `village_life`: standings and bounds, one value a session."""
+    sources, table = [], {}
+    # player: [whom, blows, whether the last one kills]
+    acts = {'Hits1': ['grown', 1, False], 'Hits2': ['grown', 2, False], 'Hits5': ['grown', 5, False], 'Hits10': ['grown', 10, False], 'Hits14': ['grown', 14, False],
+            'Hits15': ['grown', 15, False], 'Hits20': ['grown', 20, False], 'Kills': ['grown', 1, True], 'Kills3': ['grown', 3, True], 'Child1': ['child', 1, False],
+            'Child4': ['child', 4, False], 'KillsChild': ['child', 1, True], 'Golem3': ['summoned golem', 3, False], 'KillsGolem': ['summoned golem', 1, True], 'Watches': [None, 0, False]}
+    for part in (0, 1, 2):
+        for n, path in enumerate(sessions(f'village_players_{part}')):
+            sources.append(path)
+            run = json.loads(path.read_text(encoding='utf-8'))
+            scene = next(rows['rows'] for name, rows in run.items() if name.startswith('players'))
+            who = {int(id_): name for name, id_ in next(value for _, what, value in scene if what == 'who is who').items()}
+            children = next(value for _, what, value in scene if what == 'villagers, children')[1]
+            stand = {who[one['ID']]: one['S'] for _, what, record in run['world']['rows'] if what.endswith('PLAYERS') for one in record['Players']}
+            for name in who.values():
+                whom, blows, kills = acts[name]
+                # A villager summoned as a grown one is now and then a child: then 14 blows went to one.
+                if part != 1 and children and stand.get(name, 0) < -blows:
+                    whom = 'child'
+                key = f'{blows} at a {whom}{", the last one deadly" if kills else ""}' if whom else 'nothing'
+                row = table.setdefault(key, {}).setdefault('280 seconds later' if part == 2 else '40 seconds later', [])
+                row.append(stand.get(name))
+    text = '{\n "sessions": ' + json.dumps({f'part {part}': len(sessions(f'village_players_{part}')) for part in (0, 1, 2)}) + ',\n' + lines('standings', table) + '\n}\n'
+    commit('technical_village_standings', 'technical/village_standings.json', text, len(table), sources,
+           'a player each does one thing to a villager, child or golem of its own; its standing (S of the PLAYERS record) in the village as BDS saved it, one value a session, that long after the first blow, null where the village has no entry for it')
+    print(text)
+    sources, table = [], {}
+    for part in (0, 1, 2, 3, 4, 5):
+        for path in sessions(f'village_bounds_{part}') if list((bds_runtime.RUNTIME / 'captures' / 'technical').glob(f'village_bounds_{part}-2*Z.json')) else []:
+            sources.append(path)
+            run = json.loads(path.read_text(encoding='utf-8'))
+            villages: dict[str, dict] = {}
+            for _, what, record in run['world']['rows']:
+                if match := re.match(r'village (\d+) (INFO|POI)', what):
+                    villages.setdefault(match[1], {})[match[2]] = record
+            for index, name in enumerate(name for name in run if ' from the ' in name):
+                far = int(name.split()[0])
+                # A bed is saved by its head, a block east of its foot.
+                x, z = 9 - far // 2, 8 + (62 if index else -62)
+                found = []
+                for village in villages.values():
+                    info = village['INFO']
+                    if abs((info['Z0'] + info['Z1']) / 2 - z) > 40:
+                        continue
+                    beds = sorted(one['X'] - x for owner in village.get('POI', {}).get('POI', []) for one in owner['instances'] if one.get('Name') == 'villager')
+                    found.append({'west to east': [info['X0'] - x, info['X1'] - x], 'down to up': [info['Y0'] + 60, info['Y1'] + 60], 'north to south': [info['Z0'] - z, info['Z1'] - z], 'claimed beds at': beds})
+                table.setdefault(name, []).append(sorted(found, key=lambda one: one['west to east']))
+    text = '{\n' + lines('last bed', table) + '\n}\n'
+    commit('technical_village_bounds', 'technical/village_bounds.json', text, len(table), sources,
+           'a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds and claimed beds as blocks from the head of the first bed; '
+           'one list a session')
+    print(text)
+
+
+def village_children() -> None:
+    """How many children two villagers have by beds and bread, when, and what each costs."""
+    sources, table = sessions('village_children'), {}
+    for path in sources:
+        run = json.loads(path.read_text(encoding='utf-8'))
+        for name, scene in run.items():
+            if name == 'world':
+                continue
+            born, before = [], 0
+            for tick, what, value in scene['rows']:
+                if what == 'villagers, children' and value[1] > before:
+                    born.append(tick)
+                    before = value[1]
+            carried = [sorted(value, reverse=True) for tick, what, value in scene['rows'] if what == 'carry' and tick][-1]
+            table.setdefault(name, []).append({'children at': born, 'loaves left': carried})
+    text = '{\n' + lines('scenes', table) + '\n}\n'
+    commit('technical_village_children', 'technical/village_children.json', text, len(table), sources,
+           'two villagers without a trade in a pen, 12 loaves each at 100, a village of their own; the ticks at which one more child was there and what every villager carried at 4,000, one entry a session '
+           '(the first session looked every 200 ticks, the second every 10)')
+    print(text)
+
+
 def met(path: list, told: list) -> dict:
     """What one mob did beside a player: how far off it was, how fast, its blows."""
     at = lambda tick: next(place for place in reversed(path) if place[0] <= tick)  # noqa: E731
@@ -1152,4 +1265,4 @@ def note_blocks() -> None:
 
 
 if __name__ == '__main__':
-    {'settling': settling, 'note-blocks': note_blocks, 'borders': borders, 'growth': growth, 'bone-meal': bone_meal, 'poplars': poplars, 'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural}[sys.argv[1]]()
+    {'settling': settling, 'note-blocks': note_blocks, 'borders': borders, 'growth': growth, 'bone-meal': bone_meal, 'poplars': poplars, 'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()

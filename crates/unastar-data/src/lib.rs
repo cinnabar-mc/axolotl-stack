@@ -18,6 +18,7 @@ pub mod biomes;
 pub mod block_names;
 pub mod block_picks;
 pub mod block_updates;
+pub mod block_upgrade;
 pub mod blocks;
 pub mod commands;
 pub mod creative;

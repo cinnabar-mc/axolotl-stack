@@ -12,7 +12,7 @@
 
 mod bds_structures;
 pub(crate) mod defined;
-mod keys;
+pub(crate) mod keys;
 mod provider;
 
 // LevelDB implementations

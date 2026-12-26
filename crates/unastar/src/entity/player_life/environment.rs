@@ -392,6 +392,7 @@ pub fn land_players(
         // A rider lands on what its mount stands on.
         let feet = crate::entity::riding::falls::landing_feet(world, player).unwrap_or(feet);
         if !hurtable(world, player) {
+            crate::server::game::eggs::land(world, player, feet);
             crate::server::game::nature::farmland::land(world, player, feet, fallen);
             continue;
         }

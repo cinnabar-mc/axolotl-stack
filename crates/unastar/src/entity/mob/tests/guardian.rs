@@ -615,3 +615,29 @@ fn guardians_drop_prismarine_and_elders_a_sponge() {
         );
     }
 }
+
+/// `x_max_rotation`: the head goes up or down to the target no faster than that, and
+/// gets there.
+#[test]
+fn a_guardians_head_nods_as_fast_as_its_goal_says() {
+    use crate::entity::components::Rotation;
+    use crate::entity::mob::components::guardian::GuardianAttackGoal;
+    let (mut a, mob) = facing(6, GUARDIAN, Difficulty::Normal);
+    let goal = *a.world().get::<GuardianAttackGoal>(mob).unwrap();
+    assert!(goal.x_max_rotation > 0.0);
+    a.world().entity_mut(mob).insert(GuardianAttackGoal {
+        x_max_rotation: 2.0,
+        ..goal
+    });
+    assert!(hears_beam(&mut a, 600), "it never attacked");
+    // The beam burns on for 80 ticks.
+    let pitch = |a: &mut Arena| a.world().get::<Rotation>(mob).unwrap().pitch;
+    a.world().get_mut::<Rotation>(mob).unwrap().pitch = 40.0;
+    let mut before = pitch(&mut a);
+    for _ in 0..10 {
+        a.ticks(1);
+        let now = pitch(&mut a);
+        assert!((now - before + 2.0).abs() < 1.0e-3, "{before} to {now}");
+        before = now;
+    }
+}

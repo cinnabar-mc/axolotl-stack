@@ -20,9 +20,9 @@ use crate::server::game::random_ticks::Live;
 type Place = fn(&mut Plot<'_>, &mut FeatureRandom, BlockPos) -> bool;
 
 macro_rules! features {
-    ($($name:ident: $feature:ident,)*) => {
+    ($list:ident: $($name:ident: $feature:ident,)*) => {
         /// The name without its namespace, and the feature.
-        const FEATURES: &[(&str, Place)] = &[
+        const $list: &[(&str, Place)] = &[
             $((stringify!($name), |plot, random, at| {
                 generated::$feature(plot, random, at)
             }),)*
@@ -30,7 +30,7 @@ macro_rules! features {
     };
 }
 
-features! {
+features! { FEATURES:
     // Trees.
     azalea_tree_feature: cf_azalea_tree,
     birch_tree_feature: cf_birch,
@@ -58,7 +58,27 @@ features! {
     tall_mangrove_tree_feature: cf_tall_mangrove,
     undecorated_jungle_tree_feature: cf_jungle_tree_no_vine,
     warped_fungus_feature: cf_warped_fungus,
-    // Ores and stones.
+    // Caves and patches.
+    amethyst_geode_feature: cf_amethyst_geode,
+    cave_vine_feature: cf_cave_vine,
+    cave_vine_in_moss_feature: cf_cave_vine_in_moss,
+    clay_pool_with_dripleaves_feature: cf_clay_pool_with_dripleaves,
+    clay_with_dripleaves_feature: cf_clay_with_dripleaves,
+    glow_lichen_feature: cf_glow_lichen,
+    moss_ceiling_feature: cf_moss_patch_ceiling,
+    moss_patch_bonemeal_feature: cf_moss_patch_bonemeal,
+    moss_patch_feature: cf_moss_patch,
+    nether_sprouts_feature: cf_nether_sprouts,
+    pale_moss_patch_bonemeal_feature: cf_pale_moss_patch_bonemeal,
+    pale_moss_patch_feature: cf_pale_moss_patch,
+    sculk_vein_feature: cf_sculk_vein,
+    small_dripstone_feature: cf_pointed_dripstone,
+    spore_blossom_feature: cf_spore_blossom,
+    underwater_magma_feature: cf_underwater_magma,
+}
+
+// Ores and stones.
+features! { ORES:
     andesite_feature: cf_ore_andesite,
     clay_ore_feature: cf_ore_clay,
     coal_ore_feature: cf_ore_coal,
@@ -80,24 +100,11 @@ features! {
     redstone_ore_feature: cf_ore_redstone,
     silverfish_feature: cf_ore_infested,
     tuff_feature: cf_ore_tuff,
-    // Caves and patches.
-    amethyst_geode_feature: cf_amethyst_geode,
-    cave_vine_feature: cf_cave_vine,
-    cave_vine_in_moss_feature: cf_cave_vine_in_moss,
-    clay_pool_with_dripleaves_feature: cf_clay_pool_with_dripleaves,
-    clay_with_dripleaves_feature: cf_clay_with_dripleaves,
-    glow_lichen_feature: cf_glow_lichen,
-    moss_ceiling_feature: cf_moss_patch_ceiling,
-    moss_patch_bonemeal_feature: cf_moss_patch_bonemeal,
-    moss_patch_feature: cf_moss_patch,
-    nether_sprouts_feature: cf_nether_sprouts,
-    pale_moss_patch_bonemeal_feature: cf_pale_moss_patch_bonemeal,
-    pale_moss_patch_feature: cf_pale_moss_patch,
-    sculk_vein_feature: cf_sculk_vein,
-    small_dripstone_feature: cf_pointed_dripstone,
-    spore_blossom_feature: cf_spore_blossom,
-    underwater_magma_feature: cf_underwater_magma,
 }
+
+/// How far BDS puts a vein from the block asked for, east and south
+/// (`command/exec/testdata/bds-place.json`: 7.5 on average).
+const VEIN_OFFSET: IVec3 = IVec3::new(8, 0, 8);
 
 /// Place the feature BDS calls `name` at `at`, all of it or nothing. `None` for
 /// a name with no feature here.
@@ -107,10 +114,18 @@ pub(crate) fn place_feature(
     at: IVec3,
 ) -> Option<Result<(), NotBuilt>> {
     let name = name.strip_prefix("minecraft:").unwrap_or(name);
-    let (_, place) = FEATURES.iter().find(|(known, _)| *known == name)?;
+    let of = |list: &[(&str, Place)]| {
+        let mut list = list.iter();
+        list.find(|(known, _)| *known == name)
+            .map(|(_, place)| *place)
+    };
+    let (place, at) = match of(ORES) {
+        Some(vein) => (vein, at + VEIN_OFFSET),
+        None => (of(FEATURES)?, at),
+    };
     let seed = world.get_resource_or_init::<EntityRandom>().0.next_u64();
     let mut rng = StdRng::seed_from_u64(seed);
-    Some(build(&mut Live(world), *place, at, &[], true, &mut rng))
+    Some(build(&mut Live(world), place, at, &[], true, &mut rng))
 }
 
 #[cfg(test)]
@@ -120,7 +135,7 @@ mod tests {
     fn every_feature_has_a_name_of_bds() {
         let enums = &unastar_data::commands::vanilla().enums;
         let names = &enums.iter().find(|e| e.name == "features").unwrap().values;
-        for (name, _) in super::FEATURES {
+        for (name, _) in super::FEATURES.iter().chain(super::ORES) {
             assert!(names.contains(&format!("minecraft:{name}")), "{name}");
         }
     }
