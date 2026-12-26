@@ -106,6 +106,35 @@ fn committed_fixtures_match_manifests_and_round_trip() {
     }
 }
 
+/// What BDS 1.26.71 sends a joining player, as it sent it: the proof of the layouts of
+/// protocol 2259, which the recordings of 1.26.51 cannot give.
+#[test]
+fn packets_of_1_26_71_round_trip() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("captures/1.26.71");
+    let mut files = Vec::new();
+    bins(&root, &mut files);
+    assert!(files.len() > 150, "only {} fixtures", files.len());
+    let mut wrong = Vec::new();
+    for path in files {
+        let recorded = framed(&std::fs::read(&path).unwrap());
+        let decoded = McpePacketData::decode_inner_bytes(&mut recorded.clone(), McpePacketArgs);
+        let (header, data) = match decoded {
+            Ok(decoded) => decoded,
+            Err(error) => {
+                wrong.push(format!("{}: {error:?}", path.display()));
+                continue;
+            }
+        };
+        let mut encoded = bytes::BytesMut::new();
+        data.encode_inner_bytes_mut(&mut encoded, header.from_subclient, header.to_subclient)
+            .unwrap();
+        if encoded[..] != recorded[..] {
+            wrong.push(format!("{}: re-encodes differently", path.display()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn every_summonable_identifier_has_an_add_actor_snapshot() {
     let text = std::fs::read_to_string(root().join("operator/manifest.json")).unwrap();
