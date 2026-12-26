@@ -30,7 +30,20 @@ So 1.26.71 speaks 2259 and nothing else, the number of 1.26.70.
 | the same, domain `https://authorization.franchise.minecraft-services.net/` | error 37 |
 | self-signed ES384 token, `cpk` and `x5u` as base64 DER, that domain | accepted |
 
-  Not asked: the DER form with another domain, and `online-mode=true`.
+  Not asked: the DER form with another domain.
+- With `enable-lan-visibility=false` nobody answers discovery at UDP 7551, although the port is open. What an offer from the local
+  network gets, online or offline, is therefore not known.
+
+## Whose login it is
+
+1.26.71 compares the key of the login with the key of the offer's identity (both self-signed, `online-mode=false`):
+
+| Login signed with | Answer to `Login` |
+|---|---|
+| the key of the offer | `ServerToClientHandshake`, then the player is in |
+| another key | the connection closes, without a packet |
+
+With `online-mode=true` a self-signed login closes the connection in the same way, after an offer that was accepted.
 
 ## No game encryption over NetherNet
 

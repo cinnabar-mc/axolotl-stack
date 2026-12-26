@@ -44,7 +44,7 @@ bytes.workspace = true
 client-diff = { path = "../client-diff" }
 futures.workspace = true
 hex.workspace = true
-p384 = { workspace = true, features = ["ecdsa", "pkcs8"] }
+p384.workspace = true
 sha2.workspace = true
 uuid.workspace = true
 zuri_nbt.workspace = true
