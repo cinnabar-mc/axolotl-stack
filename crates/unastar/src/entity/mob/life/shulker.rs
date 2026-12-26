@@ -1,30 +1,26 @@
 //! The shulker: a mob that sits on the side of a block in a shell.
 //!
 //! BDS 1.26.51's summon gives the actor data it starts with ([`actor_data`]) and
-//! the pack its health, goals, colours and shot. What the shell does is described
-//! nowhere and not measured; it follows Java Edition:
+//! the pack its health, goals, colours and shot. What the shell does is measured on
+//! BDS 1.26.71 (`docs/research/shulker-bds-1.26.71.md`):
 //!
-//! - It fills its block and does not move. The block at its face holds it, by a
-//!   whole side, and the cell it opens into must have no collision. When either
-//!   goes it turns to another side that fits, else it teleports.
+//! - It fills its cell and does not move. The block at its face holds it if it is one
+//!   that does ([`holds`]), and one that does not may be before its opening. When its
+//!   holder goes or it is shut in it turns to the first other side that fits, else it
+//!   teleports. A liquid in its cell makes it teleport as well.
 //! - Without a target it opens a little now and then to look around. While it has
 //!   one it is wide open, and shoots (`mob::ai::ranged`,
 //!   `entity::projectile::homing`).
-//! - Shut, it has [`SHELL_ARMOUR`] armour points and arrows and tridents bounce
-//!   off it.
-//! - In a boat or minecart it opens and shuts all the same and nothing holds it;
-//!   it teleports out of one.
-//! - A piston's head that comes into its cell makes it jump one cell ahead, and one that
-//!   comes up from below one cell down, into the piston, where it stays (BDS 1.26.51,
-//!   `data/measured/mobs/pushed.json`). A head beside it and the blocks a piston moves
-//!   do not move it; one that lands in its cell hurts it, and then it teleports (BDS: 1
-//!   and 5 ticks after the first hurt, here 1). Provisional: that a head from above sends
-//!   it ahead too, and that it does not jump into a cell that is taken.
+//! - Shut, it has [`SHELL_ARMOUR`] armour points and no projectile hurts it.
+//! - In a boat or minecart it opens and shuts all the same and nothing holds it.
+//! - A piston's head or a block it moves that comes into its cell takes it one cell along
+//!   ([`after_pistons`]). A block that gets there otherwise hurts it, and the tick after it
+//!   teleports.
 //! - Teleporting tries [`TELEPORT_TRIES`] random cells near it. A hit that leaves
-//!   it under half its health makes it try one time in four.
-//! - A shulker's bullet that hits an open one makes it teleport and leave another
-//!   of its colour behind, less likely the more shulkers are around: that keeps
-//!   their number in bounds.
+//!   it under half its health makes it try one time in four, but it comes back at once
+//!   ([`flee`]).
+//! - A shulker's bullet that hits an open one makes another without a colour, less likely
+//!   the more shulkers are around ([`multiply`]): that keeps their number in bounds.
 
 use std::collections::HashMap;
 
@@ -40,7 +36,7 @@ use zuri_nbt::NBTTag;
 use crate::dimension::build_range;
 use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
-use crate::entity::components::{FallDistance, Health, Position, Rotation, Velocity};
+use crate::entity::components::{FallDistance, Health, Position, Rotation, RuntimeId, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::drop_target;
 use crate::entity::mob::combat::Hit;
@@ -77,9 +73,11 @@ const TELEPORT_REACH: i32 = 8;
 /// in [`FLEE_CHANCE`].
 const FLEE_HEALTH: f32 = 0.5;
 const FLEE_CHANCE: u32 = 4;
-/// Every other shulker this near takes a fifth off the chance that a bullet
-/// makes one more.
-const CROWD_RANGE: f64 = 8.0;
+/// Every shulker this near, but for the one that was hit and one more, takes a fifth off
+/// the chance that a bullet makes another. To the side 4 blocks count and 5 do not; over
+/// and under it 6 do, and how many more is not measured.
+const CROWD_REACH: f64 = 4.5;
+const CROWD_HEIGHT: f64 = 8.0;
 const CROWD: f32 = 5.0;
 
 const OPEN_SOUND: &str = "shulker.open";
@@ -241,22 +239,31 @@ type Shelled = (
     Has<AttackTarget>,
     Has<Riding>,
     Option<&'static MobNetState>,
+    &'static Position,
+    &'static RuntimeId,
 );
+
+/// One that is due: its id, whether it has a target and whether it rides.
+type Due = (i64, Entity, bool, bool);
 
 /// System (exclusive, `PhysicsSet`, between the AI and the move): keep every
 /// shulker in its place, unless it rides, and open and shut its shell. One that
-/// has just appeared waits for the next tick.
+/// has just appeared waits for the next tick. One that shares its cell with another tries to
+/// teleport until it is alone, the newest first.
 pub(crate) fn tick_shulkers(
     world: &mut World,
     shulkers: &mut QueryState<Shelled, (With<Shell>, Without<Dead>)>,
-    mut due: Local<Vec<(Entity, bool, bool)>>,
+    mut due: Local<Vec<Due>>,
 ) {
-    due.extend(
-        shulkers
-            .iter(world)
-            .filter(|(_, _, _, net)| !net.is_some_and(MobNetState::in_spawn_tick))
-            .map(|(mob, hunting, rides, _)| (mob, hunting, rides)),
-    );
+    let mut cells: HashMap<IVec3, u32> = HashMap::new();
+    for (mob, hunting, rides, net, position, id) in shulkers.iter(world) {
+        if !rides {
+            *cells.entry(cell_of(position.0)).or_default() += 1;
+        }
+        if !net.is_some_and(MobNetState::in_spawn_tick) {
+            due.push((id.0, mob, hunting, rides));
+        }
+    }
     if due.is_empty() {
         return;
     }
@@ -275,7 +282,17 @@ pub(crate) fn tick_shulkers(
             cells.into_iter().map(move |cell| (cell, push.dir))
         })
         .collect();
-    for (mob, hunting, rides) in due.drain(..) {
+    due.sort_unstable_by_key(|(id, ..)| std::cmp::Reverse(*id));
+    for (_, mob, hunting, rides) in due.drain(..) {
+        let cell = world.get::<Position>(mob).map(|at| cell_of(at.0));
+        if !rides
+            && let Some(sharing) = cell.and_then(|cell| cells.get_mut(&cell))
+            && *sharing > 1
+            && teleport(world, mob)
+        {
+            *sharing -= 1;
+            continue;
+        }
         tick(world, mob, hunting, rides, &comers);
     }
 }
@@ -557,7 +574,8 @@ pub(crate) fn after_hurt(world: &mut World, mob: Entity, hit: &Hit) {
 }
 
 /// A bullet hit an open shulker: it teleports as from any hit, back to where it is
-/// ([`flee`]), and another comes into the same cell, without the colour of the first.
+/// ([`flee`]), and another without its colour comes into the same cell, which one
+/// of them leaves ([`tick_shulkers`]).
 fn multiply(world: &mut World, mob: Entity) {
     if is_shut(world, mob) {
         return;
@@ -576,7 +594,10 @@ fn multiply(world: &mut World, mob: Entity) {
     let near = world
         .query_filtered::<&Position, (With<Shell>, Without<Dead>)>()
         .iter(world)
-        .filter(|position| (position.0 - at).abs().max_element() <= CROWD_RANGE)
+        .filter(|position| {
+            let away = (position.0 - at).abs();
+            away.x.max(away.z) <= CROWD_REACH && away.y <= CROWD_HEIGHT
+        })
         .count();
     // Neither the one that was hit nor the first beside it counts.
     let crowd = near.saturating_sub(2) as f32;

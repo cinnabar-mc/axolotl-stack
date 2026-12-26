@@ -27,9 +27,8 @@ use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Position, Rotation, Velocity};
 use crate::entity::definition::components::RawCollisionBox;
 use crate::entity::mob::ai::Candidate;
-use crate::entity::mob::constants::{CRIT_PARTICLE, PROJECTILE_PARTICLE_LEVEL_EVENT};
 use crate::entity::mob::life::shulker::{Shell, holds};
-use crate::entity::mob::net::sound::{level_event, queue_synced_sound};
+use crate::entity::mob::net::sound::level_event;
 use crate::entity::systems::BlockSource;
 use crate::registry::collision::Aabb;
 use crate::server::game::block_update::support::Face;
@@ -286,20 +285,17 @@ pub(super) fn hits_shooter(world: &World, projectile: Entity) -> bool {
         .is_some_and(|homing| homing.left_shooter)
 }
 
-/// `destroy_on_hurt`: a hit breaks `projectile`.
+/// The `LevelEvent` of a bullet a player broke, and its data (BDS 1.26.71).
+const BROKEN_EVENT: i32 = 2012;
+const BROKEN_DATA: i32 = 15;
+
+/// `destroy_on_hurt`: a hit breaks `projectile`. It is seen where it was, and not heard.
 pub(super) fn shatter(world: &mut World, projectile: Entity, rules: &ProjectileRules) {
-    let Some(feet) = world.get::<Position>(projectile).map(|position| position.0) else {
+    let Some(at) = world.get::<Position>(projectile).map(|position| position.0) else {
         return;
     };
-    let height = world
-        .get::<RawCollisionBox>(projectile)
-        .map_or(0.0, |b| f64::from(b.height.max(0.0)));
-    let at = feet + DVec3::Y * (height / 2.0);
     if rules.crit_particle_on_hurt {
-        level_event(world, at, PROJECTILE_PARTICLE_LEVEL_EVENT, CRIT_PARTICLE);
-    }
-    if let Some(sound) = &rules.hit_sound {
-        queue_synced_sound(world, None, at, sound, -1);
+        level_event(world, at, BROKEN_EVENT, BROKEN_DATA);
     }
     world.despawn(projectile);
 }
