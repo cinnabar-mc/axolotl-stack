@@ -187,22 +187,22 @@ fn flag(name: &str) -> Result<Flag> {
         "up" => Flag::Up,
         "down" => Flag::Down,
         "sprinting" => Flag::Sprinting,
-        "sprintdown" => Flag::Sprintdown,
-        "startsprinting" => Flag::Startsprinting,
-        "stopsprinting" => Flag::Stopsprinting,
+        "sprintdown" => Flag::SprintDown,
+        "startsprinting" => Flag::StartSprinting,
+        "stopsprinting" => Flag::StopSprinting,
         "jumping" => Flag::Jumping,
-        "jumpdown" => Flag::Jumpdown,
-        "startjumping" => Flag::Startjumping,
-        "wantup" => Flag::Wantup,
-        "jumppressedraw" => Flag::Jumppressedraw,
-        "jumpcurrentraw" => Flag::Jumpcurrentraw,
-        "missedswing" => Flag::Missedswing,
-        "handledteleport" => Flag::Handledteleport,
-        "verticalcollision" => Flag::Verticalcollision,
-        "horizontalcollision" => Flag::Horizontalcollision,
+        "jumpdown" => Flag::JumpDown,
+        "startjumping" => Flag::StartJumping,
+        "wantup" => Flag::WantUp,
+        "jumppressedraw" => Flag::JumpPressedRaw,
+        "jumpcurrentraw" => Flag::JumpCurrentRaw,
+        "missedswing" => Flag::MissedSwing,
+        "handledteleport" => Flag::HandledTeleport,
+        "verticalcollision" => Flag::VerticalCollision,
+        "horizontalcollision" => Flag::HorizontalCollision,
         "sneaking" => Flag::Sneaking,
-        "startsneaking" => Flag::Startsneaking,
-        "stopsneaking" => Flag::Stopsneaking,
+        "startsneaking" => Flag::StartSneaking,
+        "stopsneaking" => Flag::StopSneaking,
         other => bail!("unknown input flag {other}"),
     })
 }
@@ -439,12 +439,12 @@ impl<T: Transport> Player<T> {
         }
         let mut input_data = spec.flags.clone();
         if std::mem::take(&mut self.teleported) {
-            input_data.push(Flag::Handledteleport);
+            input_data.push(Flag::HandledTeleport);
         }
         let player_block_actions = if spec.actions.is_empty() {
             None
         } else {
-            input_data.push(Flag::Performblockactions);
+            input_data.push(Flag::PerformBlockActions);
             Some(spec.actions.clone())
         };
         let (mx, mz) = spec.move_vector.unwrap_or((0.0, 0.0));
@@ -569,6 +569,7 @@ impl<T: Transport> Player<T> {
                     slot,
                     item,
                     from_position: self.position.clone(),
+                    hand: EnumsHandSlot::Mainhand,
                 },
             ),
             ..Default::default()
@@ -638,6 +639,7 @@ impl<T: Transport> Player<T> {
             },
             data: 0.0,
             swing_source: Some("attack".into()),
+            hand: EnumsHandSlot::Mainhand,
         })
     }
 
