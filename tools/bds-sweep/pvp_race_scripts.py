@@ -10,6 +10,8 @@ and knockback).
 
 from __future__ import annotations
 
+import itertools
+
 A_POS = (0.5, -60, 0.5)
 B_POS = (2.5, -60, 0.5)
 C_POS = (2.5, -60, 2.5)
@@ -54,10 +56,12 @@ class Script:
         """One trial: reset, settle, then `build(script, race_tick)`."""
         start = self.tick
         self.reset(start, **reset)
-        race = start + SETTLE
+        # What a trial does before its race tick starts after the reset.
+        before = getattr(build, 'before', 0)
+        race = start + SETTLE + before
         self.lines.append((race, f'* mark case={case} variant={variant} trial={n}'))
         build(self, race)
-        self.tick = start + TRIAL + getattr(build, 'extra', 0)
+        self.tick = start + TRIAL + before + getattr(build, 'extra', 0)
 
     def text(self) -> str:
         self.lines.append((self.tick + 20, '* exit'))
@@ -724,6 +728,278 @@ def pending_cases():
             'hit-then-correction': hit_then_correction}
 
 
+# ── 11. The other packets of a tick (batch 8): the hotbar switch, reach, attacks without inputs ──
+
+def item(slot: int, name: str, count: int = 1) -> str:
+    return f'cmd /replaceitem entity RaceA slot.hotbar {slot} {name} {count}'
+
+
+def orders(switch: str, act: str, plain: str = 'input') -> dict[str, list[str]]:
+    """Every order of a hotbar switch (E), an act (K) and an input (I), named by it."""
+    words = {'E': switch, 'K': act, 'I': plain}
+    return {''.join(order): [words[letter] for letter in order] for order in itertools.permutations('EKI')}
+
+
+def switched(act, prepare, tidy=None, batches=True):
+    """The orders of a switch from slot 0 to slot 1, `act` and an input, the act naming the old or the new slot, on
+    lines of their own or in one batch. `back`: the switch is undone before the input."""
+    cases = {}
+
+    def add(name, lines, batched=False, silent=0, later=()):
+        def build(s, t):
+            for line in prepare:
+                s.at(t - 21, 'A', line)
+            s.at(t - 12, 'A', 'select 0')
+            for line in [' ; '.join(lines)] if batched else lines:
+                s.at(t, 'A', line)
+            for k in range(silent):
+                s.at(t + 1 + k, 'A', 'noinput')
+                if k + 1 in later:
+                    s.at(t + 1 + k, 'A', later[k + 1])
+            for line in tidy or []:
+                s.at(t + 19, 'A', line)
+        cases[name] = build
+
+    for slot, claim in ((0, 'old'), (1, 'new')):
+        for name, lines in orders('select 1', act(slot)).items():
+            add(f'{name}-{claim}', lines)
+            if batches:
+                add(f'{name}-{claim}-batch', lines, batched=True)
+        add(f'EKE0I-{claim}', ['select 1', act(slot), 'select 0', 'input'])
+        add(f'KEE0I-{claim}', [act(slot), 'select 1', 'select 0', 'input'])
+        add(f'EK-{claim}-silent', ['noinput', 'select 1', act(slot)], silent=5)
+        add(f'KE-{claim}-silent', ['noinput', act(slot), 'select 1'], silent=5)
+        add(f'EKE0-{claim}-silent', ['noinput', 'select 1', act(slot), 'select 0'], silent=5)
+        # The switch back comes two ticks later, still before any input.
+        add(f'EK-E0-{claim}-silent', ['noinput', 'select 1', act(slot)], silent=5, later={2: 'select 0'})
+        add(f'K-E-{claim}-silent', ['noinput', act(slot)], silent=5, later={2: 'select 1'})
+    # A switch alone, with no attack held and no input after it.
+    add('E-silent', ['noinput', 'select 1'], silent=5)
+    return cases
+
+
+# The last cow goes far away first: its experience would come to the players.
+NO_COW = ['cmd /tp @e[type=cow] 45 -60 45', 'cmd /kill @e[type=cow]']
+SWORDS = [item(0, 'air'), item(1, 'diamond_sword')]
+THROWN = [item(0, 'snowball', 16), item(1, 'egg', 16)]
+# West of A, out of everybody's way.
+SPOT = '-1,-61,0'
+SPOT_UP = '-1 -60 0'
+BLOCKS = [item(0, 'cobblestone', 16), item(1, 'planks', 16), f'cmd /setblock {SPOT_UP} air']
+
+
+def switch_attack_cases():
+    cases = switched(lambda slot: f'attack B slot={slot}', SWORDS)
+    # The slot and the item an attack names, apart: after the switch and without one.
+    for name, first, lines in (('named-new-slot-old-item', 0, ['select 1', 'attack B slot=1 item=0']), ('named-old-slot-new-item', 0, ['select 1', 'attack B slot=0 item=1']),
+                               ('unswitched-other-slot', 0, ['attack B slot=1']), ('unswitched-other-item', 0, ['attack B slot=0 item=1']),
+                               ('unswitched-sword', 1, ['attack B slot=1']), ('unswitched-hand', 0, ['attack B slot=0'])):
+        def build(s, t, first=first, lines=lines):
+            for line in SWORDS:
+                s.at(t - 21, 'A', line)
+            s.at(t - 12, 'A', f'select {first}')
+            for line in lines:
+                s.at(t, 'A', line)
+        cases[name] = build
+    return cases
+
+
+def switch_attack_mob_cases():
+    cow = [*NO_COW, 'cmd /summon cow 2.5 -60 -0.5', 'cmd /effect @e[type=cow] slowness 30 255 true']
+    cases = switched(lambda slot: f'attack @cow slot={slot}', SWORDS + cow, batches=False)
+    return {name: build for name, build in cases.items() if 'silent' not in name}
+
+
+def switch_use_cases():
+    return switched(lambda slot: f'useitem slot={slot}', THROWN, tidy=['cmd /kill @e[type=snowball]', 'cmd /kill @e[type=egg]'], batches=False)
+
+
+def switch_place_cases():
+    return switched(lambda slot: f'place {SPOT},1 block=grass_block slot={slot}', BLOCKS, tidy=[f'cmd /setblock {SPOT_UP} air'], batches=False)
+
+
+def switch_break_cases():
+    """Leaves break at once with shears and give themselves, by hand they take 6 ticks and give nothing. Stone takes a diamond pickaxe 6 ticks."""
+    leaves = [f'cmd /setblock {SPOT_UP} air', f'cmd /setblock {SPOT_UP} oak_leaves ["persistent_bit"=true]', 'cmd /kill @e[type=item]']
+    stone = [f'cmd /setblock {SPOT_UP} air', f'cmd /setblock {SPOT_UP} stone', 'cmd /kill @e[type=item]']
+    at = '-1,-60,0,5'
+    both = f'input act=start:{at}|predict:{at}'
+    cases = {}
+
+    def quick(name, first, lines, batched=False):
+        def build(s, t):
+            for line in [item(0, 'air'), item(1, 'shears'), *leaves]:
+                s.at(t - 21, 'A', line)
+            s.at(t - 12, 'A', f'select {first}')
+            for line in [' ; '.join(lines)] if batched else lines:
+                s.at(t, 'A', line)
+            s.at(t + 19, 'A', 'cmd /kill @e[type=item]')
+        cases[name] = build
+
+    for batched in (False, True):
+        tail = '-batch' if batched else ''
+        quick(f'leaves-to-shears-EI{tail}', 0, ['select 1', both], batched)
+        quick(f'leaves-to-shears-IE{tail}', 0, [both, 'select 1'], batched)
+        quick(f'leaves-to-hand-EI{tail}', 1, ['select 0', both], batched)
+        quick(f'leaves-to-hand-IE{tail}', 1, [both, 'select 0'], batched)
+    quick('leaves-shears', 1, [both])
+    quick('leaves-hand', 0, [both])
+
+    def slow(name, first, other, order):
+        """Started with one slot, the other selected around the last input."""
+        def build(s, t):
+            for line in [item(0, 'air'), item(1, 'diamond_pickaxe'), *stone]:
+                s.at(t - 21, 'A', line)
+            s.at(t - 12, 'A', f'select {first}')
+            s.at(t, 'A', f'input act=start:{at}')
+            for k in range(1, 8):
+                s.at(t + k, 'A', f'input act=continue:{at}')
+            last = f'input act=predict:{at}'
+            for line in {'EI': [f'select {other}', last], 'IE': [last, f'select {other}'], 'I': [last]}[order]:
+                s.at(t + 8, 'A', line)
+            s.at(t + 19, 'A', 'cmd /kill @e[type=item]')
+        cases[name] = build
+
+    slow('stone-pickaxe', 1, 1, 'I')
+    slow('stone-pickaxe-then-hand-EI', 1, 0, 'EI')
+    slow('stone-pickaxe-then-hand-IE', 1, 0, 'IE')
+    slow('stone-hand-then-pickaxe-EI', 0, 1, 'EI')
+    slow('stone-hand-then-pickaxe-IE', 0, 1, 'IE')
+    return cases
+
+
+def switch_stack_cases():
+    """A diamond sword comes into the held slot, for a wooden one, by a stack request, with no hotbar switch."""
+    cases = {}
+    for order in itertools.permutations('SKI'):
+        name = ''.join(order)
+
+        def build(s, t, order=order):
+            for line in [item(0, 'wooden_sword'), 'cmd /replaceitem entity RaceA slot.inventory 0 diamond_sword 1']:
+                s.at(t - 21, 'A', line)
+            s.at(t - 12, 'A', 'select 0')
+            s.at(t - 10, 'A', 'interact')
+            for letter in order:
+                s.at(t, 'A', {'S': 'swap 9 0', 'K': 'attack B', 'I': 'input'}[letter])
+            s.at(t + 12, 'A', 'close')
+        cases[name] = build
+    return cases
+
+
+def command_after_input_cases():
+    """`/setblock` of stone and the input that breaks the leaves there with shears, in both orders."""
+    at = '-1,-60,0,5'
+    both = f'input act=start:{at}|predict:{at}'
+    stone = f'cmd /setblock {SPOT_UP} stone'
+    cases = {}
+    for name, lines in {'input-command': [both, stone], 'command-input': [stone, both], 'input-command-batch': [f'{both} ; {stone}'],
+                        'command-input-batch': [f'{stone} ; {both}']}.items():
+        def build(s, t, lines=lines):
+            for line in [item(0, 'air'), item(1, 'shears'), f'cmd /setblock {SPOT_UP} air',
+                         f'cmd /setblock {SPOT_UP} oak_leaves ["persistent_bit"=true]', 'cmd /kill @e[type=item]']:
+                s.at(t - 21, 'A', line)
+            s.at(t - 12, 'A', 'select 1')
+            for line in lines:
+                s.at(t, 'A', line)
+            s.at(t + 19, 'A', 'cmd /kill @e[type=item]')
+        cases[name] = build
+    return cases
+
+
+COW = ['cmd /effect @e[type=cow] slowness 30 255 true']
+
+
+def step_cases(edge: float, whom: str):
+    """`edge`: the largest distance at which a standing hit lands. A claims a step of 0.1 over it, in or out."""
+    cases = {}
+    for way, sign, start in (('in', 1, edge + 0.05), ('out', -1, edge - 0.05)):
+        step = f'input move=0,{sign} flags={"up" if sign > 0 else "down"} dpos={sign * 0.1},0,0'
+        for name, ticks in {'step-attack': [[step, 'K']], 'attack-step': [['K', step]], 'step-then-attack': [[step], ['K', 'input']],
+                            'step-then-attack-after-input': [[step], ['input', 'K']], 'attack-then-step': [['input', 'K'], [step]],
+                            'attack-input-then-step': [['K', 'input'], [step]]}.items():
+            def build(s, t, ticks=ticks, start=start):
+                if whom == '@cow':
+                    for line in [*NO_COW, f'cmd /summon cow {A_POS[0] + start:.2f} -60 0.5', *COW]:
+                        s.at(t - 20, 'A', line)
+                for k, lines in enumerate(ticks):
+                    for line in lines:
+                        s.at(t + k, 'A', f'attack {whom}' if line == 'K' else line)
+            cases[f'{way}-{name}'] = (build, start)
+    return cases
+
+
+def silent_cases():
+    """Attacks every so many ticks while the attacker sends no input, then one input on the race tick."""
+    cases = {}
+
+    def add(name, whom, every, count, health='', last=1, chat=False):
+        length = every * count
+
+        def build(s, t):
+            s.at(t - length - 21, 'A', item(0, 'air'))
+            s.at(t - length - 20, 'A', 'select 0')
+            if whom == '@cow':
+                for line in [*NO_COW, 'cmd /summon cow 2.5 -60 -0.5', *COW]:
+                    s.at(t - length - 18, 'A', line)
+            if health:
+                s.at(t - length - 18, 'A', f'cmd /effect {health} health_boost 60 60 true')
+                s.at(t - length - 16, 'A', f'cmd /effect {health} instant_health 1 20 true')
+            for k in range(length):
+                if k % every == 0:
+                    s.at(t - length + k, 'A', f'attack {whom}')
+                s.at(t - length + k, 'A', 'noinput')
+                # A client that still talks.
+                if chat and k % 5 == 0:
+                    s.at(t - length + k, 'A', f'say order-probe {k}')
+            for k in range(last):
+                s.at(t, 'A', 'input')
+            for k in range(1, 6):
+                s.at(t + k, 'A', 'noinput')
+        build.before = length + 5
+        cases[name] = build
+
+    add('10x6', 'B', 10, 6)
+    add('11x6', 'B', 11, 6)
+    add('20x6', 'B', 20, 6)
+    add('5x12', 'B', 5, 12)
+    add('1x60', 'B', 1, 60)
+    add('10x6-cow', '@cow', 10, 6)
+    add('11x6-cow', '@cow', 11, 6)
+    add('11x40', 'B', 11, 40, 'RaceB')
+    add('11x6-two-inputs', 'B', 11, 6, last=2)
+    add('11x6-chat', 'B', 11, 6, chat=True)
+
+    def pair(name, whom, second, first_held=0, second_held=0):
+        """Two attacks `second` ticks apart, each held for so many ticks more than usual: which gap counts for the hurt time."""
+        def build(s, t):
+            s.at(t - 21, 'A', item(0, 'air'))
+            s.at(t - 20, 'A', 'select 0')
+            if whom == '@cow':
+                for line in [*NO_COW, 'cmd /summon cow 2.5 -60 -0.5', *COW]:
+                    s.at(t - 20, 'A', line)
+            for at, held in ((t, first_held), (t + second, second_held)):
+                s.at(at, 'A', f'attack {whom}')
+                for k in range(held):
+                    s.at(at + 1 + k, 'A', 'noinput')
+        cases[name] = build
+
+    for whom, tail in (('B', ''), ('@cow', '-cow')):
+        pair(f'arrive-9-resolve-14{tail}', whom, 9, second_held=5)
+        pair(f'arrive-12-resolve-6{tail}', whom, 12, first_held=6)
+        pair(f'arrive-14-resolve-14{tail}', whom, 14)
+        pair(f'arrive-9-resolve-9{tail}', whom, 9)
+    return cases
+
+
+ORDERED = {
+    'switch-attack': switch_attack_cases, 'switch-attack-cow': switch_attack_mob_cases, 'switch-use': switch_use_cases, 'switch-place': switch_place_cases,
+    'switch-break': switch_break_cases, 'switch-stack': switch_stack_cases, 'command-after-input': command_after_input_cases, 'silent': silent_cases,
+}
+# What one session plays.
+ORDER_CASES = {'switch-hit': ['switch-attack', 'switch-attack-cow'], 'switch-other': ['switch-use', 'switch-place', 'switch-break', 'switch-stack', 'command-after-input'],
+               'silent': ['silent'], 'pilot': list(ORDERED)}
+
+
 def script(case: str, trials: int, edge: float = 3.0) -> str:
     s = Script()
 
@@ -762,6 +1038,27 @@ def script(case: str, trials: int, edge: float = 3.0) -> str:
         for n in range(trials):
             for variant, (build, d) in reach_order_cases(edge).items():
                 s.trial('reach-order', variant, n, build, b=(A_POS[0] + d, -60, 0.5))
+    elif case.startswith('step'):
+        # `step=6.75:7.0`: the edges for a player and a cow.
+        edges = [float(value) for value in case.split('=')[1].split(':')]
+        for n in range(trials):
+            for name, whom, at in (('step', 'B', edges[0]), ('step-cow', '@cow', edges[1])):
+                for variant, (build, d) in step_cases(at, whom).items():
+                    s.trial(name, variant, n, build, b=(A_POS[0] + d, -60, 0.5) if whom == 'B' else (2.5, -60, 6.5))
+    elif case.startswith('cow-sweep'):
+        low, high = (float(value) for value in case.split('=')[1].split(':'))
+        for n in range(trials):
+            for hundredths in range(round(low * 100), round(high * 100) + 1, 5):
+                def build(s, t, d=hundredths / 100):
+                    for line in [*NO_COW, f'cmd /summon cow {A_POS[0] + d:.2f} -60 0.5', *COW]:
+                        s.at(t - 20, 'A', line)
+                    s.at(t, 'A', 'attack @cow')
+                s.trial('cow-sweep', f'd={hundredths / 100:.2f}', n, build, b=(2.5, -60, 6.5))
+    elif case in ORDER_CASES:
+        for name in ORDER_CASES[case]:
+            for n in range(trials):
+                for variant, build in ORDERED[name]().items():
+                    s.trial(name, variant, n, build)
     elif case == 'burst':
         run(burst_cases())
     elif case == 'two-attackers':

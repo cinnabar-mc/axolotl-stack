@@ -1,0 +1,8 @@
+!join Watcher
+!wait 3000
+!console reload
+!wait 5000
+!console reload all
+!wait 20000
+/list
+!wait 2000
