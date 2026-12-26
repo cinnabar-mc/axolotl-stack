@@ -1,30 +1,34 @@
-//! The warden: its native `AddActor`, coming out of the ground and digging in
-//! again, what it hears and smells, its anger, its roar, its boom, the darkness
-//! around it and its record. No capture shows one do any of it; these tests
-//! hold it to its definition and to the rules in `mob::ai::warden` and
-//! `mob::life::suspicion`.
+//! The warden and what shriekers do about it: its native `AddActor`, and what
+//! BDS 1.26.71 recorded of it (`measured/mobs/warden.json` and
+//! `shrieker.json`, `docs/research/warden-bds-1.26.71.md`): coming out of the
+//! ground and digging in again, whom it smells, hears and walks into, its
+//! anger, roar, blows and boom, and its record.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::types::{DataItemEntryPayload, EnumsActorEvent};
+use jolyne::valentine::types::{DataItemEntryPayload, EnumsActorEvent, Vec3};
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
+use serde_json::{Map, Value};
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::drowned::summon;
-use super::facets::{Arena, floor};
+use super::facets::{Arena, arena_of, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use super::pets::{GROUND, flag, target, wait};
 use crate::entity::components::{
-    ArmourInventory, EffectType, Effects, GameMode, Health, Player, PlayerInput, PlayerState,
-    Velocity,
+    ActiveEffect, ArmourInventory, EffectType, Effects, GameMode, Health, Player, PlayerInput,
+    PlayerState, Velocity,
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::warden::{InvestigateGoal, SniffGoal, SonicBoomGoal};
 use crate::entity::mob::components::{KnockbackPower, MeleeAttackGoal, Pushable, RandomStrollGoal};
-use crate::entity::mob::life::suspicion::{Suspicion, level, provoke};
+use crate::entity::mob::life::suspicion::{self, Suspicion, level, provoke};
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::*;
 use crate::entity::projectile::ProjectileFlight;
+use crate::registry::BlockRegistry;
+use crate::registry::block::StateValue;
+use crate::server::game::blocks::set_block;
 use crate::server::game::vibration::{GameEvent, at_block, by_actor};
 use crate::server::game::world_stack;
 use crate::world::rules::{Difficulty, GameRules};
@@ -35,7 +39,6 @@ const WARDEN: &str = "minecraft:warden";
 /// `behavior.dig` last, and how long it waits before it digs.
 const EMERGES: u64 = 140;
 const ROARS: u64 = 84;
-const SNIFFS: u64 = 83;
 const DIGS: u64 = 110;
 const PATIENCE: u64 = 1200;
 const HEALTH: f32 = 10_000.0;
@@ -214,44 +217,6 @@ fn a_warden_hunts_who_it_hears_and_nobody_else() {
     assert!(HEALTH - player_health(&mut a) >= 10.0);
 }
 
-/// `default_projectile_annoyingness`: the first projectile that lands near it
-/// angers it by 10 and draws it there; the second within five seconds counts
-/// 35 and gives away who shot, though the projectile is gone by then.
-#[test]
-fn a_second_projectile_gives_the_shooter_away() {
-    let mut a = deep_dark(763, GameMode::Survival, 14.0);
-    let player = a.player;
-    let warden = listening_warden(&mut a);
-    // The throws themselves are silent.
-    let mut state = a.world().get_mut::<PlayerState>(player).unwrap();
-    state.sneaking = true;
-    let landing = GROUND - DVec3::X * 6.0;
-    let throw = |a: &mut Arena| {
-        let world = a.world();
-        let from = landing + DVec3::Y;
-        let ball = spawn_mob(world, "minecraft:snowball", from, 0.0, SpawnCause::Spawned).unwrap();
-        let mut flight = world.get_mut::<ProjectileFlight>(ball).unwrap();
-        flight.owner = Some(player);
-        world.get_mut::<Velocity>(ball).unwrap().0 = DVec3::Y * -0.5;
-        a.ticks(14);
-        assert!(a.world().get_entity(ball).is_err(), "it broke");
-    };
-    let place = |a: &mut Arena| {
-        let tick = a.world().resource::<crate::ecs::TickCounter>().current;
-        let suspicion = a.world().get::<Suspicion>(warden).unwrap();
-        suspicion.place(tick).expect("a place to look at")
-    };
-    throw(&mut a);
-    let first = anger(&mut a, warden);
-    assert!((9..=10).contains(&first), "{first}");
-    assert!(place(&mut a).distance(landing) < 0.6);
-    a.ticks(36);
-    throw(&mut a);
-    let second = anger(&mut a, warden);
-    assert!((40..=45).contains(&second), "{second}");
-    assert!(place(&mut a).distance(GROUND + DVec3::X * 14.0) < 0.01);
-}
-
 /// `anger_decrement_interval`, `remove_targets_below_angry_threshold` and
 /// `heartbeat`: anger fades a point a second, its heart beats to it, and the
 /// target is let go below 80.
@@ -285,30 +250,6 @@ fn anger_fades_and_lets_go_of_the_target() {
     assert!(anger(&mut a, warden) < 80);
 }
 
-/// `behavior.sniff`: near a player it stops and sniffs, and one within six
-/// blocks angers it.
-#[test]
-fn a_warden_smells_a_player_who_is_near() {
-    for (away, near) in [(4.0, true), (15.0, false)] {
-        let mut a = deep_dark(756, GameMode::Survival, away);
-        let warden = a.adult(WARDEN, GROUND);
-        a.world()
-            .entity_mut(warden)
-            .remove::<(RandomStrollGoal, InvestigateGoal)>();
-        wait(&mut a, 5, "it sniffs", |a| {
-            flag(a, warden, actor_flags::SNIFFING)
-        });
-        a.ticks(SNIFFS + 5);
-        assert!(!flag(&mut a, warden, actor_flags::SNIFFING));
-        assert_eq!(anger(&mut a, warden) > 0, near, "{away} blocks away");
-        // Either way it knows where to look.
-        let tick = a.world().resource::<crate::ecs::TickCounter>().current;
-        let place = a.world().get::<Suspicion>(warden).unwrap().place(tick);
-        let smelled = place.expect("a place to look at");
-        assert!(smelled.distance(GROUND + DVec3::X * away) < 0.01);
-    }
-}
-
 /// `behavior.investigate_suspicious_location`: it goes to where the noise was.
 #[test]
 fn a_warden_looks_where_the_noise_was() {
@@ -324,36 +265,6 @@ fn a_warden_looks_where_the_noise_was() {
     wait(&mut a, 100, "it gets there", |a| {
         a.feet(warden).distance(place) < 2.5
     });
-}
-
-/// `behavior.sonic_boom`: it strikes a player it cannot reach through a wall
-/// and through armour, for its ten points.
-#[test]
-fn a_sonic_boom_goes_through_walls_and_armour() {
-    let mut a = deep_dark(758, GameMode::Survival, 10.0);
-    let player = a.player;
-    for y in 64..68 {
-        for z in -8..=8 {
-            a.set_block(IVec3::new(5, y, z), "minecraft:stone");
-        }
-    }
-    let mut armour = ArmourInventory::default();
-    let plate = world_stack(a.world(), "minecraft:netherite_chestplate", 1).unwrap();
-    armour.inventory_mut().set_item(1, plate).unwrap();
-    a.world().entity_mut(player).insert(armour);
-    let warden = listening_warden(&mut a);
-    a.world().entity_mut(warden).remove::<MeleeAttackGoal>();
-    combat::hurt_mob(a.world(), warden, hit(1.0, Some(player)));
-    a.ticks(150);
-    assert_eq!(player_health(&mut a), HEALTH, "not at once");
-    wait(&mut a, 120, "it charges", |a| {
-        flag(a, warden, actor_flags::SONIC_BOOM)
-    });
-    a.ticks(30);
-    assert_eq!(player_health(&mut a), HEALTH, "it charges for 1.7 seconds");
-    a.ticks(8);
-    let lost = HEALTH - player_health(&mut a);
-    assert!((9.0..=10.0).contains(&lost), "{lost}");
 }
 
 /// `mob_effect`: whoever can be hurt within 20 blocks sees less.
@@ -453,4 +364,621 @@ fn a_forged_record_stays_within_bounds() {
     assert!(anger(&mut a, loaded) <= 150);
     let again = encode_for_tests(a.world(), loaded);
     assert!(again.len() < 20_000, "{} bytes", again.len());
+}
+
+/// The rounds of `set` in the table `file` (`tools/bds-sweep/warden_probe.py`).
+fn measured(file: &str, set: &str) -> Map<String, Value> {
+    let path = format!(
+        "{}/../unastar-data/data/measured/mobs/{file}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+    let table: Value = serde_json::from_str(&text).expect("the table is JSON");
+    table["sets"][set].as_object().expect("a set").clone()
+}
+
+fn rows<'a>(round: &'a Value, what: &str) -> &'a [Value] {
+    round[what].as_array().map_or(&[], Vec::as_slice)
+}
+
+fn num(value: &Value) -> f64 {
+    value.as_f64().expect("a number")
+}
+
+fn tick_of(row: &Value) -> i64 {
+    row[0].as_i64().expect("a tick")
+}
+
+/// The ticks BDS set (`on`) or cleared `flag`.
+fn flagged(round: &Value, flag: &str, on: bool) -> Vec<i64> {
+    rows(round, "flags")
+        .iter()
+        .filter(|row| row[1] == flag && row[2] == on)
+        .map(tick_of)
+        .collect()
+}
+
+/// What a warden of ours did, by the tick since it came, as the table has it.
+#[derive(Default)]
+struct Told {
+    /// Each time its anger rose: the tick and what it was then.
+    anger: Vec<(i64, i32)>,
+    /// `(tick, flag, on)`.
+    flags: Vec<(i64, u32, bool)>,
+    /// `(tick, points)` the player lost.
+    hits: Vec<(i64, f32)>,
+    /// The places of the boom, and the player's last push.
+    boom: Vec<(i64, DVec3)>,
+    push: Option<DVec3>,
+    sounds: Vec<String>,
+    gone: Option<i64>,
+}
+
+const SHOWN: [u32; 5] = [
+    actor_flags::EMERGING,
+    actor_flags::DIGGING,
+    actor_flags::ROARING,
+    actor_flags::SNIFFING,
+    actor_flags::SONIC_BOOM,
+];
+
+impl Told {
+    fn flagged(&self, flag: u32, on: bool) -> Vec<i64> {
+        self.flags
+            .iter()
+            .filter(|row| row.1 == flag && row.2 == on)
+            .map(|row| row.0)
+            .collect()
+    }
+}
+
+/// Play `ticks` ticks and note what the warden does. `before` is done ahead of
+/// each, as BDS runs scripts ahead of its actors.
+fn follow(
+    a: &mut Arena,
+    warden: Entity,
+    ticks: i64,
+    mut before: impl FnMut(&mut Arena, i64),
+) -> Told {
+    let mut told = Told::default();
+    let (mut last, mut health) = (0, player_health(a));
+    let mut shown = [false; SHOWN.len()];
+    a.packets();
+    for tick in 0..ticks {
+        before(a, tick);
+        a.ticks(1);
+        if a.world().get_entity(warden).is_err() {
+            told.gone = Some(tick);
+            break;
+        }
+        let level = anger(a, warden);
+        if level > last {
+            told.anger.push((tick, level));
+        }
+        last = level;
+        for (index, flag_id) in SHOWN.into_iter().enumerate() {
+            let on = flag(a, warden, flag_id);
+            if on != shown[index] {
+                told.flags.push((tick, flag_id, on));
+            }
+            shown[index] = on;
+        }
+        let now = player_health(a);
+        if now < health {
+            told.hits.push((tick, health - now));
+        }
+        health = now;
+        for packet in a.packets() {
+            match packet {
+                McpePacketData::LevelEventGenericPacket(event) if event.event_id == 2039 => {
+                    told.boom.push((tick, place_of(&event.__ctd__.0)));
+                }
+                McpePacketData::SetActorMotionPacket(motion)
+                    if motion.target_runtime_id.actor_runtime_id == 1 =>
+                {
+                    let Vec3 { x, y, z } = motion.motion;
+                    told.push = Some(DVec3::new(x.into(), y.into(), z.into()));
+                }
+                McpePacketData::LevelSoundEventPacket(sound) => {
+                    told.sounds.push(sound.sound_event.to_string());
+                }
+                _ => {}
+            }
+        }
+    }
+    told
+}
+
+/// `x`, `y` and `z` of a level event that carries a place.
+fn place_of(body: &[u8]) -> DVec3 {
+    let axis = |name: u8| {
+        let head = [5, 1, name];
+        let at = body.windows(3).position(|part| part == head);
+        let from = at.expect("an axis") + head.len();
+        f64::from(f32::from_le_bytes(body[from..from + 4].try_into().unwrap()))
+    };
+    DVec3::new(axis(b'x'), axis(b'y'), axis(b'z'))
+}
+
+/// It cannot walk, as the wardens of the table that stand still.
+fn hold_still(a: &mut Arena, mob: Entity) {
+    let slowness = EffectType::from_name("slowness").unwrap();
+    let effect = ActiveEffect::new(255, 20_000);
+    crate::entity::effects::give(a.world(), mob, slowness, effect);
+}
+
+/// The first number after `word` in a round's name.
+fn named(name: &str, word: &str) -> Option<f64> {
+    let rest = &name[name.find(word)? + word.len()..];
+    let end = rest.find([',', ' ']).unwrap_or(rest.len());
+    rest[..end].parse().ok()
+}
+
+fn assert_near(what: &str, ours: i64, bds: i64, slack: i64) {
+    assert!(
+        (ours - bds).abs() <= slack,
+        "{what}: ours {ours}, BDS {bds}, at most {slack} apart"
+    );
+}
+
+/// `behavior.sniff`, `anger_level`, `behavior.investigate_suspicious_location`,
+/// `behavior.roar`, `behavior.melee_box_attack`: a player who does nothing at
+/// all is smelled, walked into, roared at and struck, when BDS struck it. This
+/// is the player ours never hit.
+#[test]
+fn a_player_who_does_nothing_is_struck_when_bds_struck_it() {
+    for (name, runs) in measured("warden", "player-anger") {
+        if !name.starts_with("still at") || name.contains("wall") || name.ends_with("26") {
+            continue;
+        }
+        let bds = &runs[0];
+        let away = named(&name, "at ").unwrap();
+        let mut a = deep_dark(771, GameMode::Survival, away);
+        let warden = a.adult(WARDEN, GROUND);
+        let told = follow(&mut a, warden, 560, |_, _| {});
+
+        // What came before the first blow; from then on BDS pushed it about.
+        let struck = tick_of(&rows(bds, "hurts")[0]) - 1;
+        let expected: Vec<_> = rows(bds, "anger")
+            .iter()
+            .filter(|row| tick_of(row) < struck)
+            .take(4)
+            .collect();
+        assert_eq!(
+            expected.len(),
+            4,
+            "{name}: smelled or touched thrice, roared"
+        );
+        assert!(told.anger.len() >= 4, "{name}: {:?}", told.anger);
+        // It walks up to 23 blocks: a tick for every other block.
+        let slack = 4 + (away / 2.0) as i64;
+        for (ours, bds) in told.anger.iter().zip(&expected) {
+            assert_near(&format!("{name}, angrier"), ours.0, tick_of(bds), slack);
+            assert_near(
+                &format!("{name}, anger"),
+                ours.1.into(),
+                num(&bds[1]) as i64,
+                2,
+            );
+        }
+        assert_eq!(told.flagged(actor_flags::SNIFFING, true)[0], 0, "{name}");
+        assert_eq!(
+            told.flagged(actor_flags::SNIFFING, false)[0],
+            flagged(bds, "SNIFFING", false)[0],
+            "{name}: the sniff"
+        );
+        let roar = told.flagged(actor_flags::ROARING, true)[0];
+        let roared = told.flagged(actor_flags::ROARING, false)[0];
+        let theirs = flagged(bds, "ROARING", false)[0];
+        assert_eq!(
+            roared - roar,
+            theirs - flagged(bds, "ROARING", true)[0],
+            "{name}"
+        );
+        // A blow is told a tick late on BDS.
+        assert_near(
+            &format!("{name}, from the roar to the blow"),
+            told.hits[0].0 - roared,
+            struck - theirs,
+            2,
+        );
+        for (blow, next) in told.hits.iter().zip(&told.hits[1..]) {
+            assert_eq!(next.0 - blow.0, 20, "{name}: a blow a second");
+            assert!((blow.1 - 30.0).abs() < 1e-3, "{name}: {}", blow.1);
+        }
+        assert!(
+            !told.sounds.iter().any(|sound| sound == "roar"),
+            "clients sound the roar"
+        );
+    }
+}
+
+/// `heartbeat`: at the anger of the measured rounds its heart beats as often as
+/// in the rounds with an unchanged warden, which went alike to the tick.
+#[test]
+fn its_heart_beats_to_its_anger_as_on_bds() {
+    let plain = measured("warden", "player");
+    let told = measured("warden", "player-anger");
+    let mut a = deep_dark(772, GameMode::Creative, 12.0);
+    let warden = listening_warden(&mut a);
+    let cow = a.adult("minecraft:cow", GROUND + DVec3::X * 14.0);
+    let mut compared = 0;
+    for name in [
+        "still at 4",
+        "still at 6",
+        "still at 8",
+        "still at 20",
+        "still at 23",
+    ] {
+        for row in rows(&told[name][0], "anger") {
+            let (tick, level) = (tick_of(row), num(&row[1]) as i32);
+            let beats = rows(&plain[name][0], "beats");
+            let Some(beat) = beats.iter().find(|beat| tick_of(beat) == tick) else {
+                // It beats no faster than at 80.
+                assert!(level > 80, "{name}: {level}");
+                continue;
+            };
+            a.world().entity_mut(warden).insert(Suspicion::default());
+            provoke(a.world(), warden, cow, level, false);
+            a.ticks(1);
+            let metadata = a.world().get::<EntityMetadata>(warden).unwrap();
+            let ours = match metadata.get(ids::HEARTBEAT_INTERVAL_TICKS) {
+                Some(DataItemEntryPayload::DataItemIntPayload(ticks)) => ticks.value,
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(i64::from(ours), beat[1].as_i64().unwrap(), "anger {level}");
+            compared += 1;
+        }
+    }
+    assert!(compared >= 15, "{compared}");
+}
+
+/// `behavior.sonic_boom`: who it can reach (the player's place is its eye's),
+/// when the charge starts and strikes, where it shows, what it hurts and how
+/// it pushes, through a wall, a shield and netherite.
+#[test]
+fn a_boom_comes_where_when_and_as_hard_as_on_bds() {
+    let mut booms = 0;
+    let rounds = measured("warden", "boom-anger").into_iter();
+    for (name, runs) in rounds.chain(measured("warden", "edges-anger")) {
+        if !name.starts_with("struck at") {
+            continue;
+        }
+        let bds = &runs[0];
+        let away = named(&name, "at ").unwrap();
+        let up = named(&name, "up ").unwrap_or(0.0);
+        let aside = named(&name, "aside ").unwrap_or(0.0);
+        let mut a = deep_dark(773, GameMode::Survival, 0.0);
+        let player = a.player;
+        a.move_player(GROUND + DVec3::new(away, up, aside));
+        if name.contains("wall") {
+            for (x, y, z) in (2..5)
+                .flat_map(|x| (64..70).map(move |y| (x, y)))
+                .flat_map(|(x, y)| (-8..=8).map(move |z| (x, y, z)))
+            {
+                a.set_block(IVec3::new(x, y, z), "minecraft:stone");
+            }
+        }
+        if name.contains("shield") {
+            a.world().get_mut::<PlayerState>(player).unwrap().sneaking = true;
+        }
+        if name.contains("wear") {
+            let mut armour = ArmourInventory::default();
+            for (slot, piece) in ["helmet", "chestplate", "leggings", "boots"]
+                .iter()
+                .enumerate()
+            {
+                let item =
+                    world_stack(a.world(), &format!("minecraft:netherite_{piece}"), 1).unwrap();
+                armour.inventory_mut().set_item(slot, item).unwrap();
+            }
+            a.world().entity_mut(player).insert(armour);
+        }
+        let warden = a.adult(WARDEN, GROUND);
+        hold_still(&mut a, warden);
+        // Until it could boom again; it stands where BDS pushed it away.
+        let told = follow(&mut a, warden, 272, |a, tick| {
+            if tick == 10 {
+                combat::hurt_mob(a.world(), warden, hit(1.0, Some(player)));
+            }
+        });
+        let ours = told.flagged(actor_flags::SONIC_BOOM, true);
+        let theirs = flagged(bds, "SONIC_BOOM", true);
+        assert_eq!(ours.first(), theirs.first(), "{name}: the charge starts");
+        let Some(first) = rows(bds, "boom").first().map(tick_of) else {
+            assert!(told.boom.is_empty() && told.hits.is_empty(), "{name}");
+            continue;
+        };
+        booms += 1;
+        let shown: Vec<_> = rows(bds, "boom")
+            .iter()
+            .filter(|row| tick_of(row) == first)
+            .collect();
+        assert_eq!(told.boom.len(), shown.len(), "{name}: how far it shows");
+        for ((tick, at), bds) in told.boom.iter().zip(shown) {
+            assert_eq!(*tick, first, "{name}: it strikes");
+            // BDS had the player to the south, ours has it to the east.
+            let there = GROUND + DVec3::new(num(&bds[3]), num(&bds[2]), num(&bds[1]));
+            assert!(at.distance(there) < 0.02, "{name}: {at} for {there}");
+        }
+        assert_eq!(told.hits.len(), 1, "{name}");
+        let hurts = &rows(bds, "hurts")[0];
+        assert!(
+            (f64::from(told.hits[0].1) - num(&hurts[1])).abs() < 0.01,
+            "{name}"
+        );
+        let pushes: Vec<_> = rows(bds, "pushes")
+            .iter()
+            .filter(|row| tick_of(row) == first)
+            .collect();
+        let bds = pushes.last().expect("a push");
+        let there = DVec3::new(num(&bds[3]), num(&bds[2]), num(&bds[1]));
+        let push = told.push.expect("a push");
+        assert!(push.distance(there) < 1e-3, "{name}: {push} for {there}");
+    }
+    assert!(booms >= 12, "{booms} booms were compared");
+}
+
+/// `anger_level`, `vibration_listener`: balls that land near it, thrown by the
+/// player or by nobody: which of them it hears, and how much each angers it.
+#[test]
+fn balls_anger_it_as_they_did_on_bds() {
+    let mut compared = 0;
+    for (name, runs) in measured("warden", "noise-anger-quiet") {
+        let Some((head, balls)) = name.split_once(", balls ") else {
+            continue;
+        };
+        if !head.starts_with("ball at") {
+            continue;
+        }
+        let bds = &runs[0];
+        let balls: Vec<Value> = serde_json::from_str(&balls.replace('\'', "\"")).unwrap();
+        let away = named(head, "at ").unwrap();
+        let mut a = arena_of(774, Difficulty::Normal, GameMode::Survival, 3, |_| None);
+        a.world().resource_mut::<GameRules>().do_mob_spawning = false;
+        let player = a.player;
+        let sneaking = PlayerState {
+            sneaking: true,
+            ..PlayerState::default()
+        };
+        a.world().entity_mut(player).insert((
+            sneaking,
+            PlayerInput::default(),
+            PlayerUniqueId(4711),
+        ));
+        a.move_player(GROUND + DVec3::X * away);
+        let warden = a.adult(WARDEN, GROUND);
+        a.world()
+            .entity_mut(warden)
+            .remove::<(SniffGoal, RandomStrollGoal)>();
+        hold_still(&mut a, warden);
+        let told = follow(&mut a, warden, 200, |a, tick| {
+            for ball in balls.iter().filter(|ball| tick_of(ball) == tick) {
+                let from = GROUND + DVec3::new(num(&ball[1]), 1.5, num(&ball[2]));
+                let world = a.world();
+                let cause = SpawnCause::Spawned;
+                let thrown = spawn_mob(world, "minecraft:snowball", from, 0.0, cause).unwrap();
+                world.get_mut::<ProjectileFlight>(thrown).unwrap().owner =
+                    ball[3].is_null().then_some(player);
+                world.get_mut::<Velocity>(thrown).unwrap().0 = DVec3::Y * -0.6;
+            }
+        });
+        let theirs = rows(bds, "anger");
+        assert_eq!(told.anger.len(), theirs.len(), "{name}: {:?}", told.anger);
+        for (ours, bds) in told.anger.iter().zip(theirs) {
+            assert_near(&name, ours.0, tick_of(bds), 2);
+            assert_near(&name, ours.1.into(), num(&bds[1]) as i64, 1);
+        }
+        compared += 1;
+    }
+    assert!(compared >= 18, "{compared}");
+}
+
+/// `behavior.emerge`, `behavior.dig`: left alone, a warden comes out of the
+/// ground, walks about for a minute and digs in, each to the tick.
+#[test]
+fn it_emerges_and_digs_in_when_bds_ones_did() {
+    for bds in measured("warden", "life-anger")["rise at 26"]
+        .as_array()
+        .unwrap()
+    {
+        let mut a = deep_dark(775, GameMode::Creative, 26.0);
+        let warden = summon(&mut a, WARDEN, "minecraft:spawn_emerging", GROUND, 0.0);
+        let told = follow(&mut a, warden, 1500, |_, _| {});
+        for (flag, name) in [
+            (actor_flags::EMERGING, "EMERGING"),
+            (actor_flags::DIGGING, "DIGGING"),
+        ] {
+            for (ours, bds) in told
+                .flagged(flag, true)
+                .iter()
+                .zip(flagged(bds, name, true))
+            {
+                assert_near(name, *ours, bds, 1);
+            }
+        }
+        assert_near(
+            "it is out",
+            told.flagged(actor_flags::EMERGING, false)[0],
+            flagged(bds, "EMERGING", false)[0],
+            1,
+        );
+        // The script sees it gone a tick later.
+        let gone = rows(bds, "gone")[0].as_i64().unwrap() - 1;
+        assert_near("it is gone", told.gone.expect("it is gone"), gone, 1);
+        assert!(
+            told.sounds.iter().all(|sound| sound == "spawn"),
+            "{:?}",
+            told.sounds
+        );
+    }
+}
+
+/// `anger_level`: a cow beside it is smelled, walked into and killed like a
+/// player; a creative player beside it is not.
+#[test]
+fn it_goes_for_a_cow_as_on_bds() {
+    let bds = &measured("warden", "player-anger")["cownear at 14"][0];
+    let mut a = deep_dark(776, GameMode::Creative, 14.0);
+    let cow = a.adult("minecraft:cow", GROUND + DVec3::X * 4.0);
+    hold_still(&mut a, cow);
+    let warden = a.adult(WARDEN, GROUND);
+    let told = follow(&mut a, warden, 260, |_, _| {});
+    // The cow came a tick after the warden there.
+    for (ours, bds) in told.anger.iter().zip(rows(bds, "anger")).take(2) {
+        assert_near("angrier", ours.0, tick_of(bds), 4);
+        assert_near("anger", ours.1.into(), num(&bds[1]) as i64, 1);
+    }
+    assert!(
+        !told.flagged(actor_flags::ROARING, true).is_empty(),
+        "it roars"
+    );
+    assert!(a.world().get_entity(cow).is_err() || a.world().get::<state::Dead>(cow).is_some());
+}
+
+const SHRIEKER: IVec3 = IVec3::new(0, 64, 0);
+
+/// A shrieker the world grew at [`SHRIEKER`], with a player beside it who can
+/// take a lot and nobody else about.
+fn grown_shrieker(seed: u64) -> Arena {
+    let mut a = arena_of(seed, Difficulty::Normal, GameMode::Survival, 4, |_| None);
+    crate::world::clock::set_time(a.world(), 6_000);
+    let player = a.player;
+    let input = PlayerInput {
+        on_ground: true,
+        ..PlayerInput::default()
+    };
+    a.world().entity_mut(player).insert((
+        Health::new(HEALTH),
+        PlayerState::default(),
+        input,
+        PlayerUniqueId(4711),
+    ));
+    let entry = BlockRegistry::vanilla()
+        .get_by_name("minecraft:sculk_shrieker")
+        .unwrap();
+    let grown = entry
+        .with_state_value(entry.default_state_id, "can_summon", StateValue::Byte(1))
+        .unwrap();
+    set_block(a.world(), SHRIEKER, grown, false);
+    a.move_player(GROUND + DVec3::X * 3.0);
+    a.ticks(5);
+    a
+}
+
+/// Step on the shrieker for `ticks` ticks; whether it shrieked.
+fn step_on_it(a: &mut Arena, ticks: u32) -> bool {
+    a.packets();
+    for tick in 0..ticks {
+        let side = if tick % 2 == 0 { -0.2 } else { 0.2 };
+        a.move_player(GROUND + DVec3::new(side, 0.5, 0.0));
+        a.ticks(1);
+    }
+    a.packets().iter().any(|packet| {
+        matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+            if sound.sound_event.to_string() == "block.sculk_shrieker.shriek")
+    })
+}
+
+fn is_dark(a: &mut Arena) -> bool {
+    let darkness = EffectType::from_name("darkness").unwrap();
+    let player = a.player;
+    a.world()
+        .get::<Effects>(player)
+        .is_some_and(|effects| effects.has(darkness))
+}
+
+/// A warden within 24 blocks on every axis keeps a shrieker silent, one farther
+/// off does not; and its answer darkens whoever is less than 40 blocks away.
+#[test]
+fn shriekers_keep_silent_and_darken_as_far_as_on_bds() {
+    let (mut silent, mut answered) = (0, 0);
+    for (name, runs) in measured("shrieker", "near") {
+        let shrieked = rows(&runs[0], "shrieks").iter().any(|row| row[1] == true);
+        if let Some(at) = name.strip_prefix("a warden at ") {
+            let [x, y, z]: [i32; 3] = serde_json::from_str(at).unwrap();
+            let mut a = grown_shrieker(781);
+            if y > 0 {
+                let floor = SHRIEKER + IVec3::new(x, y - 1, z);
+                for (dx, dz) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dz| (dx, dz))) {
+                    a.set_block(floor + IVec3::new(dx, 0, dz), "minecraft:glass");
+                }
+            }
+            let feet = GROUND + IVec3::new(x, y, z).as_dvec3();
+            let warden = a.adult(WARDEN, feet);
+            hold_still(&mut a, warden);
+            a.ticks(2);
+            assert_eq!(step_on_it(&mut a, 20), shrieked, "{name}");
+            silent += u32::from(!shrieked);
+        } else if shrieked && let Some(away) = named(&name, "").filter(|away| *away > 24.0) {
+            let mut a = grown_shrieker(782);
+            assert!(step_on_it(&mut a, 4), "{name}");
+            a.move_player(GROUND + DVec3::Z * away);
+            a.ticks(95);
+            let dark = !rows(&runs[0], "effects").is_empty();
+            assert_eq!(is_dark(&mut a), dark, "{name}");
+            answered += 1;
+        }
+    }
+    assert!(silent >= 5 && answered >= 4, "{silent}, {answered}");
+}
+
+/// A warden that comes out within six blocks of whoever called it is angry at
+/// once, as in all 67 calls of the table.
+#[test]
+fn a_called_warden_minds_who_stands_near_as_on_bds() {
+    let mut a = grown_shrieker(783);
+    a.move_player(GROUND + DVec3::Y * 0.5);
+    let mut near = 0;
+    let mut all = 0;
+    for (name, runs) in measured("shrieker", "calls") {
+        for row in rows(&runs[0], "wardens") {
+            let beats = rows(&runs[0], "beats").iter();
+            let beat = beats
+                .filter(|beat| (tick_of(beat) - tick_of(row)).abs() <= 1)
+                .next_back();
+            let Some(beat) = beat else { continue };
+            // The table counts these from the corner of the block.
+            let feet = SHRIEKER.as_dvec3() + DVec3::new(num(&row[1]), num(&row[2]), num(&row[3]));
+            let warden = summon(&mut a, WARDEN, "minecraft:spawn_emerging", feet, 0.0);
+            suspicion::rouse(a.world(), warden);
+            // 27 ticks between two beats is an anger of 35.
+            let minds = beat[1] == 27;
+            assert_eq!(
+                anger(&mut a, warden),
+                if minds { 35 } else { 0 },
+                "{name}: {row}"
+            );
+            a.world().despawn(warden);
+            near += u32::from(minds);
+            all += 1;
+        }
+    }
+    assert!(near >= 40 && all - near >= 5, "{near} of {all}");
+}
+
+/// Every call after the third warning brings a warden, not only the fourth.
+#[test]
+fn a_shrieker_goes_on_calling_wardens() {
+    let bds = &measured("shrieker", "calls")["all the time 0"][0];
+    let comes: Vec<i64> = rows(bds, "wardens").iter().map(tick_of).collect();
+    assert!(comes[1] - comes[0] < 210, "BDS: {comes:?}");
+    let mut a = grown_shrieker(784);
+    let mut found = Vec::new();
+    for tick in 0..960 {
+        step_on_it(&mut a, 1);
+        let world = a.world();
+        let mut mobs = world.query::<(Entity, &MobKind)>();
+        let warden = mobs
+            .iter(world)
+            .find(|(_, kind)| kind.0.identifier.as_ref() == WARDEN)
+            .map(|(mob, _)| mob);
+        if let Some(warden) = warden {
+            found.push(tick);
+            world.despawn(warden);
+        }
+    }
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_near("the first", found[0], 690, 5);
+    assert_near("the next", found[1] - found[0], 200, 5);
 }

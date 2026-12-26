@@ -7,16 +7,21 @@
 //! [`suspicion`], fed by what it hears, smells, touches and is
 //! hurt by; its hunt needs no line of sight ([`GoalContext::hunts_blind`]).
 //!
-//! Durations, ranges, damage and sounds are the definition's. Not measured,
-//! after Java Edition:
+//! Durations, ranges, damage and sounds are the definition's; the rest is
+//! measured on BDS 1.26.71 (`measured/mobs/warden.json`,
+//! `docs/research/warden-bds-1.26.71.md`):
 //!
-//! - The roar is heard [`ROAR_SOUND_TICK`] ticks after it opens its mouth.
+//! - Every goal that stands still lasts a tick longer than its duration.
+//! - Emerging, digging, roaring and sniffing are silent: clients sound them by
+//!   the flag.
+//! - It breaks its roar off when it is no longer angry enough.
 //! - The first boom comes [`FIRST_BOOM_TICKS`] after it takes a target, and no
 //!   sooner than [`MELEE_PAUSE_TICKS`] after a blow. It goes through walls,
 //!   armour and shields.
-//! - It only sniffs when somebody is near enough to smell and nothing else
-//!   drew its attention. A player close by angers it, any other it goes to look
-//!   for.
+//! - It smells players and mobs, one within the near radius angers it, also
+//!   when something interrupts it. Any other it goes to look for.
+//! - It walks to the very place it looks for, however long that takes, and so
+//!   into a player who stands still, which angers it more.
 
 use std::sync::Arc;
 
@@ -28,6 +33,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::goals::{Goal, GoalContext};
 use super::targeting::Candidate;
+use crate::entity::components::PlayerState;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::combat::enchant::{self, WeaponHit};
@@ -35,22 +41,24 @@ use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::components::warden::{
     AngerConfig, DigGoal, EmergeGoal, InvestigateGoal, RoarGoal, SniffGoal, SonicBoomGoal,
 };
-use crate::entity::mob::constants::{KNOCKBACK_HORIZONTAL, KNOCKBACK_VERTICAL_SCALE};
+use crate::entity::mob::constants::KNOCKBACK_VERTICAL;
 use crate::entity::mob::life::suspicion::{self, Suspicion};
-use crate::entity::mob::net::sound::{body_centre, particle};
+use crate::entity::mob::net::sound::{body_centre, level_event_generic};
 use crate::entity::mob::state::Dead;
 
-/// Ticks from the start of the roar to its sound.
-const ROAR_SOUND_TICK: u64 = 25;
 /// Ticks from a new target to the first boom, and from a blow to the next.
 const FIRST_BOOM_TICKS: u64 = 200;
 const MELEE_PAUSE_TICKS: u64 = 40;
 /// Degrees it turns its head a tick.
 const HEAD_TURN: f32 = 30.0;
-/// The boom shows at every block of its way and this many beyond (Java
-/// Edition's), by the particle of the vanilla resource pack.
-const BOOM_BEYOND: f64 = 7.0;
-const BOOM_PARTICLE: &str = "minecraft:sonic_explosion";
+/// The boom shows at every block of its way and at this many beyond, each a
+/// `LevelEventGeneric` with the place.
+const BOOM_BEYOND: u32 = 6;
+const BOOM_EVENT: i32 = 2039;
+/// The boom goes for this far below the eye.
+const BELOW_EYE: f64 = 0.1;
+/// How much lower the eye of a sneaking player is.
+const SNEAK_DROP: f64 = 0.35;
 
 /// Runtime state of the goals. Only one of those that stand still runs at a
 /// time.
@@ -74,10 +82,11 @@ pub struct WardenState {
 pub enum WardenWork {
     /// It roars at somebody, which makes it angrier.
     Roared(Entity),
-    /// It smelled a player, `near` or not.
+    /// It smelled somebody, `near` or not, and was not disturbed (`whole`).
     Smelled {
-        player: Entity,
+        actor: Entity,
         near: bool,
+        whole: bool,
     },
     /// It looked where the noise was.
     Looked,
@@ -126,10 +135,11 @@ pub(super) fn goal_specs(mob: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
     }));
 }
 
-/// Whether `to` is within `across` blocks of `from`, and `up` up or down.
+/// Whether `to` is less than `across` blocks from `from`, and at most `up` up
+/// or down.
 fn within(from: DVec3, to: DVec3, (across, up): (f64, f64)) -> bool {
     let apart = to - from;
-    apart.with_y(0.0).length_squared() <= across * across && apart.y.abs() <= up
+    apart.with_y(0.0).length_squared() < across * across && apart.y.abs() <= up
 }
 
 impl GoalContext<'_> {
@@ -165,7 +175,7 @@ impl GoalContext<'_> {
 
     pub(super) fn emerge_can_continue(&self) -> bool {
         self.config::<EmergeGoal>()
-            .is_some_and(|goal| self.warden_clock() < goal.ticks)
+            .is_some_and(|goal| self.warden_clock() <= goal.ticks)
     }
 
     pub(super) fn emerge_start(&mut self) {
@@ -206,7 +216,7 @@ impl GoalContext<'_> {
 
     pub(super) fn dig_tick(&mut self) {
         let ticks = self.config::<DigGoal>().map_or(0, |goal| goal.ticks);
-        if self.warden_clock() == ticks {
+        if self.warden_clock() == ticks + 1 {
             self.effects.warden.push(WardenWork::Gone);
         }
     }
@@ -226,19 +236,17 @@ impl GoalContext<'_> {
     pub(super) fn roar_can_continue(&self) -> bool {
         let lasts = self
             .config::<RoarGoal>()
-            .is_some_and(|goal| self.warden_clock() < goal.ticks);
+            .is_some_and(|goal| self.warden_clock() <= goal.ticks);
         lasts
             && self
                 .states
                 .warden
                 .roars_at
-                .is_some_and(|enemy| suspicion::can_suspect(self.world, self.entity, enemy))
+                .is_some_and(|enemy| suspicion::is_enemy(self.world, self.entity, enemy))
     }
 
     pub(super) fn roar_start(&mut self) {
         self.warden_pose(actor_flags::ROARING);
-        let work = self.states.warden.roars_at.map(WardenWork::Roared);
-        self.effects.warden.extend(work);
     }
 
     pub(super) fn roar_tick(&mut self) {
@@ -250,23 +258,21 @@ impl GoalContext<'_> {
         if let Some(enemy) = enemy {
             self.look.look_at(enemy.eye, HEAD_TURN);
         }
-        if self.warden_clock() == ROAR_SOUND_TICK {
-            self.effects.sounds.push(Arc::from("roar"));
-        }
     }
 
-    /// After a whole roar the hunt begins.
+    /// After a whole roar it is angrier, and the hunt begins.
     pub(super) fn roar_stop(&mut self) {
         self.effects.flags.push((actor_flags::ROARING, false));
         let whole = self
             .config::<RoarGoal>()
-            .is_some_and(|goal| self.warden_clock() >= goal.ticks);
+            .is_some_and(|goal| self.warden_clock() > goal.ticks);
         let enemy = self.states.warden.roars_at.take();
         if whole
             && let Some(enemy) =
-                enemy.filter(|&enemy| suspicion::can_suspect(self.world, self.entity, enemy))
+                enemy.filter(|&enemy| suspicion::is_enemy(self.world, self.entity, enemy))
         {
             self.set_target(Some(enemy));
+            self.effects.warden.push(WardenWork::Roared(enemy));
         }
     }
 
@@ -289,14 +295,16 @@ impl GoalContext<'_> {
             warden.booms_at = Some(target.entity);
             warden.next_boom = self.tick + FIRST_BOOM_TICKS;
         }
-        self.tick >= self.states.warden.next_boom && within(self.body.feet, target.feet(), range)
+        // A player's place is its eye's.
+        self.tick >= self.states.warden.next_boom && within(self.body.feet, target.pos, range)
     }
 
     pub(super) fn boom_can_continue(&self) -> bool {
-        self.warden_target().is_some()
-            && self
-                .config::<SonicBoomGoal>()
-                .is_some_and(|goal| self.warden_clock() < goal.ticks)
+        self.warden_target().is_some_and(|target| {
+            self.config::<SonicBoomGoal>().is_some_and(|goal| {
+                self.warden_clock() <= goal.ticks && within(self.body.feet, target.pos, goal.range)
+            })
+        })
     }
 
     pub(super) fn boom_start(&mut self) {
@@ -313,11 +321,9 @@ impl GoalContext<'_> {
             return;
         };
         self.look.look_at(target.eye, HEAD_TURN);
-        if self.warden_clock() == goal.strike_after {
+        if self.warden_clock() == goal.strike_after + 1 {
             self.effects.sounds.push(Arc::clone(&goal.attack_sound));
-            if within(self.body.feet, target.feet(), goal.range) {
-                self.effects.warden.push(WardenWork::Boom(target.entity));
-            }
+            self.effects.warden.push(WardenWork::Boom(target.entity));
         }
     }
 
@@ -326,11 +332,11 @@ impl GoalContext<'_> {
         let pause = self
             .config::<SonicBoomGoal>()
             .map_or(0, |goal| goal.cooldown);
-        self.states.warden.next_boom = self.tick + pause;
+        self.states.warden.next_boom = self.tick + pause + 1;
     }
 
     fn noise(&self) -> Option<DVec3> {
-        self.suspicion()?.place(self.tick)
+        self.suspicion()?.place()
     }
 
     pub(super) fn investigate_can_start(&mut self) -> bool {
@@ -359,15 +365,9 @@ impl GoalContext<'_> {
     }
 
     pub(super) fn investigate_tick(&mut self) {
-        let radius = self
-            .config::<InvestigateGoal>()
-            .map_or(0.0, |goal| goal.radius);
         if let Some(noise) = self.states.warden.looks_for {
             self.look
                 .look_at(noise + DVec3::Y * self.body.height, HEAD_TURN);
-            if noise.distance(self.body.feet) <= radius {
-                self.nav.stop(self.movement);
-            }
         }
     }
 
@@ -379,20 +379,32 @@ impl GoalContext<'_> {
         }
     }
 
-    /// The nearest player it could be angry at within `radius`.
-    fn smelled(&self, radius: f64) -> Option<(Entity, DVec3)> {
+    /// Whom it smells: the nearest player or, with none about, mob it could be
+    /// angry at whose box is within `radius` of its own on every axis.
+    fn smelled(&self, radius: f64) -> Option<Candidate> {
         let feet = self.body.feet;
-        self.nearby
-            .players_within(feet, radius)
-            .filter(|player| {
-                player.feet.distance_squared(feet) <= radius * radius
-                    && suspicion::can_suspect(self.world, self.entity, player.entity)
-            })
-            .min_by(|a, b| {
-                let distance = |at: DVec3| at.distance_squared(feet);
-                distance(a.feet).total_cmp(&distance(b.feet))
-            })
-            .map(|player| (player.entity, player.feet))
+        let reach = self.aabb().inflate(DVec3::splat(radius));
+        // The corners of that box are farther off than its sides.
+        let players = self
+            .nearby
+            .players_within(feet, (radius + self.body.height) * 2.0)
+            .map(|player| player.entity);
+        let nearest = |actors: &mut dyn Iterator<Item = Entity>| {
+            actors
+                .filter_map(|actor| Candidate::of(self.world, actor))
+                .filter(|other| {
+                    reach.intersects(&other.aabb)
+                        && suspicion::can_suspect(self.world, self.entity, other.entity)
+                })
+                .min_by(|a, b| {
+                    let distance = |other: &Candidate| other.feet().distance_squared(feet);
+                    distance(a).total_cmp(&distance(b))
+                })
+        };
+        nearest(&mut { players }).or_else(|| {
+            let mobs = self.nearby.mobs_in(reach).map(|mob| mob.entity);
+            nearest(&mut { mobs })
+        })
     }
 
     pub(super) fn sniff_can_start(&self) -> bool {
@@ -407,7 +419,7 @@ impl GoalContext<'_> {
 
     pub(super) fn sniff_can_continue(&self) -> bool {
         self.config::<SniffGoal>()
-            .is_some_and(|goal| self.warden_clock() < goal.ticks)
+            .is_some_and(|goal| self.warden_clock() <= goal.ticks)
     }
 
     pub(super) fn sniff_start(&mut self) {
@@ -421,14 +433,12 @@ impl GoalContext<'_> {
         };
         let (min, max) = goal.cooldown;
         self.states.warden.next_sniff = self.tick + self.rng.gen_range(min..=max.max(min));
-        if self.warden_clock() < goal.ticks {
-            return;
-        }
-        if let Some((player, feet)) = self.smelled(goal.radius) {
-            let near = within(self.body.feet, feet, goal.suspicion);
-            self.effects
-                .warden
-                .push(WardenWork::Smelled { player, near });
+        if let Some(smelled) = self.smelled(goal.radius) {
+            self.effects.warden.push(WardenWork::Smelled {
+                actor: smelled.entity,
+                near: goal.is_near(self.body.feet, smelled.pos),
+                whole: self.warden_clock() > goal.ticks,
+            });
         }
     }
 }
@@ -447,11 +457,11 @@ pub(super) fn finish(world: &mut World, mob: Entity, work: WardenWork) {
                 suspicion::provoke(world, mob, enemy, boost, false);
             }
         }
-        WardenWork::Smelled { player, near } => {
+        WardenWork::Smelled { actor, near, whole } => {
             if let Some((annoyingness, _)) = amounts.filter(|_| near) {
-                suspicion::provoke(world, mob, player, annoyingness, true);
+                suspicion::provoke(world, mob, actor, annoyingness, true);
             }
-            if let Some(smelled) = Candidate::of(world, player) {
+            if whole && let Some(smelled) = Candidate::of(world, actor) {
                 suspicion::disturb(world, mob, smelled.feet());
             }
         }
@@ -472,12 +482,21 @@ fn boom(world: &mut World, mob: Entity, target: Entity) {
     ) else {
         return;
     };
-    let way = struck.eye - chest;
+    let sneaking = world
+        .get::<PlayerState>(target)
+        .is_some_and(|state| state.sneaking);
+    let below = BELOW_EYE + if sneaking { SNEAK_DROP } else { 0.0 };
+    let way = struck.eye - DVec3::Y * below - chest;
     let along = way.normalize_or_zero();
     // At most the reach of the goal and a few blocks.
-    let steps = (way.length().floor() + BOOM_BEYOND) as u32;
-    for step in 1..steps {
-        particle(world, chest + along * f64::from(step), BOOM_PARTICLE);
+    for step in 1..=way.length().floor() as u32 + BOOM_BEYOND {
+        let at = chest + along * f64::from(step);
+        let place = zuri_nbt::tag::Compound::builder()
+            .with_float("x", at.x as f32)
+            .with_float("y", at.y as f32)
+            .with_float("z", at.z as f32)
+            .build();
+        level_event_generic(world, at, BOOM_EVENT, place);
     }
     let hit = Hit {
         damage: goal.damage,
@@ -485,16 +504,19 @@ fn boom(world: &mut World, mob: Entity, target: Entity) {
         attacker: Some(mob),
         by_player: false,
         knockback_from: Some(chest),
-        knockback_power: KnockbackPower {
-            horizontal: goal.knockback_across * along.with_y(0.0).length() / KNOCKBACK_HORIZONTAL,
-            vertical: goal.knockback_up * along.y.max(0.0) / KNOCKBACK_VERTICAL_SCALE,
-            vertical_cap: goal.knockback_cap,
-            retain: 1.0,
-        },
+        knockback_power: KnockbackPower::DEFAULT,
     };
-    let through = WeaponHit {
+    // Its own push comes after that of every hit. Across it is the same however
+    // steep the way is.
+    let boom = WeaponHit {
+        extra_knockback: Some(KnockbackPower {
+            horizontal: goal.knockback_across,
+            vertical: goal.knockback_up * along.y * KNOCKBACK_VERTICAL,
+            vertical_cap: goal.knockback_cap,
+            ..KnockbackPower::DEFAULT
+        }),
         ignores_shield: true,
         ..WeaponHit::default()
     };
-    enchant::deal(world, target, hit, through);
+    enchant::deal(world, target, hit, boom);
 }
