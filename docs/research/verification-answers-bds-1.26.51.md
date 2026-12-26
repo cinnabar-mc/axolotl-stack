@@ -207,8 +207,8 @@ from the middle of each structure and one out of its reach. Fixture: `structure_
 
 - **Swamp hut:** witches, one at a time, in the middle column of its box (1107, -3868), on the floor at 66, in light 0 or 1: 39 and 46 in ten minutes at midnight, none at noon. The other witches near it
   come everywhere else too. **The cat comes once:** taken away after a minute, none came again in any of the nine runs.
-- **Ocean monument:** guardians, day and night, 843 to 922 in ten minutes when each is taken away, most in twos and threes, never outside; in some 16 columns, 7 heights and 11 chunks, not in one middle column.
-  An elder guardian never came; three are there from the start and stay.
+- **Ocean monument:** guardians, day and night, 843 to 922 in ten minutes when each is taken away, never outside. **All 3,515 came in the middle column of the monument's piece in their chunk**: 11 chunks, 11 columns,
+  at the edge the middle of the narrower piece there, at seven heights on its floors and roofs. Most come in twos and threes, then fours and ones. An elder guardian never came; three are there from the start and stay.
 - **Pillager outpost:** pillagers, day and night, one or two at a time, always at (552, 120) on the floor at 159, the top of the tower: the middle column of that chunk's piece. 55 to 81 in ten minutes.
 - **Left alone** at most 17 to 29 guardians, 11 to 14 pillagers and 2 to 5 witches were there at once. They despawn: guardians from some 270 ticks on, most between 600 and 800.
 
