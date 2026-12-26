@@ -10,7 +10,7 @@ use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use zuri_nbt::{NBTTag, tag};
 
-use super::facets::{Arena, SURFACE, arena, block, floor};
+use super::facets::{Arena, SURFACE, arena, arena_of, block, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use super::pets::{decode, encode, flag, wait};
 use super::raiders::{GROUND, data, health, hit, still, tough_player, without};
@@ -32,17 +32,20 @@ use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::Dead;
-use crate::entity::mob::trade::{Trades, stock};
+use crate::entity::mob::trade::{Trades, make_maps, stock};
 use crate::entity::mob::village::bed::Asleep;
 use crate::entity::mob::village::poi::{Claims, JOB_SITES, Poi, PointsOfInterest, Search};
 use crate::entity::mob::village::{NextLook, PLACE_REACH};
 use crate::entity::mob::*;
 use crate::entity::spawn_item_drop;
 use crate::entity::systems::BlockSource;
+use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
+use crate::server::game::maps::Maps;
 use crate::server::game::world_stack;
+use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, world_to_chunk_coords};
 use crate::world::rules::{Difficulty, GameRules};
 use crate::world::weather::lightning;
 
@@ -72,6 +75,12 @@ pub(super) fn quiet(mut a: Arena, time: i64) -> Arena {
 pub(super) fn village(seed: u64, time: i64) -> Arena {
     let a = floor(seed, Difficulty::Normal, GameMode::Creative);
     quiet(a, time)
+}
+
+/// [`village`] over chunks `-chunks..=chunks` on x and z.
+pub(super) fn wide_village(seed: u64, time: i64, chunks: i32) -> Arena {
+    let (difficulty, mode) = (Difficulty::Normal, GameMode::Creative);
+    quiet(arena_of(seed, difficulty, mode, chunks, |_| None), time)
 }
 
 pub(super) fn fire(a: &mut Arena, mob: Entity, event: &str) {
@@ -294,6 +303,111 @@ fn only_a_villager_that_traded_keeps_its_trade_without_a_job_site() {
     assert_eq!(a.world().get::<Trades>(mob).unwrap().offers, offers);
 }
 
+/// A cartographer whose table is taken away and brought back has new offers each time, but
+/// no map is made before somebody looks at them: a piston cannot fill the world with maps.
+#[test]
+fn a_table_that_comes_and_goes_makes_no_maps() {
+    crate::world::search::tests::with_java_chunks(|mut chunks| {
+        let mut a = village(27, WORK);
+        // The floor of the test in a world that has structures to lead to.
+        let old = a.world().resource::<ChunkManager>();
+        for x in -1..=1 {
+            for z in -1..=1 {
+                let chunk = old.get_by_coords(x, z).unwrap();
+                chunks.insert(ChunkPosition::new(x, z), chunk);
+            }
+        }
+        a.world().insert_resource(chunks);
+        a.world().init_resource::<Maps>();
+        let table = IVec3::new(3, 64, -3);
+        put_bed(&mut a, IVec3::new(-4, 64, 1));
+        let mob = villager(&mut a, UNSKILLED, GROUND);
+        let maps = |a: &mut Arena| a.world().resource::<Maps>().count();
+        let mut sold = 0;
+        for _ in 0..100 {
+            put(&mut a, table, "minecraft:cartography_table");
+            // It takes the trade up, and with the next look it has its offers.
+            look(&mut a, mob);
+            look(&mut a, mob);
+            let offers = &a.world().get::<Trades>(mob).expect("offers").offers;
+            let filled = |stack: &ItemStack| stack.item_id() == "minecraft:filled_map";
+            sold = offers.iter().filter(|offer| filled(&offer.gives)).count();
+            assert!(sold > 0, "the fifth tier has the mansion's");
+            put(&mut a, table, "minecraft:air");
+            look(&mut a, mob);
+            assert!(a.world().get::<Trades>(mob).is_none());
+        }
+        assert_eq!(maps(&mut a), 0);
+        put(&mut a, table, "minecraft:cartography_table");
+        look(&mut a, mob);
+        look(&mut a, mob);
+        let offers = |a: &mut Arena| a.world().get::<Trades>(mob).unwrap().offers.clone();
+        // What is not made is saved as such.
+        let before = offers(&mut a);
+        let record = encode_for_tests(a.world(), mob);
+        let copy = restore_mob(a.world(), &record).unwrap();
+        assert_eq!(a.world().get::<Trades>(copy).unwrap().offers, before);
+        a.world().despawn(copy);
+        make_maps(a.world(), mob);
+        let made = maps(&mut a);
+        assert!((1..=before.len()).contains(&made), "{made} of {sold}");
+        let after = offers(&mut a);
+        make_maps(a.world(), mob);
+        assert_eq!((maps(&mut a), offers(&mut a)), (made, after), "only once");
+    });
+}
+
+/// The bed and the table of a villager whose chunk is unloaded are its own: nobody takes
+/// them meanwhile, and it comes back to its work and its offers. When it is gone for good
+/// they are free.
+#[test]
+fn nobody_takes_the_places_of_a_villager_that_is_not_loaded() {
+    let mut a = village(28, WORK);
+    let (bed, table) = (IVec3::new(3, 64, 1), IVec3::new(3, 64, -3));
+    put_bed(&mut a, bed);
+    put(&mut a, table, "minecraft:fletching_table");
+    let owner = villager(&mut a, UNSKILLED, GROUND - DVec3::X * 9.0);
+    look(&mut a, owner);
+    look(&mut a, owner);
+    let own = claims(&mut a, owner);
+    assert_eq!((own.bed, own.job), (Some(bed), Some(table)));
+    let offers = a.world().get::<Trades>(owner).unwrap().offers.clone();
+
+    let record = encode_for_tests(a.world(), owner);
+    let feet = a.feet(owner).floor().as_ivec3();
+    let (x, z) = world_to_chunk_coords(feet.x, feet.z);
+    assert_eq!(
+        (x, z.abs() <= 1),
+        (-1, true),
+        "in another chunk than its places"
+    );
+    let world = a.world();
+    let chunk = world.resource::<ChunkManager>().get_by_coords(x, z);
+    let chunk = chunk.unwrap();
+    // An unload takes out the blocks and then the mobs.
+    let blocks = world.entity_mut(chunk).take::<ChunkData>().unwrap();
+    world.despawn(owner);
+    let rival = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 8.0);
+    for _ in 0..3 {
+        look(&mut a, rival);
+    }
+    let taken = claims(&mut a, rival);
+    assert_eq!((taken.bed, taken.job), (None, None));
+
+    a.world().entity_mut(chunk).insert(blocks);
+    let back = restore_mob(a.world(), &record).unwrap();
+    without::<RandomStrollGoal>(&mut a, back);
+    look(&mut a, back);
+    let own = claims(&mut a, back);
+    assert_eq!((own.bed, own.job), (Some(bed), Some(table)));
+    assert_eq!(a.world().get::<Trades>(back).unwrap().offers, offers);
+    a.world().despawn(back);
+    look(&mut a, rival);
+    look(&mut a, rival);
+    let taken = claims(&mut a, rival);
+    assert_eq!((taken.bed, taken.job), (Some(bed), Some(table)));
+}
+
 /// A search reads a bounded number of columns in a tick and says so, then
 /// follows the blocks without reading them again; the nearest point wins.
 #[test]
@@ -304,7 +418,8 @@ fn points_are_read_over_ticks_and_then_follow_the_blocks() {
     let search = |a: &mut Arena| {
         let world = a.world();
         world.resource_scope(|world, mut points: Mut<PointsOfInterest>| {
-            let from = GROUND.floor().as_ivec3();
+            // One block in, so that the reach touches the next columns on both sides.
+            let from = GROUND.floor().as_ivec3() + IVec3::new(1, 0, 1);
             points.nearest(world, from, PLACE_REACH, |_, _, kind| kind == Poi::Bell)
         })
     };
@@ -384,6 +499,90 @@ fn villagers_work_meet_and_sleep_by_the_clock() {
     wait(&mut a, SCHEDULE, "its first day", |a| {
         has::<WorkGoal>(a, idle)
     });
+}
+
+/// How far a villager looks for work, a bed and a bell, scene by scene as BDS 1.26.51 answered
+/// in both sessions: 16 blocks west and north but 15 east and south, 4 down but 3 up.
+/// Without a bed there is no work, and one place is one villager's.
+#[test]
+fn a_villager_looks_as_far_as_on_bds() {
+    let recording: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_reach.json"
+    ))
+    .unwrap();
+    let base = IVec3::new(8, 64, 8);
+    let feet = base.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+    let mut played = 0;
+    for what in ["work", "bed", "bell"] {
+        for (scene, sessions) in recording[what].as_object().unwrap() {
+            let mut answers = sessions.as_array().unwrap().iter();
+            let taken = |answer: &serde_json::Value| answer.is_u64() || *answer == true;
+            let expected = taken(answers.next().unwrap());
+            assert!(answers.all(|answer| taken(answer) == expected), "{scene}");
+            let mut a = village(10, WORK);
+            let aside = base + IVec3::new(0, 0, 3);
+            let table = "minecraft:fletching_table";
+            let (place, bed) = match scene.as_str() {
+                "a job, no bed" => (base + IVec3::X * 3, false),
+                "two villagers, one table" => (base + IVec3::X * 3, true),
+                away => {
+                    // The hour, where it is named, makes no difference.
+                    let mut words = away.split(' ');
+                    let blocks: i32 = words.next().unwrap().parse().unwrap();
+                    let way = match words.next().unwrap() {
+                        "away" | "east" => IVec3::X,
+                        "west" => IVec3::NEG_X,
+                        "south" => IVec3::Z,
+                        "north" => IVec3::NEG_Z,
+                        "up" => IVec3::Y,
+                        "down" => IVec3::NEG_Y,
+                        other => panic!("{other}"),
+                    };
+                    (base + way * blocks, true)
+                }
+            };
+            // Those 33 and 49 blocks away have no chunk here.
+            let there = a.world().block_at(place).is_some();
+            assert!(there || !expected, "{scene}");
+            if what == "work" {
+                if there {
+                    put(&mut a, place, table);
+                }
+                if bed {
+                    put_bed(&mut a, aside);
+                    put_bed(&mut a, aside + IVec3::X * 2);
+                }
+            } else if what == "bed" {
+                put_bed(&mut a, place);
+            } else {
+                put_bed(&mut a, aside);
+                if there {
+                    if place.y > base.y {
+                        // It falls off without a block below it.
+                        put(&mut a, place - IVec3::Y, "minecraft:stone");
+                    }
+                    put(&mut a, place, "minecraft:bell");
+                }
+            }
+            let mob = villager(&mut a, UNSKILLED, feet);
+            look(&mut a, mob);
+            let own = claims(&mut a, mob);
+            let ours = match what {
+                "work" => own.job,
+                "bed" => own.bed,
+                _ => own.bell,
+            };
+            assert_eq!(ours, expected.then_some(place), "{what}: {scene}");
+            if scene.starts_with("two villagers") {
+                let other = villager(&mut a, UNSKILLED, feet);
+                look(&mut a, other);
+                assert!(claims(&mut a, other).bed.is_some());
+                assert_eq!(claims(&mut a, other).job, None);
+            }
+            played += 1;
+        }
+    }
+    assert!(played >= 45, "{played}");
 }
 
 /// A click at a trader opens its screen at any hour, but not while it sleeps: then it
@@ -527,7 +726,8 @@ fn a_villager_restocks_at_its_job_site_once_in_a_stretch_of_work() {
 #[test]
 fn villagers_meet_at_the_bell() {
     let mut a = village(10, GATHER);
-    let bell = IVec3::new(0, 64, 12);
+    // As far south as they look.
+    let bell = IVec3::new(0, 64, 8);
     put(&mut a, bell, "minecraft:bell");
     put_bed(&mut a, IVec3::new(-8, 64, -7));
     put_bed(&mut a, IVec3::new(8, 64, -7));

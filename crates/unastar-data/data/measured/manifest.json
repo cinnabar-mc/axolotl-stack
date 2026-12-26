@@ -9141,50 +9141,101 @@
     }
    ]
   },
+  "technical_trader_visits": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/trader_visits.json",
+     "rows": 171,
+     "sha256": "96a6c7bc754330c298e6f59eba1ca5ec80260d278fb98a215644a2e060ecefc8"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 22fa3cb60694059c39494448c16d898d2b5413f0",
+   "method": "tools/bds-sweep/trader_visits.py: a flat world whose record `schedulerWT` was written before each start: `days` without a trader, `coming`: one is announced, the next look `ahead` ticks away (160 without it). `online`: a player at the spawn point; `near`: what was put there (`home`: a bed and a villager, `village`: with a bell 9 blocks away, `far bell`: 36). `stay`: how many seconds the traders were asked for, `came after`: when one was there. Places from the player's. `after`: the record BDS saved, its next look counted from the start, `played` ticks later",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "visits",
+     "items": 171
+    }
+   ]
+  },
   "technical_village_bounds": {
    "bds_version": "1.26.51",
    "files": [
     {
      "path": "technical/village_bounds.json",
-     "rows": 8,
-     "sha256": "60ca31e1e916c0b82853d64ba28a2f45b1c827f76d01c9f51c023d5e20d66dba"
+     "rows": 14,
+     "sha256": "43253e89e5fcad7a5c4a8866a0f231ddf4cf7d9a4ddad8b3ded5dc7f18f0549a"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 207625bbb17f417c4d213c98852766de010a0d05",
-   "method": "a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds and claimed beds as blocks from the head of the first bed; one list a session",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d331b4d19c77cf44469458a2bff1477fc2542ba2",
+   "method": "a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds, claimed beds and each villager's places (`villager` is its bed) as blocks from the head of the first bed; one list a session",
    "source": "bds_sweep",
    "sweeps": [
     {
      "dir": "village_bounds_0-20261225T144314Z",
-     "items": 8
+     "items": 14
     },
     {
      "dir": "village_bounds_0-20261225T164150Z",
-     "items": 8
+     "items": 14
     },
     {
      "dir": "village_bounds_1-20261225T154332Z",
-     "items": 8
+     "items": 14
     },
     {
      "dir": "village_bounds_1-20261225T164402Z",
-     "items": 8
+     "items": 14
     },
     {
      "dir": "village_bounds_2-20261225T154545Z",
-     "items": 8
+     "items": 14
     },
     {
      "dir": "village_bounds_2-20261225T164619Z",
-     "items": 8
+     "items": 14
     },
     {
      "dir": "village_bounds_3-20261225T154757Z",
-     "items": 8
+     "items": 14
     },
     {
      "dir": "village_bounds_3-20261225T164830Z",
-     "items": 8
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_4-20261225T191803Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_4-20261225T192124Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_5-20261225T213456Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_5-20261225T213909Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_6-20261225T220319Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_6-20261225T220644Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_7-20261225T221010Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_7-20261225T221332Z",
+     "items": 14
     }
    ]
   },
@@ -9227,6 +9278,238 @@
     {
      "dir": "native-steps-5-blow-3",
      "items": 12
+    }
+   ]
+  },
+  "technical_village_natives": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_natives.json",
+     "rows": 20,
+     "sha256": "7e1648cb4159ba456a9e708cef09a8316957885a91fe53e3d1ab5c9390944639"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 332e853e96ae5e1b6698e2d18020db034dd2d796",
+   "method": "tools/bds-sweep/village_natives.py: ten generated villages a seed, each made by a ticking area of four chunks around it without a player ever near: its beds and bells within 80 blocks, who lives there, and one villager as it was saved. A village larger than the area has beds whose villagers were not made",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "natives",
+     "items": 20
+    },
+    {
+     "dir": "natives2",
+     "items": 20
+    }
+   ]
+  },
+  "technical_village_newcomers": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_newcomers.json",
+     "rows": 12,
+     "sha256": "2e4d12049276978313ebe34d556d5f8280b8ed4b076130d9c804665765211731"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 164a8a7eea4239096db1cc605ac6396897f7a1b3",
+   "method": "four villages about 100 blocks from the player for 8,000 ticks, their villagers with a bed each and some with work: the tick each iron golem and cat came and its place from the village's origin (the middle of its bounds is at -13, -9), one entry a session. A nitwit among them leaves one fewer at work. Cats that are left there despawn in between",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village_golems-20261225T230926Z",
+     "items": 12
+    },
+    {
+     "dir": "village_golems-20261225T232329Z",
+     "items": 12
+    },
+    {
+     "dir": "village_golem_rules-20261226T001308Z",
+     "items": 12
+    },
+    {
+     "dir": "village_golem_rules-20261226T002001Z",
+     "items": 12
+    },
+    {
+     "dir": "village_cats-20261225T231632Z",
+     "items": 12
+    },
+    {
+     "dir": "village_cats-20261225T233025Z",
+     "items": 12
+    }
+   ]
+  },
+  "technical_village_pool": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_pool.json",
+     "rows": 6,
+     "sha256": "6c3a517ca8a32f0177104234d2c514e04a501ff007a833f3f2306a69334dc84b"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at af17444e13a3540ebce655af22686dbe7822262f",
+   "method": "a villager held still at 0, 0 beside three beds (heads at 1, 2 and 1, 4 and 1, 6), three tables (-3, 2 and -3, 4 and -3, 6) and a bell (-3, 0), and another one held still so many blocks to the east, 1,200 ticks by day: the places each had by the saved village record, as [x, z] from the founder, and the tick of its profession (14: a nitwit, which takes no work). `known` (`village_known.js`): a founder at 0, 0 beside a bed (head at 1, 2), a free bed at 45 or 27 and another villager held 20 blocks further east, out of its own reach of that bed; where one saw it, it stood at 24 beside two free beds (27, 0 and 27, 3), was killed or moved to the founder at tick 400, and the far one came at 600; members and beds by the record after 1,800 ticks. One entry a session",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "villages_pool0-20261226T002656Z",
+     "items": 6
+    },
+    {
+     "dir": "villages_pool0-20261226T002807Z",
+     "items": 6
+    },
+    {
+     "dir": "villages_pool1-20261226T003838Z",
+     "items": 6
+    },
+    {
+     "dir": "villages_pool1-20261226T003949Z",
+     "items": 6
+    },
+    {
+     "dir": "village_known-20261226T003515Z",
+     "items": 6
+    },
+    {
+     "dir": "village_known-20261226T003657Z",
+     "items": 6
+    }
+   ]
+  },
+  "technical_village_reach": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_reach.json",
+     "rows": 56,
+     "sha256": "9573b56b38ecfc485b9118c01272fd21660b263b34467513dae72002ff954029"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6a256d11aa1a5180c1cdefb60b1da1aaa03442b",
+   "method": "a villager held still from its first tick, and a fletching table, a bed (its head) or a bell so many blocks from it (`... away`: to the east) or higher or lower, one answer a session: `work`: the tick at which it had its profession, null within 700 ticks; `bed` and `bell`: whether it had taken it after 700 ticks, by the saved village record. With the table there is a bed two blocks beside it, but for `a job, no bed`; with the bell as well",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "villages_job0-20261225T221721Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job0-20261225T221826Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job1-20261225T221914Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job1-20261225T222029Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job2-20261225T222116Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job2-20261225T222204Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job3-20261225T222309Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job3-20261225T222356Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job4-20261225T223236Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job4-20261225T223325Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim0-20261225T223514Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim0-20261225T223602Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim1-20261225T223757Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim1-20261225T223843Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim2-20261225T223930Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim2-20261225T224016Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim3-20261225T224103Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim3-20261225T224148Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell0-20261225T224234Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell0-20261225T224320Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell1-20261225T224410Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell1-20261225T224547Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell2-20261225T224633Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell2-20261225T224847Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell3-20261225T224720Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell6-20261225T224939Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell6-20261225T225040Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell7-20261225T225144Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell7-20261225T225321Z",
+     "items": 56
     }
    ]
   },

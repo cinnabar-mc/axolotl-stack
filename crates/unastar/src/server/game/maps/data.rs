@@ -349,6 +349,12 @@ impl Maps {
         Wanted::Later
     }
 
+    /// How many maps there are, those promised too.
+    #[cfg(test)]
+    pub(crate) fn count(&self) -> usize {
+        self.by_id.len() + self.promised.lock().len()
+    }
+
     /// Whether there is certainly no map `id`: none is here, promised or unreadable, and
     /// storage, if there is one, was asked and has none.
     pub fn has_none(&self, id: i64) -> bool {

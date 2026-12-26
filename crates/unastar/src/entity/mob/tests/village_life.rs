@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::EnumsActorEvent;
-use jolyne::valentine::{McpePacketData, actor_flags};
+use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::game_rules::GameRuleValue;
 use uuid::Uuid;
@@ -16,9 +16,10 @@ use zuri_nbt::NBTTag;
 use super::drowned::summon;
 use super::facets::{Arena, SURFACE};
 use super::pets::{decode, encode, flag, wait};
-use super::raiders::{GROUND, hit, target, tough_player};
+use super::raiders::{GROUND, data, hit, target, tough_player};
 use super::villager::{
     UNSKILLED, VILLAGER, WORK, claims, family, fire, look, put, put_bed, village, villager,
+    wide_village,
 };
 use crate::dimension::Dimension;
 use crate::ecs::resources::TickCounter;
@@ -852,6 +853,241 @@ fn a_working_village_makes_one_golem() {
     assert_eq!(count_of(&mut a, GOLEM), 1);
 }
 
+/// A village deals out the places its villagers ever had in reach, as BDS 1.26.51's: a bed,
+/// work and the bell to one that stands up to 64 blocks outside it, a bed whose finder died or
+/// went off too, but none that nobody saw, inside its bounds or not. One without a bed
+/// belongs to the village all the same.
+#[test]
+fn a_village_deals_out_the_places_it_knows_as_on_bds() {
+    #[derive(serde::Deserialize)]
+    struct Recording {
+        villages: std::collections::BTreeMap<String, Vec<std::collections::BTreeMap<String, One>>>,
+        known: std::collections::BTreeMap<String, Vec<Known>>,
+    }
+    #[derive(serde::Deserialize)]
+    struct One {
+        beds: Option<[i32; 2]>,
+        bells: Option<[i32; 2]>,
+        work: Option<[i32; 2]>,
+        #[serde(rename = "profession from tick")]
+        profession: Option<[i64; 2]>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Known {
+        #[serde(rename = "members at")]
+        members: Vec<[i32; 2]>,
+        #[serde(rename = "beds: villager at, head at")]
+        beds: Vec<[[i32; 2]; 2]>,
+    }
+    const NITWIT: i64 = 14;
+    let recording: Recording = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_pool.json"
+    ))
+    .unwrap();
+    assert_eq!((recording.villages.len(), recording.known.len()), (6, 4));
+    // The founder, so far west that everybody has ground to stand on.
+    let base = IVec3::new(-30, 64, 0);
+    let at = |x: i32, z: i32| (base + IVec3::new(x, 0, z)).as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+
+    for (scene, sessions) in recording.villages {
+        let away = scene
+            .split(' ')
+            .find_map(|word| word.parse::<i32>().ok())
+            .unwrap();
+        let mut a = wide_village(48, WORK, 4);
+        for z in [2, 4, 6] {
+            put_bed(&mut a, base + IVec3::new(1, 0, z));
+            let table = base + IVec3::new(-3, 0, z);
+            put(&mut a, table, "minecraft:fletching_table");
+        }
+        put(&mut a, base - IVec3::X * 3, "minecraft:bell");
+        let other = villager(&mut a, UNSKILLED, at(away, 0));
+        look(&mut a, other);
+        assert_eq!(claims(&mut a, other), Claims::default(), "{scene}: alone");
+        let founder = villager(&mut a, UNSKILLED, at(0, 0));
+        look(&mut a, founder);
+        look(&mut a, other);
+        let id = village_of(&mut a, founder);
+        // At 98 blocks it stands 65 outside the bounds, at 96 it is 63.
+        let belongs = sessions[0]["other"].beds.is_some();
+        assert!(id.is_some(), "{scene}");
+        assert_eq!(village_of(&mut a, other), id.filter(|_| belongs), "{scene}");
+        let [own, far] = [founder, other].map(|mob| claims(&mut a, mob));
+        assert!(own.bed != far.bed && own.job != far.job, "{scene}");
+        if !belongs {
+            assert_eq!(far, Claims::default(), "{scene}");
+        }
+        for ours in [Some(own), belongs.then_some(far)].into_iter().flatten() {
+            assert!(
+                ours.bed.is_some() && ours.job.is_some(),
+                "{scene}: {ours:?}"
+            );
+            assert_eq!(ours.bell, Some(base - IVec3::X * 3), "{scene}");
+        }
+        for (who, theirs) in sessions.iter().flatten() {
+            let has = who == "founder" || belongs;
+            assert_eq!(theirs.beds.is_some(), has, "{scene}: {who}");
+            assert_eq!(theirs.bells.is_some(), has, "{scene}: {who}");
+            let nitwit = theirs.profession.is_some_and(|of| of[1] == NITWIT);
+            assert_eq!(theirs.work.is_some(), has && !nitwit, "{scene}: {who}");
+        }
+    }
+
+    for (scene, sessions) in recording.known {
+        let seen = scene.contains("one that saw it");
+        let far = if scene.starts_with("outside") { 45 } else { 27 };
+        let mut a = wide_village(49, WORK, 3);
+        put_bed(&mut a, base + IVec3::new(1, 0, 2));
+        let mut hidden = vec![base + IVec3::X * far];
+        if seen {
+            hidden.push(base + IVec3::new(far, 0, 3));
+        }
+        for bed in &hidden {
+            put_bed(&mut a, *bed);
+        }
+        let founder = villager(&mut a, UNSKILLED, at(0, 0));
+        look(&mut a, founder);
+        let mut people = vec![founder];
+        if seen {
+            let finder = villager(&mut a, UNSKILLED, at(far + 1, 1));
+            look(&mut a, finder);
+            assert!(claims(&mut a, finder).bed.is_some(), "{scene}");
+            if scene.ends_with("killed") {
+                a.world().despawn(finder);
+                a.ticks(1);
+            } else {
+                a.world().get_mut::<Position>(finder).unwrap().0 = at(0, -4);
+                people.push(finder);
+            }
+        }
+        let other = villager(&mut a, UNSKILLED, at(far + 20, 0));
+        people.push(other);
+        for &mob in &people {
+            look(&mut a, mob);
+        }
+        let id = village_of(&mut a, founder);
+        let members = people.iter().filter(|&&mob| village_of(&mut a, mob) == id);
+        let members = members.count();
+        let beds: Vec<IVec3> = people
+            .iter()
+            .filter_map(|&mob| claims(&mut a, mob).bed)
+            .collect();
+        for theirs in &sessions {
+            assert_eq!(members, theirs.members.len(), "{scene}");
+            assert_eq!(beds.len(), theirs.beds.len(), "{scene}: {beds:?}");
+            let taken = theirs.beds.iter().filter(|[_, head]| head[0] == far);
+            let ours = beds.iter().filter(|bed| hidden.contains(bed)).count();
+            assert_eq!(ours, taken.count(), "{scene}");
+        }
+    }
+}
+
+/// Golems and cats come to the villages they come to on BDS 1.26.51, each taken away at
+/// once: golems to twenty beds and ten villagers when three in four of all worked, nitwits
+/// and children counted, and a cat every 1,200 ticks to the tick from four beds on.
+#[test]
+fn golems_and_cats_come_to_a_village_as_on_bds() {
+    #[derive(serde::Deserialize)]
+    struct Recording {
+        villages: std::collections::BTreeMap<String, Vec<Session>>,
+    }
+    /// When and where each came.
+    #[derive(serde::Deserialize)]
+    struct Session {
+        iron_golems: Vec<(u64, f64, f64, f64)>,
+        cats: Vec<(u64, f64, f64, f64)>,
+    }
+    const CAT: &str = "minecraft:cat";
+    const BEAT: u64 = 1200;
+    let recording: Recording = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_newcomers.json"
+    ))
+    .unwrap();
+    assert_eq!(recording.villages.len(), 12);
+    for (scene, sessions) in recording.villages {
+        let numbers: Vec<i32> = scene
+            .split([' ', ','])
+            .filter_map(|word| word.parse().ok())
+            .collect();
+        let [beds, people, working] = numbers[..] else {
+            panic!("{scene}");
+        };
+        let mut a = village(47, WORK);
+        for index in 0..beds {
+            put_bed(
+                &mut a,
+                IVec3::new(index % 10 * 2 - 10, 64, index / 10 * 4 + 1),
+            );
+        }
+        let mobs: Vec<Entity> = (0..people)
+            .map(|index| {
+                let row = f64::from(index / 10);
+                let feet = DVec3::new(f64::from(index % 10 * 2) - 9.5, SURFACE, -3.5 - row);
+                let mob = if index == 9 && scene.contains("one child") {
+                    a.spawn(VILLAGER, feet, true)
+                } else {
+                    villager(&mut a, UNSKILLED, feet)
+                };
+                look(&mut a, mob);
+                assert!(claims(&mut a, mob).bed.is_some(), "{scene}: {index}");
+                mob
+            })
+            .collect();
+        if scene.contains(" 7 at work, ") {
+            // One of the three without work was a nitwit.
+            let world = a.world();
+            let kind = world.get::<MobKind>(mobs[9]).unwrap().0.clone();
+            let group = kind.definition.group("nitwit").unwrap();
+            let change = crate::entity::definition::GroupChange::Add(group);
+            crate::entity::definition::queue_group_change(world, mobs[9], change).unwrap();
+            apply_pending_definitions(world);
+        }
+        let id = village_of(&mut a, mobs[0]).unwrap();
+        let now = a.world().resource::<TickCounter>().current;
+        for &mob in &mobs[..working as usize] {
+            a.world().entity_mut(mob).insert(LastWorked(now));
+        }
+        let middle = {
+            let villages = a.world().resource::<Villages>();
+            villages.get(id).unwrap().bounds().centre()
+        };
+        // The village alone. Only here may mobs appear by themselves.
+        a.world().resource_mut::<GameRules>().do_mob_spawning = true;
+        let mut came = [Vec::new(), Vec::new()];
+        for tick in 1..=8000u64 {
+            a.world().resource_mut::<TickCounter>().current += 1;
+            a.world().run_system_once(tick_villages).unwrap();
+            for (kind, came) in [GOLEM, CAT].into_iter().zip(&mut came) {
+                let world = a.world();
+                let mut there = world.query::<(Entity, &MobKind, &Position)>();
+                let one = there
+                    .iter(world)
+                    .find(|(_, of, _)| &*of.0.identifier == kind)
+                    .map(|(mob, _, position)| (mob, position.0));
+                let Some((mob, feet)) = one else { continue };
+                let aside = (feet.floor().as_ivec3() - middle).with_y(0).abs();
+                assert!(aside.max_element() <= 8, "{scene}: {kind} at {feet}");
+                came.push(tick);
+                world.despawn(mob);
+            }
+        }
+        let [golems, cats] = came;
+        for session in &sessions {
+            // When one comes is chance: one tick in 700, by the Minecraft Wiki.
+            assert_eq!(golems.is_empty(), session.iron_golems.is_empty(), "{scene}");
+            assert_eq!(cats.is_empty(), session.cats.is_empty(), "{scene}");
+            // Where they were left, once the only cat it may have was still there.
+            let mut beats = session.cats.windows(2).map(|two| two[1].0 - two[0].0);
+            assert!(beats.all(|gap| gap % BEAT == 0), "{scene}");
+        }
+        assert!(
+            cats.windows(2).all(|two| two[1] - two[0] == BEAT),
+            "{scene}"
+        );
+        assert!(cats.is_empty() || cats.len() >= 6, "{scene}: {cats:?}");
+    }
+}
+
 /// Two villagers have as many children as there are free beds and bread for, no sooner
 /// one after the other than on BDS, and each child costs both three loaves: as many as on BDS
 /// 1.26.51 with the same beds and bread, in every session.
@@ -1100,6 +1336,77 @@ fn a_farmer_composts_the_seeds_it_does_not_need() {
     farming::finish(a.world(), farmer, FarmWork::Compost(site));
     assert_eq!(meal(&mut a), before + 1);
     assert_eq!(level(&mut a), Some(StateValue::Int(0)));
+}
+
+/// The people of the 20 villages BDS 1.26.51 generated in two worlds: none has work yet, a
+/// tenth are nitwits, a twentieth children, and no cat is black. The events ours are
+/// generated with draw the same.
+#[test]
+fn generated_villages_have_the_people_bds_gives_them() {
+    use std::collections::BTreeSet;
+    let recording: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_natives.json"
+    ))
+    .unwrap();
+    let seeds = recording.as_object().unwrap().iter();
+    let villages: Vec<&serde_json::Value> = seeds
+        .filter(|(name, _)| name.starts_with("seed"))
+        .flat_map(|(_, villages)| villages.as_array().unwrap())
+        .collect();
+    assert_eq!(villages.len(), 20);
+    const NITWIT: i64 = 14;
+    // Everybody, the children and the grown nitwits.
+    let mut theirs = [0.0; 3];
+    let mut their_cats = BTreeSet::new();
+    for village in villages {
+        for one in village["villagers, by variant, skin, child"]
+            .as_array()
+            .unwrap()
+        {
+            let (variant, child) = (one[0].as_i64().unwrap(), one[2] == 1);
+            assert!(variant == 0 || variant == NITWIT, "nobody has work");
+            theirs[0] += 1.0;
+            theirs[1] += f64::from(u8::from(child));
+            theirs[2] += f64::from(u8::from(!child && variant == NITWIT));
+        }
+        let cats = village["cats, by variant"].as_array().unwrap().iter();
+        their_cats.extend(cats.map(|cat| cat.as_i64().unwrap()));
+    }
+
+    let mut a = village(66, WORK);
+    let mut draw = |identifier: &str, count: usize| -> Vec<(i64, bool)> {
+        let drawn = (0..count).map(|_| {
+            let event = "minecraft:spawn_from_village";
+            let mob = summon(&mut a, identifier, event, GROUND, 0.0);
+            let variant = data(&mut a, mob, ids::VARIANT).unwrap();
+            let child = flag(&mut a, mob, actor_flags::BABY);
+            a.world().despawn(mob);
+            (variant, child)
+        });
+        drawn.collect()
+    };
+    let people = draw(VILLAGER, 3_000);
+    assert!(
+        people
+            .iter()
+            .all(|(variant, _)| [0, NITWIT].contains(variant))
+    );
+    let share = |is: &dyn Fn(&(i64, bool)) -> bool| {
+        people.iter().filter(|one| is(one)).count() as f64 / people.len() as f64
+    };
+    let ours = [share(&|one| one.1), share(&|one| !one.1 && one.0 == NITWIT)];
+    for (ours, seen) in ours.into_iter().zip([theirs[1], theirs[2]]) {
+        let deviation = (theirs[0] * ours * (1.0 - ours)).sqrt();
+        assert!(
+            (seen - theirs[0] * ours).abs() < 3.0 * deviation,
+            "{seen}: {ours}"
+        );
+    }
+    let cats = draw("minecraft:cat", 400).into_iter();
+    assert_eq!(
+        cats.map(|(variant, _)| variant).collect::<BTreeSet<_>>(),
+        their_cats
+    );
 }
 
 /// Who is generated with a village comes with its chunk, once, never despawns, and
