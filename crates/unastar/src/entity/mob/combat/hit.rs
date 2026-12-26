@@ -47,7 +47,7 @@ use crate::entity::mob::life::shulker;
 use crate::entity::mob::life::suspicion;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
-use crate::entity::player_life::pvp::Swing;
+use crate::entity::player_life::pvp::{self, Swing};
 use crate::entity::vehicle::{self, Vehicle, VehicleClass};
 use crate::item::ItemStack;
 use crate::protection::{Exploit, Protection, report};
@@ -181,7 +181,7 @@ pub fn player_attack(
     }
     let alive = world.get::<Dead>(target).is_none()
         && world.get::<Health>(target).is_some_and(|h| !h.is_dead());
-    let Some(swing) = Swing::for_attack(world, player) else {
+    let Some(swing) = Swing::now(world, player) else {
         return;
     };
     let strike = Strike::of(world, player, target, held.as_ref(), swing);
@@ -205,6 +205,10 @@ pub fn player_attack(
         },
         weapon,
     );
+    // Heard also when it falls into the hurt time of the last one.
+    if alive {
+        pvp::queue_hit_sound(world, player, eye, strike.critical);
+    }
     if applied > 0.0 {
         enchant::show_mob_hit(world, target, &strike);
         strike.landed(world, player, target, held.as_ref());

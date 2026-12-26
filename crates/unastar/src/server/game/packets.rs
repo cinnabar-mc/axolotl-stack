@@ -1,12 +1,14 @@
 //! Packet routing.
 //!
-//! Routes incoming packets into per-domain queues for ECS processing.
-//! Each packet is pushed into a typed queue Resource, which the corresponding
-//! domain system drains during `PacketApplySet`.
+//! What a player does goes into that player's queue (`packet_apply`), in the order it
+//! was sent. The other packets are pushed into a typed queue Resource, which the
+//! corresponding domain system drains during `PacketApplySet`, or are answered here.
 
 use tracing::{debug, info, warn};
 
 use super::GameServer;
+use super::packet_apply::{self, Step};
+use super::packet_order::{Timing, timing};
 use super::packet_queues::*;
 use crate::dimension::travel::exchange;
 use crate::dimension::{ActorRef, Dimension, OnlinePlayers, enter};
@@ -101,12 +103,6 @@ impl GameServer {
             return;
         }
 
-        if applied_before_commands(packet.packet_id())
-            && let Some(mut order) = world.get_resource_mut::<super::commands::CommandOrder>()
-        {
-            order.input(entity);
-        }
-
         match packet {
             // ── Movement ──────────────────────────────────────────────────
             BorrowedMcpePacket {
@@ -129,10 +125,10 @@ impl GameServer {
                     == jolyne::valentine::types::EnumsPlayerActionType::Changedimensionack
                 {
                     exchange::acknowledged(world, entity);
-                } else if !exchange::arriving(world, entity)
-                    && let Some(mut q) = world.get_resource_mut::<MovementPacketQueue>()
+                } else if super::movement::does_something(&pk.action)
+                    && !exchange::arriving(world, entity)
                 {
-                    q.0.push((entity, MovementInput::PlayerAction(pk.into())));
+                    packet_apply::queue(world, entity, Step::Toggle(pk.into()));
                 }
             }
             // ── Chat & Commands ───────────────────────────────────────────
@@ -140,16 +136,8 @@ impl GameServer {
                 data: BorrowedMcpePacketData::CommandRequestPacket(pk),
                 ..
             } => {
-                // A request ahead of its player's inputs runs before them.
-                let request = pk.into();
-                let late = match world.get_resource_mut::<super::commands::CommandOrder>() {
-                    Some(mut order) => order.request(entity, request),
-                    None => Some(request),
-                };
-                if let Some(request) = late
-                    && let Some(mut q) = world.get_resource_mut::<ChatPacketQueue>()
-                {
-                    q.0.push((entity, session_id, ChatAction::Command(request)));
+                if let Some(mut q) = world.get_resource_mut::<ChatPacketQueue>() {
+                    q.0.push((entity, session_id, ChatAction::Command(pk.into())));
                 }
             }
 
@@ -201,25 +189,27 @@ impl GameServer {
         session_id: SessionId,
         packet: McpePacket,
     ) {
-        match packet.data {
-            McpePacketData::PlayerAuthInputPacket(pk) => {
-                if has_creative_destroy(&pk) {
-                    refuse_malformed_input(world, entity);
-                } else if let Some(mut q) = world.get_resource_mut::<MovementPacketQueue>() {
-                    q.0.push((entity, MovementInput::AuthInput(pk)));
-                }
+        if let McpePacketData::PlayerAuthInputPacket(pk) = &packet.data
+            && has_creative_destroy(pk)
+        {
+            refuse_malformed_input(world, entity);
+            return;
+        }
+        // What the player does waits for its turn, in the order it was sent.
+        if matches!(timing(&packet.data), Timing::Input | Timing::WithNextInput) {
+            match Step::of(packet.data) {
+                Some(step) => packet_apply::queue(world, entity, step),
+                None => warn!(session_id, "A packet of a player's queue has no step"),
             }
+            return;
+        }
+        match packet.data {
             McpePacketData::TextPacket(pk) => {
                 if super::client_packets::limits::take(world, entity, pk.encoded_size())
                     && !super::commands::refuse_chat(world, entity)
                     && let Some(mut q) = world.get_resource_mut::<ChatPacketQueue>()
                 {
                     q.0.push((entity, session_id, ChatAction::Text(pk)));
-                }
-            }
-            McpePacketData::MobEquipmentPacket(pk) => {
-                if let Some(mut q) = world.get_resource_mut::<InventoryPacketQueue>() {
-                    q.0.push((entity, InventoryAction::MobEquipment(pk)));
                 }
             }
             McpePacketData::ItemStackRequestPacket(pk) => {
@@ -237,53 +227,8 @@ impl GameServer {
             McpePacketData::NpcRequestPacket(pk) => {
                 crate::entity::mob::npc::dialogue::queue_request(world, entity, pk);
             }
-            McpePacketData::BlockPickRequestPacket(pk) => {
-                if let Some(mut q) = world.get_resource_mut::<InventoryPacketQueue>() {
-                    q.0.push((entity, InventoryAction::BlockPick(pk)));
-                }
-            }
-            McpePacketData::ActorPickRequestPacket(pk) => {
-                if let Some(mut q) = world.get_resource_mut::<InventoryPacketQueue>() {
-                    q.0.push((entity, InventoryAction::ActorPick(pk)));
-                }
-            }
             McpePacketData::InventoryTransactionPacket(pk) => {
-                use jolyne::valentine::types::{
-                    EnumsItemUseInventoryTransactionActionType,
-                    InventoryTransactionPacketTransaction,
-                };
-
-                let is_click_block = matches!(
-                    &pk.transaction,
-                    InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
-                        use_item,
-                    ) if use_item.action_type == EnumsItemUseInventoryTransactionActionType::Place
-                );
-
-                if is_click_block {
-                    if let InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
-                        use_item,
-                    ) = pk.transaction
-                        && let Some(mut q) = world.get_resource_mut::<BlockPacketQueue>()
-                    {
-                        q.0.push((entity, BlockAction::BlockClick(*use_item)));
-                    }
-                } else if let Some(request) = air_use(&pk.transaction) {
-                    if let Some(mut q) =
-                        world.get_resource_mut::<super::item_use::ItemUseQueue>()
-                    {
-                        q.0.push((entity, request));
-                    }
-                } else if let InventoryTransactionPacketTransaction::ItemUseOnActorInventoryTransaction(
-                    on_actor,
-                ) = pk.transaction
-                {
-                    if let Some(mut q) =
-                        world.get_resource_mut::<crate::entity::mob::interaction::actions::MobActionQueue>()
-                    {
-                        q.0.push((entity, on_actor));
-                    }
-                } else if let Some(mut q) = world.get_resource_mut::<InventoryPacketQueue>() {
+                if let Some(mut q) = world.get_resource_mut::<InventoryPacketQueue>() {
                     q.0.push((entity, InventoryAction::Transaction(pk)));
                 }
             }
@@ -440,28 +385,9 @@ impl GameServer {
     }
 }
 
-/// Packets whose queues a system drains before `run_commands` (movement and
-/// block actions, inventory, item use, mob actions, respawn). A command
-/// request after one of them in a tick waits for them
-/// ([`super::commands::CommandOrder`]).
-fn applied_before_commands(name: McpePacketName) -> bool {
-    matches!(
-        name,
-        McpePacketName::PlayerAuthInputPacket
-            | McpePacketName::PlayerActionPacket
-            | McpePacketName::RespawnPacket
-            | McpePacketName::InventoryTransactionPacket
-            | McpePacketName::ItemStackRequestPacket
-            | McpePacketName::MobEquipmentPacket
-            | McpePacketName::InteractPacket
-            | McpePacketName::BlockPickRequestPacket
-            | McpePacketName::ContainerClosePacket
-    )
-}
-
 /// The air-use request an inventory transaction makes, if any: `ItemUse`
 /// with action `Use` (click air) or any `ItemRelease`.
-fn air_use(
+pub(super) fn air_use(
     transaction: &jolyne::valentine::types::InventoryTransactionPacketTransaction,
 ) -> Option<super::item_use::UseRequest> {
     use super::item_use::UseRequest;

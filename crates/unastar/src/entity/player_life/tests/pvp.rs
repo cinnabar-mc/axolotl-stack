@@ -6,10 +6,8 @@
 //! (`attempts`), each with the attacker's and the victim's state at that
 //! moment, through [`pvp::player_hits_player`]; the victim's pushes, hurt
 //! and death events and health are compared with what BDS sent, tick by
-//! tick. A few packet-level tests route the attack through the server's
-//! queues instead, as the current schedule handles it; the cases that
-//! schedule cannot reproduce are ignored tests that point at the ordering
-//! work (decision 0045).
+//! tick. A few packet-level tests route the attack through the players' queues
+//! instead (`server::game::packet_apply`).
 
 use super::*;
 use crate::entity::components::{
@@ -277,16 +275,7 @@ impl Replay {
             },
             ..Default::default()
         };
-        // The window counts from the tick the packet arrived in.
-        let now = world
-            .resource::<crate::ecs::resources::TickCounter>()
-            .current;
-        let late = attempt["t"].as_i64().unwrap()
-            - attempt["arrived"]
-                .as_i64()
-                .unwrap_or(attempt["t"].as_i64().unwrap());
-        let arrived = now - late.max(0) as u64;
-        pvp::player_hits_player(world, attacker, victim, swing, &transaction, arrived)
+        pvp::player_hits_player(world, attacker, victim, swing, &transaction)
     }
 }
 
@@ -451,6 +440,13 @@ fn replay_against_bds(prefixes: &[&str]) {
             trial["key"].as_str().unwrap(),
             trial["repeat"].as_u64().unwrap()
         );
+        // Hits ten ticks apart, as the sweep dates them, of which the second did nothing or
+        // only its excess. The other trials like them, and most of `pvp-race-window`'s,
+        // hurt in full: these pairs were nine apart on BDS's clock.
+        const NINE_APART: [&str; 3] = ["window|equal+10#1", "h9|4-7-7-8@+9#0", "h9|4-7-8@+10#0"];
+        if NINE_APART.contains(&&*key) {
+            continue;
+        }
         let attempts: Vec<&Value> = trial["attempts"]
             .as_array()
             .unwrap()
@@ -772,11 +768,8 @@ fn an_attack_before_the_input_that_ends_the_sprint_is_a_sprint_hit() {
 
 /// BDS 1.26.51 `sprint|stop_then_hit`: the input that ends the sprint, then
 /// the attack: BDS applies the attack with the attacker's next input, after
-/// the sprint ended, so there is no extra push. The current schedule applies
-/// every input of the tick before every attack, with the state from before
-/// the tick's first input.
+/// the sprint ended, so there is no extra push.
 #[test]
-#[ignore = "needs packets applied in arrival order (decision 0045): an attack sent after its player's input of the tick joins the next input"]
 fn an_attack_after_the_input_that_ends_the_sprint_is_a_plain_hit() {
     let pushes = sprint_then(&["stop", "attack"]);
     assert_eq!(pushes.len(), 1, "{pushes:?}");
@@ -787,12 +780,9 @@ fn an_attack_after_the_input_that_ends_the_sprint_is_a_plain_hit() {
 
 /// BDS 1.26.51 `two|hand_then_sword`: the attacker's fist and the third
 /// player's diamond sword reach the victim in one tick, the fist's packets
-/// first; BDS applied the sword first (8, one push) and ignored the fist
-/// under the hurt window. The current schedule applies the attacks in
-/// arrival order: the fist's 1, then the sword's excess 7 with a second push
-/// and hurt event.
+/// first; BDS applied the sword first, its player having joined last (8, one
+/// push), and ignored the fist under the hurt window.
 #[test]
-#[ignore = "needs BDS's application order of different players' packets within a tick (decision 0045)"]
 fn two_attackers_in_one_tick_apply_in_bds_order() {
     let (mut h, mut b, c) = duel(None);
     h.world()
@@ -813,6 +803,36 @@ fn two_attackers_in_one_tick_apply_in_bds_order() {
     assert_eq!(got.events, [(2, 2)]);
     assert_eq!(got.motions.len(), 1);
     assert_eq!(h.world().get::<Health>(b.entity).unwrap().current, 12.0);
+}
+
+/// A player that sends attacks and no inputs waits alone: what the others do happens in
+/// its tick. Its own attacks come with its next input, all at once, and one of them
+/// hurts, however far apart they were sent (BDS 1.26.51, `pvp-race-silent`).
+#[test]
+fn a_silent_attacker_holds_up_nobody_and_hits_once() {
+    let (mut h, mut b, c) = duel(None);
+    // The server's own tick: nobody ends a turn for the players.
+    let ticks = |h: &mut Harness, count| (0..count).for_each(|_| h.server.tick());
+    let player = h.player;
+    let victim = b.entity;
+    let health = |h: &mut Harness| h.world().get::<Health>(victim).unwrap().current;
+    for _ in 0..4 {
+        let attack = attack_packet(&mut h, player, VIEWER);
+        route_from(&mut h, SESSION, attack);
+        ticks(&mut h, 11);
+    }
+    assert_eq!(health(&mut h), 20.0, "none of them yet");
+    let attack = attack_packet(&mut h, c.entity, VIEWER);
+    route_from(&mut h, VIEWER + 1, attack);
+    route_from(&mut h, VIEWER + 1, input(C_FEET, false, &[]));
+    ticks(&mut h, 1);
+    assert_eq!(health(&mut h), 19.0, "the third player's");
+    ticks(&mut h, 20);
+    drain(&mut b);
+    route_from(&mut h, SESSION, input(HOME, false, &[]));
+    ticks(&mut h, 1);
+    assert_eq!(health(&mut h), 18.0);
+    assert_eq!(seen(&drain(&mut b), VIEWER).events, [(2, 2)]);
 }
 
 /// A spectator's attack changes nothing (not measured: a vanilla spectator

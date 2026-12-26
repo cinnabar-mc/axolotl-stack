@@ -311,6 +311,7 @@ impl Arena {
     /// One server tick, then the plugin manager's event dispatch, in the
     /// runtime's order.
     fn tick(&mut self) {
+        crate::server::game::test_support::end_turns(&mut self.server);
         self.server.tick();
         self.plugins.tick(self.server.ecs.world_mut());
     }

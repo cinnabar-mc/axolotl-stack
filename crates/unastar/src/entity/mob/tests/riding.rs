@@ -653,14 +653,17 @@ fn a_mob_sheared_and_killed_in_one_tick_gives_once() {
         let world = a.world();
         world.get_mut::<Health>(mob).unwrap().current = 0.01;
         let runtime_id = world.get::<RuntimeId>(mob).unwrap().0 as u64;
+        let shears = crate::item::test_support::stack("minecraft:shears", 1);
+        let shears = shears.item().unwrap().network_id();
         for action_type in [Action::Interact, Action::Attack] {
-            let action = ItemUseOnActorInventoryTransaction {
+            let mut action = ItemUseOnActorInventoryTransaction {
                 runtime_id: ActorRuntimeId {
                     actor_runtime_id: runtime_id,
                 },
                 action_type,
                 ..Default::default()
             };
+            action.item.id = shears as i16;
             world
                 .resource_mut::<MobActionQueue>()
                 .0

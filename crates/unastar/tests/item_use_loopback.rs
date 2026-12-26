@@ -209,7 +209,9 @@ fn eat_mine_and_shoot_over_loopback() {
         send(&mut client, auth_input(1, 0.0, vec![])).await;
 
         // Eat: one use, the server finishes it after 32 ticks.
+        // What a client does waits for its next input, as on BDS.
         send(&mut client, use_air(0)).await;
+        send(&mut client, auth_input(1, 0.0, vec![])).await;
         let apple = game
             .item_registry
             .item_data
@@ -302,6 +304,7 @@ fn eat_mine_and_shoot_over_loopback() {
         for shot in 0..5 {
             send(&mut client, auth_input(40 + shot, 10.0, vec![])).await;
             send(&mut client, use_air(2)).await;
+            send(&mut client, auth_input(50 + shot, 10.0, vec![])).await;
             tokio::time::sleep(Duration::from_millis(1200)).await;
             send(
                 &mut client,
@@ -321,6 +324,7 @@ fn eat_mine_and_shoot_over_loopback() {
             .await;
             cows.push(cow);
             send(&mut client, release(2)).await;
+            send(&mut client, auth_input(60 + shot, 10.0, vec![])).await;
             // The arrow is announced and the cow hurt, in either order. A full
             // draw's critical bonus is a roll from an unseeded RNG: up to 11
             // damage kills the cow, and a killing hit sends only its death.

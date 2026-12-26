@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-11-11
 decision-makers: [project owner]
-supersedes: "0036"            # once built; until then 0036 stays in force
+supersedes: "0036"            # built on 2026-12-25
 ---
 
 # Apply client packets in BDS's network pass and player pass
@@ -121,8 +121,8 @@ before the switch and the test follows the capture.
   `CommandOrder` and `run_early_commands` are removed, because commands apply in the network
   pass.
 - The PvP lane (decision 0046) provides the single-hit function the player pass calls. It takes
-  the tick the attack arrived in, because the victim's hurt window counts from it, so held actions
-  keep that tick.
+  the tick the attack is carried out in, from which the victim's hurt window counts
+  ([0155](0155-count-a-hurt-window-from-when-attacks-are-carried-out.md), which supersedes 0046).
 - 0046 says to call that function "right after the input's rotation". The captures with strict
   entity interactions contradict it: a held attack uses the facing from before its input (10/10 in
   both orders, `pvp-race-model-strict.jsonl`). It resolves before any part of the input.

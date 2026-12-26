@@ -25,7 +25,7 @@
 //!   unlocks (`crate::crafting::unlocks`) at the end of the tick.
 //!
 //! The movement system (`server::game::movement`) records each accepted
-//! input in [`PlayerMoves`]; [`settle_moves`] applies them with the world at
+//! input in [`PlayerMoves`]; [`settle`] applies them with the world at
 //! hand, right after it.
 
 use bevy_ecs::prelude::*;
@@ -281,95 +281,94 @@ fn show_glides(world: &mut World, player: Entity, glides: &[(i64, bool)]) {
     }
 }
 
-/// System (exclusive, right after the movement system): settle every
-/// player's moves of this tick.
-pub fn settle_moves(
-    world: &mut World,
-    players: &mut QueryState<(Entity, &PlayerMoves)>,
-    mut due: Local<Vec<Entity>>,
-) {
-    due.extend(
-        players
-            .iter(world)
-            .filter(|(_, moves)| !moves.moves.is_empty() || moves.sprint_ends)
-            .map(|(player, _)| player),
-    );
-    if due.is_empty() {
+/// The players with moves that are not settled, or a sprint that ends a tick after the
+/// swim did.
+pub fn unsettled(world: &mut World) -> Vec<Entity> {
+    let mut players = world.query::<(Entity, &PlayerMoves)>();
+    let players = players.iter(world);
+    let unsettled = players.filter(|(_, moves)| is_unsettled(moves));
+    unsettled.map(|(player, _)| player).collect()
+}
+
+fn is_unsettled(moves: &PlayerMoves) -> bool {
+    !moves.moves.is_empty() || moves.sprint_ends
+}
+
+/// Settle the moves `player` made by its inputs so far.
+pub fn settle(world: &mut World, player: Entity) {
+    if !world.get::<PlayerMoves>(player).is_some_and(is_unsettled) {
         return;
     }
     let values = *world.get_resource_or_init::<ExhaustionValues>();
-    for player in due.drain(..) {
-        let Some(eyes) = world.get::<Position>(player).map(|p| p.0) else {
-            continue;
-        };
-        let feet = eyes - DVec3::Y * PLAYER_EYE_HEIGHT;
-        let water = in_water(world, feet);
-        if let Some(mut known) = world.get_mut::<InWater>(player) {
-            known.set_if_neq(InWater(water));
-        }
-        let Some(mut moves) = world.get_mut::<PlayerMoves>(player).map(|m| m.clone()) else {
-            continue;
-        };
-        show_glides(world, player, &std::mem::take(&mut moves.glides));
-        let steps = std::mem::take(&mut moves.moves);
-        let on_ground = steps.last().is_some_and(|step| step.on_ground);
-        if let Some(last) = steps.last() {
-            let pushed = moves
-                .push
-                .take()
-                .is_some_and(|push| push.length_squared() > MOVING_DISTANCE_SQ);
-            moves.moving = pushed || last.delta.length_squared() > MOVING_DISTANCE_SQ;
-        }
-        let Some(mut state) = world.get::<PlayerState>(player).copied() else {
-            continue;
-        };
-        let was_sprinting = state.sprinting;
-        let copy = world.get::<super::authority::PlayerMotion>(player);
-        let glides = copy.map(|motion| motion.body.gliding).unwrap_or_else(|| {
-            let can_start = !on_ground && !water && may_glide(world, player);
-            glides_as_asked(&state, moves.toggles, can_start)
-        });
-        let sprints = copy
-            .filter(|_| world.get::<Riding>(player).is_none())
-            .map_or_else(
-                || sprints_as_asked(&state, &moves),
-                |motion| motion.body.sprinting,
-            );
-        let outcome = toggle(&mut state, &mut moves, water, glides, sprints);
-        let sprinting = state.sprinting;
-        if sprinting != was_sprinting
-            && let Some(mut events) =
-                world.get_resource_mut::<crate::server::game::MovementEvents>()
+    let Some(eyes) = world.get::<Position>(player).map(|p| p.0) else {
+        return;
+    };
+    let feet = eyes - DVec3::Y * PLAYER_EYE_HEIGHT;
+    let water = in_water(world, feet);
+    if let Some(mut known) = world.get_mut::<InWater>(player) {
+        known.set_if_neq(InWater(water));
+    }
+    let Some(mut moves) = world.get_mut::<PlayerMoves>(player).map(|m| m.clone()) else {
+        return;
+    };
+    show_glides(world, player, &std::mem::take(&mut moves.glides));
+    let steps = std::mem::take(&mut moves.moves);
+    let on_ground = steps.last().is_some_and(|step| step.on_ground);
+    if let Some(last) = steps.last() {
+        let pushed = moves
+            .push
+            .take()
+            .is_some_and(|push| push.length_squared() > MOVING_DISTANCE_SQ);
+        moves.moving = pushed || last.delta.length_squared() > MOVING_DISTANCE_SQ;
+    }
+    let Some(mut state) = world.get::<PlayerState>(player).copied() else {
+        return;
+    };
+    let was_sprinting = state.sprinting;
+    let copy = world.get::<super::authority::PlayerMotion>(player);
+    let glides = copy.map(|motion| motion.body.gliding).unwrap_or_else(|| {
+        let can_start = !on_ground && !water && may_glide(world, player);
+        glides_as_asked(&state, moves.toggles, can_start)
+    });
+    let sprints = copy
+        .filter(|_| world.get::<Riding>(player).is_none())
+        .map_or_else(
+            || sprints_as_asked(&state, &moves),
+            |motion| motion.body.sprinting,
+        );
+    let outcome = toggle(&mut state, &mut moves, water, glides, sprints);
+    let sprinting = state.sprinting;
+    if sprinting != was_sprinting
+        && let Some(mut events) = world.get_resource_mut::<crate::server::game::MovementEvents>()
+    {
+        events
+            .0
+            .push(crate::ecs::events::ServerEvent::PlayerToggleSprint {
+                entity: player,
+                is_sprinting: sprinting,
+            });
+    }
+    *world.get_mut::<PlayerState>(player).expect("read above") = state;
+    *world.get_mut::<PlayerMoves>(player).expect("read above") = moves;
+    let survival = world
+        .get::<GameMode>(player)
+        .is_some_and(|mode| !matches!(mode, GameMode::Creative | GameMode::Spectator));
+    if survival {
+        let amount: f32 = steps
+            .iter()
+            .map(|step| exhaustion(step, sprinting, water, &values))
+            .sum();
+        if amount > 0.0
+            && let Some(mut hunger) = world.get_mut::<Hunger>(player)
         {
-            events
-                .0
-                .push(crate::ecs::events::ServerEvent::PlayerToggleSprint {
-                    entity: player,
-                    is_sprinting: sprinting,
-                });
+            hunger.exhaust(amount);
         }
-        *world.get_mut::<PlayerState>(player).expect("read above") = state;
-        *world.get_mut::<PlayerMoves>(player).expect("read above") = moves;
-        let survival = world
-            .get::<GameMode>(player)
-            .is_some_and(|mode| !matches!(mode, GameMode::Creative | GameMode::Spectator));
-        if survival {
-            let amount: f32 = steps
-                .iter()
-                .map(|step| exhaustion(step, sprinting, water, &values))
-                .sum();
-            if amount > 0.0
-                && let Some(mut hunger) = world.get_mut::<Hunger>(player)
-            {
-                hunger.exhaust(amount);
-            }
-        }
-        if outcome.refused {
-            actor_data::resync(world, player);
-        }
-        if outcome.changed {
-            actor_data::send_changes(world, player, Keys::All);
-        }
+    }
+    if outcome.refused {
+        actor_data::resync(world, player);
+    }
+    if outcome.changed {
+        actor_data::send_changes(world, player, Keys::All);
     }
 }
 

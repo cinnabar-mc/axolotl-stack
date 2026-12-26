@@ -18,9 +18,10 @@
 //!   packet for its armour, so it cannot be the one to tell.
 //!
 //! Either way viewers are shown the server's item, never the one a client
-//! names, and at most one packet of each kind a tick, however often a client
-//! scrolls its hotbar or swaps armour. The packets' slots are the ones a client sends for its hotbar and the ones BDS sends
-//! for a mob's off hand (`entity::mob::gear::replicate`); how BDS names them
+//! names, and at most one packet of each kind a tick, however often a client swaps
+//! armour; of its hand they are told at once for the first few switches of a tick
+//! (`server::game::packet_apply`) and then once at its end. The packets' slots are
+//! the ones a client sends for its hotbar and the ones BDS sends for a mob's off hand (`entity::mob::gear::replicate`); how BDS names them
 //! for a player was not measured.
 
 use bevy_ecs::prelude::*;
@@ -60,6 +61,22 @@ pub struct ShownEquipment {
     offhand: WireItem,
     /// Head, chest, legs, feet.
     armour: [WireItem; 4],
+    told: ToldHand,
+}
+
+/// The hand viewers were last told of: its slot, item and count. The wear of a sword that
+/// hits is not told (BDS 1.26.51, `pvp-race-switch-attack`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct ToldHand(u8, i16, u16);
+
+impl ToldHand {
+    fn of(slot: u8, item: &WireItem) -> Self {
+        Self(slot, item.id, item.stacksize)
+    }
+
+    fn is_empty(self) -> bool {
+        self.1 == 0
+    }
 }
 
 /// `stack` as those around whoever wears or holds it are shown it, a player or a mob.
@@ -98,6 +115,7 @@ impl ShownEquipment {
             armour: std::array::from_fn(|slot| {
                 armour.slot(slot).map_or_else(WireItem::default, wire)
             }),
+            told: ToldHand::default(),
         }
     }
 
@@ -192,41 +210,77 @@ type Touched = (
 #[component(storage = "SparseSet")]
 pub struct HandReport {
     ticks_left: u8,
-    sent: Option<(u8, WireItem)>,
 }
 
 impl Default for HandReport {
     fn default() -> Self {
-        Self {
-            ticks_left: 2,
-            sent: None,
+        Self { ticks_left: 2 }
+    }
+}
+
+/// `player`'s switch of the hand is carried out: its viewers are told now, so that they
+/// see it before the hits that follow and after those that went before, as on BDS 1.26.51
+/// (`pvp-race-switch-attack`). An empty hand reported again is told to nobody
+/// (`pvp-race-silent`).
+pub fn show_hand(world: &mut World, player: Entity) {
+    if world.get::<HandReport>(player).is_none() {
+        return;
+    }
+    let (Some(items), Some(config)) = (
+        world.get_resource::<ItemRegistryResource>(),
+        world.get_resource::<ServerConfigResource>(),
+    ) else {
+        return;
+    };
+    let (Some(slot), Some(main), Some(runtime_id)) = (
+        world.get::<HeldSlot>(player).map(|held| held.0),
+        world.get::<MainInventory>(player),
+        world.get::<RuntimeEntityId>(player).map(|id| id.0),
+    ) else {
+        return;
+    };
+    let item = main.0.item(usize::from(slot));
+    let item = item.map_or_else(WireItem::default, |stack| {
+        shown(stack, &items.0, config.0.block_network_ids)
+    });
+    let hand = ToldHand::of(slot, &item);
+    if let Some(mut shown) = world.get_mut::<ShownEquipment>(player) {
+        let told = std::mem::replace(&mut shown.told, hand);
+        if told == hand && hand.is_empty() {
+            return;
+        }
+    }
+    let packet = hand_packet(runtime_id, &item, slot, 0);
+    for &viewer in crate::entity::player_life::player_viewers(world, player) {
+        if let Some(session) = world.get::<PlayerSession>(viewer) {
+            let _ = session.send(packet.clone());
         }
     }
 }
 
 /// System (`NetworkSendSet`, after [`sync_player_equipment`]): tell the
-/// viewers of every player that reported its hand.
+/// viewers of every player that reported its hand what they were not told yet.
 pub fn show_reported_hands(
     mut commands: Commands,
     mut players: Query<(
         Entity,
         &RuntimeEntityId,
-        &ShownEquipment,
+        &mut ShownEquipment,
         Option<&ActorViewers>,
         &mut HandReport,
     )>,
     sessions: Query<&PlayerSession>,
 ) {
-    for (player, runtime_id, shown, viewers, mut report) in &mut players {
-        let hand = (shown.slot, shown.main.clone());
-        if report.sent.as_ref() != Some(&hand) {
-            let packet = hand_packet(runtime_id.0, &hand.1, hand.0, 0);
+    for (player, runtime_id, mut shown, viewers, mut report) in &mut players {
+        let hand = ToldHand::of(shown.slot, &shown.main);
+        if shown.told != hand {
+            let packet = hand_packet(runtime_id.0, &shown.main, shown.slot, 0);
             for viewer in viewers.map_or(&[][..], |viewers| viewers.viewers.as_slice()) {
                 if let Ok(session) = sessions.get(*viewer) {
                     let _ = session.send(packet.clone());
                 }
             }
-            report.sent = Some(hand);
+            shown.told = hand;
         }
         report.ticks_left -= 1;
         if report.ticks_left == 0 {
@@ -244,7 +298,7 @@ pub fn sync_player_equipment(
     config: Res<ServerConfigResource>,
 ) {
     for (runtime_id, held, main, offhand, armour, viewers, mut shown) in &mut players {
-        let now = ShownEquipment::of(
+        let mut now = ShownEquipment::of(
             *held,
             main,
             offhand,
@@ -252,6 +306,7 @@ pub fn sync_player_equipment(
             &items.0,
             config.0.block_network_ids,
         );
+        now.told = shown.told;
         if now == *shown {
             continue;
         }

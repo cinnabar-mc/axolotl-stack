@@ -64,10 +64,8 @@ mod mining;
 mod movement;
 pub(crate) mod nature;
 pub(crate) mod operator_blocks;
+pub(crate) mod packet_apply;
 mod packet_domains;
-// The measured BDS packet order; the schedule does not use it until the
-// `ordered-packet-apply` change (decision 0045) wires it in.
-#[cfg_attr(not(test), allow(dead_code))]
 mod packet_order;
 pub(crate) mod packet_queues;
 mod packets;
@@ -670,7 +668,6 @@ impl GameServer {
 
         // Per-domain packet queues and event buffers
         ecs.world_mut().init_resource::<commands::PendingCommands>();
-        ecs.world_mut().init_resource::<commands::CommandOrder>();
         ecs.world_mut()
             .init_resource::<packet_queues::MovementPacketQueue>();
         ecs.world_mut()
@@ -769,147 +766,77 @@ impl GameServer {
                 .before(crate::world::ecs::systems::send_chunk_publisher_updates),
         );
 
-        // Domain systems in PacketApplySet (movement, inventory, chunks run parallel)
+        // What the clients sent, in BDS's order: one exclusive system that hands each
+        // packet to its domain when it is its turn.
+        ecs.schedule_mut()
+            .add_systems(packet_apply::apply_client_packets.in_set(PacketApplySet));
         ecs.schedule_mut().add_systems(
             (
-                movement::apply_movement,
-                inventory::apply_inventory,
                 chunks::apply_chunk_requests,
-                commands::apply_chat_and_commands,
+                crate::entity::player_life::spread::answer_first_joins,
             )
                 .in_set(PacketApplySet),
         );
-        // An input that starts a riptide spin wears the trident, where it was drawn:
-        // before this tick's inventory moves it or another item is used.
+        // The state a player joining this tick finds the others in; chat and the players'
+        // commands, which take effect on arrival.
         ecs.schedule_mut().add_systems(
-            crate::entity::projectile::trident::pay_for_spins
+            (
+                crate::entity::player_life::actor_data::announce_players,
+                commands::apply_chat_and_commands,
+                commands::run_player_commands,
+            )
+                .chain()
                 .in_set(PacketApplySet)
-                .after(movement::apply_movement)
-                .before(inventory::apply_inventory)
-                .before(blocks::apply_block_actions),
+                .before(packet_apply::apply_client_packets),
         );
         // Gliding needs a usable elytra and wears it, before the tick's input moves
         // the player: the one whose wear ends the glide already falls.
         ecs.schedule_mut().add_systems(
             elytra::tick_gliding
                 .in_set(PacketApplySet)
-                .before(movement::apply_movement),
+                .before(packet_apply::apply_client_packets),
         );
-        // The sneak a shield needs counts this tick's input before any hit
-        // of the tick: players' attacks and `/damage` (`run_commands`, after
-        // them) here, mobs and projectiles in the later sets.
+        // The sneak a shield needs counts once a tick, before a command's hit: a
+        // player's hit in this tick meets the count of the last one, which BDS's sneaks
+        // (none blocked after six inputs, blocked after eight) allow. Respawn requests
+        // come after the inputs.
         ecs.schedule_mut().add_systems(
-            item_use::shield::count_sneak_ticks
+            (
+                item_use::shield::count_sneak_ticks.before(commands::run_commands),
+                crate::entity::player_life::respawn::apply_respawn_requests,
+            )
                 .in_set(PacketApplySet)
-                .after(movement::apply_movement)
-                .before(crate::entity::mob::interaction::actions::apply_mob_actions)
-                .before(commands::run_commands),
+                .after(packet_apply::apply_client_packets),
         );
-        // Command requests that arrived ahead of their player's inputs run
-        // before every input system, like BDS (`commands::CommandOrder`).
-        ecs.schedule_mut().add_systems(
-            commands::run_early_commands
-                .in_set(PacketApplySet)
-                .before(movement::apply_movement)
-                .before(inventory::apply_inventory),
-        );
-        // Exclusive block system runs after movement (which forwards block actions)
-        ecs.schedule_mut().add_systems(
-            blocks::apply_block_actions
-                .in_set(PacketApplySet)
-                .after(movement::apply_movement),
-        );
-        // Riders that sneak or ask to leave get off after this tick's input,
-        // before anyone uses a mob.
-        ecs.schedule_mut().add_systems(
-            crate::entity::riding::requests::apply_requests
-                .in_set(PacketApplySet)
-                .after(movement::apply_movement)
-                .before(crate::entity::mob::interaction::actions::apply_mob_actions),
-        );
-        // What the riders' inputs mean for their mounts.
+        // Riders that sneak or ask to leave get off, and what the inputs of the others
+        // mean for their mounts. What players tell NPCs, whose commands run after the
+        // players' own: those are carried out on arrival.
         ecs.world_mut()
             .init_resource::<crate::entity::mob::mounts::steer::DriverInputs>();
         ecs.schedule_mut().add_systems(
             (
+                crate::entity::riding::requests::apply_requests,
                 crate::entity::mob::mounts::steer::hear_drivers,
                 crate::entity::riding::dash::dash_on_release,
+                crate::entity::mob::npc::dialogue::apply_npc_inputs,
             )
                 .chain()
                 .in_set(PacketApplySet)
-                .after(crate::entity::riding::requests::apply_requests)
-                .before(crate::entity::mob::interaction::actions::apply_mob_actions),
-        );
-        // Player attacks/interactions with mobs (exclusive), after inventory
-        // so the held item reflects this tick's slot changes.
-        ecs.schedule_mut().add_systems(
-            crate::entity::mob::interaction::actions::apply_mob_actions
-                .in_set(PacketApplySet)
-                .after(inventory::apply_inventory)
-                .after(blocks::apply_block_actions),
-        );
-        // What players tell NPCs, whose commands run before the players' own.
-        ecs.schedule_mut().add_systems(
-            crate::entity::mob::npc::dialogue::apply_npc_inputs
-                .in_set(PacketApplySet)
-                .after(crate::entity::mob::interaction::actions::apply_mob_actions)
+                .after(packet_apply::apply_client_packets)
                 .before(commands::run_commands),
         );
-        // Air use of the held item (eating, throwing), after the inventory
-        // so the held slot reflects this tick's changes; thrown items it
-        // queued fly the same tick.
-        ecs.schedule_mut().add_systems(
-            (
-                item_use::apply_item_use,
-                crate::entity::projectile::apply_throws,
-            )
-                .chain()
-                .in_set(PacketApplySet)
-                .after(inventory::apply_inventory)
-                .after(blocks::apply_block_actions),
-        );
-        // Commands run with the whole world, after this tick's movement,
-        // inventory and block/mob actions were applied.
+        // Console lines and scheduled functions come after what the players did.
         ecs.schedule_mut().add_systems(
             commands::run_commands
                 .in_set(PacketApplySet)
-                .after(commands::apply_chat_and_commands)
-                .after(crate::entity::mob::interaction::actions::apply_mob_actions)
-                .after(crate::entity::projectile::apply_throws),
+                .after(packet_apply::apply_client_packets),
         );
         // Consolidate per-domain events into main EventBuffer after all domain systems
         ecs.schedule_mut().add_systems(
             packet_queues::consolidate_domain_events
                 .in_set(PacketApplySet)
-                .after(blocks::apply_block_actions)
-                .after(inventory::apply_inventory)
-                .after(chunks::apply_chunk_requests)
-                .after(commands::apply_chat_and_commands),
-        );
-        // The state a player joining this tick finds the others in.
-        ecs.schedule_mut().add_systems(
-            crate::entity::player_life::actor_data::announce_players
-                .in_set(PacketApplySet)
-                .before(movement::apply_movement),
-        );
-        // What this tick's movement inputs ask for beyond the position
-        // (sprint, swim and glide, `MOVING`, exhaustion), with the world at
-        // hand; their plugin events join this tick's.
-        ecs.schedule_mut().add_systems(
-            crate::entity::player_life::motion::settle_moves
-                .in_set(PacketApplySet)
-                .after(movement::apply_movement)
-                .before(packet_queues::consolidate_domain_events),
-        );
-        ecs.schedule_mut().add_systems(
-            crate::entity::player_life::spread::answer_first_joins.in_set(PacketApplySet),
-        );
-        // Respawn requests from dead players, after the movement system has
-        // applied this tick's input.
-        ecs.schedule_mut().add_systems(
-            crate::entity::player_life::respawn::apply_respawn_requests
-                .in_set(PacketApplySet)
-                .after(movement::apply_movement),
+                .after(packet_apply::apply_client_packets)
+                .after(chunks::apply_chunk_requests),
         );
 
         // Target-nearby sensors read where the targets stand before the
@@ -2129,7 +2056,7 @@ impl GameServer {
             crate::entity::player_life::motion::InWater::default(),
             crate::entity::player_life::authority::PlayerMotion::spawned(data.position),
             movement::InputPace::default(),
-            crate::entity::player_life::pvp::InputStart::default(),
+            packet_apply::PlayerPackets::joined(),
             shoulders,
         ));
         if own_game_mode.is_some() {

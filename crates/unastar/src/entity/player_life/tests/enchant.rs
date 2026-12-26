@@ -61,7 +61,6 @@ impl Harness {
     /// `fall` blocks into a fall (0: standing).
     fn struck_by(&mut self, attacker: Entity, weapon: ItemStack, fall: f64) -> f32 {
         let victim = self.player;
-        let now = self.now();
         let world = self.world();
         let id = weapon.item().unwrap().network_id();
         world
@@ -95,7 +94,7 @@ impl Harness {
             sprinting: false,
             fall_distance: fall,
         };
-        pvp::player_hits_player(world, attacker, victim, swing, &transaction, now).unwrap()
+        pvp::player_hits_player(world, attacker, victim, swing, &transaction).unwrap()
     }
 }
 

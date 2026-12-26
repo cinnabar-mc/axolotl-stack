@@ -67,6 +67,7 @@ impl Arena {
 
     /// A tick, and what plugins let happen after it.
     fn tick(&mut self) {
+        crate::server::game::test_support::end_turns(&mut self.server);
         self.server.tick();
         self.world(|world| {
             let events = world.resource_mut::<EventBuffer>().drain();

@@ -54,11 +54,11 @@ use jolyne::valentine::types::{
     ItemUseOnActorInventoryTransaction, PlayerInputTick, TextPacketBody, Vec2, Vec3,
 };
 use jolyne::valentine::{
-    CommandOriginDatajson, CommandRequestPacket, ContainerClosePacket,
-    EnumsConnectionDisconnectFailReason, EnumsContainerEnumName, EnumsInteractPacketPayloadAction,
-    EnumsItemStackNetResult, EnumsItemStackRequestActionType,
-    EnumsItemUseInventoryTransactionActionType, FullContainerName, InteractPacket,
-    InventoryTransactionPacket, ItemStackRequestCerealCraftCreativeActionData,
+    CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
+    CommandRequestPacket, ContainerClosePacket, EnumsConnectionDisconnectFailReason,
+    EnumsContainerEnumName, EnumsInteractPacketPayloadAction, EnumsItemStackNetResult,
+    EnumsItemStackRequestActionType, EnumsItemUseInventoryTransactionActionType, FullContainerName,
+    InteractPacket, InventoryTransactionPacket, ItemStackRequestCerealCraftCreativeActionData,
     ItemStackRequestCerealPlaceActionData, ItemStackRequestCerealSlotInfoData,
     ItemStackRequestPacket, ItemStackRequestPacketDataRequestData,
     ItemStackRequestPacketDataRequestDataActionsItem, ItemUseInventoryTransaction, McpePacket,
@@ -473,7 +473,7 @@ async fn fight_cow(bot: &mut Bot) {
     assert_eq!(health, (10.0, 10.0), "a fresh cow has 10/10 health");
 
     // b. + c. beef (and maybe leather) drops.
-    let drops = kill(bot, cow).await;
+    let drops = kill(bot, cow, 0).await;
     let beef = bot.item_id("minecraft:beef");
     let leather = bot.item_id("minecraft:leather");
     assert!(drops.contains(&beef), "beef drops: {drops:?}");
@@ -553,6 +553,8 @@ async fn glide_egg_and_kill_chicken(bot: &mut Bot) {
     // removed where it lands.
     let egg_item = bot.item_id(EGG);
     bot.take_from_creative(egg_item, 16, 0).await;
+    // What a client does waits for its next input.
+    bot.start_input_clock();
     bot.use_held_item();
     let egg = bot
         .expect("AddActor minecraft:egg", |packet| match packet {
@@ -582,7 +584,7 @@ async fn glide_egg_and_kill_chicken(bot: &mut Bot) {
     ));
 
     // c. raw chicken (and maybe feathers) drops.
-    let drops = kill(bot, chicken).await;
+    let drops = kill(bot, chicken, egg_item).await;
     let raw = bot.item_id(CHICKEN);
     let feather = bot.item_id("minecraft:feather");
     assert!(drops.contains(&raw), "raw chicken drops: {drops:?}");
@@ -1473,8 +1475,10 @@ fn near(a: &Vec3, b: &Vec3) -> bool {
 }
 
 /// Hits `mob` until it dies, respecting the hurt cooldown, and checks hurt,
-/// health, death and removal; returns the item IDs that dropped.
-async fn kill(bot: &mut Bot, mob: u64) -> Vec<i16> {
+/// health, death and removal; returns the item IDs that dropped. The bot has the item
+/// `held` in its hand.
+async fn kill(bot: &mut Bot, mob: u64, held: i16) -> Vec<i16> {
+    bot.start_input_clock();
     let health = bot
         .health_on_add
         .get(&mob)
@@ -1488,7 +1492,7 @@ async fn kill(bot: &mut Bot, mob: u64) -> Vec<i16> {
     let mut drops = Vec::new();
     for _ in 0..20 {
         bot.stay_in_reach(mob).await;
-        bot.attack(mob);
+        bot.attack(mob, held);
         let deadline = Instant::now() + HIT_SPACING;
         while let Some(packet) = bot.next_until(deadline).await {
             match packet {
@@ -1710,7 +1714,9 @@ impl Bot {
         });
     }
 
-    fn attack(&self, target: u64) {
+    /// Hits `target` with `item`, which the bot holds in slot 0: the server refuses a hit
+    /// that names another.
+    fn attack(&self, target: u64, item: i16) {
         let hit_position = self.actors.get(&target).cloned().unwrap_or_default();
         self.log(format!(
             "-> InventoryTransaction ItemUseOnActor Attack target {target}"
@@ -1723,6 +1729,10 @@ impl Bot {
                     },
                     action_type: EnumsItemUseOnActorInventoryTransactionActionType::Attack,
                     slot: 0,
+                    item: CerealizerNetworkItemStackDescriptorSerializedData {
+                        id: item,
+                        ..Default::default()
+                    },
                     from_position: self.position.clone(),
                     hit_position,
                     ..Default::default()

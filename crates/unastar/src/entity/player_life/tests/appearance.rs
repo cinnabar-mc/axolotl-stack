@@ -263,11 +263,12 @@ fn a_new_viewer_is_told_the_held_item_as_on_bds() {
     }
 }
 
-/// A selection reaches the viewers once a tick, however often the client
-/// scrolled, and shows the server's item, not the one the client names.
-/// Armour follows the server's inventory.
+/// A selection reaches the viewers as it happens for the first four of a tick
+/// (the first of all, of the empty hand they know, not at all) and then once at its
+/// end, however often the client scrolled, and shows the server's item, not the one the
+/// client names. Armour follows the server's inventory.
 #[test]
-fn viewers_see_equipment_change_once_a_tick() {
+fn viewers_see_few_equipment_changes_a_tick() {
     let mut h = harness(Difficulty::Normal);
     h.hold(4, stack("minecraft:iron_pickaxe", 1));
     let mut viewer = h.viewer();
@@ -280,7 +281,12 @@ fn viewers_see_equipment_change_once_a_tick() {
     assert_eq!(h.world().get::<HeldSlot>(player).unwrap().0, 4);
     assert_eq!(
         hands(&drain(&mut viewer)),
-        [(4, 0, network_id("minecraft:iron_pickaxe"))]
+        [
+            (1, 0, 0),
+            (2, 0, 0),
+            (3, 0, 0),
+            (4, 0, network_id("minecraft:iron_pickaxe"))
+        ]
     );
     assert!(
         hands(&h.drain()).is_empty(),

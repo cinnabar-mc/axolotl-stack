@@ -145,9 +145,6 @@ pub struct PlayerHit {
     /// A player's melee hit: the victim and its viewers get
     /// `SetLastHurtBy` (player) before the push.
     pub by_player_hit: bool,
-    /// The tick the hurt window counts this hit at (the tick its packet
-    /// arrived in); the current tick when `None`.
-    pub at_tick: Option<u64>,
     /// The Breach level the armour faces.
     pub breach: u8,
     /// The hit goes through a raised shield (a Piercing arrow).
@@ -244,11 +241,10 @@ pub(crate) fn apply_player_hit(
         crate::entity::effects::resisted(world, player, damage)
     };
     let now = world.resource::<TickCounter>().current;
-    let at = extras.at_tick.unwrap_or(now);
     // A hit that exceeds the window restarts it (BDS 1.26.51 PvP sweep: 4,
     // then 7 two ticks later, then 8 nine ticks after the 7 deals 1).
     let dealt = match world.get::<HurtTimer>(player).copied() {
-        Some(timer) if at < timer.until_tick && !ignores_timer => {
+        Some(timer) if now < timer.until_tick && !ignores_timer => {
             if damage <= timer.last_damage {
                 return Taken::default();
             }
@@ -264,7 +260,7 @@ pub(crate) fn apply_player_hit(
     // Damage wakes a sleeper before the hurt event (BDS 1.26.51:
     // `sleeping-5.txt`).
     super::sleep::wake(world, player, super::sleep::WakeCause::Woken);
-    let until_tick = at + u64::from(HURT_TICKS);
+    let until_tick = now + u64::from(HURT_TICKS);
 
     let (applied, mut dead) = {
         let mut entity = world.entity_mut(player);

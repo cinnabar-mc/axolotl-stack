@@ -52,6 +52,7 @@ use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
+use crate::server::game::test_support::end_turns;
 use crate::server::game::test_support::tick_until_loaded;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::storage::{ChunkColumn, PlayerData, StorageError, StorageResult, WorldProvider};
@@ -250,12 +251,13 @@ impl Harness {
     }
 
     fn tick(&mut self) {
+        end_turns(&mut self.server);
         self.server.tick();
     }
 
     fn ticks(&mut self, count: usize) {
         for _ in 0..count {
-            self.server.tick();
+            self.tick();
         }
     }
 

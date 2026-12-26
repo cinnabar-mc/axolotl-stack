@@ -366,6 +366,7 @@ impl Harness {
 
     /// One server tick, then the pigs back where they stand.
     fn tick(&mut self) {
+        crate::server::game::test_support::end_turns(&mut self.server);
         self.server.tick();
         let pigs: Vec<_> = self.pigs.values().copied().collect();
         for (pig, feet) in pigs {

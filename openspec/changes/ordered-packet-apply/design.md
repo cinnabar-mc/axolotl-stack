@@ -1,5 +1,11 @@
 # Design: apply client packets in BDS's order
 
+> **2026-12-25.** The measurements below stand. Three things changed since: the hurt window counts
+> from the tick an attack is carried out in, not its arrival (decision 0155, which overrides
+> decision 6's arrival tick); hotbar switches, uses and clicks wait in the same queue; and the
+> migration plan is replaced by one dispatcher over the existing domain functions. How it is built
+> is in [plan.md](plan.md) and `server/game/packet_apply.rs`.
+
 ## Measured BDS order
 
 All measurements are black-box. Three scripted players run in one process
