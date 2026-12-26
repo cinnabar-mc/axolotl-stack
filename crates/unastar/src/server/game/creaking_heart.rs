@@ -5,15 +5,15 @@
 //! its heart ([`is_bound`]) and farther than 34 blocks from it, stands still
 //! while a player looks at it, and takes no damage. Here is the heart's part:
 //!
-//! - Every [`CHECK_TICKS`] a heart looks at itself. With a pale oak log lying
-//!   along its axis on both ends it is `awake` in the hours the creaking lives
-//!   (its definition's 12600 to 23400) and `dormant` in the others; without
-//!   them it is `uprooted`.
-//! - An awake heart without a creaking calls one near it while a player is
-//!   near, unless the world is peaceful or `doMobSpawning` is off.
+//! - With a pale oak log lying along its axis on both ends a heart is `awake` in the
+//!   hours the creaking lives (its definition's: after 12600, up to 23400) and `dormant`
+//!   in the others; without them it is `uprooted`. All of them turn on the tick the hour
+//!   does, and look at their logs with every [`LOOKS`] ticks.
+//! - An awake heart that finds it has no creaking calls one with its next look, while a
+//!   player is near, unless the world is peaceful or `doMobSpawning` is off.
 //! - A player's hit on the creaking makes the heart ooze: two or three resin
-//!   clumps on the logs around it, once in [`QUIET_TICKS`].
-//!   Its clients see a trail from the one to the other ([`trail`]).
+//!   clumps on one of the logs around it, once in [`QUIET_TICKS`].
+//!   Its clients see and hear a trail from the one to the other ([`trail`]).
 //! - A comparator reads how near its creaking is: 15 beside it, 0 without one or 32
 //!   blocks away. One the world grew itself gives 20 to 24 experience when it is broken
 //!   (`block_drops`).
@@ -24,11 +24,13 @@
 //! [`SETTLE_TICKS`] for its creaking to load as well, and one that turns up
 //! after the heart called another is not bound and crumbles.
 //!
-//! Not measured. The hours, the 34 blocks and what ends the creaking are the
-//! vanilla definition's; the places, times and counts are Java Edition's. The trail's
-//! fields are those public servers and translators send.
+//! Measured on BDS 1.26.71 (`docs/research/trial-mobs-bds-1.26.71.md`): the hours, the
+//! logs, 121 calls, 32 oozings, the comparator at 34 distances and the trail's packets.
+//! Not measured: how many places a call tries and how far up and down it looks, that
+//! resin grows farther out than on the first log, and the wait of a loaded heart.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -42,15 +44,17 @@ use super::block_update::support::{Face, multiface_bits};
 use super::blocks::{layer_at, set_block, show_layer, store_layer};
 use super::types::{BlockRegistryResource, block_network_ids};
 use crate::ecs::TickCounter;
-use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Player, Position};
 use crate::entity::mob::components::{Home, SelfEvent};
 use crate::entity::mob::events::fire_named;
-use crate::entity::mob::net::sound::{body_centre, level_event_generic, play_level_sound};
+use crate::entity::mob::net::sound::{
+    body_centre, level_event, level_event_generic, play_level_sound,
+};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{ActorReference, MobKind, SpawnCause, spawn_mob_as};
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::collides_with_blocks;
+use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::registry::block::{BlockId, StateValue};
 use crate::registry::collision::Aabb;
 use crate::world::Chunk;
@@ -58,16 +62,18 @@ use crate::world::chunk::blocks::WATER;
 use crate::world::ecs::{BlockChanged, ChunkData};
 use crate::world::rules::{Difficulty, GameRules, WorldTime};
 
-/// Ticks between two looks of a heart at itself.
-const CHECK_TICKS: u64 = 20;
+/// Ticks between two looks of a heart at itself, drawn anew each time: 22 to 46 passed
+/// between the end of a creaking and the next call, 33.7 on average, which is what is
+/// left of one wait and all of another.
+const LOOKS: RangeInclusive<u64> = 20..=24;
 /// Ticks a loaded heart waits for the creaking it had.
 const SETTLE_TICKS: u64 = 30;
 /// Hearts looked at in a tick; the others wait. A safety cap of ours.
 const CHECKS_PER_TICK: usize = 256;
 /// The hours a creaking lives: after the first, up to the second.
 const NIGHT: (i64, i64) = (12_600, 23_400);
-/// How near a player must be for a heart to call its creaking, and where that
-/// appears: tries, blocks across and blocks up and down.
+/// How near a player's feet must be to the corner of a heart's block for it to call its
+/// creaking, and where that appears: tries, blocks across and blocks up and down.
 const PLAYER_RANGE: f64 = 32.0;
 const CALL_TRIES: u32 = 5;
 const CALL_ACROSS: i32 = 16;
@@ -84,9 +90,19 @@ const OOZE_LOGS: usize = 64;
 
 /// How far a creaking is heard by a comparator.
 const HEARD: f64 = 32.0;
-/// `LevelEvent` of the trail between a heart and its creaking, and its particles.
+/// `LevelEvent` of the trail between a heart and its creaking. The hit sends one with 20
+/// particles at the heart, and the next [`TRAIL_SHOWN`] ticks one each with one at both.
 const TRAIL: i32 = 9816;
 const TRAIL_PARTICLES: i32 = 20;
+const TRAIL_SHOWN: u32 = 50;
+/// The trail is heard every [`TRAIL_BEAT`] ticks for so many, ever nearer to the heart: from
+/// a fifth of the way on.
+const TRAIL_TICKS: u32 = 100;
+const TRAIL_BEAT: u32 = 10;
+const TRAIL_STARTS: f64 = 0.2;
+/// `LevelEvent` of a mob a block brings, with the creaking's box: one wide, three high.
+const BROUGHT: i32 = 2004;
+const BROUGHT_BOX: i32 = 1 | 3 << 8;
 
 const CREAKING: &str = "minecraft:creaking";
 const CALLED: &str = "minecraft:entity_spawned_by_creaking_heart";
@@ -128,6 +144,8 @@ pub(crate) struct CreakingHearts {
     hearts: HashMap<IVec3, Heart>,
     /// The creakings whose heart broke this tick.
     orphans: Vec<Entity>,
+    /// Whether it was night when the hearts were last ticked.
+    night: Option<bool>,
 }
 
 #[derive(Debug, Default)]
@@ -137,8 +155,14 @@ struct Heart {
     /// Ticks until it may call a creaking.
     settle: u64,
     creaking: Option<Entity>,
+    /// It had none at its last look.
+    missed: bool,
     /// The tick from which a hit makes it ooze again.
     oozes_from: u64,
+    /// A hit made it ooze: the resin comes with the next tick.
+    oozes: bool,
+    /// Ticks its trail still runs.
+    trail: u32,
 }
 
 /// Add what creaking hearts need to a server's world.
@@ -249,8 +273,9 @@ pub(crate) fn home_event(world: &mut World, creaking: Entity, event: HeartEvent)
         HeartEvent::Crumbling => heart.creaking = None,
         HeartEvent::HurtByPlayer if now >= heart.oozes_from => {
             heart.oozes_from = now + QUIET_TICKS;
-            trail(world, creaking, pos);
-            ooze(world, pos);
+            heart.oozes = true;
+            heart.trail = TRAIL_TICKS;
+            trail(world, creaking, pos, (0, TRAIL_PARTICLES));
         }
         HeartEvent::HurtByPlayer => {}
     }
@@ -265,18 +290,24 @@ pub(crate) fn comparator_signal(world: &World, pos: IVec3) -> Option<u8> {
         .creaking;
     let near = heart
         .and_then(|creaking| world.get::<Position>(creaking))
-        .map_or(HEARD, |at| at.0.distance(pos.as_dvec3() + 0.5).min(HEARD));
+        .map_or(HEARD, |at| at.0.distance(foot(pos)).min(HEARD));
     Some(15 - (near / HEARD * 15.0).floor() as u8)
 }
 
-/// Particles go from `creaking`, which was hit, to its heart at `pos`.
-fn trail(world: &World, creaking: Entity, pos: IVec3) {
+/// The middle of the bottom of the block at `pos`: distances to a heart end there.
+fn foot(pos: IVec3) -> DVec3 {
+    pos.as_dvec3() + DVec3::new(0.5, 0.0, 0.5)
+}
+
+/// Particles between `creaking`, which was hit, and its heart at `pos`: so many at the
+/// creaking and at the heart.
+fn trail(world: &World, creaking: Entity, pos: IVec3, (there, here): (i32, i32)) {
     let Some(at) = body_centre(world, creaking) else {
         return;
     };
-    let heart = pos.as_dvec3() + 0.5;
+    let heart = pos.as_dvec3();
     let mut fields = tag::Compound::default();
-    for (key, amount) in [("CreakingAmount", 0), ("HeartAmount", TRAIL_PARTICLES)] {
+    for (key, amount) in [("CreakingAmount", there), ("HeartAmount", here)] {
         fields.0.insert(key.into(), NBTTag::Int(tag::Int(amount)));
     }
     for (key, place) in [
@@ -291,7 +322,23 @@ fn trail(world: &World, creaking: Entity, pos: IVec3) {
         fields.0.insert(key.into(), place);
     }
     level_event_generic(world, at, TRAIL, fields);
-    play_level_sound(world, None, heart, "block.creaking_heart.trail", -1);
+}
+
+/// The trail of the heart at `pos` with `left` ticks to go. The sound's data says how far
+/// it has come: -1000 at the creaking, 1000 at the heart.
+fn run_trail(world: &World, creaking: Entity, pos: IVec3, left: u32) {
+    let run = TRAIL_TICKS - left;
+    if run < TRAIL_SHOWN {
+        trail(world, creaking, pos, (1, 1));
+    }
+    if run % TRAIL_BEAT == 0
+        && let Some(from) = body_centre(world, creaking)
+    {
+        let way = TRAIL_STARTS + (1.0 - TRAIL_STARTS) * f64::from(run) / f64::from(TRAIL_TICKS);
+        let at = from.lerp(pos.as_dvec3() + 0.5, way);
+        let far = ((2.0 * way - 1.0) as f32 * 1000.0) as i32;
+        play_level_sound(world, None, at, "block.creaking_heart.trail", far);
+    }
 }
 
 type Creakings = (Entity, &'static Home, &'static MobKind);
@@ -325,14 +372,50 @@ pub(crate) fn tick_hearts(world: &mut World, creakings: &mut QueryState<Creaking
             heart.creaking.get_or_insert(creaking);
         }
     }
+    let mut wet = Vec::new();
+    let mut trails = Vec::new();
+    for (&pos, heart) in &mut hearts.hearts {
+        if std::mem::take(&mut heart.oozes) {
+            wet.push(pos);
+        }
+        let Some(creaking) = heart.creaking.filter(|_| heart.trail > 0) else {
+            heart.trail = 0;
+            continue;
+        };
+        trails.push((creaking, pos, heart.trail));
+        heart.trail -= 1;
+    }
+    for pos in wet {
+        ooze(world, pos);
+    }
+    for (creaking, pos, left) in trails {
+        run_trail(world, creaking, pos, left);
+    }
+    let night = is_night(world);
+    let wait = world
+        .get_resource_or_init::<EntityRandom>()
+        .0
+        .gen_range(LOOKS);
+    let mut hearts = world.resource_mut::<CreakingHearts>();
+    if hearts.night.replace(night).is_some_and(|was| was != night) {
+        // The hour turns them all at once, which is no look of theirs.
+        let all: Vec<IVec3> = hearts.hearts.keys().copied().collect();
+        for pos in all {
+            settle_state(world, pos);
+        }
+        hearts = world.resource_mut::<CreakingHearts>();
+    }
     let due: Vec<(IVec3, bool)> = hearts
         .hearts
         .iter_mut()
         .filter(|(_, heart)| now >= heart.due)
         .take(CHECKS_PER_TICK)
         .map(|(&pos, heart)| {
-            heart.due = now + CHECK_TICKS;
-            (pos, heart.creaking.is_none() && heart.settle == 0)
+            heart.due = now + wait;
+            let alone = heart.creaking.is_none() && heart.settle == 0;
+            let calls = alone && heart.missed;
+            heart.missed = alone;
+            (pos, calls)
         })
         .collect();
     for (pos, alone) in due {
@@ -412,9 +495,11 @@ fn call_creaking(world: &mut World, pos: IVec3) -> Option<Entity> {
     let spawns = world.resource::<GameRules>().do_mob_spawning
         && world.get_resource::<Difficulty>() != Some(&Difficulty::Peaceful);
     let centre = pos.as_dvec3() + DVec3::splat(0.5);
+    let corner = pos.as_dvec3();
     let mut players = world.query_filtered::<(&Position, Option<&GameMode>), With<Player>>();
     let watched = players.iter(world).any(|(eyes, mode)| {
-        mode != Some(&GameMode::Spectator) && eyes.0.distance(centre) <= PLAYER_RANGE
+        let feet = eyes.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
+        mode != Some(&GameMode::Spectator) && feet.distance(corner) <= PLAYER_RANGE
     });
     if !spawns || !watched {
         return None;
@@ -437,12 +522,12 @@ fn call_creaking(world: &mut World, pos: IVec3) -> Option<Entity> {
         }
     };
     world.entity_mut(creaking).insert(Home(centre));
-    if let Some(middle) = body_centre(world, creaking) {
-        play_level_sound(world, Some(creaking), middle, CALL_SOUND, -1);
-    }
+    let place = feet.floor();
+    level_event(world, place, BROUGHT, BROUGHT_BOX);
+    play_level_sound(world, Some(creaking), place, CALL_SOUND, -1);
     if let Some(state) = world.block_at(pos) {
         let block = block_network_ids(world).to_wire(state) as i32;
-        play_level_sound(world, None, centre, CALL_SOUND, block);
+        play_level_sound(world, None, corner, CALL_SOUND, block);
     }
     Some(creaking)
 }
@@ -465,15 +550,18 @@ fn room_at(world: &World, at: IVec3) -> Option<DVec3> {
     })
 }
 
-/// Resin comes out of the logs around the heart at `pos`.
+/// Resin comes out of the logs around the heart at `pos`: the order of the sides is drawn
+/// once, so all of it comes to the same log while that has room.
 fn ooze(world: &mut World, pos: IVec3) {
+    let mut faces = FACES;
+    faces.shuffle(&mut world.get_resource_or_init::<EntityRandom>().0);
     let (least, most) = CLUMPS;
     let clumps = world
         .get_resource_or_init::<EntityRandom>()
         .0
         .gen_range(least..=most);
     for _ in 0..clumps {
-        let Some((at, clump)) = clump_place(world, pos) else {
+        let Some((at, clump)) = clump_place(world, pos, &faces) else {
             return;
         };
         let is_source = |state| state == Some(*WATER);
@@ -484,21 +572,18 @@ fn ooze(world: &mut World, pos: IVec3) {
             show_layer(world, chunk, at);
         }
         let block = block_network_ids(world).to_wire(clump) as i32;
-        let centre = at.as_dvec3() + DVec3::splat(0.5);
-        play_level_sound(world, None, centre, "place", block);
+        play_level_sound(world, None, at.as_dvec3(), "place", block);
     }
 }
 
-/// The nearest log around the heart with a free side, in random order: where the
-/// next clump goes and what it is.
-fn clump_place(world: &mut World, heart: IVec3) -> Option<(IVec3, u32)> {
-    let mut faces = FACES;
+/// The nearest log around the heart with a free side, both in the order of `faces`:
+/// where the next clump goes and what it is.
+fn clump_place(world: &World, heart: IVec3, faces: &[Face; 6]) -> Option<(IVec3, u32)> {
     let mut reached = vec![(heart, 0)];
     let mut seen = HashSet::from([heart]);
     let mut next = 0;
     while let Some(&(at, steps)) = reached.get(next) {
         next += 1;
-        faces.shuffle(&mut world.get_resource_or_init::<EntityRandom>().0);
         if at != heart {
             let clump = faces.iter().find_map(|&side| {
                 let cell = at + side.offset();
@@ -511,7 +596,7 @@ fn clump_place(world: &mut World, heart: IVec3) -> Option<(IVec3, u32)> {
         if steps == OOZE_STEPS {
             continue;
         }
-        for side in faces {
+        for &side in faces {
             let log = at + side.offset();
             if seen.len() < OOZE_LOGS && is_log(world, log, None) && seen.insert(log) {
                 reached.push((log, steps + 1));

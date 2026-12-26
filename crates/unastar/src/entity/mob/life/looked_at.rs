@@ -1,35 +1,37 @@
 //! `minecraft:looked_at` (compiled in `mob::components::looked_at`): the
 //! enderman's stare, measured on BDS 1.26.51 (`sweep.py enderman`,
-//! `docs/research/enderman-bds-1.26.51.md`), and the creaking's, which is not
-//! measured: its cone does not narrow, a look may land on its head, its body or
-//! its feet, and it fires an event whenever it finds a player looking at it
-//! or finds none (`looked_at_event`, `not_looked_at_event`). What a camera
-//! would see through (`collision_for_camera`) hides it here as any collision
-//! box does.
+//! `docs/research/enderman-bds-1.26.51.md`), and the creaking's, measured on 1.26.71
+//! (`docs/research/trial-mobs-bds-1.26.71.md`).
 //!
 //! Native rules:
 //! - Every tick, a mob that may scan (with `once_and_stop_scanning`, one
-//!   without a target) picks the nearest player within the search radius
-//!   (its eye to the look-at point) that a hostile mob could target (not creative or spectator, and not on
-//!   Peaceful)
-//!   and that passes the filter (`other` is the player).
-//! - That player looks at the mob when the angle between its view and the
-//!   line from its eye to the mob's look-at point (2.55 up the enderman,
-//!   [`LOOKED_AT_POINT_RATIO`] of its height) is inside a cone that narrows with
-//!   the distance (see [`in_view`]) and the line passes no block collision
-//!   box.
+//!   without a target) looks for a player within the search radius
+//!   (its eye to the look-at point) that a hostile mob could target (not creative or
+//!   spectator, and not on Peaceful),
+//!   that passes the filter (`other` is the player) and looks at it. The nearest comes
+//!   first, but any will do: a creaking stands still for a player ten blocks off while a
+//!   nearer one looks away.
+//! - A player looks at the mob when the angle between its view and the
+//!   line from its eye to one of the mob's look-at points (2.55 up the enderman,
+//!   [`LOOKED_AT_POINT_RATIO`] of its height; the head, the middle and half a block over
+//!   the feet of the creaking) is inside a cone and no block hides the point. The
+//!   enderman's cone narrows with the distance ([`in_view`]), the creaking's 60 degrees to
+//!   each side do not.
+//! - What hides the enderman is any collision box. A creaking's `collision_for_camera`
+//!   looks through some blocks that have one ([`CameraView`]).
 //! - A player that keeps looking for the minimum duration becomes the
 //!   target, as if a target goal chose it: `TARGET`, `on_target_acquired`
 //!   and `mob.warning`; with it the mob plays `stare` at its eye, one tick
 //!   later, with `mob.warning`. A break in the look starts the count again.
+//! - The creaking fires an event with every scan that finds a player looking at it, or
+//!   none, and plays `stare` with each that finds one. `looked_at_cooldown` 0.1 has it
+//!   scan every third tick then: the ticks between two scans, not from one to the other.
 //!
-//! Not measured: more than one player (the sweeps had one client). Only the
-//! nearest player is tested here, as `find_players_only` is published, so one
-//! that stands closer and looks away keeps a farther one's stare from the mob.
-//! It also bounds the sight lines: one player's a scan, however many are near.
+//! The sight lines are bounded: a player's view is asked before its line, and only
+//! players in reach are asked.
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use rand::Rng;
 use unastar_data::actor_components::body::LookedAtSetTarget;
 
@@ -41,8 +43,11 @@ use crate::entity::mob::ai::sensing::can_see;
 use crate::entity::mob::components::LookedAtConfig;
 use crate::entity::mob::events::{MobFacts, fire_named};
 use crate::entity::mob::life::anger::head;
-use crate::entity::mob::net::sound::queue_synced_sound;
+use crate::entity::mob::net::sound::{play_level_sound, queue_synced_sound};
 use crate::entity::mob::state::{AttackTarget, Dead};
+use crate::entity::systems::BlockSource;
+use crate::registry::BlockRegistry;
+use crate::world::chunk::blocks::AIR;
 
 /// The player a mob sees looking at it, and since which tick.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,14 +161,15 @@ pub fn tick_looked_at(
             continue;
         };
         world.entity_mut(mob).remove::<LookedAtBy>();
-        // One with an event of its own makes its own sound.
-        if config.set_target != LookedAtSetTarget::Never
+        let provoked = config.set_target != LookedAtSetTarget::Never
             && world.get::<AttackTarget>(mob).is_none()
-            && crate::entity::mob::ai::provoke(world, mob, player)
-            && config.on_looked_at.is_none()
-            && let Some(eye) = head(world, mob)
-        {
-            queue_synced_sound(world, Some(mob), eye, "stare", -1);
+            && crate::entity::mob::ai::provoke(world, mob, player);
+        if let Some(eye) = head(world, mob) {
+            if config.on_looked_at.is_some() {
+                play_level_sound(world, Some(mob), eye, "stare", -1);
+            } else if provoked {
+                queue_synced_sound(world, Some(mob), eye, "stare", -1);
+            }
         }
         if let Some(event) = &config.on_looked_at {
             fire_named(world, mob, event, None, "looked_at");
@@ -176,12 +182,38 @@ pub fn tick_looked_at(
                 .gen_range(least..=most.max(least));
             world
                 .entity_mut(mob)
-                .insert(LookedAtRest(now + u64::from(rest)));
+                .insert(LookedAtRest(now + u64::from(rest) + 1));
         }
     }
 }
 
-/// The nearest player `mob` may scan, if it is looking at the mob.
+/// The world as `collision_for_camera` has it: some blocks a mob stands on are not there.
+struct CameraView<'a>(&'a World);
+
+impl BlockSource for CameraView<'_> {
+    fn block_at(&self, pos: IVec3) -> Option<u32> {
+        let state = self.0.block_at(pos)?;
+        let clear = self
+            .registry()
+            .get_by_runtime_id(state)
+            .is_some_and(|block| camera_passes(&block.string_id));
+        Some(if clear { *AIR } else { state })
+    }
+
+    fn registry(&self) -> &BlockRegistry {
+        self.0.registry()
+    }
+}
+
+/// Whether a camera, and with it the look at a creaking, passes through a block that has a
+/// collision box.
+fn camera_passes(block: &str) -> bool {
+    CAMERA_PASSES.iter().any(|kind| block.ends_with(kind))
+}
+
+const CAMERA_PASSES: [&str; 1] = ["glass"];
+
+/// The nearest player looking at `mob` of those it may scan.
 fn looking_player(
     world: &World,
     mob: Entity,
@@ -191,11 +223,11 @@ fn looking_player(
     let feet = world.get::<Position>(mob)?.0;
     let height = world.get::<PhysicsBody>(mob)?.height;
     let eye = config.points.first()?.at(feet, height);
-    let (player, player_eye, rotation) = players
+    players
         .iter(world)
-        .filter(|(player, _, _)| !crate::entity::mob::ai::untargetable_player(world, *player))
         .map(|(player, position, rotation)| (player, position.0, *rotation))
         .filter(|(_, player_eye, _)| player_eye.distance(eye) <= config.search_radius)
+        .filter(|(player, _, _)| !crate::entity::mob::ai::untargetable_player(world, *player))
         .filter(|(player, _, _)| {
             config.filter.as_ref().is_none_or(|filter| {
                 filter.evaluate(&MobFacts {
@@ -205,22 +237,22 @@ fn looking_player(
                 })
             })
         })
+        .filter(|&(_, player_eye, rotation)| {
+            let view = view_vector(&rotation);
+            let mut points = config.points.iter().map(|point| point.at(feet, height));
+            points.any(|point| {
+                if config.narrows {
+                    in_view(player_eye, view, point, config.cone_slack)
+                        && can_see(world, player_eye, point)
+                } else {
+                    in_even_view(player_eye, view, point, config.cone_slack)
+                        && can_see(&CameraView(world), player_eye, point)
+                }
+            })
+        })
         .min_by(|a, b| {
             a.1.distance_squared(eye)
                 .total_cmp(&b.1.distance_squared(eye))
-        })?;
-    let view = view_vector(&rotation);
-    config
-        .points
-        .iter()
-        .map(|point| point.at(feet, height))
-        .any(|point| {
-            let faces = if config.narrows {
-                in_view(player_eye, view, point, config.cone_slack)
-            } else {
-                in_even_view(player_eye, view, point, config.cone_slack)
-            };
-            faces && can_see(world, player_eye, point)
         })
-        .then_some(player)
+        .map(|(player, _, _)| player)
 }
