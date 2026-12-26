@@ -1075,7 +1075,11 @@ fn think(
             effects.flags.push((actor_flags::MOVING, moving));
         }
         let mut head_yaw = rotation.head_yaw;
-        let _ = look.tick(feet, eyes, stroke.yaw, &mut head_yaw, 0.0);
+        let aims = look.takes_aim();
+        let pitch = look.tick(feet, eyes, stroke.yaw, &mut head_yaw, rotation.pitch);
+        if aims {
+            effects.pitch = Some(pitch);
+        }
         // A leap out of the water (`dolphin`).
         let velocity = effects.leap.take().unwrap_or(stroke.velocity);
         return Some(Output {
