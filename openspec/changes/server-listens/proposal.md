@@ -14,7 +14,9 @@ listened with RakNet on one address. More listeners must not be ways around the 
 - NetherNet's two signalings limit what one address may ask, and a client is checked only where it offered from.
 - RakNet's limits for each address count an IPv6 /64 as one.
 
-Out of scope: `server-ip`, `server-udp-ports`.
+- NetherNet is the default. Its players share UDP ports (`udp_ports`, `public_address`), which a server for its own
+  machine opens too, for that machine alone. `server-ip`, `server-udp-ports` and `server-public-ip` set them.
+- LAN discovery speaks as 1.26.70 does: signals are repeated until they are acknowledged.
 
 ## Capabilities
 

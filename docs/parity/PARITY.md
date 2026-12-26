@@ -2218,7 +2218,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 **platform**
 
 - `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities, items, spawn rules, cameras and aim assist, and add blocks and splines (docs/guides/packs.md); of a pack's player only attack, breathable, exhaustion_values, experience_reward, hurt_on_condition, insomnia and rideable count, no blocks of packs with sequential network numbers, no scripts; of a new item clients are told of camera, piercing_weapon and a projectile that is only ammunition, but the server does nothing with them (the log says so); block_placer use_on takes names only, and throwable items are thrown at once; of a new block the server does nothing with chest_obstruction, connection_rule, instrument_sound, liquid_detection, precipitation_interactions, support, sticky and item_specific_speeds (the log says so)
-- `platform.server_config`: server-ip and server-udp-ports have no effect: the address is unastar.toml's to say, and a NetherNet player's UDP port is any free one
+- `platform.server_config`: the ticking area and performance warning settings of 1.26.71 have no effect
 
 **player**
 
@@ -2667,6 +2667,6 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - the content log is always our log; the keys of scripts, their debugger, diagnostics and error reports have nothing to act on, because plugins are WebAssembly here: `platform.server_config`
 - the strict and threshold settings of the authority are the protection levels of unastar.toml (docs/guides/protection.md): `platform.server_config`
 - ticks due in one game tick run in the order scheduled: BDS repeats an order at one place and has another for the same scene elsewhere, so receding spreads and sources made between two sources can differ: `world.liquids`
-- transport is raknet until unastar.toml or server.properties says nethernet, which the file BDS ships does; no real client has joined over it yet: `platform.server_config`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `interface.chat`
+- without server-ip the server is on 127.0.0.1, where BDS is on every address; its list entry for the local network cannot be joined in online mode: `platform.server_config`
 

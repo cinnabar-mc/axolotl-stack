@@ -56,6 +56,33 @@ impl UdpPorts {
     }
 }
 
+/// As `server-udp-ports` of the dedicated server has them: `19132`, `19400-19500`, and with
+/// the ports clients see first, `29132:19132` or `21200-21300:19400-19500`.
+impl std::str::FromStr for UdpPorts {
+    type Err = &'static str;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        const EXPECTED: &str =
+            "a port, a range like 19400-19500, or public:local of either with the same length";
+        let range = |text: &str| {
+            let (first, last) = text.split_once('-').unwrap_or((text, text));
+            let port = |text: &str| text.trim().parse::<u16>().ok().filter(|port| *port > 0);
+            let (first, last) = (port(first)?, port(last)?);
+            // From 1 on, so there are no more than fit.
+            Some((first, last.checked_sub(first)? + 1))
+        };
+        let (public, local) = text.split_once(':').unwrap_or((text, text));
+        match (range(public), range(local)) {
+            (Some((public, count)), Some((local, same))) if count == same => Ok(Self {
+                local,
+                public,
+                count,
+            }),
+            _ => Err(EXPECTED),
+        }
+    }
+}
+
 /// UDP ports for all connections of a listener ([`TransportConfig::shared`]). They are bound
 /// as long as this or a clone of it is kept.
 #[derive(Clone)]
@@ -504,6 +531,37 @@ mod tests {
 
     /// Who gets what comes from one address: first both that sent there, and once one of
     /// them has chosen it, that one alone, but for answers to checks.
+    #[test]
+    fn ports_are_written_as_on_the_dedicated_server() {
+        let ports = |text: &str| text.parse::<UdpPorts>().ok();
+        let of = |public, local, count| {
+            Some(UdpPorts {
+                local,
+                public,
+                count,
+            })
+        };
+        assert_eq!(ports("19489"), of(19489, 19489, 1));
+        assert_eq!(ports("29489:19489"), of(29489, 19489, 1));
+        assert_eq!(ports("19400-19500"), of(19400, 19400, 101));
+        assert_eq!(ports("21200-21300:19400-19500"), of(21200, 19400, 101));
+        assert_eq!(ports("1-65535"), of(1, 1, 65535));
+        for wrong in [
+            "",
+            "0",
+            "65536",
+            "19500-19400",
+            "1-2:5",
+            "a",
+            "1:2:3",
+            "1-2-3",
+            "-5",
+            "5-",
+        ] {
+            assert_eq!(ports(wrong), None, "{wrong}");
+        }
+    }
+
     #[tokio::test]
     async fn an_address_belongs_to_who_chose_it() {
         let ports = shared();

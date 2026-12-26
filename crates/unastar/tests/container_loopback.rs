@@ -142,6 +142,7 @@ fn chest_open_move_close_over_loopback() {
     std::env::set_current_dir(directory.path()).unwrap();
     let port = free_port();
     let mut config = UnastarConfig::default();
+    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = format!("127.0.0.1:{port}");
     config.server.online_mode = false;
     config.server.default_gamemode = unastar::entity::components::GameMode::Creative;

@@ -115,6 +115,7 @@ fn an_account_plays_once_and_comes_back_with_what_it_left_with() {
         .unwrap()
         .port();
     let mut config = UnastarConfig::default();
+    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = format!("127.0.0.1:{port}");
     config.server.online_mode = false;
     config.server.default_gamemode = unastar::entity::components::GameMode::Survival;
