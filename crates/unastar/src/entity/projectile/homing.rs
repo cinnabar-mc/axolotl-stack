@@ -25,12 +25,10 @@ use rand::Rng;
 use super::{ProjectileRules, heading};
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Position, Rotation, Velocity};
-use crate::entity::definition::components::RawCollisionBox;
 use crate::entity::mob::ai::Candidate;
 use crate::entity::mob::life::shulker::{Shell, holds};
 use crate::entity::mob::net::sound::level_event;
 use crate::entity::systems::BlockSource;
-use crate::registry::collision::Aabb;
 use crate::server::game::block_update::support::Face;
 use crate::server::game::redstone::kinds::FACES;
 use crate::world::chunk::blocks;
@@ -55,8 +53,6 @@ const COURSE_TICKS: u32 = 10;
 const WAY_TRIES: usize = 5;
 /// The ticks one flies at most, a safety cap of ours.
 pub(super) const LIFETIME: u64 = 1200;
-/// It has left its shooter when their boxes are this far apart.
-const LEFT_BY: f64 = 1.0;
 
 /// Where a homing projectile is going.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -69,7 +65,6 @@ pub(crate) struct Homing {
     course: DVec3,
     /// Ticks until it picks its way again.
     ticks: u32,
-    left_shooter: bool,
 }
 
 fn along(way: Option<Face>, other: Face) -> bool {
@@ -100,32 +95,20 @@ fn start(world: &World, shooter: Entity, feet: DVec3, target: Entity) -> DVec3 {
     feet + ahead * START_AHEAD + DVec3::Y * height
 }
 
-/// `shooter` shot `projectile` at `target`.
+/// `shooter` shot `projectile` at `target`. It flies first along any axis: also that of the
+/// wall its shooter sits on.
 pub(crate) fn begin(world: &mut World, projectile: Entity, shooter: Entity, target: Entity) {
     let Some(feet) = world.get::<Position>(shooter).map(|position| position.0) else {
         return;
     };
     let start = start(world, shooter, feet, target);
-    let held_at = world.get::<Shell>(shooter).map(|shell| shell.face);
-    launch(world, projectile, start, target, held_at);
-}
-
-/// `projectile` flies from `start` at `target`, first not along the axis of `held_at`.
-pub(crate) fn launch(
-    world: &mut World,
-    projectile: Entity,
-    start: DVec3,
-    target: Entity,
-    held_at: Option<Face>,
-) {
     let mut homing = Homing {
         target,
         way: Face::Down,
         course: DVec3::ZERO,
         ticks: 0,
-        left_shooter: false,
     };
-    choose(world, &mut homing, start, held_at);
+    choose(world, &mut homing, start, None);
     let (yaw, pitch) = heading(homing.course);
     world.entity_mut(projectile).insert((
         Position(start),
@@ -244,11 +227,10 @@ fn ends(world: &World, target: &Candidate, at: DVec3, way: Face) -> bool {
 }
 
 /// `projectile` moved to `at`: it may pick another way.
-pub(super) fn moved(world: &mut World, projectile: Entity, shooter: Option<Entity>, at: DVec3) {
+pub(super) fn moved(world: &mut World, projectile: Entity, _shooter: Option<Entity>, at: DVec3) {
     let Some(mut homing) = world.get::<Homing>(projectile).copied() else {
         return;
     };
-    homing.left_shooter |= !touches(world, projectile, shooter, at);
     if let Some(target) = followed(world, homing.target) {
         homing.ticks = homing.ticks.saturating_sub(1);
         if homing.ticks == 0 {
@@ -265,24 +247,10 @@ pub(super) fn moved(world: &mut World, projectile: Entity, shooter: Option<Entit
     }
 }
 
-/// Whether `projectile` at `at` is still about its shooter.
-fn touches(world: &World, projectile: Entity, shooter: Option<Entity>, at: DVec3) -> bool {
-    let Some(shooter) = shooter.and_then(|shooter| Candidate::of(world, shooter)) else {
-        return false;
-    };
-    let (width, height) = world
-        .get::<RawCollisionBox>(projectile)
-        .map_or((0.0, 0.0), |b| (f64::from(b.width), f64::from(b.height)));
-    Aabb::from_feet(at, width, height)
-        .inflate(DVec3::splat(LEFT_BY))
-        .intersects(&shooter.aabb)
-}
-
-/// Whether `projectile` hits its own shooter too: a homing one that left it.
-pub(super) fn hits_shooter(world: &World, projectile: Entity) -> bool {
-    world
-        .get::<Homing>(projectile)
-        .is_some_and(|homing| homing.left_shooter)
+/// Whether `projectile` hits its own shooter too: BDS's never does. 40 bullets that came down
+/// on theirs, long after they had left it, went through it to the floor.
+pub(super) fn hits_shooter(_world: &World, _projectile: Entity) -> bool {
+    false
 }
 
 /// The `LevelEvent` of a bullet a player broke, and its data (BDS 1.26.71).
@@ -345,16 +313,12 @@ pub(crate) fn follow_recorded(
             let steered = here(world);
             let kept = Homing {
                 ticks: steered.ticks.saturating_sub(1),
-                left_shooter: false,
                 ..steered
             };
             for _ in 0..DRAWS {
                 world.entity_mut(bullet).insert(steered);
                 moved(world, bullet, None, at);
-                let state = Homing {
-                    left_shooter: false,
-                    ..here(world)
-                };
+                let state = here(world);
                 if !next.contains(&(state, velocity, at)) {
                     next.push((state, velocity, at));
                 }

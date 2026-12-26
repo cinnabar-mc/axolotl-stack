@@ -1,6 +1,5 @@
 """The runs of the `shulkers_*` groups as one compact table: values only, no packets, no names of players."""
-import os
-import collections, glob, json, math, sys
+import os, collections, glob, json, math, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from peek import parse
 from flight import fit
@@ -119,7 +118,27 @@ def crowd():
                 for m in more:
                     q['places']['there' if not any(m[:3]) else 'elsewhere'] += 1
                     if len(m) > 3: q['colours'][str(m[3])] += 1
+    for f in sorted(glob.glob(os.environ['BDS_RUNTIME']+'/captures/*/gametest/shells-*.json'))[-1:]:
+        for k, a in load(f)['arenas'].items():
+            d = k.split(' over')[0].split()[-1]
+            for n in a['notes']:
+                if n[1] == 'round' and n[2]['lost'] > 0:
+                    q = v.setdefault(f'above {d}', {'others': n[2]['others'], 'hits': 0, 'more': 0, 'moved': 0}); q['hits'] += 1; q['more'] += n[2]['more']; q['moved'] += n[2]['at'] != [7.5, 3, 7.5]
     return {k: {a: dict(b) if isinstance(b, collections.Counter) else b for a, b in q.items()} for k, q in sorted(v.items())}
+
+def pushed_into_taken():
+    import re
+    f = sorted(glob.glob(os.environ['BDS_RUNTIME']+'/captures/*/gametest/shulkers-*.json'))[-1]; by = collections.defaultdict(list)
+    for k, a in json.load(open(f))['arenas'].items():
+        for n in a['notes']:
+            if n[1] == 'went' and n[2]['sat']: by[re.search(r'taken (\w+) (\w+) (\w+)', k).groups()].append(n[2]['seen'][1] if len(n[2]['seen']) > 1 else [0, 0, 0])
+    res = []
+    for (way, seat, how), went in by.items():
+        # Up it teleports out of the block at once, and a stone that hurts it drives it anywhere.
+        if way == 'up': continue
+        most, n = collections.Counter(map(tuple, went)).most_common(1)[0]
+        res.append({'seat': seat if seat in ('ground', 'ceiling') else f'{seat} wall', 'way': way, 'by': f'{how}, taken', 'to': list(most) if n > 1 else [0, 0, 0]})
+    return res
 
 def pistons():
     f = runs('pistons')[-1]; o = parse(f); res = []
@@ -130,11 +149,12 @@ def pistons():
         after = [p for t, p in at if 13 <= t <= 17]
         if before != [0.5, 0, 0.5]: continue
         if sum(abs(a - b) > .2 for a, b in zip(after[-1] if after else before, before)) > (2 if 'taken' in how else 1) or max(abs(a - b) for a, b in zip(after[-1] if after else before, before)) > 1.2: continue
+        if 'taken' in how: continue
         res.append({'seat': seat, 'way': way, 'by': how, 'to': [round(a - b) for a, b in zip(after[-1] if after else before, before)]})
-    return res
+    return res + pushed_into_taken()
 if __name__ == '__main__':
     for part in (idle, shots, flights, lost, solids, blows, flee, crowd, pistons): out[part.__name__] = part()
-    out['bullet'] = {'breaks_on': ['fist', 'explosion'], 'passes': ['arrow', 'snowball'], 'lifts_without_damage': ['armor_stand', 'shulker'], 'hit': 4, 'lift': [200, 0]}
+    out['bullet'] = {'breaks_on': ['fist', 'explosion'], 'passes': ['arrow', 'snowball', 'its own shooter'], 'lifts_without_damage': ['armor_stand', 'shulker'], 'hit': 4, 'lift': [200, 0]}
     text = '{\n' + ',\n'.join(f' {json.dumps(k)}: ' + (json.dumps(v, separators=(',', ':')) if not isinstance(v, list) else '[\n  ' + ',\n  '.join(json.dumps(x, separators=(',', ':')) for x in v) + '\n ]') for k, v in out.items()) + '\n}\n'
     open('crates/unastar/src/entity/mob/testdata/bds-1.26.71-shulkers.json', 'w', encoding='utf8', newline='').write(text)
     print(len(text) // 1024, 'KB', [(x['scene'], len(x['paths'])) for x in out['flights']]); print(json.dumps(out['crowd'])[:1500]); print([x for x in out['pistons'] if 'taken' not in x['by']]); print(out['solids']['turns'], out['solids']['shuts_in'])

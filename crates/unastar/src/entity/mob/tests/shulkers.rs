@@ -32,7 +32,7 @@ use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::mob::*;
 use crate::entity::projectile::ProjectileFlight;
-use crate::entity::projectile::homing::{follow_recorded, launch};
+use crate::entity::projectile::homing::{Homing, follow_recorded};
 use crate::entity::riding::{Boarding, mount, mount_of};
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
@@ -76,6 +76,7 @@ struct Idle {
 #[derive(Deserialize)]
 struct Shots {
     shulker: [f64; 3],
+    player: [f64; 3],
     then: [f64; 3],
     shots: u32,
     every: BTreeMap<u64, u32>,
@@ -324,7 +325,9 @@ fn a_shulker_shoots_as_often_as_on_bds() {
         let mut a = quiet(21, GameMode::Survival);
         let base = GROUND.floor();
         let away = DVec3::from(bds.shulker);
-        a.move_player(base + DVec3::from(bds.then));
+        // After the second shot at 15 blocks it stood too far off.
+        let stood = if bds.shots < 5 { bds.player } else { bds.then };
+        a.move_player(base + DVec3::from(stood));
         let player = a.player;
         a.world().entity_mut(player).insert(Health::new(TOUGH));
         shulker(&mut a, base + away + DVec3::new(0.5, 0.0, 0.5));
@@ -463,43 +466,31 @@ fn a_player_breaks_a_bullet_in_reach() {
     }
 }
 
-/// A bullet spares the shulker that shot it until it has left it, then may hit it.
-/// (It flies at a cow first, and is sent back.)
+/// A bullet never hits the shulker that shot it, not even when it comes back to it from afar:
+/// it goes through (40 of BDS's 40).
 #[test]
-fn a_bullet_hits_its_own_shooter_once_it_has_left_it() {
+fn a_bullet_goes_through_its_own_shooter() {
     let mut a = quiet(6, GameMode::Creative);
     let cow = dummy(&mut a, COW, GROUND + DVec3::new(-10.0, 0.0, -10.0));
     let mob = dummy(&mut a, SHULKER, GROUND);
-    for _ in 0..40 {
-        open_for(&mut a, mob, cow);
-        let home = a.feet(mob);
+    open_for(&mut a, mob, cow);
+    for _ in 0..10 {
         shoot(a.world(), mob, cow);
         let bullet = all(&mut a, BULLET)[0];
-        // It flew off, and is after its own shooter from now on.
-        a.ticks(15);
-        if a.world().get_entity(bullet).is_err() {
-            continue;
-        }
-        let at = a.feet(bullet);
-        launch(a.world(), bullet, at, mob, None);
-        let mut farthest = 0.0f64;
-        for _ in 0..600 {
-            a.ticks(1);
-            if lost(&mut a, mob) > 0.0 {
-                assert_eq!(lost(&mut a, mob), 4.0);
-                assert!(farthest > 1.0, "it never left: {farthest}");
-                return;
-            }
-            if a.world().get_entity(bullet).is_err() {
-                break;
-            }
-            farthest = farthest.max(a.feet(bullet).distance(home));
-        }
-        if let Ok(bullet) = a.world().get_entity_mut(bullet) {
-            bullet.despawn();
-        }
+        a.ticks(8);
+        // It is over its shooter, and falls.
+        a.world()
+            .entity_mut(bullet)
+            .insert((Position(GROUND + DVec3::Y * 1.25), Velocity(DVec3::ZERO)))
+            .remove::<Homing>();
+        a.ticks(20);
+        assert!(
+            a.world().get_entity(bullet).is_err(),
+            "it reached the floor"
+        );
+        assert_eq!(lost(&mut a, mob), 0.0);
+        assert_eq!(all(&mut a, SHULKER).len(), 1);
     }
-    panic!("no bullet came back in 40 shots");
 }
 
 /// The levitation of a bullet that broke its target finds nobody to lift.
@@ -731,17 +722,16 @@ fn glass_before_its_opening_does_not_shut_a_shulker_in() {
 }
 
 /// `pushable_by_block` and a piston's head: each takes a shulker where it does on BDS, from
-/// every side, whatever it sits on. Left out is what BDS did in two ways: a way south that
-/// is taken, under a ceiling, and one up that is (it went into the block and was hurt).
+/// every side, whatever it sits on, also when the cell ahead is taken.
 #[test]
 fn pistons_and_their_blocks_move_a_shulker_as_on_bds() {
     let mut compared = 0;
     for bds in recorded().pistons {
         let label = format!("{}, {} by {}", bds.seat, bds.way, bds.by);
-        let taken = bds.by == "head, taken";
-        if taken && (bds.way == "up" || (bds.seat == "ceiling" && bds.way == "south")) {
-            continue;
-        }
+        let (by, taken) = match bds.by.split_once(", ") {
+            Some((by, _)) => (by, true),
+            None => (bds.by.as_str(), false),
+        };
         let (way, facing) = match bds.way.as_str() {
             "east" => (IVec3::X, 4),
             "west" => (IVec3::NEG_X, 5),
@@ -754,11 +744,12 @@ fn pistons_and_their_blocks_move_a_shulker_as_on_bds() {
             "ground" => Face::Down,
             "ceiling" => Face::Up,
             "east wall" => Face::East,
+            "west wall" => Face::West,
             _ => Face::South,
         };
         let mut a = quiet(27, GameMode::Creative);
         let cell = IVec3::new(0, 70, 0);
-        let block = match bds.by.as_str() {
+        let block = match by {
             "stone" => Some("minecraft:stone"),
             "slime" => Some("minecraft:slime"),
             _ => None,
@@ -800,7 +791,12 @@ fn pistons_and_their_blocks_move_a_shulker_as_on_bds() {
                 break;
             }
         }
-        assert_eq!((to - home).as_ivec3(), IVec3::from(bds.to), "{label}");
+        if bds.to == [0; 3] && by == "stone" {
+            // The stone comes into its cell and hurts it, and it leaves for anywhere.
+            assert!(lost(&mut a, mob) > 0.0 || to == home, "{label}");
+        } else {
+            assert_eq!((to - home).as_ivec3(), IVec3::from(bds.to), "{label}");
+        }
         compared += 1;
     }
     assert!(compared > 60, "{compared}");
@@ -880,7 +876,10 @@ fn a_shulker_with_nothing_to_hold_it_hangs_in_the_air() {
 fn a_weak_shulker_flees_on_the_spot_as_often_as_on_bds() {
     let bds = recorded().flee;
     let (mut hits, mut ours, mut theirs) = (0, 0, 0);
-    let mut a = quiet(11, GameMode::Creative);
+    // The ground goes deep: none of its cells is free.
+    let deep = |pos: IVec3| (pos.y < 63).then(|| super::facets::block("minecraft:stone"));
+    let mut a = arena_of(11, Difficulty::Normal, GameMode::Creative, 2, deep);
+    a.world().resource_mut::<GameRules>().do_mob_spawning = false;
     let mob = shulker(&mut a, GROUND);
     a.ticks(1);
     for case in &bds {
@@ -935,11 +934,25 @@ fn copies(others: &[IVec3], hits: u32) -> u32 {
     let mob = dummy(&mut a, SHULKER, home);
     let others: Vec<Entity> = others
         .iter()
-        .map(|away| dummy(&mut a, SHULKER, home + away.as_dvec3()))
+        .map(|away| {
+            let cell = home.floor().as_ivec3() + *away;
+            // Wherever the plates are, there it sits and can open.
+            a.set_block(cell - IVec3::Y, "minecraft:stone");
+            a.set_block(cell, "minecraft:air");
+            a.set_block(cell + IVec3::Y, "minecraft:air");
+            dummy(&mut a, SHULKER, home + away.as_dvec3())
+        })
         .collect();
     let (mut made, mut left) = (0, 0);
+    open_for(&mut a, mob, cow);
     for _ in 0..hits {
-        open_for(&mut a, mob, cow);
+        // It shut at the last hit, and opens again as it still has its target.
+        let opens = (0..4).any(|_| {
+            a.ticks(1);
+            peek(&mut a, mob) == 100
+        });
+        assert!(opens);
+        a.world().entity_mut(mob).remove::<combat::HurtTimer>();
         bullet_into(&mut a, mob, cow);
         if a.feet(mob) != home {
             // The copy found no other cell and it did.
@@ -957,7 +970,6 @@ fn copies(others: &[IVec3], hits: u32) -> u32 {
             a.world().despawn(new);
             made += 1;
         }
-        a.ticks(12);
     }
     assert!(left <= 2, "it is the new one that leaves: {left}");
     made
@@ -986,6 +998,21 @@ fn bullets_multiply_open_shulkers_as_often_as_on_bds() {
         let others = match kind.split_once(' ') {
             Some(("side", away)) => side(away.parse().unwrap()),
             Some(("over", away)) => over(away.parse().unwrap()),
+            Some(("above", away)) => {
+                let away: i32 = away.parse().unwrap();
+                [
+                    (-2, -1),
+                    (-2, 0),
+                    (-2, 1),
+                    (2, -1),
+                    (2, 0),
+                    (2, 1),
+                    (0, -2),
+                    (0, 2),
+                ]
+                .map(|(x, z)| IVec3::new(x, away, z))
+                .to_vec()
+            }
             Some(_) => panic!("{kind}"),
             // There a try to teleport finds a place one time in four (`Flee`'s test).
             None if kind == "ground" => continue,

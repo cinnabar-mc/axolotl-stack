@@ -2,7 +2,7 @@
 
 Measured on 2026-12-26 on plain BDS over loopback, black-box: a script pack and a scripted client, `tools/bds-sweep/technical.py`. The scenes and the
 scripts that read them are in [shulker-bds-1.26.71/](shulker-bds-1.26.71/) (copied beside the harness's own to be played: `shulkers.js` into
-`technical/`, the rest into `technical/scenarios/`). What the tests compare with: `crates/unastar/src/entity/mob/testdata/bds-1.26.71-shulkers.json`.
+`technical/`, the rest into `technical/scenarios/`; `gametest-*.js` are scenes of `tools/bds-gametest`, for what needs no client). What the tests compare with: `crates/unastar/src/entity/mob/testdata/bds-1.26.71-shulkers.json`.
 How far a shell is open is actor data 64, the side it sits on 65, its cell 67; no script can read them, so the client got a mark every tick.
 
 ## The shell
@@ -24,11 +24,12 @@ How far a shell is open is actor data 64, the side it sits on 65, its cell 67; n
 
 A bullet that hits an open one lets it "teleport" the same way, and if a cell was found (on open ground 29 of 90 hits) there may be another shulker, in the same
 cell, **without a colour**. Of two in one cell each tries to leave every tick, the new one first. The chance is 1 with none or one other near, then a fifth less for
-each more: 44 of 46, 44 of 46, 32 of 48, 27 of 46, 18 of 46, 6 of 46, 0 of 46, 0 of 48 with 0 to 7. Others count 4 blocks to the side, not 5; over and under it still at 6.
+each more: 44 of 46, 44 of 46, 32 of 48, 27 of 46, 18 of 46, 6 of 46, 0 of 46, 0 of 48 with 0 to 7. Others count 4 blocks to the side, not 5, and 8 over it, not 9 (0 of 160 hits with eight at 5 to 8, 35 of 40 at 9).
 
 **Pistons.** New in the 1.26.70 pack is `minecraft:pushable_by_block`, and it does something: a head *and* the blocks it moves take a shulker one cell along, from
-all six sides, whatever it sits on. On 1.26.51 blocks did not. If the way is taken it gets on top of what is there (east, north, south), but stays on the way
-west and down. South under a ceiling it stayed too, and up it went into the block and was hurt: both seen once, not built.
+all six sides, whatever it sits on. On 1.26.51 blocks did not. It looks for a new hold the tick after. If the way is taken (three of each, alike but for one):
+a head gets it on top of what is there going east, north and south, leaves it where it is going west and down, and puts it into the block going up, from where it
+teleports. A block comes into its cell and hurts it, and it teleports; going west and north it gets under what is ahead instead, unless it sat on the ground.
 
 ## The bullet
 
@@ -36,13 +37,14 @@ west and down. South under a ceiling it stayed too, and up it went into the bloc
 - **Start**: one block level toward the target, 0.692 over the shulker's feet, 0.39 if it sits on a wall.
 - **Speed**: courses of 0.15 growing by 2.5 % a tick; each tick it turns a fifth of the difference. Exact over 8,000 ticks.
 - **Courses**: along one axis for 10, 20, 30, 40 or 50 ticks, or until it is in the target's cell on that axis. A player's cell is that of its **eyes**.
-  Nearer than 2 to the middle of the target's cell it goes straight for a point half the **diagonal** of the target's width and height over that cell's floor
+  The first course may be along any axis, also into the open from a wall. Nearer than 2 to the middle of the target's cell it goes straight for a point half the **diagonal** of the target's width and height over that cell's floor
   (14 kinds of mob and the player within 0.01; the creeper did not fit, with seven shots).
 - **Obstacles**: it sees none in its way. East and west it takes its way for blocked when the block **under** it is one that holds a shulker; north, south and
-  up nothing beside it matters.
+  up nothing beside it matters, nor a block over it on the way north.
 - **Target dead or gone**: it falls 0.04 more each tick and keeps its way; the pack says 0.05.
 - **Hit**: 4, Levitation I for 200 ticks, also when it costs nothing (armour stand, shut shulker). It breaks boats and sets off end crystals.
 - **Broken** by a fist (`LevelEvent` 2012, 15, no sound) and by an explosion (nothing shown). Arrows and snowballs pass.
+- **Its own shooter** it never hits: 40 of 40 that came down on theirs went through it to the floor.
 
 ## For `docs/quirks/bds.md`
 
@@ -50,5 +52,4 @@ Hurt shulkers teleport on the spot; copies have no colour; bullets mind the grou
 
 ## Not measured
 
-How fast the lid moves (it is not sent); a crowd more than 6 above or below; a bullet with a block over, or ahead of, a northward course; whether it hits its own
-shooter; wither skulls and fireballs at a shell (the harness cannot make them); what holds in other states than a block's default one; how a loaded one looks in its first tick.
+How fast the lid moves (it is not sent); a crowd more than 6 below; wither skulls and fireballs at a shell (the harness cannot make them); what holds in other states than a block's default one; how a loaded one looks in its first tick.

@@ -74,8 +74,8 @@ const TELEPORT_REACH: i32 = 8;
 const FLEE_HEALTH: f32 = 0.5;
 const FLEE_CHANCE: u32 = 4;
 /// Every shulker this near, but for the one that was hit and one more, takes a fifth off
-/// the chance that a bullet makes another. To the side 4 blocks count and 5 do not; over
-/// and under it 6 do, and how many more is not measured.
+/// the chance that a bullet makes another. To the side 4 blocks count and 5 do not, over
+/// it 8 do and 9 do not.
 const CROWD_REACH: f64 = 4.5;
 const CROWD_HEIGHT: f64 = 8.0;
 const CROWD: f32 = 5.0;
@@ -267,7 +267,7 @@ pub(crate) fn tick_shulkers(
     if due.is_empty() {
         return;
     }
-    let comers: Vec<(IVec3, IVec3)> = world
+    let comers: Vec<Comer> = world
         .get_resource::<Redstone>()
         .map(Redstone::actor_pushes)
         .into_iter()
@@ -277,9 +277,13 @@ pub(crate) fn tick_shulkers(
             // second.
             let landed = push.carry_once.then_some(push.pushers);
             let landed = landed.into_iter().flatten();
-            let landed = landed.map(|(aabb, _)| aabb.min.floor().as_ivec3());
-            let cells: Vec<IVec3> = push.head.into_iter().chain(landed).collect();
-            cells.into_iter().map(move |cell| (cell, push.dir))
+            let landed = landed.map(|(aabb, _)| (aabb.min.floor().as_ivec3(), false));
+            let heads = push.head.map(|cell| (cell, true));
+            let cells: Vec<(IVec3, bool)> = heads.into_iter().chain(landed).collect();
+            let way = push.dir;
+            cells
+                .into_iter()
+                .map(move |(cell, head)| Comer { cell, way, head })
         })
         .collect();
     due.sort_unstable_by_key(|(id, ..)| std::cmp::Reverse(*id));
@@ -297,20 +301,34 @@ pub(crate) fn tick_shulkers(
     }
 }
 
-/// Where a shulker in `cell` is after pistons moved `comers` in this tick: heads and blocks,
-/// by the cell each comes into and its way. It goes one cell along. Is that taken, it gets
-/// on top of what is there, but not on the way west, up or down.
-fn after_pistons(world: &World, cell: IVec3, comers: &[(IVec3, IVec3)]) -> IVec3 {
-    let Some(&(_, way)) = comers.iter().find(|(comer, _)| *comer == cell) else {
+/// What a piston brings into a cell in this tick.
+#[derive(Debug, Clone, Copy)]
+struct Comer {
+    cell: IVec3,
+    way: IVec3,
+    /// The head, not a block before it.
+    head: bool,
+}
+
+/// Where a shulker in `cell`, held at `face`, is after pistons moved `comers`: one cell
+/// along. If that is taken a head lifts it on top of what is there, leaves it on the way
+/// west and down, and puts it into the block on the way up, which it then leaves. A block
+/// comes into its cell and hurts it, but to the west and north it gets under what is ahead,
+/// unless it sat on the ground. (BDS 1.26.71, three of each and alike.)
+fn after_pistons(world: &World, cell: IVec3, face: Face, comers: &[Comer]) -> IVec3 {
+    let Some(comer) = comers.iter().find(|comer| comer.cell == cell) else {
         return cell;
     };
-    let free = |cell: &IVec3| world.block_at(*cell) == Some(*blocks::AIR);
-    let climbs = way.y == 0 && way != IVec3::NEG_X;
-    let ahead = cell + way;
-    std::iter::once(ahead)
-        .chain(climbs.then_some(ahead + IVec3::Y))
-        .find(free)
-        .unwrap_or(cell)
+    let free = |cell: IVec3| world.block_at(cell) == Some(*blocks::AIR);
+    let ahead = cell + comer.way;
+    let instead = match (comer.head, comer.way) {
+        (_, _) if free(ahead) => return ahead,
+        (true, IVec3::Y) => return ahead,
+        (true, IVec3::X | IVec3::Z | IVec3::NEG_Z) => ahead + IVec3::Y,
+        (false, IVec3::NEG_X | IVec3::NEG_Z) if face != Face::Down => ahead - IVec3::Y,
+        _ => return cell,
+    };
+    if free(instead) { instead } else { cell }
 }
 
 /// Whether a shell stays where it is. Of what came into its own cell only a liquid moves it;
@@ -321,7 +339,7 @@ fn stays(world: &World, [own, holder, opens_into]: [u32; 3], face: Face) -> bool
         && world.registry().liquid_state(own).is_none()
 }
 
-fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, comers: &[(IVec3, IVec3)]) {
+fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, comers: &[Comer]) {
     let (Some(mut feet), Some(mut shell)) = (
         world.get::<Position>(mob).map(|position| position.0),
         world.get::<Shell>(mob).copied(),
@@ -341,8 +359,11 @@ fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, comers: &[(I
         shell.leaves = None;
     }
     if !rides {
-        cell = after_pistons(world, cell, comers);
-        if let Some(around) = surroundings(world, cell, shell.face)
+        let from = cell;
+        cell = after_pistons(world, cell, shell.face, comers);
+        // One that was pushed looks for a hold in the next tick.
+        if cell == from
+            && let Some(around) = surroundings(world, cell, shell.face)
             && shell.fits != Some(around)
         {
             if stays(world, around, shell.face) {
